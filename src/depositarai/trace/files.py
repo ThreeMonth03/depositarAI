@@ -179,7 +179,7 @@ def _discard_staging(fd, name, expected, records, alias, event_bytes):
         records[alias] = linked
 
 
-def inventory(
+def recover_and_inventory(
     fd, maximum=MAXIMA["max_turns"], event_bytes=MAXIMA["max_event_bytes"]
 ):
     """Recover one interrupted publication while holding the writer lock.

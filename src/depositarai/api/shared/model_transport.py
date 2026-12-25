@@ -16,8 +16,8 @@ from depositarai.transport.http import HTTPResponse, UrllibTransport
 from .backend_contract import current_deadline
 from .model_service import ModelService
 from .model_slots import send_model
-from .peers import service_address
-from .setup_faults import noted
+from .service_address import service_address
+from .setup_errors import noted
 
 
 class ModelTransport:

@@ -5,8 +5,8 @@ import os
 import sys
 from pathlib import Path
 
-from depositarai.operations.deployment import edge_tls_assets as tls
-from depositarai.operations.deployment import edge_tls_ssh, office_edge_config
+from depositarai.operations.deployment import edge_tls_ssh, office_proxy_config
+from depositarai.operations.deployment import proxy_tls_config as tls
 from depositarai.serialization import canonical_json
 
 
@@ -51,7 +51,7 @@ def main():
         return _operate(options)
     except (
         tls.ConnectionBudgetError,
-        office_edge_config.VMClientAllowlistError,
+        office_proxy_config.VMClientAllowlistError,
     ) as exc:
         print(exc.code, file=sys.stderr)
         return 1
@@ -66,11 +66,11 @@ def main():
 
 
 def _vm_inventory(directory):
-    from depositarai.operations.deployment import tls_expiry
+    from depositarai.operations.deployment import office_vm_certificates
 
-    rows = tls_expiry.vm_expiry(directory)
+    rows = office_vm_certificates.vm_expiry(directory)
     sys.stdout.buffer.write(canonical_json({"tls_expiry": rows}) + b"\n")
-    return int(tls_expiry.worst_result(rows)[0] == "error")
+    return int(office_vm_certificates.worst_result(rows)[0] == "error")
 
 
 def _operate(options):
@@ -78,7 +78,7 @@ def _operate(options):
         command = edge_tls_ssh.reverse_command(options.settings)
         return os.execv(command[0], command)
     sys.stdout.buffer.write(
-        office_edge_config.render_vm(
+        office_proxy_config.render_vm(
             options.public_origin,
             options.origin_name,
             options.origin_address,

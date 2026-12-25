@@ -7,7 +7,7 @@ from pathlib import Path
 
 from depositarai import private_io
 from depositarai.operations import image_recipes
-from depositarai.operations.deployment import redis_session_assets as redis
+from depositarai.operations.deployment import session_redis_config as redis
 from depositarai.operations.shared.container_logging import logging_config
 from depositarai.website_backend.session_limits import REDIS_CONTAINER_MEMORY
 from scripts.ci.images.registry import pull_images

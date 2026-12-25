@@ -4,8 +4,8 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
+from depositarai.api.backend_operations import run
 from depositarai.api.shared.model_transport import ModelTransport
-from depositarai.api.worker import run
 from depositarai.model_policy import OLLAMA_BASE_URL
 from depositarai.operations.shared.paths import repository_root
 from depositarai.transport.http import HTTPRequest, HTTPResponse
@@ -124,10 +124,15 @@ class RuntimeModelPolicyTests(unittest.TestCase):
 
     def test_production_scope_worker_explicitly_requests_residency(self):
         with (
-            patch("depositarai.api.worker.ModelTransport") as transport,
-            patch("depositarai.api.worker.public_keys", return_value={}),
             patch(
-                "depositarai.api.worker.OllamaScopeClassifier"
+                "depositarai.api.backend_operations.ModelTransport"
+            ) as transport,
+            patch(
+                "depositarai.api.backend_operations.public_keys",
+                return_value={},
+            ),
+            patch(
+                "depositarai.api.backend_operations.OllamaScopeClassifier"
             ) as classifier,
         ):
             classifier.return_value.assess.return_value = {
@@ -142,7 +147,9 @@ class RuntimeModelPolicyTests(unittest.TestCase):
     def test_planner_requests_residency_and_keeps_default_adapters(
         self,
     ):
-        for relative in ("src/depositarai/api/conversation/worker.py",):
+        for relative in (
+            "src/depositarai/api/conversation/conversation_backend.py",
+        ):
             with self.subTest(path=relative):
                 self.assertIn(
                     'ModelTransport("answer", keep_alive=-1)',
@@ -150,7 +157,7 @@ class RuntimeModelPolicyTests(unittest.TestCase):
                 )
         self.assertIn(
             '"keep_alive": "10m"',
-            (ROOT / "src/depositarai/scope.py").read_text(),
+            (ROOT / "src/depositarai/scope_classifier.py").read_text(),
         )
         self.assertIn(
             '"keep_alive": "10m"',

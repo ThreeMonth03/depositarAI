@@ -28,7 +28,7 @@ from depositarai.extension import List, Table, Text
 
 from .agent_settings import AgentTitle, Name
 from .notice_codes import NoticeDetails, NoticeString
-from .planner_models import CatalogTurnPlan, CommittedPlan
+from .turn_plan import CatalogTurnPlan, CommittedPlan
 from .types import ConditionChanges, DatasetId, SearchState
 
 

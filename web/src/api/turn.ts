@@ -14,7 +14,7 @@ import {
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
 import { catalogFields, consentVersion, type Session } from "./endpoints";
-import { ApiError, isAttemptCapacity, record } from "./errors";
+import { ApiError, isAttemptCapacity, isRecord } from "./errors";
 import { fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
@@ -610,7 +610,7 @@ export function decodeResetReply(
 }
 
 export function decodeReply(value: unknown, session: Session): Reply {
-  if (!record(value)) throw new Error("invalid_turn_response");
+  if (!isRecord(value)) throw new Error("invalid_turn_response");
   const { interaction, ...body } = value;
   if (
     !isPublicTurnReply(body) ||

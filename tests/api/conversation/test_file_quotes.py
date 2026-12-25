@@ -21,7 +21,7 @@ from depositarai.api.shared.backend_contract import (
 )
 from depositarai.api.shared.config import Settings
 from depositarai.reranker.contract import rank_scores
-from tests.catalog.test_projection import make_bundle
+from tests.catalog.test_verify_projection import make_bundle
 from tests.support.answer_model import answering
 from tests.support.dataset_fixtures import ConversationFixture
 

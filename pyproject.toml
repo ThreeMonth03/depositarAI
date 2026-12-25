@@ -66,7 +66,7 @@ layers = [
     "trace",
     "quality",
     "api",
-    "conditions | extension | ollama | query_text | reranker | scope",
+    "conditions | extension | ollama | query_text | reranker | scope_classifier",
     "catalog | eligibility | http_server",
     "ckan_ids | environment | limits | model_policy | pinned_directories | private_io | secrets | site | transport",
     "private_files | serialization",
@@ -88,7 +88,6 @@ containers = ["depositarai.operations"]
 layers = [
     "cli",
     "agents | deployment | evaluation",
-    "lifecycle",
     "catalog : documents : metadata_sync : models",
     "shared",
 ]
@@ -148,7 +147,7 @@ forbidden_modules = [
     "depositarai.quality",
     "depositarai.query_text",
     "depositarai.reranker",
-    "depositarai.scope",
+    "depositarai.scope_classifier",
     "depositarai.trace",
     "django",
     "httpx",
@@ -169,17 +168,17 @@ allow_indirect_imports = true
 id = "metadata-sync"
 name = "Only the command line starts the metadata sync"
 type = "protected"
-protected_modules = ["depositarai.operations.lifecycle"]
+protected_modules = ["depositarai.operations.metadata_sync.stage_catalog"]
 allowed_importers = ["depositarai.operations.cli"]
 
 [[tool.importlinter.contracts]]
 id = "sync-state"
 name = "Only the metadata sync and the command line read its state"
 type = "protected"
-protected_modules = ["depositarai.operations.state"]
+protected_modules = ["depositarai.operations.metadata_sync.receipts"]
 allowed_importers = [
     "depositarai.operations.cli",
-    "depositarai.operations.lifecycle",
+    "depositarai.operations.metadata_sync.stage_catalog",
 ]
 
 [[tool.importlinter.contracts]]
@@ -196,7 +195,7 @@ id = "site-programs"
 name = "Programs of the site need neither the metadata sync nor the profile"
 type = "forbidden"
 source_modules = [
-    "depositarai.operations.deployment.chart_assets",
+    "depositarai.operations.deployment.entry_settings",
     "depositarai.operations.deployment.notice",
     "depositarai.operations.deployment.refresh.run",
     "depositarai.operations.deployment.refresh.visibility",
@@ -206,8 +205,8 @@ source_modules = [
 ]
 forbidden_modules = [
     "depositarai.operations.deployment.public_entry.profile",
-    "depositarai.operations.lifecycle",
-    "depositarai.operations.state",
+    "depositarai.operations.metadata_sync.stage_catalog",
+    "depositarai.operations.metadata_sync.receipts",
 ]
 
 [[tool.importlinter.contracts]]
@@ -223,10 +222,10 @@ source_modules = [
     "scripts.ci.web.web_images",
 ]
 forbidden_modules = [
-    "depositarai.operations.catalog.backend",
+    "depositarai.operations.catalog.build_inputs",
     "depositarai.operations.deployment.public_entry.profile",
-    "depositarai.operations.lifecycle",
-    "depositarai.operations.state",
+    "depositarai.operations.metadata_sync.stage_catalog",
+    "depositarai.operations.metadata_sync.receipts",
 ]
 
 [[tool.importlinter.contracts]]
@@ -234,17 +233,17 @@ id = "catalog-helpers"
 name = "Catalog helpers do not start the work that calls them"
 type = "forbidden"
 source_modules = [
-    "depositarai.operations.catalog.backend",
+    "depositarai.operations.catalog.build_inputs",
     "depositarai.operations.catalog.chunks",
-    "depositarai.operations.catalog.connection",
+    "depositarai.operations.catalog.admin_secret",
     "depositarai.operations.catalog.errors",
-    "depositarai.operations.catalog.execution",
+    "depositarai.operations.catalog.build_records",
     "depositarai.operations.catalog.reuse",
 ]
 forbidden_modules = [
     "depositarai.api",
-    "depositarai.operations.catalog.execution",
-    "depositarai.operations.catalog.vectors",
+    "depositarai.operations.catalog.build_records",
+    "depositarai.operations.catalog.build_index",
     "depositarai.operations.metadata_sync.sync",
     "torch",
     "transformers",

@@ -14,9 +14,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai.operations.deployment import edge_tls_assets as edge
 from depositarai.operations.deployment import edge_tls_cli, edge_tls_ssh
-from depositarai.operations.deployment import office_edge_config as vm
+from depositarai.operations.deployment import office_proxy_config as vm
+from depositarai.operations.deployment import proxy_tls_config as edge
 from depositarai.operations.shared.paths import repository_root
 from tests.support.public_entry_images import WEB_COMMAND
 

@@ -2,11 +2,11 @@
 conversation state has been verified.
 """
 
+from depositarai.api.backend_operations import run as api_run
 from depositarai.api.shared.backend import LocalBackend
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.api.shared.config import Settings
-from depositarai.api.worker import run as api_run
 from depositarai.conditions.predicates import combine
 from depositarai.conditions.query import validate_conditions
 

@@ -38,9 +38,9 @@ def test_unknown_dependency_fails_before_starting():
 
 
 def test_website_fixture_consumers_overlap_without_a_tag_writer():
-    native = "private-website-oss-policy-native"
-    runtime = "private-website-oss-policy-runtime"
-    fixture = "private-website-fixture"
+    native = "entry-policy-native"
+    runtime = "entry-policy-runtime"
+    fixture = "website-fixture"
     lanes = {
         fixture: image_lane(fixture),
         native: image_lane(native, (fixture,)),

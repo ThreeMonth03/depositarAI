@@ -137,7 +137,7 @@ class ProductModuleBoundaryTests(unittest.TestCase):
         for relative in (
             *NEUTRAL_SOURCES,
             # The runbook starts `edge-tls` with `python3`.
-            "src/depositarai/operations/deployment/edge_tls_assets.py",
+            "src/depositarai/operations/deployment/proxy_tls_config.py",
             "src/depositarai/operations/deployment/public_entry/policy.py",
         ):
             with self.subTest(source=relative):

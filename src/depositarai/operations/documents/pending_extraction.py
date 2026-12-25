@@ -263,7 +263,7 @@ def _memory(root):
         os.close(fd)
 
 
-class NewFiles:
+class PendingExtraction:
     """The step for ``stage-catalog``. The refresh goes on if it fails."""
 
     def __init__(self, reader, limits, root, manifest_sha256):

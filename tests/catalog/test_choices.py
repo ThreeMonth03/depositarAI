@@ -24,7 +24,7 @@ from depositarai.catalog.resources import (
     is_publisher_url,
     publisher_url,
 )
-from depositarai.conditions import index_filters
+from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts
 from tests.support.dataset_fixtures import condition_document, formats
@@ -77,8 +77,8 @@ def invented():
 
 
 def test_one_more_choice_filters_without_a_new_index(invented):
-    index = invented("depositarai.conditions.index_filters")
-    assert index.mapping() == index_filters.mapping()
+    index = invented("depositarai.conditions.index_fields")
+    assert index.mapping() == index_fields.mapping()
     values = {
         "declared": {"sensor": ("radar",), "guessed_sensor": "sonar"},
         "derived": {"guessed_sensor": "radar"},

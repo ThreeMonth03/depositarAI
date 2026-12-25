@@ -19,10 +19,10 @@ from depositarai.catalog import embedding
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.operations.catalog import (
     access,
+    build_index,
     chunks,
     reuse,
     transport,
-    vectors,
     writer,
 )
 from depositarai.operations.deployment.install import (
@@ -195,7 +195,7 @@ def server(folder, record):
 
 
 def _context(folder, record):
-    service = catalog.backend.service(
+    service = catalog.build_inputs.service(
         record,
         active=None,
         state=folder,
@@ -204,14 +204,14 @@ def _context(folder, record):
         embedding=IMAGES,
         peers=PEERS,
     )
-    return catalog.backend.service_context(service)
+    return catalog.build_inputs.service_context(service)
 
 
-def build(folder, record, embedding=IMAGES, searched=None):
+def build(folder, record, embedding=IMAGES, installed_bundle_id=None):
     """Build the catalog, and return its work folder and its last record."""
-    catalog.build(folder, record, PEERS, embedding, searched)
+    catalog.build(folder, record, PEERS, embedding, installed_bundle_id)
     work = folder / "build" / record["bundle_id"]
-    return work, json.loads((work / vectors.COMPLETION).read_text())
+    return work, json.loads((work / build_index.COMPLETION).read_text())
 
 
 def password(work):
@@ -354,10 +354,10 @@ def test_a_stopped_build_goes_on(folder, record, server):
 
 
 def test_a_long_build_says_how_far_it_is(folder, record, server, capsys):
-    real = vectors.build
+    real = build_index.build
     checkpoint = {"status": "checkpoint", "done_count": 7}
     with patch.object(
-        vectors, "build", side_effect=[checkpoint, DEFAULT], wraps=real
+        build_index, "build", side_effect=[checkpoint, DEFAULT], wraps=real
     ) as run:
         build(folder, record)
     assert run.call_count == 2
@@ -426,9 +426,9 @@ def test_a_finished_index_stays_without_its_record(
     folder, record, server, image, damage
 ):
     work, _ = build(folder, record)
-    (work / vectors.COMPLETION).unlink()
+    (work / build_index.COMPLETION).unlink()
     if damage is not None:
-        (work / vectors.COMPLETION).touch(mode=0o600)
+        (work / build_index.COMPLETION).touch(mode=0o600)
     server.index.calls.clear()
     _, done = build(folder, record, image)
     assert not server.deleted and not server.changes()
@@ -448,7 +448,7 @@ def test_a_finished_index_is_looked_at_again(folder, record, server):
     [
         [access.BINDING_NAME],
         [access.BINDING_NAME, access.SECRET_NAME],
-        [vectors.COMPLETION],
+        [build_index.COMPLETION],
         [catalog.SERVICE],
     ],
 )
@@ -472,7 +472,7 @@ def test_the_lost_index_of_a_running_site_is_built_again(
     build(folder, record)
     server.index.definition, server.index.documents = None, {}
     server.users.values.clear()
-    build(folder, record, searched=record["bundle_id"])
+    build(folder, record, installed_bundle_id=record["bundle_id"])
     assert len(server.index.documents) == 12
 
 
@@ -538,7 +538,7 @@ def test_only_a_whole_index_counts_as_finished(
         server.index.persist_block = False
     with pytest.raises(ValueError, match=code):
         build(folder, record | (change or {}))
-    assert not list(folder.rglob(vectors.COMPLETION))
+    assert not list(folder.rglob(build_index.COMPLETION))
 
 
 def test_the_metadata_is_copied_once(folder, record, snapshot):

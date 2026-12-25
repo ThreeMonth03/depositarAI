@@ -6,12 +6,12 @@ import unittest
 
 import pytest
 
-from depositarai.operations.deployment.edge_assets import APISIX_AUDIT_HTTP
+from depositarai.operations.deployment.gateway_config import APISIX_AUDIT_HTTP
 from depositarai.operations.image_recipes import APISIX_IMAGE
 from depositarai.operations.shared.paths import repository_root
 from tests.support.public_entry.networks import CLIENT_NETWORKS
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
+pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
 
 ROOT = repository_root()

@@ -22,12 +22,12 @@ import yaml
 
 from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
-from depositarai.conditions import index_filters
+from depositarai.conditions import index_fields
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
-    certificates,
-    chart_assets,
-    redis_session_assets,
+    certificate_check,
+    entry_settings,
+    session_redis_config,
     tls,
 )
 from depositarai.operations.deployment.public_entry import redis_disk
@@ -287,7 +287,7 @@ def validate(manifests, extra_schemas=None):
 
 
 def cluster_policy():
-    return chart_assets.K3sEntryPolicy(ORIGIN, Path("/fixture/tls"))
+    return entry_settings.K3sEntryPolicy(ORIGIN, Path("/fixture/tls"))
 
 
 def assert_restricted(case, pod):
@@ -310,18 +310,20 @@ class AssetsTests(unittest.TestCase):
     def test_country_destination_requires_service_and_raw_access_off(self):
         marker = "    access_log /dev/stdout abuse_sampled if=$abuse_keep;\n"
         destination = "fixture-obs-country.observability.svc"
-        result = chart_assets.enable_country_observations(marker, destination)
+        result = entry_settings.enable_country_observations(
+            marker, destination
+        )
         self.assertIn('1 "-";', result)
         self.assertIn("~^health: 0;", result)
         self.assertIn(
             "log_format country_observation '$country_address';", result
         )
         with self.assertRaisesRegex(ValueError, "raw_access_off"):
-            chart_assets.enable_country_observations(
+            entry_settings.enable_country_observations(
                 "access_log /dev/stdout abuse_traffic;\n" + marker, destination
             )
         with self.assertRaisesRegex(ValueError, "service_invalid"):
-            chart_assets.enable_country_observations(
+            entry_settings.enable_country_observations(
                 marker, destination + "; off"
             )
 
@@ -335,7 +337,7 @@ class AssetsTests(unittest.TestCase):
                 with patch.object(
                     tls, "certificate_serial", return_value="AA"
                 ):
-                    assets = chart_assets.render(
+                    assets = entry_settings.render(
                         cluster_policy(),
                         dns_service_ip="203.0.113.53",
                         internal_cidrs=["203.0.113.0/25", "198.51.100.64/26"],
@@ -347,7 +349,7 @@ class AssetsTests(unittest.TestCase):
                 edge = assets["entrySettings"]["antibot-nginx.conf"]
                 self.assertIn(
                     "set $office_edge public-edge.site.svc.cluster.local:"
-                    f"{chart_assets.OFFICE_EDGE_PORT};",
+                    f"{entry_settings.OFFICE_EDGE_PORT};",
                     origin,
                 )
                 self.assertIn("proxy_pass https://$office_edge;", origin)
@@ -367,7 +369,7 @@ class AssetsTests(unittest.TestCase):
 
     def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            assets = chart_assets.render(
+            assets = entry_settings.render(
                 cluster_policy(),
                 **ASSETS,
             )
@@ -417,7 +419,7 @@ class AssetsTests(unittest.TestCase):
         )
         with patch.object(tls, "certificate_serial", return_value="AA"):
             started = render_public_entry(config)["apisix_routes"]
-            data = chart_assets.render(
+            data = entry_settings.render(
                 cluster_policy(),
                 **ASSETS,
             )
@@ -461,13 +463,13 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("listen 127.0.0.1:8080;", gateway)
         self.assertIn("location = /healthz { return 200; }", gateway)
         self.assertEqual(
-            redis_session_assets.START, data["sessionsSettings"]["start.sh"]
+            session_redis_config.START, data["sessionsSettings"]["start.sh"]
         )
 
     def test_session_store_starts_only_on_an_empty_volume_or_with_its_log(
         self,
     ):
-        check = redis_session_assets.START.split("password=", 1)[0]
+        check = session_redis_config.START.split("password=", 1)[0]
         with tempfile.TemporaryDirectory() as data:
             log = Path(data) / "appendonlydir"
             unnamed = Path(data) / "\n"
@@ -498,7 +500,7 @@ class AssetsTests(unittest.TestCase):
 
     def test_country_observations_render_from_cluster_policy(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            result = chart_assets.render(
+            result = entry_settings.render(
                 cluster_policy(),
                 **ASSETS,
                 country_collector="fixture.metrics.svc",
@@ -1589,7 +1591,7 @@ class SiteChartTests(unittest.TestCase):
         return result.stdout
 
     def test_release_check_names_every_entry_certificate(self):
-        required = certificates.references(
+        required = certificate_check.references(
             filter(None, yaml.safe_load_all(self.render_office()))
         )
         self.assertEqual(
@@ -2107,7 +2109,7 @@ class SiteChartTests(unittest.TestCase):
             "username": scoped_query_user(index),
             "bundle_id": bundle.bundle_id,
             "manifest_sha256": bundle.manifest_sha256,
-            "projection_schema": index_filters.VERSION,
+            "projection_schema": index_fields.VERSION,
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

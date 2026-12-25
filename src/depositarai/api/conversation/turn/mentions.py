@@ -41,7 +41,7 @@ from depositarai.api.conversation.dates.time import (
     relative_spans,
     resolve_relative,
 )
-from depositarai.api.conversation.file_grounding import (
+from depositarai.api.conversation.format_wording import (
     paired_fields,
     required_together,
     split_clauses,

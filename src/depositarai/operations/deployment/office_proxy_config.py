@@ -2,8 +2,8 @@
 
 from ipaddress import IPv4Network
 
-from depositarai.operations.deployment import edge_tls_assets as tls
-from depositarai.operations.deployment.public_entry import modes
+from depositarai.operations.deployment import proxy_tls_config as tls
+from depositarai.operations.deployment.public_entry import policy
 
 VM_MAINTENANCE_FILE = "maintenance"
 VM_MAINTENANCE_HEADER = "X-DepositAR-Maintenance"
@@ -63,13 +63,13 @@ def render_vm(
         hsts=hsts,
         VM_MAINTENANCE_PATH=f"{tls.DIRECTORY}/{VM_MAINTENANCE_FILE}",
         VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,
-        VM_MAINTENANCE_CODE=modes.MAINTENANCE_CODE,
+        VM_MAINTENANCE_CODE=policy.MAINTENANCE_CODE,
         VM_MAINTENANCE_HTML=tls.status_page(
             zh_title="服務維護中",
             en_title="Service maintenance",
             zh_message="$vm_maintenance_zh",
             en_message="$vm_maintenance_en",
-            marker=modes.MAINTENANCE_MARKER.decode("ascii"),
+            marker=policy.MAINTENANCE_MARKER.decode("ascii"),
         ),
         VM_OUTAGE_HTML=tls.status_page(
             zh_title="服務暫時無法使用",

@@ -8,7 +8,7 @@ from itertools import chain
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from depositarai.operations.deployment import edge_assets, tls
+from depositarai.operations.deployment import gateway_config, tls
 from depositarai.operations.deployment.public_entry.policy import EntryQuotas
 from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from depositarai.operations.shared import redis_retention
@@ -104,7 +104,7 @@ def _website_upstream(config):
     host, port = "public-frontend", 8080
     if config.native_gateway_subnet is not None:
         host = IPv4Network(config.native_gateway_subnet)[2]
-        port = edge_assets.PUBLIC_GATEWAY_PORT
+        port = gateway_config.PUBLIC_GATEWAY_PORT
     return f"{host}:{port}"
 
 
@@ -156,7 +156,7 @@ def _apisix_healthcheck(config):
 
 
 def _apisix_assets(config):
-    routes = edge_assets.render_policy_routes(
+    routes = gateway_config.render_policy_routes(
         config,
         public_origin=config.public_origin,
         trusted_networks=(
@@ -172,7 +172,7 @@ def _apisix_assets(config):
         serial = tls.certificate_serial(
             config.native_gateway_tls / "public-edge.pem"
         )
-    return edge_assets.render_apisix_config(
+    return gateway_config.render_apisix_config(
         routes, edge_peer=edge_peer, tls_client_serial=serial
     )
 

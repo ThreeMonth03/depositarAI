@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from depositarai.api.conversation.wire.file_edits import FormatConflict
-from depositarai.api.conversation.wire.planner_models import TurnPlan
+from depositarai.api.conversation.wire.turn_plan import TurnPlan
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.eligibility import Withdrawals
 from tests.support.conversation_http import ConversationHTTPCase

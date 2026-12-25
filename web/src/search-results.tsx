@@ -7,8 +7,8 @@ import type {
   SearchState,
   TurnResult,
 } from "./api/endpoints";
-import type { SubmitEdit } from "./condition-tools";
-import { ConditionToolbar, RelaxConditions } from "./condition-tools";
+import type { SubmitEdit } from "./condition-editor";
+import { ConditionToolbar, RelaxConditions } from "./condition-editor";
 import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
 import { cardAnchor, ResultCard } from "./result-cards";

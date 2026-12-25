@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from depositarai.http_server.abuse import mark_turn_signal
+from depositarai.http_server.request_audit import mark_turn_signal
 
 SCHEMA_VERSION = 1
 QUEUE_CAPACITY = 256

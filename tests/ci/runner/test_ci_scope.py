@@ -97,7 +97,7 @@ class GitFixture:
             target.write_text(f"revision {self.revision}\n")
 
 
-WEBSITE_AND_SPECS = {"private-website", "private-website-browser"}
+WEBSITE_AND_SPECS = {"private-website", "website-browser"}
 
 
 class SpecialistChangedScopeTests(unittest.TestCase):
@@ -364,7 +364,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         jobs = yaml.safe_load(CI_WORKFLOW.read_text())["jobs"]
         restore, save = fixture = [
             step
-            for step in jobs["private-website-fixture"]["steps"]
+            for step in jobs["website-fixture"]["steps"]
             if "depositar-npm/_cacache" in str(step.get("with"))
         ]
         for step in fixture:

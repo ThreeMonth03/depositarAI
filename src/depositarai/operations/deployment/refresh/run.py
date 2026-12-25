@@ -20,17 +20,17 @@ from depositarai.catalog.index_name import catalog_index
 from depositarai.operations import refresh_policy
 from depositarai.operations.catalog import (
     access,
-    backend,
+    build_index,
+    build_inputs,
     chunks,
-    projection,
-    vectors,
+    verify_projection,
 )
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import (
     MAX_CA_BYTES,
     OpenSearchClient,
 )
-from depositarai.operations.deployment import certificates, opensearch_tls
+from depositarai.operations.deployment import certificate_check, opensearch_tls
 from depositarai.operations.deployment.refresh import difference, reader
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import status as refresh_status
@@ -131,7 +131,7 @@ def remaining(deadline, limit):
     return seconds
 
 
-def release_index(release):
+def catalog_index_name(release):
     return catalog_index(release["bundle_id"], release.get("generation"))
 
 
@@ -360,7 +360,7 @@ def stage(cluster, cfg, active, candidate, work):
         "template"
     ]["spec"]["containers"]
     check("@sha256:" in model["image"])
-    service = backend.service(
+    service = build_inputs.service(
         candidate,
         active=active,
         state=work,
@@ -369,11 +369,11 @@ def stage(cluster, cfg, active, candidate, work):
         embedding=cfg["embedding"],
         peers=(peer, embedding_peer),
     )
-    context = backend.service_context(
+    context = build_inputs.service_context(
         service, expected_recipe_version=RECIPE_VERSION
     )
     context["generation"] = candidate["generation"]
-    result = vectors.build(context, outer_deadline=cluster.deadline)
+    result = build_index.build(context, outer_deadline=cluster.deadline)
     if result["status"] == "checkpoint":
         # The writer stops when another batch doesn't fit into the time.
         raise RefreshDeferredError("prepare_deadline")
@@ -391,10 +391,10 @@ def stage(cluster, cfg, active, candidate, work):
         client, context["bundle"], result["index"], work
     )
     password = read_secret(work / access.SECRET_NAME)
-    status, _ = projection.request(
+    status, _ = verify_projection.request(
         client,
         "POST",
-        f"/{release_index(active)}/_search",
+        f"/{catalog_index_name(active)}/_search",
         {"size": 0},
         username=proof["binding"]["username"],
         password=password,
@@ -557,9 +557,9 @@ def retain_candidate(
 ):
     pending, active = state["pending"], state["active"]
     slot = pending["slot"]
-    retirable = release_index(pending) not in {
+    retirable = catalog_index_name(pending) not in {
         seed_index,
-        release_index(active),
+        catalog_index_name(active),
     }
     if retirable:
         check(slot not in {"seed", active["slot"]})
@@ -585,7 +585,7 @@ def retired_slot(cfg, state):
     if (
         not previous
         or previous["slot"] == "seed"
-        or release_index(previous) == release_index(cfg["seed"])
+        or catalog_index_name(previous) == catalog_index_name(cfg["seed"])
     ):
         return None
     return previous["slot"]
@@ -595,8 +595,8 @@ def retire(cluster, cfg, state, root, progress):
     if (slot := retired_slot(cfg, state)) is None:
         return
     previous, active = state["previous"], state["active"]
-    index = release_index(previous)
-    check(slot != active["slot"] and index != release_index(active))
+    index = catalog_index_name(previous)
+    check(slot != active["slot"] and index != catalog_index_name(active))
     cluster.verify_route(active, state["service_uid"])
     prior = progress.idle_api
     if previous.get("idle_retry"):
@@ -716,7 +716,7 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
 
 def candidate_release(cache, report, revision, generation):
     candidate = {
-        **backend.candidate(report, revision),
+        **build_inputs.candidate(report, revision),
         "generation": generation,
         "slot": generation,
     }
@@ -728,8 +728,11 @@ def candidate_release(cache, report, revision, generation):
 def build_candidate(cluster, cfg, state, save, candidate, progress, spec):
     active = state["active"]
     check(candidate["slot"] != active["slot"])
-    seed_index = release_index(cfg["seed"])
-    check(release_index(candidate) not in {seed_index, release_index(active)})
+    seed_index = catalog_index_name(cfg["seed"])
+    check(
+        catalog_index_name(candidate)
+        not in {seed_index, catalog_index_name(active)}
+    )
     claim = cfg["cache_claim"]
     spec = candidate_spec(spec, claim, candidate)
     root = Path(cfg["root"])
@@ -777,7 +780,9 @@ def promote(cluster, cfg, state, save, service, deadline, progress):
     except BaseException:
         failed_stage, progress.stage = progress.stage, "recover"
         cluster.deadline = deadline
-        recover(cluster, state, save, release_index(cfg["seed"]), progress)
+        recover(
+            cluster, state, save, catalog_index_name(cfg["seed"]), progress
+        )
         progress.stage = failed_stage
         raise
 
@@ -809,7 +814,7 @@ def refresh_once(cluster, cfg, state, save, schedule, deadline, progress):
                 cluster,
                 state,
                 save,
-                release_index(cfg["seed"]),
+                catalog_index_name(cfg["seed"]),
                 progress,
                 route_unchanged=True,
             )
@@ -842,9 +847,11 @@ def check_refresh_tls(cluster, cfg):
     client = admin(
         cluster, cfg, cluster.peer("opensearch-search"), ca_pem=ca_pem
     )
-    report = certificates.inspect_refresh(ca_pem, client.peer_certificates)
+    report = certificate_check.inspect_refresh(
+        ca_pem, client.peer_certificates
+    )
     if report["status"] == "blocked":
-        raise certificates.CertificateRefusalError(report)
+        raise certificate_check.CertificateRefusalError(report)
     return client, report
 
 
@@ -862,7 +869,9 @@ def run_preflight(cfg, progress):
         active = state["active"]
         cluster.verify_route(active, state["service_uid"])
         progress.stage = "verify_refresh_ca"
-        status, _ = client.request("GET", f"/{release_index(active)}/_mapping")
+        status, _ = client.request(
+            "GET", f"/{catalog_index_name(active)}/_mapping"
+        )
         check(status == 200)
         return report
 
@@ -895,7 +904,9 @@ def run(cfg, *, rollback=False, progress=None):
         if schedule is None:
             progress.stage = "recover"
             warm_rollback_target(cluster, state)
-            recover(cluster, state, save, release_index(cfg["seed"]), progress)
+            recover(
+                cluster, state, save, catalog_index_name(cfg["seed"]), progress
+            )
             return {"status": "rolled_back"}
         check("pending" not in state)
         if state.get("day") == now.date().isoformat():
@@ -927,7 +938,7 @@ def main(argv=None):
         else:
             result = run(config, rollback=args.rollback, progress=progress)
     except (
-        certificates.CertificateRefusalError,
+        certificate_check.CertificateRefusalError,
         capacity.SchedulerCapacityError,
     ) as error:
         result = error.report

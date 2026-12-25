@@ -12,7 +12,7 @@ from depositarai.operations.deployment.release import (
 )
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.slot import stored_slot
-from depositarai.operations.shared.tls import openssl
+from depositarai.operations.shared import openssl
 from tests.deployment.k3s.test_my_site import render
 
 VALUES = {
@@ -39,7 +39,7 @@ def folder(tmp_path):
     for name in ("public-edge", "public-entry"):
         subject = ("-subj", f"/CN={name}", "-keyout", tmp_path / "key")
         curve = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1")
-        openssl(
+        openssl.run(
             "req",
             "-x509",
             "-nodes",

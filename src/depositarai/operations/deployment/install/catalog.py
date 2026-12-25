@@ -19,10 +19,10 @@ from depositarai.catalog.errors import CatalogError
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog import (
     access,
-    backend,
-    connection,
-    execution,
-    vectors,
+    admin_secret,
+    build_index,
+    build_inputs,
+    build_records,
 )
 from depositarai.operations.catalog.chunks import embedding_identity
 from depositarai.operations.catalog.transport import OpenSearchClient
@@ -33,12 +33,12 @@ from depositarai.site import SITE
 RECORD = "catalog.json"
 SERVICE = "service.json"
 # So often, a long build says how far it is.
-REPORT_SECONDS = vectors.MIN_BUILD_SECONDS
+REPORT_SECONDS = build_index.MIN_BUILD_SECONDS
 
 
 def read(root, name) -> Any:
     try:
-        return execution.read_record(root, name)
+        return build_records.read_record(root, name)
     except FileNotFoundError:
         return None
 
@@ -61,8 +61,8 @@ def download(folder, revision, embedding_manifest):
         _explain(cache)
         raise
     _show_fields(load_source(report["snapshot_path"]))
-    record = {**backend.candidate(report, revision), **source}
-    execution.write_record(folder, RECORD, record, replace=True)
+    record = {**build_inputs.candidate(report, revision), **source}
+    build_records.write_record(folder, RECORD, record, replace=True)
     return record
 
 
@@ -90,16 +90,16 @@ def _show_fields(records):
             print(f"{field}: {line}.")
 
 
-def build(folder, record, peers, embedding, searched=None):
+def build(folder, record, peers, embedding, installed_bundle_id=None):
     """Fill the index, or go on with it, and create its read-only user.
 
     :param peers: the addresses of the index and of the embedding
     :param embedding: the image and the settings that compute the vectors
-    :param searched: the catalog of the site now. Its index never changes
+    :param installed_bundle_id: ID of the catalog whose index must be kept.
     """
     work = folder / "build" / record["bundle_id"]
     work.mkdir(mode=0o700, exist_ok=True)
-    service = backend.service(
+    service = build_inputs.service(
         record,
         active=None,
         state=work,
@@ -109,33 +109,35 @@ def build(folder, record, peers, embedding, searched=None):
         peers=peers,
     )
     index = catalog_index(record["bundle_id"])
-    if not _can_go_on(service, work, index, searched == record["bundle_id"]):
+    if not _clean_up_and_check_index_reuse(
+        service, work, index, installed_bundle_id == record["bundle_id"]
+    ):
         shutil.rmtree(work)
         work.mkdir(mode=0o700)
-        execution.write_record(work, SERVICE, service, replace=True)
-    context = backend.service_context(
+        build_records.write_record(work, SERVICE, service, replace=True)
+    context = build_inputs.service_context(
         read(work, SERVICE), expected_recipe_version=RECIPE_VERSION
     )
     try:
-        vectors._direct_gate(context)
+        build_index._direct_gate(context)
     except (OSError, ValueError):
-        (work / vectors.COMPLETION).unlink(missing_ok=True)
+        (work / build_index.COMPLETION).unlink(missing_ok=True)
         _fill(context, record)
     access.provision_access(_client(service), context["bundle"], index, work)
 
 
 def _client(service, **options):
-    admin, ca = connection.materials({"service": service})
+    admin, ca = admin_secret.materials({"service": service})
     return OpenSearchClient(service["index_peer"], ca, admin, **options)
 
 
-def _can_go_on(service, work, index, searched):
-    """Tell whether the index is the one that the work folder describes."""
+def _clean_up_and_check_index_reuse(service, work, index, is_installed):
+    """Remove stale access and delete an index that cannot be reused."""
     status, _ = _client(service).request("GET", f"/{index}", None)
     password, binding = work / access.SECRET_NAME, work / access.BINDING_NAME
     files = [work / SERVICE]
-    if searched:
-        files += [work / vectors.COMPLETION, password, binding]
+    if is_installed:
+        files += [work / build_index.COMPLETION, password, binding]
     if status != 404 and not all(file.exists() for file in files):
         raise ValueError(
             f"The index {index} is there, but {work} doesn't have all files "
@@ -152,7 +154,7 @@ def _can_go_on(service, work, index, searched):
     if status == 404:
         return False
     same = read(work, SERVICE) == service
-    if searched or same or vectors._blocked(_client(service), index):
+    if is_installed or same or build_index._blocked(_client(service), index):
         return True
     # Vectors of two images don't belong into one index.
     client = _client(service, retired_index=index)
@@ -169,7 +171,7 @@ def _fill(context, record):
         flush=True,
     )
     while True:
-        result = vectors.build(context, wall_seconds=REPORT_SECONDS)
+        result = build_index.build(context, wall_seconds=REPORT_SECONDS)
         if result["status"] == "vectors-complete":
             return
         print(f"{result['done_count']:,} datasets are done.", flush=True)

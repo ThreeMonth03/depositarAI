@@ -211,7 +211,7 @@ import sys
 import time
 from urllib.request import build_opener, ProxyHandler, Request
 
-from depositarai.api.shared.peers import service_address
+from depositarai.api.shared.service_address import service_address
 from depositarai.model_policy import OLLAMA_BASE_URL
 from depositarai.operations.shared.runtime_probe import ProbeTransport, probe_models
 from depositarai.reranker.contract import validate_order

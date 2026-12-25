@@ -20,7 +20,7 @@ from depositarai.operations.deployment.public_entry.quota import render_refund
 from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from depositarai.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
+pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
 
 ROOT = repository_root()

@@ -6,9 +6,9 @@ from ipaddress import IPv4Address, ip_network
 from pathlib import Path
 
 from depositarai.operations.deployment import (
-    edge_assets,
-    edge_tls_assets,
-    redis_session_assets,
+    gateway_config,
+    proxy_tls_config,
+    session_redis_config,
     tls,
 )
 from depositarai.operations.deployment.public_entry.antibot import (
@@ -81,14 +81,14 @@ def enable_country_observations(nginx, collector):
 
 
 def _entry_settings(policy, internal_cidrs, dns):
-    routes = edge_assets.render_policy_routes(
+    routes = gateway_config.render_policy_routes(
         policy.quotas,
         public_origin=policy.public_origin,
         trusted_networks=(f"{LOOPBACK}/32", *internal_cidrs),
-        website=f"web-nginx:{edge_assets.PUBLIC_GATEWAY_PORT}",
+        website=f"web-nginx:{gateway_config.PUBLIC_GATEWAY_PORT}",
         gateway_tls=True,
     )
-    assets = edge_assets.render_apisix_config(
+    assets = gateway_config.render_apisix_config(
         routes,
         edge_peer=LOOPBACK,
         tls_client_serial=tls.certificate_serial(
@@ -150,7 +150,7 @@ def render(
         raise ValueError("k3s_pod_network_required")
     dns = str(IPv4Address(dns_service_ip))
     networks = tuple(str(ip_network(cidr)) for cidr in internal_cidrs)
-    origin = edge_tls_assets.render_origin(
+    origin = proxy_tls_config.render_origin(
         policy.public_origin,
         office_peer,
         client_fingerprints,
@@ -163,20 +163,20 @@ def render(
         entry["antibot-nginx.conf"] = enable_country_observations(
             entry["antibot-nginx.conf"], country_collector
         )
-    gateway = edge_assets.render_cluster_gateway(
+    gateway = gateway_config.render_cluster_gateway(
         tls.certificate_serial(policy.tls_directory / "public-entry.pem")
     )
     return {
         "officeOriginSettings": {
             "nginx.conf": origin.decode("utf-8"),
-            "client-fingerprint.js": edge_tls_assets.origin_script().decode(
+            "client-fingerprint.js": proxy_tls_config.origin_script().decode(
                 "utf-8"
             ),
         },
         "entrySettings": entry,
         "gatewaySettings": {"active.conf": gateway},
         "sessionsSettings": {
-            "start.sh": redis_session_assets.START,
-            "redis.conf": redis_session_assets.CONFIG,
+            "start.sh": session_redis_config.START,
+            "redis.conf": session_redis_config.CONFIG,
         },
     }

@@ -8,7 +8,7 @@ from types import ModuleType
 from asgiref.sync import markcoroutinefunction
 from django.core.asgi import get_asgi_application
 
-from depositarai.http_server.abuse import log_unhandled
+from depositarai.http_server.request_audit import log_unhandled
 from depositarai.http_server.settings import configure
 
 urlpatterns = ()

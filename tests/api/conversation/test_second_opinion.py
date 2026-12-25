@@ -14,8 +14,10 @@ from depositarai.api.conversation import (
     scope,
     second_opinion,
 )
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.conversation.wire.public_replies import MESSAGES
-from depositarai.api.conversation.worker import ConversationBackend
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.stage_contract import TurnStages

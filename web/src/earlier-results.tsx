@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { SearchState } from "./api/endpoints";
-import type { SubmitEdit } from "./condition-tools";
+import type { SubmitEdit } from "./condition-editor";
 import { useMessages } from "./locale";
 import { conditionChips } from "./result-conditions";
 import type { SearchMessage } from "./search/messages";

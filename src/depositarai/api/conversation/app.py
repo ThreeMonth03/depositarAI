@@ -60,7 +60,6 @@ from depositarai.api.shared.stages import (
     capture_stages,
 )
 from depositarai.eligibility import CHECKED_AT, EligibilityError
-from depositarai.http_server.abuse import mark_event
 from depositarai.http_server.app_events import (
     EVENT_SESSION_HEADER,
     EVENT_SESSION_PATTERN,
@@ -70,10 +69,12 @@ from depositarai.http_server.app_events import (
     observe_turn,
 )
 from depositarai.http_server.application import application
+from depositarai.http_server.request_audit import mark_event
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.serialization import canonical_json
 
 from .agents.load import extensions_from_environment
+from .conversation_backend import ConversationBackend
 from .engine import ConversationEngine
 from .overview.reply import OverviewEngine
 from .wire.condition_edits import (
@@ -88,7 +89,6 @@ from .wire.turn_replies import (
     TurnResponse,
 )
 from .wire.types import EligibilityCheck, EligibilityReply, TurnRequest
-from .worker import ConversationBackend
 
 
 def error_response(status, request_id, retry_after=2):

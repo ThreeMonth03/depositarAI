@@ -733,7 +733,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
     def test_only_an_unaffected_pull_request_may_skip_the_website_suites(self):
         job = required_check("private-website")
         passed = dict.fromkeys(job_needs(job), "success")
-        suites = ("private-website-suites", "private-website-browser")
+        suites = ("website-suites", "website-browser")
         for event, affected, *results in product(
             ("pull_request", "push"),
             ("true", "false", ""),
@@ -1037,7 +1037,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             for job, steps in workflow_job_steps("ci").items()
             if installer in setup_commands(steps)
         }
-        self.assertEqual({"private-website-suites"}, users)
+        self.assertEqual({"website-suites"}, users)
 
     def test_hosted_ci_image_product_tests_run_as_ci(self) -> None:
         jobs = workflow_job_steps("ci")
@@ -1058,7 +1058,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 )
 
     def test_public_entry_suites_install_engine_on_the_system_socket(self):
-        steps = workflow_job_steps("ci")["private-website-suites"]
+        steps = workflow_job_steps("ci")["website-suites"]
         self.assertIn(
             'bash scripts/ci/install/install-test-engine.sh "$RUNNER_TEMP"',
             setup_commands(steps),
@@ -1166,9 +1166,9 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
             f'bash scripts/ci/install/{script}.sh "$RUNNER_TEMP"'
             for script in ("install-test-engine", "install-registry-mirror")
         )
-        self.assertIn(mirror, setup_commands(ci["private-website-fixture"]))
+        self.assertIn(mirror, setup_commands(ci["website-fixture"]))
         # The engine package replaces the mirror configuration.
-        commands = setup_commands(ci["private-website-suites"])
+        commands = setup_commands(ci["website-suites"])
         self.assertLess(commands.index(engine), commands.index(mirror))
         setup = (
             ROOT / "scripts/ci/install/install-registry-mirror.sh"
@@ -1204,12 +1204,12 @@ class CiWorkflowTests(unittest.TestCase):
 
     def test_website_suites_use_the_same_run_fixture_artifact(self):
         jobs = workflow_jobs("ci")
-        fixture = "needs.private-website-fixture.outputs"
+        fixture = "needs.website-fixture.outputs"
         self.assertEqual(
             "${{ steps.scope.outputs.run }}",
-            jobs["private-website-fixture"]["outputs"]["affected"],
+            jobs["website-fixture"]["outputs"]["affected"],
         )
-        suites = jobs["private-website-suites"]
+        suites = jobs["website-suites"]
         self.assertEqual(f"{fixture}.affected == 'true'", suites["if"])
         steps = suites["steps"]
         (download,) = (

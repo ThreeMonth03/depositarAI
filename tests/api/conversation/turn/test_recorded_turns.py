@@ -12,7 +12,7 @@ from depositarai.api.conversation.turn.mentions import (
     read_mentions,
 )
 from depositarai.api.conversation.turn.roles import allowed_roles
-from depositarai.api.conversation.wire.planner_models import executed_plan
+from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.types import SearchState
 
 TURNS = [

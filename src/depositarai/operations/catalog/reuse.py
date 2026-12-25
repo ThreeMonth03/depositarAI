@@ -8,7 +8,7 @@ from depositarai import private_io
 from depositarai.catalog import embedding
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
-from depositarai.operations.catalog import chunks, projection, schema
+from depositarai.operations.catalog import chunks, schema, verify_projection
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.serialization import strict_json
 
@@ -56,7 +56,9 @@ def routed_lookup(client, candidate, active, current_identity):
     if bundle.embedding_identity not in (None, current_identity):
         return (lambda *_: None), 0
     index = catalog_index(bundle.bundle_id, active.get("generation"))
-    settings = projection._ok(client, "GET", "/" + index)[index]["settings"]
+    settings = verify_projection._ok(client, "GET", "/" + index)[index][
+        "settings"
+    ]
     _require(schema._settings(settings["index"]).get("blocks.write") == "true")
     targets = {row["dataset_id"]: row for row in candidate.documents}
     titles = {row["dataset_id"]: row["title"] for row in bundle.documents}
@@ -79,7 +81,9 @@ def routed_lookup(client, candidate, active, current_identity):
             else:
                 over_limit += 1
 
-    proof = projection.verify_vectors(client, bundle, index, capture=capture)
+    proof = verify_projection.verify_vectors(
+        client, bundle, index, capture=capture
+    )
     _require(proof["vectors_sha256"] == active["vectors_sha256"])
 
     def load(identifier, content):

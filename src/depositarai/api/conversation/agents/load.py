@@ -22,7 +22,7 @@ from depositarai.api.conversation.wire.agent_settings import (
     read_settings,
 )
 from depositarai.api.shared.model_service import read_key
-from depositarai.api.shared.setup_faults import SetupError
+from depositarai.api.shared.setup_errors import SetupError
 from depositarai.extension import Agent, Service, Tool
 
 from .catalog_search import CatalogSearch

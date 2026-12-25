@@ -16,15 +16,15 @@ from shutil import copyfile
 import pytest
 
 from depositarai.operations.deployment import (
-    chart_assets,
-    edge_tls_assets,
-    office_edge_config,
+    entry_settings,
+    office_proxy_config,
+    proxy_tls_config,
     tls,
 )
 from depositarai.operations.image_recipes import NGINX_BASE
 from tests.support.public_entry_images import office_vm_service
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
+pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
 ROOT = Path(__file__).resolve().parents[3]
 OFFICE_HOST = "office.example.test"
@@ -109,8 +109,8 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
     }.items():
         (edge_dir / key).symlink_to(source)
     vm_cert = (certs / "vm/client.crt").read_text()
-    assets = chart_assets.render(
-        chart_assets.K3sEntryPolicy(PUBLIC_ORIGIN, edge_dir),
+    assets = entry_settings.render(
+        entry_settings.K3sEntryPolicy(PUBLIC_ORIGIN, edge_dir),
         dns_service_ip=LOOPBACK,
         internal_cidrs=[f"{ORIGIN_POD_IP}/32"],
         office_peer=LOOPBACK,
@@ -149,7 +149,7 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
         entry["antibot-nginx.conf"]
         .replace("listen 8080;", f"listen {LOOPBACK}:{edge_port};")
         .replace(
-            f"listen {chart_assets.OFFICE_EDGE_PORT} ssl;",
+            f"listen {entry_settings.OFFICE_EDGE_PORT} ssl;",
             f"listen {LOOPBACK}:{hop_port} ssl;",
         )
         .replace("127.0.0.1:9443", f"{LOOPBACK}:{gateway_port}")
@@ -165,7 +165,7 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
 
 
 def render_vm(directory: Path, origin_port: int) -> str:
-    config = office_edge_config.render_vm(
+    config = office_proxy_config.render_vm(
         PUBLIC_ORIGIN,
         ORIGIN_HOST,
         LOOPBACK,
@@ -174,8 +174,8 @@ def render_vm(directory: Path, origin_port: int) -> str:
     )
     # The container mounts only the fixture tree. Use the same files that the
     # office VM mounts, with their contents available inside the fixture.
-    for name in ("vm-maintenance.js", edge_tls_assets.ABUSE_SCRIPT):
-        copyfile(edge_tls_assets.ASSETS / name, directory / name)
+    for name in ("vm-maintenance.js", proxy_tls_config.ABUSE_SCRIPT):
+        copyfile(proxy_tls_config.ASSETS / name, directory / name)
     return config.decode()
 
 
@@ -306,7 +306,7 @@ def test_k3s_office_preserves_client_address(tmp_path):
     # address for the origin Pod and the origin's Service hop.
     service = (
         "public-edge.depositarai-shadow.svc.cluster.local:"
-        f"{chart_assets.OFFICE_EDGE_PORT}"
+        f"{entry_settings.OFFICE_EDGE_PORT}"
     )
     assert f"set $office_edge {service};" in origin
     origin = origin.replace(

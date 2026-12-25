@@ -47,7 +47,7 @@ case "$1" in
     saved_ids=$(tail -n +7 "$directory/manifest")
     same "$saved_ids" "$actual_ids"
     case "$2" in
-      private-website-nginx | private-website-oss-policy)
+      website-nginx | entry-policy)
         tar --zstd -xf "$directory/node-modules.tar.zst" -C web
         ;;
       *) ;;

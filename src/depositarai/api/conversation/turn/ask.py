@@ -16,7 +16,7 @@ from depositarai.api.shared.answer_model import closed_object
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.ollama import LocalPlanner
+from depositarai.ollama import AnswerModelClient
 from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
@@ -591,7 +591,9 @@ def read_list(
     return earlier_topics.index(subject) + 1
 
 
-def generate(planner: LocalPlanner, request: PlannerRequest) -> dict[str, Any]:
+def generate(
+    planner: AnswerModelClient, request: PlannerRequest
+) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
     notes = OPEN_QUESTION * request.open_question
     notes += DOUBTED * request.doubted

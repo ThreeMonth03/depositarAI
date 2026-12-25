@@ -11,7 +11,7 @@ from depositarai.api.shared.admission import ScoreSession
 from .changes import condition_changes
 from .turn.roles import KINDS
 from .wire.condition_edits import ConditionEditRequest
-from .wire.planner_models import CommittedPlan
+from .wire.turn_plan import CommittedPlan
 from .wire.turn_replies import TurnResponse
 from .wire.types import TurnRequest
 

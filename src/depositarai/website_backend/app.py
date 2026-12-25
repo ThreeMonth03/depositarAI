@@ -22,13 +22,6 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
-from depositarai.http_server.abuse import (
-    RequestAudit,
-    SourcePseudonyms,
-    adopt_authenticated_id,
-    identify_source,
-    mark_event,
-)
 from depositarai.http_server.app_events import configured_events, observe_turn
 from depositarai.http_server.application import application
 from depositarai.http_server.body import (
@@ -36,6 +29,13 @@ from depositarai.http_server.body import (
     json_body,
     replay_body,
     request_headers,
+)
+from depositarai.http_server.request_audit import (
+    RequestAudit,
+    SourcePseudonyms,
+    adopt_authenticated_id,
+    identify_source,
+    mark_event,
 )
 from depositarai.http_server.responses import (
     asgi_response,

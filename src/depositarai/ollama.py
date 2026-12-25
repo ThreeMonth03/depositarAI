@@ -17,7 +17,7 @@ from depositarai.transport.http import HTTPRequest
 OPTIONS = {"num_ctx": 16384, "num_predict": 2048, "temperature": 0, "seed": 11}
 
 
-class LocalPlanner:
+class AnswerModelClient:
     """Generate with a pinned local model
     and the caller's prompt and schema.
     """

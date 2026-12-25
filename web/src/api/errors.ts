@@ -7,12 +7,12 @@ import { isPublicProblem } from "../generated/public-validators.mjs";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 
-export function record(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function optionalTrace(value: unknown): TraceStatus | undefined {
-  if (!record(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   // A code that this page doesn't know must not hide the trace beside it.
   const known = { ...value, error: { code: "unavailable" } };
   return isPublicProblem(known) ? known.trace : undefined;

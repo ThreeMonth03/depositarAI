@@ -4,13 +4,13 @@ import logging
 
 import pytest
 
-from depositarai.api.shared import setup_faults
+from depositarai.api.shared import setup_errors
 
 
 @pytest.fixture(autouse=True)
 def the_log_stays_as_it_was():
     root = logging.getLogger()
-    loggers = (root, setup_faults.LOGGER)
+    loggers = (root, setup_errors.LOGGER)
     levels, handlers = [logger.level for logger in loggers], [*root.handlers]
     yield
     root.handlers[:] = handlers

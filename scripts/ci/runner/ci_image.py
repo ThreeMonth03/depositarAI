@@ -332,7 +332,7 @@ def locked_packages(checkout: Path, identity: str) -> Path:
 # These lanes find their npm packages in the checkout.
 NPM_PROJECTS = {
     "duplication": "scripts/ci/source/jscpd",
-    "private-website-browser": "web",
+    "website-browser": "web",
     "web-specs": "web",
     "web-static": "web",
 }

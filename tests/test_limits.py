@@ -14,7 +14,10 @@ import pytest
 from depositarai.limits import LIMITS
 from depositarai.operations.image_recipes import ANUBIS_IMAGE
 from depositarai.reranker.contract import validate_request
-from depositarai.scope import OllamaAdapterError, OllamaScopeClassifier
+from depositarai.scope_classifier import (
+    OllamaAdapterError,
+    OllamaScopeClassifier,
+)
 
 ROOT = Path(__file__).parents[1]
 CHANGED = {

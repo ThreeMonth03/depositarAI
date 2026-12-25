@@ -95,10 +95,10 @@ the name to find the other side:
 
 | Name | Goes to | Function |
 | --- | --- | --- |
-| `scope` | Scope model | `run` in [worker.py] |
-| `conversation_…` | Answer model, for the subject check too on a site without a scope model. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation worker.py] |
+| `scope` | Scope model | `run` in [backend_operations.py] |
+| `conversation_…` | Answer model, for the subject check too on a site without a scope model. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
 | `retrieve` | OpenSearch and the embedding model | `search` in [index.py] |
-| `rerank` | Reranker | `run` in [worker.py] |
+| `rerank` | Reranker | `run` in [backend_operations.py] |
 
 ## Why did a search go wrong?
 
@@ -188,7 +188,7 @@ A new address such as `/api/example` needs a change in five places:
    only if it changes nothing.
 2. [public_models.py] and [public_reply.py]: describe the reply, add it to
    `PUBLIC_RESPONSES`, and set `public_reply` on the view.
-3. [edge_assets.py]: add a `route(…)`. Without it, the tests of the website server
+3. [gateway_config.py]: add a `route(…)`. Without it, the tests of the website server
    pass, but the public site answers 404.
 4. [http.conf] and [abuse.conf]: give the address a class for the logs.
 5. [endpoints.ts]: call it from the page.
@@ -233,8 +233,8 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [public_reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py
 [API app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py
 [middleware.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py
-[worker.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/worker.py
-[conversation worker.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py
+[backend_operations.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/backend_operations.py
+[conversation_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/conversation_backend.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
 [scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
@@ -249,6 +249,6 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
 [index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
-[edge_assets.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/edge_assets.py
+[gateway_config.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/gateway_config.py
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf

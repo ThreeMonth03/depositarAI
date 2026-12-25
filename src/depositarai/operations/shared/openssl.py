@@ -19,7 +19,7 @@ _CERTIFICATE = re.compile(
 )
 
 
-def openssl(
+def run(
     *arguments: str | os.PathLike[str], data: bytes | None = None
 ) -> bytes:
     try:
@@ -72,7 +72,7 @@ def certificates(raw, *, allow_other_pem=False):
 
 def expiry(pem):
     """Return one certificate's notAfter timestamp in UTC."""
-    end = openssl("x509", "-noout", "-enddate", data=pem)
+    end = run("x509", "-noout", "-enddate", data=pem)
     seconds = ssl.cert_time_to_seconds(
         end.decode("ascii").strip().removeprefix("notAfter=")
     )

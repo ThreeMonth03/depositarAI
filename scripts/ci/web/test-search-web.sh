@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Run one website job from scripts/ci/jobs.toml. private-website-fixture builds
+# Run one website job from scripts/ci/jobs.toml. website-fixture builds
 # the images that every other job tests, so run it first.
 set -euo pipefail
 job=${1:-}
-if [[ $# != 1 || $job != private-website-@(fixture|nginx|oss-*) ]]; then
-  echo 'Usage: test-search-web.sh private-website-{fixture|nginx|oss-policy-common|...}' >&2
+if [[ $# != 1 || $job != @(website-fixture|website-nginx|entry-*) ]]; then
+  echo 'Usage: test-search-web.sh {website-fixture|website-nginx|entry-policy-common|...}' >&2
   exit 64
 fi
 printf 'CI_SUITE suite=%s\n' "$job"
@@ -59,12 +59,12 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if [[ "$job" == private-website-fixture ]]; then
+if [[ "$job" == website-fixture ]]; then
   build_images "$PWD"
   exit 0
 fi
 browser_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
-if [[ "$job" == @(private-website-nginx|private-website-oss-policy) ]]; then
+if [[ "$job" == @(website-nginx|entry-policy) ]]; then
   # Start the bounded image check and download while the other steps run.
   python3 -B scripts/ci/images/registry.py background-pull "$browser_image" &
   browser_pull_pid=$!
@@ -72,11 +72,11 @@ fi
 if [[ -n "${CI_WEB_FIXTURE_ATTEMPT:-}" ]]; then
   bash scripts/ci/web/web-fixture.sh load "$job"
 fi
-if [[ "$job" == private-website-nginx ]]; then
+if [[ "$job" == website-nginx ]]; then
   run_browser_fixture "$ci_name" "$PWD" "$browser_image"
   exit 0
 fi
-if [[ "$job" == private-website-oss-policy-common ]]; then
+if [[ "$job" == entry-policy-common ]]; then
   begin_phase shared-sessions
   run_shared_sessions "$PWD"
 fi

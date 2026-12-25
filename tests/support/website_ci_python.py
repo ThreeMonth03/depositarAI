@@ -43,7 +43,7 @@ def pull_job_images():
     from scripts.ci.images import registry
     from scripts.ci.web import web_images
 
-    if job == "private-website-oss-policy":
+    if job == "entry-policy":
         start_work()
         fail_here()
     registry._Budget.sleep = lambda self, delay: None

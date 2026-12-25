@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 from depositarai.api.shared.stages import capture_stages, measure_model_call
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
-from depositarai.ollama import OPTIONS, LocalPlanner
+from depositarai.ollama import OPTIONS, AnswerModelClient
 from depositarai.transport.http import HTTPResponse
 
 
@@ -65,7 +65,7 @@ class OllamaTests(unittest.TestCase):
         transport = self.transport()
         schema = {"type": "object", "required": ["action"]}
         prompt = "Plan a dataset search with the supplied schema."
-        result = LocalPlanner(transport).generate(
+        result = AnswerModelClient(transport).generate(
             prompt, "找去年水質資料", schema, think="low"
         )
         chat_call = transport.send.call_args_list[1]
@@ -91,7 +91,7 @@ class OllamaTests(unittest.TestCase):
 
     def test_a_caller_can_ask_for_a_shorter_answer(self):
         transport = self.transport()
-        LocalPlanner(transport).generate("", "", {}, max_tokens=32)
+        AnswerModelClient(transport).generate("", "", {}, max_tokens=32)
         body = json.loads(transport.send.call_args.args[0].body)
         self.assertEqual({**OPTIONS, "num_predict": 32}, body["options"])
 
@@ -100,7 +100,9 @@ class OllamaTests(unittest.TestCase):
             results = [
                 measure_model_call(
                     "conversation_plan",
-                    LocalPlanner(self.transport(metrics=metrics)).generate,
+                    AnswerModelClient(
+                        self.transport(metrics=metrics)
+                    ).generate,
                     "system",
                     "PRIVATE-QUERY",
                     {},
@@ -127,13 +129,13 @@ class OllamaTests(unittest.TestCase):
     def test_wrong_model_digest_stops_before_chat(self):
         transport = self.transport(digest="wrong")
         with self.assertRaises(ValueError):
-            LocalPlanner(transport)
+            AnswerModelClient(transport)
         self.assertEqual(transport.send.call_count, 1)
 
     def test_truncation_and_unknown_stop_reason_are_incomplete(self):
         for reason in ("length", None, "unknown"):
             transport = self.transport(done_reason=reason)
-            result = LocalPlanner(transport).generate(
+            result = AnswerModelClient(transport).generate(
                 "prompt", "找去年水質資料", {}
             )
             self.assertEqual(result["status"], "incomplete")

@@ -42,7 +42,7 @@ from tests.integration.public_entry.session_fixture import (
 )
 from tests.support.public_entry_compose import PublicEntryConfig
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
+pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
 
 ROOT = repository_root()

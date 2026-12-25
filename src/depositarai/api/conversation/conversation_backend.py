@@ -1,11 +1,11 @@
-"""Run the conversation's model calls in the private worker process."""
+"""Run the conversation's model calls in the API backend."""
 
-from depositarai.api.retrieval.worker import RetrievalBackend
-from depositarai.api.retrieval.worker import run as retrieval_run
+from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
+from depositarai.api.retrieval.retrieval_backend import run as retrieval_run
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import record_model_call
-from depositarai.ollama import LocalPlanner
+from depositarai.ollama import AnswerModelClient
 
 from . import catalog_answers, file_quotes, second_opinion, translation
 from .agents import ask as agents
@@ -16,7 +16,7 @@ from .turn.ask import PlannerRequest, generate
 def plan(payload):
     """Return the planner's reply as text; the engine validates it."""
     result = generate(
-        LocalPlanner(ModelTransport("answer", keep_alive=-1)),
+        AnswerModelClient(ModelTransport("answer", keep_alive=-1)),
         PlannerRequest.model_validate(payload),
     )
     record_model_call("conversation_plan", result)

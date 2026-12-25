@@ -14,20 +14,20 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
-from depositarai.api import worker
+from depositarai.api import backend_operations
 from depositarai.api.retrieval.engine import (
     RetrievalEngine,
     rank_when_free,
 )
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
+from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
+from depositarai.api.retrieval.retrieval_backend import run as worker_run
 from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
     RetrievalResponse,
 )
-from depositarai.api.retrieval.worker import RetrievalBackend
-from depositarai.api.retrieval.worker import run as worker_run
 from depositarai.api.shared.admission import ScoreSession
 from depositarai.api.shared.backend import (
     BackendBusy,
@@ -1419,7 +1419,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         payload = {"query": "climate", "passages": ["fixture"]}
 
         def dispatch(operation, payload):
-            return worker.run(
+            return backend_operations.run(
                 operation, payload, SimpleNamespace(rerank_enabled=True)
             )
 
@@ -1452,9 +1452,11 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 SimpleNamespace(sleep=pause, timeout=asyncio.timeout),
             ),
             patch.object(backend, "dispatch", dispatch),
-            patch("depositarai.api.worker.UrllibTransport") as transport,
             patch(
-                "depositarai.api.worker.service_address",
+                "depositarai.api.backend_operations.UrllibTransport"
+            ) as transport,
+            patch(
+                "depositarai.api.backend_operations.service_address",
                 return_value="http://x",
             ),
         ):
@@ -1658,7 +1660,7 @@ class RetrievalBoundaryTests(unittest.TestCase):
 
 
 def test_the_worker_checks_an_area_by_its_members():
-    module = "depositarai.api.retrieval.worker."
+    module = "depositarai.api.retrieval.retrieval_backend."
     with (
         patch(module + "sealed_bundle", return_value=browse_bundle()),
         patch(module + "area_members", return_value={IDS[1]}),

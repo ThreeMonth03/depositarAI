@@ -54,7 +54,7 @@ export function isConditionField(value: string): value is ConditionField {
     value,
   );
 }
-export function placeKey(value: unknown): value is string {
+export function isPlaceKey(value: unknown): value is string {
   return (
     isMapArea(value) ||
     (typeof value === "string" &&

@@ -14,7 +14,7 @@ from depositarai.model_policy import (
     SCOPE_NUM_CTX,
     SCOPE_NUM_PREDICT,
 )
-from depositarai.scope import (
+from depositarai.scope_classifier import (
     _SCOPE_RECONSIDERATION_PROMPT,
     _SCOPE_SYSTEM_PROMPT,
     OllamaAdapterError,

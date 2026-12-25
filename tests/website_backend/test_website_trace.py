@@ -23,11 +23,11 @@ from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
-from depositarai.api.conversation.wire.planner_models import (
+from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_plan import (
     CatalogTurnPlan,
     TurnPlan,
 )
-from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import (
     AgentAnswer,
     TurnResponse,

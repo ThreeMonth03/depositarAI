@@ -37,7 +37,7 @@ from depositarai.api.retrieval.schemas import QueryContext
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.ollama import LocalPlanner
+from depositarai.ollama import AnswerModelClient
 from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
@@ -57,7 +57,7 @@ def rotated(places: int, values: Values) -> Values:
 
 
 def replay(
-    planner: LocalPlanner, turn: RecordedTurn, order: Order
+    planner: AnswerModelClient, turn: RecordedTurn, order: Order
 ) -> dict[str, Any]:
     """Run one turn and account for everything the planner returned."""
     query = checked_query(turn.query)
@@ -108,7 +108,7 @@ def read_turns(lines: Iterable[str]) -> Iterator[RecordedTurn]:
 
 
 def main(
-    argv: Sequence[str] | None = None, planner: LocalPlanner | None = None
+    argv: Sequence[str] | None = None, planner: AnswerModelClient | None = None
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("turns", type=Path, help="JSONL file of turns")
@@ -122,7 +122,9 @@ def main(
     )
     args = parser.parse_args(argv)
     turns = list(read_turns(args.turns.read_text("utf-8").split("\n")))
-    planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
+    planner = planner or AnswerModelClient(
+        ModelTransport("answer", keep_alive=-1)
+    )
     order = partial(rotated, args.rotate_enums)
     failed = 0
     # Without a clock, 去年 and other relative periods only reach a notice.

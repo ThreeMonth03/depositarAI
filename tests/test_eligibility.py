@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from depositarai import eligibility
-from depositarai.api.shared import catalog, setup_faults
+from depositarai.api.shared import catalog, setup_errors
 
 ID = "11111111-1111-4111-8111-111111111111"
 OTHER = "22222222-2222-4222-8222-222222222222"
@@ -126,7 +126,7 @@ class ReaderTests(unittest.TestCase):
         settings = Mock(eligibility_root=self.root)
         good = eligibility.encode(1, {ID: ENTRY})
         self.addCleanup(catalog.clear)
-        with self.assertLogs(setup_faults.LOGGER) as logs:
+        with self.assertLogs(setup_errors.LOGGER) as logs:
             for raw in (
                 None,
                 good[:-1],

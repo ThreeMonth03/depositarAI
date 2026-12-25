@@ -203,7 +203,9 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
 )
 class BackendDispatchTests(unittest.TestCase):
     def test_retrieval_loads_settings_per_call(self):
-        module = importlib.import_module("depositarai.api.retrieval.worker")
+        module = importlib.import_module(
+            "depositarai.api.retrieval.retrieval_backend"
+        )
         with (
             patch.object(module, "run", return_value={"ok": True}) as run,
             patch.object(Settings, "from_environment") as settings,
@@ -214,7 +216,9 @@ class BackendDispatchTests(unittest.TestCase):
             run.assert_called_once_with("ready", {}, settings.return_value)
 
     def test_conversation_plan_keeps_settings_and_retrieval_unloaded(self):
-        module = importlib.import_module("depositarai.api.conversation.worker")
+        module = importlib.import_module(
+            "depositarai.api.conversation.conversation_backend"
+        )
         plan = Mock(return_value={"kind": "clarify"})
         with (
             patch.dict(module.MODEL_TASKS, conversation_plan=plan),
@@ -230,7 +234,9 @@ class BackendDispatchTests(unittest.TestCase):
         settings.assert_not_called()
 
     def test_conversation_delegation_preserves_allowlist(self):
-        module = importlib.import_module("depositarai.api.conversation.worker")
+        module = importlib.import_module(
+            "depositarai.api.conversation.conversation_backend"
+        )
         backend = module.ConversationBackend()
         task = Mock()
         tasks = dict.fromkeys(module.MODEL_TASKS, task)

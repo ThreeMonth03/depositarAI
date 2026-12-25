@@ -8,7 +8,7 @@ from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import current_trace, measure_model_call
-from depositarai.ollama import LocalPlanner
+from depositarai.ollama import AnswerModelClient
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
 
@@ -151,7 +151,9 @@ def generate(payload, planner=None, settings=None):
     )
     timing = {"overview_metadata": _elapsed(tick)}
 
-    planner = planner or LocalPlanner(ModelTransport("summary", keep_alive=-1))
+    planner = planner or AnswerModelClient(
+        ModelTransport("summary", keep_alive=-1)
+    )
     result = measure_model_call(
         "conversation_overview",
         planner.generate,

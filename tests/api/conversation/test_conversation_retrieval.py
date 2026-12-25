@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from depositarai import eligibility
-from depositarai.api import worker as api_worker
+from depositarai.api import backend_operations
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.places.matching import resolve_area
@@ -22,11 +22,11 @@ from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.retrieval.schemas import (
     CALIBRATED_RELEVANCE_FLOOR,
     RetrievalResponse,
 )
-from depositarai.api.retrieval.worker import RetrievalBackend
 from depositarai.api.shared import catalog
 from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
@@ -167,11 +167,13 @@ class ColleagueSearchTests(unittest.TestCase):
         query = "只查看公開的 CSV 資料"
         keys = {IDS[0]: (IDS[0], "uuid")}
         with (
-            patch.object(api_worker, "public_keys", return_value=keys),
-            patch.object(api_worker, "ModelTransport"),
-            patch.object(api_worker, "OllamaScopeClassifier") as factory,
+            patch.object(backend_operations, "public_keys", return_value=keys),
+            patch.object(backend_operations, "ModelTransport"),
+            patch.object(
+                backend_operations, "OllamaScopeClassifier"
+            ) as factory,
         ):
-            api_worker.run(
+            backend_operations.run(
                 "scope",
                 {
                     "query": f"先前查找：{IDS[0]}，本輪要求：{query}",
@@ -1815,7 +1817,7 @@ class ConversationRetrievalTests(unittest.TestCase):
                 Settings, "from_environment", return_value=fixture.settings
             ),
             patch(
-                "depositarai.api.worker.service_address",
+                "depositarai.api.backend_operations.service_address",
                 return_value="http://%s:%d" % server.server_address,
             ),
         ):

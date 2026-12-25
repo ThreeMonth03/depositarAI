@@ -3,7 +3,7 @@
 import asyncio
 
 from depositarai.api.conversation import catalog_answers
-from depositarai.api.conversation.file_grounding import stated_formats
+from depositarai.api.conversation.format_wording import stated_formats
 from depositarai.catalog.errors import BundleError
 from depositarai.eligibility import EligibilityError
 

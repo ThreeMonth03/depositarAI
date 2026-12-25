@@ -10,14 +10,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from depositarai.api import worker
+from depositarai.api import backend_operations
 from depositarai.api.conversation.app import create_app
-from depositarai.api.shared import catalog, setup_faults
+from depositarai.api.shared import catalog, setup_errors
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
-from depositarai.api.shared.setup_faults import SetupError
+from depositarai.api.shared.setup_errors import SetupError
 from depositarai.catalog.errors import BundleError
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
@@ -207,7 +207,9 @@ class WorkerReadinessTests(unittest.TestCase):
         self.query.side_effect = lambda payload, _settings: report(
             payload["query"], count=1, conditions=payload["conditions"]
         )
-        self.models = self.patch("depositarai.api.worker.ModelTransport")
+        self.models = self.patch(
+            "depositarai.api.backend_operations.ModelTransport"
+        )
         self.models.return_value.pinned = True
         self.models.return_value.send.return_value = SimpleNamespace(
             status=200,
@@ -215,9 +217,11 @@ class WorkerReadinessTests(unittest.TestCase):
                 {
                     "models": [
                         {
-                            "name": worker.OllamaScopeClassifier.model,
+                            "name": (
+                                backend_operations.OllamaScopeClassifier.model
+                            ),
                             "digest": (
-                                worker.OllamaScopeClassifier.model_digest
+                                backend_operations.OllamaScopeClassifier.model_digest
                             ),
                         },
                         {
@@ -228,9 +232,13 @@ class WorkerReadinessTests(unittest.TestCase):
                 }
             ).encode(),
         )
-        self.peer = self.patch("depositarai.api.worker.service_address")
+        self.peer = self.patch(
+            "depositarai.api.backend_operations.service_address"
+        )
         self.peer.return_value = "http://172.18.0.4:8001"
-        self.health = self.patch("depositarai.api.worker.UrllibTransport")
+        self.health = self.patch(
+            "depositarai.api.backend_operations.UrllibTransport"
+        )
         self.health.return_value.send.return_value = SimpleNamespace(
             status=200,
             url="http://172.18.0.4:8001/healthz",
@@ -250,7 +258,7 @@ class WorkerReadinessTests(unittest.TestCase):
     ):
         for conditions in ({}, {"formats": formats(["CSV"])}):
             payload = {"query": "水質", "top_k": 5, "conditions": conditions}
-            value = worker.run("retrieve", payload, self.settings)
+            value = backend_operations.run("retrieve", payload, self.settings)
             self.assertEqual(
                 value, report("水質", count=1, conditions=conditions)
             )
@@ -263,7 +271,7 @@ class WorkerReadinessTests(unittest.TestCase):
         self,
     ):
         self.assertEqual(
-            worker.run("ready", {}, self.settings),
+            backend_operations.run("ready", {}, self.settings),
             {"ready": True, "documents": 5, "reranker_ready": True},
         )
         self.assertEqual(
@@ -303,7 +311,9 @@ class WorkerReadinessTests(unittest.TestCase):
 
     def test_a_model_elsewhere_is_not_asked_so_no_quota_is_used(self):
         self.models.return_value.pinned = False
-        self.assertTrue(worker.run("ready", {}, self.settings)["ready"])
+        self.assertTrue(
+            backend_operations.run("ready", {}, self.settings)["ready"]
+        )
         self.models.return_value.send.assert_not_called()
 
     def test_either_index_probe_failure_stops_before_models_and_health(self):
@@ -312,16 +322,16 @@ class WorkerReadinessTests(unittest.TestCase):
                 self.query.reset_mock()
                 self.query.side_effect = results
                 with self.assertRaises(ValueError):
-                    worker.run("ready", {}, self.settings)
+                    backend_operations.run("ready", {}, self.settings)
                 self.assertEqual(self.query.call_count, len(results))
                 self.models.assert_not_called()
                 self.health.assert_not_called()
 
     def test_a_reason_is_logged_once_until_it_changes(self):
-        setup_faults._reasons.clear()
-        wrong = setup_faults.SetupError("index binding: bundle_id: expected x")
+        setup_errors._reasons.clear()
+        wrong = setup_errors.SetupError("index binding: bundle_id: expected x")
         missing = FileNotFoundError(2, "geheim", "/geheim/binding.json")
-        with self.assertLogs(setup_faults.LOGGER) as logs:
+        with self.assertLogs(setup_errors.LOGGER) as logs:
             for error in (
                 wrong,
                 wrong,
@@ -337,7 +347,7 @@ class WorkerReadinessTests(unittest.TestCase):
                 self.query.side_effect = error
                 self.query.return_value = {}
                 with suppress(ValueError, OSError, BundleError):
-                    worker.run("ready", {}, self.settings)
+                    backend_operations.run("ready", {}, self.settings)
         self.assertEqual(
             [
                 "not ready: index binding: bundle_id: expected x",
@@ -353,19 +363,21 @@ class WorkerReadinessTests(unittest.TestCase):
     def test_keyword_fallback_cannot_become_ready(self):
         self.query.side_effect = [{"vector_fallback": True}]
         with self.assertRaisesRegex(ValueError, "required vector recall"):
-            worker.run("ready", {}, self.settings)
+            backend_operations.run("ready", {}, self.settings)
         self.models.assert_not_called()
 
     def test_model_identity_failure_cannot_become_ready(self):
         self.models.return_value.send.return_value.body = b'{"models":[]}'
         with self.assertRaisesRegex(ValueError, "model identity mismatch"):
-            worker.run("ready", {}, self.settings)
+            backend_operations.run("ready", {}, self.settings)
         self.assertEqual(self.query.call_count, 2)
         self.health.assert_not_called()
 
     def test_a_site_without_a_scope_model_becomes_ready(self):
         with patch.dict(os.environ, SEARCH_API_SCOPE_USE="answer"):
-            self.assertTrue(worker.run("ready", {}, self.settings)["ready"])
+            self.assertTrue(
+                backend_operations.run("ready", {}, self.settings)["ready"]
+            )
         self.assertEqual([call("answer")], self.models.call_args_list)
 
     def test_a_wrong_setting_for_the_check_is_named_without_its_text(self):
@@ -373,14 +385,14 @@ class WorkerReadinessTests(unittest.TestCase):
             patch.dict(os.environ, SEARCH_API_SCOPE_USE="geheim"),
             self.assertRaises(SetupError) as raised,
         ):
-            worker.run("ready", {}, self.settings)
+            backend_operations.run("ready", {}, self.settings)
         self.assertIn("SEARCH_API_SCOPE_USE", str(raised.exception))
         self.assertNotIn("geheim", str(raised.exception))
 
     def test_reranker_failure_remains_an_explicit_optional_degradation(self):
         self.health.return_value.send.side_effect = TimeoutError("PRIVATE")
         self.assertEqual(
-            worker.run("ready", {}, self.settings),
+            backend_operations.run("ready", {}, self.settings),
             {"ready": True, "documents": 5, "reranker_ready": False},
         )
 
@@ -420,11 +432,11 @@ class WorkerReadinessTests(unittest.TestCase):
             events.attach_mock(mock, name)
         settings = ObservedSettings()
         self.assertEqual(
-            worker.run("ready", {}, settings),
+            backend_operations.run("ready", {}, settings),
             {"ready": True, "documents": 5, "reranker_ready": True},
         )
-        tags = worker.HTTPRequest(
-            "GET", worker.OLLAMA_BASE_URL + "/api/tags", ()
+        tags = backend_operations.HTTPRequest(
+            "GET", backend_operations.OLLAMA_BASE_URL + "/api/tags", ()
         )
         self.assertEqual(
             events.mock_calls,
@@ -465,11 +477,11 @@ class WorkerReadinessTests(unittest.TestCase):
                 call.peer("reranker", 8001),
                 call.health(),
                 call.health().send(
-                    worker.HTTPRequest(
+                    backend_operations.HTTPRequest(
                         "GET", "http://172.18.0.4:8001/healthz", ()
                     ),
                     timeout=2,
-                    max_bytes=worker.MAX_RESPONSE_BYTES,
+                    max_bytes=backend_operations.MAX_RESPONSE_BYTES,
                 ),
             ],
         )
@@ -484,7 +496,7 @@ class WorkerReadinessTests(unittest.TestCase):
             rerank_enabled=False,
         )
         self.assertEqual(
-            worker.run("ready", {}, disabled),
+            backend_operations.run("ready", {}, disabled),
             {"ready": True, "documents": 5},
         )
         error = RuntimeError("flag unavailable")
@@ -498,7 +510,7 @@ class WorkerReadinessTests(unittest.TestCase):
                 raise error
 
         with self.assertRaises(RuntimeError) as caught:
-            worker.run("ready", {}, InvalidFlag())
+            backend_operations.run("ready", {}, InvalidFlag())
         self.assertIs(caught.exception, error)
         self.assertEqual(self.query.call_count, 4)
         self.assertEqual(self.models.call_count, 4)
@@ -509,7 +521,7 @@ class WorkerReadinessTests(unittest.TestCase):
         error = ValueError("catalog unavailable")
         self.bundle.side_effect = error
         with self.assertRaises(ValueError) as caught:
-            worker.run("ready", {}, self.settings)
+            backend_operations.run("ready", {}, self.settings)
         self.assertIs(caught.exception, error)
         self.query.assert_not_called()
         self.models.assert_not_called()
@@ -542,11 +554,13 @@ class ConversationStartupTests(unittest.TestCase):
                 catalog, "public_key_index", wraps=catalog.public_key_index
             ) as build_index,
             patch.object(
-                worker, "_ready", return_value={"ready": True, "documents": 8}
+                backend_operations,
+                "_ready",
+                return_value={"ready": True, "documents": 8},
             ) as ready,
-            patch.object(worker, "ModelTransport"),
+            patch.object(backend_operations, "ModelTransport"),
             patch.object(
-                worker.OllamaScopeClassifier,
+                backend_operations.OllamaScopeClassifier,
                 "assess",
                 return_value={"decision": "unsafe"},
             ) as assess,

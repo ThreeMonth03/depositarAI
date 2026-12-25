@@ -589,11 +589,12 @@ class ResourceBatchCLITests(unittest.TestCase):
     def assert_lifecycle_profile_dispatch(self, command, action, *options):
         from unittest.mock import patch
 
-        from depositarai.operations import cli, lifecycle
+        from depositarai.operations import cli
+        from depositarai.operations.metadata_sync import stage_catalog
 
         with (
             patch.object(
-                lifecycle, action, return_value={"status": "ready"}
+                stage_catalog, action, return_value={"status": "ready"}
             ) as run,
             redirect_stdout(io.StringIO()),
         ):
@@ -639,13 +640,14 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
         from unittest.mock import patch
 
-        from depositarai.operations import cli, lifecycle
+        from depositarai.operations import cli
+        from depositarai.operations.metadata_sync import stage_catalog
 
         for command, action in (("stage-catalog", "sync_metadata"),):
             for selection in ([], ["--profile-file", EXISTING]):
                 with (
                     self.subTest(command=command, selection=selection),
-                    patch.object(lifecycle, action) as run,
+                    patch.object(stage_catalog, action) as run,
                     redirect_stderr(io.StringIO()),
                 ):
                     with self.assertRaises(SystemExit) as caught:
@@ -665,7 +667,6 @@ class ResourceBatchCLITests(unittest.TestCase):
 
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
-        from depositarai.operations import lifecycle_errors
         from depositarai.operations.documents import (
             batches,
             controller,
@@ -673,10 +674,11 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             extractor,
             sets,
         )
+        from depositarai.operations.metadata_sync import errors
 
         return (
             (
-                lifecycle_errors.ProductLifecycleError,
+                errors.ProductLifecycleError,
                 "product_candidate_invalid",
                 None,
             ),
@@ -798,11 +800,11 @@ class OperatorErrorOwnerTests(unittest.TestCase):
 
         for owner in (
             "untrusted.fixture.side_effect",
-            "depositarai.operations.lifecycle_errors.extra",
+            "depositarai.operations.metadata_sync.errors.extra",
             None,
             17,
-            ["depositarai.operations.lifecycle_errors"],
-            HostileOwner("depositarai.operations.lifecycle_errors"),
+            ["depositarai.operations.metadata_sync.errors"],
+            HostileOwner("depositarai.operations.metadata_sync.errors"),
         ):
             foreign = type(
                 "ProductLifecycleError", (ValueError,), {"__module__": owner}

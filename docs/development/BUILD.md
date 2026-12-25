@@ -63,7 +63,7 @@ Dependabot can't change these, because each of them stands in more than one file
 | Python, Node, uv | `tools.env` and every `FROM` line that uses them |
 | Ubuntu | The base of the CI image, the `[ci]` list, and in `tools.env` the address of Python and the Docker packages |
 | nginx | `deploy/docker/web-nginx/Dockerfile` and `deploy/edge-tls/vm.compose.json` |
-| Chromium | After an update of `@playwright/test`: Chromium in `tools.env`, and the Playwright image in `scripts/ci/web/test-search-web.sh`. The check `private-website-browser` names the new build. |
+| Chromium | After an update of `@playwright/test`: Chromium in `tools.env`, and the Playwright image in `scripts/ci/web/test-search-web.sh`. The check `website-browser` names the new build. |
 | Java | The base image, only from one long-term release to the next |
 | Redis | The base image, after you have read the comment about old files |
 
@@ -182,7 +182,7 @@ or `.bash`.
 run depends on the files that changed:
 
 - The Python tests and `lint` always run.
-- `docs` runs for the handbook, `private-website-browser` for the page and for the Python code
+- `docs` runs for the handbook, `website-browser` for the page and for the Python code
   behind it. The patterns are in `scripts/ci/runner/changed_scope.py`.
 - Images are built and scanned if something changed that goes into them.
 

@@ -7,7 +7,7 @@
 | --- | --- |
 | `agents` | [agents/cli.py](agents/cli.py) |
 | `install` | [deployment/install/run.py](deployment/install/run.py) |
-| `stage-catalog` | [lifecycle.py](lifecycle.py) and [metadata_sync/](metadata_sync/sync.py) |
+| `stage-catalog` | [metadata_sync/stage_catalog.py](metadata_sync/stage_catalog.py) and [metadata_sync/](metadata_sync/sync.py) |
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |
 | `k3s-difference` | [deployment/refresh/difference.py](deployment/refresh/difference.py) |
 | `withdrawals` | [deployment/refresh/visibility.py](deployment/refresh/visibility.py) |

@@ -31,7 +31,7 @@ from tests.support.public_entry_antibot import (
 )
 from tests.support.public_entry_images import PROBE_IMAGE
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy")
+pytestmark = pytest.mark.docker(job="entry-policy")
 
 FIXTURES = Path(__file__).with_name("fixtures")
 

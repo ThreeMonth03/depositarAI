@@ -19,7 +19,7 @@ PATH_SCOPES = {
         ".github/workflows/ci.yml",
     ),
     # The website, and the parts of search that its fixture runs.
-    "private-website-browser": (
+    "website-browser": (
         "web/**",
         "src/depositarai/**",
         "tests/support/**",

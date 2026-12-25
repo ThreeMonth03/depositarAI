@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from depositarai.operations.deployment import chart_assets, edge_assets, tls
+from depositarai.operations.deployment import (
+    entry_settings,
+    gateway_config,
+    tls,
+)
 from depositarai.operations.deployment.public_entry.policy import (
     MODE_OPEN_FILE,
     QUOTA_DEFAULTS,
@@ -27,13 +31,13 @@ from depositarai.operations.shared.paths import repository_root
 
 def entry(**settings):
     """Render the files of the entry for an ``entryPolicy``."""
-    policy = chart_assets.K3sEntryPolicy(
+    policy = entry_settings.K3sEntryPolicy(
         "https://office.example.test",
         Path("/fixture/tls"),
         **validate_entry_policy(settings),
     )
     with patch.object(tls, "certificate_serial", return_value="AA"):
-        return chart_assets.render(
+        return entry_settings.render(
             policy,
             dns_service_ip="203.0.113.53",
             internal_cidrs=["203.0.113.0/25"],
@@ -362,7 +366,7 @@ class PublicEntryTests(unittest.TestCase):
             with self.subTest(route=name):
                 upstream = route["upstream"]
                 self.assertEqual("https", upstream["scheme"])
-                node = f"web-nginx:{edge_assets.PUBLIC_GATEWAY_PORT}"
+                node = f"web-nginx:{gateway_config.PUBLIC_GATEWAY_PORT}"
                 self.assertEqual({node: 1}, upstream["nodes"])
                 idle_timeout = upstream["keepalive_pool"]["idle_timeout"]
                 self.assertEqual(idle_timeout, 4)

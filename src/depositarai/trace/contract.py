@@ -6,7 +6,7 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 
-from depositarai.api.conversation.wire.planner_models import (
+from depositarai.api.conversation.wire.turn_plan import (
     CommittedPlan,
     TurnPlan,
 )

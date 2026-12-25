@@ -8,19 +8,20 @@ from pathlib import Path
 
 from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.operations.lifecycle_errors import ProductLifecycleError
-from depositarai.operations.metadata_sync import options
-from depositarai.operations.metadata_sync import sync as catalog_sync
 from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,
 )
-from depositarai.operations.state import (
+from depositarai.site import SITE
+
+from . import options
+from . import sync as catalog_sync
+from .errors import ProductLifecycleError
+from .receipts import (
     locked_state,
     operation,
     sync_failure_name,
 )
-from depositarai.site import SITE
 
 ROOT = repository_root()
 

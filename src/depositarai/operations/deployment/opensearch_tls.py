@@ -9,7 +9,7 @@ import sys
 from ipaddress import ip_address
 
 from depositarai import private_io
-from depositarai.operations.shared import tls
+from depositarai.operations.shared import openssl
 from depositarai.serialization import strict_json
 
 CA_CERT = "root-ca.pem"
@@ -25,8 +25,8 @@ MAX_SECRET_JSON = 2 * 1024**2
 
 def create_ca(directory):
     """Create a ten-year P-256 root in a new private directory."""
-    with tls.new_directory(directory):
-        tls.openssl(
+    with openssl.new_directory(directory):
+        openssl.run(
             "req",
             "-x509",
             "-newkey",
@@ -74,11 +74,11 @@ def issue_node(ca, directory, *, dns_name, loopback_ip):
             descriptor, CA_KEY, mode=0o600, max_bytes=64 * 1024
         )
         ca_cert = private_io.read_file(
-            descriptor, CA_CERT, mode=0o600, max_bytes=tls.CERT_LIMIT
+            descriptor, CA_CERT, mode=0o600, max_bytes=openssl.CERT_LIMIT
         )
     finally:
         os.close(descriptor)
-    with tls.new_directory(directory):
+    with openssl.new_directory(directory):
         _sign_node(ca_cert, ca_key, directory, dns_name, extensions)
 
 
@@ -89,7 +89,7 @@ def _sign_node(ca_cert, ca_key, directory, dns_name, extensions):
     node = directory / NODE_CERT
     issuer.write_bytes(ca_cert)
     config.write_text(extensions, encoding="ascii")
-    tls.openssl(
+    openssl.run(
         "req",
         "-new",
         "-newkey",
@@ -103,7 +103,7 @@ def _sign_node(ca_cert, ca_key, directory, dns_name, extensions):
         "-out",
         request,
     )
-    tls.openssl(
+    openssl.run(
         "x509",
         "-req",
         "-in",
@@ -123,11 +123,11 @@ def _sign_node(ca_cert, ca_key, directory, dns_name, extensions):
         node,
         data=ca_key,
     )
-    tls.openssl(
+    openssl.run(
         "verify", "-CAfile", issuer, "-verify_hostname", dns_name, node
     )
-    [root] = tls.certificates(ca_cert)
-    if tls.expiry(node.read_bytes()) > tls.expiry(root):
+    [root] = openssl.certificates(ca_cert)
+    if openssl.expiry(node.read_bytes()) > openssl.expiry(root):
         raise ValueError("index_tls_issuer_expires_before_node")
     for file in (request, config, issuer):
         file.unlink()
@@ -145,25 +145,28 @@ def build_bundle(old, new, output):
     """Write the distinct old and new roots in transition order."""
     roots = []
     for path in (old, new):
-        [pem] = tls.certificates(read_bounded(path, tls.CERT_LIMIT))
-        constraints = tls.openssl(
+        [pem] = openssl.certificates(read_bounded(path, openssl.CERT_LIMIT))
+        constraints = openssl.run(
             "x509", "-noout", "-ext", "basicConstraints", data=pem
         )
         if b"CA:TRUE" not in constraints:
             raise ValueError("index_tls_expected_ca")
-        tls.openssl(
+        openssl.run(
             "verify", "-check_ss_sig", "-CAfile", path, "/dev/stdin", data=pem
         )
         roots.append(pem)
     if (
-        len({tls.openssl("x509", "-outform", "DER", data=p) for p in roots})
+        len({openssl.run("x509", "-outform", "DER", data=p) for p in roots})
         != 2
     ):
         raise ValueError("index_tls_duplicate_root")
     directory = private_io.open_directory(output.parent)
     try:
         private_io.write_file(
-            directory, output.name, b"".join(roots), max_bytes=tls.CERT_LIMIT
+            directory,
+            output.name,
+            b"".join(roots),
+            max_bytes=openssl.CERT_LIMIT,
         )
     finally:
         os.close(directory)
@@ -191,7 +194,7 @@ def expiry_rows(raw, *, secret):
     rows = []
     for key, value in sorted(data.items()):
         pem = base64.b64decode(value, validate=True)
-        if tls.CERT_BEGIN in pem:
+        if openssl.CERT_BEGIN in pem:
             rows.extend(_expiry_rows(pem, secret=name, key=key))
     return rows
 
@@ -201,10 +204,10 @@ def _expiry_rows(raw, **identity):
         {
             **identity,
             "certificate": index,
-            "expires_at": tls.expiry(pem).isoformat(),
+            "expires_at": openssl.expiry(pem).isoformat(),
         }
         for index, pem in enumerate(
-            tls.certificates(raw, allow_other_pem=True), start=1
+            openssl.certificates(raw, allow_other_pem=True), start=1
         )
     ]
 

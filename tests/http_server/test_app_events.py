@@ -14,11 +14,6 @@ from unittest.mock import patch
 from depositarai.api.retrieval.schemas import CatalogCondition, Conditions
 from depositarai.api.shared.schemas import Feedback
 from depositarai.http_server import app_events
-from depositarai.http_server.abuse import (
-    RequestAudit,
-    adopt_authenticated_id,
-    correlation_headers,
-)
 from depositarai.http_server.app_events import (
     AppEventSink,
     InteractionEvent,
@@ -26,6 +21,11 @@ from depositarai.http_server.app_events import (
     configured_events,
     observe_turn,
     redact,
+)
+from depositarai.http_server.request_audit import (
+    RequestAudit,
+    adopt_authenticated_id,
+    correlation_headers,
 )
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.upstream import Upstream

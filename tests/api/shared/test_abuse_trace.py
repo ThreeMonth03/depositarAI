@@ -30,7 +30,7 @@ from depositarai.api.conversation import app as conversation_api
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.config import Settings
-from depositarai.http_server.abuse import (
+from depositarai.http_server.request_audit import (
     SourcePseudonyms,
     adopt_authenticated_id,
     mark_event,
@@ -694,11 +694,11 @@ class SourcePseudonymTests(unittest.TestCase):
         first, second = b"\x01" * 32, b"\x02" * 32
         with (
             patch(
-                "depositarai.http_server.abuse.asyncio.get_running_loop",
+                "depositarai.http_server.request_audit.asyncio.get_running_loop",
                 return_value=loop,
             ),
             patch(
-                "depositarai.http_server.abuse.secrets.token_bytes",
+                "depositarai.http_server.request_audit.secrets.token_bytes",
                 side_effect=[first, second],
             ),
         ):

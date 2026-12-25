@@ -34,7 +34,7 @@ from depositarai.catalog.bundle import (
 from depositarai.catalog.coverage import file_years, title_coverage
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.policy import recipe_source_identity
-from depositarai.conditions import index_filters
+from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts
 
@@ -831,7 +831,7 @@ class CatalogBundleTests(unittest.TestCase):
             },
             bundle.condition_values,
         )
-        projected = index_filters.metadata(
+        projected = index_fields.metadata(
             bundle.condition_metadata[UUID_1], bundle.bundle_id
         )
         self.assertEqual(["Research Lab"], projected["publisher"])
@@ -1422,14 +1422,14 @@ class CatalogBundleTests(unittest.TestCase):
         )
         with self.assertRaises(TypeError):
             metadata["resource_evidence"][0]["declared"] = "ZIP"
-        projected = index_filters.metadata(metadata, bundle.bundle_id)
+        projected = index_fields.metadata(metadata, bundle.bundle_id)
         self.assertEqual(
             projected["extensions"], ["csv", "csv.gz", "gz", "xabc123", "zip"]
         )
         self.assertFalse(projected["extensions_complete"])
         self.assertFalse(projected["formats_complete"])
         self.assertTrue(projected["format_ZIP"] and projected["format_SHP"])
-        self.assertEqual(projected["schema"], index_filters.VERSION)
+        self.assertEqual(projected["schema"], index_fields.VERSION)
 
     def test_format_labels_and_conflicts_leave_embedding_text_as_declared(
         self,
@@ -1527,7 +1527,7 @@ class CatalogBundleTests(unittest.TestCase):
         )
         # The declared coverage stays 2020; the years are separate evidence.
         self.assertEqual(metadata["temporal"]["start"], "2020-01-01")
-        projected = index_filters.metadata(metadata, bundle.bundle_id)
+        projected = index_fields.metadata(metadata, bundle.bundle_id)
         self.assertEqual(
             projected["file_years_outside_coverage"],
             [1950, 1990, 2007, 2008, 2023, 2025, 2026],
@@ -1572,7 +1572,7 @@ class CatalogBundleTests(unittest.TestCase):
                 dict(metadata["title_coverage"]),
                 {"start": "2025-05", "end": "2025-05"},
             )
-            projected = index_filters.metadata(metadata, bundle.bundle_id)
+            projected = index_fields.metadata(metadata, bundle.bundle_id)
             self.assertEqual(projected["time_status"], status)
             self.assertEqual(project(metadata)["time_source"], source)
         # Only the dataset without declared dates takes May 2025.

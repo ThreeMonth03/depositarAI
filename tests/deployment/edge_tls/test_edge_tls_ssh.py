@@ -21,7 +21,7 @@ from threading import Thread
 import pytest
 
 from depositarai.operations.deployment import edge_tls_ssh, edge_tls_ssh_stdio
-from depositarai.operations.deployment.edge_tls_assets import ASSETS, LOOPBACK
+from depositarai.operations.deployment.proxy_tls_config import ASSETS, LOOPBACK
 
 SSHD = "/usr/sbin/sshd"
 

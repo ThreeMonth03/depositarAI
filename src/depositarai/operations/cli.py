@@ -67,15 +67,15 @@ SITE_NAMES = {
 
 
 def _lifecycle_error_policy(_owner):
-    from depositarai.operations import lifecycle_errors
+    from depositarai.operations.metadata_sync import errors
 
-    return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
+    return errors.ProductLifecycleError, errors.ERROR_CODES
 
 
 def _state_error_policy(_owner):
-    from depositarai.operations import state
+    from depositarai.operations.metadata_sync import receipts
 
-    return state.ProductStateError, state.ERROR_CODES
+    return receipts.ProductStateError, receipts.ERROR_CODES
 
 
 def _document_error_policy(owner):
@@ -107,8 +107,14 @@ def _document_error_policy(owner):
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
-    "depositarai.operations.lifecycle_errors": (None, _lifecycle_error_policy),
-    "depositarai.operations.state": (None, _state_error_policy),
+    "depositarai.operations.metadata_sync.errors": (
+        None,
+        _lifecycle_error_policy,
+    ),
+    "depositarai.operations.metadata_sync.receipts": (
+        None,
+        _state_error_policy,
+    ),
     "depositarai.operations.documents.extractor": (
         frozenset({"profile-resources"}),
         _document_error_policy,
@@ -335,14 +341,14 @@ def parser():
 
 
 def _sync_report(options):
-    from depositarai.operations import lifecycle
+    from depositarai.operations.metadata_sync import stage_catalog
 
     baseline = (
         (options.baseline_bundle, options.baseline_manifest_sha256)
         if options.baseline_bundle
         else None
     )
-    return lifecycle.sync_metadata(
+    return stage_catalog.sync_metadata(
         options.state_root,
         cache_ttl_seconds=options.cache_ttl_seconds,
         snapshot=options.snapshot,

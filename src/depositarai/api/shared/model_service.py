@@ -20,7 +20,7 @@ from depositarai.secrets import SERVICE_KEY, read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.http import ADDRESS, HTTPRequest
 
-from .setup_faults import SetupError
+from .setup_errors import SetupError
 
 KEYS = Path("/run/secrets")
 # Hidden reasoning counts against this limit, also before a one-word answer.

@@ -2,7 +2,7 @@
 
 from ipaddress import IPv4Network
 
-from depositarai.operations.deployment import edge_assets
+from depositarai.operations.deployment import gateway_config
 
 PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
 
@@ -10,8 +10,8 @@ PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
 def gateway_routes(alias, *, native_public):
     """Share the k3s mTLS listener, bound to the fixture's own network."""
     network = IPv4Network(native_public["subnet"])
-    public = edge_assets._mtls_gateway_server(
-        f"{network[2]}:{edge_assets.PUBLIC_GATEWAY_PORT}",
+    public = gateway_config._mtls_gateway_server(
+        f"{network[2]}:{gateway_config.PUBLIC_GATEWAY_PORT}",
         native_public["apisix_serial"],
     )
     private = f"""    server {{
@@ -19,6 +19,6 @@ def gateway_routes(alias, *, native_public):
         listen {PRIVATE_LISTENER_ALIAS}:8080;
         include /etc/nginx/website-private.conf;
     }}"""
-    return edge_assets._gateway_config(
+    return gateway_config._gateway_config(
         f"{alias}:8000 resolve", private, public
     )

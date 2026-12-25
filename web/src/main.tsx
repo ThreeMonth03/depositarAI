@@ -14,16 +14,16 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AgentChoice, useAgentTitle } from "./agents";
 import { inDistress } from "./api/turn";
 import { CopyLink } from "./copy-link";
-import { EarlierResults, RestoreSearch } from "./earlier-results";
 import {
   bringsHelp,
   HelpLines,
   HelpNote,
   helpPlace,
   helpText,
-} from "./help-lines";
-import { loadLaterParts } from "./later-parts";
+} from "./crisis-lines";
+import { EarlierResults, RestoreSearch } from "./earlier-results";
 import { localize, useMessages } from "./locale";
+import { loadLaterParts } from "./preload";
 import { conditionChanges } from "./result-conditions";
 import { TurnNotice } from "./result-notices";
 import { DEFAULT_RESULT_LIMIT } from "./search/attempt";

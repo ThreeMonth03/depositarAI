@@ -39,7 +39,7 @@
       "count": 1
     }
   },
-  "src/condition-tools.tsx": {
+  "src/condition-editor.tsx": {
     "@typescript-eslint/no-confusing-void-expression": {
       "count": 8
     },
@@ -234,7 +234,7 @@
       "count": 1
     }
   },
-  "tests/condition-tools.spec.ts": {
+  "tests/condition-editor.spec.ts": {
     "complexity": {
       "count": 2
     },

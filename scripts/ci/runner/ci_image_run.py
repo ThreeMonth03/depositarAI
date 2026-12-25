@@ -34,7 +34,7 @@ def selected_command(target: str) -> list[str]:
             raise ValueError(
                 f"{NGINX_SPEC} tests nginx in the built images. Where Docker "
                 "is allowed, run CI_DEV_DOCKER=1 make ci-dev "
-                "LANES=private-website-nginx"
+                "LANES=website-nginx"
             )
     specs = [test for test in chosen if test.startswith("web/tests")]
     if not specs:

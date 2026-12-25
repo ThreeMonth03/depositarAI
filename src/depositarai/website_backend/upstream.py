@@ -49,12 +49,12 @@ from depositarai.api.shared.stages import (
     STAGE_TRACE_HEADER,
 )
 from depositarai.environment import number
-from depositarai.http_server.abuse import (
+from depositarai.http_server.app_events import EVENT_SESSION_HEADER
+from depositarai.http_server.request_audit import (
     REQUEST_ID_HEADER,
     correlation_headers,
     mark_event,
 )
-from depositarai.http_server.app_events import EVENT_SESSION_HEADER
 from depositarai.reranker.contract import validate_replay
 from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json

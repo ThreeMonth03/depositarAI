@@ -5,7 +5,7 @@ from copy import deepcopy
 from depositarai import private_io
 from depositarai.catalog import spatial
 from depositarai.catalog.embedding import DIMENSIONS
-from depositarai.conditions import index_filters as filters
+from depositarai.conditions import index_fields as filters
 
 DICTIONARY = "dictionary/"
 TEXT = {

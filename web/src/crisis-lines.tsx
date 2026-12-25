@@ -85,7 +85,7 @@ export function HelpLines() {
   const messages = useMessages();
   return (
     <>
-      <ul className="help-lines">
+      <ul className="crisis-lines">
         {messages.helpLines.map(({ number, label, hours }) => (
           <li key={number}>
             <a href={`tel:${number}`}>{number}</a>

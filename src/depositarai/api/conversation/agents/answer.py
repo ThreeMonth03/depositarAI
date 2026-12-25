@@ -62,12 +62,12 @@ async def answer(
         return None
     name = SEARCH
     try:
-        name = await chosen(turn, extensions, is_edit)
+        name = await choose_agent(turn, extensions, is_edit)
         if name == SEARCH:
             return None
         left = turn.deadline - time.monotonic() - SEARCH_S
         async with asyncio.timeout(min(AGENT_S, left)):
-            return await _answered(turn, extensions, name)
+            return await _run_agent(turn, extensions, name)
     except (BackendFailure, Busy, NoAnswerError, TimeoutError) as error:
         LOGGER.warning(
             "conversation_agent_failed request_id=%s agent=%s kind=%s",
@@ -93,7 +93,7 @@ def _is_harmless(turn):
     )
 
 
-async def chosen(
+async def choose_agent(
     turn: TurnContext, extensions: Extensions, is_edit: bool = False
 ) -> str:
     """Return the name of the agent that takes the message, or ``search``."""
@@ -111,7 +111,7 @@ async def chosen(
     return name if name in [*extensions.agents] else SEARCH
 
 
-async def _answered(turn, extensions, name):
+async def _run_agent(turn, extensions, name):
     agent = extensions.agents[name]
     steps, displays = [], []
     space = MAX_RESULTS_CHARS
@@ -124,7 +124,7 @@ async def _answered(turn, extensions, name):
         reply = await turn.call(STEP, request, STEP_S)
         if type(reply) is dict and reply.keys() == {"answer"}:
             language = request["payload"]["language"]
-            text = await _checked(
+            text = await _run_answer_check(
                 turn, agent, reply["answer"], steps, language
             )
             return turn.response(
@@ -193,7 +193,7 @@ def _check_use(use, tools):
         raise NoAnswerError("the input of a tool must be an object")
 
 
-async def _checked(turn, agent, reply, steps, language):
+async def _run_answer_check(turn, agent, reply, steps, language):
     """Let the agent judge the reply of its model."""
     if type(reply) is not str:
         raise NoAnswerError("the answer of the model is no text")

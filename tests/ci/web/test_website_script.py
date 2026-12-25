@@ -17,17 +17,17 @@ ROOT = repository_root()
 # Allow for coverage and for many other processes on the same machine.
 WEB_SCRIPT_TIMEOUT = 90
 WEB_MARKER_TIMEOUT = WEB_SCRIPT_TIMEOUT // 3
-FIXTURE = "private-website-fixture"
-COMMON = "private-website-oss-policy-common"
-BROWSER = "private-website-nginx"
+FIXTURE = "website-fixture"
+COMMON = "entry-policy-common"
+BROWSER = "website-nginx"
 # This job pulls the browser image while it prepares its other images.
-POLICY = "private-website-oss-policy"
+POLICY = "entry-policy"
 PUBLIC_ENTRY_JOBS = (
     POLICY,
-    "private-website-oss-policy-native",
-    "private-website-oss-policy-runtime",
-    "private-website-oss-gateway",
-    "private-website-oss-gateway-b",
+    "entry-policy-native",
+    "entry-policy-runtime",
+    "entry-gateway",
+    "entry-gateway-identity-and-updates",
 )
 WEB_NPM_INSTALL = ["bash", "/install-npm.sh", "/web", "--prefer-offline"]
 NODE_IMAGE = "mirror.gcr.io/library/" + dockerfile.base(
@@ -153,7 +153,7 @@ class WebsiteScriptTests(unittest.TestCase):
             [],
             [""],
             ["browser"],
-            ["private-website-other"],
+            ["website-other"],
             ["--suite", BROWSER],
             [BROWSER, "extra"],
         ):
@@ -312,9 +312,7 @@ class WebsiteScriptTests(unittest.TestCase):
         self.assertEqual([], pytest_calls(calls))
 
     def test_probe_pull_recovers_from_the_reported_registry_limit(self):
-        result, calls = self.run_job(
-            "private-website-oss-gateway", "registry-limit"
-        )
+        result, calls = self.run_job("entry-gateway", "registry-limit")
         self.assert_status(result, 0)
         first, second = docker_calls(calls, "pull")
         self.assertEqual(first, second)

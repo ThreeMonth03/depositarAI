@@ -18,8 +18,8 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import (
-    edge_tls_assets,
-    office_edge_config,
+    office_proxy_config,
+    proxy_tls_config,
 )
 from depositarai.operations.shared.container_logging import logging_config
 from depositarai.operations.shared.paths import repository_root
@@ -35,7 +35,7 @@ ORIGIN_NAME = "origin.example.test"
 DOWNLOAD_PATH = "/_fixture-download"
 DOWNLOAD_BYTES = 8 * 1024 * 1024
 MATERIAL = ("server.crt", "server.key", "vm-ca.crt")
-FILES = ("nginx.conf", edge_tls_assets.FINGERPRINT_SCRIPT, *MATERIAL)
+FILES = ("nginx.conf", proxy_tls_config.FINGERPRINT_SCRIPT, *MATERIAL)
 NGINX = "/usr/sbin/nginx"
 
 
@@ -193,7 +193,7 @@ class OfficeEdgeFixture:
             destination.write_bytes(
                 (self.certs / "origin" / name).read_bytes()
             )
-        config = edge_tls_assets.render_origin(
+        config = proxy_tls_config.render_origin(
             self.public_origin,
             str(source),
             fingerprints,
@@ -201,13 +201,13 @@ class OfficeEdgeFixture:
             entry_port,
         )
         (directory / "nginx.conf").write_bytes(config)
-        (directory / edge_tls_assets.FINGERPRINT_SCRIPT).write_bytes(
-            edge_tls_assets.origin_script()
+        (directory / proxy_tls_config.FINGERPRINT_SCRIPT).write_bytes(
+            proxy_tls_config.origin_script()
         )
         return directory
 
     def _start_container(self, directory):
-        edge = edge_tls_assets
+        edge = proxy_tls_config
         logging = logging_config()
         args = [
             "container",
@@ -291,20 +291,20 @@ class OfficeEdgeFixture:
             reserved.bind(("127.0.0.1", 0))
             self.origin_port = reserved.getsockname()[1]
         # Nginx sees the loopback publication as the bridge gateway.
-        reverse = transport == edge_tls_assets.SSH_REVERSE
+        reverse = transport == proxy_tls_config.SSH_REVERSE
         source = str(self.subnet[1 if reverse else 4])
         self.origin_directory = self._prepare_origin(source)
         self.fixture.addClassCleanup(self._remove_container)
         self._start_container(self.origin_directory)
 
     def install(self, services, clients):
-        self.start_origin(transport=edge_tls_assets.DIRECT)
+        self.start_origin(transport=proxy_tls_config.DIRECT)
         vm = self.certs / "vm"
-        config = office_edge_config.render_vm(
+        config = office_proxy_config.render_vm(
             self.public_origin,
             ORIGIN_NAME,
             str(self.subnet[2]),
-            edge_tls_assets.PORT,
+            proxy_tls_config.PORT,
             client_cidrs=(str(self.subnet.supernet(new_prefix=16)),),
         )
         # Serve a bounded fixture at the outer HTTPS writer. The production
@@ -326,10 +326,10 @@ class OfficeEdgeFixture:
         service["user"] = f"{os.geteuid()}:{os.getegid()}"
         service["volumes"][0]["source"] = str(vm)
         service["volumes"][1]["source"] = str(
-            edge_tls_assets.ASSETS / edge_tls_assets.ABUSE_SCRIPT
+            proxy_tls_config.ASSETS / proxy_tls_config.ABUSE_SCRIPT
         )
         service["volumes"][2]["source"] = str(
-            edge_tls_assets.ASSETS / "vm-maintenance.js"
+            proxy_tls_config.ASSETS / "vm-maintenance.js"
         )
         service["networks"] = {
             "edge-tls": {"ipv4_address": str(self.subnet[4])},
@@ -352,17 +352,17 @@ class OfficeEdgeFixture:
         path.write_text(json.dumps(routes) + "\n#END\n")
 
     def reverse_vm_command(self, forward_port):
-        assets = edge_tls_assets.ASSETS
+        assets = proxy_tls_config.ASSETS
         vm_dir = self.certs / "vm"
         port = urlsplit(self.public_origin).port
-        config = office_edge_config.render_vm(
+        config = office_proxy_config.render_vm(
             self.public_origin,
             ORIGIN_NAME,
             "127.0.0.1",
             forward_port,
-            transport=edge_tls_assets.SSH_REVERSE,
+            transport=proxy_tls_config.SSH_REVERSE,
             vm_bind_address="127.0.0.1",
-            client_cidrs=(f"{edge_tls_assets.LOOPBACK}/32",),
+            client_cidrs=(f"{proxy_tls_config.LOOPBACK}/32",),
         )
         (vm_dir / "nginx-rendered.conf").write_bytes(config)
         (vm_dir / "nginx.conf").write_bytes(
@@ -476,7 +476,7 @@ class OfficeEdgeFixture:
     def vm_connection(self, *, receive_buffer=None):
         return TLSConnection(
             str(self.subnet[4]),
-            edge_tls_assets.PORT,
+            proxy_tls_config.PORT,
             name=urlsplit(self.public_origin).hostname,
             context=self._office_context(),
             timeout=2,
@@ -588,7 +588,7 @@ class OfficeEdgeFixture:
             if mount["Type"] == "bind" and mount["RW"] is False
         }
         expected = {
-            f"{edge_tls_assets.DIRECTORY}/{name}": str(
+            f"{proxy_tls_config.DIRECTORY}/{name}": str(
                 self.origin_directory / name
             )
             for name in FILES
@@ -637,7 +637,7 @@ class OfficeEdgeFixture:
                 "-B",
                 "/office.py",
                 str(self.subnet[2]),
-                str(edge_tls_assets.PORT),
+                str(proxy_tls_config.PORT),
                 ORIGIN_NAME,
                 urlsplit(self.public_origin).netloc,
                 str(expected),

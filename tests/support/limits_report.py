@@ -3,7 +3,7 @@
 import json
 import re
 
-from depositarai.http_server import abuse
+from depositarai.http_server import request_audit
 from depositarai.limits import LIMITS
 from depositarai.operations.deployment.public_entry.identity import (
     render_identity_policy,
@@ -61,7 +61,7 @@ if __name__ == "__main__":
                 "passHours": int(lifetime[1]) / 3600,
                 "sharingHours": sessions.TRACE_VISITOR_WINDOW / 3600,
                 "sharedRecords": TraceLimits().max_sessions,
-                "sourceKeyHours": abuse._KEY_LIFETIME_SECONDS / 3600,
+                "sourceKeyHours": request_audit._KEY_LIFETIME_SECONDS / 3600,
             }
         )
     )

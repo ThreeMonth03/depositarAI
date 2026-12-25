@@ -189,7 +189,7 @@ one runs everything that your change needs. The merge script accepts only this o
 | `lint` | Format and rules of all languages, import rules, size limits, links in all Markdown files, and the hooks |
 | `python-types` | Types in `src/depositarai/`, `scripts/` and `deploy/` |
 | `web-static` | Format, rules, types and build of the page |
-| `private-website-browser` | The page in a real browser |
+| `website-browser` | The page in a real browser |
 | `docs` | The handbook, its menu and its links |
 | `public-diff` | Private addresses and e-mail addresses in new lines and commit messages |
 | `duplication` | Copied code in new lines, and a list of similar functions |
@@ -242,7 +242,7 @@ test file needs no registration. Helpers for several tests go to `tests/support/
 A test that starts containers names its job, and runs only there:
 
 ```python
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
+pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 ```
 
 In your Python environment, `python3 -B -m pytest FILE -m docker` runs it.

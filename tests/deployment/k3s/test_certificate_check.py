@@ -11,10 +11,10 @@ from unittest.mock import Mock, call
 import pytest
 
 from depositarai.operations import cli
-from depositarai.operations.deployment import certificates, opensearch_tls
+from depositarai.operations.deployment import certificate_check, opensearch_tls
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.release import preflight
-from depositarai.operations.shared import tls
+from depositarai.operations.shared import openssl
 
 DNS = "index.depositarai.test"
 LOOPBACK = str(IPv4Address(0x7F000001))
@@ -52,22 +52,22 @@ def test_issue_and_inspect(ca, tmp_path, capsys):
     assert all(file.stat().st_mode & 0o777 == 0o600 for file in ca.iterdir())
     leaf, root = node / opensearch_tls.NODE_CERT, ca / opensearch_tls.CA_CERT
     for purpose in ("sslserver", "sslclient"):
-        tls.openssl("verify", "-CAfile", root, "-purpose", purpose, leaf)
-    tls.openssl("verify", "-CAfile", root, "-verify_ip", LOOPBACK, leaf)
-    details = tls.openssl("x509", "-in", leaf, "-noout", "-text")
+        openssl.run("verify", "-CAfile", root, "-purpose", purpose, leaf)
+    openssl.run("verify", "-CAfile", root, "-verify_ip", LOOPBACK, leaf)
+    details = openssl.run("x509", "-in", leaf, "-noout", "-text")
     assert b"Public-Key: (2048 bit)" in details
     assert b"Digital Signature, Key Encipherment" in details
-    subject = tls.openssl(
+    subject = openssl.run(
         "x509", "-in", leaf, "-noout", "-subject", "-nameopt", "RFC2253"
     )
     assert b"OU=Search,O=depositar,C=TW" in subject
     dates = [
-        (item, tls.openssl("x509", "-in", item, "-noout", "-startdate"))
+        (item, openssl.run("x509", "-in", item, "-noout", "-startdate"))
         for item in (leaf, root)
     ]
     for (item, text), days in zip(dates, (365, 3650), strict=True):
         start = ssl.cert_time_to_seconds(text.decode().strip()[10:])
-        assert tls.expiry(item.read_bytes()) - datetime.fromtimestamp(
+        assert openssl.expiry(item.read_bytes()) - datetime.fromtimestamp(
             start, timezone.utc
         ) == timedelta(days=days)
 
@@ -164,8 +164,8 @@ def test_expiry_boundaries(ca, remaining, state, code):
         )
     )
     workload = pod()
-    report = certificates.inspect(
-        [workload, workload], get, now=tls.expiry(pem) - remaining
+    report = certificate_check.inspect(
+        [workload, workload], get, now=openssl.expiry(pem) - remaining
     )
     get.assert_called_once_with("fixture-index-tls")
     assert report["status"] == state
@@ -177,7 +177,7 @@ def test_expiry_boundaries(ca, remaining, state, code):
 
 def test_unreadable_secret_names_mounted_keys():
     get = Mock(side_effect=OSError("sensitive diagnostic"))
-    report = certificates.inspect([pod()], get)
+    report = certificate_check.inspect([pod()], get)
     assert report["findings"] == [
         {
             "code": "secret_unavailable",
@@ -189,7 +189,7 @@ def test_unreadable_secret_names_mounted_keys():
 
 def test_missing_certificate_blocks_the_release():
     get = Mock(return_value=as_secret(**{"other.pem": b"not mounted"}))
-    report = certificates.inspect([pod()], get)
+    report = certificate_check.inspect([pod()], get)
     assert report["status"] == "blocked"
     assert report["findings"] == [
         {
@@ -284,8 +284,8 @@ def test_release_skips_credential_only_mounts_and_decoding(ca):
     secret = as_secret(**{"root-ca.pem": pem, "leaf.CER": pem})
     secret["data"].update({"password": "%%%", "node-key.pem": "%%%"})
     get = Mock(return_value=secret)
-    report = certificates.inspect(
-        [workload], get, now=tls.expiry(pem) - timedelta(days=30)
+    report = certificate_check.inspect(
+        [workload], get, now=openssl.expiry(pem) - timedelta(days=30)
     )
     get.assert_called_once_with("fixture-index-tls")
     assert report["status"] == "ready"
@@ -320,7 +320,7 @@ def test_refresh_checks_all_ca_and_served_certificates(
     ]
     monkeypatch.setattr(refresh, "OpenSearchClient", factory)
 
-    with pytest.raises(certificates.CertificateRefusalError) as error:
+    with pytest.raises(certificate_check.CertificateRefusalError) as error:
         refresh.check_refresh_tls(cluster, cfg)
     factory.assert_called_once_with(DNS, bundle, "a" * 64, deadline=1)
     assert cluster.mock_calls == [call.peer("opensearch-search")]
@@ -333,7 +333,7 @@ def test_refresh_checks_all_ca_and_served_certificates(
                 "source": source,
                 "code": "certificate_refused",
                 "certificate": ordinal,
-                "expires_at": tls.expiry(expiring).isoformat(),
+                "expires_at": openssl.expiry(expiring).isoformat(),
             }
             for source, ordinal in (("ca", 2), ("index", 1))
         ],
@@ -342,10 +342,10 @@ def test_refresh_checks_all_ca_and_served_certificates(
 
 def test_refresh_report_preserves_ca_warning_if_handshake_fails(ca):
     pem = (ca / opensearch_tls.CA_CERT).read_bytes()
-    report = certificates.inspect_refresh(
+    report = certificate_check.inspect_refresh(
         pem,
         Mock(side_effect=ssl.SSLCertVerificationError("private endpoint")),
-        now=tls.expiry(pem) - timedelta(days=30),
+        now=openssl.expiry(pem) - timedelta(days=30),
     )
     assert report["status"] == "blocked"
     assert report["findings"] == [
@@ -353,7 +353,7 @@ def test_refresh_report_preserves_ca_warning_if_handshake_fails(ca):
             "source": "ca",
             "code": "certificate_warning",
             "certificate": 1,
-            "expires_at": tls.expiry(pem).isoformat(),
+            "expires_at": openssl.expiry(pem).isoformat(),
         },
         {"source": "index", "code": "certificate_chain_unavailable"},
     ]

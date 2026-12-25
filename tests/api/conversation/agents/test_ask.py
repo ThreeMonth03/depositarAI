@@ -5,7 +5,9 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
 from depositarai.api.conversation.agents.ask import STEP
-from depositarai.api.conversation.worker import ConversationBackend
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.shared.model_service import ModelService
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse

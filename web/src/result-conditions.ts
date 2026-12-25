@@ -11,8 +11,8 @@ import type {
   TurnResult,
 } from "./api/endpoints";
 import { catalogFields } from "./api/endpoints";
-import type { ConditionChip } from "./condition-tools";
-import { languageLabel, valueLabel } from "./condition-tools";
+import type { ConditionChip } from "./condition-editor";
+import { languageLabel, valueLabel } from "./condition-editor";
 import { getMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
 

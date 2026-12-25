@@ -7,7 +7,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import get_args
 
-from depositarai.http_server.abuse import mark_event
+from depositarai.http_server.request_audit import mark_event
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     CAPTURE_STATUSES,

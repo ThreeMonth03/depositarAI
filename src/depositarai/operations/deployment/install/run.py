@@ -89,10 +89,10 @@ def install(file):
     with private_io.locked_directory(folder) as lock:
         revision = require_clean_revision(inputs.ROOT)
         # The site then has its catalog from the nightly refresh.
-        refreshed = (folder / STATE).exists()
-        made, restart = _prepare(folder, values, *own, refreshed)
+        has_refresh_journal = (folder / STATE).exists()
+        made, restart = _prepare(folder, values, *own, has_refresh_journal)
         manifest = made["identity"]["embeddingManifest"]
-        if refreshed:
+        if has_refresh_journal:
             record = catalog.read(folder, nightly.SETTINGS)["seed"]
         else:
             if restart:
@@ -119,7 +119,13 @@ def install(file):
         whole = _whole(
             made, record["bundle_id"], record["manifest"], path, names
         )
-        _release(folder, whole, file, lock, str(folder) if refreshed else "")
+        _release(
+            folder,
+            whole,
+            file,
+            lock,
+            str(folder) if has_refresh_journal else "",
+        )
         if refresh["enabled"]:
             first = {**record, "revision": revision}
             embedding, files = _builders(manifest)[1], refresh["files"]
@@ -155,7 +161,7 @@ def _get(kind, *name) -> Any:
     return strict_json(text) if text else None
 
 
-def _prepare(folder, values, own, services, refreshed):
+def _prepare(folder, values, own, services, has_refresh_journal):
     """Check the cluster, store the inputs, and return the values.
 
     :param own: the files of the agents, which are one more input
@@ -172,7 +178,7 @@ def _prepare(folder, values, own, services, refreshed):
     keys = {name: _read_key(name) for name in filter(None, keys)}
     owner = _owner(folder, {f"secret/{name}" for name in keys})
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
-    deployed = _take_back(last, refreshed)
+    deployed = _take_back(last, has_refresh_journal)
     # The certificates can be renewed while a service has a bad day.
     installed = _helm("get", "values", RELEASE, "--all") if deployed else {}
     if values["models"] != installed.get("models"):
@@ -196,7 +202,7 @@ def _prepare(folder, values, own, services, refreshed):
         "inputs": inputs.LISTS | volumes | _store(folder, objects),
     }
     restart = bool(last) and (
-        not deployed or _replace_programs(folder, refreshed)
+        not deployed or _replace_programs(folder, has_refresh_journal)
     )
     return made, restart
 
@@ -290,11 +296,11 @@ def _helm(action, *words) -> Any:
     return strict_json(_run("helm", SCOPE, action, words, timeout=60))
 
 
-def _take_back(last, refreshed):
+def _take_back(last, has_refresh_journal):
     """Undo a release that broke off and say whether we have a good one."""
     api = _get("service", API)
     slot = api and api["spec"].get("selector", {}).get(SLOT)
-    if not refreshed and api:
+    if not has_refresh_journal and api:
         _require(
             slot == "seed", "the nightly refresh has lost its refresh.json"
         )
@@ -308,13 +314,13 @@ def _take_back(last, refreshed):
     ]
     if not good:
         _require(
-            not refreshed,
+            not has_refresh_journal,
             "no good Helm revision for the refreshed site",
         )
         return False
 
     revision = str(max(good))
-    if refreshed:
+    if has_refresh_journal:
         target = _helm("get", "values", RELEASE, "--revision", revision)
         if slot != stored_slot(target):
             # A release first tells Helm the slot of the last refresh. If that
@@ -324,11 +330,11 @@ def _take_back(last, refreshed):
     return True
 
 
-def _replace_programs(folder, refreshed):
+def _replace_programs(folder, has_refresh_journal):
     """Check the certificate of the index after any rollback."""
     # Kubernetes never replaces the index while nobody trusts it.
     ca, ended = _index_certificate()
-    if refreshed:
+    if has_refresh_journal:
         _require(not ended, "the certificate of the index has ended")
         return False
     return ended or ca != (folder / "private" / inputs.INDEX_CA).read_bytes()
@@ -374,8 +380,10 @@ def _builders(manifest):
     environment = {row["name"]: row["value"] for row in container["env"]}
     model = {"image": container["image"], "environment": environment}
     model = {"services": {"ollama-embedding": model}}
-    searched = _helm("get", "values", RELEASE)["identity"].get("bundle")
-    return peers, {CATALOG_MANIFEST: manifest, **model}, searched
+    installed_bundle_id = _helm("get", "values", RELEASE)["identity"].get(
+        "bundle"
+    )
+    return peers, {CATALOG_MANIFEST: manifest, **model}, installed_bundle_id
 
 
 def main():

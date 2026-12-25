@@ -295,7 +295,7 @@ class ReleaseSlotTests(unittest.TestCase):
         self.kubectl = self.enterContext(patch.object(subprocess, "run"))
         self.tls = self.enterContext(
             patch.object(
-                preflight.certificates,
+                preflight.certificate_check,
                 "inspect",
                 return_value={"status": "ready", "code": "ok"},
             )

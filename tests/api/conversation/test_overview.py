@@ -20,7 +20,10 @@ from depositarai.api.shared.stages import (
     capture_stages,
 )
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
-from tests.api.conversation.test_worker import OurModel, request_body
+from tests.api.conversation.test_conversation_backend import (
+    OurModel,
+    request_body,
+)
 from tests.support.dataset_fixtures import (
     IDS,
     ConversationHTTPFixture,

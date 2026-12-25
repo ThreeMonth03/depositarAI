@@ -30,7 +30,9 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {
         "null": {"class": "logging.NullHandler"},
-        "abuse": {"class": "depositarai.http_server.abuse.AuditLogHandler"},
+        "abuse": {
+            "class": "depositarai.http_server.request_audit.AuditLogHandler"
+        },
     },
     "loggers": {
         "django": {"handlers": ["null"], "propagate": False},

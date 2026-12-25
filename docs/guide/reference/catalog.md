@@ -13,7 +13,7 @@ Every night, the [refresh](../operations/nightly-refresh.md) takes these steps:
 | Download | The records of all public datasets are read twice and compared. Ten seconds pass between two requests, because the `robots.txt` of our source asks for it. | `operations/metadata_sync/source.py` |
 | Build | A program leaves out contact details, works out period, formats and places, and writes a *bundle*: compressed JSON files with a manifest. | `catalog/build/builder.py` |
 | Vectors | The text of each dataset is cut into pieces, and the embedding model turns each piece into a vector. Unchanged datasets keep theirs. | `operations/catalog/writer.py` |
-| Index | OpenSearch gets a new index, which is checked and then locked. | `operations/catalog/vectors.py` |
+| Index | OpenSearch gets a new index, which is checked and then locked. | `operations/catalog/build_index.py` |
 | Switch | The searches go to the new index. The old one stays for the way back. | `operations/deployment/refresh/run.py` |
 
 A bundle never changes. Its manifest holds the digest of each file, and the digest of

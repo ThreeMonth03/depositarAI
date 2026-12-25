@@ -45,7 +45,7 @@ from .dates.time import (
     relative_literals,
     resolve_relative,
 )
-from .file_grounding import stated_formats
+from .format_wording import stated_formats
 from .turn.wording import names_choice
 from .wire.notice_codes import coded
 from .wire.public_replies import MESSAGES
@@ -839,7 +839,7 @@ def order_by_area(search, matched):
     return search.reordered(order)
 
 
-async def publish_area_preference(search, result, preferred_area_matches):
+async def apply_area_preference(search, result, preferred_area_matches):
     place = result.state.place
     matched = (
         await preferred_area_matches(

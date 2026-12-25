@@ -61,7 +61,7 @@ class TraceStore:
         }
 
     def _read(self, fd, identifier):
-        owned = files.inventory(
+        owned = files.recover_and_inventory(
             fd, self.limits.max_turns, self.limits.max_event_bytes
         )
         manifest = files.read_manifest(fd, identifier, self.limits.max_turns)
@@ -103,7 +103,7 @@ class TraceStore:
             if identifier == ".trace.lock":
                 continue
             with files.child(root, identifier) as fd:
-                owned = files.inventory(fd)
+                owned = files.recover_and_inventory(fd)
                 total += sum(info.st_size for info in owned.values())
             count += 1
         return total, count
@@ -416,7 +416,7 @@ class TraceStore:
 
     def _remove(self, root, identifier, *, expired_only):
         with files.child(root, identifier) as fd:
-            owned = files.inventory(fd)
+            owned = files.recover_and_inventory(fd)
             if (
                 expired_only
                 and owned

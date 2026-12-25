@@ -14,8 +14,8 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
     RestoreCondition,
 )
-from depositarai.api.conversation.wire.planner_models import executed_plan
 from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
+from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.engine import public_conditions

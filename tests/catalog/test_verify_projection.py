@@ -15,10 +15,10 @@ from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import catalog_index
-from depositarai.conditions import index_filters as filters
+from depositarai.conditions import index_fields as filters
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import classify_parts
-from depositarai.operations.catalog import chunks, projection
+from depositarai.operations.catalog import chunks, verify_projection
 from tests.metadata_sync.test_metadata_sync import dataset
 
 INDEX = catalog_index("a" * 64)
@@ -195,7 +195,7 @@ class CatalogConditionMappingTests(unittest.TestCase):
                 if omitted:
                     actual.pop("type")
                 before = copy.deepcopy(actual)
-                self.assertTrue(projection._condition_mapping(actual))
+                self.assertTrue(verify_projection._condition_mapping(actual))
                 self.assertEqual(before, actual)
 
     def test_explicit_wrong_types_and_nonobject_values_are_not_normalized(
@@ -203,7 +203,7 @@ class CatalogConditionMappingTests(unittest.TestCase):
     ):
         for value in (None, False, True, 1, [], "object"):
             with self.subTest(value=value):
-                self.assertFalse(projection._condition_mapping(value))
+                self.assertFalse(verify_projection._condition_mapping(value))
         for value in (
             None,
             False,
@@ -219,7 +219,7 @@ class CatalogConditionMappingTests(unittest.TestCase):
             with self.subTest(explicit_type=value):
                 actual = filters.mapping()["properties"][filters.FIELD]
                 actual["type"] = value
-                self.assertFalse(projection._condition_mapping(actual))
+                self.assertFalse(verify_projection._condition_mapping(actual))
 
     def test_every_other_schema_key_and_nested_field_remains_exact(self):
         changes = (
@@ -256,7 +256,9 @@ class CatalogConditionMappingTests(unittest.TestCase):
                     if omitted:
                         actual.pop("type")
                     change(actual)
-                    self.assertFalse(projection._condition_mapping(actual))
+                    self.assertFalse(
+                        verify_projection._condition_mapping(actual)
+                    )
 
 
 class CatalogResourceProjectionTests(unittest.TestCase):
@@ -315,10 +317,11 @@ class CatalogResourceProjectionTests(unittest.TestCase):
             with (
                 self.subTest(value=value),
                 self.assertRaisesRegex(
-                    projection.ProjectionError, "resource_context_changed"
+                    verify_projection.ProjectionError,
+                    "resource_context_changed",
                 ),
             ):
-                projection.verify_vectors(client, self.bundle, INDEX)
+                verify_projection.verify_vectors(client, self.bundle, INDEX)
             self.assertTrue(
                 all(
                     method == "GET" or path.endswith("/_search")
@@ -343,7 +346,9 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         self.client = ProjectionClient(self.bundle)
 
     def verify(self, index=INDEX):
-        return projection.verify_vectors(self.client, self.bundle, index)
+        return verify_projection.verify_vectors(
+            self.client, self.bundle, index
+        )
 
     def assert_readonly(self):
         self.assertTrue(
@@ -357,7 +362,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         )
 
     def reject(self, error=None):
-        with self.assertRaises(projection.ProjectionError) as caught:
+        with self.assertRaises(verify_projection.ProjectionError) as caught:
             self.verify()
         if error is not None:
             self.assertEqual(error, str(caught.exception))
@@ -366,7 +371,9 @@ class CatalogVectorVerificationTests(unittest.TestCase):
     def test_doc_order_changes_between_pages_do_not_change_complete_scans(
         self,
     ):
-        self.assertGreater(len(self.bundle.documents), projection.PAGE_SIZE)
+        self.assertGreater(
+            len(self.bundle.documents), verify_projection.PAGE_SIZE
+        )
         before = self.verify()
         self.client.reorder_between_pages = True
         self.assertEqual(before, self.verify())
@@ -475,7 +482,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
 
                 self.client.search_fault = fault
                 with self.assertRaisesRegex(
-                    projection.ProjectionError,
+                    verify_projection.ProjectionError,
                     "catalog_projection_inventory_changed",
                 ):
                     self.verify()
@@ -489,15 +496,16 @@ class CatalogVectorVerificationTests(unittest.TestCase):
             row["sort"] = [row["_source"]["url"]]
 
         def swap_first_two_pages(response, start, _scan):
-            if start in (0, projection.PAGE_SIZE):
-                other = projection.PAGE_SIZE - start
+            if start in (0, verify_projection.PAGE_SIZE):
+                other = verify_projection.PAGE_SIZE - start
                 response["hits"]["hits"] = copy.deepcopy(
-                    ordered[other : other + projection.PAGE_SIZE]
+                    ordered[other : other + verify_projection.PAGE_SIZE]
                 )
 
         self.client.search_fault = swap_first_two_pages
         with self.assertRaisesRegex(
-            projection.ProjectionError, "catalog_projection_inventory_changed"
+            verify_projection.ProjectionError,
+            "catalog_projection_inventory_changed",
         ):
             self.verify()
         self.assert_readonly()
@@ -531,7 +539,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
                     filters.FIELD
                 ] = value
                 with self.assertRaisesRegex(
-                    projection.ProjectionError,
+                    verify_projection.ProjectionError,
                     "catalog_projection_mapping_changed",
                 ):
                     self.verify()
@@ -547,14 +555,14 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         ):
             self.client = ProjectionClient(self.bundle)
             mutate(self.client.rows[-1])
-            with self.assertRaises(projection.ProjectionError):
+            with self.assertRaises(verify_projection.ProjectionError):
                 self.verify()
             self.assert_readonly()
 
     def test_null_context_is_not_an_empty_one(self):
         self.client.rows[0]["_source"]["resource_context"] = None
         with self.assertRaisesRegex(
-            projection.ProjectionError, "resource_context_changed"
+            verify_projection.ProjectionError, "resource_context_changed"
         ):
             self.verify()
         self.assert_readonly()
@@ -565,7 +573,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         ) as temporary:
             bundle = make_bundle(Path(temporary), count=4001)
             client = ProjectionClient(bundle)
-            report = projection.verify_vectors(client, bundle, INDEX)
+            report = verify_projection.verify_vectors(client, bundle, INDEX)
         self.assertEqual(4001, report["document_count"])
         self.assertTrue(
             any(
@@ -632,7 +640,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            list(range(0, 101, projection.PAGE_SIZE)),
+            list(range(0, 101, verify_projection.PAGE_SIZE)),
             [
                 payload["from"]
                 for _, path, payload, _ in self.client.calls
@@ -655,7 +663,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
             with self.subTest(index=index):
                 self.client.calls.clear()
                 with self.assertRaisesRegex(
-                    projection.ProjectionError,
+                    verify_projection.ProjectionError,
                     "catalog_projection_index_invalid",
                 ):
                     self.verify(index)
@@ -702,8 +710,8 @@ class CatalogVectorVerificationTests(unittest.TestCase):
             def request(self, *_args, **_kwargs):
                 raise OSError("private-administrator-password")
 
-        with self.assertRaises(projection.ProjectionError) as caught:
-            projection.verify_vectors(Broken(), self.bundle, INDEX)
+        with self.assertRaises(verify_projection.ProjectionError) as caught:
+            verify_projection.verify_vectors(Broken(), self.bundle, INDEX)
         self.assertEqual(
             "catalog_projection_transport_failed", str(caught.exception)
         )
@@ -833,7 +841,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
 
     def test_capture_streams_only_locally_validated_native_payloads(self):
         captured = []
-        proof = projection.verify_vectors(
+        proof = verify_projection.verify_vectors(
             self.client,
             self.bundle,
             INDEX,
@@ -852,9 +860,10 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         self,
     ):
         with self.assertRaisesRegex(
-            projection.ProjectionError, "^catalog_projection_capture_invalid$"
+            verify_projection.ProjectionError,
+            "^catalog_projection_capture_invalid$",
         ):
-            projection.verify_vectors(
+            verify_projection.verify_vectors(
                 self.client, self.bundle, INDEX, capture=[]
             )
         self.assertEqual([], self.client.calls)
@@ -862,10 +871,10 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         first = min(self.client.rows, key=lambda row: row["_source"]["url"])
         first["_source"]["content"] = ["private incorrect content"]
         with self.assertRaisesRegex(
-            projection.ProjectionError,
+            verify_projection.ProjectionError,
             "^catalog_projection_chunk_content_invalid$",
         ):
-            projection.verify_vectors(
+            verify_projection.verify_vectors(
                 self.client,
                 self.bundle,
                 INDEX,
@@ -881,9 +890,9 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         ):
             with (
                 self.subTest(type=type(bundle)),
-                self.assertRaises(projection.ProjectionError),
+                self.assertRaises(verify_projection.ProjectionError),
             ):
-                projection.verify_vectors(self.client, bundle, INDEX)
+                verify_projection.verify_vectors(self.client, bundle, INDEX)
         self.assertEqual([], self.client.calls)
 
 

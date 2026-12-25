@@ -21,10 +21,10 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from depositarai.operations.deployment import (
-    chart_assets,
-    edge_assets,
-    edge_tls_assets,
-    redis_session_assets,
+    entry_settings,
+    gateway_config,
+    proxy_tls_config,
+    session_redis_config,
     tls,
 )
 from depositarai.operations.deployment.public_entry.profile import (
@@ -51,13 +51,13 @@ OFFICE = "office-origin-settings"  # `entry.proxy.settings` names it.
 def vm_address(value):
     if type(value) is not str or not value.endswith("/32"):
         raise ValueError("vm_address_invalid")
-    return edge_tls_assets.ipv4(value.removesuffix("/32"))
+    return proxy_tls_config.ipv4(value.removesuffix("/32"))
 
 
 # How to read each setting of the listener, and what it must look like.
 FORMS = {
     "entry.origin": (
-        edge_tls_assets.public_authority,
+        proxy_tls_config.public_authority,
         "https:// and the name of the site in small letters, without a slash "
         "at the end, such as https://search.example.org",
     ),
@@ -66,7 +66,7 @@ FORMS = {
         "one IPv4 address with /32, such as 192.0.2.7/32",
     ),
     "entry.proxy.clientFingerprints": (
-        edge_tls_assets.client_fingerprints,
+        proxy_tls_config.client_fingerprints,
         "a list of one or two different SHA-256 values, each with 64 digits "
         "0-9 and a-f and without colons",
     ),
@@ -189,8 +189,8 @@ def render(namespace, values):
         for name in ("public-edge.pem", "public-entry.pem"):
             certificate = secret_key(namespace, inputs["entryTLS"], name)
             Path(folder, name).write_bytes(certificate)
-        settings = chart_assets.render(
-            chart_assets.K3sEntryPolicy(
+        settings = entry_settings.render(
+            entry_settings.K3sEntryPolicy(
                 values["entry"]["origin"],
                 Path(folder),
                 **validate_entry_policy(values["entryPolicy"]),
@@ -220,11 +220,11 @@ def render_inner(namespace, entry_tls):
         serial = tls.certificate_serial(file.name)
     return {
         "gateway-settings": {
-            "active.conf": edge_assets.render_cluster_gateway(serial)
+            "active.conf": gateway_config.render_cluster_gateway(serial)
         },
         "sessions-settings": {
-            "start.sh": redis_session_assets.START,
-            "redis.conf": redis_session_assets.CONFIG,
+            "start.sh": session_redis_config.START,
+            "redis.conf": session_redis_config.CONFIG,
         },
     }
 

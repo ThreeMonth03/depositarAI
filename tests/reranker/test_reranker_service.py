@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from depositarai.api import worker
+from depositarai.api import backend_operations
 from depositarai.api.shared import backend_contract
 from depositarai.api.shared.backend import (
     BackendBusy,
@@ -620,7 +620,7 @@ class RerankingBackend(LocalBackend):
     """The API's backend with ranking enabled and no other settings."""
 
     def dispatch(self, operation, payload):
-        return worker.run(
+        return backend_operations.run(
             operation, payload, SimpleNamespace(rerank_enabled=True)
         )
 
@@ -637,7 +637,8 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.server.shutdown)
         self.origin = "http://%s:%d" % self.server.server_address
         address = patch(
-            "depositarai.api.worker.service_address", return_value=self.origin
+            "depositarai.api.backend_operations.service_address",
+            return_value=self.origin,
         )
         address.start()
         self.addCleanup(address.stop)
@@ -975,7 +976,9 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         ):
             with (
                 self.subTest(status=status, address=address, body=body),
-                patch("depositarai.api.worker.UrllibTransport") as transport,
+                patch(
+                    "depositarai.api.backend_operations.UrllibTransport"
+                ) as transport,
             ):
                 transport.return_value.send.return_value = SimpleNamespace(
                     status=status, url=address, body=body
