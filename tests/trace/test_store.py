@@ -62,6 +62,14 @@ class StoreTests(unittest.TestCase):
         self.store.prune()
         self.assertEqual([], self.store.inspect())
 
+    def test_withdrawal_before_publication_leaves_no_new_turn(self):
+        self.store.append(event())
+        before = self.store.export(IDENTIFIER)
+        self.assertEqual(
+            "revoked", self.store.append(event(2), allowed=lambda: False)
+        )
+        self.assertEqual(before, self.store.export(IDENTIFIER))
+
     def test_overview_retains_turn_and_expiry_when_fenced_or_oversize(self):
         turn = event()
         update = overview_update(turn)
