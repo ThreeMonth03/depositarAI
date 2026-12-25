@@ -6,6 +6,7 @@ import { periodOfDays } from "../src/privacy/facts";
 import {
   promisedWords,
   wordsOfWork,
+  wordsWithAgents,
   wordsWithService,
 } from "./privacy-promises";
 
@@ -113,6 +114,12 @@ const entryMissing = {
   "quotas counters-without-address": "",
   "abuse-audit blocks-only-in-memory": "",
   "country-counts country-totals-only": "",
+};
+const units = { zh: "單位換算", en: "Unit converter" };
+const places = { zh: "郵遞區號", en: "Postcodes" };
+const answersOfAgents = {
+  "records masked-before-saving":
+    "records masked-before-saving,records answers-of-agents",
 };
 const nothingKnown = {
   instead: {
@@ -236,6 +243,32 @@ const sites: Record<string, Site> = {
         "test-records sharing-is-off,test-records ordinary-record-anyway",
     },
   },
+  "whose agents use only services of its own": {
+    answer: { agents: [{ title: units, providers: [] }] },
+    instead: answersOfAgents,
+  },
+  "whose agents use a service outside": {
+    answer: { agents: [{ title: units, providers: ["Example Maps"] }] },
+    instead: { ...outsideService, ...answersOfAgents },
+  },
+  "that knows only the services of its agents": {
+    answer: {
+      ai_services: undefined,
+      agents: [{ title: units, providers: ["Example Maps"] }],
+    },
+    instead: {
+      ...outsideService,
+      ...answersOfAgents,
+      "processing no-outside-service": `processing outside-service-unknown,${outsideService["processing no-outside-service"]}`,
+      "sessions search-expires": outsideService[
+        "sessions search-expires"
+      ].replace(
+        "search-expires",
+        "search-expires,ai-services outside-service-unknown",
+      ),
+    },
+    unknown: 2,
+  },
   "that doesn’t know who answers": {
     answer: { ai_services: undefined },
     instead: servicesUnknown,
@@ -340,6 +373,25 @@ for (const locale of locales) {
     }
   });
 
+  test(`the page says who gets data from which agent in ${locale}`, async ({
+    page,
+  }) => {
+    for (const site of wordsWithAgents[locale]) {
+      const { answer, providers, words, rows } = site;
+      const models = answer === undefined ? answer : { answer, scope: null };
+      const agents = [units, places].map((title, index) => ({
+        title,
+        providers: providers[index],
+      }));
+      await openPage(page, { ai_services: models, agents }, locale);
+      for (const [name, text] of Object.entries(words))
+        await expect
+          .soft(page.locator(`[data-promise="${name}"]`))
+          .toHaveText(text);
+      expect.soft(await cells(page, "ai-services")).toEqual(rows);
+    }
+  });
+
   test(`a site without monitoring claims nothing about it in ${locale}`, async ({
     page,
   }) => {
@@ -403,6 +455,34 @@ for (const locale of locales) {
     expect((await others.allInnerTexts()).join()).not.toMatch(
       /human|check|visitor code|network code|block|驗證|封鎖|訪客代碼|網路代碼|提問次數/i,
     );
+  });
+
+  test(`agents bring no words about what the site lacks in ${locale}`, async ({
+    page,
+  }) => {
+    const nothing = Object.fromEntries(
+      Object.keys(features).map((name) => [name, false]),
+    ) as typeof features;
+    const here = { answer: null, scope: null };
+    const outside = { answer: "Example Models", scope: null };
+    for (const [ai_services, providers] of [
+      [here, []],
+      [here, ["Example Maps"]],
+      [outside, ["Example Models", "Example Maps"]],
+      [undefined, ["Example Maps"]],
+    ] as const) {
+      const agents = [{ title: units, providers: [...providers] }];
+      const lacks = {
+        features: nothing,
+        records: { ...records, monitoring: null },
+      };
+      await openPage(page, { ...lacks, ai_services, agents }, locale);
+      const text = (await page.locator("main").textContent()) ?? "";
+      expect(text).toContain(units[locale === "en" ? "en" : "zh"]);
+      expect(text).not.toMatch(
+        /summary|share|agree|opt in|human|check|block|摘要|提供紀錄|自願|同意|驗證|封鎖/i,
+      );
+    }
   });
 
   test(`only the public entry fills the central connection logs in ${locale}`, async ({

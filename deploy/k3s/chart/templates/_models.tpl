@@ -59,11 +59,11 @@
 {{- end -}}
 {{- end -}}
 
-{{/* "ip" for a private IPv4 address, the namespace for a Service, else nothing */}}
+{{/* "IPv4" for a private IPv4 address, the namespace for a Service, else nothing */}}
 {{- define "shadow.nearAddress" -}}
 {{- $host := regexReplaceAll ":[0-9]+$" (get (urlParse .) "host") "" -}}
 {{- if regexMatch "^(10(\\.[0-9]{1,3}){3}|172\\.(1[6-9]|2[0-9]|3[01])(\\.[0-9]{1,3}){2}|192\\.168(\\.[0-9]{1,3}){2})$" $host -}}
-ip
+IPv4
 {{- else if regexMatch "^[a-z0-9-]+\\.[a-z0-9-]+\\.svc(\\.cluster\\.local)?$" $host -}}
 {{- index (splitList "." $host) 1 -}}
 {{- end -}}

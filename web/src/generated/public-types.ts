@@ -40,6 +40,10 @@ export type AiSummary = boolean;
 export type CatalogFile = boolean;
 export type PublicEntry = boolean;
 export type Sharing = boolean;
+export type Zh1 = string;
+export type En1 = string;
+export type Providers = string[];
+export type Agents = PublicDataUser[];
 export type DeletionContact = string;
 export type UnavailableReason = "unavailable" | "deletion_contact_missing";
 export type Start = string;
@@ -47,9 +51,7 @@ export type End = string;
 export type Kind1 = "scheduled" | "degraded";
 export type Text = string;
 export type Name1 = string;
-export type Zh1 = string;
-export type En1 = string;
-export type Agents = PublicAgent[];
+export type Agents1 = PublicAgent[];
 export type Code =
   | "attempt_capacity"
   | "attempt_failed"
@@ -389,7 +391,7 @@ export interface PublicAccess {
   trace_policy?: PublicTracePolicy;
   site_notice?: PublicSiteNotice;
   site?: PublicSite;
-  agents?: Agents;
+  agents?: Agents1;
 }
 export interface PublicPrincipal {
   kind: Kind;
@@ -409,6 +411,7 @@ export interface PublicTracePolicy {
   records?: PublicRecords;
   ai_services?: PublicServices;
   features?: PublicFeatures;
+  agents?: Agents;
   deletion_contact?: DeletionContact;
   unavailable_reason?: UnavailableReason;
 }
@@ -457,6 +460,17 @@ export interface PublicFeatures {
   public_entry: PublicEntry;
   sharing: Sharing;
 }
+/**
+ * An agent, and who gets data from it outside.
+ */
+export interface PublicDataUser {
+  title: AgentTitle;
+  providers: Providers;
+}
+export interface AgentTitle {
+  zh: Zh1;
+  en: En1;
+}
 export interface PublicSiteNotice {
   start: Start;
   end: End;
@@ -466,10 +480,6 @@ export interface PublicSiteNotice {
 export interface PublicAgent {
   name: Name1;
   title: AgentTitle;
-}
-export interface AgentTitle {
-  zh: Zh1;
-  en: En1;
 }
 export interface PublicProblem {
   error: PublicErrorCode;

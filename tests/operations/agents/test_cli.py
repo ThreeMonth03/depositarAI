@@ -1,13 +1,17 @@
 """Try agents and tools in the way that an operator does it."""
 
+import importlib
 import re
 import shutil
 import sys
+from importlib.metadata import packages_distributions
 from pathlib import Path
 
 import pytest
+import tomllib
 
 from depositarai.operations.agents import cli
+from depositarai.operations.shared.paths import repository_root
 
 SETTINGS = """
 tools:
@@ -64,6 +68,7 @@ def test_check_shows_what_the_file_adds(run):
         ("    when:", "   when:", "line 8: this is not YAML"),
         ("a length.", "one: a length.", "line 8: this is not YAML"),
         ("    prompt: You count.\n", "", "counter.prompt: Field req"),
+        ("agents:\n", "tools: {}\nagents:\n", "line 5: tools stands twice"),
         ("my_code.Today", "my_code.Tomorrow", "tools.today: ImportErr"),
     ],
 )
@@ -86,6 +91,53 @@ def test_check_names_every_mistake_in_a_line_of_its_own(folder, run):
         "wrong: agents.counter.prompt",
         "wrong: agents.counter.steps",
     ]
+
+
+@pytest.mark.parametrize("package", ["httpx", "yaml"])
+def test_the_code_finds_no_package_that_the_image_lacks(folder, run, package):
+    code = folder / "my_code.py"
+    code.write_text(f"import {package}\n{code.read_text()}")
+    module = importlib.import_module(package)
+    status, shown = run("check")
+    assert status == 1
+    assert f"tools.today: the site has no module {package}\n" in shown
+    assert sys.modules.get(package) is module
+
+
+def test_the_command_knows_what_the_image_lacks():
+    lock = repository_root() / "dependencies/uv.lock"
+    packages = {
+        row["name"]: row for row in tomllib.loads(lock.read_text())["package"]
+    }
+    groups = packages["depositarai-dependencies"]["dev-dependencies"]
+
+    def installed(group):
+        found, todo = set(), [row["name"] for row in groups[group]]
+        while todo:
+            name = todo.pop()
+            if name not in found:
+                found.add(name)
+                rows = packages[name].get("dependencies", [])
+                todo += [row["name"] for row in rows]
+        return found
+
+    only_here = installed("api-test") - installed("api")
+    modules = {
+        module
+        for module, names in packages_distributions().items()
+        if not module.startswith("_")
+        and only_here & {re.sub(r"[-_.]+", "-", n).lower() for n in names}
+    }
+    assert modules == set(cli.NOT_ON_THE_SITE)
+
+
+def test_check_names_the_services(folder, run):
+    (folder / "extensions.yaml").write_text(
+        "services: {a: {address: https://a.example, provider: Example}}\n"
+        + SETTINGS.replace("Measure}", "Measure, services: [a]}")
+    )
+    _, shown = run("check")
+    assert "service a: https://a.example, run by Example\n" in shown
 
 
 def test_a_tool_runs_alone(run):

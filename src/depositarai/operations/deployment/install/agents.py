@@ -1,0 +1,53 @@
+"""Read the folder with the agents and tools of the operator."""
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from depositarai.operations.deployment.install import inputs
+from depositarai.operations.deployment.release.commands import _require
+
+SETTINGS = "extensions.yaml"
+# Kubernetes takes 1 MiB, and base64 makes the files a third larger.
+MAX_BYTES = 500_000
+
+
+def read(folder):
+    """Return the Secret with the files, and each service that gets data.
+
+    :raises ValueError: if a mistake would stop the search API later
+    """
+    if not folder:
+        return {}, {}
+    # `install --help` works without the tools of the release.
+    import yaml
+
+    file = Path(folder) / SETTINGS
+    check = [sys.executable, inputs.ROOT / "scripts/depositarai.py"]
+    ended = subprocess.run([*check, "agents", "check", file], check=False)
+    _require(not ended.returncode, "agents check found the mistakes above")
+    files = {}
+    for path in Path(folder).iterdir():
+        if path.name.startswith(".") or path.name == "__pycache__":
+            continue
+        _require(
+            path.is_file() and re.fullmatch(r"[A-Za-z0-9_.-]+", path.name),
+            f"{path} can't go to the site with the agents",
+        )
+        files[path.name] = path.read_bytes()
+    settings = yaml.safe_load(files[SETTINGS])
+    files["extensions.json"] = json.dumps(settings).encode()
+    _require(
+        sum(map(len, files.values())) <= MAX_BYTES,
+        f"the files of the agents have more than {MAX_BYTES} bytes",
+    )
+    services = {
+        name: {
+            "address": service["address"],
+            "keySecret": service.get("keySecret") or "",
+        }
+        for name, service in settings.get("services", {}).items()
+    }
+    return {"agents": inputs.secret("agents", files)}, services

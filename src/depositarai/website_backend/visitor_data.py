@@ -9,19 +9,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from depositarai.api.conversation.wire.agent_settings import ONE_LINE, OWN
 from depositarai.serialization import strict_json
 from depositarai.website_backend.public_models import PublicMonitoring
 
 # The monitoring release writes this file, and Kubernetes keeps it current.
 MONITORING_FILE = Path("/run/monitoring/records.json")
 MAX_BYTES = 1024
-# The provider of a model that runs on the site's own machines.
-OWN = "own"
-# One line without control characters, and without a space at either end.
-NAME = re.compile(
-    r"[^\x00-\x20\x7f-\x9f]"
-    r"(?:[^\x00-\x1f\x7f-\x9f]{0,118}[^\x00-\x20\x7f-\x9f])?"
-)
 EMAIL = re.compile(
     r"[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*@"
     r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
@@ -37,7 +31,7 @@ class Operator:
     email: str
 
     def __post_init__(self):
-        if not NAME.fullmatch(self.name):
+        if not ONE_LINE.fullmatch(self.name):
             raise ValueError(
                 "WEB_OPERATOR_NAME: expected 1 to 120 characters on one line"
             )
@@ -66,7 +60,7 @@ def read_services(environment):
     for role in roles:
         variable = f"WEB_{role.upper()}_PROVIDER"
         provider = environment.get(variable, "")
-        if provider and not NAME.fullmatch(provider):
+        if provider and not ONE_LINE.fullmatch(provider):
             raise ValueError(
                 f"{variable}: expected 1 to 120 characters on one line"
             )

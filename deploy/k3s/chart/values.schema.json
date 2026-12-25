@@ -16,6 +16,8 @@
       "type": "string",
       "pattern": "^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.~-]+)*/?)?$"
     },
+    "secret": {"type": "string", "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"},
+    "folder": {"type": "string", "pattern": "^(/[^/\\n]+)*$"},
     "device": {
       "type": ["string", "integer"],
       "minimum": 0,
@@ -35,7 +37,7 @@
         "address": {"$ref": "#/definitions/address"},
         "model": {"type": "string", "pattern": "^[A-Za-z0-9_.:/@-]{0,200}$"},
         "effort": {"type": "string", "pattern": "^[a-z]{0,20}$"},
-        "keySecret": {"type": "string", "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"},
+        "keySecret": {"$ref": "#/definitions/secret"},
         "provider": {"$ref": "#/definitions/name"},
         "device": {"$ref": "#/definitions/device"}
       }
@@ -132,7 +134,30 @@
         "queryBinding": {}, "queryCredentials": {}, "eligibility": {},
         "notice": {}, "sessionsSettings": {}, "sessionsCredentials": {},
         "gatewaySettings": {}, "gatewayTLS": {}, "entrySettings": {},
-        "entryCredentials": {}, "entryTLS": {}, "entryMode": {}
+        "entryCredentials": {}, "entryTLS": {}, "entryMode": {},
+        "agents": {}
+      }
+    },
+    "agents": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "folder": {"$ref": "#/definitions/folder"},
+        "services": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9_]{0,30}$": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["address"],
+              "properties": {
+                "address": {"$ref": "#/definitions/address"},
+                "keySecret": {"$ref": "#/definitions/secret"}
+              }
+            }
+          }
+        }
       }
     },
     "publicEntry": {
@@ -162,7 +187,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "folder": {"type": "string", "pattern": "^(/[^/\\n]+)*$"},
+        "folder": {"$ref": "#/definitions/folder"},
         "bundle": {"type": "string", "pattern": "^[a-z0-9_/-]*$"},
         "className": {}, "index": {}, "sessions": {}, "quota": {}
       }

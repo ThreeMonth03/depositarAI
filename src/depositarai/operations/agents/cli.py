@@ -17,8 +17,10 @@ import logging
 import sys
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import ValidationError
@@ -33,6 +35,7 @@ from depositarai.api.conversation.agents.use_tool import use_tool
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.agent_settings import (
+    OWN,
     SEARCH,
     SettingsError,
     checked_settings,
@@ -50,6 +53,12 @@ from depositarai.operations.shared.check_models import NO_CATALOG, Models
 from .trial import Trial, print_json, with_invented_datasets
 
 _SITE = Settings("development", NO_CATALOG, Path("/"), Path("/"))
+# Packages of this command that the image of the search API doesn't have.
+NOT_ON_THE_SITE = (
+    *("asgi_lifespan", "certifi", "httpcore", "httpx", "hypothesis"),
+    *("iniconfig", "packaging", "pluggy", "py", "pygments", "pytest"),
+    *("sniffio", "sortedcontainers", "yaml"),
+)
 _NO_MODEL = (
     "There is no usable reply from the models. SEARCH_API_ANSWER_API, "
     "_ADDRESS and _MODEL name the one that answers, and the same with SCOPE "
@@ -58,10 +67,24 @@ _NO_MODEL = (
 )
 
 
+class _Loader(yaml.SafeLoader):
+    """Refuse a key that stands twice. YAML would drop the first one."""
+
+    def construct_mapping(self, node, deep=False):
+        names = Counter(str(key.value) for key, _ in node.value)
+        for key, _ in reversed(node.value):
+            if names[str(key.value)] > 1:
+                raise SettingsError(
+                    f"line {key.start_mark.line + 1}: {key.value} stands "
+                    "twice. Put everything below the first one"
+                )
+        return super().construct_mapping(node, deep)
+
+
 def _read_yaml(path, form):
     """:param form: the Python type that the file has to contain."""
     try:
-        value = yaml.safe_load(path.read_text(encoding="utf-8"))
+        value = _Loader(path.read_text(encoding="utf-8")).get_single_data()
     except (OSError, UnicodeError) as error:
         raise SettingsError(f"can't read {path}: {error}") from None
     except yaml.YAMLError as error:
@@ -106,7 +129,7 @@ def _turn(message, models=None):
     )
 
 
-def check(extensions):
+def check(settings, extensions):
     for name, tool in extensions.tools.items():
         fields = ", ".join(tool.form["properties"])
         print(f"tool {name}: {tool.code.purpose}")
@@ -116,6 +139,9 @@ def check(extensions):
         print(f"agent {name}: {given.title.zh}, {given.title.en}")
         print(f"   It gets a message when: {given.when}")
         print(f"   Its tools: {', '.join(given.tools) or 'none'}")
+    for name, service in settings.services.items():
+        runs = "you" if service.provider == OWN else service.provider
+        print(f"service {name}: {service.address}, run by {runs}")
     print(f"For each message, the {extensions.chooser} chooses the agent.")
     print("The settings are right.")
     return 0
@@ -253,14 +279,28 @@ def _show_setup_faults():
     setup_faults.LOGGER.setLevel(logging.WARNING)
 
 
+@contextmanager
+def _packages_of_the_site():
+    """Let the code of the operator find no more packages than on the site."""
+    names = [name for name in NOT_ON_THE_SITE if name in sys.modules]
+    before = {name: sys.modules[name] for name in names}
+    # Python refuses to import such a name.
+    hidden: dict[str, Any] = dict.fromkeys(NOT_ON_THE_SITE)
+    sys.modules.update(hidden)
+    try:
+        yield
+    finally:
+        for name in NOT_ON_THE_SITE:
+            del sys.modules[name]
+        sys.modules.update(before)
+
+
 def _run(options):
-    # The classes of the operator are in files beside the settings.
-    sys.path.insert(0, str(options.file.resolve().parent))  # noqa: TID251
     settings = checked_settings(_read_yaml(options.file, dict))
-    extensions = with_invented_datasets(load(settings))
+    extensions = with_invented_datasets(load(settings, options.file.parent))
     extensions = replace(extensions, explain=_explain)
     if options.command == "check":
-        return check(extensions)
+        return check(settings, extensions)
     if options.command == "tool":
         return try_tool(extensions, options.name, options.input)
     if options.command == "ask":
@@ -275,7 +315,8 @@ def main(arguments=None):
         parser.error("--replies needs --agent")
     _show_setup_faults()
     try:
-        return _run(options)
+        with _packages_of_the_site():
+            return _run(options)
     except SettingsError as error:
         for mistake in error.mistakes:
             print(f"wrong: {mistake}")

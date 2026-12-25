@@ -93,16 +93,23 @@ spec:
         - port: {{ get $ports $target }}
 {{- end }}
 {{- end }}
+{{- $outside := dict }}
 {{- range $role, $model := .Values.models }}
-{{- if and $model.address (hasKey $peers "conversation-api") }}
-{{- $url := urlParse $model.address }}
-{{- $near := include "shadow.nearAddress" $model.address }}
+{{- $_ := set $outside (printf "%s-address" $role) $model.address }}
+{{- end }}
+{{- range $name, $service := .Values.agents.services }}
+{{- $_ := set $outside (printf "%s-service" ($name | replace "_" "-")) $service.address }}
+{{- end }}
+{{- range $name, $address := $outside }}
+{{- if and $address (hasKey $peers "conversation-api") }}
+{{- $url := urlParse $address }}
+{{- $near := include "shadow.nearAddress" $address }}
 {{- $port := regexFind "[0-9]+$" (regexFind ":[0-9]+$" $url.host) | default (ternary 443 80 (eq $url.scheme "https")) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: conversation-api-to-{{ $role }}-address
+  name: conversation-api-to-{{ $name }}
 spec:
   podSelector:
     matchLabels:
@@ -110,7 +117,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to:
-        {{- if eq $near "ip" }}
+        {{- if eq $near "IPv4" }}
         - ipBlock:
             cidr: {{ printf "%s/32" (regexReplaceAll ":[0-9]+$" $url.host "") }}
       ports:
@@ -119,7 +126,7 @@ spec:
         # A rule about a port means that of the Pod, which only its Service knows.
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $near }}
+              kubernetes.io/metadata.name: {{ $near | quote }}
         {{- else }}
         # Kubernetes can't allow a host by its name, so allow all public addresses.
         - ipBlock:

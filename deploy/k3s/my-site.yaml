@@ -44,6 +44,9 @@ models:
   # summary: a service of its own for the AI summary. Left out: the model of answer.
   # embedding: finds texts with the same meaning. Left out: our own model, on the CPU.
 
+# agents: {folder: /home/me/my-agents} adds your own agents and tools, as in
+# docs/guide/operations/your-own-agents.md. Left out: the site only searches.
+
 # CPU and memory that stay free for each part. A part may use more, up to its limit.
 # These fit a machine with 16 GB. Left out: larger numbers, which don't fit there.
 requests:

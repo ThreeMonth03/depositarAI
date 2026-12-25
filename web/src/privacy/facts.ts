@@ -33,12 +33,18 @@ export type Facts = {
   /** Undefined if the website doesn't know. The site may claim neither then. */
   countsCountries?: boolean;
   /**
-   * The work that AI services outside do. A value of null means that there is
+   * The work that services outside do. A value of null means that there is
    * none, and undefined that the website doesn't know.
    */
   services: Service[] | null | undefined;
+  /** If false, the services are only those of the agents. */
+  modelsKnown: boolean;
+  /** The agents of this site, by the names that a visitor sees. */
+  agents: Title[];
   features: Features;
 };
+
+export type Title = { zh: string; en: string };
 
 /**
  * What a service outside does for the site, and who runs it: "answer" is to
@@ -46,8 +52,10 @@ export type Facts = {
  * also share as "question" and "summary".
  */
 export type Service = {
-  work: "answer" | "question" | "summary" | "scope";
+  work: "answer" | "question" | "summary" | "scope" | "agents";
   provider: string;
+  /** Those that use the service, for the work "agents". */
+  agents?: Title[];
 };
 
 /** Leave out the check by a service that gets all of it for another work. */
@@ -61,6 +69,14 @@ export const mentioned = (services: Service[]) =>
           (other.work === "answer" || other.work === "question"),
       ),
   );
+
+/** Whether an agent uses one of them, which needn’t be an AI service. */
+export const mixed = (services: Facts["services"]) =>
+  !!services?.some(({ work }) => work === "agents");
+
+/** Whether a question goes outside only if an agent answers it. */
+export const onlyForAgents = (services: Service[]) =>
+  services.every(({ work }) => work === "agents");
 
 /** Name each provider once. */
 export const providers = (services: Service[]) => [
@@ -106,7 +122,8 @@ export function readFacts(policy: TracePolicy | null): Facts {
     countsCountries: monitoring
       ? monitoring.countries || records.addresses
       : undefined,
-    services: readServices(policy),
+    ...readServices(policy),
+    agents: agentsOf(policy).map(({ title }) => title),
     features: featuresOf(policy),
   };
 }
@@ -117,8 +134,28 @@ function readAccess(policy: TracePolicy | null) {
   return monitoring !== null && (public_entry || addresses === true);
 }
 
-function readServices(policy: TracePolicy | null): Facts["services"] {
-  if (!policy?.ai_services) return undefined;
+const agentsOf = (policy: TracePolicy | null) => policy?.agents ?? [];
+
+function readServices(
+  policy: TracePolicy | null,
+): Pick<Facts, "services" | "modelsKnown"> {
+  const modelsKnown = !!policy?.ai_services;
+  const services = ofModels(policy);
+  const users = agentsOf(policy);
+  for (const provider of new Set(users.flatMap((user) => user.providers)))
+    services.push({
+      work: "agents",
+      provider,
+      agents: users
+        .filter((user) => user.providers.includes(provider))
+        .map(({ title }) => title),
+    });
+  if (services.length) return { services, modelsKnown };
+  return { services: modelsKnown ? null : undefined, modelsKnown };
+}
+
+function ofModels(policy: TracePolicy | null): Service[] {
+  if (!policy?.ai_services) return [];
   const { answer, scope, summary = answer } = policy.ai_services;
   const services: Service[] = [];
   const add = (work: Service["work"], provider: string | null) => {
@@ -131,7 +168,7 @@ function readServices(policy: TracePolicy | null): Facts["services"] {
     if (hasSummary) add("summary", summary);
   }
   add("scope", scope);
-  return services.length ? services : null;
+  return services;
 }
 
 function readSharing(policy: TracePolicy): Facts["sharing"] {

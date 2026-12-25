@@ -9,6 +9,7 @@
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
 {{- include "shadow.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
+{{- include "shadow.placeAgents" (dict "Values" .Values "contracts" $contracts) }}
 {{- $cutover := .Values.cutover }}
 {{- $office := or $cutover.office.precheck $cutover.office.enabled }}
 {{- $ai := .Values.aiConcurrency }}
@@ -280,6 +281,18 @@ spec:
           secret:
             secretName: {{ get (get $.Values.models (trimSuffix "ModelKey" $key)) "keySecret" | quote }}
             defaultMode: 288
+        {{- else if eq $key "serviceKeys" }}
+        - name: service-keys
+          projected:
+            defaultMode: 288
+            sources:
+              {{- range $name, $service := $.Values.agents.services }}
+              {{- with $service.keySecret }}
+              - secret:
+                  name: {{ . | quote }}
+                  items: [{key: key, path: {{ $name }}}]
+              {{- end }}
+              {{- end }}
         {{- else if and (eq $group "public-edge") (eq $key "entrySettings") $.Values.countryCollector.entrySettings }}
         - name: entry-settings
           configMap:

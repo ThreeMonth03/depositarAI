@@ -2,10 +2,18 @@ import type { ReactNode } from "react";
 
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
+import { chinese as ofAgents } from "./agents";
 import { chinese as browser } from "./browser";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
-import { atEntry, counted, ifShared, providers } from "./facts";
+import {
+  atEntry,
+  counted,
+  ifShared,
+  mixed,
+  onlyForAgents,
+  providers,
+} from "./facts";
 import { withNames } from "./names";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
@@ -47,6 +55,7 @@ const records = (facts: Facts) => ({
         <Limit name="searchMinutes" />
         後到期。
       </p>
+      {ofAgents.answers(facts)}
       <p data-promise="distress-left-out">
         網站判斷你提到想傷害自己時，不會留下這次提問的搜尋紀錄。判斷可能有誤。無法判斷時，仍會留下紀錄，但不包含提問的內容。
       </p>
@@ -153,7 +162,7 @@ const unknown = (what: string, contact: Facts["operator"]) => (
 const unknownPeriod = (contact: Facts["operator"]) =>
   unknown("保存期限", contact);
 
-const unknownService = (contact: Facts["operator"]) =>
+const unknownService = ({ operator: contact }: Pick<Facts, "operator">) =>
   unknown("提問是否會傳送給外部的 AI 服務", contact);
 
 const connection = (facts: Facts) => ({
@@ -199,25 +208,23 @@ function addressUse({ keepsAddresses, days }: Facts) {
   );
 }
 
-const processing = ({ services, operator: contact, features }: Facts) => ({
+const processing = (facts: Facts) => ({
   id: "processing",
   heading: "處理資料的地點",
   content:
-    services === null ? (
+    facts.services === null ? (
       <p data-promise="no-outside-service">
-        {features.ai_summary ? "搜尋和 AI 摘要都" : "搜尋"}
-        在我們管理的伺服器上執行，提問不會傳送給外部的 AI
-        服務。網站沒有廣告，也不使用第三方分析服務。
+        {ofAgents.allHere(facts)}
+        網站沒有廣告，也不使用第三方分析服務。
       </p>
     ) : (
       <>
-        {services ? (
-          outsideInShort(services, features.ai_summary)
-        ) : (
+        {!facts.modelsKnown && (
           <p data-promise="outside-service-unknown">
-            {unknownService(contact)}在此之前，請避免輸入個人資料。
+            {unknownService(facts)}在此之前，請避免輸入個人資料。
           </p>
         )}
+        {facts.services && outsideInShort(facts.services, facts)}
         <p data-promise="no-advertising">
           網站沒有廣告，也不使用第三方分析服務。
         </p>
@@ -228,16 +235,12 @@ const processing = ({ services, operator: contact, features }: Facts) => ({
 const named = (services: Service[]) =>
   providers(services).reduce((names, name) => withNames`${names} 和 ${name}`);
 
-const outsideInShort = (services: Service[], hasSummary: boolean) => (
+const outsideInShort = (services: Service[], facts: Facts) => (
   <>
-    <OutsideInShort
-      services={services}
-      words={outside}
-      hasSummary={hasSummary}
-    />
+    <OutsideInShort {...facts} services={services} words={outside} />
     <p data-promise="outside-service-rules">
       提問不會先遮蔽，請避免輸入個人資料。{rulesOf(services)}詳見
-      <a href="#ai-services">外部的 AI 服務</a>。
+      <a href="#ai-services">{ofAgents.outside(services)}</a>。
     </p>
   </>
 );
@@ -251,6 +254,7 @@ const outside = {
   searchAndSummary: "搜尋和 AI 摘要都在我們管理的伺服器上執行。",
   inShort: (provider: string, { use, gets }: Work) =>
     withNames`${use}時，會使用 ${provider} 的 AI 服務。對方會收到你的${gets}，以及資料集的公開資訊。`,
+  agents: ofAgents.service,
   works: {
     answer: {
       ...forQuestions,
@@ -294,8 +298,9 @@ function sharing(facts: Facts) {
         </p>
         {facts.services && (
           <p data-promise="sent-outside-anyway">
-            在這兩種情況下，你的提問都會傳送給
-            <a href="#ai-services">外部的 AI 服務</a>
+            在這兩種情況下，你的提問都
+            {onlyForAgents(facts.services) ? "可能" : "會"}傳送給
+            <a href="#ai-services">{ofAgents.outside(facts.services)}</a>
             。撤回或刪除紀錄時，不會一併刪除對方保存的內容。
           </p>
         )}
@@ -444,13 +449,18 @@ function dataRows(facts: Facts): ReactNode[][] {
   ];
 }
 
-const sentRow = ({ services }: Facts): ReactNode[] => [
-  <a href="#ai-services">傳送給外部 AI 服務的內容</a>,
+const sentRow = ({ services, modelsKnown }: Facts): ReactNode[] => [
+  <a href="#ai-services">
+    傳送給{mixed(services) ? "外部服務" : "外部 AI 服務"}的內容
+  </a>,
   services
-    ? withNames`由 ${named(services)} 決定`
+    ? withNames`由 ${named(services)} 決定${modelsKnown ? "" : othersHidden}`
     : "如有傳送，目前無法顯示期限",
-  services ? named(services) : "如有傳送，目前無法顯示對象",
+  services
+    ? `${named(services)}${modelsKnown ? "" : othersHidden}`
+    : "如有傳送，目前無法顯示對象",
 ];
+const othersHidden = "；其他服務目前無法顯示";
 
 const searchEvents = ({ keepsOriginals, days }: Facts) => ({
   id: "search-events",
@@ -537,11 +547,14 @@ const activeSearch = ({ features }: Facts) => ({
   ),
 });
 
-const services = ({ services: known, operator: contact }: Facts) => ({
+const services = ({ services: known, ...facts }: Facts) => ({
   id: "ai-services",
-  heading: "外部的 AI 服務",
+  heading: ofAgents.outside(known),
   content: known ? (
     <>
+      {!facts.modelsKnown && (
+        <p data-promise="outside-service-unknown">{unknownService(facts)}</p>
+      )}
       <p data-promise="what-goes-outside">
         你提問或調整條件時，伺服器會視需要傳送下列內容。不會留下搜尋紀錄的提問，也同樣會傳送。
       </p>
@@ -552,14 +565,15 @@ const services = ({ services: known, operator: contact }: Facts) => ({
       />
       <p data-promise="outside-without-address">
         傳送的內容不包含你的 IP 位址、Cookie
-        和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也會一併傳送。
+        和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也
+        {onlyForAgents(known) ? "可能" : "會"}一併傳送。
       </p>
       <p data-promise="rules-of-the-service">
         {rulesOf(known)}刪除網站上的紀錄時，不會一併刪除對方保存的內容。
       </p>
     </>
   ) : (
-    <p data-promise="outside-service-unknown">{unknownService(contact)}</p>
+    <p data-promise="outside-service-unknown">{unknownService(facts)}</p>
   ),
 });
 

@@ -402,6 +402,13 @@ class PublicFeatures(PublicModel):
     sharing: bool
 
 
+class PublicDataUser(PublicModel):
+    """An agent, and who gets data from it outside."""
+
+    title: AgentTitle
+    providers: list[Provider]
+
+
 class PublicTracePolicy(PublicTraceMetadata):
     available: bool
     # A page offers sharing if the version of its own words is here.
@@ -413,6 +420,8 @@ class PublicTracePolicy(PublicTraceMetadata):
     ai_services: PublicServices | MISSING = MISSING
     # Missing: the site has them all.
     features: PublicFeatures | MISSING = MISSING
+    # Missing: this site has no agents.
+    agents: list[PublicDataUser] | MISSING = MISSING
     # Remove after 2027-01-31: open pages still read it. It is operator.email.
     deletion_contact: str | MISSING = MISSING
     unavailable_reason: (

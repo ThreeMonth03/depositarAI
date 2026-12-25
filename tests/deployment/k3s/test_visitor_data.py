@@ -5,10 +5,10 @@ import json
 import pytest
 import yaml
 
+from depositarai.api.conversation.wire.agent_settings import ONE_LINE
 from depositarai.website_backend.visitor_data import (
     EMAIL,
     MONITORING_FILE,
-    NAME,
     Operator,
     RecordSettings,
     read_features,
@@ -107,7 +107,10 @@ def test_the_chart_and_the_website_have_the_same_checks():
     schema = json.loads((CHART / "values.schema.json").read_text())
     operator = schema["properties"]["operator"]["properties"]
     names = schema["definitions"]
-    for field, check in ((names["name"], NAME), (operator["email"], EMAIL)):
+    for field, check in (
+        (names["name"], ONE_LINE),
+        (operator["email"], EMAIL),
+    ):
         pattern = f"^({check.pattern})?$".replace("(?:", "(")
         assert field["pattern"] == pattern
     same = {"$ref": "#/definitions/name"}
@@ -239,9 +242,10 @@ def test_a_site_starts_with_few_features():
 
 def test_the_website_reads_the_days_that_the_monitoring_writes(tmp_path):
     [written] = records(
+        "--set-string",
+        f"productNamespace={NAMESPACE}",
         "--set",
-        f"productNamespace={NAMESPACE},qa.retentionDays=200,"
-        "access.retentionDays=30,collectCountry=true",
+        "qa.retentionDays=200,access.retentionDays=30,collectCountry=true",
     )
     volumes, container, _ = website()
     [mount] = [

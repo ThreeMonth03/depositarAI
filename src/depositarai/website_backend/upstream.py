@@ -183,6 +183,12 @@ class WebSettings:
     extensions: ExtensionSettings = field(default_factory=ExtensionSettings)
     features: dict[str, dict[str, bool]] = field(default_factory=dict)
 
+    @property
+    def data_users(self):
+        """Say who gets data outside, for the models and for each agent."""
+        model = self.services.get("ai_services", {}).get("answer")
+        return {**self.services, **self.extensions.data_users(model)}
+
     def __post_init__(self):
         validate_origin(self.origin, "WEB_ORIGIN")
         self._validate_native_public()

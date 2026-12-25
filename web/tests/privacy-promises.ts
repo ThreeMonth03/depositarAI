@@ -372,3 +372,153 @@ export const wordsWithService = {
     },
   ],
 };
+
+const sentByAgents = {
+  "zh-TW":
+    "可能包括這則訊息、前一則訊息和目前搜尋的主題的全部或部分文字；為同一次回答先查到的內容。沒有得到回答時，也可能已經傳送",
+  en: "Possibly your message, the message before it and the subject of your search so far, or parts of them; what was found before for the same answer. Also if you get no answer",
+};
+
+/**
+ * The words for a site whose agents get data from tools. "providers" says for
+ * each of the two agents who runs the services outside.
+ */
+export const wordsWithAgents = {
+  "zh-TW": [
+    {
+      answer: null,
+      providers: [[], []],
+      words: {
+        "answers-of-agents":
+          "由「單位換算」或「郵遞區號」回答時，搜尋紀錄不包含回答的內容，伺服器只在搜尋進行時暫存。如果你自願提供紀錄，其中會包含回答的文字，但不包含下方的表格或清單。",
+        "no-outside-service":
+          "搜尋、AI 摘要，以及「單位換算」和「郵遞區號」，都在我們管理的伺服器上執行，提問不會傳送給外部的服務。網站沒有廣告，也不使用第三方分析服務。",
+      },
+      rows: [],
+    },
+    {
+      answer: null,
+      providers: [["Example Maps", "範例 大學"], ["範例 大學"]],
+      words: {
+        "outside-service": [
+          "搜尋和 AI 摘要都在我們管理的伺服器上執行。「單位換算」可能會使用 Example Maps 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，即使你最後沒有得到回答也一樣。",
+          "「單位換算」和「郵遞區號」可能會使用範例 大學的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，即使你最後沒有得到回答也一樣。",
+        ],
+        "sent-outside-anyway":
+          "在這兩種情況下，你的提問都可能傳送給外部的服務。撤回或刪除紀錄時，不會一併刪除對方保存的內容。",
+        "outside-service-rules":
+          "提問不會先遮蔽，請避免輸入個人資料。對方如何使用這些內容，以及保存多久，依 Example Maps 和範例 大學的規定辦理。詳見外部的服務。",
+      },
+      rows: [
+        ["由「單位換算」回答", "Example Maps", sentByAgents["zh-TW"]],
+        [
+          "由「單位換算」和「郵遞區號」回答",
+          "範例 大學",
+          sentByAgents["zh-TW"],
+        ],
+      ],
+    },
+    {
+      // The website doesn't know who runs the models.
+      answer: undefined,
+      providers: [["Example Maps"], []],
+      words: {
+        "outside-service":
+          "「單位換算」可能會使用 Example Maps 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，即使你最後沒有得到回答也一樣。",
+        "outside-without-address":
+          "傳送的內容不包含你的 IP 位址、Cookie 和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也可能一併傳送。",
+      },
+      rows: [["由「單位換算」回答", "Example Maps", sentByAgents["zh-TW"]]],
+    },
+    {
+      // The answer model outside also does the work of the agents.
+      answer: "Example Models",
+      providers: [["Example Models"], ["Example Models"]],
+      words: {
+        "outside-service": [
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+          "「單位換算」和「郵遞區號」可能會使用 Example Models 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，即使你最後沒有得到回答也一樣。",
+        ],
+      },
+      rows: [
+        [...wordsOfWork["zh-TW"].answer.toSpliced(1, 0, "Example Models")],
+        [
+          "由「單位換算」和「郵遞區號」回答",
+          "Example Models",
+          sentByAgents["zh-TW"],
+        ],
+      ],
+    },
+  ],
+  en: [
+    {
+      answer: null,
+      providers: [[], []],
+      words: {
+        "answers-of-agents":
+          "If “Unit converter” or “Postcodes” answers you, the search records don’t contain the answer. The server only holds it with the active search. If you share a record, it contains the words of the answer, but not the table or list below it.",
+        "no-outside-service":
+          "The search, the AI summary and the answers of “Unit converter” and “Postcodes” run on servers that we manage, and no question is sent to an outside service. The site has no advertising and uses no third-party analytics service.",
+      },
+      rows: [],
+    },
+    {
+      answer: null,
+      providers: [
+        ["Example Maps", "Example University"],
+        ["Example University"],
+      ],
+      words: {
+        "outside-service": [
+          "The search and the AI summary run on servers that we manage. “Unit converter” can use the service of Example Maps. This service can get your message, the message before it and the subject of your search, or parts of them, even if you get no answer.",
+          "“Unit converter” and “Postcodes” can use the service of Example University. This service can get your message, the message before it and the subject of your search, or parts of them, even if you get no answer.",
+        ],
+        "sent-outside-anyway":
+          "In both cases, your questions can be sent to outside services. If a record is withdrawn or deleted here, that deletes nothing there.",
+        "outside-service-rules":
+          "The question isn’t masked first, so please don’t enter personal data. The rules of Example Maps and Example University decide how this content is used there and how long it is kept. See Outside services.",
+      },
+      rows: [
+        ["Answering with “Unit converter”", "Example Maps", sentByAgents.en],
+        [
+          "Answering with “Unit converter” and “Postcodes”",
+          "Example University",
+          sentByAgents.en,
+        ],
+      ],
+    },
+    {
+      // The website doesn't know who runs the models.
+      answer: undefined,
+      providers: [["Example Maps"], []],
+      words: {
+        "outside-service":
+          "“Unit converter” can use the service of Example Maps. This service can get your message, the message before it and the subject of your search, or parts of them, even if you get no answer.",
+        "outside-without-address":
+          "Your IP address, your cookies and the version of your browser are not sent. The question isn’t masked first, so any email address or phone number in it can be sent too.",
+      },
+      rows: [
+        ["Answering with “Unit converter”", "Example Maps", sentByAgents.en],
+      ],
+    },
+    {
+      // The answer model outside also does the work of the agents.
+      answer: "Example Models",
+      providers: [["Example Models"], ["Example Models"]],
+      words: {
+        "outside-service": [
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "“Unit converter” and “Postcodes” can use the service of Example Models. This service can get your message, the message before it and the subject of your search, or parts of them, even if you get no answer.",
+        ],
+      },
+      rows: [
+        [...wordsOfWork.en.answer.toSpliced(1, 0, "Example Models")],
+        [
+          "Answering with “Unit converter” and “Postcodes”",
+          "Example Models",
+          sentByAgents.en,
+        ],
+      ],
+    },
+  ],
+};

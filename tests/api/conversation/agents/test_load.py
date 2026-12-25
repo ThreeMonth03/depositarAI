@@ -1,6 +1,8 @@
 """Check how the classes of an operator are loaded, and what is refused."""
 
+import importlib
 import json
+import sys
 from datetime import date
 
 import pytest
@@ -10,7 +12,8 @@ from depositarai.api.conversation.wire.agent_settings import (
     SettingsError,
     checked_settings,
 )
-from depositarai.extension import Agent, Form, Tool
+from depositarai.api.shared import model_service
+from depositarai.extension import Agent, Form, Service, Tool
 
 HERE = __name__
 AGENT = {
@@ -90,6 +93,79 @@ def test_without_a_file_nothing_is_added(monkeypatch):
     assert load.extensions_from_environment().agents == {}
 
 
+def test_a_tool_gets_only_its_own_services(monkeypatch, tmp_path):
+    monkeypatch.setattr(model_service, "KEYS", tmp_path)
+    key = tmp_path / "bank_service_key"
+    key.write_text("word-1\n")
+    key.chmod(0o600)
+    bank = {"address": "https://bank.example", "provider": "Bank"}
+    services = {
+        "bank": {**bank, "keySecret": "bank-key"},
+        "post": {"address": "http://10.0.0.27", "provider": "own"},
+    }
+    tools = {
+        "pay": {"class": f"{HERE}.Shout", "services": ["bank"]},
+        "send": {"class": f"{HERE}.Shout", "services": ["post"]},
+        "shout": {"class": f"{HERE}.Shout"},
+    }
+    found = loaded(services=services, tools=tools).tools
+    service = Service(address="https://bank.example", key="word-1")
+    assert found["pay"].code.services == {"bank": service}
+    assert "word-1" not in repr(service)
+    assert set(found["send"].code.services) == {"post"}
+    assert found["shout"].code.services == {}
+    key.write_text("two words")
+    with pytest.raises(
+        SettingsError, match="^services.bank: bank_service_key"
+    ):
+        loaded(services=services, tools=tools)
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"address": "models.example"}, "services.a.address: expected an add"),
+        ({"address": "https://192.0.2.256"}, "services.a.address: expected"),
+        ({"address": "https://a.example:65536"}, "services.a.address: exp"),
+        ({"address": "https://a.example:0"}, "services.a.address: expected"),
+        ({"address": "http://models.example"}, "services.a: http:// works on"),
+        ({"provider": "own"}, "services.a: provider: own works only with"),
+        ({"provider": ""}, "services.a.provider: expected 1 to 120"),
+        ({"keySecret": "My key"}, "services.a.keySecret: expected the name"),
+    ],
+)
+def test_a_service_that_can_not_work_is_refused(change, words):
+    service = {"address": "https://models.example", "provider": "Example"}
+    with pytest.raises(SettingsError) as raised:
+        loaded(services={"a": {**service, **change}})
+    [mistake] = raised.value.mistakes
+    assert mistake.startswith(words)
+
+
+def test_a_service_without_a_tool_opens_no_network():
+    service = {"address": "https://models.example", "provider": "Example"}
+    with pytest.raises(SettingsError) as raised:
+        loaded(services={"a": service})
+    assert raised.value.mistakes == ("services.a: no tool uses it",)
+
+
+def test_a_tool_can_not_use_an_unknown_service():
+    tools = {"pay": {"class": f"{HERE}.Shout", "services": ["bank", "post"]}}
+    words = "tools: pay: services has no bank; pay: services has no post"
+    with pytest.raises(SettingsError, match=words):
+        loaded(tools=tools)
+
+
+def test_a_file_of_the_operator_replaces_no_module_of_python(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(sys, "path", [*sys.path])
+    monkeypatch.delitem(sys.modules, "colorsys", raising=False)
+    (tmp_path / "colorsys.py").write_text("raise SystemExit")
+    load.load(checked_settings({}), tmp_path)
+    assert hasattr(importlib.import_module("colorsys"), "rgb_to_hls")
+
+
 def test_the_form_has_all_fields_and_no_reference():
     place = {
         "type": "object",
@@ -118,7 +194,10 @@ def test_the_form_has_all_fields_and_no_reference():
 @pytest.mark.parametrize(
     ("name", "words"),
     [
-        ("no_such_module.Tool", "tools.a: ModuleNotFoundError: No mod"),
+        (
+            "no_such_module.Tool",
+            "tools.a: the site has no module no_such_module",
+        ),
         (f"{HERE}.Missing", "tools.a: ImportError: .*Missing"),
         (f"{HERE}.Careful", "tools.a: .*Careful is no subclass of Tool"),
         (f"{HERE}.Broken", "tools.a: OSError: there is no such table"),

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { inUnit } from "../duration";
 import { traceRetentionPeriod, useLocale, useMessages } from "../locale";
 import { Table, Value } from "../page-parts";
-import type { Facts, Service } from "./facts";
+import type { Facts, Service, Title } from "./facts";
 import { mentioned, periodOfDays } from "./facts";
 
 /** What only some readers need. It opens in print and for a text search. */
@@ -90,7 +90,12 @@ type Outside = {
     search: string;
     searchAndSummary: string;
     inShort: (provider: string, work: Work) => string;
-    works: Record<Service["work"], Work>;
+    works: Record<Exclude<Service["work"], "agents">, Work>;
+    agents: {
+      inShort: (provider: string, agents: Title[]) => string;
+      purpose: (agents: Title[]) => string;
+      sent: string;
+    };
   };
 };
 
@@ -98,15 +103,20 @@ type Outside = {
 export function OutsideInShort({
   services,
   words,
-  hasSummary,
-}: Outside & { hasSummary: boolean }) {
+  features,
+  modelsKnown,
+}: Outside & Pick<Facts, "features" | "modelsKnown">) {
   const summaryHere =
-    hasSummary &&
+    features.ai_summary &&
     !services.some(({ work }) => work === "answer" || work === "summary");
-  return mentioned(services).map(({ work, provider }, index) => (
-    <p key={work} data-promise="outside-service">
-      {index === 0 && (summaryHere ? words.searchAndSummary : words.search)}
-      {words.inShort(provider, words.works[work])}
+  return mentioned(services).map(({ work, provider, agents = [] }, index) => (
+    <p key={`${work} ${provider}`} data-promise="outside-service">
+      {modelsKnown &&
+        index === 0 &&
+        (summaryHere ? words.searchAndSummary : words.search)}
+      {work === "agents"
+        ? words.agents.inShort(provider, agents)
+        : words.inShort(provider, words.works[work])}
     </p>
   ));
 }
@@ -119,7 +129,11 @@ export const SentOutside = ({
 }: Outside & { head: string[] }) => (
   <Table
     head={head}
-    rows={services.map(({ work, provider }) => {
+    rows={services.map(({ work, provider, agents = [] }) => {
+      if (work === "agents") {
+        const { purpose, sent } = words.agents;
+        return [purpose(agents), provider, sent];
+      }
       const { purpose, sent } = words.works[work];
       return [purpose, provider, sent];
     })}

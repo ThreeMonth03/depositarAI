@@ -15,9 +15,11 @@ class ProofRunner(unittest.TextTestRunner):
         # without counting them, so the totals then differ and CI fails.
         skipped = len(result.skipped)
         executed = max(0, result.testsRun - skipped)
+        # The images run Python without a buffer. There, print() writes the end
+        # of the line on its own, and the error output can come in between.
+        counts = f"{selected} {executed} {skipped}"
         print(
-            f"\nCI_TEST_PROOF unittest {name} {selected} {executed} {skipped}",
-            flush=True,
+            f"\nCI_TEST_PROOF unittest {name} {counts}\n", end="", flush=True
         )
         return result.wasSuccessful()
 

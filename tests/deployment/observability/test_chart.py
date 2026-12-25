@@ -1146,7 +1146,7 @@ class ProductProfileTests(unittest.TestCase):
             "productNamespace=fixture-product",
             *args,
             kube_version="v1.36.7+k3s1",
-            namespace="fixture-observability",
+            namespace="2027",  # A number in YAML, unless a template quotes it
         )
 
     def product_objects(self):
@@ -1196,7 +1196,7 @@ class ProductProfileTests(unittest.TestCase):
                 {
                     "kind": "ServiceAccount",
                     "name": account["name"],
-                    "namespace": "fixture-observability",
+                    "namespace": "2027",
                 }
             ],
         )

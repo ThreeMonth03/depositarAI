@@ -89,7 +89,9 @@ class PytestProof:
         skipped = self.completed & self.skipped
         print(
             f"\nCI_TEST_PROOF pytest {self.suite} {session.testscollected} "
-            f"{len(executed)} {len(skipped)}",
+            # One write, so that no error output comes before the line ends.
+            f"{len(executed)} {len(skipped)}\n",
+            end="",
             flush=True,
         )
 

@@ -4,17 +4,20 @@ from urllib.request import Request, urlopen
 
 from depositarai.extension import Form, Tool, ToolError
 
-ADDRESS = "http://models.example.org/v1/chat/completions"
 MODELS = ("model-a", "model-b", "model-c")
 
 
-def ask(model, question):
+def ask(service, model, question):
     body = {
         "model": model,
         "messages": [{"role": "user", "content": question}],
     }
-    headers = {"Content-Type": "application/json"}
-    request = Request(ADDRESS, json.dumps(body).encode(), headers)
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {service.key}",
+    }
+    address = f"{service.address}/chat/completions"
+    request = Request(address, json.dumps(body).encode(), headers)
     with urlopen(request, timeout=8) as response:
         return json.load(response)["choices"][0]["message"]["content"]
 
@@ -27,8 +30,9 @@ class Vote(Tool):
         comment: str
 
     def run(self, request):
+        service = self.services["models"]
         question = f"Say only praise or complaint: {request.comment}"
-        votes = Counter(ask(model, question) for model in MODELS)
+        votes = Counter(ask(service, model, question) for model in MODELS)
         [(word, count)] = votes.most_common(1)
         if count < 2:
             raise ToolError("the three models don't agree")

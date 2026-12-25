@@ -1,5 +1,7 @@
 """Run what the guide about agents and tools shows, word for word."""
 
+import io
+import json
 import re
 import shlex
 import shutil
@@ -7,6 +9,7 @@ import sys
 
 import pytest
 
+from depositarai.api.shared import model_service
 from depositarai.operations.agents import cli
 from depositarai.operations.shared.paths import repository_root
 
@@ -35,7 +38,7 @@ def blocks(request):
 def test_the_files_of_the_guide_are_those_of_the_example(blocks):
     files = [file.read_text() for file in EXAMPLE.iterdir() if file.is_file()]
     shown = [text for kind, text in blocks if kind in {"python", "yaml"}]
-    assert len(shown) == 6
+    assert len(shown) == 7
     for text in shown:
         assert any(text in file for file in files), text
 
@@ -98,9 +101,21 @@ def test_the_flow_of_the_guide_is_one_tool(folder, capsys, monkeypatch):
     import my_flow
 
     votes = {"model-a": "praise", "model-b": "complaint", "model-c": "praise"}
-    monkeypatch.setattr(my_flow, "ask", lambda model, _question: votes[model])
-    settings = folder / "extensions.yaml"
-    settings.write_text("tools: {vote: {class: my_flow.Vote}}")
+    (folder / "models_service_key").write_text("key-1")
+    (folder / "models_service_key").chmod(0o600)
+    monkeypatch.setattr(model_service, "KEYS", folder)
+
+    def answer(request, timeout):
+        assert timeout < my_flow.Vote.seconds
+        address = "https://models.example.org/v1/chat/completions"
+        assert request.full_url == address
+        assert request.get_header("Authorization") == "Bearer key-1"
+        content = votes[json.loads(request.data)["model"]]
+        message = {"choices": [{"message": {"content": content}}]}
+        return io.BytesIO(json.dumps(message).encode())
+
+    monkeypatch.setattr(my_flow, "urlopen", answer)
+    settings = folder / "flow.yaml"
     given = '{"comment": "Well done."}'
     assert cli.main(["tool", str(settings), "vote", given]) == 0
     assert '{"comment is": "praise", "votes": 2}' in capsys.readouterr().out
