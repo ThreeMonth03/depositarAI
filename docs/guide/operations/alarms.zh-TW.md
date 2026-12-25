@@ -270,9 +270,9 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 | `invalid_pass` | 2 分鐘內，12 次使用無效的通行憑證 |
 | `quota` | 個人的搜尋額度用完之後，2 分鐘內又搜尋 12 次 |
 | `unsafe_refusal` | 3 分鐘內，有 5 個問題因不安全而遭拒絕 |
-| `repeated_query` | 2 分鐘內，相同的問題搜尋 8 次。這一種不會封鎖訪客。 |
+| `repeated_query` | 2 分鐘內，相同的問題搜尋 8 次 |
 
-**是否緊急？** 否。入口已將這位訪客封鎖 10 分鐘，同一個網路的其他人不受影響。
+**是否緊急？** 否。入口已將這位訪客封鎖 10 分鐘，同一個網路的其他人不受影響。如果是 `repeated_query`，則沒有封鎖任何人。
 
 **首先，** 觀察即可，不需要採取任何行動。只有告警整天反覆出現時，才需要進一步查看。
 
@@ -442,4 +442,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 4a1e1459c5d2 -->
+<!-- English: 17d5d0b8a734 -->

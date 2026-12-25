@@ -36,8 +36,9 @@ The Chinese button does: 「回報不相關」 means "report as not relevant".
 
 ## Change the text of a button
 
-All texts of the page, also those of the buttons, stand in two files, one for each
-language. Every text has a name, and the name is the same in both files. So you go from
+The texts of the search page, also those of its buttons, stand in two files, one for each
+language. (Help and **Data and privacy** have files of their own, in `web/src/help` and
+`web/src/privacy`.) Every text has a name, and the name is the same in both files. So you go from
 the words on the screen to the name, and from the name to the two files.
 
 1. Start a branch:

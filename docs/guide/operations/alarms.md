@@ -336,10 +336,10 @@ e-mail says how:
 | `invalid_pass` | An invalid pass, 12 times in 2 minutes |
 | `quota` | 12 more searches in 2 minutes after the visitor's quota was used up |
 | `unsafe_refusal` | 5 questions in 3 minutes that the search refused as unsafe |
-| `repeated_query` | The same question 8 times in 2 minutes. This one blocks nobody. |
+| `repeated_query` | The same question 8 times in 2 minutes |
 
 **Is it urgent?** No. The entry has blocked this one visitor for 10 minutes. Others in the same
-network can go on.
+network can go on. After `repeated_query`, nobody is blocked.
 
 **First,** do nothing. Look closer only if the alarm comes back all day.
 

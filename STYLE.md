@@ -21,9 +21,21 @@ change first, and keep improvements of style in commits of their own.
 
 ## Names
 
-- **Ask one question of each new name: what does somebody expect who reads it for the first time,
-  and is that what is there?** `sync` sounds as if the live search changes. It only writes a catalog
-  into a folder, so it is `stage-catalog` now. No tool finds such a name, so look for it in reviews.
+- **Read a new name where it is used, without its definition. What would you expect?** If something
+  else is there, find another name. These are names that we had to change:
+
+  | Ask | Before | Now |
+  | --- | --- | --- |
+  | How far does the change go? | `sync` | `stage-catalog` |
+  | What does switching it on promise? | `monitoring` | `monitoringKeepsLogs` |
+  | Who shares the limit? | `session_limit` | `session_per_guest` |
+  | What still happens when it is true? | `do_not_log` | `log_without_question` |
+  | What exactly is counted? | `catalog_new_vectors_limit` | `catalog_datasets_to_embed_limit` |
+
+  No tool finds such a name, so look for it in reviews. The [API guidelines of
+  Swift](https://www.swift.org/documentation/api-design-guidelines/) go further into this.
+- One thing has one name, and two things don't share one. Leave out a word that the folder already
+  says, unless two files then have the same name.
 - Take most care with the names that others use: settings, commands and their options, fields of a
   reply, and codes of errors. To change one later takes a release that reads both names.
 - A function that deletes or writes something says so with its verb.

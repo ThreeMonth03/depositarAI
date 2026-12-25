@@ -19,10 +19,11 @@
 
 如果訪客仍能得到正常的結果，就不需要急著修復。依序完成下列步驟，並避開[每晚更新的時間](../operations.zh-TW.md#what-runs-when)：
 
-1. 在主機上開啟 `tmux`，切換到程式碼的資料夾，並設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
-2. [取得站台鎖，再顯示維護頁](release.md#show-the-maintenance-page)。開啟公開的網址，**看到維護頁之後才能繼續**。
-3. [記錄網站的執行狀態](#see-what-is-running)，再等待兩分半鐘，因為已經開始的搜尋最多需要兩分鐘。
-4. 停止更新的排程：
+1. 在主機上開啟 `tmux`，連線中斷時，工作才不會停止。
+2. 切換到程式碼的資料夾，並設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
+3. [取得站台鎖，再顯示維護頁](release.md#show-the-maintenance-page)。開啟公開的網址，**看到維護頁之後才能繼續**。
+4. [記錄網站的執行狀態](#see-what-is-running)，再等待兩分半鐘，因為已經開始的搜尋最多需要兩分鐘。
+5. 停止更新的排程：
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
@@ -273,4 +274,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 9725a4fe1cc0 -->
+<!-- English: ccfcbe8da7ef -->

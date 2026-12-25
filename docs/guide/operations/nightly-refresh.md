@@ -69,7 +69,7 @@ says:
 | `reason` | What it means | What to do |
 | --- | --- | --- |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. | [Look at them, and accept it](#accept-a-large-change). |
-| `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read [this](#after-a-version-that-fills-a-new-field) first. |
+| `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
 | `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
 
