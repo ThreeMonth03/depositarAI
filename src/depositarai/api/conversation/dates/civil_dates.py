@@ -158,14 +158,18 @@ _START_SUFFIX = re.compile(
     r"\s*(?:起|開始|开始|以後|以后|之後|之后|後|后|\bonward[s]?\b)",
     re.IGNORECASE,
 )
-YEAR_PART = re.compile(
-    rf"\s*(?:第?\s*(?P<quarter>[1-4一二三四])\s*季|"
-    rf"(?P<half>[上下])\s*{_HALF_YEAR})"
-)
+# 四季 means all four seasons. Only 第 can make 四 an ordinal here.
 _YEAR_PART = re.compile(
-    rf"{YEAR_PART.pattern}|\s*(?<![a-z0-9])Q(?P<quarter_code>[1-4])(?![a-z0-9])",
-    re.IGNORECASE,
+    rf"\s*(?:(?:第\s*|(?=[1-4一二三]))(?P<quarter>[1-4一二三四])\s*季度?|"
+    rf"(?P<half>[上下])\s*{_HALF_YEAR}|"
+    r"(?<![a-z0-9])Q(?P<quarter_code>[1-4])(?![a-z0-9]))",
+    re.I,
 )
+# A bare 一季 can also be the end of 上一季. Keep its relative reading.
+YEAR_PART = re.compile(rf"(?![\s一二三]){_YEAR_PART.pattern}", re.I)
+# Name winter by its December. Winter 2023 ends in February 2024.
+_SEASONS = {"春": (3, 5), "夏": (6, 8), "秋": (9, 11), "冬": (12, 2)}
+_SEASON = re.compile(r"\s*(?:的\s*)?([春夏秋冬])(?:季|天)")
 _SHARED_YEAR_MONTH = re.compile(
     rf"\s*(?:到|至|~|〜|–|—)\s*(?P<month>{_NUMBER})\s*月"
     rf"(?:\s*(?P<day>{_NUMBER})\s*[日號号])?"
@@ -505,9 +509,7 @@ def _year_part_bounds(year: int, part: re.Match[str]):
     else:
         first = 1 if part["half"] == "上" else 7
         last = first + 5
-    return date_bounds(f"{year:04d}-{first}")[0], date_bounds(
-        f"{year:04d}-{last}"
-    )[1]
+    return _month_bounds(year, first, last)
 
 
 def _civil_period(query: str, match: re.Match[str], year: int):
@@ -518,24 +520,20 @@ def _civil_period(query: str, match: re.Match[str], year: int):
         else _civil_value(match, year)
     )
     start, end, precision = date_bounds(value)
-    if precision == "year":
-        return _stated_year_subperiod(query, match, year) or (start, end)
-    return start, end
-
-
-def _stated_year_subperiod(query: str, match: re.Match[str], year: int):
+    span = match.span()
+    if precision != "year":
+        return span, (start, end)
     if part := _YEAR_PART.match(query, match.end()):
-        return _year_part_bounds(year, part)
-    if not match["year"]:
-        return None
-    if bounds := _compact_month_bounds(query, match, year):
-        return bounds
-    if season := _SEASON_AFTER_YEAR.match(query, match.end()):
-        return _month_bounds(year, *_SEASONS[season[1]])
-    return None
+        return (span[0], part.end()), _year_part_bounds(year, part)
+    if match["year"] and (season := _SEASON.match(query, match.end())):
+        bounds = _month_bounds(year, *_SEASONS[season[1]])
+        return (span[0], season.end()), bounds
+    if months := _compact_months(query, match, year):
+        return (span[0], months[0]), months[1]
+    return span, (start, end)
 
 
-def _compact_month_bounds(query: str, match: re.Match[str], year: int):
+def _compact_months(query: str, match: re.Match[str], year: int):
     if not match["year"] or match["month"]:
         return None
     months = _COMPACT_MONTH_RANGE.match(query, match.end())
@@ -545,23 +543,23 @@ def _compact_month_bounds(query: str, match: re.Match[str], year: int):
         first, last = number(months["first"]), number(months["month"])
     except ValueError:
         return None
-    return _month_bounds(year, first, last)
+    if 1 <= first <= last <= 12:
+        return months.end(), _month_bounds(year, first, last)
+    return None
 
 
 def _month_bounds(year: int, first: int, last: int):
-    if 1 <= first <= last <= 12:
-        return date_bounds(f"{year:04d}-{first:02d}")[0], date_bounds(
-            f"{year:04d}-{last:02d}"
-        )[1]
-    return None
+    start = date_bounds(f"{year:04d}-{first:02d}")[0]
+    end = date_bounds(f"{year + (last < first):04d}-{last:02d}")[1]
+    return start, end
 
 
 def stated_month_ranges(query: str):
     """Use the written year for an end month that shares the start year."""
     ranges = set()
     for match, year in stated_years(query):
-        if bounds := _compact_month_bounds(query, match, year):
-            ranges.add(bounds)
+        if months := _compact_months(query, match, year):
+            ranges.add(months[1])
         end = _SHARED_YEAR_MONTH.match(query, match.end())
         if not end:
             continue
@@ -582,8 +580,8 @@ def _period_bounds(
     years: Mapping[tuple[int, int], int],
 ):
     if first.span() in years and last.span() in years:
-        low = _civil_period(query, first, years[first.span()])[0]
-        high = _civil_period(query, last, years[last.span()])[1]
+        _, (low, _) = _civil_period(query, first, years[first.span()])
+        _, (_, high) = _civil_period(query, last, years[last.span()])
         return low, high
     start = _range_endpoint(query, first, last)
     end = _range_endpoint(query, last, first)
@@ -609,7 +607,7 @@ def stated_civil_periods(query: str):
         if match.span() in endpoints:
             continue
         try:
-            periods.add(_civil_period(query, match, year))
+            periods.add(_civil_period(query, match, year)[1])
         except ValueError:
             continue
     return periods
@@ -634,17 +632,17 @@ def _literal_years(query: str):
 
 
 def stated_date_literals(query: str):
-    """Return the written civil dates with their individual ordinal bounds."""
+    """Return each full literal's span and its inclusive ordinal bounds."""
     for _, (match, year) in _literal_years(query):
         try:
-            yield match, _civil_period(query, match, year)
+            yield _civil_period(query, match, year)
         except ValueError:
             continue
         if (match["month"] or "-" in (match["iso"] or "")) and (
             end := _SHARED_YEAR_MONTH.match(query, match.end())
         ):
             try:
-                yield end, date_bounds(_civil_value(end, year))[:2]
+                yield end.span(), date_bounds(_civil_value(end, year))[:2]
             except ValueError:
                 continue
 
@@ -747,6 +745,7 @@ def _adjacent_date_modifier(query: str, match: re.Match[str]):
         _DATE_PREFIX.search(prefix)
         or _DATE_SUFFIX.match(suffix)
         or _YEAR_PART.match(suffix)
+        or _SEASON.match(suffix)
         or _SHARED_YEAR_MONTH.match(suffix)
         or _start_word(query, match)
     )
@@ -815,17 +814,3 @@ def _civil_calendar(
 _COMPACT_MONTH_RANGE = re.compile(
     rf"\s*(?P<first>{_NUMBER}){_SHARED_YEAR_MONTH.pattern}"
 )
-_SEASON_AFTER_YEAR = re.compile(
-    rf"\s*([春夏秋])(?:季|天)(?!{_RANGE_LINK.pattern})"
-)
-_SEASONS = {
-    "春": (3, 5),
-    "spring": (3, 5),
-    "夏": (6, 8),
-    "summer": (6, 8),
-    "秋": (9, 11),
-    "autumn": (9, 11),
-    "fall": (9, 11),
-    "冬": (12, 2),
-    "winter": (12, 2),
-}

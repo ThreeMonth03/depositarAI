@@ -22,7 +22,7 @@ from .calendar_masking import (
     without_titled_fiscal_years,
     without_titles,
 )
-from .civil_dates import YEAR_PART, stated_civil_periods, stated_years
+from .civil_dates import _YEAR_PART, stated_civil_periods, stated_years
 
 
 class RelativeTime(StrictModel):
@@ -56,54 +56,54 @@ _EN_WORDS = (
     *("six", "seven", "eight", "nine", "ten"),
 )
 _EN_NUMBERS = {word: value for value, word in enumerate(_EN_WORDS, start=1)}
-_E = r"(?:[0-9]{1,4}|one|two|three|four|five|six|seven|eight|nine|ten)"
+_E = rf"(?:[0-9]{{1,4}}|{'|'.join(_EN_NUMBERS)})"
 _ROLLING = re.compile(
     rf"(?:最近|近期|過去|过去|(?<!附)近)\s*(?P<zh>{_N})\s*(?:個|个)?\s*(?P<zu>年|月|週|周|天|日)"
     rf"|(?<![A-Za-z0-9_])(?:past|last|recent)\s+(?P<en>{_E})\s+(?P<eu>years?|months?|weeks?|days?)(?![A-Za-z0-9_])",
     re.IGNORECASE,
 )
 _PREVIOUS_MONTH = ("上一個月", "上一个月", "前一個月", "前一个月")
+# Each row gives the meaning once, including variants in both scripts.
 _NAMED = {
-    "今年": ("year", 0),
-    "去年": ("year", -1),
-    "前年": ("year", -2),
-    "本月": ("month", 0),
-    "這個月": ("month", 0),
-    "这个月": ("month", 0),
-    "上個月": ("month", -1),
-    "上个月": ("month", -1),
-    "上月": ("month", -1),
-    **dict.fromkeys(_PREVIOUS_MONTH, ("month", -1)),
-    "本週": ("week", 0),
-    "本周": ("week", 0),
-    "上週": ("week", -1),
-    "上周": ("week", -1),
-    "今天": ("day", 0),
-    "昨天": ("day", -1),
-    "前天": ("day", -2),
-    "this year": ("year", 0),
-    "last year": ("year", -1),
-    "previous year": ("year", -1),
-    "previous calendar year": ("year", -1),
-    "last calendar year": ("year", -1),
-    "this calendar year": ("year", 0),
-    "上一個年度": ("year", -1),
-    "上一个年度": ("year", -1),
-    "前一個年度": ("year", -1),
-    "前一个年度": ("year", -1),
-    "this month": ("month", 0),
-    "last month": ("month", -1),
-    "this week": ("week", 0),
-    "last week": ("week", -1),
-    "today": ("day", 0),
-    "yesterday": ("day", -1),
+    ("year", 0): ("今年", "this year", "this calendar year"),
+    ("year", -1): (
+        "去年",
+        "上一個年度",
+        "上一个年度",
+        "前一個年度",
+        "前一个年度",
+        "last year",
+        "previous year",
+        "last calendar year",
+        "previous calendar year",
+    ),
+    ("year", -2): ("前年",),
+    ("month", 0): ("本月", "這個月", "这个月", "this month"),
+    ("month", -1): (
+        *_PREVIOUS_MONTH,
+        "上個月",
+        "上个月",
+        "上月",
+        "last month",
+    ),
+    ("week", 0): ("本週", "本周", "this week"),
+    ("week", -1): ("上週", "上周", "last week"),
+    ("day", 0): ("今天", "today"),
+    ("day", -1): ("昨天", "yesterday"),
+    ("day", -2): ("前天",),
 }
+_CALENDAR = {word: pair for pair, words in _NAMED.items() for word in words}
+_TO_DATE = re.compile(
+    r"(?P<zh>今年|本月|本週|本周)(?:截至今天|至今)"
+    r"|(?<![A-Za-z0-9_])(?P<en>year|month|week)[ -]to[ -]date(?![A-Za-z0-9_])",
+    re.I,
+)
 _NAMED_RE = re.compile(
     "|".join(
         r"(?<![A-Za-z0-9_])" + re.escape(k) + r"(?![A-Za-z0-9_])"
         if k.isascii()
         else re.escape(k)
-        for k in sorted(_NAMED, key=len, reverse=True)
+        for k in sorted(_CALENDAR, key=len, reverse=True)
     ),
     re.IGNORECASE,
 )
@@ -113,16 +113,9 @@ _YEARS_AGO = re.compile(
     r"\s*年前",
     re.I,
 )
-_TO_DATE = re.compile(
-    (
-        "(?:今年|本月|本週|本周)(?:截至今天|至今)|(?<![A-Za-z0-9_])(?:year|mon"
-        "th|week)[ -]to[ -]date(?![A-Za-z0-9_])"
-    ),
-    re.IGNORECASE,
-)
 _FISCAL_YEAR_QUALIFIER = re.compile(
-    rf"\s*(?:的\s*)?(?:[（(]\s*)?(?:{YEAR_PART.pattern}|"
-    rf"Q(?P<quarter_code>[1-4])(?![A-Za-z0-9_])|{_N}\s*月|截至|迄今)",
+    rf"\s*(?:的\s*)?(?:[（(]\s*)?(?:{_YEAR_PART.pattern}|"
+    rf"{_N}\s*月|截至|迄今)",
     re.IGNORECASE,
 )
 _CURRENT_FISCAL_YEAR = re.compile(r"本\s*年\s*度")
@@ -136,7 +129,7 @@ _UNITS = {
 }
 
 
-def _years_ago(match: re.Match[str]):
+def _count(match: re.Match[str]):
     if match["zh"]:
         return number(match["zh"])
     value = match["en"].lower()
@@ -146,35 +139,24 @@ def _years_ago(match: re.Match[str]):
 def literal_spec(text: str):
     """Closed supported phrases, used only to check the model's typed claim."""
     text = checked_query(text)
-    match = _ROLLING.fullmatch(text)
-    if match:
-        if match["zh"]:
-            return "rolling", _UNITS[match["zu"]], number(match["zh"])
-        n = match["en"].lower()
-        return (
-            "rolling",
-            match["eu"].lower().rstrip("s"),
-            _EN_NUMBERS[n] if n in _EN_NUMBERS else int(n),
-        )
-    if _TO_DATE.fullmatch(text):
+    if match := _ROLLING.fullmatch(text):
         unit = (
-            "year"
-            if text.startswith("今年") or text.lower().startswith("year")
-            else "month"
-            if text.startswith("本月") or text.lower().startswith("month")
-            else "week"
+            _UNITS[match["zu"]]
+            if match["zh"]
+            else match["eu"].lower().rstrip("s")
+        )
+        return "rolling", unit, _count(match)
+    if match := _TO_DATE.fullmatch(text):
+        unit = (
+            _CALENDAR[match["zh"]][0] if match["zh"] else match["en"].lower()
         )
         return "to_date", unit, 0
-    return _calendar_spec(text)
-
-
-def _calendar_spec(text: str):
     if match := _YEARS_AGO.fullmatch(text):
-        return "calendar", "year", -_years_ago(match)
+        return "calendar", "year", -_count(match)
     offset = fiscal_year_offset(text)
     if offset is not None:
         return "calendar", "year", offset
-    pair = _NAMED.get(text.lower())
+    pair = _CALENDAR.get(text.lower())
     if pair:
         return "calendar", *pair
     raise ValueError("unsupported relative phrase")

@@ -38,8 +38,12 @@ def names_place(mention: Mention) -> bool:
 
 
 def read_places(text: str):
+    (area, omission, _), nearest = places.read_area(text)
+    return _place_mentions(text, area, omission), nearest
+
+
+def _place_mentions(text: str, area: str | None, omission: str | None):
     named = places.stated_places(text)
-    area, omission, _ = places.resolve_area(text)
     kind, _, around = (area or "").partition(":")
     words = places._place_words(text)
     tokens = list(places._place_tokens(words))

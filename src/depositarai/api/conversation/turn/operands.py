@@ -66,16 +66,19 @@ _ENGLISH_NARRATIVE_RECENT = re.compile(
 )
 
 
-def has_bare_recent(query: str):
+def bare_recent_spans(query: str):
     """Recognize 最近 and "recent" without a number of years or months.
 
     近十年 already says how recent the data must be, and 我最近在寫論文 tells
     about the user.
     """
     if durations(query):
-        return False
-    text = _ENGLISH_NARRATIVE_RECENT.sub(r"\1 ", query)
-    return cues.bare_recency(_NARRATIVE_RECENT.sub("", text))
+        return
+    text = _ENGLISH_NARRATIVE_RECENT.sub(
+        lambda m: m[1].ljust(len(m[0])), query
+    )
+    text = _NARRATIVE_RECENT.sub(lambda m: " " * len(m[0]), text)
+    yield from cues.bare_recency_spans(text)
 
 
 def _civil_slot_values(bounds: tuple[int, int]):
@@ -94,13 +97,16 @@ def _civil_slot_values(bounds: tuple[int, int]):
 def _date_mentions(query: str):
     english = dict(english_date_mentions(query))
     civil: dict[tuple[int, int], tuple[str, ...]] = {
-        match.span(): _civil_slot_values(bounds)
-        for match, bounds in stated_date_literals(query)
+        span: _civil_slot_values(bounds)
+        for span, bounds in stated_date_literals(query)
     }
+    starts = {start for start, _ in civil}
     for match, year in stated_years(query):
         # 氣候2024 is a year or a name, which the planner's role settles.
-        glued = (f"{year:04d}",) * 2 if match[0].isdigit() else ()
-        civil.setdefault(match.span(), glued)
+        if match.start() not in starts:
+            civil[match.span()] = (
+                (f"{year:04d}",) * 2 if match[0].isdigit() else ()
+            )
     for span, values in civil.items():
         if not any(start <= span[0] < end for start, end in english):
             yield Operand("time", span, query[slice(*span)], values)

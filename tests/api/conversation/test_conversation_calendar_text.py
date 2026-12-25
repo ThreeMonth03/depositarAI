@@ -254,10 +254,7 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual({bounds}, stated_civil_periods(query))
                 self.assertEqual(
                     [(match.span(), bounds)],
-                    [
-                        (date_match.span(), period)
-                        for date_match, period in stated_date_literals(query)
-                    ],
+                    list(stated_date_literals(query)),
                 )
 
     def test_quantities_preserve_range_and_ambiguity_handling(self):

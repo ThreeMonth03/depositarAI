@@ -197,7 +197,7 @@ def test_first_search_commits_expressible_roles(query, roles, expected, topic):
         ("縮到 2007", ["until"], {"time": "2004/2007"}),
         ("2006+", ["from"], {"time": "2006/2009"}),
         ("2006-08", ["include"], {"time": "2006-08/2006-08"}),
-        ("2006-15", ["include"], {"time": "2006/2015"}),
+        ("2006–15", ["include"], {"time": "2006/2015"}),
         ("也要 CSV", ["also"], {"formats": "KML|CSV-PDF"}),
         ("改成 CSV", ["only"], {"formats": "CSV-PDF"}),
         ("CSV 或 JSON", ["only"] * 2, {"formats": "CSV|JSON-PDF"}),
@@ -298,6 +298,7 @@ def test_refinement_changes_only_the_named_field(query, roles, change):
         ("不要 PDF", ["remove"], "排除 PDF"),
         ("SPSS 檔", ["include"], "SPSS"),
         ("近幾年", ["include"], "近幾年"),
+        ("2006-15", ["include"], "2006-15"),
         ("最新的日文資料", ["include", "include"], "最新、日文資料"),
         # Cancelling a year that is not in force must not apply it.
         ("取消 2016 年的時間限制", ["include"], "2016 年"),

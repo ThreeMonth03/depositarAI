@@ -47,6 +47,9 @@ datasets come first, and others follow. To see nothing else, write "only":
 
 The page shows the filters above the results, so you can check whether it understood you.
 
+For 「2023 年冬季」, the time filter shows December 2023 to February 2024.
+You can change the dates under **Time**.
+
 It also says which part of your sentence it couldn't use as a filter. **Not applied** means that
 the site left the part out. This happens when you exclude a place or a licence, name two
 separate periods, or write only "recent". To exclude a licence, use the **Licence** button above

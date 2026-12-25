@@ -70,7 +70,7 @@ from .mention_parts import (
     kept_or,
     same_clause,
 )
-from .operands import Operand, has_bare_recent, written_operands
+from .operands import Operand, bare_recent_spans, written_operands
 from .place_mentions import read_places
 from .time_cues import (
     Guard,
@@ -79,7 +79,6 @@ from .time_cues import (
     range_operands,
     replaces_period,
     time_guard,
-    with_year_part,
 )
 from .wording import (
     APPROXIMATE,
@@ -242,10 +241,10 @@ def _found(text: str, context: dict[str, str] | None):
     chosen = [Found(*item) for item in choice_words(unquoted)]
     # Excel 試算表 is more specific than 試算表, so the longer name wins.
     files = _unread(_longest([*files, *tool_operands(unquoted)]), chosen)
-    dates = [with_year_part(text, m) for m in operands if m.field == "time"]
+    dates = [item for item in operands if item.field == "time"]
     kept = [Found(*item, cue="keep") for item in kept_fields(unquoted)]
-    times = _times(_without_files(text, files), dates, context)
-    places_named = _named_places(text, unquoted)
+    places_named, nearest = _named_places(text, unquoted)
+    times = _times(_without_files(text, files), dates, context, nearest)
     refused = [*times, *places_named, *_apart(text, chosen, files)]
     # 沿用原本的年份 names the period in force, and no year.
     found = [*times, *_files(text, files, refused)]
@@ -316,10 +315,13 @@ def _named_places(text: str, unquoted: str):
     """Read places, also right after a lifted limit: 全台南部 has 南部."""
     regions = INFORMAL_REGION.finditer(unquoted)
     named = [Found(match.span(), "place") for match in regions]
-    limits = (Found(*item) for item in lifted_fields(unquoted))
-    named += [*read_places(_without_files(text, limits)), *read_places(text)]
+    limits = [Found(*item) for item in lifted_fields(unquoted)]
+    if limits:
+        named.extend(read_places(_without_files(text, limits))[0])
+    places_found, nearest = read_places(text)
+    named.extend(places_found)
     # 台南 is no part of 全台南部地區.
-    return _longest(named)
+    return _longest(named), nearest
 
 
 def _longest(items: Iterable[_Item]):
@@ -448,23 +450,26 @@ def _without_files(text: str, files: Iterable[Operand | Found]):
 
 
 def _times(
-    text: str, dates: Sequence[Operand], context: dict[str, str] | None
+    text: str,
+    dates: Sequence[Operand],
+    context: dict[str, str] | None,
+    nearest: Sequence[tuple[int, int]],
 ):
     unquoted = cues._without_quoted_text(text)
     # 3 到 6 月 names months, but 三五年內 is an approximate duration.
     months = [match.span() for match in YEARLESS.finditer(unquoted)]
-    periods = [
-        match.span()
-        for pattern in (PERIOD, _TO_DATE, _NAMED_RE)
-        for match in pattern.finditer(unquoted)
-    ]
+    periods = [m.span() for m in PERIOD.finditer(unquoted)]
     vague = [at for at in periods if APPROXIMATE.search(text[slice(*at)])]
+    # The dashes of a named period are part of its name.
+    for pattern in (_TO_DATE, _NAMED_RE):
+        periods.extend(m.span() for m in pattern.finditer(unquoted))
     counted = [
         (item.span[0], count.end())
         for item in dates
         if (count := COUNT_FROM_DATE.match(text, item.span[1]))
     ]
-    found = _without_values([*counted, *vague, *_recency_spans(text)], ())
+    recent = (span for span in bare_recent_spans(text) if span not in nearest)
+    found = _without_values([*counted, *vague, *recent], ())
     if phrase := lunar_date_text(text):
         span = (at := text.find(phrase)), at + len(phrase)
         lunar = _time(text, Operand("time", span, phrase, ()))
@@ -485,14 +490,6 @@ def _without_values(
     field: Field = "time",
 ):
     return _unread((Found(span, field) for span in spans), found)
-
-
-def _recency_spans(text: str):
-    # 淡水區最近的測站 asks for the nearest station, not for recent data.
-    nearest = places._nearest_as_nearby(text) != text
-    if has_bare_recent(text) and not nearest:
-        for word in cues.bare_recency_words(text):
-            yield (at := text.find(word)), at + len(word)
 
 
 def _dates(text: str, unquoted: str, dates: Sequence[Operand]):
