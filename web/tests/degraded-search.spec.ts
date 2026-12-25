@@ -121,3 +121,23 @@ test("after three busy retries the visitor can keep the search", async ({
     expect(body).toMatchObject({ query: "只要 2024 年", version: 1 });
   }
 });
+
+test("a follow-up that never got a place still shows the help numbers", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await submit(page, "颱風路徑");
+  await expect(page.locator(".results")).toHaveCount(1);
+  await expect(page.locator(".help-note")).toHaveCount(0);
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "1" },
+      json: { error: { code: "busy" } },
+    }),
+  );
+  await submit(page, "自殺率");
+  await expect(page.getByRole("alert")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".help-note")).toBeVisible();
+  await expect(page.locator(".help-note")).toHaveCount(1);
+});
