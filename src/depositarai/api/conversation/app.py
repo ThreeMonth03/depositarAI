@@ -19,7 +19,8 @@ from rest_framework.exceptions import APIException
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from depositarai.api.retrieval.engine import RetrievalEngine, bounded_facets
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import bounded_facets
 from depositarai.api.retrieval.metadata import (
     card_presentation_bytes,
     published_language_bytes,
@@ -328,7 +329,7 @@ class Ready(PrivateView):
         try:
             with model_caller(request.scope["state"]["request_id"]):
                 report, _ = await asyncio.gather(
-                    readiness.check(), retrieval.preload_facets()
+                    readiness.check(), retrieval.facets.wait_for_preload()
                 )
             return Response(report)
         except (BackendFailure, Busy):
@@ -624,7 +625,7 @@ def create_app(
         if uses_local_backend:
             # Scope needs the verified key index before its stage timer starts.
             await asyncio.to_thread(public_keys, settings)
-        engine.search.start_facet_preload()
+        engine.search.facets.start_preload()
         with events.running() if events is not None else nullcontext():
             yield
 

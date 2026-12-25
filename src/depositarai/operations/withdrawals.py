@@ -21,7 +21,7 @@ from typing import Any
 
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.eligibility import Withdrawals
-from depositarai.operations.metadata_sync import source, visibility
+from depositarai.operations.metadata_sync import transport, visibility
 from depositarai.operations.shared.digests import canonical_json_sha256
 
 # Room for every confirmation and the pause before it. The hourly check that
@@ -175,7 +175,7 @@ def plan_visibility(
     if len(set(missing) - accepted) > limit:
         raise MissingLimitError(missing)
     budget = MAX_CONFIRMATIONS
-    pause = source.REQUEST_INTERVAL_SECONDS
+    pause = transport.REQUEST_INTERVAL_SECONDS
     # Only ask if a slow answer still fits. An answer that the end of the
     # check cut off would discard the earlier ones.
     last_start = deadline - pause - visibility.REQUEST_SECONDS

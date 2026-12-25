@@ -27,6 +27,7 @@ from depositarai.operations.catalog import (
 )
 from depositarai.operations.catalog.chunks import embedding_identity
 from depositarai.operations.catalog.transport import OpenSearchClient
+from depositarai.operations.metadata_sync.options import SyncPolicy
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from depositarai.operations.metadata_sync.sync import sync
 from depositarai.site import SITE
@@ -57,7 +58,9 @@ def download(folder: Path, revision: str, embedding_manifest: str):
     identity = embedding_identity({CATALOG_MANIFEST: embedding_manifest})
     target = CatalogTarget(cache, RECIPE_VERSION, identity)
     try:
-        report = sync(target, force=True, retry_source=True)
+        report = sync(
+            target, settings=SyncPolicy(force=True, retry_source=True)
+        )
     except (OSError, ValueError, CatalogError):
         _explain(cache)
         raise

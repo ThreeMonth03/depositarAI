@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.build.codec import strict_json
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.metadata_sync import storage
-from depositarai.operations.metadata_sync.source import strict_json
 from depositarai.operations.shared.digests import canonical_json_sha256
 
 MAX_RESOURCES = 20

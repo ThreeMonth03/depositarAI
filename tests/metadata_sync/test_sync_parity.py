@@ -13,8 +13,17 @@ from uuid import UUID
 
 from depositarai.catalog import policy
 from depositarai.operations import cli
-from depositarai.operations.metadata_sync import source, sync
-from tests.metadata_sync.test_source import Response, dataset, wire
+from depositarai.operations.metadata_sync import (
+    cache,
+    download,
+    evidence,
+    scan,
+    scan_pair,
+    sync,
+    transport,
+)
+from depositarai.operations.metadata_sync.options import SyncPolicy
+from tests.metadata_sync.fixtures import Response, dataset, wire
 
 FIXTURE = Path(__file__).with_name("sync_parity.json")
 FIXTURE_BUILDER_SHA256 = (
@@ -22,7 +31,7 @@ FIXTURE_BUILDER_SHA256 = (
 )
 
 
-class ReplayConnection(source._PageConnection):
+class ReplayConnection(transport._PageConnection):
     def __init__(self, url, deadline, replay):
         super().__init__(url, deadline)
         self.url = url.geturl()
@@ -79,8 +88,8 @@ def replay_sync(responses, outer_deadline):
     replay = Replay(responses)
     stdout, stderr = StringIO(), StringIO()
     with TemporaryDirectory(prefix="depositar-metadata-parity-") as temporary:
-        cache = Path(temporary)
-        cli_args = ["stage-catalog", "--state-root", str(cache / "unused")]
+        root = Path(temporary)
+        cli_args = ["stage-catalog", "--state-root", str(root / "unused")]
         # Use the retry-enabled sync from staging and the CLI's real output
         # and exit handling.
         with (
@@ -90,28 +99,35 @@ def replay_sync(responses, outer_deadline):
                 "recipe_source_identity",
                 return_value=FIXTURE_BUILDER_SHA256,
             ),
-            patch.object(source, "_PageConnection", replay.connect),
+            patch.object(transport, "_PageConnection", replay.connect),
             patch.object(
-                source.socket,
+                transport.socket,
                 "getaddrinfo",
                 side_effect=AssertionError("unexpected DNS lookup"),
             ),
             patch.object(
-                source.socket,
+                transport.socket,
                 "socket",
                 side_effect=AssertionError("unexpected socket creation"),
             ),
-            patch.object(source, "time", replay),
+            patch.object(scan_pair, "time", replay),
+            patch.object(transport, "time", replay),
+            patch.object(scan, "time", replay),
+            patch.object(download, "time", replay),
             patch.object(sync, "time", replay),
-            patch.object(sync, "random", replay),
+            patch.object(evidence, "time", replay),
+            patch.object(download, "random", replay),
             patch.object(
-                sync, "uuid", SimpleNamespace(uuid4=lambda: UUID(int=1))
+                cache, "uuid", SimpleNamespace(uuid4=lambda: UUID(int=1))
             ),
             patch.object(
                 cli,
                 "_command_report",
                 side_effect=lambda _options: sync.sync(
-                    cache, retry_source=True, outer_deadline=outer_deadline
+                    root,
+                    settings=SyncPolicy(
+                        retry_source=True, outer_deadline=outer_deadline
+                    ),
                 ),
             ),
             redirect_stdout(stdout),
@@ -119,11 +135,11 @@ def replay_sync(responses, outer_deadline):
         ):
             exit_status = cli.main(cli_args)
         records = [
-            *cache.glob("*.json"),
-            *cache.glob("runs/*/*.json"),
+            *root.glob("*.json"),
+            *root.glob("runs/*/*.json"),
         ]
         receipts = {
-            str(path.relative_to(cache)): path.read_text().replace(
+            str(path.relative_to(root)): path.read_text().replace(
                 temporary, "<cache>"
             )
             for path in records

@@ -17,7 +17,7 @@ from http.client import HTTPException
 from typing import TYPE_CHECKING, Any
 
 from depositarai.operations.documents import extractor, pending_extraction
-from depositarai.operations.metadata_sync import source
+from depositarai.operations.metadata_sync import transport
 from depositarai.serialization import strict_json
 
 if TYPE_CHECKING:
@@ -109,7 +109,7 @@ class Reader:
     ):
         deadline = time.monotonic() + seconds
         url = self.address + path
-        return source.fetch_bytes(url, deadline, limit=limit, body=body)
+        return transport.fetch_bytes(url, deadline, limit=limit, body=body)
 
 
 def limits(config: Mapping[str, Any]):

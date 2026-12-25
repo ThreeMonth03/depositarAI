@@ -12,7 +12,7 @@ from typing import Any
 
 from depositarai import eligibility, private_io
 from depositarai.catalog import export
-from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
+from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.serialization import strict_json
 

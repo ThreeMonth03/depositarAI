@@ -12,7 +12,7 @@ from depositarai.api.conversation.overview import ask as overview
 from depositarai.catalog import metadata
 from depositarai.operations.metadata_sync import storage
 from depositarai.site import _FIELDS, PUBLIC, SITE, SiteError, read_site
-from tests.metadata_sync.test_source import dataset
+from tests.metadata_sync.fixtures import dataset
 from tests.support.site_report import FILE
 
 OTHER = {

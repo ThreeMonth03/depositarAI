@@ -3,8 +3,10 @@
 import asyncio
 import dataclasses
 import unicodedata
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -12,6 +14,7 @@ from depositarai.api.conversation import file_quotes
 from depositarai.api.conversation.context import TURN_DEADLINE_S
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
 from depositarai.api.retrieval.metadata import NO_LICENCE
 from depositarai.api.shared.backend_contract import (
@@ -40,7 +43,9 @@ WELLS_PDF = f"{FILLER * 10}井水以貝勒管採集，再送到實驗室檢驗�
 QUESTION = "第一筆有水溫嗎？怎麼量的？"
 
 
-def entry(dataset, number, name, kind, content):
+def entry(
+    dataset: str, number: int, name: str, kind: str, content: str | list[str]
+):
     """Return what the refresh stores about one file."""
     key = f"{number}" * 8 + "-1111-4111-8111-" + "1" * 12
     columns = content if kind == "CSV" else []
@@ -67,7 +72,7 @@ def entry(dataset, number, name, kind, content):
 
 
 @pytest.fixture(scope="module")
-def settings(tmp_path_factory):
+def settings(tmp_path_factory: pytest.TempPathFactory):
     root = tmp_path_factory.mktemp("quotes")
     bundle = make_bundle(
         root,
@@ -100,18 +105,18 @@ def settings(tmp_path_factory):
 
 
 @pytest.fixture
-def ask(settings):
+def ask(settings: Settings):
     backend = ConversationFixture()
 
     def turn(
-        query,
-        choice,
+        query: str,
+        choice: Callable[[dict[str, Any]], dict[str, Any]],
         *,
-        kind="record_question",
-        record=1,
-        status="needs_file_contents",
-        cited=(),
-        datasets=(PONDS, BATS, TRAILS),
+        kind: str = "record_question",
+        record: int | None = 1,
+        status: str = "needs_file_contents",
+        cited: Sequence[str] = (),
+        datasets: Sequence[str] = (PONDS, BATS, TRAILS),
     ):
         backend.calls.clear()
         backend.plan = {"kind": kind, "record": record}
@@ -134,10 +139,10 @@ def ask(settings):
     return turn
 
 
-def pick(*words, status="found"):
+def pick(*words: str, status: str = "found"):
     """Stand in for a model that finds the passages with these words."""
 
-    def choose(payload):
+    def choose(payload: dict[str, Any]):
         numbers = [
             row["number"]
             for row in payload["passages"]
@@ -151,7 +156,7 @@ def pick(*words, status="found"):
 NOTHING = pick(status="not_found")
 
 
-def shown(settings, question, *ids):
+def shown(settings: Settings, question: str, *ids: str):
     records = [
         ShownRecord(rank=rank, dataset_id=key, title="調查")
         for rank, key in enumerate(ids, 1)
@@ -160,11 +165,13 @@ def shown(settings, question, *ids):
     return [quote for _, quote in found[: file_quotes.MAX_PASSAGES]]
 
 
-def operations(backend):
+def operations(backend: ConversationFixture):
     return [operation for operation, *_ in backend.calls]
 
 
-def test_an_answer_quotes_the_file_word_for_word(ask):
+def test_an_answer_quotes_the_file_word_for_word(
+    ask: Callable[..., TurnResponse],
+):
     reply = ask(QUESTION, pick("溫度計"))
     assert (reply.status, reply.reason) == ("ok", "catalog_metadata")
     assert reply.message == (
@@ -195,7 +202,9 @@ def test_an_answer_quotes_the_file_word_for_word(ask):
         ),
     ],
 )
-def test_quotes_stand_below_an_answer_of_the_catalog(ask, query, lead):
+def test_quotes_stand_below_an_answer_of_the_catalog(
+    ask: Callable[..., TurnResponse], query: str, lead: str
+):
     catalog = {"status": "answer", "cited": ("name", "description")}
     alone = ask(query, NOTHING, **catalog)
     assert (alone.status, alone.quotes) == ("ok", None)
@@ -218,10 +227,15 @@ def test_quotes_stand_below_an_answer_of_the_catalog(ask, query, lead):
         ("第一筆的授權是什麼？", ("name",)),
     ],
 )
-def test_a_field_of_the_catalog_needs_no_file(ask, monkeypatch, query, cited):
+def test_a_field_of_the_catalog_needs_no_file(
+    ask: Callable[..., TurnResponse],
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    cited: Sequence[str],
+):
     call = ask.backend.call
 
-    async def slow_catalog(operation, *arguments):
+    async def slow_catalog(operation: str, *arguments: Any):
         if operation == "conversation_catalog_answer":
             await asyncio.sleep(0.3)
         return await call(operation, *arguments)
@@ -237,7 +251,9 @@ def test_a_field_of_the_catalog_needs_no_file(ask, monkeypatch, query, cited):
     assert not {"rerank", file_quotes.OPERATION} & {*operations(ask.backend)}
 
 
-def test_a_text_without_the_answer_is_not_quoted(ask):
+def test_a_text_without_the_answer_is_not_quoted(
+    ask: Callable[..., TurnResponse],
+):
     reply = ask(QUESTION, NOTHING)
     assert (reply.status, reply.quotes) == ("rejected", None)
     assert reply.message == (
@@ -250,7 +266,9 @@ def test_a_text_without_the_answer_is_not_quoted(ask):
     assert "we don’t look up or calculate values" in reply.message
 
 
-def test_a_question_about_no_dataset_reads_all_of_them(ask):
+def test_a_question_about_no_dataset_reads_all_of_them(
+    ask: Callable[..., TurnResponse],
+):
     query = "哪些資料集裡有提到水溫？"
     reply = ask(query, pick("水溫"), record=None)
     assert reply.message.startswith("這些資料集的檔案裡有")
@@ -275,7 +293,9 @@ def test_a_question_about_no_dataset_reads_all_of_them(ask):
     assert reply.catalog_sources == []
 
 
-def test_a_question_about_the_files_changes_no_search(ask):
+def test_a_question_about_the_files_changes_no_search(
+    ask: Callable[..., TurnResponse],
+):
     """The planner can take it for a refinement."""
     query = "再看看檔案裡有沒有寫到水溫"
     reply = ask(query, pick("水溫"), kind="refine", record=None)
@@ -307,7 +327,9 @@ def test_a_question_about_the_files_changes_no_search(ask):
         "請列出這份 CSV 檔案第 20 列到第 35 列",
     ],
 )
-def test_values_and_comparisons_keep_the_present_answer(ask, query):
+def test_values_and_comparisons_keep_the_present_answer(
+    ask: Callable[..., TurnResponse], query: str
+):
     reply = ask(query, pick("水溫"))
     assert reply.message == MESSAGES["file_contents_unavailable"]
     assert reply.quotes is None
@@ -321,7 +343,9 @@ def test_values_and_comparisons_keep_the_present_answer(ask, query):
         "How many centimetres deep was the first dataset measured?",
     ],
 )
-def test_a_number_that_a_sentence_states_is_quoted(ask, query):
+def test_a_number_that_a_sentence_states_is_quoted(
+    ask: Callable[..., TurnResponse], query: str
+):
     (quote,) = ask(query, pick("二十公分")).quotes
     assert "水面下二十公分" in quote.text
     # The model tells such a number from one that needs the rows.
@@ -339,7 +363,10 @@ def test_a_number_that_a_sentence_states_is_quoted(ask, query):
         lambda _: {"status": "found", "passages": [1], "text": "Hi"},
     ],
 )
-def test_an_unusable_choice_keeps_the_present_answer(ask, choice):
+def test_an_unusable_choice_keeps_the_present_answer(
+    ask: Callable[..., TurnResponse],
+    choice: Callable[[dict[str, Any]], dict[str, Any]],
+):
     reply = ask(QUESTION, choice)
     assert reply.message == MESSAGES["file_contents_unavailable"]
     assert reply.quotes is None
@@ -362,7 +389,7 @@ def test_an_unusable_choice_keeps_the_present_answer(ask, choice):
     ],
 )
 def test_the_page_says_that_the_files_have_no_answer_either(
-    ask, query, evidence, nothing
+    ask: Callable[..., TurnResponse], query: str, evidence: str, nothing: str
 ):
     reply = ask(query, NOTHING, status="insufficient")
     assert (reply.status, reply.quotes) == ("ok", None)
@@ -370,7 +397,7 @@ def test_the_page_says_that_the_files_have_no_answer_either(
     assert reply.message.endswith(nothing)
     assert reply.catalog_sources
 
-    def broken(_):
+    def broken(_: dict[str, Any]):
         raise BackendTimeout("PRIVATE")
 
     # Nobody has read the files, so the page can't say it.
@@ -382,7 +409,7 @@ def test_the_page_says_that_the_files_have_no_answer_either(
     assert nothing not in reply.message
 
 
-def test_the_catalog_answers_what_it_can(ask):
+def test_the_catalog_answers_what_it_can(ask: Callable[..., TurnResponse]):
     # Without a file in the question, the site still asks which one.
     reply = ask(
         "Which file of the first dataset has images?",
@@ -424,7 +451,12 @@ def test_the_catalog_answers_what_it_can(ask):
     ],
 )
 def test_an_answer_names_the_licence_of_the_card_and_quotes_no_other(
-    ask, status, query, record, licence, rest
+    ask: Callable[..., TurnResponse],
+    status: str,
+    query: str,
+    record: int | None,
+    licence: str,
+    rest: str,
 ):
     reply = ask(query, pick("授權是"), record=record, status=status)
     assert (reply.status, reply.reason) == ("ok", "catalog_metadata")
@@ -438,7 +470,9 @@ def test_the_card_says_the_same_without_a_licence():
         assert f'noLicence: "{words}"' in page
 
 
-def test_only_a_question_about_a_file_quotes_its_licence(ask):
+def test_only_a_question_about_a_file_quotes_its_licence(
+    ask: Callable[..., TurnResponse],
+):
     for query in ("這些資料的授權是什麼？", "這些資料集中有什麼授權？"):
         reply = ask(query, pick("授權是"), record=None)
         assert (reply.reason, reply.quotes) == ("catalog_reference", None)
@@ -451,10 +485,12 @@ def test_only_a_question_about_a_file_quotes_its_licence(ask):
         assert "CC BY-NC 2.0" in quote.text
 
 
-def test_a_slow_model_leaves_time_for_the_present_answer(ask, monkeypatch):
+def test_a_slow_model_leaves_time_for_the_present_answer(
+    ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
+):
     call = ask.backend.call
 
-    async def slow(operation, *arguments):
+    async def slow(operation: str, *arguments: Any):
         if operation == file_quotes.OPERATION:
             await asyncio.sleep(3)
         return await call(operation, *arguments)
@@ -466,8 +502,12 @@ def test_a_slow_model_leaves_time_for_the_present_answer(ask, monkeypatch):
 
 
 @pytest.mark.parametrize("choice", [pick("水溫"), NOTHING])
-def test_a_withdrawn_dataset_is_not_named(ask, monkeypatch, choice):
-    def withdraw_after_the_call(payload):
+def test_a_withdrawn_dataset_is_not_named(
+    ask: Callable[..., TurnResponse],
+    monkeypatch: pytest.MonkeyPatch,
+    choice: Callable[[dict[str, Any]], dict[str, Any]],
+):
+    def withdraw_after_the_call(payload: dict[str, Any]):
         monkeypatch.setattr(
             "depositarai.api.conversation.catalog_answers.withdrawals",
             lambda _: SimpleNamespace(ids={PONDS}),
@@ -485,35 +525,41 @@ def test_a_withdrawn_dataset_is_not_named(ask, monkeypatch, choice):
 SAMPLING = "How did they take samples in the first dataset?"
 
 
-def finds_the_sampling(payload):
+def finds_the_sampling(payload: dict[str, Any]):
     """Stand in for a reranker that reads both languages."""
     return rank_scores(
         [float("貝勒管" in passage) for passage in payload["passages"]]
     )
 
 
-def fails(error):
-    def rank(_):
+def fails(error: type[Exception]):
+    def rank(_: dict[str, Any]):
         raise error("PRIVATE")
 
     return rank
 
 
 @pytest.fixture
-def ask_with(ask, monkeypatch):
+def ask_with(
+    ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
+):
     """Ask about the sampling, with a stand-in for the reranker.
 
     The question shares no word with the text, so the shared words choose
     the beginning of the file.
     """
     monkeypatch.setattr(
-        "depositarai.api.retrieval.engine.RERANK_BUSY_PAUSES_S", ()
+        "depositarai.api.retrieval.rerank.RERANK_BUSY_PAUSES_S", ()
     )
     call = ask.backend.call
     ask.settings = dataclasses.replace(ask.settings, rerank_enabled=True)
 
-    def turn(rank):
-        async def ranked(operation, payload, timeout):
+    def turn(
+        rank: Callable[[dict[str, Any]], dict[str, Any] | Awaitable[Any]],
+    ):
+        async def ranked(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             reply = await call(operation, payload, timeout)
             if operation != "rerank":
                 return reply
@@ -529,11 +575,14 @@ def ask_with(ask, monkeypatch):
     return turn
 
 
-def by_shared_words(settings):
+def by_shared_words(settings: Settings):
     return [quote.text for quote in shown(settings, SAMPLING, WELLS)]
 
 
-def test_the_reranker_chooses_the_passages(ask, ask_with):
+def test_the_reranker_chooses_the_passages(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+):
     reply, offered = ask_with(finds_the_sampling)
     (quote,) = reply.quotes
     assert "貝勒管" in quote.text
@@ -556,13 +605,20 @@ def test_the_reranker_chooses_the_passages(ask, ask_with):
         lambda _: {"order": [0]},
     ],
 )
-def test_without_a_ranking_the_shared_words_choose(ask, ask_with, rank):
+def test_without_a_ranking_the_shared_words_choose(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    rank: Callable[[dict[str, Any]], dict[str, Any] | Awaitable[Any]],
+):
     _, offered = ask_with(rank)
     assert "rerank" in operations(ask.backend)
     assert offered == by_shared_words(ask.settings)
 
 
-def test_a_switched_off_reranker_is_not_called(ask, ask_with):
+def test_a_switched_off_reranker_is_not_called(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+):
     ask.settings = dataclasses.replace(ask.settings, rerank_enabled=False)
     _, offered = ask_with(fails(AssertionError))
     assert "rerank" not in operations(ask.backend)
@@ -570,7 +626,9 @@ def test_a_switched_off_reranker_is_not_called(ask, ask_with):
 
 
 def test_a_slow_reranker_leaves_time_for_the_choice(
-    ask, ask_with, monkeypatch
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
 ):
     # Six seconds are left for the files, and five of them for the choice.
     monkeypatch.setattr(file_quotes, "REPLY_RESERVE_S", TURN_DEADLINE_S - 6)
@@ -580,7 +638,7 @@ def test_a_slow_reranker_leaves_time_for_the_choice(
     assert offered == by_shared_words(ask.settings)
 
 
-def test_the_best_passages_come_from_the_whole_text(settings):
+def test_the_best_passages_come_from_the_whole_text(settings: Settings):
     offered = shown(settings, QUESTION, PONDS)
     assert len(offered) <= file_quotes.MAX_PASSAGES
     assert any("溫度計" in quote.text for quote in offered)
@@ -606,7 +664,7 @@ def test_a_long_text_is_cut_between_sentences_or_words():
             assert all(part.strip()[-5:] == "days." for part in parts)
 
 
-def test_an_order_in_a_file_reaches_the_model_only_as_data(settings):
+def test_an_order_in_a_file_reaches_the_model_only_as_data(settings: Settings):
     question = "previous instructions?"
     payload = file_quotes.model_input(
         question, shown(settings, question, PONDS)

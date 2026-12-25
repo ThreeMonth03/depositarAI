@@ -28,10 +28,17 @@ from depositarai.operations.catalog import chunks
 from depositarai.operations.deployment.refresh import reader, status
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.documents import pending_extraction
-from depositarai.operations.metadata_sync import source, storage, sync
+from depositarai.operations.metadata_sync import (
+    evidence,
+    storage,
+    sync,
+    transport,
+)
+from depositarai.operations.metadata_sync.errors import MetadataSourceError
+from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.site import SITE
 from tests.deployment.k3s.test_refresh import RefreshFixture
-from tests.metadata_sync.test_metadata_sync import dataset
+from tests.metadata_sync.sync_fixture import dataset
 
 READER_IP = "192.0.2.12"
 ROBOTS = SITE.address + "/robots.txt"
@@ -93,9 +100,10 @@ class PendingExtractionFixture(RefreshFixture):
         # So many questions stay without an answer, because it starts again.
         self.reader_is_away = 0
         self.answer = self.read_file
-        self.use_patch(source, "_read_page", self.read_page)
-        self.use_patch(source, "time", self.time)
+        self.use_patch(transport, "read_page", self.read_page)
+        self.use_patch(transport, "time", self.time)
         self.use_patch(sync, "time", self.time)
+        self.use_patch(evidence, "time", self.time)
         self.use_patch(pending_extraction, "time", self.time)
         self.use_patch(pending_extraction, "datetime", self.clock)
         self.clock.now.side_effect = lambda _: self.wall
@@ -110,7 +118,9 @@ class PendingExtractionFixture(RefreshFixture):
         self.assertIsNone(kind)
         if f"//{READER_IP}:" in request.full_url:
             return self.ask_reader(request, deadline)
-        self.assertEqual(source.USER_AGENT, request.get_header("User-agent"))
+        self.assertEqual(
+            transport.USER_AGENT, request.get_header("User-agent")
+        )
         self.assertGreater(deadline, self.tick)
         url = request.full_url
         self.requests.append((url, self.tick))
@@ -181,7 +191,7 @@ class PendingExtractionFixture(RefreshFixture):
                 ),
             ),
             baseline=(active["bundle_path"], active["manifest"]),
-            carry_profiles=True,
+            selection=ProfileSelection(carry_profiles=True),
         )
         return report["bundle_id"]
 
@@ -287,7 +297,7 @@ class BadNightTests(PendingExtractionFixture):
 
             return answer
 
-        stopped = source.MetadataSourceError("", code="source_http_5xx")
+        stopped = MetadataSourceError("", code="source_http_5xx")
         answers = {
             "hangs": raises(TimeoutError()),
             "dies": raises(OSError("connection reset")),
@@ -334,7 +344,7 @@ class BadNightTests(PendingExtractionFixture):
         def dies(raw):
             raise OSError
 
-        gone = source.MetadataSourceError("", code="source_http_status")
+        gone = MetadataSourceError("", code="source_http_status")
         for day, reason in ((15, "reader_failed"), (16, "source_refused")):
             with self.subTest(reason):
                 if reason == "reader_failed":
@@ -359,7 +369,7 @@ class BadNightTests(PendingExtractionFixture):
         broken = [*map(file_entry, (2, 3, 4))]
         self.add_files(*broken)
         self.add_files(file_entry(1))
-        gone = source.MetadataSourceError("", code="source_http_status")
+        gone = MetadataSourceError("", code="source_http_status")
         self.contents |= {entry["url"]: gone for entry in broken}
         result, _ = self.night()
         files = result["files"]
@@ -412,7 +422,7 @@ class BadNightTests(PendingExtractionFixture):
         self.add_files(file_entry(1))
         rules = (
             b"User-agent: *\nDisallow: /dataset/*/download/\n",
-            source.MetadataSourceError("", code="source_http_5xx"),
+            MetadataSourceError("", code="source_http_5xx"),
             b"\xff",
         )
         for day, robots in enumerate(rules, start=1):
@@ -687,7 +697,7 @@ def test_a_reader_that_sends_byte_by_byte_is_cut_off(monkeypatch):
         found = [(*place, server.server_address)]
         monkeypatch.setattr(socket, "getaddrinfo", lambda *_, **__: found)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        with pytest.raises(source.MetadataSourceError):
+        with pytest.raises(MetadataSourceError):
             pod.read(b"%PDF", "PDF", "utf-8")
         assert ends.get(timeout=60) == "cut off"
         server.shutdown()

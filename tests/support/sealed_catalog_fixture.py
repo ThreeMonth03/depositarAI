@@ -3,15 +3,21 @@
 import hashlib
 import json
 import tempfile
+from collections.abc import Iterable, Mapping, Sequence
 from operator import ge, gt, le, lt
 from pathlib import Path
+from typing import Any
 
 from depositarai.catalog import geometry, spatial
 from depositarai.catalog.build import builder
-from depositarai.catalog.bundle import MANIFEST_NAME, CatalogBundle
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.layout import MANIFEST_NAME
 
 
-def _has_point_in(polygon, shape):
+def _has_point_in(
+    polygon: Sequence[Sequence[Sequence[float]]],
+    shape: Mapping[str, Any] | None,
+):
     """Tell if one of the points lies in an area of the map."""
     if not shape:
         return False
@@ -23,7 +29,7 @@ def _has_point_in(polygon, shape):
     )
 
 
-def evaluate(query, flat):
+def evaluate(query: Mapping[str, Any], flat: Mapping[str, Any]):
     if "bool" in query:
         value = query["bool"]
         return (
@@ -60,7 +66,7 @@ def evaluate(query, flat):
     raise AssertionError(kind)
 
 
-def _record(number, name):
+def _record(number: int, name: str):
     return {
         "private": False,
         "state": "active",
@@ -89,7 +95,7 @@ def _record(number, name):
 
 
 class SealedCatalogFixture:
-    def __init__(self, records):
+    def __init__(self, records: Iterable[Mapping[str, Any]]):
         self.temporary = tempfile.TemporaryDirectory()
         base = Path(self.temporary.name)
         source = base / "source.jsonl"

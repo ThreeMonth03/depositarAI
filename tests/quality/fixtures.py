@@ -3,8 +3,10 @@ regression tests.
 """
 
 import copy
+from collections.abc import Mapping
+from typing import Any
 
-from depositarai.api.retrieval.engine import public_conditions
+from depositarai.api.retrieval.conditions import public_conditions
 from depositarai.api.retrieval.metadata import card_coverage
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.conditions.predicates import combine, project
@@ -15,7 +17,14 @@ from depositarai.conditions.query import (
 from tests.support.dataset_fixtures import IDS, condition_document, report
 
 
-def turn(time, *, version=1, formats=None, source=None, retain_topic=False):
+def turn(
+    time: Mapping[str, Any] | None,
+    *,
+    version: int = 1,
+    formats: Mapping[str, Any] | None = None,
+    source: Mapping[str, Any] | None = None,
+    retain_topic: bool = False,
+):
     """formats is a conditions-v1 format group or None."""
     source = source or condition_document(
         "2020", "2025", formats=["CSV", "PDF"]
@@ -89,14 +98,21 @@ def turn(time, *, version=1, formats=None, source=None, retain_topic=False):
     }
 
 
-def capture(*turns):
+def capture(*turns: dict[str, Any]):
     return {
         "schema_version": 1,
         "cases": [{"id": "climate", "turns": list(turns)}],
     }
 
 
-def non_search(status, reason, *, version=1, state=None, retain_topic=False):
+def non_search(
+    status: str,
+    reason: str,
+    *,
+    version: int = 1,
+    state: Mapping[str, Any] | None = None,
+    retain_topic: bool = False,
+):
     state = copy.deepcopy(
         state
         if state is not None
@@ -125,7 +141,7 @@ def non_search(status, reason, *, version=1, state=None, retain_topic=False):
     return value
 
 
-def plan_for(value):
+def plan_for(value: dict[str, Any]):
     return {
         "schema_version": value["schema_version"],
         "cases": [

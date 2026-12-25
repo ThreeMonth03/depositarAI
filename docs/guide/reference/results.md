@@ -245,7 +245,7 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 | You want to change | File | After it |
 | --- | --- | --- |
 | Which formats and endings are known | [formats.py] | Build a [new catalog](catalog.md#change-how-it-is-built). |
-| How years are read from titles and file names | [bundle.py] | Build a new catalog. |
+| How years are read from titles and file names | [coverage.py] | Build a new catalog. |
 | When a period or a format fits | [predicates.py] | Build a new catalog. |
 | How the lists are joined | [pipeline.py] | [Measure the results](quality.md). |
 | What counts as relevant | [schemas.py] | Measure the results. A new version of the reranker needs new limits. |
@@ -257,7 +257,7 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 [website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
 [pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
 [formats.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/formats.py
-[bundle.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/bundle.py
+[coverage.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/coverage.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py

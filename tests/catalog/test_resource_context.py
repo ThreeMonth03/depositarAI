@@ -1,8 +1,6 @@
-"""Validate public resource cards and private provenance without runtime
-deps."""
+"""Validate public resource cards and their CKAN landing links."""
 
 import unittest
-from copy import deepcopy
 from urllib.parse import quote
 
 from depositarai.catalog import metadata, resources
@@ -23,28 +21,8 @@ class ResourceContextTests(unittest.TestCase):
             "excerpt": "",
         }
 
-    def entry(self):
-        context = self.context()
-        return {
-            "context": context,
-            "index_text": " ".join(context["columns"]),
-            "profile_sha256": "a" * 64,
-            "source_manifest_sha256": "b" * 64,
-            "content_sha256": "c" * 64,
-            "extractor_image_id": "sha256:" + "d" * 64,
-            "extractor_source_sha256": "e" * 64,
-            "acquired_at": 1,
-            "truncated": False,
-        }
-
-    def test_empty_metadata_only_and_independent_mutable_copies(self):
+    def test_empty_metadata_only(self):
         self.assertEqual([], resources.validate_resource_context([]))
-        original = [self.entry()]
-        copied = resources.validate_enrichment_resources(original)
-        copied[0]["context"]["columns"].append("extra")
-        self.assertEqual(
-            ["pH", "eventDate"], original[0]["context"]["columns"]
-        )
 
     def test_source_links_have_one_canonical_local_landing_shape(self):
         good = "https://data.depositar.io/dataset/%E6%B0%B4%E8%B3%AA"
@@ -169,21 +147,3 @@ class ResourceContextTests(unittest.TestCase):
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 resources.validate_resource_context([{**item, **changes}])
-
-    def test_private_provenance_types_and_public_text_agreement(self):
-        original = self.entry()
-        for changes in (
-            {"acquired_at": True},
-            {"truncated": 1},
-            {"profile_sha256": "a" * 63},
-            {"extractor_image_id": "tag:latest"},
-            {"index_text": "unrelated values"},
-        ):
-            with self.subTest(changes=changes), self.assertRaises(ValueError):
-                resources.validate_enrichment_resources(
-                    [{**original, **changes}]
-                )
-        pdf = deepcopy(original)
-        pdf["context"].update(format="PDF", columns=[], excerpt="wrong")
-        with self.assertRaises(ValueError):
-            resources.validate_enrichment_resources([pdf])

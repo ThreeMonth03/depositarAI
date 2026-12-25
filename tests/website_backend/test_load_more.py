@@ -3,16 +3,18 @@
 import re
 import tempfile
 import unittest
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import httpx
 
 from depositarai import eligibility
 from depositarai.api.conversation.app import create_app as create_api
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.reranker.contract import rank_scores
@@ -38,7 +40,7 @@ DATASETS = 14
 FIRST_PAGE = 10
 
 
-def dataset_id(number):
+def dataset_id(number: int):
     return result(number, 1.0)["dataset_id"]
 
 
@@ -82,7 +84,7 @@ class Catalog(ConversationFixture):
             manifest_sha256="b" * 64,
         )
 
-    def retrieve(self, payload):
+    def retrieve(self, payload: dict[str, Any]):
         exact = set(payload.get("exact_ids", ()))
         known = {dataset_id(number) for number in self.scores}
         # The index refuses the search when it doesn't know an exact ID.
@@ -96,7 +98,9 @@ class Catalog(ConversationFixture):
         ]
         return found
 
-    async def call(self, operation, payload, timeout):
+    async def call(
+        self, operation: str, payload: dict[str, Any], timeout: float
+    ):
         reply = await super().call(operation, payload, timeout)
         if operation == "condition_states":
             states = dict.fromkeys(payload["ids"], "match")
@@ -164,7 +168,7 @@ class LoadMoreTests(unittest.TestCase):
         self.headers["Authorization"] = "Bearer " + reply.json()["token"]
         self.version = 0
 
-    def withdraw(self, *numbers):
+    def withdraw(self, *numbers: int):
         entry = {"evidence": "manual", "observed_at": "2026-12-05T12:00:00Z"}
         (self.root / eligibility.FILE_NAME).write_bytes(
             eligibility.encode(
@@ -172,7 +176,7 @@ class LoadMoreTests(unittest.TestCase):
             )
         )
 
-    def send(self, **turn):
+    def send(self, **turn: Any):
         """Run one turn and return the numbers of its datasets, in order."""
         response = self.client.post(
             "/api/turn",
@@ -289,14 +293,14 @@ class LoadMoreTests(unittest.TestCase):
                 self.assertEqual([], self.searched_ids())
 
     def test_a_preferred_area_moves_only_the_new_cards(self):
-        async def in_area(_engine, _area, identifiers):
+        async def in_area(
+            _engine: FacetLabels, _area: str, identifiers: Sequence[str]
+        ):
             return {dataset_id(13)}.intersection(identifiers)
 
+        self.enterContext(patch.object(FacetLabels, "supports_place", True))
         self.enterContext(
-            patch.object(RetrievalEngine, "supports_place", True)
-        )
-        self.enterContext(
-            patch.object(RetrievalEngine, "preferred_area_matches", in_area)
+            patch.object(FacetLabels, "preferred_area_matches", in_area)
         )
         # Equal scores, so the area alone could move a card to the top.
         self.catalog.scores = dict.fromkeys(self.catalog.scores, 5)

@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY, PLAN, searched_as_text
 
@@ -33,11 +33,9 @@ LISTS = (
 class RegionOmissionTests(ConversationHTTPCase):
     def setUp(self):
         super().setUp()
-        self.enterContext(
-            patch.object(RetrievalEngine, "supports_place", True)
-        )
+        self.enterContext(patch.object(FacetLabels, "supports_place", True))
 
-    def turn(self, query, topic):
+    def turn(self, query: str, topic: str):
         self.backend.plan = {**PLAN, "topic": topic}
         reply = self.send(query=query).json()
         self.assertEqual("ok", reply["status"], reply)

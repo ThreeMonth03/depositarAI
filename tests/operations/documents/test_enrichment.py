@@ -8,19 +8,25 @@ import os
 import shutil
 import tempfile
 import unittest
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from depositarai import private_io
-from depositarai.catalog import metadata
+from depositarai.catalog import metadata, rows
 from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.build import normalize
-from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
+from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.operations.catalog import chunks
 from depositarai.operations.documents import controller, enrichment, sets
 from depositarai.operations.metadata_sync import sync as metadata_sync
+from depositarai.operations.metadata_sync.options import SyncPolicy
+from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from tests.metadata_sync.fixtures import keyset_page
 
@@ -68,14 +74,14 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.base = self.sync()
         self.profile = self.make_profile()
 
-    def fetch(self, after_id, size, _deadline):
+    def fetch(self, after_id: str | None, size: int, _deadline: float):
         self.fetches += 1
         return keyset_page(self.rows, after_id, size)
 
-    def sync(self, **options):
+    def sync(self, **options: Any):
         return metadata_sync.sync(self.cache, fetch=self.fetch, **options)
 
-    def make_profile(self, row=None):
+    def make_profile(self, row: dict[str, Any] | None = None):
         row = self.rows[0] if row is None else row
         resource = row["resources"][0]
         content = hashlib.sha256(b"uniqueColumn42\nsecretValue\n").hexdigest()
@@ -112,14 +118,14 @@ class ResourceEnrichmentTests(unittest.TestCase):
             },
         }
 
-    def publish(self, profile=None):
+    def publish(self, profile: Mapping[str, Any] | None = None):
         raw = private_io.canonical(profile or self.profile)
         path = self.profiles / (hashlib.sha256(raw).hexdigest() + ".json")
         path.write_bytes(raw)
         path.chmod(0o600)
         return path
 
-    def load(self, paths):
+    def load(self, paths: Sequence[Path]):
         return enrichment.load_profiles(
             paths,
             self.base["bundle_path"],
@@ -127,17 +133,42 @@ class ResourceEnrichmentTests(unittest.TestCase):
             self.base["snapshot_path"],
         )
 
-    def carry(self, baseline):
+    @contextmanager
+    def reads_and_checks(self) -> Generator[list[str]]:
+        """List each read of a profile and each check of its result."""
+        events = []
+        original_read = enrichment._read_profile
+        original_validate = enrichment.extractor.validate_report
+
+        def read(profile_path: str | Path):
+            events.append("read")
+            return original_read(profile_path)
+
+        def consume(*args: Any, **kwargs: Any):
+            events.append("consume")
+            return original_validate(*args, **kwargs)
+
+        with (
+            patch.object(enrichment, "_read_profile", side_effect=read),
+            patch.object(
+                enrichment.extractor, "validate_report", side_effect=consume
+            ),
+        ):
+            yield events
+
+    def carry(self, baseline: Mapping[str, Any]):
         return self.sync(
             baseline=(baseline["bundle_path"], baseline["manifest_sha256"]),
-            carry_profiles=True,
+            selection=ProfileSelection(carry_profiles=True),
         )
 
     def test_unchanged_resource_keeps_sealed_profile_and_document_digest(self):
         # Explicit admission normalizes twice, leaving a literal HTML entity
         # in the sealed column that another pass would decode.
         self.profile["result"]["columns"] = ["A &amp;amp;amp;amp;amp; B"]
-        baseline = self.sync(profile_files=[self.publish()])
+        baseline = self.sync(
+            selection=ProfileSelection(profile_files=[self.publish()])
+        )
         original, original_entry = self.sealed_profile(baseline)
         self.assertEqual(["A &amp; B"], original_entry["context"]["columns"])
         self.assertEqual("A &amp; B", original_entry["index_text"])
@@ -181,7 +212,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
             ):
                 resource["name"] = "Water samples"
                 self.profile["result"]["text_truncated"] = original_truncated
-                baseline = self.sync(profile_files=[self.publish()])
+                baseline = self.sync(
+                    selection=ProfileSelection(profile_files=[self.publish()])
+                )
                 _, original = self.sealed_profile(baseline)
                 self.assertIs(original["truncated"], original_truncated)
 
@@ -202,7 +235,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
             text="A &amp;amp;amp;amp;amp; B",
             rows_observed=None,
         )
-        baseline = self.sync(profile_files=[self.publish(profile)])
+        baseline = self.sync(
+            selection=ProfileSelection(profile_files=[self.publish(profile)])
+        )
         original, original_entry = self.sealed_profile(baseline)
         self.assertEqual("A &amp; B", original_entry["context"]["excerpt"])
         self.assertEqual("A &amp; B", original_entry["index_text"])
@@ -214,7 +249,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             document["depositar_document_sha256"],
         )
 
-    def sealed_profile(self, report):
+    def sealed_profile(self, report: Mapping[str, Any]):
         path = Path(report["bundle_path"])
         bundle = CatalogBundle.load(
             path, expected_manifest_sha256=report["manifest_sha256"]
@@ -223,7 +258,13 @@ class ResourceEnrichmentTests(unittest.TestCase):
             entry = json.loads(artifact.readline())["resources"][0]
         return bundle.documents[0], entry
 
-    def assert_carry_counts(self, report, carried, missing, discarded):
+    def assert_carry_counts(
+        self,
+        report: Mapping[str, Any],
+        carried: int,
+        missing: int,
+        discarded: int,
+    ):
         counts = report["resource_profiles"]
         self.assertEqual(
             (carried, missing, discarded),
@@ -238,7 +279,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
         )
 
     def test_changed_or_incomplete_resource_leaves_profile_out(self):
-        baseline = self.sync(profile_files=[self.publish()])
+        baseline = self.sync(
+            selection=ProfileSelection(profile_files=[self.publish()])
+        )
         resource = self.rows[0]["resources"][0].copy()
         for field, value in (
             ("url", "https://data.depositar.io/new-water.csv"),
@@ -261,7 +304,11 @@ class ResourceEnrichmentTests(unittest.TestCase):
     def test_profile_without_size_on_both_snapshots_is_not_carried(self):
         self.rows[0]["resources"][0].pop("size")
         self.base = self.sync()
-        baseline = self.sync(profile_files=[self.publish(self.make_profile())])
+        baseline = self.sync(
+            selection=ProfileSelection(
+                profile_files=[self.publish(self.make_profile())]
+            )
+        )
         self.assert_carry_counts(self.carry(baseline), 0, 1, 1)
 
     def test_carry_requires_two_valid_equal_file_modification_times(self):
@@ -283,12 +330,14 @@ class ResourceEnrichmentTests(unittest.TestCase):
                 resource["last_modified"] = before
                 self.base = self.sync()
                 baseline = self.sync(
-                    profile_files=[self.publish(self.make_profile())]
+                    selection=ProfileSelection(
+                        profile_files=[self.publish(self.make_profile())]
+                    )
                 )
                 resource["last_modified"] = after
                 self.assert_carry_counts(self.carry(baseline), *expected)
 
-    def tamper_sealed_profile(self, baseline):
+    def tamper_sealed_profile(self, baseline: Mapping[str, Any]):
         artifact = Path(baseline["bundle_path"]) / RESOURCE_CONTEXT_NAME
         with gzip.open(artifact, "rb") as stream:
             data = stream.read()
@@ -300,7 +349,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
         artifact.chmod(0o400)
 
     def test_tampered_sealed_profile_is_rejected_before_fetch(self):
-        baseline = self.sync(profile_files=[self.publish()])
+        baseline = self.sync(
+            selection=ProfileSelection(profile_files=[self.publish()])
+        )
         self.tamper_sealed_profile(baseline)
         previous = (self.cache / "latest.json").read_bytes()
         fetches = self.fetches
@@ -310,12 +361,14 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
     def test_profile_bytes_are_rechecked_after_the_source_scan(self):
-        baseline = self.sync(profile_files=[self.publish()])
+        baseline = self.sync(
+            selection=ProfileSelection(profile_files=[self.publish()])
+        )
         previous = (self.cache / "latest.json").read_bytes()
         fetches = self.fetches
         original_fetch = self.fetch
 
-        def fetch(*args):
+        def fetch(*args: Any):
             if self.fetches == fetches:
                 self.tamper_sealed_profile(baseline)
             return original_fetch(*args)
@@ -449,24 +502,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
 
     def test_explicit_files_are_authenticated_twice_before_consumption(self):
         path = self.publish()
-        events = []
-        original_read = enrichment._read_profile
-        original_validate = enrichment.extractor.validate_report
-
-        def read(profile_path):
-            events.append("read")
-            return original_read(profile_path)
-
-        def consume(*args, **kwargs):
-            events.append("consume")
-            return original_validate(*args, **kwargs)
-
-        with (
-            patch.object(enrichment, "_read_profile", side_effect=read),
-            patch.object(
-                enrichment.extractor, "validate_report", side_effect=consume
-            ),
-        ):
+        with self.reads_and_checks() as events:
             _, report = self.load([path])
         self.assertEqual(["read", "read", "consume"], events)
         self.assertEqual(1, report["included_count"])
@@ -530,9 +566,15 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self,
     ):
         path = self.publish()
-        enriched = self.sync(ttl_seconds=3600, profile_files=[path])
-        plain = self.sync(ttl_seconds=3600)
-        again = self.sync(ttl_seconds=3600, profile_files=[path])
+        enriched = self.sync(
+            settings=SyncPolicy(ttl_seconds=3600),
+            selection=ProfileSelection(profile_files=[path]),
+        )
+        plain = self.sync(settings=SyncPolicy(ttl_seconds=3600))
+        again = self.sync(
+            settings=SyncPolicy(ttl_seconds=3600),
+            selection=ProfileSelection(profile_files=[path]),
+        )
         self.assertEqual(4, self.fetches)
         self.assertTrue(
             all(item["cache_hit"] for item in (enriched, plain, again))
@@ -558,7 +600,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "provenance_invalid"
             ):
-                self.sync(ttl_seconds=3600, profile_files=[path])
+                self.sync(
+                    settings=SyncPolicy(ttl_seconds=3600),
+                    selection=ProfileSelection(profile_files=[path]),
+                )
         self.assertEqual(path.read_bytes(), before)
 
     def test_profile_source_and_result_mismatches_fail_closed(self):
@@ -597,7 +642,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
     ):
         self.rows[0]["title"] = "New catalog source"
         with self.assertRaises(enrichment.EnrichmentError):
-            self.sync(profile_files=[self.publish()])
+            self.sync(
+                selection=ProfileSelection(profile_files=[self.publish()])
+            )
 
     def test_absent_header_empty_or_unusable_text_is_explicitly_skipped(self):
         for policy, columns, text in (
@@ -639,7 +686,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         original = enrichment.load_profiles
         before = (self.cache / "latest.json").read_bytes()
 
-        def mutate(*args, **kwargs):
+        def mutate(*args: Any, **kwargs: Any):
             result = original(*args, **kwargs)
             snapshot_path = Path(args[3])
             changed = deepcopy(self.rows)
@@ -661,7 +708,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "source_mismatch"
             ):
-                self.sync(ttl_seconds=3600, profile_files=[self.publish()])
+                self.sync(
+                    settings=SyncPolicy(ttl_seconds=3600),
+                    selection=ProfileSelection(profile_files=[self.publish()]),
+                )
         self.assertEqual(before, (self.cache / "latest.json").read_bytes())
 
     def test_duplicate_selection_and_catalog_mismatch_are_rejected(self):
@@ -764,7 +814,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
                 side_effect=AssertionError("resource extraction"),
             ),
         ):
-            result = self.sync(profile_set=selected)
+            result = self.sync(
+                selection=ProfileSelection(profile_set=selected)
+            )
 
         document, entry = self.sealed_profile(result)
         text = "서울 大氣 데이터 " + "水" * 308 + "澎湖縣,資料 PDF 2023 年"
@@ -786,7 +838,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
             patch.object(metadata, "join_cjk_file_text", side_effect=str),
             patch.object(normalize, "join_cjk_file_text", side_effect=str),
         ):
-            legacy = self.sync(profile_files=[profile])
+            legacy = self.sync(
+                selection=ProfileSelection(profile_files=[profile])
+            )
         old_document, old_entry = self.sealed_profile(legacy)
         self.assertIn("澎 湖 縣", old_entry["index_text"])
 
@@ -805,7 +859,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             (document, entry), self.sealed_profile(self.carry(rebuilt))
         )
 
-    def many_profiles(self, count, *, dataset_groups=None):
+    def many_profiles(self, count: int, *, dataset_groups: int | None = None):
         template = deepcopy(self.rows[0])
         groups = {}
         for index in range(count):
@@ -827,7 +881,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
                 }
             )
         self.rows = list(groups.values())
-        self.base = self.sync(force=True)
+        self.base = self.sync(settings=SyncPolicy(force=True))
         references = []
         for dataset in self.rows:
             for resource in dataset["resources"]:
@@ -851,7 +905,13 @@ class ResourceEnrichmentTests(unittest.TestCase):
             references, key=lambda row: (row["dataset_id"], row["resource_id"])
         )
 
-    def publish_set(self, references, failures=(), *, source_sha256=None):
+    def publish_set(
+        self,
+        references: Sequence[Mapping[str, Any]],
+        failures: Sequence[Mapping[str, Any]] = (),
+        *,
+        source_sha256: str | None = None,
+    ):
         manifest = json.loads(
             (
                 Path(self.base["bundle_path"]) / "bundle-manifest.json"
@@ -871,7 +931,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             os.close(descriptor)
         return self.root / result["profile_set_file"]
 
-    def load_set(self, path, **kwargs):
+    def load_set(self, path: Path, **kwargs: Any):
         return enrichment.load_profiles(
             [],
             self.base["bundle_path"],
@@ -896,7 +956,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
                 side_effect=AssertionError("parser"),
             ),
         ):
-            result = self.sync(ttl_seconds=3600, profile_set=path)
+            result = self.sync(
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(profile_set=path),
+            )
         report = result["resource_profiles"]
         self.assertEqual(21, report["included_count"])
         self.assertEqual(0, report["failed_count"])
@@ -919,7 +982,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             references[-1]["resource_id"],
             bundle.documents[-1]["resource_context"][0]["resource_id"],
         )
-        plain = self.sync(ttl_seconds=3600)
+        plain = self.sync(settings=SyncPolicy(ttl_seconds=3600))
         self.assertEqual(
             self.base["manifest_sha256"], plain["manifest_sha256"]
         )
@@ -987,7 +1050,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
         with self.assertRaisesRegex(
             enrichment.EnrichmentError, "profile_invalid"
         ):
-            self.sync(ttl_seconds=3600, profile_set=path)
+            self.sync(
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(profile_set=path),
+            )
         self.assertEqual(before, (self.cache / "latest.json").read_bytes())
 
     def test_deadline_and_output_budgets_stop_before_further_profile_reads(
@@ -1031,24 +1097,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
     def test_each_profile_is_consumed_before_reading_the_next_one(self):
         references = self.many_profiles(21)
         path = self.publish_set(references)
-        events = []
-        original_read = enrichment._read_profile
-        original_validate = enrichment.extractor.validate_report
-
-        def read(profile_path):
-            events.append("read")
-            return original_read(profile_path)
-
-        def consume(*args, **kwargs):
-            events.append("consume")
-            return original_validate(*args, **kwargs)
-
-        with (
-            patch.object(enrichment, "_read_profile", side_effect=read),
-            patch.object(
-                enrichment.extractor, "validate_report", side_effect=consume
-            ),
-        ):
+        with self.reads_and_checks() as events:
             _, report = self.load_set(path)
         self.assertEqual(21, report["included_count"])
         self.assertEqual(["read", "consume"] * 21, events)
@@ -1150,9 +1199,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
             ),
         ):
             result = self.sync(
-                force=True,
-                profile_set=selected,
-                profile_baseline_bundle=captured,
+                settings=SyncPolicy(force=True),
+                selection=ProfileSelection(
+                    profile_set=selected, profile_baseline_bundle=captured
+                ),
             )
         report = result["resource_profiles"]
         self.assertEqual(
@@ -1208,23 +1258,28 @@ class ResourceEnrichmentTests(unittest.TestCase):
         fetches = self.fetches
         with another_recipe():
             explicit = self.sync(
-                ttl_seconds=3600,
-                profile_set=selected,
-                profile_baseline_bundle=captured,
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(
+                    profile_set=selected, profile_baseline_bundle=captured
+                ),
             )
             previous = (self.cache / "latest.json").read_bytes()
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "provenance_invalid"
             ):
-                self.sync(ttl_seconds=3600, profile_set=selected)
+                self.sync(
+                    settings=SyncPolicy(ttl_seconds=3600),
+                    selection=ProfileSelection(profile_set=selected),
+                )
             self.assertEqual(
                 previous, (self.cache / "latest.json").read_bytes()
             )
-            plain = self.sync(ttl_seconds=3600)
+            plain = self.sync(settings=SyncPolicy(ttl_seconds=3600))
             again = self.sync(
-                ttl_seconds=3600,
-                profile_set=selected,
-                profile_baseline_bundle=captured,
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(
+                    profile_set=selected, profile_baseline_bundle=captured
+                ),
             )
         self.assertTrue(
             all(row["cache_hit"] for row in (explicit, plain, again))
@@ -1256,17 +1311,19 @@ class ResourceEnrichmentTests(unittest.TestCase):
         imported = metadata_sync.sync(
             target,
             fetch=self.fetch,
-            profile_set=selected,
-            profile_baseline_bundle=Path(self.base["bundle_path"]),
+            selection=ProfileSelection(
+                profile_set=selected,
+                profile_baseline_bundle=Path(self.base["bundle_path"]),
+            ),
         )
         self.assertEqual(1, imported["resource_profiles"]["included_count"])
 
-        legacy = self.sync(profile_files=[profile])
+        legacy = self.sync(selection=ProfileSelection(profile_files=[profile]))
         carried = metadata_sync.sync(
             target,
             fetch=self.fetch,
             baseline=(legacy["bundle_path"], legacy["manifest_sha256"]),
-            carry_profiles=True,
+            selection=ProfileSelection(carry_profiles=True),
         )
         self.assertEqual(1, carried["resource_profiles"]["included_count"])
 
@@ -1281,7 +1338,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
                 self.assertRaises((OSError, ValueError)),
             ):
                 self.sync(
-                    profile_set=selected, profile_baseline_bundle=baseline
+                    selection=ProfileSelection(
+                        profile_set=selected, profile_baseline_bundle=baseline
+                    )
                 )
         self.assertEqual(fetches, self.fetches)
 
@@ -1290,31 +1349,35 @@ class ResourceEnrichmentTests(unittest.TestCase):
         captured = Path(self.base["bundle_path"])
         with another_recipe():
             explicit = self.sync(
-                ttl_seconds=3600,
-                profile_set=selected,
-                profile_baseline_bundle=captured,
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(
+                    profile_set=selected, profile_baseline_bundle=captured
+                ),
             )
             previous = (self.cache / "latest.json").read_bytes()
             with self.assertRaises(BundleError):
                 self.sync(
-                    ttl_seconds=3600,
-                    profile_set=selected,
-                    profile_baseline_bundle=Path(explicit["bundle_path"]),
+                    settings=SyncPolicy(ttl_seconds=3600),
+                    selection=ProfileSelection(
+                        profile_set=selected,
+                        profile_baseline_bundle=Path(explicit["bundle_path"]),
+                    ),
                 )
             self.assertEqual(
                 previous, (self.cache / "latest.json").read_bytes()
             )
             self.rows[0]["title"] = "Changed captured metadata"
-            self.sync(force=True)
+            self.sync(settings=SyncPolicy(force=True))
             previous = (self.cache / "latest.json").read_bytes()
             fetches = self.fetches
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "source_mismatch"
             ):
                 self.sync(
-                    ttl_seconds=3600,
-                    profile_set=selected,
-                    profile_baseline_bundle=captured,
+                    settings=SyncPolicy(ttl_seconds=3600),
+                    selection=ProfileSelection(
+                        profile_set=selected, profile_baseline_bundle=captured
+                    ),
                 )
         self.assertEqual(fetches, self.fetches)
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
@@ -1324,9 +1387,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
         captured = Path(self.base["bundle_path"])
         with another_recipe():
             self.sync(
-                ttl_seconds=3600,
-                profile_set=selected,
-                profile_baseline_bundle=captured,
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(
+                    profile_set=selected, profile_baseline_bundle=captured
+                ),
             )
             artifact = captured / "corpus.v2.jsonl.gz"
             artifact.chmod(0o600)
@@ -1336,9 +1400,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
             fetches = self.fetches
             with self.assertRaises(BundleError):
                 self.sync(
-                    ttl_seconds=3600,
-                    profile_set=selected,
-                    profile_baseline_bundle=captured,
+                    settings=SyncPolicy(ttl_seconds=3600),
+                    selection=ProfileSelection(
+                        profile_set=selected, profile_baseline_bundle=captured
+                    ),
                 )
         self.assertEqual(fetches, self.fetches)
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
@@ -1349,7 +1414,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         previous = (self.cache / "latest.json").read_bytes()
         original = enrichment.load_profiles
 
-        def replace_after_import(*args, **kwargs):
+        def replace_after_import(*args: Any, **kwargs: Any):
             result = original(*args, **kwargs)
             saved = captured.with_name(captured.name + "-saved")
             captured.rename(saved)
@@ -1364,9 +1429,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "directory_changed"),
         ):
             self.sync(
-                ttl_seconds=3600,
-                profile_set=selected,
-                profile_baseline_bundle=captured,
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(
+                    profile_set=selected, profile_baseline_bundle=captured
+                ),
             )
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
@@ -1384,9 +1450,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
             ),
         ):
             self.sync(
-                ttl_seconds=3600,
-                profile_set=selected,
-                profile_baseline_bundle=captured,
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(
+                    profile_set=selected, profile_baseline_bundle=captured
+                ),
             )
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
@@ -1396,7 +1463,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         previous = (self.cache / "latest.json").read_bytes()
         original = enrichment.load_profiles
 
-        def change_snapshot(*args, **kwargs):
+        def change_snapshot(*args: Any, **kwargs: Any):
             result = original(*args, **kwargs)
             snapshot = Path(args[3])
             changed = deepcopy(self.rows)
@@ -1422,9 +1489,10 @@ class ResourceEnrichmentTests(unittest.TestCase):
             ),
         ):
             self.sync(
-                ttl_seconds=3600,
-                profile_set=selected,
-                profile_baseline_bundle=captured,
+                settings=SyncPolicy(ttl_seconds=3600),
+                selection=ProfileSelection(
+                    profile_set=selected, profile_baseline_bundle=captured
+                ),
             )
         self.assertEqual(previous, (self.cache / "latest.json").read_bytes())
 
@@ -1432,7 +1500,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         for file_format in ("PDF", "CSV"):
             with self.subTest(file_format=file_format):
                 self.rows[0]["resources"][0]["format"] = file_format
-                self.base = self.sync(force=True)
+                self.base = self.sync(settings=SyncPolicy(force=True))
                 self.profile = self.make_profile()
                 self.profile["result"].update(
                     detected_mime="application/pdf"
@@ -1442,15 +1510,20 @@ class ResourceEnrichmentTests(unittest.TestCase):
                     text="A" * 320 + "e\u200b\u0301",
                     rows_observed=None if file_format == "PDF" else 1,
                 )
-                validator = enrichment.resources.validate_enrichment_resources
-                with patch.object(
-                    enrichment.resources,
-                    "validate_enrichment_resources",
-                    wraps=validator,
-                ) as checked:
+                validator = enrichment.provenance.validate_enrichment_resources
+                with (
+                    patch.object(
+                        enrichment.provenance,
+                        "validate_enrichment_resources",
+                        wraps=validator,
+                    ) as prepared,
+                    patch.object(
+                        rows, "validate_enrichment_resources", wraps=validator
+                    ) as sealed,
+                ):
                     contexts, report = self.load([self.publish()])
-                self.assertEqual(checked.call_count, 2)
-                self.assertEqual(checked.call_args.args[0], contexts[DATASET])
+                prepared.assert_called_once_with(contexts[DATASET])
+                sealed.assert_called_once_with([])
                 entry = contexts[DATASET][0]
                 expected = "A" * 320 + "é" if file_format == "PDF" else "é"
                 self.assertEqual(entry["index_text"], expected)

@@ -13,15 +13,14 @@ from types import MappingProxyType
 from depositarai import eligibility
 from depositarai.api.shared import setup_errors
 from depositarai.api.shared.identifiers import public_key_index
-from depositarai.catalog.bundle import (
-    MAX_ARTIFACT_EXPANDED_BYTES,
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.layout import (
+    CORPUS_NAME,
     RESOURCE_CONTEXT_NAME,
-    CatalogBundle,
-    _read_manifest,
-    _secure_gzip_lines,
+    SOURCE_NAME,
 )
+from depositarai.catalog.manifest import verified_rows
 from depositarai.catalog.presentation import display_row
-from depositarai.serialization import strict_json
 
 from .config import Settings
 
@@ -57,31 +56,11 @@ def read_facet_metadata(settings: Settings):
     ).condition_metadata
 
 
-def _verified_rows(path: Path, manifest_sha256: str, path_name: str):
-    """Read metadata rows bound to the same verified manifest."""
-    manifest = _read_manifest(path, manifest_sha256)
-    artifact = manifest["artifacts"][path_name]
-    lines, _ = _secure_gzip_lines(
-        path / path_name,
-        expected_sha256=artifact["sha256"],
-        expected_bytes=artifact["bytes"],
-        expected_expanded_bytes=artifact["expanded_bytes"],
-        expected_records=artifact["records"],
-        max_expanded_bytes=MAX_ARTIFACT_EXPANDED_BYTES,
-        collect=True,
-    )
-    return map(strict_json, lines)
-
-
-def _verified_corpus(path: Path, manifest_sha256: str):
-    return _verified_rows(path, manifest_sha256, "corpus.v2.jsonl.gz")
-
-
 @lru_cache(maxsize=1)
 def catalog_display_metadata(path: Path, manifest_sha256: str):
     """Read presentation evidence from the already validated bundle."""
-    source = _verified_rows(path, manifest_sha256, "source.jsonl.gz")
-    corpus = _verified_corpus(path, manifest_sha256)
+    source = verified_rows(path, manifest_sha256, SOURCE_NAME)
+    corpus = verified_rows(path, manifest_sha256, CORPUS_NAME)
     return MappingProxyType(
         {
             row["dataset_id"]: display_row(row, raw)
@@ -96,7 +75,7 @@ def file_texts(path: Path, manifest_sha256: str):
 
     The first question about a file pays for it. It takes about 70 MiB.
     """
-    rows = _verified_rows(path, manifest_sha256, RESOURCE_CONTEXT_NAME)
+    rows = verified_rows(path, manifest_sha256, RESOURCE_CONTEXT_NAME)
     return MappingProxyType(
         {
             row["dataset_id"]: tuple(
@@ -112,8 +91,8 @@ def file_texts(path: Path, manifest_sha256: str):
 @lru_cache(maxsize=1)
 def _public_keys(settings: Settings):
     bundle = sealed_bundle(settings)
-    rows = _verified_rows(
-        settings.bundle_path, bundle.manifest_sha256, "source.jsonl.gz"
+    rows = verified_rows(
+        settings.bundle_path, bundle.manifest_sha256, SOURCE_NAME
     )
     return public_key_index(bundle.documents, rows)
 

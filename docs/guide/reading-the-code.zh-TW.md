@@ -55,7 +55,7 @@
 | 開始搜尋 | `execute_search`、`RetrievalEngine.search` | [search.py]、[retrieval engine.py] |
 | 在 OpenSearch 同時進行兩種搜尋，並用條件篩選 | `retrieve_with_embedding` | [pipeline.py] |
 | 合併兩份結果 | `_reciprocal_rank_fusion` | [pipeline.py] |
-| 重排模型為每個資料集評分 | `rerank_candidates` | [retrieval engine.py] |
+| 重排模型為每個資料集評分 | `rerank_candidates` | [rerank.py] |
 | 搜尋 API 主要依分數排序 | `ordered_rows` | [ranking.py] |
 | 網站伺服器把符合所有條件的資料集移到前面 | `_as_shown` | [website turn.py] |
 
@@ -94,7 +94,7 @@
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | [engine.py] 的 `_judge` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | [pipeline.py] 的 `_retrieve_with_embedding` | `tests/api/retrieval` |
-| 順序不合理 | 最後一次排序是 [website turn.py] 的 `_as_shown`，前一次是 [ranking.py] 的 `ordered_rows`。分數來自 [retrieval engine.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/api/retrieval` |
+| 順序不合理 | 最後一次排序是 [website turn.py] 的 `_as_shown`，前一次是 [ranking.py] 的 `ordered_rows`。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/api/retrieval` |
 | 出現「本輪以原文搜尋」，條件沒有套用 | [engine.py] 的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。紀錄檔中的 `overview_validation` 會寫出原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
@@ -209,6 +209,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
 [overview ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
+[rerank.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/rerank.py
 [retrieval engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/engine.py
 [pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py

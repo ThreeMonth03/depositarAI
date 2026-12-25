@@ -8,11 +8,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from depositarai.catalog.build import policy, storage
-from depositarai.catalog.bundle import _open_sealed
 from depositarai.catalog.errors import BundleError
+from depositarai.catalog.sealed import _open_sealed
 from depositarai.operations.metadata_sync import storage as metadata_storage
 from depositarai.operations.metadata_sync import sync as catalog_sync
 
@@ -30,7 +31,9 @@ class CatalogSafeInputTests(unittest.TestCase):
         self.addCleanup(os.close, self.directory_fd)
         self.real_open = os.open
 
-    def guarded_open(self, path, flags, *args, **kwargs):
+    def guarded_open(
+        self, path: str | Path, flags: int, *args: int, **kwargs: Any
+    ):
         # Fail before the real syscall if a regression would block the test.
         if Path(path).name == self.fifo.name:
             self.assertTrue(
@@ -51,7 +54,7 @@ class CatalogSafeInputTests(unittest.TestCase):
         child = self.root / "child"
         child.mkdir()
 
-        def open_then_replace(*args, **options):
+        def open_then_replace(*args: int, **options: Any):
             descriptor = self.real_open(*args, **options)
             child.rename(self.root / "old")
             child.mkdir()

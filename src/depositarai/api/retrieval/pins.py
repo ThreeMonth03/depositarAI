@@ -5,9 +5,14 @@ import unicodedata
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from depositarai.api.shared.title_matching import TITLE_TERM, distinctive_title
+
+from .ranking import ordered_rows
+
+if TYPE_CHECKING:
+    from .schemas import RetrievalRequest
 
 _DATE_IDENTIFIER = re.compile(r"[12][0-9]{3}(?:-[0-9]{2,4}){0,2}")
 _SEARCH_VERB = (
@@ -155,7 +160,7 @@ def _verified_conditions(result: Mapping[str, Any], identifier: str):
     return states is None or states.get(identifier) == "match"
 
 
-def exact_pin(
+def _exact_pin(
     rows: Sequence[Mapping[str, Any]],
     query: str,
     exact_ids: Collection[str] | None,
@@ -177,3 +182,63 @@ def exact_pin(
     if relevant is not None:
         return _title_candidate(rows, query, result, relevant)
     return None
+
+
+def _verified_subject(
+    request: "RetrievalRequest",
+    result: Mapping[str, Any],
+    first: Mapping[str, Any],
+    rows: Sequence[Mapping[str, Any]],
+    literal_query: str | None,
+):
+    """Qualify a unique literal subject with independently matched evidence."""
+    identifier = first["dataset_id"]
+    parts = result.get("_condition_parts", {}).get(identifier, {})
+    if not _verified_conditions(result, identifier):
+        return False
+    if not (
+        parts.get("time") == "match"
+        or any(
+            parts.get(field) == "match"
+            and (group := getattr(request.conditions, field))
+            and group.include
+            for field in ("formats", "extensions")
+        )
+    ):
+        return False
+    subject = _literal(request.query)
+    # The planned subject must be present in the user's wording. A translated
+    # or narrowed topic alone cannot establish this kind of exact match.
+    if literal_query and not _exact_title(literal_query, subject):
+        return False
+    matches = []
+    for row in rows:
+        title = _literal(row["title"])
+        if title != subject and _exact_title(title, subject):
+            matches.append(row["dataset_id"])
+    return matches == [identifier]
+
+
+def pin_first(
+    request: "RetrievalRequest",
+    result: dict[str, Any],
+    rows: Sequence[Mapping[str, Any]],
+    literal_query: str | None,
+    exact_ids: Collection[str] | None,
+):
+    """Promote a verified match and include it in the relevant set."""
+    if result["rerank_status"] != "applied" or not rows:
+        return
+    literal = _literal(literal_query) if literal_query else None
+    pinned = _exact_pin(
+        rows, literal or _literal(request.query), exact_ids, result
+    )
+    relevant = result.get("_relevant")
+    if relevant is not None and not relevant and not pinned:
+        first = ordered_rows(rows, result)[0]
+        if _verified_subject(request, result, first, rows, literal):
+            pinned = first["dataset_id"]
+    if pinned:
+        result["_pinned_first"] = pinned
+        if relevant is not None:
+            relevant.add(pinned)

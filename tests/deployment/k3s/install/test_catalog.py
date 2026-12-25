@@ -32,7 +32,8 @@ from depositarai.operations.deployment.install import (
 )
 from depositarai.operations.deployment.refresh import cluster
 from depositarai.operations.deployment.refresh import run as refresh
-from depositarai.operations.metadata_sync import source, storage, sync
+from depositarai.operations.metadata_sync import ckan, storage, sync
+from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.site import SITE
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
@@ -159,8 +160,8 @@ def snapshot(tmp_path_factory):
     def use(rows):
         file.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
-    def offline(target, *, force, retry_source):
-        assert force and retry_source
+    def offline(target, *, settings):
+        assert settings.force and settings.retry_source
         return sync.sync(target, snapshot=file)
 
     use([_record(number, f"set-{number}") for number in range(1, 13)])
@@ -574,7 +575,7 @@ def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):
     ("error", "says"),
     [
         (
-            source.MetadataSourceError(
+            MetadataSourceError(
                 "refused", code="source_http_status", http_status=403
             ),
             "source_http_status 403. The source returned an unexpected",
@@ -584,22 +585,18 @@ def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):
             "source_tls_certificate. Source TLS certificate verification",
         ),
         (
-            source.MetadataSourceError(
-                "too many", code="source_record_invalid"
-            ),
+            MetadataSourceError("too many", code="source_record_invalid"),
             "source_record_invalid. Check for a missing ID",
         ),
         (
-            source.MetadataSourceError(
-                "too many", code="source_catalog_too_large"
-            ),
+            MetadataSourceError("too many", code="source_catalog_too_large"),
             "source_catalog_too_large. Set site.filter",
         ),
     ],
 )
 def test_a_failed_copy_names_its_reason_and_its_file(folder, error, says):
     with (
-        patch.object(source, "fetch_page", side_effect=error),
+        patch.object(ckan, "fetch_page", side_effect=error),
         pytest.raises(ValueError, match="couldn't be copied") as stopped,
     ):
         catalog.download(folder, REVISION, MODEL_DIGEST)

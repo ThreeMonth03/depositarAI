@@ -347,7 +347,7 @@ def parser():
 
 
 def _sync_report(options: argparse.Namespace):
-    from depositarai.operations.metadata_sync import stage_catalog
+    from depositarai.operations.metadata_sync import profiles, stage_catalog
 
     baseline = (
         (options.baseline_bundle, options.baseline_manifest_sha256)
@@ -359,9 +359,11 @@ def _sync_report(options: argparse.Namespace):
         cache_ttl_seconds=options.cache_ttl_seconds,
         snapshot=options.snapshot,
         baseline=baseline,
-        profile_files=options.profile_file,
-        profile_set=options.profile_set,
-        profile_baseline_bundle=options.profile_baseline_bundle,
+        selection=profiles.ProfileSelection(
+            profile_files=options.profile_file,
+            profile_set=options.profile_set,
+            profile_baseline_bundle=options.profile_baseline_bundle,
+        ),
     )
 
 
@@ -453,7 +455,7 @@ def _handled_error(error: Exception):
 def _metadata_diagnostic(error: Exception, command: str):
     if command != "stage-catalog":
         return {}
-    from depositarai.operations.metadata_sync.sync import (
+    from depositarai.operations.metadata_sync.failures import (
         known_failure_diagnostic,
     )
 

@@ -2,13 +2,15 @@
 
 import json
 import unicodedata
+from collections.abc import Mapping
+from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation.places import matching as area_planning
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.catalog.query import normalize_query
 from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import (
@@ -23,7 +25,7 @@ from tests.support.dataset_fixtures import (
 from tests.support.dataset_fixtures import formats as format_state
 
 
-def excluded_place(name):
+def excluded_place(name: str):
     return (
         f"未套用的條件：排除 {name}。" + MESSAGES["place_exclusion_unapplied"]
     )
@@ -79,7 +81,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         # A report can name the place of a protected animal.
         self.assertNotIn("22.59855", json.dumps(cards))
 
-    def cards_of(self, rows):
+    def cards_of(self, rows: Mapping[str, Mapping[str, Any]]):
         with patch(
             "depositarai.api.shared.catalog.read_facet_metadata",
             return_value=rows,
@@ -114,7 +116,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             with self.subTest(query=query):
                 self.assert_excludes(query, "空氣品質", "台北")
 
-    def assert_excludes(self, query, topic, place):
+    def assert_excludes(self, query: str, topic: str, place: str):
         self.backend.calls.clear()
         self.backend.plan = {**PLAN, "topic": topic}
         result = self.run_turn(self.backend, query=query)
@@ -242,7 +244,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertIn("民國111年", value["notices"][2])
 
     def test_foreign_area_requests_stay_text_only(self):
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             for query, topic, label in (
                 ("找日本北部的水文資料", "日本北部水文", "日本"),
                 ("想找北部（日本）的降雨", "日本北部降雨", "日本"),
@@ -271,7 +273,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_taiwan_qualifier_wins_over_foreign_species_name(self):
         self.backend.plan = {**PLAN, "topic": "德國蟑螂觀測"}
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             for taiwan in ("台灣", "臺灣", "台湾"):
                 with self.subTest(taiwan=taiwan):
                     value = self.send(
@@ -285,7 +287,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_taiwan_area_is_applied_reported_and_ranked_first(self):
         self.backend.plan = {**PLAN, "topic": "潮汐觀測"}
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             value = self.send(query="查潮汐觀測，只限台灣北部").json()
             self.backend.plan = {"kind": "refine"}
             later = self.send(query="只要 CSV", state=value["state"]).json()
@@ -307,7 +309,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_a_region_alone_lists_the_datasets_in_it(self):
         self.backend.plan = {"kind": "new_search", "topic": "資料"}
         with (
-            patch.object(RetrievalEngine, "supports_place", True),
+            patch.object(FacetLabels, "supports_place", True),
             patch(
                 "depositarai.api.conversation.execute.periods.area_members",
                 return_value={IDS[0], IDS[2], IDS[4]},
@@ -327,7 +329,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_an_area_that_cannot_be_checked_is_named_by_its_field(self):
         self.backend.plan = {"kind": "new_search", "topic": "資料"}
         with (
-            patch.object(RetrievalEngine, "supports_place", True),
+            patch.object(FacetLabels, "supports_place", True),
             patch(
                 "depositarai.api.conversation.execute.periods.area_members",
                 side_effect=ValueError,
@@ -342,7 +344,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_a_year_and_a_region_reach_retrieval(self):
         self.backend.plan = {**PLAN, "topic": "空氣品質"}
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             reply = self.send(query="找2024年的空氣品質資料，只限北部")
         self.assertEqual(200, reply.status_code, reply.text)
         applied = reply.json()["search"]["applied_conditions"]
@@ -352,7 +354,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_a_region_and_a_pdf_exclusion_reach_retrieval(self):
         self.backend.plan = {**PLAN, "topic": "潮汐"}
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             for comma in ("", "，"):
                 with self.subTest(comma=comma):
                     reply = self.send(
@@ -382,14 +384,16 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
         call = self.backend.call
 
-        async def scored(operation, payload, timeout):
+        async def scored(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 return rank_scores([2.0] * len(payload["passages"]))
             return await call(operation, payload, timeout)
 
         self.backend.plan = {**PLAN, "topic": "潮汐"}
         with (
-            patch.object(RetrievalEngine, "supports_place", True),
+            patch.object(FacetLabels, "supports_place", True),
             patch.object(self.backend, "call", scored),
         ):
             for query in ("找潮汐", "找北部的潮汐"):
@@ -406,7 +410,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     )
 
     def test_legacy_and_ambiguous_town_names_in_a_turn(self):
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             self.backend.plan = {**PLAN, "topic": "潮汐"}
             reply = self.send(query="台南市安平區附近的潮汐")
             self.assertEqual(200, reply.status_code, reply.text)
@@ -423,7 +427,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_invalid_coordinate_radius_is_omitted_before_retrieval(self):
         self.backend.plan = {**PLAN, "topic": "潮汐"}
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             for radius in ("-3 公里", "0.0001 公尺", "-.5 公里"):
                 with self.subTest(radius=radius):
                     reply = self.send(
@@ -438,7 +442,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_coordinate_radius_is_capped_and_reported(self):
         self.backend.plan = {**PLAN, "topic": "潮汐"}
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             reply = self.send(query="座標 (25.05, 121.5) 半徑 500 公里的潮汐")
         self.assertEqual(200, reply.status_code, reply.text)
         value = reply.json()

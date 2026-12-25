@@ -11,7 +11,8 @@ import urllib.parse
 from email.message import Message
 from unittest.mock import Mock, patch
 
-from depositarai.operations.metadata_sync import source, visibility
+from depositarai.operations.metadata_sync import visibility
+from depositarai.operations.metadata_sync.errors import MetadataSourceError
 
 ID = "00000000-0000-4000-8000-00000000000a"
 
@@ -94,7 +95,7 @@ class VisibilityTests(unittest.TestCase):
                 with self.assertRaises((OSError, ValueError)):
                     visibility.public_names(self.deadline())
         self.answer(Response({"success": True, "result": ["a"]}))
-        with self.assertRaises(source.MetadataSourceError):
+        with self.assertRaises(MetadataSourceError):
             visibility.public_names(time.monotonic() - 1)
 
     def test_only_definite_answers_classify_a_dataset(self):

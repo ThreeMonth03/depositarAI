@@ -7,8 +7,8 @@ there, make sure that it can't turn off one of the checks below.
 
 import dataclasses
 import json
-from collections.abc import Mapping
-from typing import get_args
+from collections.abc import Mapping, Sequence
+from typing import Any, get_args
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -21,7 +21,7 @@ from depositarai.api.conversation.turn.ask import planner_request
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.api.retrieval.engine import MAX_FACET_BYTES, result_facets
+from depositarai.api.retrieval.facets import MAX_FACET_BYTES, result_facets
 from depositarai.api.shared.stage_contract import (
     CheckedPlan,
     CommittedState,
@@ -40,11 +40,11 @@ EACH_CHOICE = pytest.mark.parametrize(
 )
 
 
-def group(include=(), exclude=()):
+def group(include: Sequence[str] = (), exclude: Sequence[str] = ()):
     return {"mode": "any", "include": [*include], "exclude": [*exclude]}
 
 
-def is_data(value):
+def is_data(value: object):
     """Whether a value is only text, yes, no or nothing, and never code."""
     if isinstance(value, Mapping):
         return is_data((*value.keys(), *value.values()))
@@ -53,7 +53,7 @@ def is_data(value):
     return value is None or type(value) in {str, bool}
 
 
-def phrases(choice):
+def phrases(choice: Choice):
     """What people write for the values, and to lift the whole condition."""
     names = (choice.label.zh, choice.label.en, *choice.aliases)
     lifts = (f"不限{x}" if not x.isascii() else f"any {x}" for x in names)
@@ -87,7 +87,7 @@ def test_the_table_makes_only_the_known_statements():
 
 
 class ScopeTests(ConversationHTTPCase):
-    def outcome(self, query, decision, state):
+    def outcome(self, query: str, decision: str, state: SearchState):
         self.backend.calls.clear()
         self.backend.scope = {"decision": decision}
         reply = self.send(query=query, state=state.model_dump()).json()
@@ -117,7 +117,7 @@ class ScopeTests(ConversationHTTPCase):
 
 
 class LimitTests(ConversationHTTPCase):
-    def status(self, **body):
+    def status(self, **body: Any):
         self.backend.calls.clear()
         reply = self.client.post(
             "/v1/turn", headers={"Authorization": "Bearer " + KEY}, json=body
@@ -126,7 +126,7 @@ class LimitTests(ConversationHTTPCase):
         self.assertEqual(reply.status_code == 200, searched)
         return reply.status_code
 
-    def search(self, **groups):
+    def search(self, **groups: dict[str, Any]):
         state = {"topic": "潮位", **groups}
         return self.status(query="找潮位", context=CLOCK, state=state)
 
@@ -183,7 +183,10 @@ class LimitTests(ConversationHTTPCase):
 )
 @pytest.mark.parametrize("side", ["include", "exclude"])
 def test_a_question_sets_only_what_the_choice_allows(
-    choice, phrase, group_in_force, side
+    choice: Choice,
+    phrase: str,
+    group_in_force: dict[str, Any] | None,
+    side: str,
 ):
     """A refusal that can't be a condition leaves the search as it is."""
     state = SearchState(topic="潮位", **{choice.name: group_in_force})
@@ -204,7 +207,7 @@ def test_a_question_sets_only_what_the_choice_allows(
 
 
 @EACH_CHOICE
-def test_the_planner_reads_the_meaning_only_beside_a_phrase(choice):
+def test_the_planner_reads_the_meaning_only_beside_a_phrase(choice: Choice):
     state = SearchState(topic="潮位", **{choice.name: group(["x"])})
     for phrase in choice.words or [choice.label.en]:
         for query, told in ((phrase, True), ("tides", False)):
@@ -216,7 +219,7 @@ def test_the_planner_reads_the_meaning_only_beside_a_phrase(choice):
 
 
 @EACH_CHOICE
-def test_the_offered_values_stay_within_the_reply(choice):
+def test_the_offered_values_stay_within_the_reply(choice: Choice):
     rows = [
         {choice.name: tuple(f"{n} {k} " + "字" * 200 for k in range(30))}
         for n in range(20)
@@ -237,7 +240,7 @@ def test_a_trace_has_room_for_every_condition():
 
 
 @EACH_CHOICE
-def test_a_summary_never_takes_a_claim_from_a_choice(choice):
+def test_a_summary_never_takes_a_claim_from_a_choice(choice: Choice):
     """The record has to support a sentence; a filter value doesn't."""
     claim = "Zephyr 2099"
     values = {**conditions(None, None), choice.name: (claim,)}
@@ -250,7 +253,7 @@ def test_a_summary_never_takes_a_claim_from_a_choice(choice):
 
 
 @EACH_CHOICE
-def test_a_dataset_without_the_value_is_never_confirmed(choice):
+def test_a_dataset_without_the_value_is_never_confirmed(choice: Choice):
     wanted = "any", ("wanted",), ()
     for record in ({}, {choice.name: ()}, {choice.name: ("other",)}):
         state = choice_state(choice, choice.values(record), wanted)

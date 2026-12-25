@@ -3,20 +3,23 @@
 import importlib
 import json
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from itertools import product
+from types import ModuleType
 from typing import get_args
 from unittest import mock
 
 import pytest
 
-from depositarai.api.retrieval.engine import result_facets
+from depositarai.api.retrieval.facets import result_facets
 from depositarai.catalog.choices import (
     CATALOG_FIELDS,
     CHOICES,
     CKAN_CHOICES,
     CatalogField,
     CatalogGroup,
+    Choice,
     empty_choices,
 )
 from depositarai.catalog.resources import (
@@ -76,7 +79,9 @@ def invented():
             yield importlib.import_module
 
 
-def test_one_more_choice_filters_without_a_new_index(invented):
+def test_one_more_choice_filters_without_a_new_index(
+    invented: Callable[[str], ModuleType],
+):
     index = invented("depositarai.conditions.index_fields")
     assert index.mapping() == index_fields.mapping()
     values = {
@@ -95,7 +100,7 @@ def test_one_more_choice_filters_without_a_new_index(invented):
     assert catalog.condition_values["sensor"] == {"radar", "sonar"}
     search = invented("depositarai.api.retrieval.index")
 
-    def left_out(**group):
+    def left_out(**group: list[str]):
         wanted = {"mode": "any", "include": [], "exclude": []} | group
         query = search.validate_conditions({"sensor": wanted})
         return search.outside_choices(catalog, query)
@@ -123,7 +128,9 @@ def test_a_publisher_link_must_name_one_organization():
         ("a lab", {}),
     ],
 )
-def test_a_card_says_what_the_table_says(invented, publisher, link):
+def test_a_card_says_what_the_table_says(
+    invented: Callable[[str], ModuleType], publisher: str, link: dict[str, str]
+):
     results = invented("depositarai.api.retrieval.results")
     row = {"organization_name": publisher}
     for metadata, notes in (
@@ -151,7 +158,10 @@ def test_a_card_says_what_the_table_says(invented, publisher, link):
     ],
 )
 def test_a_choice_reads_one_text_its_gaps_and_its_groups(
-    invented, text, emits, values
+    invented: Callable[[str], ModuleType],
+    text: str | None,
+    emits: bool | str | None,
+    values: tuple[str, ...],
 ):
     row = _record(1, "ships") | {"license_title": text, "emits": emits}
     built = SealedCatalogFixture([row])
@@ -178,7 +188,11 @@ def test_a_choice_reads_one_text_its_gaps_and_its_groups(
     ],
 )
 def test_the_words_of_a_choice_become_conditions(
-    invented, message, phrases, included, unused
+    invented: Callable[[str], ModuleType],
+    message: str,
+    phrases: list[str],
+    included: list[str] | None,
+    unused: list[str],
 ):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     turn = invented("depositarai.api.conversation.turn.apply")
@@ -201,7 +215,9 @@ def test_the_words_of_a_choice_become_conditions(
 
 
 @pytest.mark.parametrize("message", ["不要雷達", "雷達", "雷達，2019 年"])
-def test_without_the_planner_a_phrase_does_nothing(invented, message):
+def test_without_the_planner_a_phrase_does_nothing(
+    invented: Callable[[str], ModuleType], message: str
+):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     rules = invented("depositarai.api.conversation.turn.roles")
     wire = invented("depositarai.api.conversation.wire.types")
@@ -213,7 +229,9 @@ def test_without_the_planner_a_phrase_does_nothing(invented, message):
 @pytest.mark.parametrize(
     "allowed", [("include", "exclude"), ("include",), ("exclude",), ()]
 )
-def test_the_table_says_what_a_question_can_set(invented, allowed, role):
+def test_the_table_says_what_a_question_can_set(
+    invented: Callable[[str], ModuleType], allowed: tuple[str, ...], role: str
+):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     turn = invented("depositarai.api.conversation.turn.apply")
     wire = invented("depositarai.api.conversation.wire.types")
@@ -277,7 +295,11 @@ RADARS = {"a": ("radar", "active"), "b": ("lidar", "active"), "c": None}
     ],
 )
 def test_a_narrower_phrase_wins_over_its_group(
-    invented, message, roles, sensors, included
+    invented: Callable[[str], ModuleType],
+    message: str,
+    roles: tuple[str, ...],
+    sensors: Mapping[str, tuple[str, ...]],
+    included: list[str] | None,
 ):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     turn = invented("depositarai.api.conversation.turn.apply")
@@ -308,7 +330,9 @@ def test_a_narrower_phrase_wins_over_its_group(
         ("不要 NC-7 radar 和 PDF", "undecided"),
     ],
 )
-def test_the_refusal_of_a_phrase_is_none_of_a_format(invented, message, cue):
+def test_the_refusal_of_a_phrase_is_none_of_a_format(
+    invented: Callable[[str], ModuleType], message: str, cue: str
+):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     cues = {item.field: item.cue for item in read(message)}
     assert cues == {"sensor": "undecided", "formats": cue}
@@ -330,7 +354,9 @@ def test_the_refusal_of_a_phrase_is_none_of_a_format(invented, message, cue):
         "any instrument is fine",
     ],
 )
-def test_one_more_choice_reaches_the_planner(invented, phrase):
+def test_one_more_choice_reaches_the_planner(
+    invented: Callable[[str], ModuleType], phrase: str
+):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     ask = invented("depositarai.api.conversation.turn.ask")
     wire = invented("depositarai.api.conversation.wire.types")
@@ -397,7 +423,7 @@ def test_the_open_licences_are_those_that_the_site_marks():
 
 
 @pytest.mark.parametrize("choice", CHOICES, ids=lambda choice: choice.name)
-def test_a_choice_without_any_value_is_not_offered(choice):
+def test_a_choice_without_any_value_is_not_offered(choice: Choice):
     """One dataset with a value is enough, also if no result has it."""
     records = {"a": {}, "b": {choice.name: ()}}
     assert empty_choices(records) == {*CATALOG_FIELDS}
@@ -417,7 +443,9 @@ def test_a_choice_without_any_value_is_not_offered(choice):
         for names in choice.groups.items()
     ],
 )
-def test_a_record_cannot_claim_the_name_of_a_group(choice, group, mark):
+def test_a_record_cannot_claim_the_name_of_a_group(
+    choice: Choice, group: str, mark: str
+):
     wide = "".join(chr(ord(letter) + 0xFEE0) for letter in group)
     marks = (False, None, "true", True)
     texts = (group, f" {group} ", wide, "a-plain-value")

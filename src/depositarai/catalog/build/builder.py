@@ -2,10 +2,11 @@
 
 import os
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Optional
 
-from depositarai.catalog import metadata
+from depositarai.catalog import layout, metadata
 from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.codec import EmbeddingIdentity
 
@@ -34,7 +35,7 @@ def _make_manifest(
             "source_sha256": producer,
             "python_minimum": "3.9",
         },
-        "policy": policy.POLICY,
+        "policy": deepcopy(layout.POLICY),
         "normalization_counters": dict(sorted(counters.items())),
     }
     bundle_digest = codec.sha256_bytes(codec.canonical_json(core))
@@ -179,17 +180,16 @@ def build_bundle(
             tuple[
                 str,
                 Sequence[Mapping[str, Any]],
-                int,
                 Optional[EmbeddingIdentity],
             ]
         ] = (
-            (policy.ARTIFACT_NAMES[0], source_rows, 1, embedding_identity),
-            (policy.ARTIFACT_NAMES[1], corpus_rows, 2, None),
-            (policy.ARTIFACT_NAMES[2], fess_rows, 1, None),
-            (policy.ARTIFACT_NAMES[3], context_rows, 1, None),
+            (layout.SOURCE_NAME, source_rows, embedding_identity),
+            (layout.CORPUS_NAME, corpus_rows, None),
+            (layout.DOCUMENTS_NAME, fess_rows, None),
+            (layout.RESOURCE_CONTEXT_NAME, context_rows, None),
         )
         artifacts: dict[str, dict[str, Any]] = {}
-        for name, rows, schema_version, recorded in artifact_rows:
+        for name, rows, recorded in artifact_rows:
             expanded_bytes = storage.write_gzip_jsonl(
                 staging_descriptor, name, rows, embedding_identity=recorded
             )
@@ -197,14 +197,14 @@ def build_bundle(
                 staging_descriptor,
                 name,
                 len(rows),
-                schema_version,
+                layout.ARTIFACT_VERSIONS[name],
                 expanded_bytes,
             )
         manifest, manifest_bytes, bundle_digest = _make_manifest(
             artifacts, dataset_ids, resource_count, counters
         )
         storage._write_plain(
-            staging_descriptor, policy.MANIFEST_NAME, manifest_bytes
+            staging_descriptor, layout.MANIFEST_NAME, manifest_bytes
         )
         storage._fsync_directory(staging_descriptor)
         os.fchmod(staging_descriptor, 0o500)

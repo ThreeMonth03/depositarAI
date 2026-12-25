@@ -700,7 +700,7 @@ def search(payload: Mapping[str, Any], settings: Settings):
 
     ``alternates`` is optional: other forms of the query, such as its
     translation, that both branches also search with (see
-    RetrievalEngine.retrieve_candidates).
+    candidates.retrieve).
     """
     if type(payload) is not dict or set(payload) - {
         "alternates",

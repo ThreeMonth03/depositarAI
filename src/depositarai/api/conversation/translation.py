@@ -13,7 +13,7 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from depositarai.api.retrieval.engine import _chinese
+from depositarai.api.retrieval.languages import is_chinese
 from depositarai.api.shared.answer_model import ask
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.catalog.query import MAX_ALTERNATES
@@ -114,7 +114,7 @@ async def call_adapter(
 
 def needs_translation(topic: str):
     """Whether a searched topic is not Chinese, by the ranking's own test."""
-    return not _chinese(topic)
+    return not is_chinese(topic)
 
 
 def checked_translation(value: object):
