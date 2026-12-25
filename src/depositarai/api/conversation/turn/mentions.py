@@ -867,19 +867,33 @@ def _places(text):
             named.setdefault(name, ())
     # In 花蓮的日本旅客, the country belongs to the subject.
     named = {**beside, **named}
-    # Prefer the occurrence that names the place over one inside a name.
-    readings = places._place_words(text), cues._without_quoted_text(text), text
-    spans = {}
-    for name in named:
-        start = next(at for t in readings if (at := t.find(name)) >= 0)
-        spans[name] = start, start + len(name)
+    occurrences = _place_occurrences(text, named)
+    spans = {name: matches[0] for name, matches in occurrences.items()}
     for name, keys in named.items():
         nearby = kind == "near" and f"county:{around}" in keys
         end = _list_end(text, spans[name], sorted(spans.values()))
-        cue = _place_cue(text, spans[name], end, nearby)
+        cue = _place_cue(text, occurrences[name], end, nearby)
         cue = _kept_or(cue, text[: spans[name][0]], text[end:])
         yield _Found(spans[name], "place", keys, cue)
     yield from _distances(text, named, area, omission)
+
+
+def _place_occurrences(text, named):
+    """Use whole place tokens for both the first mention and later refusals."""
+    words = places._place_words(text)
+    found = {}
+    for match, _ in places._place_tokens(words):
+        if match[0] in named:
+            found.setdefault(match[0], []).append(match.span())
+    for name in named.keys() - found.keys():
+        # Unknown and historical names need not be in the place vocabulary.
+        source = next(
+            part
+            for part in (words, cues._without_quoted_text(text), text)
+            if name in part
+        )
+        found[name] = [m.span() for m in re.finditer(re.escape(name), source)]
+    return found
 
 
 def _list_end(text, span, spans):
@@ -891,13 +905,14 @@ def _list_end(text, span, spans):
     return end
 
 
-def _place_cue(text, span, end, nearby) -> Cue:
+def _place_cue(text, occurrences, end, nearby) -> Cue:
+    span = occurrences[0]
     name = text[slice(*span)]
     if lifts_value(" ".join(_same_clause(text, span))):
         return "remove"
     around = text[: span[0]], text[end:]
     rejected = refusal(*around)
-    if _is_excluded(text, name) or excludes_period("", around[1]):
+    if _is_excluded(text, occurrences) or excludes_period("", around[1]):
         rejected = "exclude"
     if rejected:
         return rejected
@@ -906,20 +921,17 @@ def _place_cue(text, span, end, nearby) -> Cue:
     return "only" if places.restricts_place(text, (name,)) else ""
 
 
-def _is_excluded(text, name):
+def _is_excluded(text, occurrences):
     """Whether an exclusion holds the place, and not only a part of a name.
 
     "Taipei, not New Taipei City" and "Taipei, not Taipei City Government
     data" both keep Taipei.
     """
-    words = places._place_words(text)
     return any(
-        match["x"] and match.start("x") <= found.start() < match.end("x")
+        match["x"] and match.start("x") <= start < match.end("x")
         for pattern, _ in cues._PLACE_EXCLUSIONS
         for match in pattern.finditer(text)
-        for found in re.finditer(
-            re.escape(name), words if name in words else text
-        )
+        for start, _ in occurrences
     )
 
 

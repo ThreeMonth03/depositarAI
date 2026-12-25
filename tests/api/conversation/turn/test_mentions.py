@@ -609,6 +609,17 @@ def test_a_shared_end_month_leaves_the_next_year_free(period, separator):
 
 
 def test_an_exclusion_stays_at_its_own_place():
+    taipei = ("place", "Taipei", (f"county:{TAIPEI}",), "")
+    new = ("place", "New Taipei City", (f"county:{NEW_TAIPEI}",), "exclude")
+    assert read("Taipei, not New Taipei City") == [taipei, new]
+    assert read("New Taipei City, not Taipei") == [
+        (*new[:3], ""),
+        (*taipei[:3], "exclude"),
+    ]
+    assert read("Taipei, not New Taipei City, not Taipei") == [
+        (*taipei[:3], "exclude"),
+        new,
+    ]
     assert read("exclude Taipei, include New Taipei City") == [
         ("place", "Taipei", (f"county:{TAIPEI}",), "exclude"),
         ("place", "New Taipei City", (f"county:{NEW_TAIPEI}",), ""),
