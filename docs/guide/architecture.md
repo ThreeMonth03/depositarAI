@@ -45,7 +45,8 @@ There are two exceptions:
 
 ## How the summary is made
 
-The page shows the list first and then asks for the summary, so nobody has to wait for it.
+The page shows the list first and then asks for the summary. If the site is busy,
+you may have to ask for the summary again.
 
 The answer model chooses up to three datasets from the list and describes each in a few words.
 The program adds the title, the years and the formats from the catalog, so these always agree

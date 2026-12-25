@@ -615,7 +615,7 @@ def create_app(
     )
     # Keep legacy readiness placement at one turn. With pipelining, readiness
     # has its own request slot and priority at the contended embedding runner.
-    overviews = OverviewEngine(settings, backend, slots=Slots(1))
+    overviews = OverviewEngine(settings, backend, slots=Slots(1), turns=slots)
     readiness = BackendReadiness(
         backend, slots=slots if settings.turn_slots == 1 else FairQueue()
     )

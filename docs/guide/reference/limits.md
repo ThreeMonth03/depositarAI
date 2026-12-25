@@ -33,8 +33,10 @@ If you already have a topic or are browsing the catalog, the API skips step 3.
 Only the planner can tell a new topic from a follow-up. The same rule covers a
 change in the condition bar and a search you ask for after a refusal.
 
-The AI summary has a short line of its own, so a slow summary doesn't hold up the next
-search.
+The page shows the results first. When one search runs at a time and the summary
+shares its only model slot, the API asks the page to try the summary again if
+another search is running. The page tries up to three more times, then offers a
+button. A summary already running can still delay the next search.
 
 ## Fixed limits
 

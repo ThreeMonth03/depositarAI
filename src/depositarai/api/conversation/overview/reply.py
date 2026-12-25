@@ -10,9 +10,10 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewRequest,
     OverviewResponse,
 )
-from depositarai.api.shared.admission import Slots
+from depositarai.api.shared.admission import Busy, FairQueue, Slots
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_service import server
 
 from .evidence import require_eligible
 
@@ -32,11 +33,24 @@ class OverviewEngine:
         backend: LocalBackend,
         *,
         slots: Slots | None = None,
+        turns: FairQueue | None = None,
     ):
         self.settings, self.backend = settings, backend
         self.slots = slots if slots is not None else Slots(1)
+        # Without its own service the summary uses the answer model.
+        summary = server("summary")
+        shared = not summary or summary in (server("answer"), server("scope"))
+        self.turns = (
+            turns
+            if shared and settings.turn_slots == settings.answer_slots == 1
+            else None
+        )
 
     async def overview(self, request: OverviewRequest, request_id: str):
+        # A turn can own the slot before its first model call. Decline
+        # before starting work so the website can keep the summary request.
+        if self.turns is not None and self.turns.used:
+            raise Busy("search in progress", self.turns.retry_after())
         async with self.slots.claim():
             start = time.monotonic()
             try:

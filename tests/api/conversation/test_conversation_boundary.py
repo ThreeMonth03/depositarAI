@@ -19,6 +19,7 @@ from depositarai.api.shared.middleware import BoundaryMiddleware
 from depositarai.api.shared.readiness import BackendReadiness
 from depositarai.http_server.body import bounded_body
 from tests.support.dataset_fixtures import (
+    IDS,
     KEY,
     ConversationFixture,
     ConversationHTTPFixture,
@@ -859,6 +860,44 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (await asyncio.wait_for(request, 2)).status_code, 200
             )
+
+    async def overview(self, client: httpx.AsyncClient | None = None):
+        return await (client or self.client).post(
+            "/v1/overview",
+            json={
+                "query": "找氣候資料",
+                "catalog_manifest_sha256": "b" * 64,
+                "dataset_ids": [IDS[0], IDS[1]],
+            },
+        )
+
+    async def test_shared_summary_yields_to_a_running_search(self):
+        self.line._average = 12
+        async with self.line.claim("search"):
+            response = await self.overview()
+        self.assertEqual(429, response.status_code)
+        self.assertEqual("busy", response.json()["error"]["code"])
+        self.assertEqual("12", response.headers["Retry-After"])
+        self.assertNotIn("conversation_overview", self.started)
+        self.assertEqual(200, (await self.overview()).status_code)
+        self.assertEqual(1, self.started.count("conversation_overview"))
+
+    async def test_separate_summary_runs_during_a_search(self):
+        with patch.dict(
+            "os.environ", {"SEARCH_API_SUMMARY_ADDRESS": "https://other.test"}
+        ):
+            app = create_app(self.settings, self.backend, queue=self.line)
+        async with (
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+                headers=self.client.headers,
+            ) as client,
+            self.line.claim("search"),
+        ):
+            response = await self.overview(client)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, self.started.count("conversation_overview"))
 
     def assert_plain(self, response):
         """A turn the line cannot take is answered by a plain search."""
