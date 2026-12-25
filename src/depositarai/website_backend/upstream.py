@@ -41,7 +41,6 @@ from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
 )
-from depositarai.api.shared.config import CONVERSATION_CONTRACT_VERSION
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
     MAX_OVERVIEW_RESPONSE_BYTES,
@@ -60,6 +59,7 @@ from depositarai.reranker.contract import validate_replay
 from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.trace.limits import TraceLimits
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend.origin import validate_origin
 from depositarai.website_backend.site_notice import MOUNT
 from depositarai.website_backend.visitor_data import (
