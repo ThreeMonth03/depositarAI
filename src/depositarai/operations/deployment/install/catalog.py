@@ -154,7 +154,10 @@ def _can_go_on(service, work, index, searched):
     if searched or same or vectors._blocked(_client(service), index):
         return True
     # Vectors of two images don't belong into one index.
-    _client(service, retired_index=index).request("DELETE", f"/{index}", None)
+    client = _client(service, retired_index=index)
+    status, _ = client.request("DELETE", f"/{index}", None)
+    if status not in {200, 404}:
+        raise ValueError(f"catalog_index_deletion_failed: HTTP {status}")
     return False
 
 

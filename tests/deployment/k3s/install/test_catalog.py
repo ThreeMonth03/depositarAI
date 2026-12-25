@@ -376,6 +376,31 @@ def test_vectors_of_two_images_never_share_an_index(folder, record, server):
     assert done["written_this_invocation"] == 12
 
 
+def test_a_refused_delete_keeps_the_old_build_for_the_retry(
+    folder, record, server
+):
+    server.index.interrupted = True
+    with pytest.raises(ValueError, match="transport_failed"):
+        build(folder, record)
+    server.index.interrupted = False
+    service = folder / "build" / record["bundle_id"] / catalog.SERVICE
+    before = service.read_bytes()
+    old = server.answer
+
+    def refused(method, *args, **options):
+        if method == "DELETE":
+            return 503, {}
+        return old(method, *args, **options)
+
+    with patch.object(server, "answer", refused):
+        with pytest.raises(ValueError, match="catalog_index_deletion_failed"):
+            build(folder, record, OTHER_IMAGES)
+    assert service.read_bytes() == before
+    _, done = build(folder, record, OTHER_IMAGES)
+    assert server.deleted == 1
+    assert done["written_this_invocation"] == 12
+
+
 def test_a_lost_index_is_built_again(folder, record, server):
     build(folder, record)
     server.index.definition, server.index.documents = None, {}
