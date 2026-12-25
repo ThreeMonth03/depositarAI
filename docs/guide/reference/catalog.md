@@ -38,7 +38,7 @@ print(data_version(manifest_sha256, read_secret(Path(service_key_file))))
 | What changes at the source | When the search shows it |
 | --- | --- |
 | A new dataset, or another title, description or file | After the next nightly refresh |
-| A dataset is deleted or made private | After the next hourly check |
+| A dataset is deleted or made private | After the next hourly check. If many are missing at once, it takes several. |
 | The columns of a CSV file, or the text of a PDF file | Some nights later, because each night reads only [some of the files](#contents-of-csv-and-pdf-files). |
 
 Datasets are told apart by their ID. A new name or address is only a change of the same

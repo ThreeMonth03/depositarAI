@@ -717,9 +717,12 @@ export function RelaxConditions({
 }) {
   const m = useMessages();
   if (!choices.length && !onRelax) return null;
+  const [name, hint] = choices.length
+    ? [m.relaxFilters, m.relaxHint]
+    : [m.editQuery, m.rephraseHint];
   return (
-    <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
-      <p>{m.relaxHint}</p>
+    <div className="relax-conditions" role="group" aria-label={name}>
+      <p>{hint}</p>
       {choices.map(({ id, label, group }) => (
         <button
           className="condition-action"

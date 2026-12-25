@@ -43,9 +43,9 @@ helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" > "$manifest" &&
 rm -- "$manifest"
 ```
 
-If the list `findings` is empty, every certificate in the cluster is valid for more than 30 days.
-Otherwise, it names the Secret, the file in it and the date. `status` is `blocked` if a certificate
-has 14 days or less left, or if it can't be read.
+If `code` is `ok`, every certificate that the site uses is valid for more than 30 days. Otherwise,
+`findings` names the Secret, the file in it and the date. `status` is `blocked` if a certificate has
+14 days or less left, or if the check itself didn't work.
 
 For the address of the site, set `site_host` to its host name, and use a computer that can open it:
 

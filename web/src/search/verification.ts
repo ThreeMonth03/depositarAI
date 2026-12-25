@@ -1,5 +1,5 @@
 import limits from "../generated/limits";
-import { getRequestedLocale } from "../locale";
+import { getLocale, getRequestedLocale } from "../locale";
 
 const redirectKey = "depositar.verification.redirectedAt";
 const textKey = "depositar.verification.query";
@@ -46,9 +46,9 @@ export function startVerification(
     // Without a tab-scoped cooldown an automatic redirect could loop.
     if (automatic) return "blocked";
   }
-  const requestedLocale = getRequestedLocale();
+  // Back can restore an older URL after a language change in Help.
   window.location.replace(
-    requestedLocale ? `/verify?lang=${requestedLocale}` : "/verify",
+    getRequestedLocale() ? `/verify?lang=${getLocale()}` : "/verify",
   );
   return "leaving";
 }

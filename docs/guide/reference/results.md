@@ -123,7 +123,8 @@ reranker fails or is too slow, the order of the second step stays. The reply of 
 search API says so in `warnings` and `rerank_status`.
 
 Without a topic, for example after `PDF` alone, there is nothing to compare. Then the
-datasets that were updated last come first.
+datasets that surely fulfil the conditions come first, and in each group those that were
+updated last.
 
 ## Why the topic is translated
 

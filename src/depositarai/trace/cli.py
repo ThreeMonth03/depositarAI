@@ -145,6 +145,6 @@ def main(argv=None):
         return 2
     if isinstance(result, str):
         print(result)
-    else:
-        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
-    return 0
+        return 0
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    return int(result.get("quality") == "failed")

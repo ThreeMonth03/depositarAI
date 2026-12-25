@@ -312,7 +312,7 @@ function sharing(facts: Facts) {
           <p data-promise="one-shared-search">
             同一個網路的訪客，例如同一所學校或公司，每{" "}
             <Limit name="sharingHours" />
-            只能提供一次搜尋的紀錄。
+            只能提供一次搜尋的紀錄。次數以網路代碼計算，與紀錄分開存放。
           </p>
         )}
         <h3>保存期限</h3>
@@ -345,18 +345,12 @@ function sharing(facts: Facts) {
         <List items={consent.included} />
         <h3>不會另外寫進紀錄的資料</h3>
         <List items={consent.leftOut} />
-        <Details label="紀錄的存放方式">
-          <p>
-            紀錄存放在伺服器的私有目錄，與其他紀錄分開，預設最多保存{" "}
-            <Limit name="sharedRecords" />{" "}
-            次搜尋。紀錄服務運作時，會定期檢查並刪除到期的紀錄。
-          </p>
-          {facts.features.public_entry && (
-            <p>
-              提供次數以網路代碼計算，與紀錄分開存放。只有從公開入口使用時才有這項限制。
-            </p>
-          )}
-        </Details>
+        <h3>存放方式</h3>
+        <p>
+          紀錄存放在伺服器的私有目錄，與其他紀錄分開，預設最多保存{" "}
+          <Limit name="sharedRecords" />{" "}
+          次搜尋。紀錄服務運作時，會定期檢查並刪除到期的紀錄。
+        </p>
       </>
     ),
   };
@@ -507,14 +501,14 @@ function masked(keepsOriginals: Facts["keepsOriginals"]) {
     return (
       <p data-promise="only-masked-kept">
         {formats}
-        ，網站只保存遮蔽後的版本。其他內容不會遮蔽，仍可能讓人認出你。不保存的提問列於「重點」。
+        ，網站只保存遮蔽後的版本。其他內容不會遮蔽，仍可能讓人認出你。不保存的提問列於「重點摘要」。
       </p>
     );
   return (
     <p data-promise="masked-and-original-kept">
       {formats}
       {keepsOriginals && "，但提問遮蔽前的原文也會保存"}
-      。紀錄仍可能讓人認出你。不保存的提問列於「重點」。
+      。紀錄仍可能讓人認出你。不保存的提問列於「重點摘要」。
     </p>
   );
 }
@@ -852,7 +846,11 @@ const countries = ({ countsCountries, keepsAddresses }: Facts) => ({
 });
 
 export const chinese: Texts = {
-  tabs: { essentials: "重點", sharing: "協助改進搜尋", allData: "完整清單" },
+  tabs: {
+    essentials: "重點摘要",
+    sharing: "協助改進搜尋",
+    allData: "資料明細",
+  },
   operator,
   records,
   deletion,

@@ -451,7 +451,7 @@ You need the names of the namespace and the Helm release of the monitoring in `O
     unset api_key
     ```
 
-    You should see 12 lines with 201, or with 200 for a check that was there already. The numbers
+    You should see 14 lines with 201, or with 200 for a check that was there already. The numbers
     are the time in seconds that a check may stay silent: a year for an alarm, and 5 minutes for the
     sign of life, with 10 more as grace. Now revoke the API key in Healthchecks.
 

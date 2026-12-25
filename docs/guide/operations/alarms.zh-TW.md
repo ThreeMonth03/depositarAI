@@ -368,7 +368,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
     unset api_key
     ```
 
-    畫面應顯示 12 行 201。已經存在的項目會顯示 200。指令中的數字是檢查項目可以沒有回報的秒數：告警為一年，Grafana 的定期回報為 5 分鐘，另有 10 分鐘的寬限。完成後，在 Healthchecks 撤銷 API key。
+    畫面應顯示 14 行 201。已經存在的項目會顯示 200。指令中的數字是檢查項目可以沒有回報的秒數：告警為一年，Grafana 的定期回報為 5 分鐘，另有 10 分鐘的寬限。完成後，在 Healthchecks 撤銷 API key。
 
 3. 將 ping key 存入 Secret。執行指令後，貼上 ping key，按 Enter，再按 Ctrl+D：
 
@@ -436,4 +436,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 430fa7169a31 -->
+<!-- English: 0d85655d4328 -->

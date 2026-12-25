@@ -25,8 +25,8 @@ const pages = {
     ],
   },
   "/privacy": {
-    "zh-TW": ["重點", "協助改進搜尋", "完整清單"],
-    en: ["Essentials", "Help improve search", "Full list"],
+    "zh-TW": ["重點摘要", "協助改進搜尋", "資料明細"],
+    en: ["Key points", "Help improve search", "Details"],
     sections: [
       ["essentials", "records", "deletion", "connection", "processing"],
       ["test-records"],
@@ -225,13 +225,13 @@ test("a text link opens the closed group that holds the text", async ({
   page,
 }) => {
   await page.goto("/privacy");
-  await expect(currentTab(page)).toHaveText("重點");
+  await expect(currentTab(page)).toHaveText("重點摘要");
   const steps = await page.evaluate(() => history.length);
   // Following a text link finds text in the same way as the search box.
   await page.evaluate(() => {
     location.hash = "#:~:text=監控儀表板上的事件註記";
   });
-  await expect(currentTab(page)).toHaveText("完整清單");
+  await expect(currentTab(page)).toHaveText("資料明細");
   // The text is also inside details that were closed.
   await expect(page.getByText("監控儀表板上的事件註記")).toBeInViewport();
   await expect(page).toHaveURL("/privacy#all-data");
@@ -313,7 +313,7 @@ test("an address that changes while the page appears still counts", async ({
   });
   await page.goto("/privacy");
   await expect(page).toHaveURL("/privacy#all-data");
-  await expect(currentTab(page)).toHaveText("完整清單");
+  await expect(currentTab(page)).toHaveText("資料明細");
 });
 
 test("the address of a section that this site lacks opens its group", async ({
@@ -345,9 +345,9 @@ test("the address of a section that this site lacks opens its group", async ({
     "country-counts",
   ]) {
     await page.goto("/privacy");
-    await expect(currentTab(page)).toHaveText("重點");
+    await expect(currentTab(page)).toHaveText("重點摘要");
     await page.goto(`/privacy#${section}`);
-    await expect(currentTab(page)).toHaveText("完整清單");
+    await expect(currentTab(page)).toHaveText("資料明細");
     await expect(page.locator("h2#all-data")).toBeVisible();
     await expect(page.locator(`h2#${section}`)).toHaveCount(0);
   }
@@ -356,8 +356,11 @@ test("the address of a section that this site lacks opens its group", async ({
     await page.goto("about:blank");
     await page.goto(old);
     await expect(page).toHaveURL("/privacy#test-records");
-    await expect(currentTab(page)).toHaveText("重點");
-    await expect(page.locator(".page-tabs a")).toHaveText(["重點", "完整清單"]);
+    await expect(currentTab(page)).toHaveText("重點摘要");
+    await expect(page.locator(".page-tabs a")).toHaveText([
+      "重點摘要",
+      "資料明細",
+    ]);
     await expect(page.locator("h2#deletion")).toBeVisible();
   }
 });
@@ -393,7 +396,7 @@ test("a late answer that removes the open section moves the focus to the title",
 });
 
 for (const [link, address, tab] of [
-  ["用量與效能統計", "/privacy#metrics", "完整清單"],
+  ["用量與效能統計", "/privacy#metrics", "資料明細"],
   ["自願提供的搜尋紀錄", "/privacy#test-records", "協助改進搜尋"],
 ])
   test(`the table of all data leads to ${address}`, async ({ page }) => {
@@ -403,5 +406,5 @@ for (const [link, address, tab] of [
     await expect(currentTab(page)).toHaveText(tab);
     await expect(page.locator(`h2#${address.split("#")[1]}`)).toBeInViewport();
     await page.goBack();
-    await expect(currentTab(page)).toHaveText("完整清單");
+    await expect(currentTab(page)).toHaveText("資料明細");
   });

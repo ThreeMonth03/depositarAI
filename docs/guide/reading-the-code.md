@@ -26,7 +26,7 @@ that are already in force and passes everything on.
 | The page opens a session if there is none, and sends `POST /api/turn` | `sendTurn` | [turn.ts] |
 | The website server checks where the request comes from | `WebBoundary` | [website app.py] |
 | It loads the session | `TurnView.post`, `_turn` | [website app.py] |
-| It adds the conditions in force | `_upstream_turn` | [website app.py] |
+| It adds the conditions in force | `upstream_turn` | [user_turn.py] |
 | It sends `POST /v1/turn` to the search API | `admitted_turn`, `Upstream.turn` | [website turn.py], [upstream.py] |
 
 The search API remembers nothing. It gets the conditions in force with every
@@ -226,6 +226,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [turn.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/turn.ts
 [endpoints.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts
 [website app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py
+[user_turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/user_turn.py
 [website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
 [upstream.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py
 [public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py

@@ -62,6 +62,14 @@ class StoreTests(unittest.TestCase):
         self.store.prune()
         self.assertEqual([], self.store.inspect())
 
+    def test_withdrawal_before_publication_leaves_no_new_turn(self):
+        self.store.append(event())
+        before = self.store.export(IDENTIFIER)
+        self.assertEqual(
+            "revoked", self.store.append(event(2), allowed=lambda: False)
+        )
+        self.assertEqual(before, self.store.export(IDENTIFIER))
+
     def test_overview_retains_turn_and_expiry_when_fenced_or_oversize(self):
         turn = event()
         update = overview_update(turn)
@@ -100,6 +108,19 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(self.store.append(event(turn)), "captured")
         self.assertTrue(self.store.seal(IDENTIFIER))
         self.assertEqual(len(self.store.export(IDENTIFIER)["events"]), 20)
+
+    def test_delete_blocks_later_turns_and_gaps_across_writers(self):
+        self.store.append(event())
+        self.store.append(event(identifier=OTHER))
+        operator = TraceStore(self.root)
+        self.assertTrue(operator.delete(IDENTIFIER))
+        for writer in (self.store, TraceStore(self.root)):
+            self.assertEqual("revoked", writer.append(event(2)))
+            writer.gap(IDENTIFIER, 3, "queue_full")
+            self.assertFalse((self.root / IDENTIFIER).exists())
+        self.assertEqual(
+            "captured", self.store.append(event(2, identifier=OTHER))
+        )
 
     def test_new_writer_cannot_seal_or_extend_open_old_generation(self):
         self.store.append(event())
@@ -199,6 +220,14 @@ class StoreTests(unittest.TestCase):
         )
         self.assertEqual(foreign.read_text(), "preserve")
 
+    def test_deletion_works_after_the_session_limit_is_lowered(self):
+        self.store.append(event())
+        self.store.append(event(identifier=OTHER))
+        smaller = TraceStore(self.root, replace(TraceLimits(), max_sessions=1))
+        self.assertTrue(smaller.delete(IDENTIFIER))
+        self.assertFalse(smaller.delete(IDENTIFIER))
+        self.assertTrue((self.root / OTHER / "turn-001.json").is_file())
+
     def test_a_record_with_an_unreadable_manifest_expires_and_is_deleted(self):
         folder = self.root / IDENTIFIER
 
@@ -296,8 +325,8 @@ class StoreTests(unittest.TestCase):
         sink = TraceSink(self.root)
         self.addCleanup(sink.close)
         gaps = {
-            100: "shutdown",
             1: "oversize",
+            100: "shutdown",
             2: "queue_full",
             3: "session_limit",
             4: "total_limit",

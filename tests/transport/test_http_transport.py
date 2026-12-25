@@ -84,6 +84,19 @@ class SharedHTTPTransportTests(unittest.TestCase):
         response.read1.assert_not_called()
         response.close.assert_called_once()
 
+    def test_eof_after_the_deadline_is_a_timeout(self):
+        response = self.response()
+        response.read1 = mock.Mock(return_value=b"")
+        transport = self.transport(response)
+        with (
+            mock.patch.object(
+                http.time, "monotonic", side_effect=[10, 10.5, 11]
+            ),
+            self.assertRaises(TimeoutError),
+        ):
+            transport.send(self.request, timeout=1, max_bytes=64)
+        response.close.assert_called_once()
+
     def test_unbounded_body_readers_are_rejected_and_closed(self):
         for missing in ("socket", "read1"):
             response = self.response()

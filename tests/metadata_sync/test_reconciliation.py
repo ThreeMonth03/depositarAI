@@ -178,6 +178,21 @@ class ReconciliationTests(unittest.TestCase):
                 )
                 self.assertEqual([self.first_id], self.lookups)
 
+    def test_disputed_record_must_agree_on_commercial_use(self):
+        self.assert_refused(
+            [[self.first, self.common], [self.common]],
+            {self.first_id: {**self.show, "isopen": True}},
+            "source_content_changed",
+        )
+
+    def test_disputed_record_must_agree_on_usable_labels(self):
+        self.first["license_id"] = "cc-by"
+        self.assert_refused(
+            [[self.first, self.common], [self.common]],
+            {self.first_id: {**self.show, "license_id": "cc-\u200bby"}},
+            "source_content_changed",
+        )
+
     def test_confirming_first_id_cannot_publish_after_second_fails(self):
         self.assert_refused(
             [[self.first, self.common, self.last], [self.common]],

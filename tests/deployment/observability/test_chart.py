@@ -45,11 +45,16 @@ def command(*argv, **kwargs):
     )
 
 
-def render(*options, kube_version="1.34.0", namespace="depositarai-shadow"):
+def render(
+    *options,
+    kube_version="1.34.0",
+    namespace="depositarai-shadow",
+    release="fixture",
+):
     return command(
         HELM,
         "template",
-        "fixture",
+        release,
         str(CHART),
         "--kube-version",
         kube_version,
@@ -308,6 +313,21 @@ def assert_loki_retention(test, items, layer):
         config["runtime_config"]["file"],
         POLICY[layer],
     )
+
+
+@unittest.skipUnless(HELM, "offline Helm required")
+class ReleaseNameTests(unittest.TestCase):
+    def test_instance_labels_keep_the_release_name_as_text(self):
+        for name in ("on", "2027"):
+            with self.subTest(name=name):
+                result = render(release=name)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for item in yaml.safe_load_all(result.stdout):
+                    if item["kind"] == "Service":
+                        selector = item["spec"]["selector"]
+                        self.assertEqual(
+                            selector["app.kubernetes.io/instance"], name
+                        )
 
 
 class PolicyTests(unittest.TestCase):

@@ -513,6 +513,25 @@ class BadNightTests(NewFilesFixture):
 class SmallCatalogTests(NewFilesFixture):
     document_count, least = 12, new_files.LEAST
 
+    def test_oversized_files_cannot_block_a_smaller_one_every_night(self):
+        self.cfg["files"] = {"mebibytes": 1, "per_night": 1}
+        small = file_entry(1)
+        large = [file_entry(n, size=2**21) for n in (2, 3, 4)]
+        self.add_files(small, *large)
+        result, _ = self.night()
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual({small["id"]}, self.texts().keys())
+        self.assertEqual([ROBOTS, small["url"]], [u for u, _ in self.requests])
+
+    def test_a_long_renamed_dataset_can_outgrow_its_file_link(self):
+        self.add_files(file_entry(1))
+        self.night()
+        self.assertEqual(1, len(self.texts()))
+        self.rows[-1]["name"] = "水" * 220
+        result, _ = self.night(16)
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual({}, self.texts())
+
     def test_a_small_catalog_can_get_many_datasets_in_one_night(self):
         """Six of twelve are far more than 5 %."""
         for row in self.rows[1:6]:

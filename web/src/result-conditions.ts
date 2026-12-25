@@ -21,10 +21,12 @@ function lastDay(year: number, month: number): number {
 }
 
 function timeBound(value: string | null, end: boolean): string | null {
-  if (value?.length === 4) return `${value}-${end ? "12-31" : "01-01"}`;
-  if (value?.length !== 7) return value;
-  const [year, month] = value.split("-").map(Number);
-  return `${value}-${end ? String(lastDay(year, month)) : "01"}`;
+  if (!value) return value;
+  const [year, month, day] = value.split("-");
+  if (!month) return `${year}-${end ? "12-31" : "01-01"}`;
+  const date =
+    day || (end ? String(lastDay(Number(year), Number(month))) : "1");
+  return `${year}-${month.padStart(2, "0")}-${date.padStart(2, "0")}`;
 }
 
 // Write an interval in the coarsest whole unit it covers: 2035-01-01 to

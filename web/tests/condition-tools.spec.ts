@@ -74,6 +74,24 @@ async function followUp(page: Page, text: string) {
   );
 }
 
+test("a month can be removed however the server writes it", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    reply.result.state.time = { start: "2024-2", end: "2024-2" };
+    const applied = reply.result.search?.applied_conditions;
+    if (applied?.time)
+      Object.assign(applied.time, { start: "2024-02-01", end: "2024-02-29" });
+    await route.fulfill({ response, json: reply });
+  });
+  await byName(page, "時間").click();
+  await setYears(page, "2024");
+  await expect(byName(page, "移除條件：2024 年 2 月")).toBeVisible();
+});
+
 test("area preference stays removable without becoming a filter", async ({
   page,
 }) => {

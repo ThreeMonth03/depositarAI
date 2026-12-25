@@ -19,7 +19,7 @@
 | 還沒有 session 時先建立一個，再送出 `POST /api/turn` | `sendTurn` | [turn.ts] |
 | 網站伺服器檢查請求從哪裡來 | `WebBoundary` | [website app.py] |
 | 取出這次搜尋的 session | `TurnView.post`、`_turn` | [website app.py] |
-| 補上已套用的條件 | `_upstream_turn` | [website app.py] |
+| 補上已套用的條件 | `upstream_turn` | [user_turn.py] |
 | 向搜尋 API 送出 `POST /v1/turn` | `admitted_turn`、`Upstream.turn` | [website turn.py]、[upstream.py] |
 
 搜尋 API 不會記住任何事。每個問題都附上目前的條件，搜尋 API 回傳新的條件，再由網站伺服器保存。
@@ -191,6 +191,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [turn.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/turn.ts
 [endpoints.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts
 [website app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py
+[user_turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/user_turn.py
 [website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
 [upstream.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py
 [public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py
@@ -217,4 +218,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
-<!-- English: 760fce7682a8 -->
+<!-- English: d70bea742c9f -->

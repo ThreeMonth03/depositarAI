@@ -153,7 +153,7 @@ def certificate_samples(source, name, read):
     try:
         for sample in read():
             samples.add(sample)
-        success = 1
+        success = int(bool(samples))
     except ERRORS:
         success = 0
     return "".join(sorted(samples)) + metric(

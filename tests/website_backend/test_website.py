@@ -992,6 +992,24 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assertEqual(2, len(self.upstream.calls))
 
+    def test_recovery_cannot_label_an_old_reply_with_a_new_version(self):
+        self.use_conversation_engine()
+        self.headers["X-Search-Turn"] = "v2:0:" + "a" * 32
+        first = self.turn()
+        self.assertTrue(first.json()["result"]["search"]["cards"])
+
+        async def eligible(_ids):
+            # The other tab commits while this lookup awaits the API.
+            self.headers["X-Search-Turn"] = "v2:1:" + "b" * 32
+            second = await asyncio.to_thread(self.turn, version=1)
+            self.assertEqual(2, second.json()["version"])
+            return True
+
+        with patch.object(self.upstream, "eligible", eligible):
+            recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(409, recovered.status_code, recovered.text)
+        self.assertEqual("session_changed", recovered.json()["error"]["code"])
+
     def test_recovery_checks_the_current_api_eligibility(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

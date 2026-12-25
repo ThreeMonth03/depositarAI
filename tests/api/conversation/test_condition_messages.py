@@ -1,13 +1,16 @@
 """Change the search in force by a message that has only conditions."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from depositarai.api.conversation.execute.periods import browse_search
 from depositarai.api.conversation.wire.public_replies import MESSAGES
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.backend import BackendTimeout
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from tests.support.conversation_http import ConversationHTTPCase
+from tests.support.dataset_fixtures import browse_bundle, condition_document
 
 SEARCH = {
     "topic": "河川水位",
@@ -34,6 +37,33 @@ YEARS = (
     "what about 2016?",
     "just 2016, please",
 )
+
+
+def test_browsing_by_year_keeps_unknown_coverage_after_matches():
+    bundle = browse_bundle()
+    _, second, newest, *_ = bundle.documents
+    rows = bundle.condition_metadata
+    rows[newest["dataset_id"]] = condition_document(formats=["CSV"])
+    rows[second["dataset_id"]] = condition_document("2019", "2019")
+    state = SearchState.model_validate(
+        {"browse": True, "time": {"start": "2020", "end": None}}
+    )
+    request = TurnRequest(query="since 2020", top_k=4)
+    settings = SimpleNamespace(revision="a" * 40, eligibility_root=None)
+    with patch(
+        "depositarai.api.conversation.execute.periods.sealed_bundle",
+        return_value=bundle,
+    ):
+        search = browse_search(settings, request, state, "test", None)
+    assert search is not None
+    assert [card.condition_status for card in search.cards] == [
+        "match",
+        "match",
+        "match",
+        "unknown",
+    ]
+    assert search.cards[-1].dataset_id == newest["dataset_id"]
+    assert search.cards[-1].condition_parts == {"time": "unknown"}
 
 
 class ConditionMessageTests(ConversationHTTPCase):

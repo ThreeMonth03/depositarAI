@@ -341,39 +341,41 @@ def _browse_area_members(settings, place):
 
 
 def browse_search(settings, request, state, request_id, context):
-    """Select the newest catalog matches before applying the card limit."""
+    """Select matches first, then unconfirmed rows, newest in each group."""
     bundle = sealed_bundle(settings)
     conditions = executable_conditions(public_conditions(state.model_dump()))
     place = conditions.get("place")
     area_ids = _browse_area_members(settings, place) if place else None
     excluded = withdrawals(settings).ids
     metadata = bundle.condition_metadata
-    candidates = (
-        row
-        for row in bundle.documents
-        if (key := row["dataset_id"]) not in excluded
-        and (
-            not conditions
-            or combine(
-                condition_parts(
-                    key, metadata[key], conditions, area_ids
-                ).values()
-            )
-            == "match"
-        )
-    )
+
+    def candidates():
+        for row in bundle.documents:
+            key = row["dataset_id"]
+            if key in excluded:
+                continue
+            if not conditions:
+                yield True, row
+                continue
+            parts = condition_parts(key, metadata[key], conditions, area_ids)
+            status = combine(parts.values())
+            if status != "outside":
+                yield status == "match", row
+
+    def priority(item):
+        matched, row = item
+        updated = catalog_time(row["metadata_modified"]) or _OLDEST
+        return matched, updated, row["dataset_id"]
+
     newest = nlargest(
         request.top_k,
-        candidates,
-        key=lambda row: (
-            catalog_time(row["metadata_modified"]) or _OLDEST,
-            row["dataset_id"],
-        ),
+        candidates(),
+        key=priority,
     )
     return selected_search(
         settings,
         bundle,
-        [row["dataset_id"] for row in newest],
+        [row["dataset_id"] for _, row in newest],
         state,
         request_id,
         context,

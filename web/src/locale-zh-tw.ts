@@ -265,6 +265,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   formatFilter: "格式",
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
+  rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
   ...choices.zh,
   adjustFilters: "調整搜尋條件",

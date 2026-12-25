@@ -117,7 +117,8 @@ class Consent(StrictModel):
 
 
 class TraceInput(StrictModel):
-    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    # A condition edit uses the previous topic, empty for a catalog browse.
+    query: str = Field(max_length=MAX_QUERY_CHARS)
     top_k: int = Field(ge=1, le=20)
 
 
@@ -270,8 +271,18 @@ class TraceEvent(StrictModel):
         """A committed turn equals its plan applied to the prior state;
         any other turn leaves the state unchanged."""
         plan = self.execution.plan
+        if not self.input.query and not (
+            self.state_before.browse
+            and isinstance(plan, TurnPlan)
+            and plan.action == "refine"
+        ):
+            raise ValueError("trace_query_missing")
         no_search = self.output.reason in {"catalog_metadata", "agent_answer"}
-        if no_search and (plan or self.output.search):
+        if no_search and (
+            isinstance(plan, TurnPlan)
+            or self.output.search is not None
+            or (self.output.reason == "agent_answer" and plan is not None)
+        ):
             raise ValueError("trace_catalog_metadata_has_search")
         if self.output.status != "ok" or no_search:
             expected = self.state_before

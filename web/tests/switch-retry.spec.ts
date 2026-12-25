@@ -1,6 +1,8 @@
 import type { Page, Request, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { classifySearchError, isVerificationRequired } from "../src/api/errors";
+import { sendTurn } from "../src/api/turn";
 import { anonymousAccess } from "./access-fixture";
 
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
@@ -549,6 +551,47 @@ async function loseReply(route: Route) {
 }
 
 const attemptOf = (exchange: string) => exchange.split(" ")[1];
+
+for (const [status, code] of [
+  [403, "challenge_required"],
+  [503, "public_entry_maintenance"],
+] as const) {
+  test(`a refused lookup (${code}) requires a reset`, async () => {
+    const original = globalThis.fetch;
+    const methods: string[] = [];
+    globalThis.fetch = async (_url, options) => {
+      methods.push(options!.method!);
+      if (options?.method === "POST") throw new TypeError("lost reply");
+      return Response.json({ error: { code } }, { status });
+    };
+    try {
+      const result = sendTurn(
+        {
+          query: "climate",
+          version: 0,
+          timezone: "UTC",
+          top_k: 10,
+          attempt: "a".repeat(32),
+        },
+        "session",
+        () => true,
+        () => {},
+        [],
+        0,
+        undefined,
+        false,
+      );
+      const failure: unknown = await result.catch((error: unknown) => error);
+      expect(methods).toEqual(["POST", "GET"]);
+      expect(isVerificationRequired(failure)).toBe(false);
+      expect(classifySearchError(failure, anonymousAccess).recovery).toBe(
+        "reset",
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+}
 
 for (const failure of ["connection", "entry"] as const)
   test(`a guest gets the reply after a lost ${failure}, without a second search`, async ({

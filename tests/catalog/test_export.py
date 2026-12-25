@@ -106,12 +106,14 @@ def test_no_shape_of_a_field_stops_the_file(tmp_path, value):
 def test_a_text_that_is_no_string_is_written_as_json(tmp_path):
     title = {"key": "title", "value": "From an extra"}
     output = write(
-        tmp_path, package(1, notes={"zh": "水"}, title=None, extras=[title])
+        tmp_path,
+        package(1, notes={"zh": "水"}, title=None, extras=[title]),
+        package(2, extras=[title]),
     )
 
-    assert rows(output, "SELECT title, description FROM datasets") == [
-        ("From an extra", '{"zh": "水"}')
-    ]
+    assert rows(
+        output, "SELECT title, description FROM datasets ORDER BY id"
+    ) == [("From an extra", '{"zh": "水"}'), ("Dataset 2", "")]
 
 
 def test_every_query_of_the_skill_works(tmp_path):

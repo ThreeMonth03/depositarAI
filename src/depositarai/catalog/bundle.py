@@ -5,7 +5,6 @@ from __future__ import annotations
 import calendar
 import gzip
 import hashlib
-import html
 import os
 import re
 import stat
@@ -55,7 +54,6 @@ from .policy import (
     MAX_DOCUMENTS,
     SHA256_RE,
     bundle_recipe_version,
-    catalog_label,
     inferred_region_text,
     valid_bundle_builder,
 )
@@ -1207,25 +1205,8 @@ def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
     return MappingProxyType({"start": start, "end": end})
 
 
-def _source_condition_labels(values):
-    if not isinstance(values, (list, tuple)):
-        return set()
-    clean = set()
-    for raw in values:
-        if not isinstance(raw, str):
-            continue
-        text = unicodedata.normalize("NFKC", html.unescape(raw)).strip(" ")
-        # Reject controls even when the corpus's prose cleanup removed them.
-        label = " ".join(part for part in text.split(" ") if part)
-        if catalog_label(label):
-            clean.add(label)
-    return clean
-
-
 def _choice_labels(corpus, document, source, choice):
-    owner, _, name = choice.source.rpartition(".")
-    held = source.get(owner) if owner else source
-    declared = held.get(name) if isinstance(held, dict) else None
+    name = choice.source.rpartition(".")[2]
     if name in ARRAY_LIMITS:
         values = _safe_string_list(
             corpus[name],
@@ -1237,10 +1218,8 @@ def _choice_labels(corpus, document, source, choice):
     else:
         # The document has a checked copy of a single text.
         values = [document[choice.source.replace(".", "_")]]
-        declared = [declared]
-    own = choice.groups
-    clean = _source_condition_labels(declared).difference(choice.gaps, own)
-    groups = (group for group in own if source.get(own[group]) is True)
+    clean = choice.declared_labels(source)
+    groups = choice.declared_groups(source)
     return (*(value for value in values if value in clean), *groups)
 
 

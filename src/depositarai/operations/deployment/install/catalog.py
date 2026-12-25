@@ -80,7 +80,8 @@ def _explain(cache):
 
 def _show_fields(records):
     """Show whether the paths in the settings lead to something."""
-    for field, path in SITE.fields.items():
+    # Without descriptions, the search knows almost only the titles.
+    for field, path in {"notes": "notes", **SITE.fields}.items():
         count = sum(bool(record.get(field)) for record in records)
         line = f"{count:,} of {len(records):,} datasets have a value"
         if not count:
@@ -154,7 +155,10 @@ def _can_go_on(service, work, index, searched):
     if searched or same or vectors._blocked(_client(service), index):
         return True
     # Vectors of two images don't belong into one index.
-    _client(service, retired_index=index).request("DELETE", f"/{index}", None)
+    client = _client(service, retired_index=index)
+    status, _ = client.request("DELETE", f"/{index}", None)
+    if status not in {200, 404}:
+        raise ValueError(f"catalog_index_deletion_failed: HTTP {status}")
     return False
 
 

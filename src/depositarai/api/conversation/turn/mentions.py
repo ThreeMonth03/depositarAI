@@ -179,6 +179,8 @@ class Mention:
     run: int = dataclasses.field(default=0, compare=False)
     # Whether the message asks for this period and says nothing else.
     alone: bool = dataclasses.field(default=False, compare=False)
+    # Relative dates can reveal a reversed range only after conversion.
+    reversed_range: bool = dataclasses.field(default=False, compare=False)
 
 
 class _Found(NamedTuple):
@@ -279,6 +281,10 @@ def read_mentions(
             item.cue,
             run=joined[:index].count(False),
             alone=len(found) == 1 and _is_whole_wish(text, item),
+            reversed_range=item.field == "time"
+            and bool(item.values)
+            and text != query
+            and bool(calendar_text(text[slice(*item.span)]).reversed_range),
         )
         for index, item in enumerate(found)
     )
@@ -414,10 +420,15 @@ def _civil_forms(text, context, year):
         literal = _civil_literal(match[0], context, text[: match.start()])
         if literal and not _year_to_present(text, match):
             yield match.span(), literal
+    # Even an unsupported period such as 明年 owns its quarter.
     dated = relative or stated_years(text)
     # Without a year in force, a quarter is one of this year.
     parts = YEARLESS if year else YEAR_PART
-    for part in parts.finditer("" if dated else without_titles(text)):
+    unquoted = "" if dated else without_titles(text)
+    period = PERIOD.search(unquoted)
+    for part in parts.finditer(unquoted):
+        if period and period.end() <= part.start():
+            continue
         before = text[: part.start()]
         if year:
             yield part.span(), _part_of_year(part, year)

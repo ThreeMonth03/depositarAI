@@ -111,11 +111,13 @@ know that before they ask, so the page **Data and privacy** then names the servi
 gets. If it only does the subject check (`models.scope`, with the same settings), it gets the
 question, the subject of the search and public information about datasets, but no files.
 
-1. Put the key into a file with one line, and the file into a Secret:
+1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
+   site](guide/operations/install.md#store-the-key), you have done this already, with the name
+   `model-key`:
 
    ```sh
    kubectl -n "$SITE_NAMESPACE" create secret generic answer-model-key \
-     --from-file=key="$key_file"
+     --from-file=key="$HOME/model-key.txt"
    ```
 
 2. Give the settings to the site, as in [Change a setting](guide/operations/release.md#change-a-setting).

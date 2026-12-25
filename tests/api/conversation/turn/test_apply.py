@@ -9,6 +9,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.conversation import changes
+from depositarai.api.conversation.commit import turn_notices
 from depositarai.api.conversation.turn.apply import apply_roles, without_area
 from depositarai.api.conversation.turn.ask import Reading, read_reply
 from depositarai.api.conversation.turn.mentions import (
@@ -25,6 +26,7 @@ from depositarai.api.conversation.turn.roles import (
     allowed_roles,
     keeps,
 )
+from depositarai.api.conversation.wire.notice_codes import NoticeText
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.conditions.predicates import date_bounds
@@ -56,6 +58,31 @@ def run(query, roles, topic=None, kind="refine", state=None):
     numbered = {str(n): role for n, role in enumerate(roles, 1)}
     previous = SearchState.model_validate(state or {})
     return apply_roles(previous, mentions, numbered, topic, kind)
+
+
+def test_a_future_quarter_does_not_use_this_year():
+    applied = run("明年第一季", ["include"] * 2, state={"topic": "水質"})
+    assert applied.state.time is None
+    assert "明年" in "".join(applied.notices)
+
+
+def test_an_impossible_era_day_is_named_without_filtering():
+    phrase = "令和元年4月30日"
+    applied = run(phrase, ["include"], state={"topic": "水質"})
+    assert applied.state.time is None
+    assert phrase in "".join(applied.notices)
+
+
+def test_a_reversed_relative_range_reports_the_correction():
+    query = "今年到去年"
+    previous = SearchState(topic="水質")
+    applied = run(query, ["include"], state=previous.model_dump())
+    assert conditions(applied.state) == {"time": "2024/2025"}
+    mentions = read_mentions(query, CLOCK)
+    notices = turn_notices(query, previous, mentions, applied)
+    (notice,) = notices
+    assert isinstance(notice, NoticeText)
+    assert [item.get("code") for item in notice.items] == ["range_corrected"]
 
 
 def conditions(state):

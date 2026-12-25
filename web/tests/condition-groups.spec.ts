@@ -192,6 +192,26 @@ function mixedMapSearch(locale = "zh-TW"): Search {
 }
 
 test.describe("resultSections", () => {
+  test("only actual area filters separate unconfirmed locations", () => {
+    const search = {
+      cards: [
+        card("inside", { place: "match" }),
+        card("unconfirmed", { place: "unknown" }),
+      ],
+      relevant_count: null,
+      warnings: [],
+    };
+    for (const place of ["region:北部", "near:10002", "prefer:10002"]) {
+      const sections = resultSections({
+        ...search,
+        applied_conditions: { ...applied(null, null), place },
+      });
+      const preferred = place.startsWith("prefer:");
+      expect(sections.primary).toEqual(preferred ? [0, 1] : [0]);
+      expect(sections.noLocation).toEqual(preferred ? [] : [1]);
+    }
+  });
+
   test("applies the relevance cut before conditions and counts representatives", () => {
     const search = mixedMapSearch();
     const {
@@ -866,6 +886,9 @@ test("shows the applied area and the location gap on unconfirmed results", async
   const unknown = latest(page)
     .locator(".result-card")
     .filter({ hasText: "unknown-location" });
+  await expect(unknown).toBeHidden();
+  await latest(page).locator(".more-results-toggle").click();
+  await expect(unknown).toBeVisible();
   await unknown.getByLabel("資料涵蓋地區：地點待確認").click();
   await expect(unknown.getByText("資料缺少可確認的地理範圍。")).toBeVisible();
 });

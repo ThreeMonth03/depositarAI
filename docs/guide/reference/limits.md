@@ -211,7 +211,7 @@ take, and stops after too many unexpected errors.
 
 | In the report | What it tells you |
 | --- | --- |
-| `completed_per_minute` | How many full searches the site can do |
+| `completed_per_minute` | How many messages got a complete reply. That can also be a refusal: `outcomes` counts each kind. |
 | `latency_seconds` | How long they took, with the wait: the middle one (`p50`), 95 of 100 (`p95`), and the longest |
 | `degraded_ratio`, `rejected_429_ratio` | How many got plain results, and how many were refused |
 | `slowest_stage` | The step to look at first |

@@ -101,6 +101,13 @@ class _BoundHTTPS(urllib.request.HTTPSHandler):
         return self.do_open(self._connection, req)
 
 
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if not math.isfinite(remaining) or remaining <= 0:
+        raise TimeoutError("Ollama transport deadline expired")
+    return remaining
+
+
 class UrllibTransport:
     """Bounded proxy-free HTTP; callers own origin and operation policy."""
 
@@ -147,9 +154,7 @@ class UrllibTransport:
         parts: list[bytes] = []
         body_size = 0
         while body_size <= max_bytes:
-            remaining = deadline - time.monotonic()
-            if not math.isfinite(remaining) or remaining <= 0:
-                raise TimeoutError("Ollama transport deadline expired")
+            remaining = _remaining(deadline)
             # Python 3.13 clears ``HTTPResponse.fp`` immediately when a
             # small Content-Length-delimited body is consumed by read1().
             # That is a normal EOF, not a loss of deadline enforcement.
@@ -171,6 +176,8 @@ class UrllibTransport:
                 raise OSError("cannot enforce bounded Ollama body reads")
             part = read1(min(64 * 1024, max_bytes + 1 - body_size))
             if not part:
+                # An EOF read can finish after its socket timeout budget.
+                _remaining(deadline)
                 break
             parts.append(part)
             body_size += len(part)

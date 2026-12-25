@@ -128,7 +128,7 @@ new catalog.
 The search also finds words that are only in a file: the column names of a CSV file, and the
 beginning of a PDF file. So each night, the refresh downloads up to 30 files whose text isn't in the
 catalog yet. Each dataset gets one file before any gets its second, and the files that changed last
-come first. A new site has none of these texts on its first day, and needs about half a year for
+come first. A file that is too large for the rest of the night waits, and a smaller one goes first. A new site has none of these texts on its first day, and needs about half a year for
 5,000 files.
 
 It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
@@ -277,8 +277,11 @@ data:
 | Old catalogs in `cache` | Never by itself |
 | The first catalog, `seed`, and its index | Never by itself |
 
-The logs and [shared searches](../reference/logs.md#shared-searches) name the datasets that a search
-has shown, but only by their ID.
+The logs name the datasets that a search has shown, but only by their ID. A [shared
+search](../reference/logs.md#shared-searches) also has their titles, for seven days.
+
+If the source gives the name of a deleted dataset to another public one, the hourly check doesn't
+notice that the first one is gone. Then it stays in the search until the next refresh.
 
 **To remove it from the disk,** first ask the publisher to delete it at the source, and wait for two
 nights with `refreshed`. This lists the old catalogs that still have it:
@@ -352,7 +355,8 @@ the example settings say. The refresh runs as your account, and its root is the 
 
 ### The folder for the result
 
-Everybody may read this folder, because it holds only a status and two times. It must belong to the
+Everybody may read this folder, because it holds only the status of the last run, its times, and why
+it stopped. It must belong to the
 account that runs the refresh. If this is yours:
 
 ```sh

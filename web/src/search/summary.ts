@@ -2,14 +2,20 @@ import type { Card, TurnResult } from "../api/endpoints";
 import { catalogFields } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
 import { getMessages } from "../locale";
-import { isMapArea } from "../map-area";
+import { isAreaPreference, isMapArea } from "../map-area";
 
 type Search = NonNullable<TurnResult["search"]>;
+
+function filtersByArea(search: Search) {
+  const place = search.applied_conditions?.place;
+  return !!place && !isAreaPreference(place);
+}
 
 // Whether this search applied any committed condition.
 export function conditionsApplied(search: Search): boolean {
   const applied = search.applied_conditions;
   return Boolean(
+    filtersByArea(search) ||
     applied?.time ||
     applied?.formats ||
     applied?.extensions ||
@@ -20,7 +26,8 @@ export function conditionsApplied(search: Search): boolean {
 export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const { cards, relevant_count: relevant } = search;
   const mapArea = isMapArea(search.applied_conditions?.place);
-  const conditioned = conditionsApplied(search) || mapArea;
+  const areaFilter = filtersByArea(search);
+  const conditioned = conditionsApplied(search);
   const visibleCount = Math.max(
     relevant ?? cards.length,
     comparisonVisibleCount,
@@ -31,7 +38,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const noLocation: number[] = [];
   for (const [index, card] of cards.entries()) {
     if (index >= visibleCount) weaker.push(index);
-    else if (mapArea && card.condition_parts.place === "unknown")
+    else if (areaFilter && card.condition_parts.place === "unknown")
       noLocation.push(index);
     else if (conditioned && card.condition_status !== "match")
       pending.push(index);

@@ -11,6 +11,7 @@ import time
 import unittest
 from dataclasses import replace
 from email.message import Message
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from ssl import SSLCertVerificationError
 from types import SimpleNamespace
@@ -313,6 +314,15 @@ class FetchPageTests(unittest.TestCase):
             headers=dict(request.header_items()),
         )
 
+    def test_file_request_encodes_unicode_but_keeps_existing_escapes(self):
+        url = "https://example.org/水%20溫.csv"
+        with patch.object(source, "_read_page") as read:
+            source.fetch_file(url, self.deadline, limit=100)
+        request = read.call_args.args[0]
+        # putrequest encodes the request line without opening a socket.
+        HTTPConnection("example.org").putrequest("GET", request.selector)
+        self.assertEqual("/%E6%B0%B4%20%E6%BA%AB.csv", request.selector)
+
     def test_first_request_has_no_range_or_offset(self):
         self.fetch(self.response())
         request = self.read.call_args.args[0]
@@ -324,7 +334,7 @@ class FetchPageTests(unittest.TestCase):
     def test_request_deadline_uses_initial_remaining_time_and_cap(self):
         for initial, expected in ((4, 10), (-80, -20)):
             with self.subTest(initial=initial):
-                self.fetch(self.response(), ticks=[initial] * 3)
+                self.fetch(self.response(), ticks=[initial] * 4)
                 self.assertEqual(expected, self.read.call_args.args[1])
                 self.assertEqual(1, self.read.call_count)
 
@@ -502,6 +512,14 @@ class FetchPageTests(unittest.TestCase):
         ):
             self.fetch(response, ticks=[0, 9, 10])
         self.assertEqual([65536], self.read_sizes())
+        self.assertNotIn("parse", self.event_names())
+        self.assertEqual(1, response.closed)
+
+    def test_eof_after_deadline_refuses_the_page_before_parsing(self):
+        response = self.response()
+        with self.assertRaises(source.MetadataSourceError) as caught:
+            self.fetch(response, ticks=[0, 1, 9, 10])
+        self.assertEqual("timeout", caught.exception.code)
         self.assertNotIn("parse", self.event_names())
         self.assertEqual(1, response.closed)
 

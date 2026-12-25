@@ -192,8 +192,13 @@ def _show(name, *fields):
 
 
 def is_on():
-    """Tell whether systemd starts the nightly refresh by itself."""
-    return _show(TIMER, "UnitFileState")["UnitFileState"] == "enabled"
+    """Tell whether either timer can still start a check."""
+    for name in (TIMER, _timer(VISIBILITY)):
+        live = _show(name, "UnitFileState", "ActiveState")
+        enabled = live["UnitFileState"].startswith("enabled")
+        if enabled or live["ActiveState"] in {"active", "activating"}:
+            return True
+    return False
 
 
 def switch_timers(action):
@@ -326,7 +331,12 @@ def install_units(unit_dir, rendered):
 
 def require_vector_comparison(binding, result=Path()):
     """Refuse a new embedding image until a result names both digests."""
-    scope = ("--kubeconfig", binding["kubeconfig"], "--namespace", NAMESPACE)
+    namespace = (
+        binding["environment"]["SITE_NAMESPACE"]
+        if "environment" in binding
+        else NAMESPACE
+    )
+    scope = ("--kubeconfig", binding["kubeconfig"], "--namespace", namespace)
     args = ("deployment", "filtered-embedding", "-o", "json")
     live = strict_json(_run("kubectl", scope, "get", args, timeout=20))
     [container] = live["spec"]["template"]["spec"]["containers"]

@@ -23,7 +23,10 @@ from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
-from depositarai.api.conversation.wire.planner_models import TurnPlan
+from depositarai.api.conversation.wire.planner_models import (
+    CatalogTurnPlan,
+    TurnPlan,
+)
 from depositarai.api.conversation.wire.turn_replies import (
     AgentAnswer,
     TurnResponse,
@@ -639,6 +642,32 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.sessions.get(value["token"]).state.formats.include.clear()
         self.assertEqual(first["state_after"]["formats"], formats(["CSV"]))
         self.assertTrue(second["capture"]["complete"])
+
+    def test_a_catalog_answer_keeps_its_plan_and_the_search(self):
+        client = self.start()
+        _, headers = self.session(client)
+        self.assertEqual(200, self.turn(client, headers).status_code)
+        plan = CatalogTurnPlan(
+            action="ask_about_identified_record", record_rank=1
+        )
+
+        async def answer(payload, *_keys, **_options):
+            return TurnResponse(
+                status="ok",
+                reason="catalog_metadata",
+                message="CSV",
+                state=SearchState.model_validate(payload["state"]),
+                revision="b" * 40,
+                plan=plan,
+            )
+
+        with patch.object(self.upstream, "turn", answer):
+            reply = self.turn(client, headers, version=1, query="格式？")
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual([], self.sink.gaps)
+        recorded = validate_event(self.sink.events[1])
+        self.assertEqual(plan.model_dump(), recorded["execution"]["plan"])
+        self.assertEqual(recorded["state_before"], recorded["state_after"])
 
     def test_the_answer_of_an_agent_leaves_the_search_in_force(self):
         client = self.start()

@@ -11,7 +11,7 @@ from depositarai.serialization import strict_json
 
 from . import files
 from .contract import OverviewUpdate, validate_event
-from .limits import TraceLimits
+from .limits import MAXIMA, TraceLimits
 
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
@@ -96,11 +96,15 @@ class TraceStore:
             count += 1
         return total, count
 
-    def _ensure(self, root, identifier):
+    def _ensure(self, root, identifier, *, first):
         try:
             with files.child(root, identifier):
                 pass
         except FileNotFoundError:
+            # Under the same lock as delete, only the first turn may
+            # start a record. A continuation must never recreate one.
+            if not first:
+                return "revoked"
             total, count = self._usage(root)
             if count >= self.limits.max_sessions:
                 return "session_limit"
@@ -133,7 +137,9 @@ class TraceStore:
         if len(raw) > self.limits.max_event_bytes:
             return "oversize"
         with self._root() as root:
-            status = self._ensure(root, event["test_session_id"])
+            status = self._ensure(
+                root, event["test_session_id"], first=event["turn"] == 1
+            )
             if status != "ready":
                 return status
             return self._append(root, event, raw, allowed)
@@ -229,12 +235,17 @@ class TraceStore:
         )
         return "captured"
 
-    def gap(self, identifier, turn, status):
+    def gap(self, identifier, turn, status, *, first=True):
         files.session_id(identifier)
         if status == "revoked":
             return
         with self._root() as root:
-            if self._ensure(root, identifier) != "ready":
+            admission = self._ensure(
+                root, identifier, first=first and turn == 1
+            )
+            if admission == "revoked":
+                return
+            if admission != "ready":
                 raise ValueError("trace_gap_capacity")
             with files.child(root, identifier) as fd:
                 manifest, owned = self._read(fd, identifier)
@@ -374,10 +385,11 @@ class TraceStore:
     def delete(self, identifier):
         """Delete owned session files using inode-pinned unlink."""
         files.session_id(identifier)
-        with self._root() as root:
-            if identifier not in files.names(
-                root, self.limits.max_sessions + 1
-            ):
+        # An earlier release may have admitted more records than this one.
+        with files.locked_root(self.root, MAXIMA["max_sessions"]) as root:
+            try:
+                os.stat(identifier, dir_fd=root, follow_symlinks=False)
+            except FileNotFoundError:
                 return False
             return self._remove(root, identifier, expired_only=False)
 

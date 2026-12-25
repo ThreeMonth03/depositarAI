@@ -12,7 +12,7 @@ from depositarai.conditions.query import is_area_preference
 
 from . import cues
 from . import notices as condition_notices
-from .dates.calendar import reading_notices
+from .dates.calendar import corrected_range_notice, reading_notices
 from .dates.civil_dates import compares_quantities
 from .file_grounding import split_clauses
 from .turn.apply import Applied
@@ -116,7 +116,9 @@ def turn_notices(
     if lunar and lunar != previous.unapplied_time:
         notices.append(MESSAGES["lunar_time_unapplied"])
     for mention in kept:
-        if mention.field == "time" and mention.values:
+        if mention.reversed_range:
+            notices.append(corrected_range_notice(*mention.values))
+        elif mention.field == "time" and mention.values:
             notices += reading_notices(mention.text, _YEARS)
     if cues.is_value_question(query):
         notices.append(MESSAGES["value_not_answered"])

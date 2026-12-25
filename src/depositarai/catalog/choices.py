@@ -7,9 +7,13 @@ because a search leaves out the datasets that a choice rules out by their IDs.
 
 from __future__ import annotations
 
+import html
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple
+
+from .policy import catalog_label
 
 CatalogField = Literal["publisher", "data_type", "language", "licence"]
 CatalogGroup = Literal[
@@ -56,6 +60,33 @@ class Choice:
     # What a question can do with a value. A notice names the rest, which the
     # visitor can still choose from the list on the page.
     from_question: tuple[str, ...] = ("include", "exclude")
+
+    def declared_labels(self, source: Mapping[str, Any]) -> set[str]:
+        """Keep only labels the source actually published as plain text."""
+        owner, _, name = self.source.rpartition(".")
+        held = source.get(owner) if owner else source
+        declared = held.get(name) if isinstance(held, dict) else None
+        values = (
+            declared if isinstance(declared, (list, tuple)) else [declared]
+        )
+        clean = set()
+        for raw in values:
+            if not isinstance(raw, str):
+                continue
+            text = unicodedata.normalize("NFKC", html.unescape(raw))
+            # Prose cleanup can hide controls that disqualify a label.
+            label = " ".join(part for part in text.split(" ") if part)
+            if catalog_label(label):
+                clean.add(label)
+        return clean.difference(self.gaps, self.groups)
+
+    def declared_groups(self, source: Mapping[str, Any]) -> tuple[str, ...]:
+        """Read the publisher's flags that add groups to this choice."""
+        return tuple(
+            name
+            for name, key in self.groups.items()
+            if source.get(key) is True
+        )
 
     def values(self, record: Mapping[str, Any]) -> tuple[str, ...]:
         """Return the values of a catalog record, or else the derived one."""
