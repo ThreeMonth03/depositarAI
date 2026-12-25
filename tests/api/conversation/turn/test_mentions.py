@@ -612,6 +612,7 @@ def test_an_exclusion_stays_at_its_own_place():
     taipei = ("place", "Taipei", (f"county:{TAIPEI}",), "")
     new = ("place", "New Taipei City", (f"county:{NEW_TAIPEI}",), "exclude")
     assert read("Taipei, not New Taipei City") == [taipei, new]
+    assert read("Taipei, not Taipei City Government data") == [taipei]
     assert read("New Taipei City, not Taipei") == [
         (*new[:3], ""),
         (*taipei[:3], "exclude"),

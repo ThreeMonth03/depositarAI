@@ -857,17 +857,17 @@ def _places(text):
     named = places.stated_places(text)
     area, omission, _ = places.resolve_area(text)
     kind, _, around = (area or "").partition(":")
+    words = places._place_words(text)
+    tokens = list(places._place_tokens(words))
     beside = {
-        match[0]: keys
-        for match, keys in places._place_tokens(text)
-        if f"county:{around}" in keys
+        match[0]: keys for match, keys in tokens if f"county:{around}" in keys
     }
     if beside.keys() <= named.keys():
         for name in cues.stated_foreign_places(text):
             named.setdefault(name, ())
     # In 花蓮的日本旅客, the country belongs to the subject.
     named = {**beside, **named}
-    occurrences = _place_occurrences(text, named)
+    occurrences = _place_occurrences(text, words, tokens, named)
     spans = {name: matches[0] for name, matches in occurrences.items()}
     for name, keys in named.items():
         nearby = kind == "near" and f"county:{around}" in keys
@@ -878,11 +878,10 @@ def _places(text):
     yield from _distances(text, named, area, omission)
 
 
-def _place_occurrences(text, named):
+def _place_occurrences(text, words, tokens, named):
     """Use whole place tokens for both the first mention and later refusals."""
-    words = places._place_words(text)
     found = {}
-    for match, _ in places._place_tokens(words):
+    for match, _ in tokens:
         if match[0] in named:
             found.setdefault(match[0], []).append(match.span())
     for name in named.keys() - found.keys():
