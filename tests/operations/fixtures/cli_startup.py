@@ -82,7 +82,7 @@ def unhandled_error(metadata):
         contextlib.redirect_stderr(errors),
     ):
         try:
-            cli.main(["sync", "--state-root", "/unused"])
+            cli.main(["stage-catalog", "--state-root", "/unused"])
         except UnhandledError:
             raised = True
         else:
@@ -125,7 +125,7 @@ def foreign_error(metadata):
         contextlib.redirect_stdout(output),
         contextlib.redirect_stderr(errors),
     ):
-        code = cli.main(["sync", "--state-root", "/unused"])
+        code = cli.main(["stage-catalog", "--state-root", "/unused"])
     print(
         json.dumps(
             {

@@ -1,6 +1,5 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
-  "$comment": "Remove after 2027-03-31: storage.className, route, and enabled, gpuEnabled and redisEnabled in cutover. No template reads them. Running sites have them in their stored values, and a site that goes back to an older release needs them there. From that day, installed-values.jq has to delete them.",
   "type": "object",
   "additionalProperties": false,
   "required": ["aiConcurrency", "models", "limits"],
@@ -46,7 +45,7 @@
   },
   "properties": {
     "prepared": {},
-    "sourceLogExpiryReady": {},
+    "logCleanupConfirmed": {},
     "rawQuestionEvents": {},
     "restartNonce": {
       "type": "object",
@@ -70,7 +69,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "dataNodeLabel": {}, "gpuNodeLabel": {}, "gpuRuntimeClass": {}
+        "nodeName": {}, "dataNodeLabel": {}, "gpuNodeLabel": {}, "gpuRuntimeClass": {}
       }
     },
     "models": {
@@ -168,7 +167,27 @@
         "enabled": {"type": "boolean"}
       }
     },
-    "entryPolicy": {},
+    "entryPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "quota_per_guest": {}, "quota_per_network": {}, "quota_global": {},
+        "quota_window_seconds": {}, "quota_guest_window_seconds": {},
+        "quota_network_window_seconds": {}, "quota_global_window_seconds": {},
+        "session_per_guest": {}, "session_per_network": {},
+        "session_global": {}, "session_window_seconds": {},
+        "abuse_allowlist": {}, "observability_access": {},
+        "tightened_quotas": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "quota_per_guest": {}, "quota_per_network": {}, "quota_global": {},
+            "session_per_guest": {}, "session_per_network": {},
+            "session_global": {}
+          }
+        }
+      }
+    },
     "eligibility": {
       "type": "object",
       "additionalProperties": false,
@@ -193,23 +212,18 @@
         "className": {"const": ""}, "index": {}, "sessions": {}, "quota": {}
       }
     },
-    "cutover": {
+    "entry": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {"const": true},
-        "publicOrigin": {},
-        "nodeName": {},
-        "gpuEnabled": {"const": true},
-        "redisEnabled": {"const": true},
-        "refreshSlot": {},
-        "office": {
+        "origin": {},
+        "proxy": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "precheck": {"type": "boolean"}, "enabled": {"type": "boolean"},
-            "bindAddress": {}, "bindPort": {},
-            "vmCIDR": {}, "clientFingerprints": {}, "settings": {}, "tls": {}
+            "bindAddress": {}, "bindPort": {}, "vmCIDR": {},
+            "clientFingerprints": {}, "settings": {}, "tls": {}
           }
         }
       }
@@ -239,7 +253,7 @@
         }
       }
     },
-    "monitoring": {"type": "boolean"},
+    "monitoringKeepsLogs": {"type": "boolean"},
     "images": {
       "type": "object",
       "propertyNames": {
@@ -262,7 +276,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "user": {"type": "string"}, "enabled": {"type": "boolean"},
+        "slot": {}, "user": {"type": "string"}, "enabled": {"type": "boolean"},
         "files": {
           "type": "object",
           "propertyNames": {"enum": ["per_night", "minutes", "mebibytes", "pause_seconds"]},

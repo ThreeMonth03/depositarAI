@@ -8,7 +8,7 @@ import pytest
 
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.upstream import WebSettings
-from depositarai.website_backend.visitor_data import RecordSettings
+from depositarai.website_backend.visitor_data import RecordSettings, switch
 from tests.support.asgi_client import ASGITestClient
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
@@ -66,12 +66,12 @@ def test_the_operator_reaches_the_page_and_the_consent(monkeypatch):
         ("WEB_OPERATOR_EMAIL", "geheim"),
         ("WEB_OPERATOR_EMAIL", "geheim@example.test?subject=x"),
         ("WEB_ENTRY_KEEPS_ADDRESSES", "geheim"),
-        ("WEB_MONITORING", "geheim"),
+        ("WEB_MONITORING_KEEPS_LOGS", "geheim"),
         ("WEB_ANSWER_PROVIDER", "geheim\nx"),
         ("WEB_SCOPE_PROVIDER", " geheim"),
         ("WEB_SUMMARY_PROVIDER", "geheim\nx"),
         ("WEB_AI_SUMMARY", "geheim"),
-        ("WEB_CATALOG_FILE", "geheim"),
+        ("WEB_CATALOG_DOWNLOAD", "geheim"),
         ("WEB_PUBLIC_ENTRY", "geheim"),
         ("WEB_SHARING", "geheim"),
     ],
@@ -82,13 +82,27 @@ def test_a_wrong_setting_is_named_without_its_text(monkeypatch, name, value):
     assert not re.search("geheim", str(caught.value))
 
 
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("WEB_MONITORING", "WEB_MONITORING_KEEPS_LOGS"),
+        ("WEB_CATALOG_FILE", "WEB_CATALOG_DOWNLOAD"),
+    ],
+)
+def test_old_switches_must_agree_with_new_ones(old, new):
+    assert not switch({old: "0"}, new, "1")
+    assert not switch({old: "0", new: "0"}, new, "1")
+    with pytest.raises(ValueError, match="disagree"):
+        switch({old: "0", new: "1"}, new, "1")
+
+
 @pytest.mark.parametrize("on", [False, True])
 def test_the_page_learns_what_the_logs_contain(monkeypatch, on):
     options = settings(
         monkeypatch,
         DEPOSITAR_APP_EVENTS_RAW_TEXT=str(int(on)),
         WEB_ENTRY_KEEPS_ADDRESSES=str(int(on)),
-        WEB_MONITORING="0",
+        WEB_MONITORING_KEEPS_LOGS="0",
     )
     assert shown(options)["records"] == {
         "raw_questions": on,

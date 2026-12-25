@@ -159,7 +159,7 @@ class NewFilesFixture(RefreshFixture):
         self.reads.clear()
         errors = StringIO()
         with redirect_stderr(errors):
-            _, result = self.run_cli("--scheduled")
+            _, result = self.run_cli("--record-scheduled-result")
         return result, errors.getvalue()
 
     def without_files(self):

@@ -8,7 +8,7 @@ it ends.
 
 | Certificate | Valid for | Where it is |
 | --- | --- | --- |
-| [Entry and website](#renew-the-certificates-inside-the-site) | **90 days** | The Secrets `inputs.entryTLS`, `inputs.gatewayTLS` and `cutover.office.tls` |
+| [Entry and website](#renew-the-certificates-inside-the-site) | **90 days** | The Secrets `inputs.entryTLS`, `inputs.gatewayTLS` and `entry.proxy.tls` |
 | [Index](#renew-the-certificate-of-the-index) | One year | The Secret `inputs.catalogTLS` |
 | [Address of the site](#renew-the-certificate-of-the-address), which the browsers check | As its issuer decides | On the office VM |
 | [k3s](k3s-update.md) | One year | k3s looks after it, but renews it only when it starts. |
@@ -77,7 +77,7 @@ the folders of the two CAs, and `NEW_FILES` is an empty folder with mode 0700.
 
     ```sh
     helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-      jq '.inputs.entryTLS, .inputs.gatewayTLS, .cutover.office.tls'
+      jq '.inputs.entryTLS, .inputs.gatewayTLS, .entry.proxy.tls'
     ```
 
 3. Make the new Secrets. Each one is a copy of the old one with the new files in it, so everything
@@ -106,7 +106,7 @@ the folders of the two CAs, and `NEW_FILES` is an empty folder with mode 0700.
 
     ```sh
     make release ARGS="$SITE --set-string \
-      inputs.entryTLS=$NEW_ENTRY,inputs.gatewayTLS=$NEW_GATEWAY,cutover.office.tls=$NEW_OFFICE"
+      inputs.entryTLS=$NEW_ENTRY,inputs.gatewayTLS=$NEW_GATEWAY,entry.proxy.tls=$NEW_OFFICE"
     ```
 
 5. [See what expires](#see-what-expires) again. The new Secrets must not be in the list.
@@ -250,8 +250,8 @@ PYTHONPATH=src python3 -m depositarai.operations.deployment.tls \
 | --- | --- | --- |
 | `inputs.entryTLS` | `ca.pem`, and `.pem` and `.key` of `public-edge` and `public-entry` | `ca.pem` under the name `office-hop-ca.pem`, `public-edge-hop.pem`, `public-edge-hop.key` |
 | `inputs.gatewayTLS` | `ca.pem`, `native-gateway.pem`, `native-gateway.key` | |
-| `cutover.office.tls` | | `ca.pem` under the name `office-hop-ca.pem`, `office-origin-hop.pem`, `office-origin-hop.key` |
+| `entry.proxy.tls` | | `ca.pem` under the name `office-hop-ca.pem`, `office-origin-hop.pem`, `office-origin-hop.key` |
 
-Nobody makes the Secret of `cutover.office.tls` for you. After `install`, its files from `hop` are in
+Nobody makes the Secret of `entry.proxy.tls` for you. After `install`, its files from `hop` are in
 `private/hop`. It also needs the [files of the office
 VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#certificates-of-the-office-vm).

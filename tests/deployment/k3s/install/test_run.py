@@ -504,7 +504,7 @@ def test_visitors_need_only_the_settings_of_their_page(
     for heading in ("Turn on the entry", step):
         text = commands_under("open-to-visitors.md", heading, "yaml")
         visitors |= yaml.safe_load(text)
-    office = visitors["cutover"]["office"]
+    office = visitors["entry"]["proxy"]
     office |= {"clientFingerprints": ["a" * 64], "tls": "office-tls"}
     visitors["images"]["office-origin"] = RELEASE["images"]["office-origin"]
     values = yaml.safe_load(file.read_text()) | visitors
@@ -1140,9 +1140,19 @@ def test_a_missing_key_stops_before_anything_is_made(machine, folder, file):
 
 
 def test_wrong_settings_stop_first(machine, folder, file):
-    file.write_text(file.read_text().replace("monitoring:", "monitorring:"))
+    file.write_text(
+        file.read_text().replace("monitoringKeepsLogs:", "monitorring:")
+    )
     assert "monitorring" in refused(file, machine)
     assert not list(folder.iterdir())
+
+
+def test_install_reads_old_settings_without_editing_the_file(machine, file):
+    original = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
+    file.write_text(original + "cutover: {enabled: true}\n")
+    installed(file)
+    assert file.read_text() == original + "cutover: {enabled: true}\n"
+    assert machine.releases[-1][1]["placement"]["nodeName"]
 
 
 def test_settings_without_a_folder_are_refused(machine, file):
@@ -1392,7 +1402,14 @@ def test_a_refreshed_site_goes_back_before_reading_its_settings(
     # The release synced the slot before starting the interrupted upgrade.
     machine.saved[2] = copy.deepcopy(machine.values)
     machine.saved[3] = copy.deepcopy(machine.values)
-    machine.saved[3]["cutover"]["refreshSlot"] = slot
+    machine.saved[3]["refresh"]["slot"] = slot
+    if status == "failed":
+        # The previous chart still calls this slot cutover.refreshSlot.
+        old = machine.saved[3]
+        old["cutover"] = {
+            "nodeName": old.pop("placement")["nodeName"],
+            "refreshSlot": old.pop("refresh")["slot"],
+        }
     machine.helm = ["superseded", "superseded", good, status]
     machine.values["inputs"]["catalogTLS"] = "never-stored"
     machine.programs.clear()
@@ -1424,7 +1441,7 @@ def test_the_release_itself_goes_on_with_the_slot_of_the_refresh(
     # The newest good revision still names `seed`, which has no programs.
     machine.saved[2] = copy.deepcopy(machine.values)
     machine.helm.append("pending-upgrade")
-    machine.values["cutover"]["refreshSlot"] = slot
+    machine.values["refresh"]["slot"] = slot
     machine.syncs_slot = True
     as_new(machine)
 

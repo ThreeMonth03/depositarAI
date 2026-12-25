@@ -37,7 +37,7 @@
     sudo flock --exclusive --nonblock "$REFRESH_ROOT" sleep infinity
     ```
 
-    如果這個指令立即結束，代表其他程式正在使用更新鎖。通常是每小時的檢查，它從每小時的第 5 分鐘開始，最多需要 21 分鐘。等待它結束，不要為了避開更新鎖而刪除任何檔案。發行新版，以及 `k3s-refresh` 和 `k3s-visibility` 指令，都會自行取得更新鎖，因此執行之前須先按 Ctrl+C 釋放。
+    如果這個指令立即結束，代表其他程式正在使用更新鎖。通常是每小時的檢查，它從每小時的第 5 分鐘開始，最多需要 21 分鐘。等待它結束，不要為了避開更新鎖而刪除任何檔案。發行新版，以及 `k3s-refresh` 和 `withdrawals` 指令，都會自行取得更新鎖，因此執行之前須先按 Ctrl+C 釋放。
 
 <a id="when-you-are-done"></a>
 
@@ -148,7 +148,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
     kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$OLD_API"
     ```
 
-3. 將舊的 slot 寫入 Service `conversation-api` 的 selector、更新的狀態檔 `refresh.json`，以及 Helm 設定中的 `cutover.refreshSlot`。三者必須相同，否則無法發行下一個版本。
+3. 將舊的 slot 寫入 Service `conversation-api` 的 selector、更新的狀態檔 `refresh.json`，以及 Helm 設定中的 `refresh.slot`。三者必須相同，否則無法發行下一個版本。
 4. [完成修復](#when-you-are-done)。
 5. 如果剛才重新啟動過 API，它使用的仍是發行之前的映像。請將目前的版本再[發行](release.md#the-steps)一次。
 
@@ -193,7 +193,7 @@ df -h "$data_path"
 | 搜尋額度（`quota-redis`） | 啟動和重寫檔案時為 512 MiB，單一檔案為 112 MiB | Redis 無法啟動，或入口拒絕新的搜尋。 |
 | 進行中的搜尋（`session-redis`） | 512 MiB，但系統不會強制限制 | 磁碟已滿時，新的搜尋會失敗。 |
 | 模型檔案 | 64 GiB | 超過 80% 時，[檢查程式](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-a-shared-host)會提出警告。超過 95% 時，會拒絕再複製一份。 |
-| `sync` 的資料夾（`--state-root`） | 16 MiB 和 128 份收據 | `sync` 會停止，並顯示 `product_operation_failed` 和 `ValueError`。 |
+| `stage-catalog` 的資料夾（`--state-root`） | 16 MiB 和 128 份收據 | `stage-catalog` 會停止，並顯示 `product_operation_failed` 和 `ValueError`。 |
 | 訪客提供的搜尋紀錄 | 100 MiB | 不再儲存新的紀錄，搜尋不受影響。 |
 
 **如果 Redis 使用的空間持續增加，** 代表它無法將資料重新寫入較小的檔案。Redis 每小時重寫一次，失敗的原因會寫在它的紀錄中。Redis 執行時，不要刪除它的檔案。
@@ -273,4 +273,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 5aaff349b2f2 -->
+<!-- English: 9725a4fe1cc0 -->

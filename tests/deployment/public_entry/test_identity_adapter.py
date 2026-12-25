@@ -27,7 +27,7 @@ def policy(**changes):
             "session_per_network": 25,
             "session_global": 100,
             "quota_window_seconds": 86400,
-            "session_limit": 10,
+            "session_per_guest": 10,
             "session_window_seconds": 3600,
             **changes,
         }

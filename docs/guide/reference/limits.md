@@ -104,7 +104,7 @@ each part outside waits ten seconds longer than the one behind it. A request may
 | Searches of one visitor in an hour | 20 | `entryPolicy.quota_per_guest` |
 | Searches of one network in an hour | 60 | `entryPolicy.quota_per_network` |
 | Searches of everybody in an hour | 300 | `entryPolicy.quota_global` |
-| New conversations of one visitor in an hour | 10 | `entryPolicy.session_limit` |
+| New conversations of one visitor in an hour | 10 | `entryPolicy.session_per_guest` |
 | New conversations of one network in an hour | 40 | `entryPolicy.session_per_network` |
 | New conversations of everybody in an hour | 1000 | `entryPolicy.session_global` |
 | The monitoring keeps its measurements for | 395 days | `metrics.retentionDays` |
@@ -137,8 +137,9 @@ The numbers must fit together: a visitor may not have more than the network, and
 network not more than a quarter of everybody. If they don't fit, the release stops and
 names the field.
 
-- The windows are `quota_window_seconds` and `session_window_seconds`. They start at
-  fixed times for everybody, for example at each full hour.
+- The windows are `quota_window_seconds` and `session_window_seconds`.
+  Set `quota_guest_window_seconds` to give each visitor a different window for searches.
+  They start at fixed times for everybody, for example at each full hour.
 - `tightened_quotas` is a second set of smaller numbers for bad days. You can
   [switch to it](../operations/alarms.md#close-or-limit-the-entry) without a release.
 
@@ -187,7 +188,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | --- | --- | --- |
 | `SEARCH_WAITING`, `SEARCH_WAIT_SECONDS` | Places in the line, and the longest wait | `api/shared/admission.py` |
 | `PLAIN_SEARCH_SLOTS` | Plain searches at the same time | `api/shared/admission.py` |
-| `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_limits.py` |
+| `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_per_guests.py` |
 | `TURN_DEADLINE_S` | One search, with the wait | `api/conversation/context.py` |
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
 | `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/app.py` |

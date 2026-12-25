@@ -13,6 +13,7 @@ import subprocess
 import sys
 from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from depositarai import private_io
@@ -37,6 +38,8 @@ from depositarai.operations.deployment.release.commands import (
     _require,
     _run,
 )
+from depositarai.operations.deployment.release.retired_settings import migrate
+from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,
 )
@@ -62,14 +65,19 @@ WAY_IN = (
 def install(file):
     own = "the site needs a namespace of its own, and not default"
     _require(NAMESPACE != "default", own)
-    values = settings.merged_values(
-        NAMESPACE,
-        ["-f", file],
-        CHART / "values.yaml",
-        CHART / "values.schema.json",
-        CHART / "templates/_models.tpl",
-        check="shadow.checkModels",
-    )
+    # Remove after 2027-03-31: move only the overrides, before chart defaults.
+    overrides = migrate(settings.merged_values(NAMESPACE, ["-f", file]))
+    with NamedTemporaryFile() as normalized:
+        normalized.write(compact_json(overrides))
+        normalized.flush()
+        values = settings.merged_values(
+            NAMESPACE,
+            ["-f", normalized.name],
+            CHART / "values.yaml",
+            CHART / "values.schema.json",
+            CHART / "templates/_models.tpl",
+            check="shadow.checkModels",
+        )
     _use_site(values["site"] or "")
     folder, refresh = values["storage"]["folder"], values["refresh"]
     _require(folder, "storage.folder must name a folder of this machine")
@@ -182,10 +190,8 @@ def _prepare(folder, values, own, services, refreshed):
             "gid": os.getgid(),
             "embeddingManifest": manifest,
         },
-        "cutover": {
-            "nodeName": nodes[0]["metadata"]["name"],
-            "refreshSlot": "seed",
-        },
+        "placement": {"nodeName": nodes[0]["metadata"]["name"]},
+        "refresh": {"slot": "seed"},
         "agents": {"services": services},
         "inputs": inputs.LISTS | volumes | _store(folder, objects),
     }
@@ -310,7 +316,7 @@ def _take_back(last, refreshed):
     revision = str(max(good))
     if refreshed:
         target = _helm("get", "values", RELEASE, "--revision", revision)
-        if slot != target.get("cutover", {}).get("refreshSlot"):
+        if slot != stored_slot(target):
             # A release first tells Helm the slot of the last refresh. If that
             # broke off, the next release goes on with it.
             return True

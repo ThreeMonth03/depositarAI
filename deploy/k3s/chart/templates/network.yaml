@@ -15,7 +15,7 @@
 {{- if not .Values.publicEntry.enabled }}
 {{- $_ := unset $peers "public-edge" }}
 {{- end }}
-{{- if or .Values.cutover.office.enabled .Values.cutover.office.precheck }}
+{{- if or .Values.entry.proxy.enabled .Values.entry.proxy.precheck }}
 {{- $_ := set $peers "office-origin" (list "public-edge") }}
 {{- end }}
 {{- if .Values.onlyIndex }}
@@ -142,7 +142,7 @@ spec:
         {{- end }}
 {{- end }}
 {{- end }}
-{{- if .Values.cutover.office.enabled }}
+{{- if .Values.entry.proxy.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -161,7 +161,7 @@ spec:
   ingress:
     - from:
         - ipBlock:
-            cidr: {{ .Values.cutover.office.vmCIDR | quote }}
+            cidr: {{ .Values.entry.proxy.vmCIDR | quote }}
       ports:
         - {port: 8443, protocol: TCP}
 {{- end }}

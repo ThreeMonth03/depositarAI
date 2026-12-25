@@ -9,13 +9,13 @@ web:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
     DEPOSITAR_SITE: '{{ include "shadow.site" . }}'
     WEB_ORIGIN: http://127.0.0.1:18083
-    WEB_NATIVE_PUBLIC_ORIGIN: '{{ .Values.cutover.publicOrigin }}'
+    WEB_NATIVE_PUBLIC_ORIGIN: '{{ .Values.entry.origin }}'
     WEB_PROJECTED_NOTICE_ROOT: /run/site-notice
     WEB_OPERATOR_NAME: '{{ .Values.operator.name }}'
     WEB_OPERATOR_EMAIL: '{{ .Values.operator.email }}'
-    WEB_MONITORING: '{{ ternary "1" "0" .Values.monitoring }}'
+    WEB_MONITORING_KEEPS_LOGS: '{{ ternary "1" "0" .Values.monitoringKeepsLogs }}'
     WEB_AI_SUMMARY: '{{ ternary "1" "0" .Values.models.reranker.enabled }}'
-    WEB_CATALOG_FILE: '{{ ternary "0" "1" (empty .Values.inputs.catalogDownload) }}'
+    WEB_CATALOG_DOWNLOAD: '{{ ternary "0" "1" (empty .Values.inputs.catalogDownload) }}'
     WEB_PUBLIC_ENTRY: '{{ ternary "1" "0" .Values.publicEntry.enabled }}'
     WEB_SHARING: '{{ ternary "1" "0" .Values.trace.enabled }}'
     WEB_ANSWER_PROVIDER: '{{ ternary "own" .Values.models.answer.provider (eq .Values.models.answer.api "ollama") }}'
@@ -256,7 +256,7 @@ public-entry:
       printf 'GET /healthz HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$SHADOW_AUTHORITY" >&3;
       read -r protocol status message <&3; test "$status" = 200
   env:
-    SHADOW_AUTHORITY: '{{ get (urlParse .Values.cutover.publicOrigin) "host" }}'
+    SHADOW_AUTHORITY: '{{ get (urlParse .Values.entry.origin) "host" }}'
   scratch:
     apisix-conf: [16Mi, /usr/local/apisix/conf]
     apisix-logs: [16Mi, /usr/local/apisix/logs]
@@ -297,7 +297,7 @@ antibot:
     COOKIE_PARTITIONED: "false"
     COOKIE_DYNAMIC_DOMAIN: "false"
     JWT_RESTRICTION_HEADER: X-Real-IP
-    REDIRECT_DOMAINS: '{{ get (urlParse .Values.cutover.publicOrigin) "host" }}'
+    REDIRECT_DOMAINS: '{{ get (urlParse .Values.entry.origin) "host" }}'
     # Keep Anubis request metadata out of the logs.
     SLOG_LEVEL: ERROR+1
     METRICS_BIND: 127.0.0.1:9090

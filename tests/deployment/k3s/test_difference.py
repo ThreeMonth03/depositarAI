@@ -23,7 +23,7 @@ class NightlyDifferenceTests(RefreshFixture):
     def night(self, day):
         """Run the timer of one night, and return the last line of its log."""
         self.set_window(day)
-        return self.run_cli("--scheduled")[1]
+        return self.run_cli("--record-scheduled-result")[1]
 
     def command(self, *args):
         output = StringIO()
@@ -127,7 +127,7 @@ class NightlyDifferenceTests(RefreshFixture):
         for row in self.rows[:3]:
             row["title"] += " (revised)"
         result = self.night(15)
-        code = "catalog_shadow_cache_miss_limit"
+        code = "catalog_new_vectors_limit"
         self.assertEqual(
             ("failed", code), (result["status"], result["error_code"])
         )

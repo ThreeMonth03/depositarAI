@@ -20,7 +20,7 @@ variables of the two programs, so you rarely set a variable yourself.
 | `models` | [Where the models run](#models) |
 | `agents.folder` | The folder with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site) |
 | `publicEntry.enabled` | `false` until you [open the site to visitors](guide/operations/open-to-visitors.md) |
-| `monitoring` | `false` as long as no monitoring collects the logs. The privacy page says so. |
+| `monitoringKeepsLogs` | `false` as long as no monitoring collects the logs. The privacy page says so. |
 | `requests` | The CPU and memory that stay free for each part. A smaller machine needs smaller numbers. |
 | `refresh.enabled` | `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night), and `false` if the site keeps the catalog of its first day |
 | `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read) of the files. Without it, the defaults. |
@@ -42,13 +42,14 @@ the first six rows, except for the labels and `catalogDownload`, which its site 
 | `inputs.modelCache`, `catalogBundle`, `catalogDictionary`, `catalogDownload` | Names of PersistentVolumeClaims. Without `catalogDownload`, visitors can't download the catalog file, and **Help** doesn't offer it. |
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. The file names in them are in [workloads.yaml](../deploy/k3s/chart/workloads.yaml). |
 | `inputs.catalogSettings`, `queryBinding`, `eligibility`, `notice`, `entryMode` | Names of ConfigMaps |
-| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `cutover.office.settings` | Nothing on a site with an office VM: [the release](guide/operations/release.md#the-steps) writes them. |
+| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `entry.proxy.settings` | Nothing on a site with an office VM: [the release](guide/operations/release.md#the-steps) writes them. |
 | `entryPolicy` | The [quotas of the public entry](guide/reference/limits.md#quotas) |
 | `refresh.user` | The Kubernetes user of the nightly refresh. The chart gives it its rights. |
-| `cutover.publicOrigin`, `cutover.nodeName` | The HTTPS address of the site and the name of its node |
-| `cutover.office.*` | The [office VM](development/OUR_SITE.md#set-up-the-listener-on-the-host) |
+| `entry.origin`, `placement.nodeName` | The HTTPS address of the site and the name of its node |
+| `refresh.slot` | The release writes the slot of the catalog that serves searches. |
+| `entry.proxy.*` | The [office VM](development/OUR_SITE.md#set-up-the-listener-on-the-host) |
 | `trace.hostPath`, `trace.nodeHostname` | Only if visitors may [share their searches](guide/reference/logs.md#shared-searches) |
-| `sourceLogExpiryReady` | `true` once [the timer that deletes old logs](guide/operations/visitor-data.md#set-up-the-deletion) works. A public entry needs it, and so do questions that are stored in full. |
+| `logCleanupConfirmed` | `true` once [the timer that deletes old logs](guide/operations/visitor-data.md#set-up-the-deletion) works. A public entry needs it, and so do questions that are stored in full. |
 
 ## Variables of the search API
 
@@ -72,6 +73,8 @@ the first six rows, except for the labels and `catalogDownload`, which its site 
 | `WEB_ORIGIN` | none, required | Address that the browser uses, without path or credentials. Plain HTTP works only for `127.0.0.1`. |
 | `WEB_UPSTREAM` | none, required | Address of the search API. It needs HTTPS, except for the `conversation-api` Service in the cluster. |
 | `WEB_UPSTREAM_CA_FILE` | system CAs | CA file for an HTTPS `WEB_UPSTREAM` |
+| `WEB_MONITORING_KEEPS_LOGS` | 1 | Whether the privacy page says that monitoring keeps logs |
+| `WEB_CATALOG_DOWNLOAD` | 1 | Whether Help offers the catalog download |
 | `WEB_NATIVE_PUBLIC_ORIGIN` | none | HTTPS address of the public entry in front of the website |
 | `WEB_EDGE_SECRET_FILE` | none | Key that proves that a request came through the public entry. It ties a session to its visitor. |
 | `WEB_SESSION_REDIS_HOST`, `WEB_SESSION_REDIS_PASSWORD_FILE` | none | Redis for the sessions. Without it they are in memory and end with the process. |

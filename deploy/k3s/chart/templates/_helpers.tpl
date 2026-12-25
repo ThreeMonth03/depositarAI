@@ -8,11 +8,11 @@
 {{- if and .Values.onlyIndex (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
 {{- fail "onlyIndex would remove the search API that runs here" -}}
 {{- end -}}
-{{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.sourceLogExpiryReady)) -}}
-{{- fail "rawQuestionEvents and sourceLogExpiryReady must be booleans" -}}
+{{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.logCleanupConfirmed)) -}}
+{{- fail "rawQuestionEvents and logCleanupConfirmed must be booleans" -}}
 {{- end -}}
-{{- if and (or .Values.publicEntry.enabled .Values.rawQuestionEvents) (not .Values.sourceLogExpiryReady) -}}
-{{- fail "set sourceLogExpiryReady=true once the machine deletes its old logs every day, as the privacy page promises: docs/guide/operations/visitor-data.md#set-up-the-deletion" -}}
+{{- if and (or .Values.publicEntry.enabled .Values.rawQuestionEvents) (not .Values.logCleanupConfirmed) -}}
+{{- fail "set logCleanupConfirmed=true once the machine deletes its old logs every day, as the privacy page promises: docs/guide/operations/visitor-data.md#set-up-the-deletion" -}}
 {{- end -}}
 {{- $operator := .Values.operator -}}
 {{- if and (or .Values.publicEntry.enabled $operator.name $operator.email) (not (and $operator.name $operator.email)) -}}
@@ -25,10 +25,10 @@
 {{- fail "countryCollector requires the observability namespace and release, and the entry ConfigMap" -}}
 {{- end -}}
 {{- end -}}
-{{- if and (not .Values.publicEntry.enabled) (or $country.namespace .Values.cutover.office.enabled .Values.cutover.office.precheck) -}}
+{{- if and (not .Values.publicEntry.enabled) (or $country.namespace .Values.entry.proxy.enabled .Values.entry.proxy.precheck) -}}
 {{- fail "the office entry and countryCollector require publicEntry.enabled=true" -}}
 {{- end -}}
-{{- include "shadow.checkCutover" . }}
+{{- include "shadow.checkEntry" . }}
 {{- include "shadow.checkModels" . }}
 {{- range $key := ternary (list "uid" "gid") (list "uid" "gid" "bundle" "manifest" "embeddingManifest") .Values.onlyIndex -}}
   {{- $value := get $.Values.identity $key -}}
@@ -46,32 +46,33 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "shadow.checkCutover" -}}
-{{- $c := .Values.cutover -}}
-{{- if and $c.refreshSlot (not (regexMatch "^(seed|[a-f0-9]{16})$" (toString $c.refreshSlot))) -}}
-{{- fail "cutover.refreshSlot must be a slot of the catalog" -}}
+{{- define "shadow.checkEntry" -}}
+{{- $slot := (.Values.refresh | default dict).slot -}}
+{{- if and $slot
+    (not (regexMatch "^(seed|[a-f0-9]{16})$" (toString $slot))) -}}
+{{- fail "refresh.slot must be a slot of the catalog" -}}
 {{- end -}}
-{{- if and .Values.publicEntry.enabled (not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" $c.publicOrigin)) -}}
-{{- fail "cutover.publicOrigin must be the https:// address of the site" -}}
+{{- if and .Values.publicEntry.enabled (not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" .Values.entry.origin)) -}}
+{{- fail "entry.origin must be the https:// address of the site" -}}
 {{- end -}}
-{{- if not (regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" $c.nodeName) -}}
-{{- fail "cutover.nodeName must be the name of the node" -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" .Values.placement.nodeName) -}}
+{{- fail "placement.nodeName must be the name of the node" -}}
 {{- end -}}
-{{- if and $c.office.precheck $c.office.enabled -}}
-{{- fail "cutover.office: precheck and enabled can't both be true" -}}
+{{- if and $.Values.entry.proxy.precheck $.Values.entry.proxy.enabled -}}
+{{- fail "entry.proxy: precheck and enabled can't both be true" -}}
 {{- end -}}
-{{- if $c.office.enabled -}}
+{{- if $.Values.entry.proxy.enabled -}}
 {{- $ipv4 := "([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5]|0)" -}}
 {{- $ipv4 = printf "%s(\\.%s){3}" $ipv4 $ipv4 -}}
-{{- $bind := $c.office.bindAddress -}}
+{{- $bind := $.Values.entry.proxy.bindAddress -}}
 {{- $valid := regexMatch (printf "^%s$" $ipv4) $bind -}}
 {{- if or (eq $bind "0.0.0.0") (not $valid) -}}
-{{- fail "cutover.office.bindAddress needs an IPv4 address other than 0.0.0.0" -}}
+{{- fail "entry.proxy.bindAddress needs an IPv4 address other than 0.0.0.0" -}}
 {{- end -}}
-{{- if not (regexMatch (printf "^%s/32$" $ipv4) $c.office.vmCIDR) -}}
-{{- fail "cutover.office.vmCIDR must be one IPv4 address with /32" -}}
+{{- if not (regexMatch (printf "^%s/32$" $ipv4) $.Values.entry.proxy.vmCIDR) -}}
+{{- fail "entry.proxy.vmCIDR must be one IPv4 address with /32" -}}
 {{- end -}}
-{{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $c.office.bindPort))) (gt (int $c.office.bindPort) 65535) -}}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $.Values.entry.proxy.bindPort))) (gt (int $.Values.entry.proxy.bindPort) 65535) -}}
 {{- fail "office entry requires a valid bind port" -}}
 {{- end -}}
 {{- end -}}
@@ -209,7 +210,7 @@ timeoutSeconds: 5
       containerPort: {{ $c.port }}
       {{- with $c.hostPort }}
       hostPort: {{ . }}
-      hostIP: {{ $root.Values.cutover.office.bindAddress | quote }}
+      hostIP: {{ $root.Values.entry.proxy.bindAddress | quote }}
       {{- end }}
   {{- end }}
   env:

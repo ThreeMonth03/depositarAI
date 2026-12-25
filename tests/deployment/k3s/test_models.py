@@ -33,7 +33,7 @@ SITE = (
     "--set",
     "rawQuestionEvents=true,trace.enabled=true,trace.expiryReady=true",
     "--set-string",
-    "cutover.refreshSlot=0123456789abcdef,"
+    "refresh.slot=0123456789abcdef,"
     "trace.hostPath=/example/trace,trace.nodeHostname=storage-node",
 )
 PROFILES = ((), SITE)

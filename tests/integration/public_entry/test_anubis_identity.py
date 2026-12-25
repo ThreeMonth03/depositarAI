@@ -425,7 +425,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             "quota_per_network": 3,
             "quota_global": 12,
             "quota_window_seconds": window,
-            "quota_individual_window_seconds": window,
+            "quota_guest_window_seconds": window,
             "quota_network_window_seconds": window,
             "quota_global_window_seconds": window,
         }
@@ -1153,7 +1153,7 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
                 "quota_per_guest": 1,
                 "quota_per_network": 2,
                 "quota_global": 8,
-                "session_limit": 1,
+                "session_per_guest": 1,
                 "session_per_network": 4,
                 "session_global": 16,
             },

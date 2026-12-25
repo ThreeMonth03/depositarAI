@@ -6,7 +6,7 @@ page for a part of the message, because names and numbers in it can differ.
 Three other pages explain their own results: [A new version](release.md#how-it-ended) for a release
 that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) for `status` and
 `reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the `error_code` of
-`sync`.
+`stage-catalog`.
 
 ## The installation stops
 
@@ -93,7 +93,7 @@ Nothing has changed, and the site runs on.
 | `additional properties '…' not allowed` | The settings of the site have a name that this version doesn't know. | For a new version, [remove the name](release.md#remove-a-value-that-the-chart-no-longer-has). On the way back, remove nothing, because the settings are right and only the chart is too old. [Go back by hand](release.md#go-back-by-hand). |
 | `value must be true`, `value must be false`, `value must be ''` | The line names an old setting that has no effect any more: `cutover.enabled`, `cutover.gpuEnabled`, `cutover.redisEnabled`, `storage.className` or `route.enabled`. The chart accepts only the value that running sites have. | Delete this setting from your settings file. |
 | `set operator.name and operator.email` | Visitors must see who runs the site and where they can write to. | [Set both](release.md#once-say-who-runs-the-site). |
-| `set sourceLogExpiryReady=true` | The privacy page promises that the machine deletes its old logs every day. The chart can't see whether it does, so you confirm it. | [See that the timer works](visitor-data.md#see-that-it-is-deleted), and [set the value](release.md#once-confirm-that-old-logs-are-deleted). |
+| `set logCleanupConfirmed=true` | The privacy page promises that the machine deletes its old logs every day. The chart can't see whether it does, so you confirm it. | [See that the timer works](visitor-data.md#see-that-it-is-deleted), and [set the value](release.md#once-confirm-that-old-logs-are-deleted). |
 | `k3s_settings_failed`, and the name of a setting | This setting of the entry is missing or has the wrong form. The output says what it must look like. | Correct it in your settings file. [Let visitors in](open-to-visitors.md#let-visitors-in) has an example. This prints a fingerprint in the right form: `openssl x509 -in client.crt -outform DER \| sha256sum`. |
 | `k3s_settings_failed (values)` | Another value of the entry can't be read. The output doesn't repeat it, because it could be private. | Compare your settings with the [list of all settings](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md). |
 | A setting whose path isn't absolute | The refresh starts in another folder after each release, so a relative path would lead nowhere. | Write the full path into the settings of the refresh. |
@@ -108,8 +108,8 @@ error page. A program gets JSON with `error.code`:
 | Status and code | Who answers | What it means, and what to do |
 | --- | --- | --- |
 | 403 `challenge_required` | Browser check | The browser hasn't passed the check yet. The page does this by itself, but a program can't. |
-| 403 `forbidden` | Listener on the host | It doesn't accept the office VM. Compare its certificate and its address with `clientFingerprints` and `vmCIDR` in `cutover.office`. |
-| 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `cutover.publicOrigin`. |
+| 403 `forbidden` | Listener on the host | It doesn't accept the office VM. Compare its certificate and its address with `clientFingerprints` and `vmCIDR` in `entry.proxy`. |
+| 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
 | 429 `rate_limited`, or 429 without a code | Browser check, or the office VM | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
 | 429 `guest_quota_exceeded`, `network_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
@@ -153,7 +153,7 @@ one.
 | `trace_prune_skipped` | `depositarai-trace-expiry.service` | The folder with the shared searches has something in it that doesn't belong there. [Look at it today](visitor-data.md#let-visitors-share-a-search). |
 | `k3s_visibility_blocked` | `depositarai-k3s-visibility.service`, or the command that takes out a dataset | The dataset can still be found. `cause` says what stopped the program, and [this table](nightly-refresh.md#if-it-cant-be-taken-out) says what to do. |
 | `withdrawal_already_manual` | The command that takes out a dataset | An earlier command has taken the dataset out, and visitors don't find it any more. You have nothing to do. |
-| `product_operation_recovery_required` | Command `sync` | An earlier `sync` was cut off. Keep its folder as it is, and run `sync` again with a new `--state-root`. |
+| `product_operation_recovery_required` | Command `stage-catalog` | An earlier `stage-catalog` was cut off. Keep its folder as it is, and run `stage-catalog` again with a new `--state-root`. |
 | `site_notice_k3s_target_invalid` | Command `notice` | The site runs with another ConfigMap than `inputs.notice` names, or with none. [Release](release.md#the-steps) again. |
 
 ## A check from outside

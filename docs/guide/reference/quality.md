@@ -57,7 +57,7 @@ the records and the catalogs belong:
 python3 scripts/depositarai.py search-traces quality --root "$trace_root" \
   --session "$record_id" --output "$private_dir/quality" \
   --plan "$private_dir/plan.json" --case climate-then-csv \
-  --bundle "$bundle_dir" --manifest "$manifest_sha256"
+  --bundle "$bundle_dir" --expected-manifest-sha256 "$manifest_sha256"
 ```
 
 | Value | Where you find it |

@@ -130,7 +130,10 @@ def test_host_units_match_operator_windows():
     _, start, zone = timer["Timer"]["OnCalendar"].split()
     assert zone == "UTC"
     assert not timer["Timer"].getboolean("Persistent")
-    assert service["Service"]["ExecStart"].split()[-1] == "--scheduled"
+    assert (
+        service["Service"]["ExecStart"].split()[-1]
+        == "--record-scheduled-result"
+    )
     now = datetime.fromisoformat(f"2026-12-18T{start}+00:00")
     schedule = refresh.window(now)
     assert schedule.prepare_end - now == refresh.PREPARE_BUDGET
@@ -920,7 +923,7 @@ class RefreshTests(RefreshFixture):
     def test_late_scheduled_start_fails_but_manual_start_skips(self):
         self.set_window(minute=2)
         for args, code, status in (
-            (("--scheduled",), 1, "failed"),
+            (("--record-scheduled-result",), 1, "failed"),
             ((), 0, "skipped"),
         ):
             with self.subTest(args=args):
@@ -941,7 +944,7 @@ class RefreshTests(RefreshFixture):
         self.set_window()
         with private_io.locked_directory(self.root):
             code, result = self.run_cli()
-            scheduled = self.run_cli("--scheduled")
+            scheduled = self.run_cli("--record-scheduled-result")
         self.assertEqual(0, code)
         self.assertEqual(
             {
@@ -1090,7 +1093,7 @@ class RefreshTests(RefreshFixture):
         self.set_window()
         stderr = StringIO()
         with redirect_stderr(stderr):
-            code, result = self.run_cli("--scheduled")
+            code, result = self.run_cli("--record-scheduled-result")
         self.assertEqual((0, "refreshed"), (code, result["status"]))
         record = json.loads((self.root / "last-run.json").read_bytes())
         self.assertEqual("refreshed", record["status"])
@@ -1312,7 +1315,7 @@ class RefreshTests(RefreshFixture):
                 "reason": "k3s_refresh_blocked",
                 "stage": "stage_candidate",
                 "exception": "CatalogBuildError",
-                "error_code": "catalog_shadow_write_block_unverified",
+                "error_code": "catalog_index_write_block_unverified",
                 "idle_api": "ok",
                 "capacity": CAPACITY,
             },
@@ -1998,7 +2001,7 @@ class LegacyRecipeRefreshTests(RefreshFixture):
         self.rows[0]["title"] = "Revised first title"
         self.rows[1]["notes"] = "Revised second dataset notes"
         with self.assertRaisesRegex(
-            catalog_errors.CatalogBuildError, "catalog_shadow_cache_miss_limit"
+            catalog_errors.CatalogBuildError, "catalog_new_vectors_limit"
         ):
             self.run_window()
 

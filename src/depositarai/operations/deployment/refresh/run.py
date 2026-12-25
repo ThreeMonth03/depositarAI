@@ -913,7 +913,10 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rollback", action="store_true")
     mode.add_argument("--preflight", action="store_true")
-    mode.add_argument("--scheduled", action="store_true")
+    # Remove after 2027-03-31: older nightly units use --scheduled.
+    mode.add_argument(
+        "--record-scheduled-result", "--scheduled", action="store_true"
+    )
     args = parser.parse_args(argv)
     progress = refresh_status.Progress()
     exit_code = 0
@@ -951,7 +954,7 @@ def main(argv=None):
     if not args.preflight:
         result = {**result, **progress.details()}
     result = {**result, **refresh_policy.next_step(result)}
-    if args.scheduled:
+    if args.record_scheduled_result:
         result = refresh_status.record(result)
     print(json.dumps(result), flush=True)
     refresh_export.write(args.config, result)

@@ -67,7 +67,7 @@ these files have to stay small and disappear after a day:
 4. Try it once. Let a Pod in a namespace for tests write more than 30 MB, and look into
    `/var/log/pods`. There may be three files at most. Then delete the Pod.
 5. A day later, [see that the timer has run](visitor-data.md#see-that-it-is-deleted) and has left no
-   old file. Then write `sourceLogExpiryReady: true` into your settings. The privacy page promises
+   old file. Then write `logCleanupConfirmed: true` into your settings. The privacy page promises
    that old logs are deleted every day, so the chart accepts no entry without this.
 
 ## Close the machine
@@ -110,11 +110,11 @@ machine itself may reach it, with certificates for a test:
       name: Example Library
       email: search@example.org
     publicEntry: {enabled: true}
-    sourceLogExpiryReady: true
+    logCleanupConfirmed: true
     entryPolicy: {quota_per_guest: 20, quota_per_network: 60, quota_global: 300}
-    cutover:
-      publicOrigin: https://search.example.org
-      office:
+    entry:
+      origin: https://search.example.org
+      proxy:
         precheck: true
         vmCIDR: 127.0.0.1/32
         clientFingerprints: [the SHA-256 of the test certificate of the client]
@@ -142,17 +142,17 @@ passed, nobody may come in, and nothing may collect logs except for the test.
 
 ## Let visitors in
 
-1. Replace the part `cutover` in your settings, and set `monitoring` to `true`. Otherwise the
+1. Replace `entry` in your settings and set `monitoringKeepsLogs` to `true`. Otherwise the
    privacy page tells your visitors that nobody keeps the logs. Then start `install` again. [The
    listener on the
    host](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-listener-on-the-host)
-   explains the values of `cutover`:
+   explains the values of `entry`:
 
     ```yaml
-    monitoring: true
-    cutover:
-      publicOrigin: https://search.example.org
-      office:
+    monitoringKeepsLogs: true
+    entry:
+      origin: https://search.example.org
+      proxy:
         enabled: true
         bindAddress: 192.0.2.10
         bindPort: 18443

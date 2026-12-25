@@ -7,7 +7,11 @@ from pathlib import Path
 from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
-from depositarai.quality.capture import capture_run, load_cases
+from depositarai.quality.capture import (
+    capture_run,
+    expected_manifest,
+    load_cases,
+)
 from depositarai.quality.evaluator import evaluate
 from depositarai.serialization import strict_json
 
@@ -51,7 +55,8 @@ def _parser():
             command.add_argument("--plan", type=Path, required=True)
             command.add_argument("--case", required=True)
             command.add_argument("--bundle", type=Path, required=True)
-            command.add_argument("--manifest", required=True)
+            command.add_argument("--expected-manifest-sha256")
+            command.add_argument("--manifest", help=argparse.SUPPRESS)
     diagnostic = commands.add_parser("replay")
     source = diagnostic.add_mutually_exclusive_group(required=True)
     source.add_argument("--root", type=Path)
@@ -81,7 +86,7 @@ def _export(args, store):
 def _quality(args, store):
     plan = load_cases(args.plan)
     bundle = CatalogBundle.load(
-        args.bundle, expected_manifest_sha256=args.manifest
+        args.bundle, expected_manifest_sha256=args.expected_manifest_sha256
     )
     exported = store.export(args.session)
     value = capture(exported, plan, args.case, bundle)
@@ -126,7 +131,12 @@ def _execute(args):
 
 
 def main(argv=None):
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command == "quality":
+        args.expected_manifest_sha256 = expected_manifest(parser, args)
+        if args.expected_manifest_sha256 is None:
+            parser.error("quality requires --expected-manifest-sha256")
     try:
         result = _execute(args)
     except (

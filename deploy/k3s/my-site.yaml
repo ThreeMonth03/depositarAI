@@ -27,7 +27,7 @@ refresh: {enabled: true}
 publicEntry: {enabled: false}
 # No program of ours collects the logs. The privacy page says so. Left out: the page
 # says that they are collected.
-monitoring: false
+monitoringKeepsLogs: false
 
 # The language models, here from one service in the format of the OpenAI API. The key
 # is in the Secret model-key. docs/REFERENCE.md#models has the other ways, such as

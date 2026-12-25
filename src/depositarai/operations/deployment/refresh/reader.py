@@ -106,7 +106,7 @@ def limits(config):
 
 @contextmanager
 def reading(cluster, config, active):
-    """Run the Pod, and yield the step for ``sync`` that reads new files.
+    """Run the Pod and yield the new-file step for ``stage-catalog``.
 
     The step is None if the settings switch it off.
     """

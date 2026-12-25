@@ -32,7 +32,7 @@ spec:
         - matchExpressions:
             - key: kubernetes.io/hostname
               operator: In
-              values: [{{ $.Values.cutover.nodeName | quote }}]
+              values: [{{ $.Values.placement.nodeName | quote }}]
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -536,7 +536,7 @@ class Release(SlotSync, RoutedVerification):
                 "planned Service selector",
             )
             _require(
-                preview.get("config", {}).get("cutover", {}).get("refreshSlot")
+                preview.get("config", {}).get("refresh", {}).get("slot")
                 == self.slot,
                 "planned Helm slot",
             )

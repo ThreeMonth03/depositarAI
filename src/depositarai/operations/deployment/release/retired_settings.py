@@ -1,0 +1,68 @@
+"""Move site overrides before Helm supplies defaults."""
+
+# Remove after 2027-03-31.
+from copy import deepcopy
+
+from .commands import ReleaseError
+
+RENAMES = {
+    "monitoring": "monitoringKeepsLogs",
+    "sourceLogExpiryReady": "logCleanupConfirmed",
+    "cutover.publicOrigin": "entry.origin",
+    "cutover.nodeName": "placement.nodeName",
+    "cutover.refreshSlot": "refresh.slot",
+    "cutover.enabled": None,
+    "cutover.gpuEnabled": None,
+    "cutover.redisEnabled": None,
+    "cutover.office.precheck": "entry.proxy.precheck",
+    "cutover.office.enabled": "entry.proxy.enabled",
+    "cutover.office.bindAddress": "entry.proxy.bindAddress",
+    "cutover.office.bindPort": "entry.proxy.bindPort",
+    "cutover.office.vmCIDR": "entry.proxy.vmCIDR",
+    "cutover.office.clientFingerprints": "entry.proxy.clientFingerprints",
+    "cutover.office.settings": "entry.proxy.settings",
+    "cutover.office.tls": "entry.proxy.tls",
+    "entryPolicy.session_limit": "entryPolicy.session_per_guest",
+    "entryPolicy.quota_individual_window_seconds": (
+        "entryPolicy.quota_guest_window_seconds"
+    ),
+    "entryPolicy.tightened_quotas.session_limit": (
+        "entryPolicy.tightened_quotas.session_per_guest"
+    ),
+}
+
+
+def _parent(values, path, *, create=False):
+    *parts, key = path.split(".")
+    for part in parts:
+        values = (
+            values.setdefault(part, {}) if create else values.get(part, {})
+        )
+        if not isinstance(values, dict):
+            if not create and parts[0] == "entryPolicy":
+                return {}, key
+            raise ReleaseError(f"{part} must be a table")
+    return values, key
+
+
+def migrate(overrides: dict) -> dict:
+    """Return a copy with only current names and no chart defaults."""
+    values = deepcopy(overrides)
+    for old, new in RENAMES.items():
+        source, key = _parent(values, old)
+        if key not in source:
+            continue
+        value = source.pop(key)
+        if new is None:
+            if value is not True:
+                raise ReleaseError(f"{old} must be true")
+            continue
+        target, key = _parent(values, new, create=True)
+        current = target.setdefault(key, value)
+        if type(current) is not type(value) or current != value:
+            raise ReleaseError(f"{old} and {new} disagree")
+
+    cutover = values.pop("cutover", {})
+    if cutover.pop("office", {}) or cutover:
+        raise ReleaseError("unknown setting below cutover")
+    return values

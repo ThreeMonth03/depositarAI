@@ -103,6 +103,25 @@ class PublicEntryTests(unittest.TestCase):
         self.assertNotEqual(retry.returncode, 0)
         self.assertEqual(retry.stderr, b"quota_redis_disk_capacity\n")
 
+    def test_old_policy_keeps_the_same_limits_and_counters(self):
+        ceilings = {name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS}
+        old = dict(ceilings)
+        old["session_limit"] = old.pop("session_per_guest")
+        self.assertEqual(
+            routes(
+                session_limit=10,
+                quota_individual_window_seconds=3600,
+                tightened_quotas=old,
+            ),
+            routes(
+                session_per_guest=10,
+                quota_guest_window_seconds=3600,
+                tightened_quotas=ceilings,
+            ),
+        )
+        self.rejects("fields", session_limit=10, session_per_guest=9)
+        self.rejects("fields", tightened_quotas=old | {"session_per_guest": 4})
+
     def test_tightened_ceilings_share_normal_counter_keys_and_windows(self):
         original = routes()
         ceilings = {name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS}
@@ -142,7 +161,7 @@ class PublicEntryTests(unittest.TestCase):
             ("session_limits_invalid", {"session_global": 39}),
             (
                 "session_limits_invalid",
-                {"session_limit": 50, "session_per_network": 45},
+                {"session_per_guest": 50, "session_per_network": 45},
             ),
             # One network may start at most a quarter of the site's sessions.
             ("session_limits_invalid", {"session_global": 159}),
@@ -493,13 +512,13 @@ class PublicEntryTests(unittest.TestCase):
         accepted = (
             {},
             # A personal burst window inside the hourly network allowance.
-            {"quota_individual_window_seconds": 600},
+            {"quota_guest_window_seconds": 600},
             # Each shorter global window fits within one network window.
             {"quota_global_window_seconds": 600},
             # A two-hour personal allowance may exceed one network hour.
             {
                 "quota_per_guest": 100,
-                "quota_individual_window_seconds": 7200,
+                "quota_guest_window_seconds": 7200,
             },
             {"quota_per_guest": 60},
             # One network may use up to a quarter of the site's turns.
@@ -521,7 +540,7 @@ class PublicEntryTests(unittest.TestCase):
             },
             {
                 "quota_per_guest": 130,
-                "quota_individual_window_seconds": 7200,
+                "quota_guest_window_seconds": 7200,
             },
         ):
             self.rejects("network_limits_invalid", **extra)

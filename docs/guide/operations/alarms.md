@@ -381,7 +381,7 @@ page](release.md#show-the-maintenance-page) instead, because it says that somebo
 site.
 
 `tightened` works only if `entryPolicy` has `tightened_quotas`, so prepare it before you need it. It
-has six numbers: `quota_per_guest`, `quota_per_network`, `quota_global`, `session_limit`,
+has six numbers: `quota_per_guest`, `quota_per_network`, `quota_global`, `session_per_guest`,
 `session_per_network` and `session_global`. None may be larger than the usual one, and at least one
 must be smaller.
 

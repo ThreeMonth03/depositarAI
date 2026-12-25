@@ -86,14 +86,14 @@ class VisibilityTests(unittest.TestCase):
         ):
             return watchdog.run({"root": self.root}, watchdog.CHECK)
 
-    def run_cli(self, *arguments):
+    def run_cli(self, *arguments, command="withdrawals"):
         root = repository_root()
         launcher = root / "scripts/depositarai.py"
         stdout, stderr = StringIO(), StringIO()
         with TemporaryDirectory() as temporary:
             config = Path(temporary) / "config.json"
             config.write_text(json.dumps({"root": temporary}))
-            argv = [str(launcher), "k3s-visibility", str(config), *arguments]
+            argv = [str(launcher), command, str(config), *arguments]
             with (
                 patch.object(sys, "argv", argv),
                 patch.object(sys, "path", list(sys.path)),
@@ -103,6 +103,16 @@ class VisibilityTests(unittest.TestCase):
             ):
                 runpy.run_path(str(launcher), run_name="__main__")
         return result.exception.code, stdout.getvalue(), stderr.getvalue()
+
+    def test_the_previous_timer_still_checks_the_catalog(self):
+        with patch.object(
+            visibility, "public_names", return_value=set(CATALOG.values())
+        ):
+            code, output, _ = self.run_cli(
+                "check-visibility", command="k3s-visibility"
+            )
+        self.assertEqual(0, code)
+        self.assertEqual("checked", json.loads(output)["status"])
 
     def test_launcher_runs_scheduled_and_manual_commands(self):
         with patch.object(
@@ -139,7 +149,7 @@ class VisibilityTests(unittest.TestCase):
         def run(command, *arguments):
             config = Path(root) / "config.json"
             config.write_text(json.dumps({"root": root}))
-            argv = ["k3s-visibility", str(config), command, *arguments]
+            argv = ["withdrawals", str(config), command, *arguments]
             with (
                 patch.object(sys, "argv", argv),
                 redirect_stdout(StringIO()),
@@ -569,7 +579,7 @@ def withdraw(tmp_path, monkeypatch, capsys):
             (tmp_path / missing).unlink()
         arguments = [str(config), watchdog.WITHDRAW]
         arguments += ["--dataset-id", dataset_id]
-        monkeypatch.setattr(sys, "argv", ["k3s-visibility", *arguments])
+        monkeypatch.setattr(sys, "argv", ["withdrawals", *arguments])
         assert watchdog.main() == 1
         line, *others = capsys.readouterr().err.splitlines()
         assert all("k3s_refresh_catalog_file_failed" in row for row in others)

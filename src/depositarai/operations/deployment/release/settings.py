@@ -36,6 +36,7 @@ from depositarai.operations.deployment.release.commands import (
     _require,
     _run,
 )
+from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.serialization import canonical_json, strict_json
 
 # The value of `inputs` that names each object.
@@ -44,7 +45,7 @@ INPUTS = {
     "gateway-settings": "gatewaySettings",
     "sessions-settings": "sessionsSettings",
 }
-OFFICE = "office-origin-settings"  # `cutover.office.settings` names it.
+OFFICE = "office-origin-settings"  # `entry.proxy.settings` names it.
 
 
 def vm_address(value):
@@ -55,16 +56,16 @@ def vm_address(value):
 
 # How to read each setting of the listener, and what it must look like.
 FORMS = {
-    "cutover.publicOrigin": (
+    "entry.origin": (
         edge_tls_assets.public_authority,
         "https:// and the name of the site in small letters, without a slash "
         "at the end, such as https://search.example.org",
     ),
-    "cutover.office.vmCIDR": (
+    "entry.proxy.vmCIDR": (
         vm_address,
         "one IPv4 address with /32, such as 192.0.2.7/32",
     ),
-    "cutover.office.clientFingerprints": (
+    "entry.proxy.clientFingerprints": (
         edge_tls_assets.client_fingerprints,
         "a list of one or two different SHA-256 values, each with 64 digits "
         "0-9 and a-f and without colons",
@@ -154,13 +155,13 @@ def show_images(folder):
 
 def require_listener(values):
     """Stop at a setting of the listener that is missing or wrong."""
-    cutover, office = values["cutover"], values["cutover"]["office"]
+    entry, office = values["entry"], values["entry"]["proxy"]
     given = {
         "inputs.entryTLS": (values.get("inputs") or {}).get("entryTLS"),
         "entryPolicy": values.get("entryPolicy"),
-        "cutover.publicOrigin": cutover.get("publicOrigin"),
-        "cutover.office.vmCIDR": office.get("vmCIDR"),
-        "cutover.office.clientFingerprints": office.get("clientFingerprints"),
+        "entry.origin": entry.get("origin"),
+        "entry.proxy.vmCIDR": office.get("vmCIDR"),
+        "entry.proxy.clientFingerprints": office.get("clientFingerprints"),
     }
     missing = [name for name, value in given.items() if not value]
     _require(not missing, f"set {', '.join(missing)}")
@@ -174,7 +175,7 @@ def require_listener(values):
 def render(namespace, values):
     """Return the files of each object for the site with these values."""
     require_listener(values)
-    inputs, office = values["inputs"], values["cutover"]["office"]
+    inputs, office = values["inputs"], values["entry"]["proxy"]
     country = values.get("countryCollector", {})
     collector = None
     if country.get("release"):
@@ -190,7 +191,7 @@ def render(namespace, values):
             Path(folder, name).write_bytes(certificate)
         settings = chart_assets.render(
             chart_assets.K3sEntryPolicy(
-                values["cutover"]["publicOrigin"],
+                values["entry"]["origin"],
                 Path(folder),
                 **validate_entry_policy(values["entryPolicy"]),
             ),
@@ -257,14 +258,26 @@ def stored(name, data):
     }
 
 
+def _release_values(namespace, folder, options):
+    # Remove after 2027-03-31: move stored overrides before applying options.
+    stored = Path(folder, "values.json")
+    if stored.exists():
+        previous = strict_json(stored.read_bytes())
+        stored.write_bytes(canonical_json(migrate(previous)))
+    # Remove after 2027-03-31: files and --set can still use old names.
+    values = migrate(merged_values(namespace, options))
+    Path(folder, "normalized.json").write_bytes(canonical_json(values))
+    return values
+
+
 def main(*arguments):
     pull_only = arguments[0] == "--pull-only"
     namespace, folder, *options = arguments[pull_only:]
     show_images(folder)
-    values = merged_values(namespace, options)
+    values = _release_values(namespace, folder, options)
     require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
-    office = values.get("cutover", {}).get("office", {})
+    office = values.get("entry", {}).get("proxy", {})
     inputs = values.get("inputs", {})
     if office.get("enabled") or office.get("precheck"):
         files = render(namespace, values)
@@ -286,7 +299,7 @@ def main(*arguments):
     inputs = {INPUTS[name]: names[name] for name in INPUTS if name in names}
     values = {"inputs": inputs}
     if OFFICE in names:
-        values["cutover"] = {"office": {"settings": names[OFFICE]}}
+        values["entry"] = {"proxy": {"settings": names[OFFICE]}}
     if country and "entry-settings" in names:
         values["countryCollector"] = {"entrySettings": names["entry-settings"]}
     chosen.write_text(json.dumps(values))

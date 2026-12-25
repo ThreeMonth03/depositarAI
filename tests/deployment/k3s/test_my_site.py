@@ -8,7 +8,6 @@ import yaml
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_chart import (
     DEPLOY,
-    LISTENER,
     cpu_millicores,
     helm,
 )
@@ -19,17 +18,9 @@ START = (
     str(DEPLOY / "k3s/my-site.yaml"),
     "--set-string",
     "inputs.entrySettings=,inputs.entryCredentials=,inputs.entryTLS=,"
-    "inputs.entryMode=,cutover.publicOrigin=",
+    "inputs.entryMode=,entry.origin=",
 )
 BUILD = (*START, "--set", "onlyIndex=true")
-# Sites have these in their stored values. No template reads them.
-RETIRED = {
-    "cutover.enabled": "true",
-    "cutover.gpuEnabled": "true",
-    "cutover.redisEnabled": "true",
-    "storage.className": "",
-    "route.enabled": "false",
-}
 ENTRY = {"public-edge", "public-entry", "antibot", "quota-redis"}
 ELSEWHERE = {"answer-model", "scope-model", "reranker"}
 MEBIBYTES = {"Mi": 1, "Gi": 1024}
@@ -124,18 +115,25 @@ class MySiteTests(unittest.TestCase):
                     f"models.reranker.{place}",
                 )
 
-    def test_the_stored_values_of_a_site_change_nothing(self):
-        # A repeated upgrade also brings the defaults of the chart before.
-        old = [f"{name}={value}" for name, value in RETIRED.items()]
-        old = ("--set", ",".join((*old, "route.traefikPodLabel=traefik")))
-        for site in ((), LISTENER, START, BUILD):
-            with self.subTest(site=site):
-                self.assertEqual(render(*site), render(*site, *old))
+    def test_the_chart_refuses_old_names(self):
+        for option in (
+            "monitoring=false",
+            "sourceLogExpiryReady=true",
+            "cutover.enabled=true",
+            "cutover.office.enabled=false",
+            "entryPolicy.session_limit=7",
+            "entryPolicy.quota_individual_window_seconds=7200",
+            "entryPolicy.tightened_quotas.session_limit=4",
+        ):
+            with self.subTest(option=option):
+                self.assert_refused("values", "--set", option)
 
     def test_a_retired_name_takes_no_other_value(self):
-        other = {"true": "false", "false": "true", "": "local-path"}
-        refused = {name: other[value] for name, value in RETIRED.items()}
-        for name, value in (refused | {"route": "true"}).items():
+        for name, value in (
+            ("storage.className", "local-path"),
+            ("route.enabled", "true"),
+            ("route", "true"),
+        ):
             with self.subTest(name=name):
                 place = f"at '/{name.replace('.', '/')}'"
                 self.assert_refused(place, "--set", f"{name}={value}")
@@ -176,8 +174,8 @@ class MySiteTests(unittest.TestCase):
 
     def test_visitors_need_the_public_entry(self):
         for way_in in (
-            "cutover.office.precheck=true",
-            "cutover.office.enabled=true",
+            "entry.proxy.precheck=true",
+            "entry.proxy.enabled=true",
             "countryCollector.namespace=a,countryCollector.release=b,"
             "countryCollector.entrySettings=c",
         ):

@@ -3,7 +3,7 @@ prepared: false
 # to true when you have tried the timer for it. Without it, the chart accepts no
 # public entry and no questions in full.
 # docs/guide/operations/visitor-data.md#set-up-the-deletion explains how.
-sourceLogExpiryReady: false
+logCleanupConfirmed: false
 rawQuestionEvents: false
 # Set a new string per Deployment name to roll its Pod template through Helm.
 restartNonce: {}
@@ -22,6 +22,8 @@ aiConcurrency:
   scope_ollama_parallel: 1
   answer_ollama_parallel: 1
 placement:
+  # The name of the machine in Kubernetes. The install command fills it in.
+  nodeName: ""
   dataNodeLabel: ""
   gpuNodeLabel: ""
   gpuRuntimeClass: nvidia
@@ -69,7 +71,7 @@ operator:
 # Whether a monitoring release keeps the logs of this site. If so, it tells the
 # website for how many days. Set this to false only if there is none, because the
 # page then says that nothing keeps these logs.
-monitoring: true
+monitoringKeepsLogs: true
 # Another CKAN site, with the names of docs/guide/operations/another-ckan-site.md,
 # or its file: --set-file site=site.json. If it is empty, the images use depositar.
 site:
@@ -108,7 +110,7 @@ agents: {folder: "", services: {}}
 publicEntry:
   enabled: true
 # With an office entry, the release renders entrySettings, gatewaySettings,
-# sessionsSettings and cutover.office.settings from its commit, and sets the
+# sessionsSettings and entry.proxy.settings from its commit, and sets the
 # names above. The policy takes the fields of a public-entry profile: the
 # quotas, abuse_allowlist and observability_access.
 entryPolicy: {}
@@ -116,6 +118,8 @@ eligibility:
   metricsNamespace: ""
   metricsRelease: ""
 refresh:
+  # A generation slot idles seed on upgrades. The release sets it.
+  slot: ""
   # The Kubernetes user in the kubeconfig of the nightly refresh. The chart gives
   # this user its rights.
   user: ""
@@ -139,16 +143,11 @@ storage:
   index: 32Gi
   sessions: 512Mi
   quota: 512Mi
-# Where the site runs and how visitors reach it. The group has its name from our
-# move to k3s, and keeps it because the settings of running sites use it.
-cutover:
+# How visitors reach the site.
+entry:
   # The address of the site for visitors, such as https://search.example.org.
-  publicOrigin: ""
-  # The name of the machine in Kubernetes. The install command fills it in.
-  nodeName: ""
-  # Empty until refresh is enabled. A generation slot idles seed on upgrades.
-  refreshSlot: ""
-  office:
+  origin: ""
+  proxy:
     # Starts the listener, but opens no port of the machine for it. Set this to true
     # to try the entry on the machine itself before you let visitors in, and back to
     # false together with enabled: true.

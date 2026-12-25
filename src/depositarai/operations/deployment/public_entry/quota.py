@@ -17,7 +17,11 @@ REDIS = {
 # Keep rule order and Redis key shapes stable for existing visitor counters.
 TURN_RULES = ("individual", "network", "global")
 TURN_CEILINGS = ("quota_per_guest", "quota_per_network", "quota_global")
-SESSION_CEILINGS = ("session_limit", "session_per_network", "session_global")
+SESSION_CEILINGS = (
+    "session_per_guest",
+    "session_per_network",
+    "session_global",
+)
 CEILINGS = (*TURN_CEILINGS, *SESSION_CEILINGS)
 
 
@@ -68,7 +72,7 @@ def render_counter(config, *, session=False):
         scopes = [
             (
                 "Individual",
-                config.session_limit,
+                config.session_per_guest,
                 "individual:$http_x_depositar_principal_kind:"
                 "$http_x_depositar_subject:",
             ),

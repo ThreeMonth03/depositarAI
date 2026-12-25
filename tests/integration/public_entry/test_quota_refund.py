@@ -79,7 +79,7 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
             quota_global=300,
             quota_window_seconds=3600,
             quota_global_window_seconds=600,
-            session_limit=10,
+            session_per_guest=10,
             session_per_network=40,
             session_global=1000,
         )

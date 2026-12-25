@@ -1089,7 +1089,7 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
             for result in self.burst("session", ["alice"] * 12)
         )
         refused = sessions.pop((429, "quota_exceeded"))
-        self.assertEqual(refused, 13 - QUOTA_DEFAULTS["session_limit"])
+        self.assertEqual(refused, 13 - QUOTA_DEFAULTS["session_per_guest"])
         self.assertEqual([200], [status for status, _ in sessions], sessions)
         # One visitor cannot monopolize another guest's session allowance.
         time.sleep(1)

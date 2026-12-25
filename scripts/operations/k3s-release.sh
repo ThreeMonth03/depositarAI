@@ -82,13 +82,13 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   git archive "$K3S_INCUMBENT_REVISION" deploy/k3s/chart | tar -x -C "$work"
   slot=$("${preflight[@]}" --active-refresh-slot "$refresh_root") || stop "$slot"
   slot=$(jq -er .slot <<< "$slot")
-  set -- "$@" --set-string "cutover.refreshSlot=$slot"
+  set -- "$@" --set-string "refresh.slot=$slot"
   slot_check=(--refresh-root "$refresh_root")
 fi
 
 python3 -B -m depositarai.operations.deployment.release.settings \
   ${pull_only:+--pull-only} "$namespace" "$work" "$@"
-set -- "$@" -f "$work/settings.json"
+set -- -f "$work/normalized.json" -f "$work/settings.json"
 # This stops, also with --pull-only, if the chart refuses a stored value.
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" > "$work/release.yaml"
 pull_images

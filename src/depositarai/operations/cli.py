@@ -39,7 +39,7 @@ MODULES = {
         "depositarai.operations.deployment.refresh.run",
         "refresh the catalog of the k3s site or roll it back",
     ),
-    "k3s-visibility": (
+    "withdrawals": (
         "depositarai.operations.deployment.refresh.visibility",
         "withdraw datasets that are no longer public",
     ),
@@ -126,11 +126,11 @@ _ERROR_POLICIES = {
         _document_error_policy,
     ),
     "depositarai.operations.documents.sets": (
-        frozenset({"profile-resources", "sync"}),
+        frozenset({"profile-resources", "stage-catalog"}),
         _document_error_policy,
     ),
     "depositarai.operations.documents.enrichment": (
-        frozenset({"sync"}),
+        frozenset({"stage-catalog"}),
         _document_error_policy,
     ),
 }
@@ -306,9 +306,13 @@ def parser():
     )
     status.add_argument("--state-root", type=Path, required=True)
     status.add_argument("--expected-plan-sha256", required=True)
+    # Remove after 2027-03-31: older scripts call sync.
     sync = commands.add_parser(
-        "sync", help="cache public metadata; never alter the live index"
+        "stage-catalog",
+        aliases=["sync"],
+        help="stage a local catalog without changing the live index",
     )
+    sync.set_defaults(command="stage-catalog")
     sync.add_argument(
         "--state-root",
         type=_real_path,
@@ -410,7 +414,7 @@ def _validate_options(arguments, options):
         options.kubeconfig and options.namespace
     ):
         arguments.error("k3s notice requires --kubeconfig and --namespace")
-    if options.command != "sync":
+    if options.command != "stage-catalog":
         return
     if options.profile_baseline_bundle and options.profile_set is None:
         arguments.error("--profile-baseline-bundle requires --profile-set")
@@ -433,7 +437,7 @@ def _handled_error(error):
 
 
 def _metadata_diagnostic(error, command):
-    if command != "sync":
+    if command != "stage-catalog":
         return {}
     from depositarai.operations.metadata_sync.sync import (
         known_failure_diagnostic,
@@ -509,7 +513,7 @@ def _name_site(arguments):
 
 
 def _run_module(command, arguments):
-    if command.startswith("k3s-"):
+    if command.startswith("k3s-") or command == "withdrawals":
         _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     return import_module(MODULES[command][0]).main()
@@ -517,6 +521,9 @@ def _run_module(command, arguments):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    # Remove after 2027-03-31: installed timers may use the old command.
+    if argv and argv[0] == "k3s-visibility":
+        return _run_module("withdrawals", argv[1:])
     if argv and argv[0] in MODULES:
         return _run_module(argv[0], argv[1:])
     arguments = parser()

@@ -262,7 +262,15 @@ If the release command itself doesn't work, [go back by hand](#go-back-by-hand).
 again](install.md#change-a-setting-or-the-version). The rest of this section is for a site that you
 release with `make release`.
 
-The site keeps its settings from release to release. To change one, add a Helm option to `ARGS` in
+The site keeps its settings from release to release. Until 2027-03-31, the
+release moves old names in stored values and Helm options to the
+[new names](../../REFERENCE.md#the-settings-of-a-new-site). The `install`
+command also moves them in its copy of the settings file. If both names
+occur in one input, their values must agree. Update your files and commands
+before then. Use the new names with Helm directly. Rollback restores the
+previous chart and values.
+
+To change one, add a Helm option to `ARGS` in
 both commands with `make release`: `--set` for one value, or a file:
 
 ```sh
@@ -314,7 +322,7 @@ If this prints nothing, put the entry back first.
 ## Once: confirm that old logs are deleted
 
 This is only for a site with a public entry. [See that the timer for the old logs
-works](visitor-data.md#see-that-it-is-deleted), and add `--set sourceLogExpiryReady=true` to the next
+works](visitor-data.md#see-that-it-is-deleted), and add `--set logCleanupConfirmed=true` to the next
 release, as in [Change a setting](#change-a-setting). The chart refuses the release without it.
 
 <!-- Remove after 2027-03-31: every site that needs this step has done it. -->
@@ -385,7 +393,7 @@ refresh root.
 **Stop if** one of these is true, and do a release instead:
 
 - The newest line of `helm history` doesn't say `deployed`.
-- `cutover.refreshSlot` in its values, the slot in the record of the refresh and the slot that the
+- `refresh.slot` in its values, the slot in the record of the refresh and the slot that the
   Service `conversation-api` names aren't all the same.
 - The node has no room for a second Pod of this part.
 
@@ -422,7 +430,7 @@ slot=$(kubectl --namespace "$NAMESPACE" get service conversation-api --output js
   jq -r '.spec.selector["depositarai-catalog-slot"] // ""')
 helm get values "$RELEASE" --namespace "$NAMESPACE" --output json |
   jq --arg slot "$slot" 'del(.cpuOnly, .inputs.fixtureCatalog)
-    | .cutover.refreshSlot = $slot' >"$values"
+    | .refresh.slot = $slot' >"$values"
 helm template "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
   --values "$values" >"$manifest"
 helm get manifest "$RELEASE" --namespace "$NAMESPACE" |

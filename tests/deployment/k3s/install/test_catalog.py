@@ -525,10 +525,10 @@ def test_a_refresh_sends_small_requests_too(server):
 @pytest.mark.parametrize(
     ("change", "code"),
     [
-        ({"chunks": 13}, "catalog_shadow_baseline_mismatch"),
-        ({"documents": 13}, "catalog_shadow_baseline_mismatch"),
+        ({"chunks": 13}, "catalog_index_baseline_mismatch"),
+        ({"documents": 13}, "catalog_index_baseline_mismatch"),
         ({"known_id": "x"}, "catalog_projection_inventory_incomplete"),
-        (None, "catalog_shadow_write_block_unverified"),
+        (None, "catalog_index_write_block_unverified"),
     ],
 )
 def test_only_a_whole_index_counts_as_finished(

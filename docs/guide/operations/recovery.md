@@ -43,7 +43,7 @@ the refresh works](../operations.md#what-runs-when):
 
     If this ends at once, another program has the lock. Usually it is the hourly check, which starts
     at five past and can take 21 minutes. Wait for it, and never delete a file to get around it. A
-    release and the commands `k3s-refresh` and `k3s-visibility` take this lock themselves, so let go
+    release and the commands `k3s-refresh` and `withdrawals` take this lock themselves, so let go
     of it before you run one of them.
 
 ### When you are done
@@ -172,7 +172,7 @@ command goes back to it, so this is work by hand:
     ```
 
 3. Write the old slot into the selector of the Service `conversation-api`, the record of the
-   refresh, and `cutover.refreshSlot` in the Helm values. All three must name the same one, or the
+   refresh, and `refresh.slot` in the Helm values. All three must name the same one, or the
    next release refuses.
 4. [Finish the repair](#when-you-are-done).
 5. If you had to start the API again, it still has the images from before the release.
@@ -218,7 +218,7 @@ df -h "$data_path"
 | Quotas (`quota-redis`) | 512 MiB to start and to rewrite its file, 112 MiB for one file | Redis doesn't start, or the entry refuses new searches. |
 | Open conversations (`session-redis`) | 512 MiB. Nothing enforces it. | New searches fail when the disk is full. |
 | Model files | 64 GiB | [The check](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-a-shared-host) warns above 80 % and refuses another copy above 95 %. |
-| Folder of `sync` (`--state-root`) | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and `ValueError`. |
+| Folder of `stage-catalog` (`--state-root`) | 16 MiB and 128 receipts | `stage-catalog` stops with `product_operation_failed` and `ValueError`. |
 | Searches that visitors shared | 100 MiB | No new ones are stored. The search goes on. |
 
 **If a Redis store grows,** it can't write its new, smaller file, which it does once an hour. Its

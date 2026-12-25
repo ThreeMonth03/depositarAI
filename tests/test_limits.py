@@ -122,13 +122,13 @@ def test_the_server_uses_a_changed_file(tmp_path):
         ),
         (
             "logFiles",
-            "deploy/k3s/host/phase2.yaml",
+            "deploy/k3s/host/k3s-config.yaml",
             r"container-log-max-files=(\d+)\n",
             1,
         ),
         (
             "logFileMebibytes",
-            "deploy/k3s/host/phase2.yaml",
+            "deploy/k3s/host/k3s-config.yaml",
             r"container-log-max-size=(\d+)Mi\n",
             1,
         ),

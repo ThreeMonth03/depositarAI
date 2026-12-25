@@ -25,7 +25,7 @@ def main(settings):
     run.PREPARE_BUDGET = timedelta(minutes=10)
     run.PROMOTE_AFTER = timedelta(minutes=0)
     run.PROMOTE_BEFORE = timedelta(minutes=15)
-    return run.main([settings, "--scheduled"])
+    return run.main([settings, "--record-scheduled-result"])
 
 
 if __name__ == "__main__":

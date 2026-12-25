@@ -45,7 +45,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | --- | --- |
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
-| `catalog_shadow_cache_miss_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
+| `catalog_new_vectors_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
 | Anything else, and the record has a `pending` slot | [Finish the refresh](recovery.md#finish-an-interrupted-refresh). |
 
 `stage` in the log says how far it came, and `seconds` how long each step took. These are the steps
@@ -210,14 +210,14 @@ now, you need only `REFRESH_ROOT`, and none of the steps of a release:
       jq -r --arg name "$dataset_name" 'select(.name == $name) | .id'
     ```
 
-2. **Take it out.** This starts the program of the hourly check, with the settings from its timer:
+2. **Take it out.** This runs `withdrawals add` with the settings of the hourly check:
 
     ```sh
     dataset_id=    # the ID from step 1
     sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c '
       PATH=/usr/local/bin:$PATH
       check=$(sed -n "s/^ExecStart=//p" ~/.config/systemd/user/depositarai-k3s-visibility.service)
-      eval "${check%check-visibility} withdraw-dataset --dataset-id \"\$1\""' _ "${dataset_id:?}"
+      eval "${check%check} add --dataset-id \"\$1\""' _ "${dataset_id:?}"
     ```
 
     It must print `"status": "withdrawn"`. With `skipped`, another program has the lock, so run it
@@ -227,7 +227,7 @@ now, you need only `REFRESH_ROOT`, and none of the steps of a release:
 
 3. **See that it is gone.** Search for it after a minute.
 
-It stays out until you bring it back, with `restore-dataset` in place of `withdraw-dataset`. That
+It stays out until you bring it back, with `remove` in place of `add`. That
 doesn't ask the source, so look there first. Write down what you take out by hand, because the list
 is gone if the disk is gone.
 
@@ -242,7 +242,7 @@ repaired.**
 
 With `withdrawal_dataset_invalid` or `withdrawal_dataset_unknown`, the ID is wrong, or the catalog
 doesn't have it. Do step 1 again. With `withdrawal_list_full`, the list already holds 10,000 datasets,
-and takes no more. Use `restore-dataset` for one that the source shows again, and run the command
+and takes no more. Use `remove` for one that the source shows again, and run the command
 again. With `k3s_visibility_blocked`, `cause` says what stopped the
 command. Repair it, and run the command again:
 
@@ -311,7 +311,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 ```
 
 Before that, set the [names in the commands](../operations.md#names-in-the-commands). If your site
-isn't from `install`, `REFRESH_CONFIG` is the path before `--scheduled` in the service:
+isn't from `install`, `REFRESH_CONFIG` is the path before `--record-scheduled-result` in the service:
 
 ```sh
 as_refresh systemctl --user cat depositarai-k3s-refresh.service

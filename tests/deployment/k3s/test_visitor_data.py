@@ -23,7 +23,7 @@ OLLAMA = "http://ollama.models.svc:11434/v1"
 SWITCHES = (
     "DEPOSITAR_APP_EVENTS_RAW_TEXT",
     "WEB_ENTRY_KEEPS_ADDRESSES",
-    "WEB_MONITORING",
+    "WEB_MONITORING_KEEPS_LOGS",
 )
 
 
@@ -97,9 +97,9 @@ def test_only_a_site_without_a_public_entry_can_hide_it(options, starts):
     ],
 )
 def test_a_site_with_visitors_confirms_that_old_logs_go(options, starts):
-    result = helm("--set", "sourceLogExpiryReady=false", *options)
+    result = helm("--set", "logCleanupConfirmed=false", *options)
     assert (result.returncode == 0) is starts, result.stderr
-    assert starts or "set sourceLogExpiryReady=true" in result.stderr
+    assert starts or "set logCleanupConfirmed=true" in result.stderr
     assert starts or "visitor-data.md#set-up-the-deletion" in result.stderr
 
 
@@ -187,14 +187,14 @@ def test_a_service_outside_needs_a_name(role, provider, reason):
 @pytest.mark.parametrize(
     ("option", "values"),
     [
-        ("sourceLogExpiryReady=true", ("0", "0", "1")),
+        ("logCleanupConfirmed=true", ("0", "0", "1")),
         (
-            "rawQuestionEvents=true,sourceLogExpiryReady=true",
+            "rawQuestionEvents=true,logCleanupConfirmed=true",
             ("1", "0", "1"),
         ),
         ("entryPolicy.observability_access=true", ("0", "1", "1")),
         ("entryPolicy.observability_access=false", ("0", "0", "1")),
-        ("monitoring=false", ("0", "0", "0")),
+        ("monitoringKeepsLogs=false", ("0", "0", "0")),
         # The monitoring still has the addresses from before.
         (
             "publicEntry.enabled=false,entryPolicy.observability_access=true",
@@ -223,7 +223,7 @@ def lacking(*options):
         (
             (
                 "--set",
-                "publicEntry.enabled=false,cutover.office.enabled=false",
+                "publicEntry.enabled=false,entry.proxy.enabled=false",
             ),
             {"public_entry"},
         ),

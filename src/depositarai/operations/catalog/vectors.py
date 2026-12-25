@@ -153,7 +153,7 @@ def _donor(context, peer, ca, admin, deadline):
 
 def _admit(bundle, donor, service):
     if len(bundle.documents) != service["document_count"]:
-        raise CatalogBuildError("catalog_shadow_baseline_mismatch")
+        raise CatalogBuildError("catalog_index_baseline_mismatch")
     if service["active"] is None:
         return len(bundle.documents)
     # The routed vectors are in memory, so a hit here stays a hit.
@@ -162,7 +162,7 @@ def _admit(bundle, donor, service):
         for row in bundle.documents
     )
     if misses > max(ALWAYS_ALLOWED, len(bundle.documents) // 20):
-        raise CatalogBuildError("catalog_shadow_cache_miss_limit")
+        raise CatalogBuildError("catalog_new_vectors_limit")
     return misses
 
 
@@ -180,7 +180,7 @@ def _write(client, context, digest, donor, deadline, existing):
         )
         return result, True
     if existing:
-        raise CatalogBuildError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_index_write_block_unverified")
     result = writer.write_documents(
         client,
         bundle,
@@ -200,7 +200,7 @@ def _blocked(client, index):
     if status == 404:
         return False
     if status != 200 or value is None or set(value) != {index}:
-        raise CatalogBuildError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_index_write_block_unverified")
     settings = value[index]["settings"]["index"]
     return schema._settings(settings).get("blocks.write") == "true"
 
@@ -210,17 +210,17 @@ def _accept(inputs, client, index, result, misses, blocked):
         result["vector_chunk_count"] != inputs["vector_chunk_count"]
         or result["computed_documents"] != misses
     ):
-        raise CatalogBuildError("catalog_shadow_baseline_mismatch")
+        raise CatalogBuildError("catalog_index_baseline_mismatch")
     identifier = inputs["known_id"]
     [hit] = projection._inventory_page(
         client, index, 0, 1, query={"ids": {"values": [identifier]}}
     )
     if (hit["_index"], hit["_id"]) != (index, identifier):
-        raise CatalogBuildError("catalog_shadow_known_id_unverified")
+        raise CatalogBuildError("catalog_index_known_id_unverified")
     if not blocked:
         ack = projection._ok(client, "PUT", f"/{index}/_block/write")
         required = ("acknowledged", "shards_acknowledged")
         if not all(ack.get(key) is True for key in required):
-            raise CatalogBuildError("catalog_shadow_write_block_unverified")
+            raise CatalogBuildError("catalog_index_write_block_unverified")
     if not _blocked(client, index):
-        raise CatalogBuildError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_index_write_block_unverified")

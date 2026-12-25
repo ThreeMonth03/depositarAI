@@ -339,12 +339,12 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
 class PublicEntryModeRuntimeTests(PublicEntryUpdatesRuntimeFixture):
     counter_observer = True
     mode_settings: ClassVar[dict[str, int | dict[str, int]]] = {
-        "session_limit": 2,
+        "session_per_guest": 2,
         "tightened_quotas": {
             "quota_per_guest": 1,
             "quota_per_network": 2,
             "quota_global": 8,
-            "session_limit": 1,
+            "session_per_guest": 1,
             "session_per_network": 4,
             "session_global": 16,
         },

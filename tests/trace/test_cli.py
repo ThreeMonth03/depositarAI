@@ -313,7 +313,7 @@ class CLITests(unittest.TestCase):
             "climate",
             "--bundle",
             str(bundle),
-            "--manifest",
+            "--expected-manifest-sha256",
             manifest,
         ]
 

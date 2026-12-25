@@ -639,7 +639,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 redirect_stderr(StringIO()) as shown,
                 self.assertRaises(SystemExit) as stopped,
             ):
-                cli.main(["sync", "--state-root", "/state", *options])
+                cli.main(["stage-catalog", "--state-root", "/state", *options])
             self.assertEqual(2, stopped.exception.code)
             self.assertIn(message, shown.getvalue())
             self.assertNotIn("geheim", shown.getvalue())
@@ -674,7 +674,9 @@ class ProductLifecycleTests(unittest.TestCase):
             ),
             patch("builtins.print") as output,
         ):
-            self.assertEqual(1, cli.main(["sync", "--state-root", "/state"]))
+            self.assertEqual(
+                1, cli.main(["stage-catalog", "--state-root", "/state"])
+            )
         printed = output.call_args.args[0]
         self.assertNotIn("private-response-not-for-output", printed)
         self.assertEqual(
@@ -715,7 +717,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 ):
                     self.assertEqual(
                         1,
-                        cli.main(["sync", "--state-root", "/state"]),
+                        cli.main(["stage-catalog", "--state-root", "/state"]),
                     )
                 render.assert_not_called()
                 self.assertEqual(
@@ -787,7 +789,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 ):
                     self.assertEqual(
                         1,
-                        cli.main(["sync", "--state-root", "/state"]),
+                        cli.main(["stage-catalog", "--state-root", "/state"]),
                     )
                 printed = output.call_args.args[0]
                 self.assertNotIn("private-response-not-for-output", printed)

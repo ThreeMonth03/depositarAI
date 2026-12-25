@@ -1,6 +1,6 @@
 # The listener for visitors, on top of the site in values.yaml.
-cutover:
-  office:
+entry:
+  proxy:
     enabled: true
     bindAddress: 192.0.2.7
     bindPort: 9443
