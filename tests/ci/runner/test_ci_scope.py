@@ -177,15 +177,23 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             "CI_BASE_SHA": "a" * 40,
             "CI_HEAD_SHA": "b" * 40,
         }
+        commits = b"b" * 40 + b"\n" + b"a" * 40
         for error in (OSError(), subprocess.TimeoutExpired("git", 10)):
-            with self.subTest(error=type(error).__name__):
-                with patch.object(
-                    changed_paths.subprocess, "run", side_effect=error
+            for command, answers in (
+                ("rev-parse", [error]),
+                ("diff", [commits, error]),
+            ):
+                with (
+                    self.subTest(command=command, error=type(error).__name__),
+                    patch.object(
+                        changed_paths.subprocess,
+                        "check_output",
+                        side_effect=answers,
+                    ) as git,
                 ):
-                    self.assertEqual(
-                        self.scope.JOBS,
-                        self.scope.changed_jobs(environment, cwd=ROOT),
-                    )
+                    jobs = self.scope.changed_jobs(environment, cwd=ROOT)
+                    self.assertEqual(git.call_args.args[0][1], command)
+                    self.assertEqual(self.scope.JOBS, jobs)
 
     def test_real_git_diff_covers_whole_pr_deletions_and_renames(self):
         # Git only, inside a disposable repository; no Docker or remote calls.

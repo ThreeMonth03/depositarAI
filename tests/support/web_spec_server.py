@@ -52,7 +52,23 @@ def static_reply(files, method, path):
     return 200, files[path]
 
 
-def site(backend):
+async def slot_control(slot: web_fixture.SearchSlot, method: str, path: str):
+    """Wait for admission or release the holder on the fixture loop."""
+    if method == "GET" and path == "/__fixture/slot/started":
+        try:
+            async with asyncio.timeout(10):
+                await slot.started.wait()
+        except TimeoutError:
+            return 408
+    elif method == "POST" and path == "/__fixture/slot/release":
+        if slot.started.is_set():
+            slot.release.set()
+    else:
+        return 404
+    return 204
+
+
+def site(backend, slot: web_fixture.SearchSlot | None = None):
     """Answer like nginx: files from the build, and the BFF behind them."""
     files = {
         f"/{path.relative_to(DIST)}": path
@@ -70,6 +86,17 @@ def site(backend):
         send = with_headers(send, [*fixed, (b"cache-control", cache)])
         if scope["type"] == "lifespan" or path.startswith(BACKEND_PATHS):
             await backend(scope, receive, send)
+            return
+        if slot and path.startswith("/__fixture/slot/"):
+            status = await slot_control(slot, scope["method"], path)
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": status,
+                    "headers": [],
+                }
+            )
+            await send({"type": "http.response.body", "body": b""})
             return
         status, file = static_reply(files, scope["method"], path)
         kind = mimetypes.guess_type(file)[0] or "application/octet-stream"
@@ -94,7 +121,11 @@ async def main():
         f"http://127.0.0.1:{listener.getsockname()[1]}"
         for listener in listeners
     )
-    apps = [web_fixture.conversation(), site(web_fixture.website(origin, api))]
+    slot = web_fixture.SearchSlot()
+    apps = [
+        web_fixture.conversation(slot),
+        site(web_fixture.website(origin, api), slot),
+    ]
     servers = [
         uvicorn.Server(
             uvicorn.Config(app, access_log=False, log_level="warning")

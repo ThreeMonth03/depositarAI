@@ -7,11 +7,11 @@ async function submit(page: Page, query: string) {
   await page.getByRole("button", { name: "送出搜尋" }).click();
 }
 
-/** The fixture holds the sole turn slot for six seconds for this query. */
-async function holdSlot(
-  page: Page,
+/** Keep the slot until the competing turn has received its reply. */
+async function withHeldSlot<T>(
   request: APIRequestContext,
   origin: string,
+  compete: () => Promise<T>,
 ) {
   const headers = { Origin: origin };
   const session = await request.post("/api/session", { headers, data: {} });
@@ -22,9 +22,18 @@ async function holdSlot(
     data: { query: "佔用名額", version: 0 },
     timeout: 20_000,
   });
-  await page.waitForTimeout(1_000);
-  // A function, because an async function would wait for a promise.
-  return () => holder;
+  try {
+    const started = await request.get("/__fixture/slot/started");
+    expect(started.status()).toBe(204);
+    return await compete();
+  } finally {
+    const [released, held] = await Promise.all([
+      request.post("/__fixture/slot/release"),
+      holder,
+    ]);
+    expect(released.status()).toBe(204);
+    expect(held.status()).toBe(200);
+  }
 }
 
 test("a full queue still shows the help numbers", async ({
@@ -33,10 +42,11 @@ test("a full queue still shows the help numbers", async ({
   baseURL,
 }) => {
   await page.goto("/");
-  const held = await holdSlot(page, request, baseURL!);
-  const response = page.waitForResponse("**/api/turn");
-  await submit(page, "自殺率");
-  const { result } = await (await response).json();
+  const result = await withHeldSlot(request, baseURL!, async () => {
+    const response = page.waitForResponse("**/api/turn");
+    await submit(page, "自殺率");
+    return (await (await response).json()).result;
+  });
   expect(result.status).toBe("degraded");
   expect(result.search.applied_conditions).toBeNull();
   expect(result.search.relevant_count).toBeNull();
@@ -48,7 +58,6 @@ test("a full queue still shows the help numbers", async ({
   await expect(latest.locator(".applied-item")).toHaveCount(0);
   await expect(latest.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
   await expect(page.locator(".help-note")).toHaveCount(1);
-  await held();
 });
 
 test("a full queue retries a follow-up with its filters", async ({
@@ -62,17 +71,17 @@ test("a full queue retries a follow-up with its filters", async ({
   const conditions = latest.locator(".applied-item");
   await expect(conditions).toHaveText(["資料涵蓋與 2024 年重疊"]);
 
-  const held = await holdSlot(page, request, baseURL!);
-  const busy = page.waitForResponse("**/api/turn");
-  await submit(page, "只要 CSV");
-  const refusal = await busy;
-  expect(refusal.status()).toBe(429);
-  expect((await refusal.json()).error.code).toBe("busy");
-  await expect(page.getByRole("status")).toContainText("搜尋服務忙碌");
-  await expect(page.locator(".progress-hint")).toContainText("自動重試");
-  await expect(conditions).toHaveText(["資料涵蓋與 2024 年重疊"]);
+  await withHeldSlot(request, baseURL!, async () => {
+    const busy = page.waitForResponse("**/api/turn");
+    await submit(page, "只要 CSV");
+    const refusal = await busy;
+    expect(refusal.status()).toBe(429);
+    expect((await refusal.json()).error.code).toBe("busy");
+    await expect(page.getByRole("status")).toContainText("搜尋服務忙碌");
+    await expect(page.locator(".progress-hint")).toContainText("自動重試");
+    await expect(conditions).toHaveText(["資料涵蓋與 2024 年重疊"]);
+  });
 
-  expect((await held()).status()).toBe(200);
   await expect(conditions).toHaveText([
     "資料涵蓋與 2024 年重疊",
     "至少列有 CSV",
