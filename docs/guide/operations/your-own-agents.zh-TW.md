@@ -225,22 +225,36 @@ agents choose extensions.yaml messages.yaml
 以下範例會拒絕含有不明數字的回答，也就是訊息和結果中都沒有的數字。請存成 `my_agent.py`，並在代理的設定中加上 `class: my_agent.Careful`：
 
 ```python
-import re
-
-from depositarai.extension import Agent
-
-NUMBER = r"\d+(?:\.\d+)?"
+from depositarai.extension import Agent, Turn
 
 
 class Careful(Agent):
-    def answer(self, turn):
-        results = [step.result for step in turn.steps]
-        found = f"{turn.message} {turn.previous} {turn.now} {results}"
-        for number in re.findall(NUMBER, turn.reply):
-            if number not in re.findall(NUMBER, found):
-                raise ValueError(f"no tool returned {number}")
-        note = "（由程式換算）" if turn.language == "zh" else " (computed)"
-        return turn.reply + note
+    def answer(self, turn: Turn) -> str:
+        if turn.language == "zh":
+            units = {"metre": "公尺", "foot": "英尺", "mile": "英里"}
+            sentence = "{}約為 {}。（由程式換算）"
+            between, gap = " 或 ", ""
+            failed, empty = "這次換算失敗。", "沒有換算結果。"
+        else:
+            units = {"metre": "m", "foot": "ft", "mile": "mi"}
+            sentence = "{} is about {}. (computed)"
+            between, gap = " or ", " "
+            failed, empty = "Conversion failed.", "No conversion."
+
+        sentences = []
+        for step in turn.steps:
+            if step.error or "rows" not in step.result:
+                sentences.append(failed)
+                continue
+            unit = step.input["unit"]
+            source = f"{step.input['length']} {units[unit]}"
+            values = [
+                f"{length} {units[name]}"
+                for name, length in step.result["rows"]
+                if name != unit
+            ]
+            sentences.append(sentence.format(source, between.join(values)))
+        return gap.join(sentences) or empty
 ```
 
 | `turn` 的欄位 | 說明 |
@@ -447,4 +461,4 @@ agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": nu
 - **有些程式在執行期間會讓整個網站停住**，例如很慢的正規表達式或非常大量的計算。用盡記憶體的程式也是如此。這類工作請放在獨立的程式中執行，再由工具向它查詢。
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由自訂檢查拒絕。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
-<!-- English: a465d0794a0e -->
+<!-- English: 9a69e80e7a52 -->

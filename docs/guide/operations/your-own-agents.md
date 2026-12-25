@@ -248,25 +248,42 @@ answer before a visitor sees it. The method `answer` returns the words for the p
 `ValueError`, the message goes to the search. For many messages, the visitor then only reads that the
 search needs a subject. So if your class can say what the tools found, return that instead.
 
-This example refuses an answer with a number that no message and no result contains. Write it into `my_agent.py`, and add `class: my_agent.Careful` to the agent:
+For 3 feet, the model could say "3 feet are 3 metres" even though the table says 0.914 metres.
+Here `answer` writes one sentence for each call to `convert`. It takes the length and unit from
+the call and the other two lengths from the table. Write this into `my_agent.py` and add
+`class: my_agent.Careful` to the agent.
 
 ```python
-import re
-
-from depositarai.extension import Agent
-
-NUMBER = r"\d+(?:\.\d+)?"
+from depositarai.extension import Agent, Turn
 
 
 class Careful(Agent):
-    def answer(self, turn):
-        results = [step.result for step in turn.steps]
-        found = f"{turn.message} {turn.previous} {turn.now} {results}"
-        for number in re.findall(NUMBER, turn.reply):
-            if number not in re.findall(NUMBER, found):
-                raise ValueError(f"no tool returned {number}")
-        note = "（由程式換算）" if turn.language == "zh" else " (computed)"
-        return turn.reply + note
+    def answer(self, turn: Turn) -> str:
+        if turn.language == "zh":
+            units = {"metre": "公尺", "foot": "英尺", "mile": "英里"}
+            sentence = "{}約為 {}。（由程式換算）"
+            between, gap = " 或 ", ""
+            failed, empty = "這次換算失敗。", "沒有換算結果。"
+        else:
+            units = {"metre": "m", "foot": "ft", "mile": "mi"}
+            sentence = "{} is about {}. (computed)"
+            between, gap = " or ", " "
+            failed, empty = "Conversion failed.", "No conversion."
+
+        sentences = []
+        for step in turn.steps:
+            if step.error or "rows" not in step.result:
+                sentences.append(failed)
+                continue
+            unit = step.input["unit"]
+            source = f"{step.input['length']} {units[unit]}"
+            values = [
+                f"{length} {units[name]}"
+                for name, length in step.result["rows"]
+                if name != unit
+            ]
+            sentences.append(sentence.format(source, between.join(values)))
+        return gap.join(sentences) or empty
 ```
 
 | Field of `turn` | Meaning |
@@ -427,8 +444,8 @@ is a tool like one of your own.
 - **The page shows a table** if the server returns `structuredContent` with a list of rows, and the
   rows fit into the [limits](#limits). The model alone reads everything else, such as texts and links.
   Images, sounds and files are left out.
-- **Without a table, the visitor sees only the words of the model.** So let
-  [a check](#check-an-answer) such as `Careful` compare the numbers in them with the result.
+- **Without a table, the visitor sees only the answer.** If you know the form of the result,
+  [write the answer](#check-an-answer) from it as `Careful` does for conversions.
 - **If the server needs a key,** put it into a file [as above](#ask-another-service), here
   `maps_service_key`, before you start the command. The server gets it as
   `Authorization: Bearer`. There is no other way to log in. The command then also prints
