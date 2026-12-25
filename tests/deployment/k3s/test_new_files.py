@@ -349,6 +349,17 @@ class BadNightTests(NewFilesFixture):
                 self.assertEqual("files_" + reason, last_run["reason"])
                 self.assertIn("files-of-new-datasets", last_run["next_step"])
 
+    def test_one_dataset_with_broken_files_does_not_end_the_night(self):
+        broken = [*map(file_entry, (2, 3, 4))]
+        self.add_files(*broken)
+        self.add_files(file_entry(1))
+        gone = source.MetadataSourceError("", code="source_http_status")
+        self.contents |= {entry["url"]: gone for entry in broken}
+        result, _ = self.night()
+        files = result["files"]
+        self.assertEqual((1, 3), (files["read"], files["failed"]))
+        self.assertNotIn("stopped_by", files)
+
     def test_a_reader_that_ends_itself_gets_the_time_to_come_back(self):
         self.add_files(file_entry(1), file_entry(2))
 
@@ -650,7 +661,7 @@ def names(due):
     return [resource["name"] for _, resource, _ in due]
 
 
-def test_the_latest_changes_come_first_and_each_dataset_keeps_its_room():
+def test_each_dataset_gets_its_turn_and_keeps_its_room():
     today = date(2026, 12, 15)
     files = entries(
         [file_entry(number) for number in range(1, 6)],
@@ -663,7 +674,7 @@ def test_the_latest_changes_come_first_and_each_dataset_keeps_its_room():
         ]
     }
     due = new_files.waiting(files, texts, {}, today)
-    assert names(due) == ["File 7", "File 9", "File 6", "File 5", "File 4"]
+    assert names(due) == ["File 7", "File 9", "File 5", "File 6", "File 4"]
 
 
 @pytest.mark.parametrize(

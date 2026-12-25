@@ -217,6 +217,12 @@ def test_only_the_named_services_can_be_reached(
             "agents check found",
             "wrong: tools.place: the site has no module yaml",
         ),
+        (lambda f: f.chmod(0o777), "may change /", ""),
+        (
+            lambda f: (f / "my_words.py").chmod(0o666),
+            "my_words.py",
+            "",
+        ),
         (lambda f: (f / "more").mkdir(), "more can't go to the site", ""),
         (lambda f: (f / "資料.csv").touch(), "資料.csv can't go", ""),
         (

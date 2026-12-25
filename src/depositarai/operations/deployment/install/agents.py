@@ -2,6 +2,7 @@
 
 import json
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -24,12 +25,19 @@ def read(folder):
     # `install --help` works without the tools of the release.
     import yaml
 
-    file = Path(folder) / SETTINGS
+    folder = Path(folder)
+    for path in (folder, *folder.glob("*")):
+        # This account runs the files, and it may change the whole site.
+        _require(
+            not (path.exists() and path.stat().st_mode & stat.S_IWOTH),
+            f"every account of this machine may change {path}",
+        )
+    file = folder / SETTINGS
     check = [sys.executable, inputs.ROOT / "scripts/depositarai.py"]
     ended = subprocess.run([*check, "agents", "check", file], check=False)
     _require(not ended.returncode, "agents check found the mistakes above")
     files = {}
-    for path in Path(folder).iterdir():
+    for path in folder.iterdir():
         if path.name.startswith(".") or path.name == "__pycache__":
             continue
         _require(

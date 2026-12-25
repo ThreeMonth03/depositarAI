@@ -109,9 +109,9 @@ limit writes it again.
 
 The search also finds words that are only in a file: the column names of a CSV file, and the
 beginning of a PDF file. So each night, the refresh downloads up to 30 files whose text isn't in the
-catalog yet. The files that changed last come first. A site that you [installed](install.md)
-yourself has none of these texts until you turn the refresh on. For 5,000 files, it then needs about
-half a year.
+catalog yet. Each dataset gets one file before any gets its second, and the files that changed last
+come first. A site that you [installed](install.md) yourself has none of these texts until you turn
+the refresh on. For 5,000 files, it then needs about half a year.
 
 A problem with one file doesn't change the rest of the night. If the new catalog can't be built with
 the new texts, that night is lost, and the next one goes without files. The same file gets three
