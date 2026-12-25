@@ -25,6 +25,7 @@ import pytest
 
 from depositarai import eligibility, private_io
 from depositarai.api.retrieval.index import load_binding
+from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.catalog import embedding, policy
 from depositarai.catalog.build import identity
 from depositarai.catalog.bundle import CatalogBundle
@@ -839,6 +840,30 @@ class RefreshFixture(unittest.TestCase):
 
 
 class RefreshTests(RefreshFixture):
+    def test_only_a_new_file_size_reaches_the_routed_catalog(self):
+        self.extent(EXTENT_A)
+        file: dict[str, str | int] = {
+            "name": "samples.csv",
+            "format": "CSV",
+            "size": 100,
+        }
+        self.rows[0]["resources"] = [file]
+        self.assertEqual(self.run_window()["status"], "refreshed")
+        file["size"] = 120
+        result = self.run_window(day=16)
+        self.assertEqual(result["status"], "refreshed")
+        self.assertEqual(
+            result["diff"], {"added": 0, "missing": 0, "changed": 1}
+        )
+        active = self.state()["active"]
+        display = catalog_display_metadata(
+            Path(active["bundle_path"]), active["manifest"]
+        )
+        [resource] = display[self.rows[0]["id"]]["resources"]
+        self.assertEqual(resource["size"], 120)
+        file["size"] = "120.0"
+        self.assertEqual(self.run_window(day=17)["status"], "unchanged")
+
     def test_refresh_validates_the_active_catalog_once_before_sync(self):
         active = self.cfg["seed"]["manifest"]
         self.extent(EXTENT_A)

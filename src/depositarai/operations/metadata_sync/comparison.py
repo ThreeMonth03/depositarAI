@@ -42,6 +42,7 @@ def _search_conditions(bundle, identifier):
     # Filters also depend on values outside the indexed document, such
     # as isopen. Normalize the extent before comparing or approving it.
     values = dict(found)
+    values["presentation"] = bundle.presentation.get(identifier)
     values["extent"] = _extent_key(found.get("extent", spatial.UNKNOWN))
     # The digest of an approval is written as JSON, which has no dates.
     values["dated_versions"] = tuple(

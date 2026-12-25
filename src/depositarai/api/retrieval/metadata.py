@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 
 from depositarai.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
 from depositarai.catalog.choices import CHOICES, Text
+from depositarai.catalog.display import edition_labels, file_urls
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import (
@@ -272,17 +273,6 @@ def derived_summary(document, metadata):
     )
 
 
-def file_urls(resource):
-    """Read actual file URLs, excluding a generated resource landing page."""
-    return tuple(
-        stripped
-        for url in (resource.get("url"), *resource.get("alternate_urls", ()))
-        if isinstance(url, str)
-        and len(url) <= DISPLAY_STRING_LIMITS["resource_url"]
-        and (stripped := url.strip())
-    )
-
-
 def _basename(url):
     try:
         path = urlsplit(url).path
@@ -320,16 +310,6 @@ def _filename_years(names, modified):
     return sorted(year for year in years if year <= 2099)
 
 
-def _edition_labels(values):
-    return sorted(
-        {
-            unicodedata.normalize("NFKC", str(value)).casefold().strip()
-            for value in values
-            if type(value) in (str, int) and str(value).strip()
-        }
-    )
-
-
 def _editions(document, metadata, resources, names):
     title = unicodedata.normalize("NFKC", document["title"])
     markers = (
@@ -338,7 +318,7 @@ def _editions(document, metadata, resources, names):
         for match in _EDITION.finditer(text.casefold())
         if match["label"] is not None
     )
-    return _edition_labels(
+    return edition_labels(
         (
             *metadata.get("edition", ()),
             *(item for row in resources for item in row.get("edition", ())),

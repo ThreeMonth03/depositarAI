@@ -11,6 +11,7 @@ import stat
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field as data_field
 from datetime import date
 from functools import cached_property
 from pathlib import Path
@@ -58,16 +59,11 @@ from .policy import (
     inferred_region_text,
     valid_bundle_builder,
 )
+from .presentation import presentation_digest
 
 MANIFEST_NAME = "bundle-manifest.json"
-
-
 DOCUMENTS_NAME = "fess-documents.jsonl.gz"
-
-
 RESOURCE_CONTEXT_NAME = "resource-context.v1.jsonl.gz"
-
-
 ARTIFACT_NAMES = (
     "source.jsonl.gz",
     "corpus.v2.jsonl.gz",
@@ -75,26 +71,14 @@ ARTIFACT_NAMES = (
     RESOURCE_CONTEXT_NAME,
 )
 
-
 MAX_MANIFEST_BYTES = 64 * 1024
-
-
 MAX_ARTIFACT_FILE_BYTES = 64 * 1024 * 1024
-
-
 MAX_ARTIFACT_EXPANDED_BYTES = 128 * 1024 * 1024
-
-
 MAX_DOCUMENT_EXPANDED_BYTES = 128 * 1024 * 1024
-
-
 MAX_DOCUMENT_LINE_BYTES = 2 * 1024 * 1024
-
-
 DATASET_ID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 )
-
 
 _MANIFEST_KEYS = frozenset(
     (
@@ -111,7 +95,6 @@ _MANIFEST_KEYS = frozenset(
     )
 )
 
-
 _ARTIFACT_KEYS = frozenset(
     (
         "sha256",
@@ -122,7 +105,6 @@ _ARTIFACT_KEYS = frozenset(
         "media_type",
     )
 )
-
 
 _DOCUMENT_FIELDS = frozenset(
     (
@@ -154,7 +136,6 @@ _DOCUMENT_FIELDS = frozenset(
         "virtual_host",
     )
 )
-
 
 CATALOG_MANIFEST_POLICY = {
     "input": {
@@ -953,7 +934,11 @@ def _bound_row(
     verify_membership: bool,
     recipe_version: Optional[int],
 ) -> tuple[
-    dict[str, Any], list[dict[str, Any]], Mapping[str, Any], Mapping[str, Any]
+    dict[str, Any],
+    list[dict[str, Any]],
+    Mapping[str, Any],
+    Mapping[str, Any],
+    str,
 ]:
     source, corpus, document, context_row = _parse_row(
         source_line, corpus_line, document_line, context_line
@@ -970,7 +955,8 @@ def _bound_row(
     )
     if any(text not in document["content"] for text in files):
         raise BundleError("catalog indexed content omits resource enrichment")
-    return document, contexts, corpus, source
+    digest = presentation_digest(corpus, source, enrichment)
+    return document, contexts, corpus, source, digest
 
 
 def _frozen_document(
@@ -1335,10 +1321,12 @@ def _load_documents(
     tuple[Mapping[str, Any], ...],
     dict[str, Mapping[str, Any]],
     dict[str, Mapping[str, Any]],
+    dict[str, str],
 ]:
     documents: list[Mapping[str, Any]] = []
     by_url: dict[str, Mapping[str, Any]] = {}
     condition_metadata: dict[str, Mapping[str, Any]] = {}
+    presentation = {}
     dataset_ids = set()
     dataset_id_digest = hashlib.sha256()
     summed_resource_count = 0
@@ -1348,13 +1336,14 @@ def _load_documents(
         artifact_lines[DOCUMENTS_NAME],
         artifact_lines[RESOURCE_CONTEXT_NAME],
     ):
-        document, contexts, corpus, source = _bound_row(
+        document, contexts, corpus, source, digest = _bound_row(
             *row_lines,
             verify_membership=verify_membership,
             recipe_version=recipe_version,
         )
         url = document["url"]
         dataset_id = document["dataset_id"]
+        presentation[dataset_id] = digest
         if url in by_url or dataset_id in dataset_ids:
             raise BundleError("catalog bundle contains duplicate datasets")
         frozen = _frozen_document(document, contexts, manifest["bundle_id"])
@@ -1371,7 +1360,7 @@ def _load_documents(
     if summed_resource_count != manifest["resource_count"]:
         raise BundleError("catalog resource count differs from its manifest")
     _validate_extent_totals(condition_metadata, manifest)
-    return tuple(documents), by_url, condition_metadata
+    return tuple(documents), by_url, condition_metadata, presentation
 
 
 def _validate_extent_totals(documents, manifest):
@@ -1401,6 +1390,7 @@ class CatalogBundle:
     recipe_version: Optional[int] = None
     embedding_identity: Optional[RecordedEmbeddingIdentity] = None
     source_records_sha256: str = ""
+    presentation: Mapping[str, str] = data_field(default_factory=dict)
 
     @cached_property
     def ids_by_choice(self) -> dict[str, dict[tuple[str, ...], list[str]]]:
@@ -1454,7 +1444,7 @@ class CatalogBundle:
         artifact_lines, embedding_identity = _load_artifact_lines(
             directory, manifest
         )
-        documents, by_url, condition_metadata = _load_documents(
+        documents, by_url, condition_metadata, presentation = _load_documents(
             artifact_lines,
             manifest,
             verify_membership=verify_membership,
@@ -1470,6 +1460,7 @@ class CatalogBundle:
             documents=documents,
             by_url=MappingProxyType(by_url),
             condition_metadata=MappingProxyType(condition_metadata),
+            presentation=MappingProxyType(presentation),
             recipe_version=recipe_version,
             embedding_identity=embedding_identity,
             source_records_sha256=source_digest.hexdigest(),

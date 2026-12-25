@@ -11,7 +11,6 @@ from types import MappingProxyType
 
 from depositarai import eligibility
 from depositarai.api.shared import setup_faults
-from depositarai.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.catalog.bundle import (
     MAX_ARTIFACT_EXPANDED_BYTES,
@@ -20,6 +19,7 @@ from depositarai.catalog.bundle import (
     _read_manifest,
     _secure_gzip_lines,
 )
+from depositarai.catalog.presentation import display_row
 from depositarai.serialization import strict_json
 
 _bundle_lock = threading.Lock()
@@ -74,65 +74,6 @@ def _verified_corpus(path, manifest_sha256):
     return _verified_rows(path, manifest_sha256, "corpus.v2.jsonl.gz")
 
 
-def _resource_identity(resource):
-    return str(resource.get("id") or "").strip().casefold() or (
-        resource.get("name") or "",
-        resource.get("url") or "",
-    )
-
-
-def _display_string(value, limit):
-    return value if isinstance(value, str) and len(value) <= limit else None
-
-
-def _display_editions(raw):
-    return tuple(
-        value
-        for field in ("version", "edition")
-        if type(value := raw.get(field)) in (str, int)
-        and len(str(value)) <= DISPLAY_STRING_LIMITS["list_item"]
-    )
-
-
-def _display_resource(resource, raw):
-    return MappingProxyType(
-        {
-            **resource,
-            "file_name": _display_string(
-                raw.get("file_name"), DISPLAY_STRING_LIMITS["resource_name"]
-            ),
-            "edition": _display_editions(raw),
-            "alternate_urls": tuple(
-                _display_string(
-                    raw.get(field), DISPLAY_STRING_LIMITS["resource_url"]
-                )
-                for field in ("original_url", "ckan_url", "cache_url")
-            ),
-        }
-    )
-
-
-def _display_row(row, source):
-    original = {
-        _resource_identity(resource): resource
-        for resource in source.get("resources") or ()
-    }
-    resources = tuple(
-        _display_resource(
-            resource, original.get(_resource_identity(resource), {})
-        )
-        for resource in row["resources"]
-    )
-    return MappingProxyType(
-        {
-            "remarks": row["remarks"],
-            "process_step": row["process_step"],
-            "edition": _display_editions(source),
-            "resources": resources,
-        }
-    )
-
-
 @lru_cache(maxsize=1)
 def catalog_display_metadata(path, manifest_sha256):
     """Read presentation evidence from the already validated bundle."""
@@ -140,7 +81,7 @@ def catalog_display_metadata(path, manifest_sha256):
     corpus = _verified_corpus(path, manifest_sha256)
     return MappingProxyType(
         {
-            row["dataset_id"]: _display_row(row, raw)
+            row["dataset_id"]: display_row(row, raw)
             for row, raw in zip(corpus, source, strict=True)
         }
     )

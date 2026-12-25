@@ -5,20 +5,20 @@ import unicodedata
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from depositarai.eligibility import DATASET_ID
-from depositarai.site import SITE
+from depositarai.catalog.presentation import (
+    DOI_TEXT,
+    DOI_WRAPPER,
+    declared_identifiers,
+)
+from depositarai.catalog.presentation import public_key as _key
 
 MAX_PUBLIC_KEYS = 3
 
-_DOI_TEXT = r"10\.[0-9]{4,9}/[a-z0-9._/%~+;()-]+"
-_DOI = re.compile(_DOI_TEXT, re.I | re.ASCII)
-_DOI_WRAPPER = r"(?:https?://(?:dx\.)?doi\.org/|doi:)"
-_DOI_PREFIX = re.compile("^" + _DOI_WRAPPER, re.I)
-_ARK = re.compile(r"ark:/?[0-9]+/[a-z0-9._/%~+-]+", re.I | re.ASCII)
+
 # Match whole tokens, including filename and path separators. CJK text can
 # directly adjoin an ASCII key. A DOI suffix can also include parentheses.
 _TOKEN = re.compile(
-    rf"{_DOI_WRAPPER}?{_DOI_TEXT}(?![a-z0-9_./%~@+-])"
+    rf"{DOI_WRAPPER}?{DOI_TEXT}(?![a-z0-9_./%~@+-])"
     r"|(?:https?://|(?:ark|doi):)?[a-z0-9_./%~@+-]+",
     re.I | re.ASCII,
 )
@@ -31,28 +31,6 @@ class PublicKey:
     value: str
     kind: str
     dataset_id: str
-
-
-def _key(value):
-    if DATASET_ID.fullmatch(value.lower()):
-        return value.lower()
-    if value.startswith(SITE.address + "/dataset/"):
-        return value.removeprefix(SITE.address)
-    doi = _DOI_PREFIX.sub("", value, count=1)
-    return doi.lower() if _DOI.fullmatch(doi) else value
-
-
-def declared_identifiers(source):
-    """Read only explicit dataset-level persistent identifiers."""
-    ark = source.get("ark")
-    if isinstance(ark, str) and len(ark) <= 256 and _ARK.fullmatch(ark):
-        yield ark, "ark"
-    for field in ("doi", "url"):
-        value = source.get(field)
-        if isinstance(value, str) and len(value) <= 256:
-            doi = _DOI_PREFIX.sub("", value, count=1)
-            if _DOI.fullmatch(doi):
-                yield doi, "doi"
 
 
 def public_key_index(documents, source_records):
