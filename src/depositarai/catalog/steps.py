@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
-from . import language, policy, regions, spatial
+from . import language, regions, spatial
 
 
 @dataclass(frozen=True)
@@ -109,15 +109,4 @@ class County(Step):
         )
 
 
-class Period(Step):
-    field = "derived_coverage"
-    since = 1
-
-    def given(self, catalog):
-        return catalog["temporal"]["status"] != "absent"
-
-    def find(self, record):
-        return policy.derived_coverage(record.catalog)
-
-
-STEPS: tuple[Step, ...] = (Places(), Language(), County(), Period())
+STEPS: tuple[Step, ...] = (Places(), Language(), County())

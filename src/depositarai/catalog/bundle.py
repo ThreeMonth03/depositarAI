@@ -218,6 +218,9 @@ CATALOG_MANIFEST_POLICY = {
 }
 
 
+# Catalogs before version 3 have this field. Nothing reads it.
+_OLD_FIELDS = {"derived_coverage"}
+
 _NORMALIZATION_COUNTERS = frozenset(
     {
         "html_fields_cleaned",
@@ -763,6 +766,7 @@ def _validate_source_and_corpus(
         not isinstance(corpus, Mapping)
         or set(corpus)
         - {"extent", "spatial_issues", *(step.field for step in steps.STEPS)}
+        - _OLD_FIELDS
         != _CORPUS_KEYS
         or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
         or corpus.get("visibility") != "public"

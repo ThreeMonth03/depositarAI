@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from calendar import monthrange
 from collections.abc import Mapping
-from datetime import date
 from typing import Literal, get_args
 
 CATALOG_LABEL = "depositar-public-dataset"
@@ -35,118 +33,6 @@ def inferred_region_text(regions):
         region[field] for region in regions for field in ("county", "town")
     )
     return "推定地區 " + " ".join(names) if names else ""
-
-
-_YEAR_TEXT = r"(?:19[5-9][0-9]|20[0-9]{2})"
-_ENDPOINT = (
-    _YEAR_TEXT + r"(?:-[0-9]{1,2}(?:-[0-9]{1,2})?"
-    r"|年(?:[0-9]{1,2}月(?:[0-9]{1,2}日)?)?)?"
-)
-_RANGE = (
-    r"(?<![0-9A-Za-z./+-])(?P<start>" + _ENDPOINT + r")"
-    r"\s*(?:[-~～〜–—至到]|\bto\b)\s*(?P<end>" + _ENDPOINT + r")"
-    r"(?![0-9A-Za-z/+]|[.-][0-9])"
-)
-_GREGORIAN_RANGE = re.compile(_RANGE, re.IGNORECASE)
-_COVERAGE_RANGE = re.compile(
-    r"(?:資料涵蓋(?:期間|時間)?|涵蓋期間|涵蓋時間|觀測期間|資料期間|"
-    r"時間範圍|\b(?:temporal\s+coverage|coverage\s+(?:period|dates)|"
-    r"observation\s+period|data\s+(?:coverage|span))\b)"
-    r"\s*(?:(?:為|自|從|from)\s*)?[:：]?\s*"
-    r"(?:(?:為|自|從|from)\s*)?" + _RANGE,
-    re.IGNORECASE,
-)
-_INDEPENDENT_YEAR = re.compile(r"(?<![0-9A-Za-z])[0-9]{4}(?![0-9A-Za-z])")
-_TITLE_AMBIGUITY = re.compile(
-    r"民國|年度|學年|學期|計[畫劃]|預測|預估|推估|未來|出版|發行|"
-    r"版[本次]|\b(?:copyright|edition|fiscal|forecast|projection|"
-    r"scenario|version)\b",
-    re.IGNORECASE,
-)
-_LINK_TEXT = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
-
-
-def _period_endpoint(text):
-    parts = tuple(map(int, re.findall(r"[0-9]+", text)))
-    year, month, day = (parts + (1, 1))[:3]
-    first = date(year, month, day)
-    if len(parts) == 1:
-        return str(year), "year", first, date(year, 12, 31)
-    if len(parts) == 2:
-        last = date(year, month, monthrange(year, month)[1])
-        return first.isoformat()[:7], "month", first, last
-    return first.isoformat(), "day", first, first
-
-
-def _candidate_period(matches, latest, *, source):
-    pairs = {(match["start"], match["end"]) for match in matches}
-    try:
-        candidates = {
-            (_period_endpoint(start), _period_endpoint(end))
-            for start, end in pairs
-        }
-    except ValueError:
-        return None
-    if len(candidates) != 1:
-        return None
-    [(start, end)] = candidates
-    if start[2] > end[3] or end[3].year > latest:
-        return None
-    return {
-        "start": start[0],
-        "end": end[0],
-        "source": source,
-        "start_precision": start[1],
-        "end_precision": end[1],
-    }
-
-
-def _title_period(title, latest):
-    if _TITLE_AMBIGUITY.search(title):
-        return None
-    period = _candidate_period(
-        _GREGORIAN_RANGE.finditer(title), latest, source="title"
-    )
-    if not period:
-        return None
-    first, last = int(period["start"][:4]), int(period["end"][:4])
-    if any(
-        1950 <= int(year) <= 2099 and not first <= int(year) <= last
-        for year in _INDEPENDENT_YEAR.findall(title)
-    ):
-        return None
-    return period
-
-
-def derived_coverage(corpus):
-    """Derive a period from explicit description wording or a title range.
-
-    Keep the publisher's coverage and resource filename years independent.
-    Precision describes the exact portions printed in the source.
-    """
-    modified = corpus["metadata_modified"]
-    if not isinstance(modified, str) or not re.match(r"[0-9]{4}\b", modified):
-        return None
-    latest = int(modified[:4]) + 1
-    title = _title_period(_LINK_TEXT.sub(" ", corpus["title"]), latest)
-    notes = _LINK_TEXT.sub(" ", corpus["notes"])
-    matches = tuple(_COVERAGE_RANGE.finditer(notes))
-    if not matches:
-        return title
-    description = _candidate_period(matches, latest, source="description")
-    if (
-        description
-        and title
-        and any(
-            not (
-                description[key].startswith(title[key])
-                or title[key].startswith(description[key])
-            )
-            for key in ("start", "end")
-        )
-    ):
-        return None
-    return description
 
 
 MAX_CATALOG_LABEL = 512

@@ -101,6 +101,24 @@ def test_a_catalog_from_before_the_step_can_still_be_read(
     assert again.condition_metadata == built.condition_metadata
 
 
+class Period(Scale):
+    field = "derived_coverage"
+
+
+def test_a_catalog_with_the_field_of_a_former_step_can_still_be_read(
+    build, tmp_path, monkeypatch
+):
+    own = steps.STEPS
+    built = build("old", Period())
+    monkeypatch.setattr(steps, "STEPS", own)
+    [folder] = tmp_path.glob("old/bundles/sha256-*")
+    again = CatalogBundle.load(
+        folder, expected_manifest_sha256=built.manifest_sha256
+    )
+    [first, *_] = again.condition_metadata.values()
+    assert "derived_coverage" not in first
+
+
 def test_each_step_belongs_to_a_version_that_exists():
     assert all(1 <= step.since <= RECIPE_VERSION for step in steps.STEPS)
 
