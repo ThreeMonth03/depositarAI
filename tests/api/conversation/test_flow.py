@@ -132,7 +132,7 @@ class Decide(Piece):
             "next": {"reviewed": "judge"},
         },
     )
-    (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan))
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
     yield extensions_from_environment()
     sys.modules.pop("site_steps", None)
 
@@ -375,7 +375,7 @@ def test_invalid_methods_fail_at_start(tmp_path, monkeypatch, code, error):
     )
     plan = rows()
     plan[2]["class"] = "bad_step.Bad"
-    (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan))
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
     try:
         with pytest.raises(SettingsError, match=f"flow.yaml.*judge.*{error}"):
             extensions_from_environment()

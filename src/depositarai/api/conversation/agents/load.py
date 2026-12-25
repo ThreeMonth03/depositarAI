@@ -138,12 +138,12 @@ def _load_flow(folder: Path | None):
         candidate = folder / "flow.yaml"
         if candidate.exists() or candidate.is_symlink():
             path = candidate
+    ours = read_yaml(DEFAULT, None)
     plan = read_yaml(path, None)
-    if isinstance(plan, list) and path != DEFAULT:
-        # Existing sites supplied only the message steps.
-        return _prepare(path, "message", plan), default_summary()
-    if not isinstance(plan, dict) or plan.keys() != {"message", "summary"}:
-        raise SettingsError(f"{path.name}: use message and summary lists")
+    if not isinstance(plan, dict) or not plan or plan.keys() - ours.keys():
+        raise SettingsError(f"{path.name}: use the lists message and summary")
+    # A site only writes down the list that it changes.
+    plan = ours | plan
     return (
         _prepare(path, "message", plan["message"]),
         _prepare(path, "summary", plan["summary"]),

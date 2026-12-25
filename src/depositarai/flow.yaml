@@ -1,6 +1,7 @@
 # What happens to a message, step by step. The first step gets each message.
 # "next" says for each outcome of a step which step comes after it, and "end"
 # sends the reply. api/conversation/flow.py has the base class of all steps.
+# A site can have a flow.yaml of its own, with only the list that it changes.
 message:
   - id: dispatch
     class: depositarai.api.conversation.message.Dispatch

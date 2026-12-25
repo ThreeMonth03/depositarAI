@@ -43,7 +43,8 @@ can return (`Output`) and which models it may ask (`possible_models`).
 
 To change the flow, change an arrow in `flow.yaml`, or write a subclass of `Piece` and name it there.
 When the API starts, it checks that each step gets the type that it takes. An operator can do the same
-without a change in this repository, with a `flow.yaml` beside their `extensions.yaml`.
+without a change in this repository, with a `flow.yaml` beside their `extensions.yaml`. That file
+needs only the list that they change, `message` or `summary`.
 
 This command draws the picture from these files:
 

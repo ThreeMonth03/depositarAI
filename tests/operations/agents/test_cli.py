@@ -401,7 +401,7 @@ class Hours(Piece):
         )
 """)
     (folder / "flow.yaml").write_text(
-        "- {id: hours, class: hours.Hours, next: {answered: end}}"
+        "message: [{id: hours, class: hours.Hours, next: {answered: end}}]"
     )
     try:
         assert run("check")[0] == 0
@@ -414,16 +414,18 @@ class Hours(Piece):
     ("filename", "contents", "error"),
     [
         ("flow.yml", "[]", "use flow.yaml"),
-        ("flow.yaml", "- id: hours\n  class: x\n class: y", "line 3"),
-        ("flow.yaml", "- {id: hours, class: a, 1: wrong}", "remove [1]"),
+        ("flow.yaml", "[]", "use the lists message and summary"),
+        ("flow.yaml", "messages: []", "use the lists message and summary"),
+        ("flow.yaml", "message:\n- id: x\n  class: x\n class: y", "line 4"),
+        ("flow.yaml", "message: [{id: x, class: a, 1: x}]", "remove [1]"),
         (
             "flow.yaml",
-            "- {id: hours, class: builtins.str}",
+            "message: [{id: hours, class: builtins.str}]",
             "no subclass of Piece",
         ),
         (
             "flow.yaml",
-            "- {id: hours, class: a, class: b}",
+            "message: [{id: hours, class: a, class: b}]",
             "class stands twice",
         ),
     ],
