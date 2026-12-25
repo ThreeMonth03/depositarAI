@@ -168,6 +168,20 @@ class BlockedStream(StringIO):
 
 
 class AppEventTests(unittest.TestCase):
+    def test_session_filter_selects_summary_lines_for_deletion(self):
+        output = StringIO()
+        sink = AppEventSink("bff", stream=output)
+        with sink.running():
+            sink.submit(TurnEvent(REQUEST_ID, SESSION_ID, QUESTION))
+            for session in (SESSION_ID, "c" * 64):
+                sink.submit(app_events.OverviewEvent("d" * 32, session, 1))
+            sink.queue.join()
+        search, summary, other = output.getvalue().splitlines()
+        session_id = json.loads(search)["session_id"]
+        self.assertTrue(session_id)
+        self.assertIn(session_id, summary)
+        self.assertNotIn(session_id, other)
+
     def test_feedback_upsert_is_scoped_to_the_turn_and_target(self):
         choices = {}
         helpful = Feedback(1, None, "helpful")

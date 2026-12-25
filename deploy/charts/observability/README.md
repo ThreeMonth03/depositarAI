@@ -9,7 +9,7 @@ at all of it. What the alarms mean is in [Alarms](../../../docs/guide/operations
 | Part | What is in it | Kept for at most | Disk |
 | --- | --- | --- | --- |
 | Prometheus | Numbers without persons: searches, errors, times, countries | 13 months (395 days) | 16 GiB |
-| Q&A Loki | Each search, click and rating as an event | 1 year (365 days) | 24 GiB |
+| Q&A Loki | One event per search, AI summary request, click and rating | 1 year (365 days) | 24 GiB |
 | Access Loki | Signs of abuse, and requests with address and browser if you turn that on | 6 months (180 days) | 16 GiB |
 | Grafana | Its users and settings, and notes in the charts for up to 7 days | – | 2 GiB |
 
