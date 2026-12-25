@@ -19,6 +19,7 @@ from depositarai.api.shared.catalog import (
     catalog_display_metadata,
     sealed_bundle,
 )
+from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.api.shared.identifiers import MAX_PUBLIC_KEYS
 from depositarai.api.shared.model_slots import send_model
 from depositarai.api.shared.peers import service_address
@@ -59,7 +60,6 @@ from depositarai.transport.http import UrllibTransport, _NoRedirect
 from .metadata import card_coverage, card_licence, card_presentation
 from .query import catalog_filter, one_of, retrieval_query
 from .results import (
-    MAX_RETRIEVED,
     METADATA_FIELDS,
     RANKING,
     SEARCHERS,

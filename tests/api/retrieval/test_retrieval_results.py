@@ -12,12 +12,12 @@ from unittest.mock import Mock, patch
 
 from depositarai.api.retrieval import results
 from depositarai.api.retrieval.results import (
-    MAX_RETRIEVED,
     MAX_SNIPPET_CHARS,
     TOP_K,
     ResultError,
     ValidatedSearch,
 )
+from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.query import normalize_query
 from depositarai.operations.shared.paths import repository_root

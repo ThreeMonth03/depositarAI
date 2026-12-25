@@ -10,6 +10,7 @@ from pydantic import (
     model_validator,
 )
 
+from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.api.shared.schemas import OMITTED, StrictModel, with_choices
 from depositarai.catalog.choices import CATALOG_FIELDS, CatalogField
 from depositarai.catalog.errors import UnsafeQueryError
@@ -48,7 +49,6 @@ from depositarai.conditions.query import (
 )
 
 from .metadata import (
-    MAX_CARD_LANGUAGES,
     validate_card_licence,
     validate_card_presentation,
     validate_published_languages,

@@ -10,7 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from depositarai.api.retrieval.results import MAX_RETRIEVED, ValidatedSearch
+from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.shared import backend as backend_module
 from depositarai.api.shared import catalog
 from depositarai.api.shared.backend import (
@@ -19,6 +19,7 @@ from depositarai.api.shared.backend import (
     BackendTimeout,
     LocalBackend,
 )
+from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.resources import canonical_dataset_url, resource_url
 from tests.support.dataset_fixtures import report

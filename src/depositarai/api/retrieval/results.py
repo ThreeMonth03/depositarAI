@@ -9,9 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from depositarai.api.shared.catalog_limits import (
-    MAX_RETRIEVED as MAX_RETRIEVED,
-)
+from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.catalog import spatial
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.policy import INFERRED_LANGUAGES

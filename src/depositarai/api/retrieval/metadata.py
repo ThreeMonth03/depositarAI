@@ -7,9 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from depositarai.api.shared.catalog_limits import (
-    MAX_CARD_LANGUAGES as MAX_CARD_LANGUAGES,
-)
+from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import CHOICES, Text
 from depositarai.catalog.display import edition_labels, file_urls
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
