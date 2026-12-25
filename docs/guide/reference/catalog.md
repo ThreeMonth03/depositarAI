@@ -201,15 +201,22 @@ or template needs a
 
 | `error_code` | What to do |
 | --- | --- |
-| `timeout`, `source_http_5xx`, `source_connection_failed` | The source is slow or away. Try again later. |
+| `timeout`, `source_http_5xx` | The source is slow or away. Try again later. |
+| `source_connection_failed` | The source is away, or there is no such host. Check `address`, and try again later. |
+| `source_http_status` | `http_status` is the answer of the source. After 301 or 302, write the address that your browser ends at into `address`. After 403, the source refuses programs, so ask its administrator. After 404, `address` isn't the [start of a CKAN site](../operations/another-ckan-site.md). |
+| `source_tls_certificate` | This machine doesn't trust the certificate of the source. Often the server doesn't send the whole chain. A browser hides this, so ask the administrator. For a CA of your own, name a file with its certificate in the variable `SSL_CERT_FILE`. |
 | `source_page_missing`, `source_incomplete` | The source sent an incomplete page. Try again later. |
 | `source_count_changed`, `source_content_changed` | Somebody changed datasets during the download. Try again. |
-| `source_record_invalid` | Too many records can't be read, or one isn't public or has no ID. Look at `source_count_checks`. |
+| `source_record_invalid` | Too many records can't be read, or one isn't public or has no ID. `refused_reasons` in `source_count_checks` counts the reasons. |
 | Other `source_…` codes | The source answered in another way than before. Find out what changed there. |
 | `clock_…` | The clock of this machine is wrong or jumped. |
+| `io_failure` | This machine couldn't write or read a file. Look at the space on the disk and at the owner of the folder. |
+| `sync_invalid`, `evidence_invalid` | An option or an earlier result in the folder is wrong. Start again with a new folder. |
+| `unexpected_failure` | We didn't expect this. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) about it. |
 
-`sync` doesn't try again by itself, but the refresh does, up to two more times. The file
-`sync-failure-….json` in the folder keeps the details. If it has
+`sync` doesn't try again by itself, but `install` and the refresh do, up to two more times. The
+file `sync-failure-….json` in the folder keeps the details. For `install`, the file is
+`failure.json`, and the message says where it is. If the file has
 `candidate_publish_started: true`, the fault happened while the result was written, for
 example because the disk was full. Repair that, and run `sync` again before you use a
 bundle.

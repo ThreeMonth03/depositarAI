@@ -24,8 +24,11 @@ nightly refresh refuses too. The [e-mails for k3s](k3s-update.md#the-alarm) come
 before the end.
 
 **Did `install` make your site?** Then the certificates of the entry, the website and the index are
-valid for a year, and each run of the command replaces those that end within 60 days. You need the
-commands on this page only for the listener and the address of the office VM.
+valid for a year, and their CAs for ten years. The command replaces both long before they end, so it
+is enough to [start it twice a year](install.md#renew-the-certificates). You need the commands on
+this page only for the listener and the address of the office VM. If the nightly refresh is on, you
+may also need those for [an ended certificate](#replace-an-ended-certificate-of-the-index) or [a new
+CA](#replace-a-ca) of the index.
 
 ## See what expires
 
@@ -154,6 +157,42 @@ jq '{data}' "$NEW_NODE/before.json" |
   kubectl -n "$SITE_NAMESPACE" patch secret "$INDEX_TLS" --patch-file /dev/stdin
 ```
 
+### Replace an ended certificate of the index
+
+You need this only if the nightly refresh is on, and [`install`](install.md) says that `the
+certificate of the index has ended`. Without the refresh, `install` replaces it by itself.
+
+1. Do [all steps before a repair](recovery.md#before-you-repair-something), and [set the
+   names](install.md#set-the-names).
+2. Put a new certificate into the Secret. `install` makes Secrets that can't change, so this deletes
+   the old one, and makes it again under the same name. Kubernetes remembers the old one until it
+   starts again. Then each part gets a new Pod:
+
+    ```sh
+    cd ~/depositarAI
+    new_node=$(mktemp -d)/node
+    python3 scripts/depositarai.py index-tls issue-node "$site_folder/private/index-ca" \
+      "$new_node" --dns-name opensearch-search --loopback-ip 127.0.0.1
+    index_tls=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+      jq --raw-output .inputs.catalogTLS)
+    kubectl --namespace "$SITE_NAMESPACE" get secret "$index_tls" --output json \
+      > "$new_node/before.json"
+    jq --rawfile ca "$site_folder/private/index-ca/root-ca.pem" \
+      --rawfile node "$new_node/node.pem" --rawfile key "$new_node/node-key.pem" \
+      'del(.metadata.uid, .metadata.resourceVersion) | .data += ({"root-ca.pem": $ca,
+        "node.pem": $node, "node-key.pem": $key} | map_values(@base64))' \
+      "$new_node/before.json" > "$new_node/after.json"
+    kubectl replace --force --filename "$new_node/after.json"
+    sudo systemctl restart k3s
+    kubectl --namespace "$SITE_NAMESPACE" delete pod --all
+    kubectl --namespace "$SITE_NAMESPACE" rollout status statefulset/opensearch-search \
+      --timeout=10m
+    ```
+
+3. Start [`install`](install.md#start-the-installation) again, and [finish as after a
+   repair](recovery.md#when-you-are-done). Then delete the folder in `new_node`, because it has the
+   private key.
+
 ### Renew the certificate of the address
 
 This one isn't in the cluster, but on the office VM. Whoever looks after the VM asks the issuer for
@@ -172,6 +211,11 @@ CAs:
 3. Renew the certificates with the new CA, as above.
 4. Put the new CA alone in the same place, and give the same parts a new Pod once more. Until then,
    they still trust the old one.
+
+If `install` made your site, it replaces the CAs by itself, two years before they end. The nightly
+refresh has a copy of the CA of the index, and doesn't trust the index any more after this. So [copy
+the files for its account](nightly-refresh.md#the-settings) again. This CA is valid for ten years,
+so you need this after eight years at the earliest.
 
 For the index, this is `root-ca.pem` in the Secret, and the file `ca` in the settings of the nightly
 refresh. OpenSearch and all search APIs read it. `conversation-api` gets a new Pod by [a restart

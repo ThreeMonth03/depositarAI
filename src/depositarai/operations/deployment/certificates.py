@@ -10,8 +10,12 @@ from datetime import datetime, timedelta, timezone
 from depositarai.operations.deployment.opensearch_tls import secret_data
 from depositarai.operations.shared import tls
 
+# How long a certificate must still be valid. A release refuses one that ends
+# sooner, so `install` has to replace it long before.
 REFUSE = timedelta(days=14)
 WARN = timedelta(days=30)
+RENEW = timedelta(days=270)
+RENEW_CA = timedelta(days=730)
 _CERT_KEY = re.compile(r"\.(?:crt|cer|pem)$", re.I)
 _KEY_FILE = re.compile(
     r"(?:^|[-_.])(?:private[-_.]?)?key\.(?:crt|cer|pem)$", re.I

@@ -24,7 +24,9 @@ variables of the two programs, so you rarely set a variable yourself.
 | `refresh.root` | The folder of the [nightly refresh](guide/operations/nightly-refresh.md#turn-it-on-for-the-first-time), once it is on |
 
 `install` calls the namespace and the Helm release `depositarai`. For other names, set the variables
-`SITE_NAMESPACE` and `HELM_RELEASE` before you start it.
+`SITE_NAMESPACE` and `HELM_RELEASE` before you start it, and never change them later. Any namespace
+works, except for `default`. But the nightly refresh finds only `depositarai-shadow`, so a site for
+visitors needs this one.
 
 ## Chart values without a default
 

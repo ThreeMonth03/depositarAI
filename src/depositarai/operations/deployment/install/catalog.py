@@ -5,6 +5,7 @@ stop at any time: each finished batch is in the index, and the folder `build`
 says what is still missing.
 """
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -12,7 +13,9 @@ from tempfile import mkdtemp
 from typing import Any
 
 from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.build.snapshot import load_source
 from depositarai.catalog.embedding import CATALOG_MANIFEST
+from depositarai.catalog.errors import CatalogError
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog import (
     access,
@@ -25,6 +28,7 @@ from depositarai.operations.catalog.chunks import embedding_identity
 from depositarai.operations.catalog.transport import OpenSearchClient
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from depositarai.operations.metadata_sync.sync import sync
+from depositarai.site import SITE
 
 RECORD = "catalog.json"
 SERVICE = "service.json"
@@ -50,14 +54,39 @@ def download(folder, revision, embedding_manifest):
     # A cache that a stopped run or another site left behind isn't used again.
     cache = Path(mkdtemp(dir=folder / "catalog"))
     identity = embedding_identity({CATALOG_MANIFEST: embedding_manifest})
-    report = sync(
-        CatalogTarget(cache, RECIPE_VERSION, identity),
-        force=True,
-        retry_source=True,
-    )
+    target = CatalogTarget(cache, RECIPE_VERSION, identity)
+    try:
+        report = sync(target, force=True, retry_source=True)
+    except (OSError, ValueError, CatalogError):
+        _explain(cache)
+        raise
+    _show_fields(load_source(report["snapshot_path"]))
     record = {**backend.candidate(report, revision), **source}
     execution.write_record(folder, RECORD, record, replace=True)
     return record
+
+
+def _explain(cache):
+    """Say what the failed copy has written about itself."""
+    for file in cache.glob("runs/*/failure.json"):
+        failure = json.loads(file.read_bytes())
+        status = failure.get("http_status")
+        code = failure["failure_code"] + (f" {status}" if status else "")
+        raise ValueError(
+            f"the metadata couldn't be copied: {code}. "
+            f"{failure['error_description']} The details are in {file}"
+        ) from None
+
+
+def _show_fields(records):
+    """Show whether the paths in the settings lead to something."""
+    for field, path in SITE.fields.items():
+        count = sum(bool(record.get(field)) for record in records)
+        line = f"{count:,} of {len(records):,} datasets have a value"
+        if not count:
+            print(f"WARNING: {line} at `{path}`. Is this path right?")
+        else:
+            print(f"{field}: {line}.")
 
 
 def build(folder, record, peers, embedding, searched=None):

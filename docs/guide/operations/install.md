@@ -34,12 +34,24 @@ You don't need a graphics card. With one from NVIDIA, you can
 
 Your own work takes about an hour. After that, the machine computes the vectors that find
 descriptions with the same meaning. In our test with four cores, it computed one in a second. Most
-datasets need one to three, so 5,000 datasets take about three hours.
+datasets need one to three, so 5,000 datasets take about three hours. Later, the site needs you
+twice a year, when you [renew the certificates](#renew-the-certificates).
 
 ## Prepare the machine
 
 Kubernetes opens the ports 6443 and 10250 (TCP) and 8472 (UDP) of the machine to the network.
 Close them in the firewall if other people can reach this machine.
+
+### Let the site through the firewall
+
+If a firewall runs on this machine, it must not stop the parts of the site when they talk to each
+other. These are the two rules for `ufw`, the firewall of Ubuntu. The documentation of k3s has them
+for [`firewalld`](https://docs.k3s.io/installation/requirements#operating-systems) too.
+
+```sh
+sudo ufw allow from 10.42.0.0/16
+sudo ufw allow from 10.43.0.0/16
+```
 
 ### Install the programs
 
@@ -88,7 +100,8 @@ site_folder=/srv/depositarai
 
 The last two lines name the site in Kubernetes and the folder with all its data. If your site has
 another folder or [another namespace](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site),
-write it here.
+write it here. The namespace can't change later. If the site may get visitors one day, take
+`depositarai-shadow`, because the nightly refresh finds only this one.
 
 ## Write the settings
 
@@ -140,6 +153,9 @@ The command makes the passwords and certificates, downloads the programs, copies
 your catalog and computes the vectors. Then it starts the site. If it stops for any reason, start
 it again: it goes on where it was.
 
+If you named fields under `site`, it says after the copy how many datasets have a value in each. A
+`WARNING` means that no dataset has one. Then stop it, correct the path, and start it again.
+
 **It worked if** the last lines are `The site runs` and the command for the next step.
 
 ## Open the site
@@ -177,21 +193,52 @@ asks them eight invented questions and explains what the answers mean.
 There is one command for everything. Change `~/my-site.yaml`, and start `install` again. It
 changes only what is different and keeps the catalog. The site doesn't answer for a minute.
 
-For a new version of the code, get it first:
+A change under `site` copies the metadata again. So does a new version that reads the metadata in
+another way. The vectors are then computed again, and the site keeps the old catalog until they
+are ready.
+
+### Get a new version
 
 ```sh
 cd ~/depositarAI
+git switch main
 git pull --ff-only
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
 python3 scripts/depositarai.py install ~/my-site.yaml
 ```
 
-A change under `site` copies the metadata again. So does a new version that reads the metadata in
-another way. The vectors are then computed again, and the site keeps the old catalog until they
-are ready.
+### Go back to the version before
 
-Start the command at least every ten months, because the certificates inside the site are valid
-for one year. It replaces them in the last 60 days.
+If the new version doesn't work, install the one from before the last `git pull`:
+
+```sh
+cd ~/depositarAI
+git switch --detach main@{1}
+bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+- If you have added a setting that only the new version knows, take it out first.
+- Don't use `helm rollback`. After a [certificate has ended](#renew-the-certificates), `install`
+  removes the programs and starts them anew, and Helm then knows no earlier version.
+- If the new version has brought a newer OpenSearch, the old one can't read the files of the index
+  any more, and its Pod never gets ready. Then [build the index
+  again](recovery.md#the-index-is-gone-or-damaged).
+
+### Renew the certificates
+
+**Do this twice a year.** The certificates of Kubernetes and of the parts of the site are valid for
+one year. Without valid ones, the search finds nothing. These commands renew all of them, also if
+they have already ended. The site doesn't answer for some minutes.
+
+```sh
+sudo systemctl stop k3s
+sudo k3s certificate rotate
+sudo systemctl start k3s
+sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config
+cd ~/depositarAI
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
 
 ### Copy the metadata again
 
@@ -206,24 +253,8 @@ This computes all vectors again.
 
 ## If something goes wrong
 
-The command changes nothing before its first checks have passed. Its last line says why it
-stopped.
-
-| Message | What to do |
-| --- | --- |
-| `values don't meet the specifications of the schema` | The lines after it name the setting that is wrong. |
-| `the Secret model-key has no key` | [Store the key](#store-the-key) again, with the name that stands in the settings. |
-| `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another machine. |
-| `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, run `printf new > "$site_folder/mark"`. |
-| `Another install works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Wait a few minutes, and start it again. |
-| `… is a link` | The command writes only into real folders. Move the files to the place of the link. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |
-| `the nightly refresh is on` | Write the [folder of the refresh](nightly-refresh.md#turn-it-on-for-the-first-time) into `refresh.root` of your settings. Without it, a release would show your visitors an old catalog. If the release stops afterwards, [How it ended](release.md#how-it-ended) says how to go on. |
-| `invalid secret` | Somebody changed this password, or others can read the file. Put the old file back, with the mode 0600. |
-| `the cluster must be this one machine` | Start the command on the machine that runs Kubernetes. The site needs a cluster with one machine. |
-| `CKAN certificate verification failed` | This machine doesn't trust the certificate of your catalog. |
-| `This checkout has local changes` | The site runs only published code. `git status` shows what is different. |
-| `The index … is there, but … doesn't have all files about it` | Somebody deleted a part of the folder `build`. [Build the index again](recovery.md#the-index-is-gone-or-damaged). |
-| Another message of the release | [Messages and codes](messages.md#a-release-refuses-to-start) explains it. |
+The command changes nothing before its first checks have passed. Its last lines say why it stopped,
+and [Messages and codes](messages.md#the-installation-stops) says what to do about it.
 
 If the site says that it searched with your original words, a model didn't answer. This shows why:
 

@@ -253,7 +253,8 @@ def release_images():
     if missing:
         raise ValueError(
             f"main has not published {', '.join(missing)} for this commit. "
-            "Check the container image workflow on main."
+            "A new commit needs about an hour, so try again then. If it is "
+            "older, check the container image workflow on main."
         )
     return images
 

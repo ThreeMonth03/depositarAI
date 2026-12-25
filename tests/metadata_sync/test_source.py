@@ -317,6 +317,41 @@ class FetchPageTests(unittest.TestCase):
                 self.assertEqual(1, response.closed)
                 self.assertNotIn("parse", self.event_names())
 
+    def test_a_refusal_keeps_the_status_of_the_source(self):
+        for status, code in (
+            (404, "source_http_status"),
+            (503, "source_http_5xx"),
+        ):
+            connection = Mock()
+            connection.getresponse.return_value = Response(
+                b"", [], status=status
+            )
+            with (
+                self.subTest(status=status),
+                self.assertRaises(source.MetadataSourceError) as caught,
+            ):
+                source._request_body(
+                    connection, MagicMock(), time.monotonic() + 5
+                )
+            error = caught.exception
+            self.assertEqual((error.code, error.http_status), (code, status))
+
+    def test_a_later_success_forgets_the_status_of_the_refusal(self):
+        refused = source.MetadataSourceError(
+            "busy", code="source_http_5xx", http_status=503
+        )
+        download = sync._Download(time.monotonic() + 60, retry=True)
+        with (
+            patch.object(
+                source, "observed_download", side_effect=[refused, ([], 1, {})]
+            ),
+            patch.object(sync.time, "sleep"),
+        ):
+            download.acquire(None)
+        fields = download.receipt_fields()
+        self.assertEqual(1, fields["retry_count"])
+        self.assertNotIn("http_status", fields)
+
     def test_missing_type_and_non_identity_encoding_are_rejected(self):
         for headers in (
             {"Content-Type": None},

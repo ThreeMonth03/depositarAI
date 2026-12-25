@@ -442,7 +442,8 @@ Then [finish as after a repair](recovery.md#when-you-are-done).
 ## Go back by hand
 
 Do this only if the release command itself doesn't work. Helm keeps the last ten revisions, and each
-way back counts as one too.
+way back counts as one too. If [`install`](install.md) had to remove the programs, for example after
+a certificate had ended, Helm knows only the revisions since then.
 
 1. **Prepare.** Do [all steps before a repair](recovery.md#before-you-repair-something). Keep the
    lock until the record of the refresh is correct.

@@ -186,6 +186,10 @@ may use a GPU, the RuntimeClass, the network rule, and the plug-in. The rule let
 model Pods and the plug-in ask for a GPU. Access to the machine, such as its folders or its network,
 is only for the plug-in. The cluster refuses all other Pods that ask for one of these.
 
+The rule knows the site only in the namespaces `depositarai` and `depositarai-shadow`. If yours has
+another name, write it into the list in `admission.yaml` before you apply the file. Otherwise the
+cluster refuses the model Pods.
+
 ### Check the models on the GPUs
 
 This check needs the scope model, the answer model and the reranker in this cluster. If one of them

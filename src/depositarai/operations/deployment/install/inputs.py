@@ -16,6 +16,7 @@ from depositarai import eligibility, private_io
 from depositarai.catalog import embedding
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.deployment import opensearch_tls, tls
+from depositarai.operations.deployment.certificates import RENEW, RENEW_CA
 from depositarai.operations.deployment.release.settings import get, stored
 from depositarai.operations.models.preparation import import_embedding
 from depositarai.operations.shared.paths import repository_root
@@ -33,11 +34,12 @@ LISTS = {
     "notice": "notice",
     "entryMode": "entry-mode",
 }
+INDEX_CA = "index-ca/root-ca.pem"
 VOLUMES = ("models", "catalog", "dictionary", "index", "sessions", "quota")
 # The inputs of the chart that are Secrets, and their files in `private`.
 SECRETS = {
     "catalogTLS": [
-        "index-ca/root-ca.pem",
+        INDEX_CA,
         "index/node.pem",
         "index/node-key.pem",
         "internal_users.yml",
@@ -67,8 +69,6 @@ SECRETS = {
 }
 PASSWORDS = ("api_key", "index-admin", *SECRETS["sessionsCredentials"])
 PASSWORDS += (*SECRETS["entryCredentials"],)
-# Each certificate that a run finds within its last days is replaced.
-RENEW = timedelta(days=60)
 
 
 def write(path, text):
@@ -130,6 +130,19 @@ def _index_users(password):
     return template.replace("__ADMIN_HASH__", line.strip().split(":", 1)[1])
 
 
+def ends(pem, left=timedelta()):
+    """Tell whether this certificate ends within this time."""
+    return expiry(pem) <= datetime.now(timezone.utc) + left
+
+
+def _missing(file, left):
+    """Tell whether the certificate isn't there, or ends within this time."""
+    try:
+        return ends(file.read_bytes(), left)
+    except FileNotFoundError:
+        return True
+
+
 def _certificates(private):
     """Issue the certificates that are missing or end soon."""
     index = partial(
@@ -137,23 +150,23 @@ def _certificates(private):
         dns_name="opensearch-search",
         loopback_ip="127.0.0.1",
     )
+    authority = partial(tls.create_ca, days=opensearch_tls.CA_DAYS)
     issue = partial(tls.issue_generation, days=365)
     site = partial(issue, peers=tls.NATIVE_PEERS)
     hop = partial(issue, peers=tls.OFFICE_HOP_PEERS)
-    for name, library, issue, file in (
-        ("index", opensearch_tls, index, "node.pem"),
-        ("site", tls, site, "public-entry.pem"),
-        ("hop", tls, hop, "public-edge-hop.pem"),
+    for name, root, create, issue, file in (
+        ("index", INDEX_CA, opensearch_tls.create_ca, index, "node.pem"),
+        ("site", "site-ca/ca.pem", authority, site, "public-entry.pem"),
+        ("hop", "hop-ca/ca.pem", authority, hop, "public-edge-hop.pem"),
     ):
-        ca, folder = private / f"{name}-ca", private / name
-        if not ca.exists():
-            _make(ca, library.create_ca)
-        if folder.exists():
-            left = expiry((folder / file).read_bytes())
-            left -= datetime.now(timezone.utc)
-            if left > RENEW:
-                continue
-        _make(folder, issue, ca)
+        ca, folder = private / root, private / name
+        if _missing(ca, RENEW_CA):
+            # Nobody trusts the certificates of the old CA after this.
+            if folder.exists():
+                shutil.rmtree(folder)
+            _make(ca.parent, create)
+        if _missing(folder / file, RENEW):
+            _make(folder, issue, ca.parent)
 
 
 def _download_embedding(file, folder):
