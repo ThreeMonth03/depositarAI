@@ -1,4 +1,8 @@
-"""Private API wire contract shared by runtime and operator admission."""
+"""Count private API contract changes and check the readiness reply.
+
+Release checks compare the version from /v1/version. For individual turns,
+the API uses the presence of X-Depositar-Turn-Contract to choose fields.
+"""
 
 # Add an entry for each change of the contract. The first one is version 5.
 CHANGES = (

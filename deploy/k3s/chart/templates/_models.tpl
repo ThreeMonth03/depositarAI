@@ -96,6 +96,7 @@ Without a setting, both stay as they are.
 {{- $_ := unset $contract.env "CUDA_VISIBLE_DEVICES" -}}
 {{- end -}}
 {{- end -}}
+{{- /* models.scope.use: answer → SEARCH_API_SCOPE_USE → checked_by_answer_model → _ask_answer_model */ -}}
 {{- range $name := list "use" "api" "address" "model" "effort" -}}
 {{- $value := get $model $name -}}
 {{- if and $value (or (ne $name "api") (ne $value "ollama")) -}}

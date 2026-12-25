@@ -1,4 +1,4 @@
-"""Load an immutable, verified catalog and its search indexes."""
+"""Verify a catalog on disk and build local lookups for its records."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ class CatalogBundle:
 
     @cached_property
     def ids_by_choice(self) -> dict[str, dict[tuple[str, ...], list[str]]]:
-        """The dataset IDs for each set of values that a choice reads."""
+        """Group IDs by choice values in catalog order. Treat as read-only."""
         return group_by_values(self.condition_metadata)
 
     @cached_property

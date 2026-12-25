@@ -44,6 +44,9 @@ conversation-api:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
     DEPOSITAR_SITE: '{{ include "shadow.site" . }}'
     SEARCH_API_RERANK_ENABLED: "1"
+    # For five cards, each ordinary branch takes up to 20 per wording.
+    # Fusion keeps up to 40 for scoring so a hit from one branch has a chance.
+    # Keep up to 20 candidates, then return up to five cards.
     SEARCH_API_RERANK_CANDIDATES: "20"
     SEARCH_API_MANIFEST_SHA256: '{{ .Values.identity.manifest }}'
     SEARCH_API_BUNDLE_PATH: '/catalog/sha256-{{ .Values.identity.bundle }}'
