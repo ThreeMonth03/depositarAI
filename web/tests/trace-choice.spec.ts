@@ -295,6 +295,8 @@ test("a site where nobody can share a search has no panel for it", async ({
     sharing: false,
   };
   await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await expect(page.locator(".trace-choice")).toHaveCount(0);
   await submit(page);
   await expect(completedReplies(page)).toHaveCount(1);
   await expect(page.locator(".trace-choice")).toHaveCount(0);

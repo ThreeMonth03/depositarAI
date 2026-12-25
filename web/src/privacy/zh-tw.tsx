@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
+import { chinese as browser } from "./browser";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
 import { atEntry, counted, ifShared, providers } from "./facts";
@@ -372,7 +373,7 @@ const allData = (facts: Facts) => ({
       <p data-promise="deleted-early">
         {facts.days === null
           ? "搜尋紀錄和連線紀錄只留在產生紀錄的服務中"
-          : "儲存空間不足時，較舊的搜尋紀錄、連線紀錄和統計會提早刪除。搜尋紀錄和連線紀錄另有一份留在產生紀錄的服務中"}
+          : `儲存空間不足時，較舊的搜尋紀錄${facts.accessKept ? "、連線紀錄" : ""}和統計會提早刪除。搜尋紀錄${facts.accessKept ? "和連線紀錄" : ""}另有一份留在產生紀錄的服務中`}
         ，保存規則見{logFileLink}。
       </p>
     </>
@@ -405,6 +406,7 @@ function dataRows(facts: Facts): ReactNode[][] {
       facts.sharing ? <SharedDays days={facts.sharing.days} /> : "目前無法顯示",
       "獲准的維護者",
     ]),
+    ...(facts.features.public_entry ? [] : [browser.row]),
     ...atEntry(facts, [
       <a href="#cookies">人機驗證與 Cookie</a>,
       <>
@@ -669,7 +671,7 @@ const quotas = () => ({
   ),
 });
 
-const accessLogs = ({ keepsAddresses, days, features }: Facts) => ({
+const accessLogs = ({ keepsAddresses, accessKept, days, features }: Facts) => ({
   id: "access-logs",
   heading: "連線紀錄",
   content: (
@@ -701,7 +703,7 @@ const accessLogs = ({ keepsAddresses, days, features }: Facts) => ({
             </>
           )}
         </p>
-        {days !== null && (
+        {accessKept && (
           <p>
             集中保存在 Loki
             的，只有請求速度過快、超過次數上限、驗證失敗、其他服務發生錯誤和異常流量的紀錄
@@ -750,7 +752,7 @@ const abuse = ({ days }: Facts) => ({
   ),
 });
 
-const logFiles = ({ days }: Facts) => ({
+const logFiles = ({ days, accessKept }: Facts) => ({
   id: "source-logs",
   heading: "服務的紀錄檔",
   content: (
@@ -758,7 +760,7 @@ const logFiles = ({ days }: Facts) => ({
       <p data-promise="log-files-by-size">
         {days === null
           ? "搜尋紀錄和連線紀錄只留在產生紀錄的服務中。"
-          : "搜尋紀錄和連線紀錄除了集中保存，也會留在產生紀錄的服務中。"}
+          : `搜尋紀錄和連線紀錄${accessKept ? "除了集中保存，也" : ""}會留在產生紀錄的服務中。`}
         每個容器最多保留 <Limit name="logFiles" /> 個檔案，每個{" "}
         <Limit name="logFileMebibytes" />
         ，寫滿後換用新檔。
@@ -849,6 +851,7 @@ export const chinese: Texts = {
   services,
   searchLinks,
   cookies,
+  browser: browser.section,
   quotas,
   accessLogs,
   abuse,

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
+import { english as browser } from "./browser";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
 import { atEntry, counted, ifShared, providers } from "./facts";
@@ -423,7 +424,7 @@ const allData = (facts: Facts) => ({
       <p data-promise="deleted-early">
         {facts.days === null
           ? "The search records and connection logs stay only with the service that wrote them."
-          : "If storage runs low, older search records, connection logs and statistics are deleted earlier. A second copy of the search records and connection logs stays with the service that wrote it."}{" "}
+          : `If storage runs low, older search records${facts.accessKept ? ", connection logs" : ""} and statistics are deleted earlier. A second copy of the search records${facts.accessKept ? " and connection logs" : ""} stays with the service that wrote it.`}{" "}
         {logFileLink("Log files of the services")} has the rules for{" "}
         {facts.days === null ? "them" : "this copy"}.
       </p>
@@ -465,6 +466,7 @@ function dataRows(facts: Facts): ReactNode[][] {
       ),
       "Maintainers with permission",
     ]),
+    ...(facts.features.public_entry ? [] : [browser.row]),
     ...atEntry(facts, [
       <a href="#cookies">Human check and cookies</a>,
       <>
@@ -769,7 +771,7 @@ const quotas = () => ({
   ),
 });
 
-const accessLogs = ({ keepsAddresses, days, features }: Facts) => ({
+const accessLogs = ({ keepsAddresses, accessKept, days, features }: Facts) => ({
   id: "access-logs",
   heading: "Connection logs",
   content: (
@@ -806,7 +808,7 @@ const accessLogs = ({ keepsAddresses, days, features }: Facts) => ({
             </>
           )}
         </p>
-        {days !== null && (
+        {accessKept && (
           <p>
             Loki keeps only the entries about too many requests, used-up limits,
             failed checks, errors of other services and abuse
@@ -862,17 +864,17 @@ const abuse = ({ days }: Facts) => ({
   ),
 });
 
-const logFiles = ({ days }: Facts) => ({
+const logFiles = ({ days, accessKept }: Facts) => ({
   id: "source-logs",
   heading: "Log files of the services",
   content: (
     <>
       <p data-promise="log-files-by-size">
         Search records and connection logs{" "}
-        {days === null ? "stay only" : "also stay"} with the service that wrote
-        them. Each container keeps up to <Limit name="logFiles" /> files of{" "}
-        <Limit name="logFileMebibytes" />, and starts a new one when a file is
-        full.
+        {days === null ? "stay only" : accessKept ? "also stay" : "stay"} with
+        the service that wrote them. Each container keeps up to{" "}
+        <Limit name="logFiles" /> files of <Limit name="logFileMebibytes" />,
+        and starts a new one when a file is full.
       </p>
       <p data-promise="last-log-file">
         Once a day, older files are deleted if nothing was written to them for{" "}
@@ -985,6 +987,7 @@ export const english: Texts = {
   services,
   searchLinks,
   cookies,
+  browser: browser.section,
   quotas,
   accessLogs,
   abuse,

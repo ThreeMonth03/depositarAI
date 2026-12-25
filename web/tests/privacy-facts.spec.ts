@@ -107,6 +107,13 @@ const outsideService = {
     "ai-services rules-of-the-service",
   ].join(),
 };
+const entryMissing = {
+  "test-records one-shared-search": "",
+  "cookies check-only-in-memory": "cookies kept-in-the-browser",
+  "quotas counters-without-address": "",
+  "abuse-audit blocks-only-in-memory": "",
+  "country-counts country-totals-only": "",
+};
 const nothingKnown = {
   instead: {
     ...originalsKept,
@@ -202,14 +209,14 @@ const sites: Record<string, Site> = {
   "without a public entry": {
     answer: withoutEntry,
     instead: {
+      ...entryMissing,
       "connection address-not-kept": "",
       "connection cookies-only-for-access": "",
-      "test-records one-shared-search": "",
-      "cookies check-only-in-memory": "",
-      "quotas counters-without-address": "",
-      "abuse-audit blocks-only-in-memory": "",
-      "country-counts country-totals-only": "",
     },
+  },
+  "that has closed its public entry": {
+    answer: { ...withoutEntry, records: { ...records, addresses: true } },
+    instead: { ...addressesKept, ...entryMissing },
   },
   "where nobody can share a search": {
     answer: withoutSharing,
@@ -396,6 +403,24 @@ for (const locale of locales) {
     expect((await others.allInnerTexts()).join()).not.toMatch(
       /human|check|visitor code|network code|block|驗證|封鎖|訪客代碼|網路代碼|提問次數/i,
     );
+  });
+
+  test(`only the public entry fills the central connection logs in ${locale}`, async ({
+    page,
+  }) => {
+    const period = page.locator('[data-value="days.access"]');
+    await openPage(page, withoutEntry, locale);
+    await expect(period).toHaveCount(0);
+    const { row, words } = {
+      en: { row: "Connection logs", words: "see Log files of the services" },
+      "zh-TW": { row: "連線紀錄", words: "見服務的紀錄檔" },
+    }[locale];
+    const logs = (await cells(page, "all-data")).find(([name]) => name === row);
+    expect(logs?.[1]).toBe(words);
+    // Those with addresses stay for their time after the entry was closed.
+    const before = { records: { ...records, addresses: true } };
+    await openPage(page, { ...withoutEntry, ...before }, locale);
+    await expect(period).toHaveCount(3);
   });
 
   test(`the periods are those of the site in ${locale}`, async ({ page }) => {

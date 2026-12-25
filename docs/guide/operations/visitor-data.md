@@ -40,7 +40,7 @@ so that no sentence there becomes wrong because of a setting:
 | --- | --- |
 | Who runs the site, and the address for questions and deletions | `operator.name` and `operator.email` in the values of the site. The chart doesn't accept a public entry without them. |
 | Whether the logs also have the questions in full | `rawQuestionEvents` in the same values |
-| Whether they have network addresses | `entryPolicy.observability_access` in the same values |
+| Whether they have network addresses | `entryPolicy.observability_access` in the same values. If you close the public entry, leave it on until the monitoring has deleted its old logs. |
 | For how many days the monitoring keeps its data | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
 | Whether [an AI service outside](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet) gets the questions, and who runs it | `models.answer.provider`, `models.scope.provider` and, if you set it, `models.summary.provider` in the same values. The chart doesn't accept a service without its provider. |
 | Whether there is an AI summary | `models.reranker.enabled` in the same values |

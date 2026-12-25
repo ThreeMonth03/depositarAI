@@ -19,6 +19,7 @@ export type Texts = {
   services: Text;
   searchLinks: Section;
   cookies: Section;
+  browser: Section;
   quotas: () => Section;
   accessLogs: Text;
   abuse: Text;
@@ -36,7 +37,10 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
         ...(facts.operator ? [texts.operator(facts.operator)] : []),
         texts.records(facts),
         texts.deletion(facts),
-        ...atEntry(facts, texts.connection(facts)),
+        // The logs of an entry that was closed can still have addresses.
+        ...(facts.features.public_entry || facts.keepsAddresses
+          ? [texts.connection(facts)]
+          : []),
         texts.processing(facts),
       ],
     },
@@ -49,7 +53,6 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
       // Not every site has these sections, but old links name them.
       otherAddresses: [
         "ai-services",
-        "cookies",
         "quotas",
         "abuse-audit",
         "metrics",
@@ -61,7 +64,7 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
         texts.activeSearch(facts),
         ...(facts.services === null ? [] : [texts.services(facts)]),
         texts.searchLinks,
-        ...atEntry(facts, texts.cookies),
+        facts.features.public_entry ? texts.cookies : texts.browser,
         ...atEntry(facts, texts.quotas()),
         texts.accessLogs(facts),
         ...atEntry(facts, texts.abuse(facts)),

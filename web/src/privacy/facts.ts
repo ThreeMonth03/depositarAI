@@ -25,6 +25,11 @@ export type Facts = {
    * different, or the page would claim that a site keeps nothing.
    */
   days: Kept | null | undefined;
+  /**
+   * Whether the monitoring has connection logs. They come from the public
+   * entry, and those with addresses are still there after it was closed.
+   */
+  accessKept: boolean;
   /** Undefined if the website doesn't know. The site may claim neither then. */
   countsCountries?: boolean;
   /**
@@ -96,6 +101,7 @@ export function readFacts(policy: TracePolicy | null): Facts {
       access: monitoring.access_days,
       metrics: monitoring.metrics_days,
     },
+    accessKept: readAccess(policy),
     // The monitoring also counts them from the logs with addresses.
     countsCountries: monitoring
       ? monitoring.countries || records.addresses
@@ -103,6 +109,12 @@ export function readFacts(policy: TracePolicy | null): Facts {
     services: readServices(policy),
     features: featuresOf(policy),
   };
+}
+
+function readAccess(policy: TracePolicy | null) {
+  const { monitoring, addresses } = policy?.records ?? {};
+  const { public_entry } = featuresOf(policy);
+  return monitoring !== null && (public_entry || addresses === true);
 }
 
 function readServices(policy: TracePolicy | null): Facts["services"] {

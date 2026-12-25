@@ -47,16 +47,18 @@ export function Period({
 
 /** Make the cells of the table that say how long the monitoring keeps data. */
 export function monitoringPeriods(
-  { days }: Facts,
+  { days, accessKept }: Facts,
   elsewhere: ReactNode,
   unknown: string,
 ) {
-  return (name: keyof NonNullable<Facts["days"]>) =>
-    days ? (
-      <Period of={name} days={days[name]} />
+  return (name: keyof NonNullable<Facts["days"]>) => {
+    const here = name === "access" && !accessKept ? null : days;
+    return here ? (
+      <Period of={name} days={here[name]} />
     ) : (
-      <>{days === null ? elsewhere : unknown}</>
+      <>{here === null ? elsewhere : unknown}</>
     );
+  };
 }
 
 /** How long a shared record is kept. */

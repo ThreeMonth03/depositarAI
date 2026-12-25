@@ -339,7 +339,6 @@ test("the address of a section that this site lacks opens its group", async ({
   );
   for (const section of [
     "ai-services",
-    "cookies",
     "quotas",
     "abuse-audit",
     "metrics",
@@ -361,6 +360,36 @@ test("the address of a section that this site lacks opens its group", async ({
     await expect(page.locator(".page-tabs a")).toHaveText(["重點", "完整清單"]);
     await expect(page.locator("h2#deletion")).toBeVisible();
   }
+});
+
+test("a late answer that removes the open section moves the focus to the title", async ({
+  page,
+}) => {
+  let answer = () => {};
+  const late = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const policy: TracePolicy = {
+    available: false,
+    notice_version: "search-trace-v4",
+    retention_days: 3,
+    features: {
+      ai_summary: true,
+      catalog_file: false,
+      public_entry: true,
+      sharing: true,
+    },
+  };
+  await page.route("**/api/access", async (route) => {
+    await late;
+    await route.fulfill({ json: { ...privateAccess, trace_policy: policy } });
+  });
+  await page.goto("/help#catalog");
+  await expect(page.locator("h2#catalog")).toBeFocused();
+  answer();
+  await expect(page.locator("h2#catalog")).toHaveCount(0);
+  await expect(page.locator("h1#page-title")).toBeFocused();
+  await expect(page.locator("h1#page-title")).toBeInViewport();
 });
 
 for (const [link, address, tab] of [

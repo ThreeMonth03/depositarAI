@@ -75,6 +75,14 @@ export function TabbedPage({
         group.setAttribute("hidden", "until-found");
   }, [current]);
 
+  const shown = groups
+    .flatMap(({ sections }) => sections.map(({ id }) => id))
+    .join();
+  useLayoutEffect(() => {
+    // A late answer of the website can remove the heading with the focus.
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, [shown]);
+
   useLayoutEffect(() => {
     // Only the address that opened the page moves the focus.
     const addressed = document.getElementById(location.hash.slice(1));
