@@ -127,6 +127,8 @@ class InputField(StrictModel):
     many: bool = Field(default=False, alias="list")
     # The model can leave it out.
     optional: bool = False
+    # A required field can still take an explicit null.
+    nullable: bool = False
 
     @model_validator(mode="after")
     def enum_of_texts(self) -> Self:

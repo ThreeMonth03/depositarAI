@@ -6,6 +6,7 @@ import tracemalloc
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from depositarai.api.conversation.agents.load import load
 from depositarai.api.conversation.agents.remote_tool import read_result
@@ -15,6 +16,7 @@ from depositarai.api.conversation.wire.agent_settings import (
     checked_settings,
 )
 from depositarai.extension import Table, ToolError
+from depositarai.operations.agents import mcp
 from depositarai.transport.http import UrllibTransport
 from tests.support.mcp_server import play, reply, result
 
@@ -95,6 +97,38 @@ def test_an_argument_named_like_a_schema_keyword_is_still_a_field():
     assert tool.code.Input.model_validate(given).model_dump(by_alias=True) == (
         given
     )
+
+
+def test_imported_required_null_reaches_the_server(monkeypatch):
+    form = {
+        "properties": {
+            "year": {"type": ["integer", "null"]},
+            "limit": {"type": "integer"},
+        },
+        "required": ["year"],
+    }
+    tool = SimpleNamespace(
+        name="find", form=form, annotations={}, description=None, title=None
+    )
+    service = SETTINGS["services"]["maps"]
+    text = mcp.as_settings("maps", service, [tool])
+    extensions = load(checked_settings(yaml.safe_load(text)))
+    sent = []
+
+    def ask(self, method, **params):
+        sent.append(params["arguments"])
+        return {"content": []}
+
+    monkeypatch.setattr(mcp.Server, "ask", ask)
+    turn = SimpleNamespace(request_id="r-1", timing={})
+
+    def call(given):
+        return asyncio.run(use_tool(turn, extensions, "find", given, 500))[0]
+
+    assert call({"year": None, "limit": None}).error == ""
+    assert call({"year": 2020}).error == ""
+    assert call({}).error.startswith("wrong input: year:")
+    assert sent == [{"year": None}, {"year": 2020}]
 
 
 def test_optional_fields_can_be_left_out(monkeypatch):

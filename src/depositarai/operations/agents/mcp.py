@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from typing import Any
+from typing import Any, cast
 
 import yaml
 from pydantic import BaseModel, Field, ValidationError
@@ -98,13 +98,14 @@ def _remark(text):
 
 
 def _yaml(value, width=88):
-    return yaml.safe_dump(
+    text = yaml.safe_dump(
         value,
         allow_unicode=True,
         default_flow_style=None,
         sort_keys=False,
         width=width,
     )
+    return cast(str, text)
 
 
 def _our_name(theirs):
@@ -162,9 +163,9 @@ def _hints(given):
 
 def _field(form, shared):
     """Return one entry of ``input``."""
-    form = _plain(form, shared)
+    form, nullable = _plain(form, shared)
     many = form.get("type") == "array"
-    one = _plain(form.get("items", {}), shared) if many else form
+    one = _plain(form.get("items", {}), shared)[0] if many else form
     values = [one["const"]] if "const" in one else one.get("enum", [])
     texts = [value for value in values if isinstance(value, str)]
     kind = one.get("type", "string" if texts else None)
@@ -183,6 +184,8 @@ def _field(form, shared):
     if values and kind != "string":
         about.append(f"one of {values}")
     field = {"type": kind}
+    if nullable:
+        field["nullable"] = True
     if any(about):
         field["description"] = _short(", ".join(filter(None, about)), 500)
     if texts and kind == "string":
@@ -193,7 +196,8 @@ def _field(form, shared):
 
 
 def _plain(form, shared):
-    """Follow references, and leave out that a value can be null."""
+    """Follow references and return the non-null form and its nullability."""
+    nullable = False
     for _ in range(5):
         form = dict(form)
         if "$ref" in form:
@@ -205,11 +209,12 @@ def _plain(form, shared):
             choices = [{"type": kind} for kind in form.pop("type")]
         if not choices:
             break
-        choices = [each for each in choices if each.get("type") != "null"]
-        if len(choices) != 1:
+        forms = [each for each in choices if each.get("type") != "null"]
+        nullable |= len(forms) < len(choices)
+        if len(forms) != 1:
             raise _UnusableError("can have several forms")
-        form = {**choices[0], **form}
-    return form
+        form = {**forms[0], **form}
+    return form, nullable
 
 
 def _short(text, limit):
