@@ -3,6 +3,7 @@ import { createContext, use } from "react";
 
 import { inUnit } from "./duration";
 import limits from "./generated/limits";
+import { linkToSearch } from "./search/link";
 
 /**
  * The language of the page around a value. The English texts wait for this
@@ -33,6 +34,24 @@ export function Limit({ name }: { name: keyof typeof limits }) {
         ? inUnit(locale, amount, unit)
         : String(amount);
   return <Value name={`limits.${name}`}>{text}</Value>;
+}
+
+/** A search to try. The link opens it in a new tab. */
+export function Example({
+  query,
+  children,
+}: {
+  query: string;
+  children: string;
+}) {
+  return (
+    <p className="page-example">
+      <strong>{query}</strong>
+      <a href={linkToSearch(query)} target="_blank" rel="noopener">
+        {children}
+      </a>
+    </p>
+  );
 }
 
 /** A table whose rows stand one below the other on a phone. */

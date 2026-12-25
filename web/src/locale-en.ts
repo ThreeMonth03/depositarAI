@@ -467,18 +467,6 @@ const en = (site: string): Messages => ({
   searchAnyway: (query: string) => `Search for “${query}” anyway`,
   previousResults: (label: string) => `View these results (${label})`,
   fillExample: (label: string) => `${label}: use this example`,
-  searchExamples: [
-    {
-      label: "Northern Taiwan soil temperature (CSV)",
-      query: "Find soil temperature in northern Taiwan, 2022, CSV only.",
-    },
-    {
-      label: "Taipei river water quality (CSV)",
-      query:
-        "Find Taipei City river water quality monitoring data for 2024, CSV only.",
-    },
-    { label: "Typhoon tracks", query: "Find typhoon track data" },
-  ],
   newSearch: "+ New search",
   explorePrefix: "Explore ",
   help: "Help",

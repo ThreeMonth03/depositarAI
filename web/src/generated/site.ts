@@ -4,5 +4,37 @@ export default {
   "name": {
     "zh": "depositar",
     "en": "depositar"
-  }
+  },
+  "examples": [
+    {
+      "label": {
+        "zh": "北部土壤溫度（CSV）",
+        "en": "Northern Taiwan soil temperature (CSV)"
+      },
+      "query": {
+        "zh": "找北部的土壤溫度，2022 年，只要 CSV",
+        "en": "Find soil temperature in northern Taiwan, 2022, CSV only."
+      }
+    },
+    {
+      "label": {
+        "zh": "臺北市河川水質（CSV）",
+        "en": "Taipei river water quality (CSV)"
+      },
+      "query": {
+        "zh": "找 2024 年臺北市的河川水質監測資料，只要 CSV",
+        "en": "Find Taipei City river water quality monitoring data for 2024, CSV only."
+      }
+    },
+    {
+      "label": {
+        "zh": "颱風路徑",
+        "en": "Typhoon tracks"
+      },
+      "query": {
+        "zh": "找颱風路徑資料",
+        "en": "Find typhoon track data"
+      }
+    }
+  ]
 };

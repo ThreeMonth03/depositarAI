@@ -349,14 +349,20 @@ class PublicTraceMetadata(PublicModel):
     retention_days: float = Field(gt=0)
 
 
-class PublicSiteName(PublicModel):
+class PublicTranslation(PublicModel):
     zh: str
     en: str
 
 
+class PublicExample(PublicModel):
+    label: PublicTranslation
+    query: PublicTranslation
+
+
 class PublicSite(PublicModel):
     address: str = Field(pattern=r"^https://")
-    name: PublicSiteName
+    name: PublicTranslation
+    examples: list[PublicExample]
 
 
 class PublicOperator(PublicModel):

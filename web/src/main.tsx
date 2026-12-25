@@ -22,7 +22,7 @@ import {
   helpText,
 } from "./help-lines";
 import { loadLaterParts } from "./later-parts";
-import { localize, useMessages } from "./locale";
+import { localize, useExamples, useMessages } from "./locale";
 import { conditionChanges } from "./result-conditions";
 import { TurnNotice } from "./result-notices";
 import { DEFAULT_RESULT_LIMIT } from "./search/attempt";
@@ -160,7 +160,7 @@ function TurnHeading({ label, current }: { label: string; current: boolean }) {
 
 function SearchApp() {
   const m = useMessages();
-  const examples = m.searchExamples;
+  const examples = useExamples();
   const titleOf = useAgentTitle();
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
@@ -527,7 +527,9 @@ function SearchApp() {
                                 type="button"
                                 className="primary-action"
                                 disabled={composerDisabled}
-                                onClick={() => fillQuery(examples[0].query)}
+                                onClick={() =>
+                                  fillQuery(examples.at(0)?.query ?? "")
+                                }
                               >
                                 {m.enterTopic}
                               </button>
@@ -707,7 +709,7 @@ function SearchApp() {
                   />
                 )}
               </div>
-              {!hasConversation && (
+              {!hasConversation && examples.length > 0 && (
                 <section
                   className="examples"
                   aria-label={m.searchExamplesRegion}

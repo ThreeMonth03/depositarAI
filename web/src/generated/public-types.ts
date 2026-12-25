@@ -25,6 +25,7 @@ export type NoticeVersions = ("search-trace-v3" | "search-trace-v4")[];
 export type Address = string;
 export type Zh = string;
 export type En = string;
+export type Examples = PublicExample[];
 export type Name = string;
 export type Email = string;
 export type RawQuestions = boolean;
@@ -418,11 +419,16 @@ export interface PublicTracePolicy {
 }
 export interface PublicSite {
   address: Address;
-  name: PublicSiteName;
+  name: PublicTranslation;
+  examples: Examples;
 }
-export interface PublicSiteName {
+export interface PublicTranslation {
   zh: Zh;
   en: En;
+}
+export interface PublicExample {
+  label: PublicTranslation;
+  query: PublicTranslation;
 }
 export interface PublicOperator {
   name: Name;

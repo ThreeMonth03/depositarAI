@@ -5,6 +5,8 @@ import type { PageGroup } from "../tabbed-page";
 /** What the texts of Help have to know about this site and this search. */
 export type HelpFacts = {
   site: string;
+  /** A search to try, if the site has one. */
+  example?: string;
   /** The day that a search takes as today, already written as a date. */
   clock?: string;
   /** How many questions a visitor has. The private entry counts none. */

@@ -1,24 +1,13 @@
 """Check that the home page's example searches state exact conditions."""
 
-import json
-import re
-
 import pytest
 
 from depositarai.api.conversation.turn.mentions import read_mentions
-from depositarai.operations.shared.paths import repository_root
-
-ROOT = repository_root()
+from depositarai.site import BUILT_IN
 
 
-@pytest.mark.parametrize("locale", ["en", "zh-tw"])
-def test_home_examples_state_literal_conditions(locale):
-    source = (ROOT / f"web/src/locale-{locale}.ts").read_text(encoding="utf-8")
-    examples = re.search(
-        r"searchExamples: \[(.*?)^\s*\],", source, re.M | re.S
-    )
-    assert examples is not None
-    queries = re.findall(r'\bquery:\s*("(?:[^"\\]|\\.)*")', examples[1])
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_home_examples_state_literal_conditions(language):
     expected = [
         {
             "place": ("region:北部",),
@@ -32,8 +21,7 @@ def test_home_examples_state_literal_conditions(locale):
         },
         {},
     ]
-    assert len(queries) == len(expected)
-    for literal, values in zip(queries, expected, strict=True):
-        query = json.loads(literal)
+    for example, values in zip(BUILT_IN.examples, expected, strict=True):
+        query = example["query"][language]
         found = {item.field: item.values for item in read_mentions(query)}
         assert found == values, query

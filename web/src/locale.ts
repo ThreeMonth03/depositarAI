@@ -14,11 +14,12 @@ let catalog = zhTW;
 // The build knows our own site, so the page never waits for its name.
 let site = startSite;
 let messages = catalog(site.name.zh);
+const inSite = (language: Locale) => (language === "en" ? "en" : "zh");
 
 function show(next: Locale, texts: typeof zhTW) {
   locale = next;
   catalog = texts;
-  messages = catalog(site.name[next === "en" ? "en" : "zh"]);
+  messages = catalog(site.name[inSite(next)]);
 }
 
 export function loadEnglish() {
@@ -112,6 +113,14 @@ export function useLocale() {
 
 export function useMessages() {
   return useSyncExternalStore(subscribeLocale, getMessages);
+}
+
+/** The searches that visitors can try, in the language of the page. */
+export function useExamples() {
+  const language = inSite(useLocale());
+  return useSyncExternalStore(subscribeLocale, () => site.examples).map(
+    ({ label, query }) => ({ label: label[language], query: query[language] }),
+  );
 }
 
 export type LocalizedText =

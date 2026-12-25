@@ -1,8 +1,9 @@
 """Describe the CKAN site that the catalog comes from.
 
-``site.json`` holds its address, its names and the table "our field: their
-field". Another site gives such a file in the variable DEPOSITAR_SITE. It is
-read once at the start, never from a request.
+``site.json`` holds its address, its names, the table "our field: their field"
+and the searches that the page shows as examples. Another site gives such a
+file in the variable DEPOSITAR_SITE. It is read once at the start, never from
+a request.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ _EXPECTED = {
     "types": 'a list such as ["info"], or []',
     "fields": f"one of {', '.join(sorted(_FIELDS))}, and a path of 1 to 5 "
     "names such as extras.spatial",
+    "examples": "at most 3, each with a label of 1 to 60 characters and a "
+    "query of 1 to 512, both in zh and en",
 }
 
 
@@ -49,6 +52,13 @@ class Site:
     # Other types than "dataset" that the catalog takes.
     types: Sequence[str]
     fields: Mapping[str, str]
+    # What visitors can search for, as a label for a button and the question.
+    examples: Sequence[Mapping[str, Mapping[str, str]]] = ()
+
+    @property
+    def source(self) -> dict[str, Any]:
+        """Return what decides about the catalog. Examples are for the page."""
+        return {k: v for k, v in vars(self).items() if k != "examples"}
 
     def translate(self, record: Any) -> Any:
         """Give a downloaded record our field names; keep all other fields."""
@@ -107,6 +117,29 @@ def _match(values: Iterable[Any], pattern: str) -> bool:
     )
 
 
+def _texts(value: Any, longest: int) -> bool:
+    """Tell whether there is a text in both languages."""
+    return (
+        isinstance(value, dict)
+        and value.keys() == {"zh", "en"}
+        and _match(value.values(), rf"\S(?:.{{0,{longest - 2}}}\S)?")
+    )
+
+
+def _examples(value: Any) -> bool:
+    return (
+        isinstance(value, (list, tuple))
+        and len(value) <= 3
+        and all(
+            isinstance(one, dict)
+            and one.keys() == {"label", "query"}
+            and _texts(one["label"], 60)
+            and _texts(one["query"], 512)
+            for one in value
+        )
+    )
+
+
 def read_site(raw: bytes) -> Site:
     """Read a site file, and name each key and value that isn't right.
 
@@ -123,13 +156,12 @@ def read_site(raw: bytes) -> Site:
         table = site.fields if isinstance(site.fields, dict) else {}
         good = {
             "address": _match([site.address], _ADDRESS),
-            "name": isinstance(site.name, dict)
-            and site.name.keys() == {"zh", "en"}
-            and _match(site.name.values(), r"\S(?:.{0,58}\S)?"),
+            "name": _texts(site.name, 60),
             "filter": _match([site.filter], r"(?:[a-z_]+:[A-Za-z0-9_-]+)?"),
             "types": isinstance(site.types, list)
             and _match(site.types, r"[A-Za-z0-9_-]+"),
             "fields": isinstance(site.fields, dict),
+            "examples": _examples(site.examples),
         } | {
             f"fields.{field if field in _FIELDS else repr(field):.42}": (
                 field in _FIELDS
@@ -148,13 +180,25 @@ def read_site(raw: bytes) -> Site:
     return site
 
 
-# The page is built with this address and these names.
+# The page is built with this address, these names and these examples.
 BUILT_IN = read_site(Path(__file__).with_name("site.json").read_bytes())
-_given = os.environ.get("DEPOSITAR_SITE")
-SITE = read_site(_given.encode()) if _given else BUILT_IN
+
+
+def given_site(text: str | None) -> Site:
+    """Read the variable DEPOSITAR_SITE. Without it, the site is our own."""
+    return read_site(text.encode()) if text else BUILT_IN
+
+
+SITE = given_site(os.environ.get("DEPOSITAR_SITE"))
 # What the page has to know, if the website runs with another site.
 PUBLIC = (
     {}
     if SITE == BUILT_IN
-    else {"site": {"address": SITE.address, "name": SITE.name}}
+    else {
+        "site": {
+            "address": SITE.address,
+            "name": SITE.name,
+            "examples": list(SITE.examples),
+        }
+    }
 )

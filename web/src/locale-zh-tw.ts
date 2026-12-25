@@ -417,17 +417,6 @@ const zhTW = (site: string) => ({
   searchAnyway: (query: string) => `仍要搜尋「${query}」`,
   previousResults: (label: string) => `查看這次的結果（${label}）`,
   fillExample: (label: string) => `${label}：填入搜尋範例`,
-  searchExamples: [
-    {
-      label: "北部土壤溫度（CSV）",
-      query: "找北部的土壤溫度，2022 年，只要 CSV",
-    },
-    {
-      label: "臺北市河川水質（CSV）",
-      query: "找 2024 年臺北市的河川水質監測資料，只要 CSV",
-    },
-    { label: "颱風路徑", query: "找颱風路徑資料" },
-  ],
   newSearch: "＋ 新搜尋",
   explorePrefix: "探索 ",
   help: "使用說明",

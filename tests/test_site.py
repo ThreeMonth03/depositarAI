@@ -9,6 +9,7 @@ from pathlib import Path
 
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.catalog import metadata
+from depositarai.limits import LIMITS
 from depositarai.operations.metadata_sync import storage
 from depositarai.site import PUBLIC, SITE, SiteError, read_site
 from tests.metadata_sync.test_source import dataset
@@ -27,6 +28,10 @@ OTHER = {
         "end_time": "coverage_end",
         "spatial": "extras.spatial",
     },
+}
+BUSES = {
+    "label": {"zh": "公車", "en": "Buses"},
+    "query": {"zh": "找公車路線資料", "en": "Find data about bus routes"},
 }
 
 
@@ -90,6 +95,7 @@ class SiteFileTests(unittest.TestCase):
                     "site": {
                         "address": OTHER["address"],
                         "name": OTHER["name"],
+                        "examples": [],
                     }
                 },
                 "download": [
@@ -99,6 +105,34 @@ class SiteFileTests(unittest.TestCase):
             },
             json.loads(started.stdout),
         )
+
+    def test_other_examples_reach_the_page_and_leave_the_catalog_alone(self):
+        ours = {**vars(SITE), "examples": [BUSES]}
+        for given, cache in (
+            (ours, storage.MARKER),
+            ({**OTHER, "examples": [BUSES]}, {"site": OTHER}),
+        ):
+            with self.subTest(address=given["address"]):
+                started = json.loads(start(json.dumps(given)).stdout)
+                self.assertEqual(
+                    {key: given[key] for key in ("address", "name")}
+                    | {"examples": [BUSES]},
+                    started["reply"]["site"],
+                )
+                # A cache with another marker is copied again.
+                self.assertEqual(
+                    cache.get("site"), started["cache"].get("site")
+                )
+
+    def test_an_example_can_be_as_long_as_a_question(self):
+        def example(length):
+            query = dict.fromkeys(("zh", "en"), "水" * length)
+            return site(examples=[{**BUSES, "query": query}])
+
+        longest = LIMITS["questionCharacters"]
+        self.assertEqual(1, len(example(longest).examples))
+        with self.assertRaises(SiteError):
+            example(longest + 1)
 
     def test_a_wrong_file_stops_the_start(self):
         started = start('{"address": "https://open.example.org"}')
@@ -159,6 +193,14 @@ class SiteFileTests(unittest.TestCase):
             {"fields": {"title": ""}},
             {"fields": {"title": "a..b"}},
             {"fields": {"title": ["a"]}},
+            {"examples": BUSES},
+            {"examples": ["Find data about bus routes"]},
+            {"examples": [BUSES] * 4},
+            {"examples": [{"query": BUSES["query"]}]},
+            {"examples": [{**BUSES, "label": "Buses"}]},
+            {"examples": [{**BUSES, "label": {"en": "Buses"}}]},
+            {"examples": [{**BUSES, "label": {"zh": "a" * 61, "en": "a"}}]},
+            {"examples": [{**BUSES, "query": {"zh": "a\nb", "en": "a"}}]},
         ):
             with self.subTest(changes=changes), self.assertRaises(SiteError):
                 site(**changes)
@@ -179,6 +221,7 @@ class SiteFileTests(unittest.TestCase):
             ({"fields": {"tags": "tags"}}, r"fields\.'tags': expected one of"),
             ({"fields": {"title": "a..b"}}, r"fields\.title: .* a path of 1"),
             ({"fields": []}, "fields: expected one of"),
+            ({"examples": ["geheim"]}, "examples: expected at most 3, each"),
             ({"fields": {"a\n\x1b[2J": "x"}}, r"fields\.'a\\n\\x1b\[2J': "),
             ({"adress": "x"}, "unknown key 'adress'$"),
             ({"a\n" + "b" * 99: "x"}, r"unknown key 'a\\nb{38}$"),

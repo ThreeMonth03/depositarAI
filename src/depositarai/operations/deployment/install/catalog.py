@@ -28,7 +28,7 @@ from depositarai.operations.catalog.chunks import embedding_identity
 from depositarai.operations.catalog.transport import OpenSearchClient
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from depositarai.operations.metadata_sync.sync import sync
-from depositarai.site import SITE
+from depositarai.site import SITE, given_site
 
 RECORD = "catalog.json"
 SERVICE = "service.json"
@@ -48,7 +48,11 @@ def download(folder, revision, embedding_manifest):
     site = os.environ.get("DEPOSITAR_SITE", "")
     source = {"site": site, "recipe": RECIPE_VERSION}
     record = read(folder, RECORD)
-    if record and source.items() <= record.items():
+    if (
+        record
+        and record["recipe"] == RECIPE_VERSION
+        and given_site(record["site"]).source == given_site(site).source
+    ):
         return record
     print("Copying the metadata of all datasets.", flush=True)
     # A cache that a stopped run or another site left behind isn't used again.

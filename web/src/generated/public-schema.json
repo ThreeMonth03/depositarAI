@@ -1564,6 +1564,23 @@
       "title": "PublicErrorCode",
       "type": "object"
     },
+    "PublicExample": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "$ref": "#/$defs/PublicTranslation"
+        },
+        "query": {
+          "$ref": "#/$defs/PublicTranslation"
+        }
+      },
+      "required": [
+        "label",
+        "query"
+      ],
+      "title": "PublicExample",
+      "type": "object"
+    },
     "PublicFacet": {
       "additionalProperties": false,
       "properties": {
@@ -2181,33 +2198,22 @@
           "type": "string"
         },
         "name": {
-          "$ref": "#/$defs/PublicSiteName"
+          "$ref": "#/$defs/PublicTranslation"
+        },
+        "examples": {
+          "items": {
+            "$ref": "#/$defs/PublicExample"
+          },
+          "title": "Examples",
+          "type": "array"
         }
       },
       "required": [
         "address",
-        "name"
+        "name",
+        "examples"
       ],
       "title": "PublicSite",
-      "type": "object"
-    },
-    "PublicSiteName": {
-      "additionalProperties": false,
-      "properties": {
-        "zh": {
-          "title": "Zh",
-          "type": "string"
-        },
-        "en": {
-          "title": "En",
-          "type": "string"
-        }
-      },
-      "required": [
-        "zh",
-        "en"
-      ],
-      "title": "PublicSiteName",
       "type": "object"
     },
     "PublicSiteNotice": {
@@ -2526,6 +2532,25 @@
         "deletion_status"
       ],
       "title": "PublicTraceStatus",
+      "type": "object"
+    },
+    "PublicTranslation": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "PublicTranslation",
       "type": "object"
     },
     "PublicTurnReply": {

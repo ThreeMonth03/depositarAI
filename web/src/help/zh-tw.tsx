@@ -1,16 +1,13 @@
 import { inUnit } from "../duration";
-import { Limit, Table, Value } from "../page-parts";
-import { linkToSearch } from "../search/link";
+import { Example, Limit, Table, Value } from "../page-parts";
 import type { HelpFacts, HelpPage } from "./facts";
 import { catalogAddress, choiceNames, skillAddress, wholeUnits } from "./facts";
 
-const example = "找 2024 年臺北市的河川水質監測資料，只要 CSV";
-
-export const helpPage: HelpPage = ({ site, clock, allowance }) => [
+export const helpPage: HelpPage = ({ site, example, clock, allowance }) => [
   {
     label: "搜尋資料",
     sections: [
-      usage(),
+      usage(example),
       conditions(clock),
       noResults(site),
       contents,
@@ -22,21 +19,16 @@ export const helpPage: HelpPage = ({ site, clock, allowance }) => [
   { label: "下載完整目錄", sections: [catalog(site)] },
 ];
 
-// Only a browser knows the address that the link needs.
-const usage = () => ({
+const usage = (example?: string) => ({
   id: "usage",
   heading: "搜尋資料",
   content: (
     <>
       <p>
-        請直接輸入想找的資料。主題、時間、地點和檔案格式可以寫在同一句話裡，例如：
+        請直接輸入想找的資料。主題、時間、地點和檔案格式可以寫在同一句話裡
+        {example ? "，例如：" : "。"}
       </p>
-      <p className="page-example">
-        <strong>{example}</strong>
-        <a href={linkToSearch(example)} target="_blank" rel="noopener">
-          使用這個例子
-        </a>
-      </p>
+      {example && <Example query={example}>使用這個例子</Example>}
       <p>
         網站會辨識句子中的條件，並同時搜尋以中文和英文撰寫的資料集。看到結果後，可以繼續輸入條件，例如「只看
         2022 年」，也可以使用結果上方的條件列。需要更換主題時，請按「新搜尋」。

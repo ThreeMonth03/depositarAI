@@ -1,17 +1,13 @@
 import { inUnit } from "../duration";
-import { Limit, Table, Value } from "../page-parts";
-import { linkToSearch } from "../search/link";
+import { Example, Limit, Table, Value } from "../page-parts";
 import type { HelpFacts, HelpPage } from "./facts";
 import { catalogAddress, choiceNames, skillAddress, wholeUnits } from "./facts";
 
-const example =
-  "Find Taipei City river water quality monitoring data for 2024, CSV only.";
-
-export const helpPage: HelpPage = ({ site, clock, allowance }) => [
+export const helpPage: HelpPage = ({ site, example, clock, allowance }) => [
   {
     label: "Find data",
     sections: [
-      usage(),
+      usage(example),
       conditions(clock),
       noResults(site),
       contents,
@@ -23,22 +19,17 @@ export const helpPage: HelpPage = ({ site, clock, allowance }) => [
   { label: "Full catalog", sections: [catalog(site)] },
 ];
 
-// Only a browser knows the address that the link needs.
-const usage = () => ({
+const usage = (example?: string) => ({
   id: "usage",
   heading: "Find data",
   content: (
     <>
       <p>
         Type what you are looking for. The topic, the period, the place and the
-        file format can all go into one sentence, for example:
+        file format can all go into one sentence
+        {example ? ", for example:" : "."}
       </p>
-      <p className="page-example">
-        <strong>{example}</strong>
-        <a href={linkToSearch(example)} target="_blank" rel="noopener">
-          Use this example
-        </a>
-      </p>
+      {example && <Example query={example}>Use this example</Example>}
       <p>
         The site recognizes the conditions in your sentence. It also translates
         the topic, so an English question finds datasets that are described in

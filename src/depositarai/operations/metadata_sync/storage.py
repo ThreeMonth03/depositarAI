@@ -34,7 +34,7 @@ MARKER = {
     "schema_version": 1,
     "kind": "depositar-public-metadata-cache",
     "endpoint": source.ENDPOINT,
-    **({} if SITE == BUILT_IN else {"site": vars(SITE)}),
+    **({} if SITE.source == BUILT_IN.source else {"site": SITE.source}),
 }
 
 

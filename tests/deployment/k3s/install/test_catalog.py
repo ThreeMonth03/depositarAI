@@ -211,6 +211,12 @@ def build(folder, record, embedding=IMAGES, searched=None):
     return work, json.loads((work / vectors.COMPLETION).read_text())
 
 
+def site(**changes):
+    """Run as another site, or as our own with other examples."""
+    given = json.dumps({**vars(SITE), **changes}, indent=1)
+    return patch.dict(os.environ, DEPOSITAR_SITE=given)
+
+
 def password(work):
     return (work / access.SECRET_NAME).read_text().strip()
 
@@ -577,10 +583,25 @@ def test_a_failed_copy_names_its_reason_and_its_file(folder, error, says):
 
 def test_another_site_gets_a_cache_of_its_own(folder, record, snapshot):
     snapshot.use([_record(1, "other")])
-    with patch.dict(os.environ, DEPOSITAR_SITE="{}"):
+    with site(address="https://ckan.example.org"):
         other = catalog.download(folder, REVISION, MODEL_DIGEST)
     assert other["documents"] == 1
     assert len(list((folder / "catalog").iterdir())) == 2
+
+
+def test_a_changed_example_copies_nothing_and_computes_nothing(
+    folder, record, server, snapshot
+):
+    build(folder, record)
+    changes, inputs = server.changes(), len(server.inputs)
+    text = {"zh": "公車", "en": "Buses"}
+    for examples in ([], [{"label": text, "query": text}]):
+        with site(examples=examples):
+            again = catalog.download(folder, "b" * 40, MODEL_DIGEST)
+            build(folder, again, searched=again["bundle_id"])
+        assert again == record
+    assert snapshot.call_count == 1 and not server.deleted
+    assert (server.changes(), len(server.inputs)) == (changes, inputs)
 
 
 def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):

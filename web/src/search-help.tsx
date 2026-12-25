@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import type { Access } from "./api/endpoints";
 import { featuresOf } from "./features";
 import { helpFor } from "./help/facts";
-import { useMessages } from "./locale";
+import { useExamples, useMessages } from "./locale";
 import { siteHref } from "./site-chrome";
 import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
 
@@ -111,6 +111,7 @@ export function SearchHelp({
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const m = useMessages();
+  const examples = useExamples();
   return (
     <TabbedPage
       title={m.help}
@@ -119,6 +120,7 @@ export function SearchHelp({
       groups={helpFor(
         featuresOf(access?.trace_policy),
         m.helpPage({
+          example: (examples.at(1) ?? examples.at(0))?.query,
           clock: clock && m.calendarDate(clock),
           allowance: allowance(access),
         }),
