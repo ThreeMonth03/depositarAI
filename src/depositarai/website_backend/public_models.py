@@ -391,6 +391,17 @@ class PublicServices(PublicModel):
     summary: Provider | None | MISSING = MISSING
 
 
+class PublicFeatures(PublicModel):
+    """What a site can do without, and whether this one has it."""
+
+    ai_summary: bool
+    catalog_file: bool
+    # The human check, the cookies and the limits for each visitor.
+    public_entry: bool
+    # Visitors can agree that a search is recorded in full.
+    sharing: bool
+
+
 class PublicTracePolicy(PublicTraceMetadata):
     available: bool
     # A page offers sharing if the version of its own words is here.
@@ -400,6 +411,8 @@ class PublicTracePolicy(PublicTraceMetadata):
     records: PublicRecords | MISSING = MISSING
     # Missing: the website doesn't know whether a service outside answers.
     ai_services: PublicServices | MISSING = MISSING
+    # Missing: the site has them all.
+    features: PublicFeatures | MISSING = MISSING
     # Remove after 2027-01-31: open pages still read it. It is operator.email.
     deletion_contact: str | MISSING = MISSING
     unavailable_reason: (

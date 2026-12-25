@@ -149,6 +149,7 @@ class SearchTrace:
             if replay_consent
             else LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
+            **self.settings.features,
             **(
                 {
                     "operator": asdict(operator),

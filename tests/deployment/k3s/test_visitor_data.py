@@ -1,4 +1,4 @@
-"""The charts tell the website who runs the site and what its logs keep."""
+"""The charts tell the website what differs from site to site."""
 
 import json
 
@@ -11,10 +11,11 @@ from depositarai.website_backend.visitor_data import (
     NAME,
     Operator,
     RecordSettings,
+    read_features,
     read_services,
 )
 from tests.deployment.k3s.test_chart import CHART, NAMESPACE, helm
-from tests.deployment.k3s.test_models import outside, setting
+from tests.deployment.k3s.test_models import SITE, outside, setting
 from tests.deployment.k3s.test_my_site import START
 from tests.deployment.observability.test_chart import render as monitoring
 
@@ -191,11 +192,49 @@ def test_a_service_outside_needs_a_name(role, provider, reason):
         ("entryPolicy.observability_access=true", ("0", "1", "1")),
         ("entryPolicy.observability_access=false", ("0", "0", "1")),
         ("monitoring=false", ("0", "0", "0")),
+        # The monitoring still has the addresses from before.
+        (
+            "publicEntry.enabled=false,route.enabled=false,"
+            "entryPolicy.observability_access=true",
+            ("0", "1", "1"),
+        ),
     ],
 )
 def test_the_website_learns_what_the_logs_keep(option, values):
     _, _, variables = website("--set", option)
     assert tuple(variables[name] for name in SWITCHES) == values
+
+
+def lacking(*options):
+    _, _, variables = website(*options)
+    found = read_features(variables).get("features", {})
+    return {name for name, present in found.items() if not present}
+
+
+@pytest.mark.parametrize(
+    ("options", "lacks"),
+    [
+        ((), set()),
+        (("--set", "models.reranker.enabled=false"), {"ai_summary"}),
+        (("--set-string", "inputs.catalogDownload="), {"catalog_file"}),
+        (("--set", "inputs.catalogDownload=null"), {"catalog_file"}),
+        (
+            (
+                "--set",
+                "publicEntry.enabled=false,cutover.office.enabled=false",
+            ),
+            {"public_entry"},
+        ),
+        (("--set", "trace.enabled=false"), {"sharing"}),
+    ],
+)
+def test_the_website_learns_what_the_site_lacks(options, lacks):
+    assert lacking(*SITE, *options) == lacks
+
+
+def test_a_site_starts_with_few_features():
+    # The fixture names a volume with the file.
+    assert lacking(*START) == {"ai_summary", "public_entry", "sharing"}
 
 
 def test_the_website_reads_the_days_that_the_monitoring_writes(tmp_path):

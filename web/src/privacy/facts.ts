@@ -1,4 +1,6 @@
 import type { TracePolicy } from "../api/endpoints";
+import type { Features } from "../features";
+import { featuresOf } from "../features";
 
 type Period = { amount: number; unit: string };
 type Kept = Record<"questions" | "access" | "metrics", number>;
@@ -23,6 +25,11 @@ export type Facts = {
    * different, or the page would claim that a site keeps nothing.
    */
   days: Kept | null | undefined;
+  /**
+   * Whether the monitoring has connection logs. They come from the public
+   * entry, and those with addresses are still there after it was closed.
+   */
+  accessKept: boolean;
   /** Undefined if the website doesn't know. The site may claim neither then. */
   countsCountries?: boolean;
   /**
@@ -30,6 +37,7 @@ export type Facts = {
    * none, and undefined that the website doesn't know.
    */
   services: Service[] | null | undefined;
+  features: Features;
 };
 
 /**
@@ -61,13 +69,23 @@ export const providers = (services: Service[]) => [
 
 /** Leave out the statistics that a site doesn't have. */
 export function counted<T>(
-  { days, countsCountries }: Facts,
+  { days, countsCountries, features }: Facts,
   metrics: T,
   countries: T,
 ): T[] {
   if (days === null) return [];
-  return countsCountries === false ? [metrics] : [metrics, countries];
+  // Countries are counted from the requests at the public entry.
+  if (!features.public_entry || countsCountries === false) return [metrics];
+  return [metrics, countries];
 }
+
+/** Leave out what only a site with this feature has. */
+const onlyWith =
+  (feature: keyof Features) =>
+  <T>({ features }: Facts, part: T): T[] =>
+    features[feature] ? [part] : [];
+export const atEntry = onlyWith("public_entry");
+export const ifShared = onlyWith("sharing");
 
 /** Read the answer of the website, or null if there is none. */
 export function readFacts(policy: TracePolicy | null): Facts {
@@ -83,12 +101,20 @@ export function readFacts(policy: TracePolicy | null): Facts {
       access: monitoring.access_days,
       metrics: monitoring.metrics_days,
     },
+    accessKept: readAccess(policy),
     // The monitoring also counts them from the logs with addresses.
     countsCountries: monitoring
       ? monitoring.countries || records.addresses
       : undefined,
     services: readServices(policy),
+    features: featuresOf(policy),
   };
+}
+
+function readAccess(policy: TracePolicy | null) {
+  const { monitoring, addresses } = policy?.records ?? {};
+  const { public_entry } = featuresOf(policy);
+  return monitoring !== null && (public_entry || addresses === true);
 }
 
 function readServices(policy: TracePolicy | null): Facts["services"] {
@@ -98,10 +124,11 @@ function readServices(policy: TracePolicy | null): Facts["services"] {
   const add = (work: Service["work"], provider: string | null) => {
     if (provider !== null) services.push({ work, provider });
   };
-  if (summary === answer) add("answer", answer);
+  const { ai_summary: hasSummary } = featuresOf(policy);
+  if (hasSummary && summary === answer) add("answer", answer);
   else {
     add("question", answer);
-    add("summary", summary);
+    if (hasSummary) add("summary", summary);
   }
   add("scope", scope);
   return services.length ? services : null;

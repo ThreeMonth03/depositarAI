@@ -47,16 +47,18 @@ export function Period({
 
 /** Make the cells of the table that say how long the monitoring keeps data. */
 export function monitoringPeriods(
-  { days }: Facts,
+  { days, accessKept }: Facts,
   elsewhere: ReactNode,
   unknown: string,
 ) {
-  return (name: keyof NonNullable<Facts["days"]>) =>
-    days ? (
-      <Period of={name} days={days[name]} />
+  return (name: keyof NonNullable<Facts["days"]>) => {
+    const here = name === "access" && !accessKept ? null : days;
+    return here ? (
+      <Period of={name} days={here[name]} />
     ) : (
-      <>{days === null ? elsewhere : unknown}</>
+      <>{here === null ? elsewhere : unknown}</>
     );
+  };
 }
 
 /** How long a shared record is kept. */
@@ -93,13 +95,17 @@ type Outside = {
 };
 
 /** Say for each service outside what it does and gets. */
-export function OutsideInShort({ services, words }: Outside) {
-  const summary = services.some(
-    ({ work }) => work === "answer" || work === "summary",
-  );
+export function OutsideInShort({
+  services,
+  words,
+  hasSummary,
+}: Outside & { hasSummary: boolean }) {
+  const summaryHere =
+    hasSummary &&
+    !services.some(({ work }) => work === "answer" || work === "summary");
   return mentioned(services).map(({ work, provider }, index) => (
     <p key={work} data-promise="outside-service">
-      {index === 0 && (summary ? words.search : words.searchAndSummary)}
+      {index === 0 && (summaryHere ? words.searchAndSummary : words.search)}
       {words.inShort(provider, words.works[work])}
     </p>
   ));

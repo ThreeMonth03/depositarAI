@@ -63,6 +63,7 @@ from depositarai.website_backend.site_notice import MOUNT
 from depositarai.website_backend.visitor_data import (
     Operator,
     RecordSettings,
+    read_features,
     read_operator,
     read_services,
 )
@@ -180,6 +181,7 @@ class WebSettings:
     records: RecordSettings = field(default_factory=RecordSettings)
     services: dict[str, dict[str, str | None]] = field(default_factory=dict)
     extensions: ExtensionSettings = field(default_factory=ExtensionSettings)
+    features: dict[str, dict[str, bool]] = field(default_factory=dict)
 
     def __post_init__(self):
         validate_origin(self.origin, "WEB_ORIGIN")
@@ -262,6 +264,7 @@ class WebSettings:
             records=RecordSettings.from_environment(os.environ),
             services=read_services(os.environ),
             extensions=read_settings(os.environ.get("WEB_EXTENSIONS_FILE")),
+            features=read_features(os.environ),
         )
 
 

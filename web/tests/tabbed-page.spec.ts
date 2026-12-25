@@ -327,11 +327,23 @@ test("the address of a section that this site lacks opens its group", async ({
     operator,
     records: { raw_questions: false, addresses: false, monitoring: null },
     ai_services: { answer: null, scope: null },
+    features: {
+      ai_summary: true,
+      catalog_file: true,
+      public_entry: false,
+      sharing: false,
+    },
   };
   await page.route("**/trace-policy.json", (route) =>
     route.fulfill({ json: policy }),
   );
-  for (const section of ["ai-services", "metrics", "country-counts"]) {
+  for (const section of [
+    "ai-services",
+    "quotas",
+    "abuse-audit",
+    "metrics",
+    "country-counts",
+  ]) {
     await page.goto("/privacy");
     await expect(currentTab(page)).toHaveText("重點");
     await page.goto(`/privacy#${section}`);
@@ -339,6 +351,45 @@ test("the address of a section that this site lacks opens its group", async ({
     await expect(page.locator("h2#all-data")).toBeVisible();
     await expect(page.locator(`h2#${section}`)).toHaveCount(0);
   }
+  // The rules for deleting are on the first tab.
+  for (const old of ["/privacy#test-records", "/help#test-records"]) {
+    await page.goto("about:blank");
+    await page.goto(old);
+    await expect(page).toHaveURL("/privacy#test-records");
+    await expect(currentTab(page)).toHaveText("重點");
+    await expect(page.locator(".page-tabs a")).toHaveText(["重點", "完整清單"]);
+    await expect(page.locator("h2#deletion")).toBeVisible();
+  }
+});
+
+test("a late answer that removes the open section moves the focus to the title", async ({
+  page,
+}) => {
+  let answer = () => {};
+  const late = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const policy: TracePolicy = {
+    available: false,
+    notice_version: "search-trace-v4",
+    retention_days: 3,
+    features: {
+      ai_summary: true,
+      catalog_file: false,
+      public_entry: true,
+      sharing: true,
+    },
+  };
+  await page.route("**/api/access", async (route) => {
+    await late;
+    await route.fulfill({ json: { ...privateAccess, trace_policy: policy } });
+  });
+  await page.goto("/help#catalog");
+  await expect(page.locator("h2#catalog")).toBeFocused();
+  answer();
+  await expect(page.locator("h2#catalog")).toHaveCount(0);
+  await expect(page.locator("h1#page-title")).toBeFocused();
+  await expect(page.locator("h1#page-title")).toBeInViewport();
 });
 
 for (const [link, address, tab] of [

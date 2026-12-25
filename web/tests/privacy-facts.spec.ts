@@ -27,6 +27,19 @@ const policy: TracePolicy = {
   ai_services: { answer: null, scope: null },
 };
 const locales = ["zh-TW", "en"] as const;
+const features = {
+  ai_summary: true,
+  catalog_file: true,
+  public_entry: true,
+  sharing: true,
+};
+const withoutSummary = { features: { ...features, ai_summary: false } };
+const withoutEntry = { features: { ...features, public_entry: false } };
+const withoutSharing = {
+  features: { ...features, sharing: false },
+  available: false,
+  unavailable_reason: "unavailable" as const,
+};
 
 // Each name is a sentence that visitors can rely on, in either language. If
 // one goes or moves, this list has to say so. privacy-promises.ts has the words
@@ -93,6 +106,13 @@ const outsideService = {
     "ai-services outside-without-address",
     "ai-services rules-of-the-service",
   ].join(),
+};
+const entryMissing = {
+  "test-records one-shared-search": "",
+  "cookies check-only-in-memory": "cookies kept-in-the-browser",
+  "quotas counters-without-address": "",
+  "abuse-audit blocks-only-in-memory": "",
+  "country-counts country-totals-only": "",
 };
 const nothingKnown = {
   instead: {
@@ -184,6 +204,38 @@ const sites: Record<string, Site> = {
     answer: { ai_services: { answer: null, scope: "Example Models" } },
     instead: outsideService,
   },
+  "that has all features": { answer: { features } },
+  "without a summary": { answer: withoutSummary },
+  "without a public entry": {
+    answer: withoutEntry,
+    instead: {
+      ...entryMissing,
+      "connection address-not-kept": "",
+      "connection cookies-only-for-access": "",
+    },
+  },
+  "that has closed its public entry": {
+    answer: { ...withoutEntry, records: { ...records, addresses: true } },
+    instead: { ...addressesKept, ...entryMissing },
+  },
+  "where nobody can share a search": {
+    answer: withoutSharing,
+    instead: {
+      "deletion shared-record-can-go": "",
+      "test-records ordinary-record-anyway": "",
+      "test-records one-shared-search": "",
+      "test-records shared-record-deleted-when-over": "",
+      "test-records delete-while-active": "",
+      "test-records delete-by-mail": "",
+    },
+  },
+  "that can’t offer to share a search now": {
+    answer: { ...withoutSharing, features },
+    instead: {
+      "test-records ordinary-record-anyway":
+        "test-records sharing-is-off,test-records ordinary-record-anyway",
+    },
+  },
   "that doesn’t know who answers": {
     answer: { ai_services: undefined },
     instead: servicesUnknown,
@@ -241,9 +293,18 @@ for (const [site, { answer, instead = {}, unknown = 0 }] of Object.entries(
         .filter(Boolean);
       expect(shown).toEqual(expected);
       await expect(page.locator('[data-value="unknown"]')).toHaveCount(unknown);
+      const mails = expected.includes("test-records delete-by-mail") ? 3 : 2;
       await expect(page.locator('a[href^="mailto:"]')).toHaveCount(
-        expected.includes("essentials operator") ? 3 : 0,
+        expected.includes("essentials operator") ? mails : 0,
       );
+      const lost = await page
+        .locator('main a[href^="#"]')
+        .evaluateAll((links) =>
+          links
+            .map((link) => link.getAttribute("href") ?? "")
+            .filter((address) => !document.querySelector(address)),
+        );
+      expect(lost).toEqual([]);
     });
 
 for (const locale of locales) {
@@ -285,8 +346,81 @@ for (const locale of locales) {
     await openPage(page, { records: { ...records, monitoring: null } }, locale);
     await expect(page.locator('[data-value^="days."]')).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText(
-      /Loki|Prometheus|monitoring|dashboard|statistics|監控|統計|集中保存/i,
+      /Loki|Prometheus|monitoring|dashboard|statistics|get a notice|監控|統計|集中保存|通知維護者/i,
     );
+  });
+
+  test(`a site without a summary doesn’t speak of one in ${locale}`, async ({
+    page,
+  }) => {
+    // The consent stays as people read it: its words have a version.
+    const others = page.locator(
+      'section:not([aria-labelledby="test-records"])',
+    );
+    for (const [answer, summary] of [
+      [null, null],
+      ["Example Models", "Example Models"],
+      ["Example Models", "Other Models"],
+      [null, "Other Models"],
+    ]) {
+      const services = { answer, scope: null, summary };
+      await openPage(
+        page,
+        { ...withoutSummary, ai_services: services },
+        locale,
+      );
+      const texts = (await others.allInnerTexts()).join();
+      expect(texts).not.toMatch(/AI summary|AI 摘要|Other Models/);
+      const { question } = wordsOfWork[locale];
+      expect(await cells(page, "ai-services")).toEqual(
+        answer ? [[question[0], answer, question[1]]] : [],
+      );
+    }
+  });
+
+  test(`a site without shared searches doesn’t speak of them in ${locale}`, async ({
+    page,
+  }) => {
+    await openPage(page, withoutSharing, locale);
+    const texts = [
+      await page.locator("main").innerText(),
+      ...(await page.locator("details").allTextContents()),
+    ].join();
+    expect(texts).toContain(locale === "en" ? "Redis" : "搜尋的編號。");
+    expect(texts).not.toMatch(
+      /Help improve search|shared? (a )?record|share (a|one) search|agree|opt in|協助改進|提供(搜尋)?紀錄|自願|同意/i,
+    );
+  });
+
+  test(`without a public entry, the page speaks of no check in ${locale}`, async ({
+    page,
+  }) => {
+    const unwatched = { records: { ...records, monitoring: null } };
+    await openPage(page, { ...withoutEntry, ...unwatched }, locale);
+    const others = page.locator(
+      'section:not([aria-labelledby="test-records"])',
+    );
+    expect((await others.allInnerTexts()).join()).not.toMatch(
+      /human|check|visitor code|network code|block|驗證|封鎖|訪客代碼|網路代碼|提問次數/i,
+    );
+  });
+
+  test(`only the public entry fills the central connection logs in ${locale}`, async ({
+    page,
+  }) => {
+    const period = page.locator('[data-value="days.access"]');
+    await openPage(page, withoutEntry, locale);
+    await expect(period).toHaveCount(0);
+    const { row, words } = {
+      en: { row: "Connection logs", words: "see Log files of the services" },
+      "zh-TW": { row: "連線紀錄", words: "見服務的紀錄檔" },
+    }[locale];
+    const logs = (await cells(page, "all-data")).find(([name]) => name === row);
+    expect(logs?.[1]).toBe(words);
+    // Those with addresses stay for their time after the entry was closed.
+    const before = { records: { ...records, addresses: true } };
+    await openPage(page, { ...withoutEntry, ...before }, locale);
+    await expect(period).toHaveCount(3);
   });
 
   test(`the periods are those of the site in ${locale}`, async ({ page }) => {

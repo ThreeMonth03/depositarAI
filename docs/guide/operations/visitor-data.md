@@ -33,16 +33,20 @@ can make their codes again, so they can't be compared with those of another day.
 
 ## What visitors can read about it
 
-The page **Data and privacy** asks the website for whatever differs from site to site, so that no
-sentence there becomes wrong because of a setting:
+The pages **Data and privacy** and **Help** ask the website for whatever differs from site to site,
+so that no sentence there becomes wrong because of a setting:
 
 | What the page says | Where it comes from |
 | --- | --- |
 | Who runs the site, and the address for questions and deletions | `operator.name` and `operator.email` in the values of the site. The chart doesn't accept a public entry without them. |
 | Whether the logs also have the questions in full | `rawQuestionEvents` in the same values |
-| Whether they have network addresses | `entryPolicy.observability_access` in the same values |
+| Whether they have network addresses | `entryPolicy.observability_access` in the same values. If you close the public entry, leave it on until the monitoring has deleted its old logs. |
 | For how many days the monitoring keeps its data | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
 | Whether [an AI service outside](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet) gets the questions, and who runs it | `models.answer.provider`, `models.scope.provider` and, if you set it, `models.summary.provider` in the same values. The chart doesn't accept a service without its provider. |
+| Whether there is an AI summary | `models.reranker.enabled` in the same values |
+| Whether visitors can download the catalog file | `inputs.catalogDownload` in the same values |
+| Whether there are a human check with its cookies, limits for each visitor and blocks | `publicEntry.enabled` in the same values |
+| Whether visitors can [share a search](#let-visitors-share-a-search) | `trace.enabled` in the same values |
 | Whether it counts countries | It does if `collectCountry` is on there, and also if `observability_access` is on. With addresses in the logs, the monitoring counts the countries from them. |
 
 If this ConfigMap is missing, the page says that it can't show the periods at the moment, or
@@ -308,7 +312,10 @@ asks for it.
 If the log of the service says `trace_prune_skipped`, a folder has something in it that isn't from
 the website, or has other rights than it should. Until you repair that, no new searches are stored.
 Look at the folder within the hour, and delete the record when its time is over or if you can't
-tell. When you turn the sharing off, leave the timer on until the folder is empty.
+tell.
+
+When you turn the sharing off, the pages don't mention it any more. Leave the timer on until the
+folder is empty, and until then delete a record if somebody asks for it.
 
 ## Set up the deletion
 

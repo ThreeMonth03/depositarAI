@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
+import { english as browser } from "./browser";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
-import { counted, providers } from "./facts";
+import { atEntry, counted, ifShared, providers } from "./facts";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
 import {
@@ -124,16 +125,18 @@ const deletion = (facts: Facts) => ({
           </>
         )}
       />
-      <p data-promise="shared-record-can-go">
-        If you agree to “Help improve search”, we also save the original words
-        of that search
-        {facts.sharing && (
-          <>
-            , for up to <SharedDays days={facts.sharing.days} />
-          </>
-        )}
-        . You can ask us to delete this record.
-      </p>
+      {facts.features.sharing && (
+        <p data-promise="shared-record-can-go">
+          If you agree to “Help improve search”, we also save the original words
+          of that search
+          {facts.sharing && (
+            <>
+              , for up to <SharedDays days={facts.sharing.days} />
+            </>
+          )}
+          . You can ask us to delete this record.
+        </p>
+      )}
     </>
   ),
 });
@@ -224,20 +227,23 @@ function addressUse({ keepsAddresses, days }: Facts) {
   );
 }
 
-const processing = ({ services, operator: contact }: Facts) => ({
+const processing = ({ services, operator: contact, features }: Facts) => ({
   id: "processing",
   heading: "Where the data is processed",
   content:
     services === null ? (
       <p data-promise="no-outside-service">
-        The search and the AI summary run on servers that we manage, and no
-        question is sent to an outside AI service. The site has no advertising
-        and uses no third-party analytics service.
+        {features.ai_summary
+          ? "The search and the AI summary run"
+          : "The search runs"}{" "}
+        on servers that we manage, and no question is sent to an outside AI
+        service. The site has no advertising and uses no third-party analytics
+        service.
       </p>
     ) : (
       <>
         {services ? (
-          outsideInShort(services)
+          outsideInShort(services, features.ai_summary)
         ) : (
           <p data-promise="outside-service-unknown">
             {unknownService(contact)} Until then, please don’t enter personal
@@ -253,9 +259,13 @@ const processing = ({ services, operator: contact }: Facts) => ({
 
 const named = (services: Service[]) => providers(services).join(" and ");
 
-const outsideInShort = (services: Service[]) => (
+const outsideInShort = (services: Service[], hasSummary: boolean) => (
   <>
-    <OutsideInShort services={services} words={outside} />
+    <OutsideInShort
+      services={services}
+      words={outside}
+      hasSummary={hasSummary}
+    />
     <p data-promise="outside-service-rules">
       The question isn’t masked first, so please don’t enter personal data.{" "}
       {rulesOf(services)} See <a href="#ai-services">Outside AI services</a>.
@@ -334,10 +344,12 @@ function sharing(facts: Facts) {
           it before you start a search, read the notice and decide whether to
           opt in. Your choice applies only to the next search.
         </p>
-        <p data-promise="one-shared-search">
-          Visitors on the same network, such as a school or a company, can share
-          one search every <Limit name="sharingHours" /> between them.
-        </p>
+        {facts.features.public_entry && (
+          <p data-promise="one-shared-search">
+            Visitors on the same network, such as a school or a company, can
+            share one search every <Limit name="sharingHours" /> between them.
+          </p>
+        )}
         <h3>How long we keep the record</h3>
         <p data-promise="shared-record-deleted-when-over">
           {facts.sharing ? (
@@ -383,10 +395,12 @@ function sharing(facts: Facts) {
             searches. While the recording service is running, it regularly
             deletes the records that have expired.
           </p>
-          <p>
-            The limit for each network is counted with a code, apart from the
-            records. It applies only at the public entrance.
-          </p>
+          {facts.features.public_entry && (
+            <p>
+              The limit for each network is counted with a code, apart from the
+              records. It applies only at the public entrance.
+            </p>
+          )}
         </Details>
       </>
     ),
@@ -410,7 +424,7 @@ const allData = (facts: Facts) => ({
       <p data-promise="deleted-early">
         {facts.days === null
           ? "The search records and connection logs stay only with the service that wrote them."
-          : "If storage runs low, older search records, connection logs and statistics are deleted earlier. A second copy of the search records and connection logs stays with the service that wrote it."}{" "}
+          : `If storage runs low, older search records${facts.accessKept ? ", connection logs" : ""} and statistics are deleted earlier. A second copy of the search records${facts.accessKept ? " and connection logs" : ""} stays with the service that wrote it.`}{" "}
         {logFileLink("Log files of the services")} has the rules for{" "}
         {facts.days === null ? "them" : "this copy"}.
       </p>
@@ -443,7 +457,7 @@ function dataRows(facts: Facts): ReactNode[][] {
       "Not kept on the site",
       "Whoever has the link",
     ],
-    [
+    ...ifShared(facts, [
       <a href="#test-records">Shared records of a search</a>,
       facts.sharing ? (
         <SharedDays days={facts.sharing.days} />
@@ -451,28 +465,29 @@ function dataRows(facts: Facts): ReactNode[][] {
         "can’t be shown at the moment"
       ),
       "Maintainers with permission",
-    ],
-    [
+    ]),
+    ...(facts.features.public_entry ? [] : [browser.row]),
+    ...atEntry(facts, [
       <a href="#cookies">Human check and cookies</a>,
       <>
         <Limit name="passHours" /> at most
       </>,
       "You, and maintainers who manage the server",
-    ],
-    [
+    ]),
+    ...atEntry(facts, [
       <a href="#quotas">Number of questions</a>,
       "Until the counting period ends",
       "Maintainers with access to the counters",
-    ],
+    ]),
     [<a href="#access-logs">Connection logs</a>, kept("access"), maintainers],
-    [
+    ...atEntry(facts, [
       <a href="#abuse-audit">Abuse and temporary blocks</a>,
       <>
         Counters <Limit name="abuseCountMinutes" /> at most, logs{" "}
         {kept("access")}
       </>,
       maintainers,
-    ],
+    ]),
     ...counted<ReactNode[]>(
       facts,
       [
@@ -563,7 +578,7 @@ function masked(keepsOriginals: Facts["keepsOriginals"]) {
   );
 }
 
-const activeSearch = {
+const activeSearch = ({ features }: Facts) => ({
   id: "sessions",
   heading: "The active search",
   content: (
@@ -581,9 +596,10 @@ const activeSearch = {
       </p>
       <Details label="How the server stores it">
         <p>
-          The server also holds the IDs of the search, and whether you agreed to
-          share a record. All of this is in a private Redis database, and only
-          your own browser can use your search.
+          The server also holds the IDs of the search
+          {features.sharing && ", and whether you agreed to share a record"}.
+          All of this is in a private Redis database, and only your own browser
+          can use your search.
         </p>
         <p>
           Redis has a second copy in a file on disk. When it works normally, it
@@ -592,7 +608,7 @@ const activeSearch = {
       </Details>
     </>
   ),
-};
+});
 
 const services = ({ services: known, operator: contact }: Facts) => ({
   id: "ai-services",
@@ -755,7 +771,7 @@ const quotas = () => ({
   ),
 });
 
-const accessLogs = ({ keepsAddresses, days }: Facts) => ({
+const accessLogs = ({ keepsAddresses, accessKept, days, features }: Facts) => ({
   id: "access-logs",
   heading: "Connection logs",
   content: (
@@ -780,13 +796,19 @@ const accessLogs = ({ keepsAddresses, days }: Facts) => ({
         <p>
           Each entry has a request ID, an HTTP status code and the processing
           time. Depending on the service, there is also the type of event and
-          the part of the site, or the HTTP method. Some entries have a network
-          code, a sample count, a mark for blocked requests, or the ID that the
-          request had in another service. The network code is calculated as for
-          the number of questions, but with a key that changes every{" "}
-          <Limit name="sourceKeyHours" />.
+          the part of the site, or the HTTP method.
+          {features.public_entry && (
+            <>
+              {" "}
+              Some entries have a network code, a sample count, a mark for
+              blocked requests, or the ID that the request had in another
+              service. The network code is calculated as for the number of
+              questions, but with a key that changes every{" "}
+              <Limit name="sourceKeyHours" />.
+            </>
+          )}
         </p>
-        {days !== null && (
+        {accessKept && (
           <p>
             Loki keeps only the entries about too many requests, used-up limits,
             failed checks, errors of other services and abuse
@@ -804,7 +826,7 @@ const accessLogs = ({ keepsAddresses, days }: Facts) => ({
   ),
 });
 
-const abuse = {
+const abuse = ({ days }: Facts) => ({
   id: "abuse-audit",
   heading: "Abuse and temporary blocks",
   content: (
@@ -812,9 +834,9 @@ const abuse = {
       <p>
         To prevent abuse, the site counts unusual requests for a short time.
         After several failed checks, questions beyond your own limit or unsafe
-        requests, it can block you for <Limit name="abuseBlockMinutes" />. If
-        the same question is sent many times, the maintainers get a notice, but
-        nobody is blocked.
+        requests, it can block you for <Limit name="abuseBlockMinutes" />.
+        {days !== null &&
+          " If the same question is sent many times, the maintainers get a notice, but nobody is blocked."}
       </p>
       <Details label="How traffic is recognized, counted and recorded">
         <p>
@@ -840,19 +862,19 @@ const abuse = {
       </Details>
     </>
   ),
-};
+});
 
-const logFiles = ({ days }: Facts) => ({
+const logFiles = ({ days, accessKept }: Facts) => ({
   id: "source-logs",
   heading: "Log files of the services",
   content: (
     <>
       <p data-promise="log-files-by-size">
         Search records and connection logs{" "}
-        {days === null ? "stay only" : "also stay"} with the service that wrote
-        them. Each container keeps up to <Limit name="logFiles" /> files of{" "}
-        <Limit name="logFileMebibytes" />, and starts a new one when a file is
-        full.
+        {days === null ? "stay only" : accessKept ? "also stay" : "stay"} with
+        the service that wrote them. Each container keeps up to{" "}
+        <Limit name="logFiles" /> files of <Limit name="logFileMebibytes" />,
+        and starts a new one when a file is full.
       </p>
       <p data-promise="last-log-file">
         Once a day, older files are deleted if nothing was written to them for{" "}
@@ -870,7 +892,7 @@ const logFiles = ({ days }: Facts) => ({
   ),
 });
 
-const metrics = ({ days }: Facts) => ({
+const metrics = ({ days, features }: Facts) => ({
   id: "metrics",
   heading: "Usage and performance statistics",
   content: (
@@ -885,8 +907,9 @@ const metrics = ({ days }: Facts) => ({
           There are also counts of outcomes, refusals, requests for
           clarification, later questions, filters by place and records that
           could not be written, and the share of searches with no results or
-          only weak ones. For human checks, refusals at the entrance, blocks,
-          errors and signs of abuse, there are totals of requests and events.
+          only weak ones.
+          {features.public_entry &&
+            " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
         </p>
         <p>
           The statistics are kept in Prometheus, a private monitoring system
@@ -964,6 +987,7 @@ export const english: Texts = {
   services,
   searchLinks,
   cookies,
+  browser: browser.section,
   quotas,
   accessLogs,
   abuse,

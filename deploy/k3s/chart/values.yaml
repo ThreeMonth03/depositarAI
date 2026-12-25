@@ -84,7 +84,7 @@ inputs:
   catalogSettings: ""
   catalogDictionary: ""
   # Volume of the nightly refresh, with the file that visitors can download.
-  # Without it, the website answers 404 for that file.
+  # Without it, the website answers 404 for that file, and Help doesn't offer it.
   catalogDownload: ""
   catalogTLS: ""
   queryBinding: ""

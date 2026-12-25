@@ -14,6 +14,10 @@ web:
     WEB_OPERATOR_NAME: '{{ .Values.operator.name }}'
     WEB_OPERATOR_EMAIL: '{{ .Values.operator.email }}'
     WEB_MONITORING: '{{ ternary "1" "0" .Values.monitoring }}'
+    WEB_AI_SUMMARY: '{{ ternary "1" "0" .Values.models.reranker.enabled }}'
+    WEB_CATALOG_FILE: '{{ ternary "0" "1" (empty .Values.inputs.catalogDownload) }}'
+    WEB_PUBLIC_ENTRY: '{{ ternary "1" "0" .Values.publicEntry.enabled }}'
+    WEB_SHARING: '{{ ternary "1" "0" .Values.trace.enabled }}'
     WEB_ANSWER_PROVIDER: '{{ ternary "own" .Values.models.answer.provider (eq .Values.models.answer.api "ollama") }}'
     WEB_SCOPE_PROVIDER: '{{ ternary "own" .Values.models.scope.provider (eq .Values.models.scope.api "ollama") }}'
     WEB_UPSTREAM: http://conversation-api:8000

@@ -36,6 +36,10 @@ export type Countries = boolean;
 export type Answer = string | null;
 export type Scope = string | null;
 export type Summary = string | null;
+export type AiSummary = boolean;
+export type CatalogFile = boolean;
+export type PublicEntry = boolean;
+export type Sharing = boolean;
 export type DeletionContact = string;
 export type UnavailableReason = "unavailable" | "deletion_contact_missing";
 export type Start = string;
@@ -404,6 +408,7 @@ export interface PublicTracePolicy {
   operator?: PublicOperator;
   records?: PublicRecords;
   ai_services?: PublicServices;
+  features?: PublicFeatures;
   deletion_contact?: DeletionContact;
   unavailable_reason?: UnavailableReason;
 }
@@ -442,6 +447,15 @@ export interface PublicServices {
   answer: Answer;
   scope: Scope;
   summary?: Summary;
+}
+/**
+ * What a site can do without, and whether this one has it.
+ */
+export interface PublicFeatures {
+  ai_summary: AiSummary;
+  catalog_file: CatalogFile;
+  public_entry: PublicEntry;
+  sharing: Sharing;
 }
 export interface PublicSiteNotice {
   start: Start;
