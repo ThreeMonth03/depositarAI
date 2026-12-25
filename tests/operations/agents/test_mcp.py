@@ -120,7 +120,7 @@ def test_the_operator_reads_why_a_server_did_nothing(server, tmp_path, capsys):
     file = tmp_path / "extensions.yaml"
     tool = mcp._Tool(name="find", inputSchema={})
     file.write_text(mcp.as_settings("maps", SERVICE, [tool]))
-    at, _ = server(reply("", 500))
+    at, _ = server(reply("", 500), reply("", 500))
     assert cli.main(["tool", str(file), "find", "{}", *at]) == 1
     assert capsys.readouterr().out == (
         "why: the tool find failed: it is no MCP server, or it fails "

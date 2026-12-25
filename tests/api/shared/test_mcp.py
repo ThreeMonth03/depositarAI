@@ -17,6 +17,7 @@ HELLO = {"protocolVersion": "2025-06-18", "capabilities": {}}
 
 @pytest.fixture(autouse=True)
 def no_server_is_known(monkeypatch):
+    monkeypatch.setattr(mcp, "KNOWN", set())
     monkeypatch.setattr(mcp_2025, "OLD", set())
 
 
@@ -35,9 +36,18 @@ def server():
         stop()
 
 
-def ask(address, params=FIND, key="", seconds=5, method="tools/call"):
+def ask(address, params=FIND, key="", seconds=5, method="tools/list"):
     deadline = time.monotonic() + seconds
     return mcp.Server(address, key, deadline).ask(method, **params)
+
+
+def call(address, params=FIND):
+    return ask(address, params, method="tools/call")
+
+
+def methods(got):
+    """Return what the server was asked, without the end of a session."""
+    return [each["body"]["method"] for each in got if each["body"]]
 
 
 def error(code, status=400, **more):
@@ -49,10 +59,10 @@ def error(code, status=400, **more):
 def test_a_real_server_has_accepted_these_requests(server, revision):
     exchanges = recorded(revision)
     address, got = server(*(each["reply"] for each in exchanges))
-    [search, _delete] = ask(address, {}, method="tools/list")["tools"]
+    [search, _delete] = ask(address, {})["tools"]
     assert search["annotations"] == {"readOnlyHint": True}
     lake, sea = (
-        ask(address, {"name": "search_places", "arguments": {"query": query}})
+        call(address, {"name": "search_places", "arguments": {"query": query}})
         for query in ("lake", "sea")
     )
     names = [place["name"] for place in lake["structuredContent"]["result"]]
@@ -163,7 +173,7 @@ def test_all_requests_together_have_one_deadline(server, monkeypatch):
     hello, noticed = result(HELLO), reply("", 202)
     address, _ = server(error(-32000), hello, noticed, result(DONE))
     old = mcp.Server(address, "", 130)
-    assert old.ask("tools/call", **FIND) == DONE
+    assert old.ask("tools/list", **FIND) == DONE
     assert limits == [30, 29, 28, 27]
 
 
@@ -199,7 +209,7 @@ def test_an_older_server_is_asked_in_its_own_way_until_it_is_new(server):
     assert [each["body"].get("id") for each in got[1:4]] == [0, None, 1]
     assert "mcp-session-id" not in got[7]["headers"]
     assert ask(address) == DONE
-    assert got[9]["headers"]["mcp-method"] == "tools/call"
+    assert got[9]["headers"]["mcp-method"] == "tools/list"
     assert not mcp_2025.OLD
 
 
@@ -210,3 +220,32 @@ def test_a_newer_server_can_ask_for_an_older_revision(server):
     # The end of the session fails, but the result is there.
     assert ask(address) == DONE
     assert len(got) == 5
+
+
+def test_a_call_that_fails_is_not_sent_again(server):
+    address, got = server(result({}), result(DONE), error(-32000))
+    assert call(address) == DONE
+    # The server may have done its work before it says this.
+    with pytest.raises(mcp.McpError, match="Sorry"):
+        call(address)
+    assert methods(got) == ["server/discover", "tools/call", "tools/call"]
+    # The next call asks again which revision the server knows.
+    assert address not in mcp.KNOWN
+
+
+@pytest.mark.parametrize(
+    "unknown", [error(-32000), error(-32601, 404), error(-32601, 200)]
+)
+def test_an_older_server_gets_each_call_once(server, unknown):
+    hello, noticed = result(HELLO), reply("", 202)
+    address, got = server(
+        *(unknown, hello, noticed, result({})),
+        *(hello, noticed, result(DONE)),
+        *(hello, noticed, error(-32000)),
+    )
+    assert call(address) == DONE
+    with pytest.raises(mcp.McpError, match="Sorry"):
+        call(address)
+    begin = ["initialize", "notifications/initialized"]
+    asked = ["server/discover", *begin, "ping"]
+    assert methods(got) == [*asked, *(begin + ["tools/call"]) * 2]

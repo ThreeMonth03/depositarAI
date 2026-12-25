@@ -9,15 +9,19 @@ from contextlib import suppress
 
 REVISION = "2025-11-25"
 _UNSUPPORTED = -32022
+_NO_SUCH_METHOD = -32601
 # With one of these, a newer server says that our request was wrong.
-_NEWER = {-32020, -32021, -32601}
+_NEWER = {-32020, -32021}
 # Their addresses. Each request of 2026 could leave a session behind there.
 OLD: set[str] = set()
 
 
-def is_needed(answer):
+def is_needed(answer, method):
     """Say whether a request of 2026 has met an older server."""
     status, error = answer.status, answer.reply.error
+    if error and error.code == _NO_SUCH_METHOD:
+        # Every newer server knows this method.
+        return method == "server/discover"
     if not 400 <= status < 500 or status in {401, 403, 429}:
         return False
     if error and error.code == _UNSUPPORTED and isinstance(error.data, dict):

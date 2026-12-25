@@ -46,12 +46,13 @@ SETTINGS = {
 
 
 @pytest.fixture
-def use():
+def use(monkeypatch):
     """Let an agent use the tool on a server with this reply."""
     stops = []
 
     def used(answer, **given):
         address, got, stop = play(answer)
+        monkeypatch.setattr("depositarai.api.shared.mcp.KNOWN", {address})
         stops.append(stop)
         settings = checked_settings(SETTINGS)
         settings.services["maps"].address = address
