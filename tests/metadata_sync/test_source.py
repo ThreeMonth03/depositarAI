@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from depositarai.catalog import spatial
 from depositarai.operations.metadata_sync import source, sync
+from depositarai.site import BUILT_IN
 from tests.metadata_sync.fixtures import keyset_page
 
 
@@ -687,6 +688,22 @@ class CollectTests(unittest.TestCase):
                     self.collect([page])
                 self.assertEqual("source_page_invalid", caught.exception.code)
                 self.assertEqual([(None, 1, 10)], self.calls)
+
+    def test_only_active_files_supply_mapped_fields(self):
+        site = replace(BUILT_IN, fields={"language": "resources.language"})
+        files = [
+            {"language": "eng"},
+            {"state": "deleted", "language": "fra"},
+        ]
+        item = dataset(resources=files)
+        pages = [
+            {"count": 1, "results": [item]},
+            {"count": 0, "results": []},
+        ]
+        with patch.object(source, "SITE", site):
+            records, _ = self.collect(pages)
+        self.assertEqual(records[0]["language"], ["eng"])
+        self.assertEqual(records[0]["resources"], files[:1])
 
     def test_large_catalog_names_the_setting_in_the_failure_receipt(self):
         page = {"count": 10001, "results": [dataset()]}

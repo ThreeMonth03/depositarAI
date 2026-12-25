@@ -611,6 +611,7 @@ def _stage_snapshot(
         records, interval = download.acquire(fetch)
     else:
         records = snapshots.load_source(str(storage.real_path(snapshot)))
+        records = [metadata.public_package(item) for item in records]
         interval = (None, None)
     _check_deadline(cutoff)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
@@ -627,7 +628,7 @@ def _stage_snapshot(
         raise storage.SyncError(
             "metadata snapshot contains duplicate dataset IDs"
         )
-    rows = [metadata.public_package(item) for _, item in ordered]
+    rows = [item for _, item in ordered]
     if any(
         len(source.canonical(item) + b"\n") > policy.MAX_LINE_BYTES
         for item in rows

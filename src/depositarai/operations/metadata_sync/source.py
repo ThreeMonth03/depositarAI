@@ -294,10 +294,18 @@ def fetch_page(after_id, rows, deadline, **options):
     return _fetch_result(_page_request(after_id, rows, **options), deadline)
 
 
+def _public_record(record):
+    # Mapped fields such as resources.language must see the same files
+    # as the catalog, including during admission and reconciliation.
+    if isinstance(record, dict):
+        record = metadata.public_package(record)
+    return SITE.translate(record)
+
+
 def _fetch_package(identifier, deadline):
     endpoint = ENDPOINT.rsplit("/", 1)[0] + "/package_show"
     request = _action_request(endpoint, {"id": identifier})
-    return SITE.translate(_fetch_result(request, deadline))
+    return _public_record(_fetch_result(request, deadline))
 
 
 def _fetch_result(request, deadline):
@@ -390,7 +398,7 @@ def _page_items(page, rows):
         raise MetadataSourceError(
             "incomplete or oversized CKAN page", code="source_incomplete"
         )
-    return count, [SITE.translate(item) for item in items]
+    return count, [_public_record(item) for item in items]
 
 
 class _Pages:
