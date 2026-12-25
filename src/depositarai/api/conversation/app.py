@@ -297,17 +297,17 @@ class Version(PrivateView):
 
 class CheckEligibility(PrivateView):
     http_method_names: ClassVar[list[str]] = ["post"]
-    service_settings = None
+    service_settings: Settings | None = None
 
     async def post(self, request: Request):
+        settings = self.service_settings
+        assert settings is not None
         try:
             check = EligibilityCheck.model_validate(request.data)
         except ValidationError:
             return error_response(422, request.scope["state"]["request_id"])
         try:
-            eligible = withdrawals(self.service_settings).ids.isdisjoint(
-                check.dataset_ids
-            )
+            eligible = withdrawals(settings).ids.isdisjoint(check.dataset_ids)
         except EligibilityError:
             reply = EligibilityReply(status="unavailable")
             return Response(reply.model_dump(), status=503)

@@ -30,7 +30,12 @@ def area_label(key: str):
 
 
 def period_label(start: str | None, end: str | None):
-    return excluded_range_label((start, end)).removeprefix("排除 ")
+    if start is not None:
+        label = excluded_range_label((start, end))
+    else:
+        assert end is not None
+        label = excluded_range_label((None, end))
+    return label.removeprefix("排除 ")
 
 
 _OMISSION_CATEGORIES = {

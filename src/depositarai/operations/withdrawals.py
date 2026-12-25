@@ -54,6 +54,7 @@ def observed_at(now: float):
 def validate_dataset_id(dataset_id: str | None):
     if type(dataset_id) is not str or CKAN_UUID.fullmatch(dataset_id) is None:
         raise WithdrawalError("withdrawal_dataset_invalid")
+    return dataset_id
 
 
 def manual_withdrawal(previous: Withdrawals, dataset_id: str, *, now: float):

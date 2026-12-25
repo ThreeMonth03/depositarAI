@@ -165,12 +165,16 @@ class TraceSearch(StrictModel):
 
     @model_validator(mode="after")
     def scores_agree_with_relevance(self):
-        scores = [card.rerank_score for card in self.cards]
-        if all(score is None for score in scores):
+        scores = [
+            card.rerank_score
+            for card in self.cards
+            if card.rerank_score is not None
+        ]
+        if not scores:
             return self
-        if any(
-            score is None for score in scores
-        ) or not valid_relevance_prefix(scores, self.relevant_count):
+        if len(scores) != len(self.cards) or not valid_relevance_prefix(
+            scores, self.relevant_count
+        ):
             raise ValueError("trace_scores_invalid")
         return self
 

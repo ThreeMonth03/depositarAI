@@ -119,7 +119,9 @@ class SearchState(CatalogConditions):
     @field_validator("place")
     @classmethod
     def map_bounds(cls, value: str | None):
-        return checked_map_area(value) if is_map_area(value) else value
+        return (
+            checked_map_area(value) if value and is_map_area(value) else value
+        )
 
     @field_validator("topic")
     @classmethod

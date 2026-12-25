@@ -93,7 +93,7 @@ def _translate(node: Mapping[str, Any]):
 def condition_filter(
     conditions: Mapping[str, Any],
     *,
-    format_keys: Mapping[str, Sequence[str]] | None = None,
+    format_keys: Mapping[str, list[str]] | None = None,
 ):
     """Leave out the datasets that the time or the files rule out.
 
@@ -192,7 +192,7 @@ def retrieval_query(
     top_k: int = MAX_TOP_K,
     vector: list[float] | None = None,
     dataset_filter: Mapping[str, Any] | None = None,
-    format_keys: Mapping[str, Sequence[str]] | None = None,
+    format_keys: Mapping[str, list[str]] | None = None,
     area_filter: Mapping[str, Any] | None = None,
     in_area_only: bool = False,
     unknown_area_only: bool = False,

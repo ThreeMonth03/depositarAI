@@ -159,16 +159,15 @@ def publish(
 
 
 def plan_changes(
-    command: str,
+    manual: tuple[str, str] | None,
     catalog: Mapping[str, str],
     previous: eligibility.Withdrawals,
-    dataset_id: str | None,
     deadline: float,
     *,
     root: Path | str,
     resume: str | None,
 ):
-    if command == CHECK:
+    if manual is None:
         accepted = difference.accepted(root)
         deadline = min(deadline, time.monotonic() + withdrawals.CHECK_SECONDS)
         plan = withdrawals.plan_visibility(
@@ -191,6 +190,7 @@ def plan_changes(
             checked_at,
             plan["resume"],
         )
+    command, dataset_id = manual
     if command == WITHDRAW:
         if dataset_id not in catalog:
             raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")
@@ -225,8 +225,9 @@ def run(
 ):
     progress = refresh_status.Progress() if progress is None else progress
     root = Path(config["root"])
+    manual = None
     if command != CHECK:
-        withdrawals.validate_dataset_id(dataset_id)
+        manual = command, withdrawals.validate_dataset_id(dataset_id)
     progress.stage = "initialize"
     with private_io.locked_directory(root) as fd:
         progress.stage = "read_key"
@@ -245,10 +246,9 @@ def run(
         progress.stage = "change_list"
         try:
             status, datasets, checked_at, resume = plan_changes(
-                command,
+                manual,
                 catalog,
                 previous,
-                dataset_id,
                 cluster.deadline - 10,
                 root=config["root"],
                 resume=configmap["data"].get(RESUME),

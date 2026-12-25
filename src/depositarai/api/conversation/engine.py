@@ -206,7 +206,7 @@ class ConversationEngine:
         A failed or late call leaves this turn to search with the original
         topic. Later turns can try again.
         """
-        key = session and (session.key, topic.casefold())
+        key = (session.key if session else None, topic.casefold())
         cache = self.search.session_cache
         if (
             has_time_left(session)

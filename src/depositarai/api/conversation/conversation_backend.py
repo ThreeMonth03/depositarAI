@@ -46,7 +46,7 @@ class ConversationBackend(RetrievalBackend):
         super().__init__(**kwargs)
         self._settings = settings
 
-    def dispatch(self, operation: str, payload: Mapping[str, Any]):
+    def dispatch(self, operation: str, payload: dict[str, Any]):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
         if task := MODEL_TASKS.get(operation):

@@ -142,9 +142,9 @@ class _ScopeTransport(ModelTransport):
         super().__init__("scope", keep_alive=-1)
         self.asked = asked
 
-    def send(self, request: HTTPRequest, **limits: float):
+    def send(self, request: HTTPRequest, *, timeout: float, max_bytes: int):
         self.asked["subject check"] += request.method == "POST"
-        return super().send(request, **limits)
+        return super().send(request, timeout=timeout, max_bytes=max_bytes)
 
 
 def _role(operation: str):
@@ -228,7 +228,7 @@ class _Engine(ConversationEngine):
 
     let_through = None
 
-    async def _judge(self, turn: TurnContext, edits_only: bool):
+    async def _judge(self, turn: TurnContext[TurnRequest], edits_only: bool):
         refusal = await super()._judge(turn, edits_only)
         self.let_through = bool(turn.kinds)
         return refusal

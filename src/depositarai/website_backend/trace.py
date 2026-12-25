@@ -181,6 +181,8 @@ class SearchTrace:
         return self.settings.trace_limits.ttl_seconds / 86400
 
     def reserve(self, session: Session):
+        if session.shared_search_id is None:
+            return "unavailable"
         try:
             # The last admitted turn can finish after the session expires.
             status = self.sink.reserve(
@@ -192,7 +194,8 @@ class SearchTrace:
         return None if status == "ready" else status
 
     def release_reservation(self, session: Session):
-        self.sink.release_reservation(session.shared_search_id)
+        if session.shared_search_id is not None:
+            self.sink.release_reservation(session.shared_search_id)
 
     def status(
         self,
@@ -281,11 +284,12 @@ class SearchTrace:
 
     def gap(self, session: Session, code: str):
         session.capture_status = "unavailable"
-        if not session.capture_enabled:
+        identifier = session.shared_search_id
+        if not session.capture_enabled or identifier is None:
             return
         try:  # noqa: SIM105
             self.sink.note_gap(
-                session.shared_search_id,
+                identifier,
                 session.trace_epoch,
                 max(1, session.trace_attempt),
                 code,
@@ -336,7 +340,10 @@ class SearchTrace:
         request: OverviewRequest,
         result: OverviewResponse | None,
     ):
-        if link is None or not session.capture_enabled or session.trace_paused:
+        identifier = session.shared_search_id
+        if link is None or identifier is None or not session.capture_enabled:
+            return
+        if session.trace_paused:
             return
         turn, epoch, request_id = link
         if epoch != session.trace_epoch:
@@ -350,7 +357,7 @@ class SearchTrace:
                 stage = None
             update = OverviewUpdate.model_validate(
                 {
-                    "shared_search_id": session.shared_search_id,
+                    "shared_search_id": identifier,
                     "epoch": epoch,
                     "turn": turn,
                     "request_id": request_id,
@@ -369,7 +376,7 @@ class SearchTrace:
             # Any overview trace failure must preserve the overview response.
             try:  # noqa: SIM105
                 self.sink.note_gap(
-                    session.shared_search_id, epoch, turn, "projection_invalid"
+                    identifier, epoch, turn, "projection_invalid"
                 )
             except Exception:  # noqa: BLE001
                 # A failed gap write must preserve the unavailable status.
