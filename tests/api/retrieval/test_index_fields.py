@@ -41,6 +41,28 @@ DAYS = st.dates(date(2020, 1, 1), date(2020, 1, 6))
 PERIOD = st.tuples(DAYS, DAYS).map(sorted)
 
 
+def time_filters(queries):
+    """Compile each period once for all the records it will search."""
+    for period in queries:
+        cond = {"time": period}
+        args = ("水質", cond, "a" * 64)
+        lexical = compiler.retrieval_query(*args, branch="lexical")
+        vector = compiler.retrieval_query(
+            *args, branch="vector", vector=[0.1] * 768
+        )
+        nested = vector["query"]["bool"]["must"][0]["nested"]
+        outer = lexical["query"]["bool"]["filter"][0]
+        inner = nested["query"]["knn"][index.VECTOR_FIELD]["filter"]
+        yield cond, [f["bool"]["filter"][1] for f in (outer, inner)]
+
+
+def translated_filters(cond):
+    return {
+        name: compiler._translate(node)
+        for name, node in compile_filters(cond).items()
+    }
+
+
 class IndexFilterTests(unittest.TestCase):
     def test_exact_urls_use_the_same_public_and_condition_filters(self):
         url = "https://data.depositar.io/dataset/76576"
@@ -334,19 +356,15 @@ class IndexFilterTests(unittest.TestCase):
             ["URL"],
             ["CSV.GZ", "PDF"],
         )
-        for start, end, listed, cond in itertools.product(
-            dates, dates, declared, conditions
-        ):
+        filters = [(c, compiler.condition_filter(c)) for c in conditions]
+        for start, end, listed in itertools.product(dates, dates, declared):
             doc = condition_document(start, end, formats=listed)
-            state = classify(project(doc), cond)
-            flat = {
-                index.FIELD + "." + k: v
-                for k, v in index.metadata(doc, "a" * 64).items()
-            }
-            self.assertEqual(
-                evaluate(compiler.condition_filter(cond), flat),
-                state != "outside",
-            )
+            meta = project(doc)
+            flat = self._flat_catalog_doc(doc)
+            for cond, filt in filters:
+                self.assertEqual(
+                    evaluate(filt, flat), classify(meta, cond) != "outside"
+                )
 
     def test_extension_filter_agrees_with_reference_classifier(self):
         video = resource("https://www.youtube.com/watch?v=fixture1")
@@ -379,18 +397,15 @@ class IndexFilterTests(unittest.TestCase):
             for names in itertools.combinations(sorted(candidates), size)
         ]
         states = set()
-        for doc, cond in itertools.product(documents, conditions):
-            state = classify(project(doc), cond)
-            states.add(state)
-            flat = {
-                index.FIELD + "." + k: v
-                for k, v in index.metadata(doc, "a" * 64).items()
-            }
-            with self.subTest(doc=doc["resource_evidence"], cond=cond):
-                self.assertEqual(
-                    evaluate(compiler.condition_filter(cond), flat),
-                    state != "outside",
-                )
+        filters = [(c, compiler.condition_filter(c)) for c in conditions]
+        for doc in documents:
+            meta = project(doc)
+            flat = self._flat_catalog_doc(doc)
+            for cond, filt in filters:
+                state = classify(meta, cond)
+                states.add(state)
+                with self.subTest(doc=doc["resource_evidence"], cond=cond):
+                    self.assertEqual(evaluate(filt, flat), state != "outside")
         self.assertEqual(states, {"match", "outside", "unknown"})
 
     def test_extension_values_are_exact_keyword_terms(self):
@@ -486,6 +501,14 @@ class IndexFilterTests(unittest.TestCase):
                 [True, True, False, False],
             )
 
+    def assert_translated(self, compiled, flat, state):
+        for name, node in compiled.items():
+            self.assertEqual(evaluate(node, flat), state == name, name)
+
+    def assert_prefilters(self, prefilters, flat, state):
+        for filt in prefilters:
+            self.assertEqual(evaluate(filt, flat), state != "outside")
+
     def test_file_years_agree_in_both_prefilters_and_the_recheck(self):
         # Each branch's condition filter keeps exactly what the reference
         # classifier does not call outside. 2010 and 2030 straddle a 2020
@@ -494,42 +517,29 @@ class IndexFilterTests(unittest.TestCase):
         years = ((), (2020,), (2018, 2026), (2010, 2030), (2015,))
         queries = (
             {"start": "2020", "end": "2020"},
+            {"start": "2020-06-01", "end": "2020-06-01"},
             {"start": "2015", "end": "2015"},
             {"start": "2021", "end": "2024"},
             {"start": None, "end": "2018"},
             {"start": "2026", "end": None},
         )
         seen = set()
-        for start, end, found, time in itertools.product(
-            dates, dates, years, queries
-        ):
-            doc = condition_document(start, end, file_years=found)
-            cond = {"time": time}
-            meta = project(doc)
-            state = classify(meta, cond)
-            before = classify(project(condition_document(start, end)), cond)
-            seen.add(
-                (before, state, bool(meta["file_years_outside_coverage"]))
-            )
-            flat = {
-                index.FIELD + "." + k: v
-                for k, v in index.metadata(doc, "a" * 64).items()
-            }
-            args = ("水質", cond, "a" * 64)
-            lexical = compiler.retrieval_query(*args, branch="lexical")
-            vector = compiler.retrieval_query(
-                *args, branch="vector", vector=[0.1] * 768
-            )
-            nested = vector["query"]["bool"]["must"][0]["nested"]
-            for filt in (
-                lexical["query"]["bool"]["filter"][0],
-                nested["query"]["knn"][index.VECTOR_FIELD]["filter"],
-            ):
-                with self.subTest(start=start, end=end, years=found, q=time):
-                    self.assertEqual(
-                        evaluate(filt["bool"]["filter"][1], flat),
-                        state != "outside",
-                    )
+        filters = list(time_filters(queries))
+        for start, end in itertools.product(dates, repeat=2):
+            initial = project(condition_document(start, end))
+            for found in years:
+                doc = condition_document(start, end, file_years=found)
+                meta = project(doc)
+                flat = self._flat_catalog_doc(doc)
+                for cond, prefilters in filters:
+                    state = classify(meta, cond)
+                    before = classify(initial, cond)
+                    outside = bool(meta["file_years_outside_coverage"])
+                    seen.add((before, state, outside))
+                    with self.subTest(
+                        start=start, end=end, years=found, q=cond["time"]
+                    ):
+                        self.assert_prefilters(prefilters, flat, state)
         # Out-of-coverage years withhold some mismatches and keep others;
         # they change no other state.
         self.assertIn(("outside", "unknown", True), seen)
@@ -553,42 +563,27 @@ class IndexFilterTests(unittest.TestCase):
             {"start": "2024", "end": None},
         )
         seen = set()
-        for start, end, title, found, time in itertools.product(
-            dates, dates, titles, years, queries
-        ):
-            doc = condition_document(start, end, file_years=found, title=title)
-            cond = {"time": time}
-            state = classify(project(doc), cond)
-            before = classify(
-                project(condition_document(start, end, file_years=found)),
-                cond,
-            )
-            seen.add((start is None and end is None, before, state))
-            flat = {
-                index.FIELD + "." + k: v
-                for k, v in index.metadata(doc, "a" * 64).items()
-            }
-            args = ("水質", cond, "a" * 64)
-            lexical = compiler.retrieval_query(*args, branch="lexical")
-            vector = compiler.retrieval_query(
-                *args, branch="vector", vector=[0.1] * 768
-            )
-            nested = vector["query"]["bool"]["must"][0]["nested"]
-            compiled = compile_filters(cond)
-            with self.subTest(start=start, end=end, title=title, q=time):
-                for filt in (
-                    lexical["query"]["bool"]["filter"][0],
-                    nested["query"]["knn"][index.VECTOR_FIELD]["filter"],
-                ):
-                    self.assertEqual(
-                        evaluate(filt["bool"]["filter"][1], flat),
-                        state != "outside",
-                    )
-                for name in ("match", "outside"):
-                    self.assertEqual(
-                        evaluate(compiler._translate(compiled[name]), flat),
-                        state == name,
-                    )
+        filters = [
+            (cond, prefilters, translated_filters(cond))
+            for cond, prefilters in time_filters(queries)
+        ]
+        for start, end, found in itertools.product(dates, dates, years):
+            initial = project(condition_document(start, end, file_years=found))
+            for title in titles:
+                doc = condition_document(
+                    start, end, file_years=found, title=title
+                )
+                meta = project(doc)
+                flat = self._flat_catalog_doc(doc)
+                for cond, prefilters, compiled in filters:
+                    state = classify(meta, cond)
+                    before = classify(initial, cond)
+                    seen.add((start is None and end is None, before, state))
+                    with self.subTest(
+                        start=start, end=end, title=title, q=cond["time"]
+                    ):
+                        self.assert_prefilters(prefilters, flat, state)
+                        self.assert_translated(compiled, flat, state)
         # A title only turns an absent coverage's unknown into a match or a
         # mismatch; declared dates keep every state.
         changed = {(absent, b, a) for absent, b, a in seen if b != a}
@@ -614,32 +609,28 @@ class IndexFilterTests(unittest.TestCase):
         queries = (
             ("2022", "2022"),
             ("2022-06", "2022-06"),
+            ("2022-02-01", "2022-02-01"),
             ("2022-02", "2022-12"),
             ("2021", "2023"),
             (None, "2022"),
             ("2022", None),
         )
         seen = set()
-        for start, end, years, (low, high) in itertools.product(
-            dates, dates, ((), (2022,)), queries
+        conditions = [
+            {"time": {"start": low, "end": high}} for low, high in queries
+        ]
+        filters = [(c, translated_filters(c)) for c in conditions]
+        for start, end, years in itertools.product(
+            dates, dates, ((), (2022,))
         ):
             doc = condition_document(start, end, file_years=years)
-            cond = {"time": {"start": low, "end": high}}
             meta = project(doc)
-            state = classify(meta, cond)
-            seen.add((meta["time_status"], state))
-            flat = {
-                index.FIELD + "." + k: v
-                for k, v in index.metadata(doc, "a" * 64).items()
-            }
-            compiled = compile_filters(cond)
-            with self.subTest(start=start, end=end, years=years, q=cond):
-                for name in ("match", "outside"):
-                    self.assertEqual(
-                        evaluate(compiler._translate(compiled[name]), flat),
-                        state == name,
-                        name,
-                    )
+            flat = self._flat_catalog_doc(doc)
+            for cond, compiled in filters:
+                state = classify(meta, cond)
+                seen.add((meta["time_status"], state))
+                with self.subTest(start=start, end=end, years=years, q=cond):
+                    self.assert_translated(compiled, flat, state)
         for status in ("complete", "partial"):
             for state in ("match", "unknown", "outside"):
                 self.assertIn((status, state), seen)
@@ -653,14 +644,8 @@ class IndexFilterTests(unittest.TestCase):
         common = covered[0] <= asked[1] and asked[0] <= covered[1]
         state = "match" if common else "outside"
         self.assertEqual(classify(project(document), conditions), state)
-        fields = {
-            index.FIELD + "." + name: value
-            for name, value in index.metadata(document, "a" * 64).items()
-        }
-        for name, node in compile_filters(conditions).items():
-            self.assertEqual(
-                evaluate(compiler._translate(node), fields), state == name
-            )
+        fields = self._flat_catalog_doc(document)
+        self.assert_translated(translated_filters(conditions), fields, state)
 
     def test_unsafe_limits_and_vectors_rejected(self):
         for size in (0, 21, True, "5"):
