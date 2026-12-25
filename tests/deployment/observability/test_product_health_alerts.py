@@ -127,6 +127,20 @@ class ProductHealthReaderTests(unittest.TestCase):
             'name="missing-fixture"} 0\n',
         )
 
+    def test_a_secret_without_certificates_is_not_a_working_source(self):
+        client = Mock()
+        client.get.return_value = {"data": {"key": "Zml4dHVyZQ=="}}
+        samples = health.certificate_samples(
+            "secret",
+            "fixture-tls",
+            lambda: health.secret_certificates(client, "fixture-tls"),
+        )
+        self.assertEqual(
+            samples,
+            'depositar_certificate_source_up{source="secret",'
+            'name="fixture-tls"} 0\n',
+        )
+
     def test_workload_requires_all_expected_and_observed_pods_ready(self):
         client = Mock()
         workload_name = "opensearch-search"
