@@ -19,12 +19,12 @@ from depositarai.api.retrieval.schemas import (
     TemporalCoverage,
     valid_relevance_prefix,
 )
+from depositarai.api.shared.rerank_replay import validate_replay
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.catalog.policy import InferredLanguage
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.limits import LIMITS
-from depositarai.reranker.contract import validate_replay
 
 # Records last a week, so an older version needs no reader here.
 TRACE_VERSION = 7

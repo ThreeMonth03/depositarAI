@@ -1,6 +1,6 @@
 """Bounded public resource context and its private provenance.
 
-Shared by the catalog, retrieval, the reranker contract and public cards.
+Shared by the catalog, retrieval, the reranker's passages and public cards.
 """
 
 import re

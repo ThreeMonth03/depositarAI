@@ -34,6 +34,7 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.rerank_replay import passage
 from depositarai.api.shared.session_cache import SIZES
 from depositarai.catalog.bundle import dated_versions
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -47,7 +48,6 @@ from depositarai.reranker.contract import (
     MODEL_REVISION,
     PROMPT_SHA256,
     REQUEST_DEADLINE_S,
-    passage,
     prompt,
     rank_scores,
 )

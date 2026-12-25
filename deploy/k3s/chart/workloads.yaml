@@ -118,8 +118,8 @@ reranker:
   port: 8001
   http: /healthz
   tmp: 512Mi
-  env:
-    DEPOSITAR_SITE: '{{ include "shadow.site" . }}'
+  # Without a card, the chart adds the device.
+  env: {}
   mounts:
     modelCache: {reranker: /model}
 filtered-embedding:

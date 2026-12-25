@@ -30,6 +30,11 @@ from depositarai.api.shared.backend_contract import (
     before_rerank_deadline,
 )
 from depositarai.api.shared.catalog import withdrawals
+from depositarai.api.shared.rerank_replay import (
+    PASSAGE_VERSION,
+    passage,
+    replay_release_id,
+)
 from depositarai.api.shared.session_cache import SessionCache, is_running
 from depositarai.api.shared.stages import current_trace, stage_status
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
@@ -48,10 +53,7 @@ from depositarai.reranker.contract import (
     LOCK_WAIT_S,
     MODEL_ID,
     MODEL_REVISION,
-    PASSAGE_VERSION,
     REQUEST_DEADLINE_S,
-    passage,
-    replay_release_id,
     text_sha256,
     validate_ranking,
     validate_request,
