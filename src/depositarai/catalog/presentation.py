@@ -113,21 +113,17 @@ def _file_evidence(resource: Mapping[str, Any]):
 
 
 def presentation_digest(
-    corpus: Mapping[str, Any],
-    source: Mapping[str, Any],
+    row: Mapping[str, Any],
+    identifiers: Sequence[tuple[str, str]],
     enrichment: Sequence[Mapping[str, Any]],
 ):
     """Bind the evidence outside the index, excluding acquisition records."""
-    row = display_row(corpus, source)
     files = row["resources"]
     editions = edition_labels(
         (*row["edition"], *(v for file in files for v in file["edition"]))
     )
     keys = sorted(
-        {
-            (public_key(value), kind)
-            for value, kind in declared_identifiers(source)
-        }
+        {(public_key(value), kind) for value, kind in identifiers}
     )
     evidence = (
         row["remarks"],

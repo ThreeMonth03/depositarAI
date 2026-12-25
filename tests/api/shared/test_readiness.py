@@ -308,6 +308,7 @@ class WorkerReadinessTests(unittest.TestCase):
             self.settings.bundle_path,
             expected_manifest_sha256=self.settings.manifest_sha256,
             verify_membership=False,
+            retain_display=True,
         )
         self.assertEqual(
             self.models.call_args_list, [call("scope"), call("answer")]
@@ -452,6 +453,7 @@ class WorkerReadinessTests(unittest.TestCase):
                     original.bundle_path,
                     expected_manifest_sha256=original.manifest_sha256,
                     verify_membership=False,
+                    retain_display=True,
                 ),
                 call.search(
                     {
@@ -592,6 +594,16 @@ class ConversationStartupTests(unittest.TestCase):
             self.assertEqual(1, builds_before_turn)
             build_index.assert_called_once()
             read_settings.assert_not_called()
+
+    def test_startup_and_cards_use_the_same_verified_records(self):
+        with patch.object(catalog, "verified_rows") as reread:
+            keys = catalog.public_keys(self.settings)
+            display = catalog.catalog_display_metadata(
+                self.settings.bundle_path, self.settings.manifest_sha256
+            )
+            reread.assert_not_called()
+        self.assertIn("language-101", keys)
+        self.assertIn(keys["language-101"][0], display)
 
     def test_identifier_index_failure_fails_application_startup(self):
         with (

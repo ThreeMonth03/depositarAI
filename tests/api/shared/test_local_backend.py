@@ -288,6 +288,7 @@ class SealedBundleTests(unittest.TestCase):
             "/catalog/a",
             expected_manifest_sha256="a" * 64,
             verify_membership=False,
+            retain_display=True,
         )
 
     def test_facets_reuse_only_the_verified_binding(self):

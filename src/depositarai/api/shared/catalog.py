@@ -14,13 +14,8 @@ from depositarai import eligibility
 from depositarai.api.shared import setup_errors
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.layout import (
-    CORPUS_NAME,
-    RESOURCE_CONTEXT_NAME,
-    SOURCE_NAME,
-)
+from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.manifest import verified_rows
-from depositarai.catalog.presentation import display_row
 
 from .config import Settings
 
@@ -32,8 +27,11 @@ _readers = {}
 
 
 def sealed_bundle(settings: Settings):
-    # Read the binding once so the cache key and the verified copy agree.
-    path, manifest = key = (settings.bundle_path, settings.manifest_sha256)
+    return _bound_bundle(settings.bundle_path, settings.manifest_sha256)
+
+
+def _bound_bundle(path: Path, manifest: str):
+    key = (path, manifest)
     with _bundle_lock:
         bundle = _cached.get(key)
         if bundle is None:
@@ -41,6 +39,7 @@ def sealed_bundle(settings: Settings):
                 path,
                 expected_manifest_sha256=manifest,
                 verify_membership=False,
+                retain_display=True,
             )
             _cached.clear()
             _cached[key] = bundle
@@ -61,17 +60,9 @@ def read_facet_metadata(settings: Settings):
     ).condition_metadata
 
 
-@lru_cache(maxsize=1)
 def catalog_display_metadata(path: Path, manifest_sha256: str):
     """Read presentation evidence from the already validated bundle."""
-    source = verified_rows(path, manifest_sha256, SOURCE_NAME)
-    corpus = verified_rows(path, manifest_sha256, CORPUS_NAME)
-    return MappingProxyType(
-        {
-            row["dataset_id"]: display_row(row, raw)
-            for row, raw in zip(corpus, source, strict=True)
-        }
-    )
+    return _bound_bundle(path, manifest_sha256).display
 
 
 @lru_cache(maxsize=1)
@@ -96,10 +87,7 @@ def file_texts(path: Path, manifest_sha256: str):
 @lru_cache(maxsize=1)
 def _public_keys(settings: Settings):
     bundle = sealed_bundle(settings)
-    rows = verified_rows(
-        settings.bundle_path, bundle.manifest_sha256, SOURCE_NAME
-    )
-    return public_key_index(bundle.documents, rows)
+    return public_key_index(bundle.documents, bundle.identifiers)
 
 
 def public_keys(settings: Settings):
@@ -135,7 +123,6 @@ def clear():
     """Forget the verified copy; tests use this between fixture catalogs."""
     with _bundle_lock:
         _cached.clear()
-    catalog_display_metadata.cache_clear()
     file_texts.cache_clear()
     with _public_key_lock:
         _public_keys.cache_clear()

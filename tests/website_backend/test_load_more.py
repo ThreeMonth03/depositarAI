@@ -150,7 +150,7 @@ class LoadMoreTests(unittest.TestCase):
             patch(
                 "depositarai.api.conversation.catalog_answers.public_keys",
                 side_effect=lambda _: public_key_index(
-                    self.catalog.rows(), []
+                    self.catalog.rows(), {}
                 ),
             )
         )
