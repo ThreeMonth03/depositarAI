@@ -80,7 +80,8 @@ def _explain(cache):
 
 def _show_fields(records):
     """Show whether the paths in the settings lead to something."""
-    for field, path in SITE.fields.items():
+    # Without descriptions, the search knows almost only the titles.
+    for field, path in {"notes": "notes", **SITE.fields}.items():
         count = sum(bool(record.get(field)) for record in records)
         line = f"{count:,} of {len(records):,} datasets have a value"
         if not count:

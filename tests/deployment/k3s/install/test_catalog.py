@@ -548,12 +548,12 @@ def test_the_metadata_is_copied_once(folder, record, snapshot):
     assert snapshot.call_count == 1
 
 
-def test_the_copy_says_how_often_each_named_field_has_a_value(
-    folder, snapshot, capsys
-):
+def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):
     rows = [_record(number, f"set-{number}") for number in range(1, 13)]
     for row in rows[:5]:
         row["subject"] = {"en": ["street lights"]}
+    for row in rows:
+        row["notes"] = ""
     fields = {"keywords": "subject.en", "remarks": "subjects.en"}
     site = replace(SITE, fields=fields)
     snapshot.use([site.translate(row) for row in rows])
@@ -561,6 +561,8 @@ def test_the_copy_says_how_often_each_named_field_has_a_value(
         catalog.download(folder, REVISION, MODEL_DIGEST)
     _, *lines = capsys.readouterr().out.splitlines()
     assert lines == [
+        "WARNING: 0 of 12 datasets have a value at `notes`. "
+        "Is this path right?",
         "keywords: 5 of 12 datasets have a value.",
         "WARNING: 0 of 12 datasets have a value at `subjects.en`. "
         "Is this path right?",

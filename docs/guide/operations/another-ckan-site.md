@@ -17,7 +17,7 @@ site:
 | Key | Meaning |
 | --- | --- |
 | `address` | Everything before `/dataset/` in the site's links. Only `https` with a host name, and a path if the site has one |
-| `name` | The name of the catalog on the Chinese and the English page, for example in **Explore Open Data**. Texts for the models use the English one |
+| `name` | The name of the catalog on the Chinese and the English page, for example in **Explore Open Data**. Texts for the models use the English one. If your catalog has only one name, write it twice |
 | `title` | The name of the search itself, with at most 40 characters. Visitors read it at the top of each page and in the tab of the browser. Left out: `depositar AI` |
 | `filter` | A CKAN filter with one field and one value, for a part of the site. `""` takes everything. The catalog takes at most 10,000 datasets |
 | `types` | Other values of the site's `type` field that count as a dataset. `[]` for none |
@@ -38,6 +38,15 @@ address at the beginning. It shows two datasets as the catalog gets them:
 https://ckan.example.org/data/api/3/action/package_search?rows=2
 ```
 
+If several offices fill your catalog, their datasets can have different fields. This counts the
+fields of a hundred datasets:
+
+```sh
+curl -fsS 'https://ckan.example.org/data/api/3/action/package_search?rows=100' |
+  jq -r '.result.results[] | (to_entries[] | select(.value | . != null and . != "" and . != []) | .key),
+    (.extras[]? | "extras.\(.key)")' | sort | uniq -c | sort -rn
+```
+
 The search reads these ten fields. Without a setting, it takes the field with the
 same name, and only if it stands directly in the dataset, not in `extras`:
 
@@ -52,8 +61,15 @@ same name, and only if it stands directly in the dataset, not in `extras`:
 | `created_time` | The day on which somebody made the data. No search uses it yet. |
 | `spatial` | The area, as GeoJSON. Many CKAN sites have it in `extras`, so their path is `extras.spatial`. |
 
-If your site has such a value under another name, write it into `fields`. Without
-it, the search still works, but knows less. For example, without `start_time`,
+If your site has such a value under another name, write it into `fields`. For example, this
+site has its descriptions and its areas in `extras`, and a list `themes` directly in the
+dataset:
+
+```yaml
+fields: {notes: extras.abstract, spatial: extras.spatial, keywords: themes}
+```
+
+Without such a line, the search still works, but knows less. For example, without `start_time`,
 it takes the years from the title. A person has to check that the meaning fits.
 Three rules apply to a named field, even if the site uses the same name:
 
@@ -62,7 +78,7 @@ Three rules apply to a named field, even if the site uses the same name:
 - The year 1 means that there is no date.
 
 `install` can't know whether a path is right. So it says after the copy how many
-datasets have a value in each named field, and a `WARNING` means none.
+datasets have a description and a value in each named field. A `WARNING` means none.
 
 A record that the catalog can't read is skipped, for example because it is too
 large or has too many tags. The

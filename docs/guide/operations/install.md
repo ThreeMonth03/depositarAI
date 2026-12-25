@@ -12,6 +12,8 @@ Some things don't work yet, so this site is for trying and not for visitors:
   but only of files that are on the CKAN site itself.
 - **No AI summary without a graphics card.** The reranker chooses the datasets for it, and needs a
   card from NVIDIA.
+- **Places only in Taiwan.** The search doesn't know the towns and regions of other countries, so it
+  looks for their names only as text.
 - **Unknown quality.** We have measured the search only with our own models and with depositar. We
   don't know how well it works with other models or without the reranker. Nobody has measured how
   well one model alone recognizes messages that don't ask for data.
@@ -81,13 +83,6 @@ sudo ufw enable
 - The last line closes every other port, also after a restart. If it asks whether to go on, answer
   `y`.
 
-After you have installed Kubernetes, try it from another computer, with the address of your machine
-in place of `my-machine.example`. **It worked if** the answer is `Connection timed out`:
-
-```sh
-curl --max-time 5 --output /dev/null https://my-machine.example:6443
-```
-
 ### Install the programs
 
 ```sh
@@ -125,6 +120,20 @@ sudo install -d -m 0755 -o "$(id -un)" /var/lib/depositarai-refresh-status
 sudo loginctl enable-linger "$(id -un)"
 ```
 
+After half a minute, see whether Kubernetes works. **It worked if** the `STATUS` is `Ready`. If it is
+`NotReady`, wait a little and try again:
+
+```sh
+KUBECONFIG=~/.kube/config kubectl get nodes
+```
+
+If you have closed the ports, try it now from another computer, with the address of your machine in
+place of `my-machine.example`. **It worked if** the answer is `Connection timed out`:
+
+```sh
+curl --max-time 5 --output /dev/null https://my-machine.example:6443
+```
+
 ### Set the names
 
 Do this now, and again in every new shell:
@@ -152,14 +161,16 @@ One file has all settings of your site:
     ```
 
 2. Under `site`, write the address and the names of your catalog.
-   [Use another CKAN site](another-ckan-site.md) explains the keys. It also shows [how to see which
-   fields your site has](another-ckan-site.md#the-fields-of-your-site), and how to name them if they
-   differ from ours.
+   [Use another CKAN site](another-ckan-site.md) explains the keys.
+   **[See which fields your site has](another-ckan-site.md#the-fields-of-your-site), too.** If the
+   descriptions of your datasets aren't in `notes`, and you don't say where they are, the search
+   knows almost only the titles.
 3. Under `models`, write the address, the name of the model and who runs the service. [Use a service
    on the internet](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet)
-   says which addresses are allowed. The model must be able to reply in a JSON schema. It does all
-   the work of a language model here, and the comments in the file say which other entries there
-   are. The page **Data and privacy** of your site names the service and says what it gets.
+   says which addresses are allowed. You need nothing else from that page now. The model must be able
+   to reply in a JSON schema. It does all the work of a language model here, and the comments in the
+   file say which other entries there are. The page **Data and privacy** of your site names the
+   service and says what it gets.
 4. Write the key of the service into a file that only you can read. A line break at the end does no
    harm.
 
@@ -199,8 +210,9 @@ goes on where it was. If it was changing a site that ran, it first goes back to 
 and then makes the change anew. The list of images also names parts that your settings turn off. They
 don't start.
 
-If you named fields under `site`, it says after the copy how many datasets have a value in each. A
-`WARNING` means that no dataset has one. Then stop it, correct the path, and start it again.
+After the copy, it says how many datasets have a description (`notes`), and a value in each field
+that you named under `site`. A `WARNING` means that no dataset has one. Then stop it, correct the
+path, and start it again.
 
 **It worked if** these are the last lines:
 
@@ -236,7 +248,8 @@ ssh -N -L 127.0.0.1:18083:127.0.0.1:18083 my-machine
    `Which datasets are about street lights?`. Use the subject of a dataset that you know, and the
    language of its title.
 3. The first answer can take a minute. You see how the site understood the question, and a list of
-   datasets below. Yours should be among the first ten.
+   datasets below. Yours should be among the first ten. The list always has some that don't fit.
+   Without the reranker, nothing marks them.
 
 If the results don't fit the questions, the models may be too weak.
 [Test the models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#test-the-models)
