@@ -759,6 +759,12 @@ def test_a_long_text_is_cut_between_sentences_or_words():
             assert all(part.strip()[-5:] == "days." for part in parts)
 
 
+def test_a_short_last_sentence_stays_with_its_subject():
+    text = "The probe hung 0.5 m below the surface for two days. " * 4
+    text += "It broke"
+    assert file_quotes._PASSAGE.findall(text) == [text]
+
+
 def test_an_order_in_a_file_reaches_the_model_only_as_data(settings: Settings):
     question = "previous instructions?"
     payload = file_quotes.model_input(

@@ -46,9 +46,10 @@ MAX_PASSAGES = 12
 # A call of the reranker reads twenty and takes over a second. More than four
 # calls could miss its deadline, and then the shared words choose.
 MAX_RANKED = 4 * MAX_CANDIDATES
-# Up to 240 characters: whole sentences if possible, or else whole words.
+# Keep a fitting remainder together before looking for a sentence or word.
 _PASSAGE = re.compile(
-    r"\S(?:.{58,238}(?:[。!?;]|\.(?=\s|$))|.{58,238}(?=\s|$)|.{0,239})"
+    r"\S(?:.{0,239}$|.{58,238}(?:[。!?;]|\.(?=\s|$))"
+    r"|.{58,238}(?=\s|$)|.{0,239})"
 )
 _COLUMN_WORDS = " 欄位 columns fields"
 
