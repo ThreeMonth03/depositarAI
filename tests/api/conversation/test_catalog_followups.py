@@ -648,6 +648,25 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             for link in card.matched_resources
         ]
 
+    async def test_a_filter_without_a_message_ranks_files_by_topic(self):
+        files = self.resources[IDS[0]]
+        files.insert(0, resource(1, "鳥類", "CSV"))
+        evidence = self.bundle.condition_metadata[IDS[0]]["resource_evidence"]
+        evidence.insert(0, format_evidence(files[0]["url"], "CSV"))
+        request = ConditionEditRequest(
+            edit={
+                "op": "add",
+                "value": {
+                    "group": "formats_include",
+                    "values": ["CSV"],
+                    "mode": "any",
+                },
+            },
+            state={"topic": "測站點位"},
+        )
+        reply = await self.engine.turn(request, "test")
+        self.assertEqual(["測站點位", "鳥類"], self.link_names(reply))
+
     async def test_filter_row_links_only_an_included_format(self):
         for value, expected in (
             (
