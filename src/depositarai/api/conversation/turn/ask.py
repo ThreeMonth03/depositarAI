@@ -9,7 +9,7 @@ from itertools import islice, pairwise
 from os.path import commonprefix
 from typing import Any, Literal
 
-from depositarai.api.conversation.cues import stated_rank
+from depositarai.api.conversation.cues import announces_search, stated_rank
 from depositarai.api.conversation.notices import area_label, period_label
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import (
@@ -496,7 +496,9 @@ def _switches(
     if lead.strip() and may_refuse(before):
         before = lead
     return is_connecting(after) and (
-        is_connecting(before) or replaces_others(before)
+        is_connecting(before)
+        or replaces_others(before)
+        or announces_search(before)
     )
 
 

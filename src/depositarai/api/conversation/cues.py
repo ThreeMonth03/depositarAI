@@ -215,6 +215,7 @@ _CODE_REQUEST = re.compile(
 _EXPLICIT_FOLLOWUP_SEARCH = re.compile(
     r"(?:再|重新)\s*(?:[尋寻查]找|找(?!出)|查[詢询])"
     r"|找\s*(?:[類类]似|相似|其他|別的|别的)|搜[尋寻索]|改[找查]|[換换]找"
+    r"|換個題目\s*[,，]?\s*找|\bnew\s+topic\b"
     r"|\b(?:search\s+for|look\s+for|find\s+(?:similar|other))\b",
     re.IGNORECASE,
 )
@@ -542,6 +543,11 @@ def asks_direct_value(text: str):
     text = _without_quoted_text(_normalized(text))
     text = re.sub(r"好[幾几]", " ", text)
     return bool(_VALUE_QUESTION.search(text) or comparison_entities(text))
+
+
+def announces_search(text: str):
+    """Whether the words before a subject only ask for another search."""
+    return bool(_EXPLICIT_FOLLOWUP_SEARCH.fullmatch(text.strip(" ,，")))
 
 
 def requests_file_rows(text: str):
