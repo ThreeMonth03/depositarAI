@@ -41,6 +41,8 @@ from depositarai.operations.deployment.refresh.record import (
     NAMESPACE,
     SLOT,
     STATE,
+    candidate_spec,
+    name,
     read_record,
     start_on,
 )
@@ -141,10 +143,6 @@ def remaining(deadline, limit):
     if seconds <= 0:
         raise TimeoutError("k3s_refresh_deadline")
     return seconds
-
-
-def name(slot):
-    return API if slot == "seed" else f"{API}-{slot}"
 
 
 def release_index(release):
@@ -429,31 +427,6 @@ def admin(cluster, cfg, peer, *, ca_pem=None, **options):
     )
 
 
-def candidate_spec(spec, claim, candidate):
-    new = name(candidate["slot"])
-    spec["replicas"] = 1
-    spec["selector"]["matchLabels"][SLOT] = candidate["slot"]
-    pod = spec["template"]
-    pod["metadata"]["labels"][SLOT] = candidate["slot"]
-    mount = "sha256-" + candidate["bundle_id"]
-    [api] = pod["spec"]["containers"]
-    for entry in api["env"]:
-        if entry["name"] == "SEARCH_API_BUNDLE_PATH":
-            entry["value"] = "/catalog/" + mount
-        elif entry["name"] == "SEARCH_API_MANIFEST_SHA256":
-            entry["value"] = candidate["manifest"]
-    for item in api["volumeMounts"]:
-        if item["name"] == "catalog-bundle":
-            item.update(
-                mountPath="/catalog/" + mount, subPath="bundles/" + mount
-            )
-    volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
-    volumes["catalog-bundle"]["persistentVolumeClaim"]["claimName"] = claim
-    volumes["query-binding"]["configMap"]["name"] = new
-    volumes["query-credentials"]["secret"]["secretName"] = new
-    return spec
-
-
 def deploy(cluster, claim, active, candidate, binding, password, *, spec=None):
     new = name(candidate["slot"])
     if spec is None:
@@ -620,18 +593,25 @@ def retain_candidate(
         save()
 
 
+def retired_slot(cfg, state):
+    """Name the slot that the next candidate replaces, but never the seed."""
+    previous = state.get("previous")
+    if (
+        not previous
+        or previous["slot"] == "seed"
+        or release_index(previous) == release_index(cfg["seed"])
+    ):
+        return None
+    return previous["slot"]
+
+
 def retire(cluster, cfg, state, root, progress):
-    previous, active = state.get("previous"), state["active"]
-    if not previous or previous["slot"] == "seed":
+    if (slot := retired_slot(cfg, state)) is None:
         return
+    previous, active = state["previous"], state["active"]
     index = release_index(previous)
-    if index == release_index(cfg["seed"]):
-        return
-    check(
-        previous["slot"] != active["slot"] and index != release_index(active)
-    )
+    check(slot != active["slot"] and index != release_index(active))
     cluster.verify_route(active, state["service_uid"])
-    slot = previous["slot"]
     prior = progress.idle_api
     if previous.get("idle_retry"):
         # Keep cleanup marked failed until foreground deletion verifies drain.
@@ -708,7 +688,11 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     progress.stage = "scheduler_capacity"
     generation = uuid4().hex[:16]
     spec, headroom = capacity.refresh_capacity(
-        cluster, NAMESPACE, name(active["slot"]), name(generation)
+        cluster,
+        NAMESPACE,
+        name(active["slot"]),
+        name(generation),
+        retired_slot(cfg, state),
     )
     state["day"] = schedule.prepare_end.date().isoformat()
     save()

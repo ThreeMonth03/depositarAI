@@ -610,7 +610,10 @@ class RefreshFixture(unittest.TestCase):
     def capacity_pods(self):
         pods = [
             {
-                "metadata": {"namespace": refresh.NAMESPACE},
+                "metadata": {
+                    **pod["metadata"],
+                    "namespace": refresh.NAMESPACE,
+                },
                 "spec": {**pod["spec"], "nodeName": "fixture-node"},
                 "status": pod["status"],
             }
@@ -1096,7 +1099,8 @@ class RefreshTests(RefreshFixture):
             "type": "Recreate"
         }
         self.extent(EXTENT_B)
-        self.allocatable["cpu"] = "6500m"
+        # The standby doesn't count, because it goes before the candidate.
+        self.allocatable["cpu"] = "4500m"
         kube = self.use_candidate_rollout(ready_after=1)
         self.set_window(day=17)
         code, report = self.run_cli()
@@ -1109,8 +1113,8 @@ class RefreshTests(RefreshFixture):
             {
                 **CAPACITY,
                 "free_cpu_m": 2000,
-                "free_memory_mi": 6912,
-                "free_gpu": 2,
+                "free_memory_mi": 7424,
+                "free_gpu": 3,
             },
             report["capacity"],
         )
@@ -1123,6 +1127,38 @@ class RefreshTests(RefreshFixture):
 
         self.allocatable["cpu"] = "10"
         self.assertEqual("refreshed", self.run_window(day=18)["status"])
+
+    def test_every_night_fits_on_a_host_with_room_for_two_apis(self):
+        self.allocatable["cpu"] = "4600m"
+        self.assertEqual("refreshed", self.run_window(day=15)["status"])
+        self.extent(EXTENT_A)
+        result = self.run_window(day=16)
+        self.assertEqual("scheduler_capacity", result["reason"])
+
+        # A release stops the first API, which belongs to Helm.
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        for day, extent in enumerate((EXTENT_A, EXTENT_B) * 2, start=17):
+            with self.subTest(day=day):
+                self.extent(extent)
+                self.assertEqual(
+                    "refreshed", self.run_window(day=day)["status"]
+                )
+                self.assertEqual(2, sum(self.replicas.values()))
+
+    def test_the_nights_after_a_release_that_stopped_the_standby(self):
+        self.allocatable["cpu"] = "4600m"
+        self.assertEqual("refreshed", self.run_window(day=15)["status"])
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.extent(EXTENT_A)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        standby = refresh.name(self.state()["previous"]["slot"])
+        self.standbys[standby]["spec"]["replicas"] = 0
+        for day, extent in ((17, EXTENT_B), (18, EXTENT_A)):
+            self.extent(extent)
+            result = self.run_window(day=day)
+            self.assertEqual("refreshed", result["status"])
+            self.assertNotIn(standby, self.standbys)
+            self.assertEqual(2, sum(self.replicas.values()))
 
     def test_capacity_read_errors_leave_the_routed_refresh_untouched(self):
         self.assertEqual("refreshed", self.run_window()["status"])

@@ -140,8 +140,16 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 如果不能繼續使用這份資料集目錄，可以改用前一天的 slot，它會保留到下一次更新為止。目前沒有指令可以自動切換，必須手動處理：
 
 1. 完成[修復之前的步驟](#before-you-repair-something)，再用 `sudo jq .previous "$REFRESH_ROOT/refresh.json"` 查看前一天的 slot。**如果它的資料集目錄檔案、索引、磁碟區、唯讀使用者或 API 已經不存在，就不能繼續。** 此時只能[從零重建](#rebuild-from-empty-storage)。
-2. 將舊的 slot 寫入 Service `conversation-api` 的 selector、更新的狀態檔 `refresh.json`，以及 Helm 設定中的 `cutover.refreshSlot`。三者必須相同，否則無法發行下一個版本。
-3. [完成修復](#when-you-are-done)。
+2. 如果上次更新之後發行過版本，舊的 slot 的 API 就已經停止，即使那次發行最後退回舊版也是如此。請重新啟動這個 API。將 `OLD_API` 設為 `conversation-api-` 加上 slot 的名稱，如果 slot 是 `seed`，則只設為 `conversation-api`：
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" scale --replicas=1 "deployment/$OLD_API"
+    kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$OLD_API"
+    ```
+
+3. 將舊的 slot 寫入 Service `conversation-api` 的 selector、更新的狀態檔 `refresh.json`，以及 Helm 設定中的 `cutover.refreshSlot`。三者必須相同，否則無法發行下一個版本。
+4. [完成修復](#when-you-are-done)。
+5. 如果剛才重新啟動過 API，它使用的仍是發行之前的映像。請將目前的版本再[發行](release.md#the-steps)一次。
 
 <a id="full-storage"></a>
 
@@ -278,4 +286,4 @@ kubectl --namespace "$SITE_NAMESPACE" rollout status statefulset/opensearch-sear
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 723456e24c24 -->
+<!-- English: 568624bc39a6 -->

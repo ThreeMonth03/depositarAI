@@ -3,7 +3,7 @@ groups:
   - orgId: 1
     name: depositar-k3s-certificates
     folder: DepositarAI
-    interval: 5m
+    interval: 1m
     rules:
       # k3s renews a certificate only when it starts in the last 120 days.
       - uid: depositar-k3s-certificate-warning

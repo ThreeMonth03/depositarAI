@@ -161,10 +161,21 @@ command goes back to it, so this is work by hand:
    `sudo jq .previous "$REFRESH_ROOT/refresh.json"`. **Stop if** its bundle, its index, its claim,
    its read-only user or its API is gone. Then only [Start from
    nothing](#rebuild-from-empty-storage) is left.
-2. Write the old slot into the selector of the Service `conversation-api`, the record of the
+2. A release since the last refresh has stopped the API of the old slot, even if the release went
+    back. Start this API again. Set `OLD_API` to `conversation-api-` and the name of the slot, or
+    only to `conversation-api` if the slot is `seed`:
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" scale --replicas=1 "deployment/$OLD_API"
+    kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$OLD_API"
+    ```
+
+3. Write the old slot into the selector of the Service `conversation-api`, the record of the
    refresh, and `cutover.refreshSlot` in the Helm values. All three must name the same one, or the
    next release refuses.
-3. [Finish the repair](#when-you-are-done).
+4. [Finish the repair](#when-you-are-done).
+5. If you had to start the API again, it still has the images from before the release.
+   [Release](release.md#the-steps) the version that runs once more.
 
 ## Full storage
 

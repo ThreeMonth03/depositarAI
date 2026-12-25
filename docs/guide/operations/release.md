@@ -191,9 +191,11 @@ maintainers' own site, [a version from before the end of
 2026](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#going-back-to-a-commit-from-before-the-end-of-2026)
 needs other steps, so read these first.
 
-**Is it the program or the catalog?**
+**Is it the program, a setting or the catalog?**
 
 - Bad since the release: it is the program, and you are right here.
+- Bad since you changed a setting: [change it back](#change-a-setting) with the version that runs
+  now. An older version may not bring it to the search API.
 - Good after the release, and bad since the nightly refresh: it is [the
   catalog](recovery.md#leave-a-wrong-catalog). The refresh moves the searches to it at about 20:40
   UTC, which is 4:40 in Taiwan. Before that, it can't be tonight's catalog.
