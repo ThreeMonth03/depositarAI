@@ -120,7 +120,7 @@ You can only make these three periods shorter.
 The table above has the quotas of the public entry. Each search counts three times: for
 the visitor, for the network, and for everybody together. New conversations are counted
 in the same way. When a quota for searches is used up, the reply has the error code
-`guest_quota_exceeded`, `pool_quota_exceeded` or `global_quota_exceeded`. For a new
+`guest_quota_exceeded`, `network_quota_exceeded` or `global_quota_exceeded`. For a new
 conversation it is `quota_exceeded`, whichever quota it was.
 
 To change them, write the fields into the Helm values and
@@ -212,7 +212,7 @@ take, and stops after too many unexpected errors.
 
 | In the report | What it tells you |
 | --- | --- |
-| `completed_per_minute` | How many messages got a complete reply. That can also be a refusal: `outcomes` counts each kind. |
+| `non_degraded_replies_per_minute` | Valid turn replies per minute, including refusals. Both this rate and `completed` exclude degraded replies. |
 | `latency_seconds` | How long they took, with the wait: the middle one (`p50`), 95 of 100 (`p95`), and the longest |
 | `degraded_ratio`, `rejected_429_ratio` | How many got plain results, and how many were refused |
 | `slowest_stage` | The step to look at first |

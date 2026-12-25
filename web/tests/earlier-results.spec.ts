@@ -54,8 +54,8 @@ async function earlier(page: Page) {
       json: {
         trace: {
           enabled: false,
-          test_session_id: null,
-          notice_version: "search-trace-v4",
+          shared_search_id: null,
+          consent_version: "search-trace-v4",
           retention_days: 3,
           capture_status: "disabled",
           deletion_status: "none",

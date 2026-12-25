@@ -225,7 +225,7 @@ class CLITests(unittest.TestCase):
         code, value = self.run_cli("inspect", "--session", IDENTIFIER)
         self.assertEqual(code, 0)
         self.assertEqual(
-            [row["test_session_id"] for row in value["sessions"]],
+            [row["shared_search_id"] for row in value["sessions"]],
             [IDENTIFIER],
         )
         code, value = self.run_cli("delete", "--session", IDENTIFIER)
@@ -239,7 +239,7 @@ class CLITests(unittest.TestCase):
         code, value = self.run_cli("prune")
         self.assertEqual((code, value["removed"]), (0, 1))
         self.assertEqual(
-            [other], [row["test_session_id"] for row in self.store.inspect()]
+            [other], [row["shared_search_id"] for row in self.store.inspect()]
         )
 
     def test_private_config_is_bounded_and_unknown_fields_do_not_leak(self):

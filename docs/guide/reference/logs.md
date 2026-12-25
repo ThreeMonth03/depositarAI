@@ -205,7 +205,7 @@ anything, so treat each record as private. A message about distress isn't record
 Run the commands as the user of the website server, with the
 [tools](../operations/install.md#get-the-code-and-the-tools) of the version that is running.
 `trace_root` is the folder `records` inside `trace.hostPath` of your Helm values, and
-`record_id` is a `test_session_id` from the output of `inspect`. It is the ID that the
+`record_id` is a `shared_search_id` from the output of `inspect`. It is the ID that the
 visitor saw:
 
 ```sh

@@ -26,6 +26,7 @@ from urllib.parse import quote
 import httpx
 
 from depositarai import eligibility
+from depositarai.api.conversation.app import Turn
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.engine import ConversationEngine
@@ -40,6 +41,7 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_replies import (
     TRACE_ONLY,
+    TURN_CONTRACT_HEADER,
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import (
@@ -67,7 +69,7 @@ from depositarai.website_backend.origin import (
     NATIVE_PUBLIC_PREFIX,
     OPERATOR_PREFIX,
 )
-from depositarai.website_backend.public_models import PublicConditionTools
+from depositarai.website_backend.public_models import PublicConditionEditor
 from depositarai.website_backend.public_reply import (
     data_version,
     filter_headers,
@@ -192,7 +194,7 @@ class PublicReplyTests(unittest.TestCase):
             set(value),
             {"version", "result", "context_used", "trace", "interaction"}
             | (
-                {"condition_tools", "search_versions"}
+                {"condition_editor", "condition_tools", "search_versions"}
                 if value["result"]["status"] == "ok"
                 else set()
             ),
@@ -227,7 +229,10 @@ class PublicReplyTests(unittest.TestCase):
         version = data_version("b" * 64, self.key)
         self.assertEqual(search["data_version"], version)
         self.assertNotIn("X-BFF-Revision", response.headers)
-        self.assertNotIn("X-Search-Condition-Tools", response.headers)
+        self.assertNotIn("X-Search-Condition-Editor", response.headers)
+        self.assertEqual(
+            value.get("condition_editor"), value.get("condition_tools")
+        )
         return value
 
     def test_live_and_legacy_recovery_use_the_same_projection(self):
@@ -240,6 +245,12 @@ class PublicReplyTests(unittest.TestCase):
         recovered = self.client.get("/api/session", headers=self.headers)
         self.assertEqual(self.assert_public_turn(recovered), live)
         self.assertEqual(len(self.upstream.calls), 1)
+
+    def test_operator_editor_header(self):
+        response = self.post_turn(path=OPERATOR_PREFIX + "/api/turn")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("X-Search-Condition-Editor", response.headers)
+        self.assertNotIn("condition_editor", response.json())
 
     def test_recovered_legacy_warning_and_missing_catalog_identity(self):
         self.post_turn().raise_for_status()
@@ -255,7 +266,7 @@ class PublicReplyTests(unittest.TestCase):
     def test_public_recovery_projects_catalog_groups_and_facet_values(self):
         live = self.post_turn()
         self.assert_public_turn(live)
-        tools = live.json()["condition_tools"]
+        tools = live.json()["condition_editor"]
         self.assertEqual(4, tools["max_catalog_values"])
         self.assertEqual((1600, 2100), (tools["min_year"], tools["max_year"]))
         stored = self.store.get(self.token).last_turn.result
@@ -422,12 +433,12 @@ class PublicReplyTests(unittest.TestCase):
             "max_year": 2100,
             "max_formats": 4,
         }
-        public = PublicConditionTools.model_validate(value).model_dump(
+        public = PublicConditionEditor.model_validate(value).model_dump(
             exclude_unset=True
         )
         self.assertEqual({"time": "a" * 64}, public["ids"])
         headers = {
-            "x-search-condition-tools": "{}",
+            "x-search-condition-editor": "{}",
             "x-bff-revision": "internal",
             "retry-after": "2",
         }
@@ -902,7 +913,7 @@ class WebHTTPTests(unittest.TestCase):
         first = self.turn(query="找氣候資料，只要 CSV").json()
         saved = self.store.get(self.token).state
         self.assertEqual(["CSV"], saved.formats.include)
-        group = first["condition_tools"]["ids"]["formats_include"]
+        group = first["condition_editor"]["ids"]["formats_include"]
         second = self.edit({"op": "remove", "id": group}).json()
         self.assertEqual([1, 2], second["search_versions"])
         self.assertIsNone(second["result"]["state"]["formats"])
@@ -1183,7 +1194,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(1, self.store.get(self.token).version)
 
     def test_condition_ids_are_session_and_turn_bound(self):
-        initial = self.turn().json()["condition_tools"]["ids"][
+        initial = self.turn().json()["condition_editor"]["ids"][
             "formats_include"
         ]
         other = self.store.create()
@@ -1206,7 +1217,7 @@ class WebHTTPTests(unittest.TestCase):
 
     def test_reconcile_a_committed_edit_with_the_original_attempt(self):
         first = self.turn()
-        ids = first.json()["condition_tools"]["ids"]
+        ids = first.json()["condition_editor"]["ids"]
         edit = {"op": "remove", "id": ids["formats_include"]}
         attempt = "a" * 32
         headers = {**self.headers, "X-Search-Turn": f"1:{attempt}"}
@@ -1361,7 +1372,7 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assertEqual(200, response.status_code, response.text)
         value = response.json()
-        self.assertNotIn("choices", value["condition_tools"])
+        self.assertNotIn("choices", value["condition_editor"])
         self.assertIsNone(value["result"]["state"]["time"])
         self.assertEqual(
             formats(["PDF", "CSV"]), value["result"]["state"]["formats"]
@@ -1380,7 +1391,7 @@ class WebHTTPTests(unittest.TestCase):
     def test_condition_edit_does_not_accept_client_state_or_arbitrary_values(
         self,
     ):
-        ids = self.turn().json()["condition_tools"]["ids"]
+        ids = self.turn().json()["condition_editor"]["ids"]
         add = {
             "op": "add",
             "value": {
@@ -1420,7 +1431,7 @@ class WebHTTPTests(unittest.TestCase):
         self.use_conversation_engine()
         first = self.turn(query="查水質影像")
         self.assertEqual(200, first.status_code, first.text)
-        tools = first.json()["condition_tools"]
+        tools = first.json()["condition_editor"]
         self.assertIn("HEIC", tools["formats"])
         response = self.edit(
             {
@@ -3181,7 +3192,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_edit_from_api_is_not_committed_as_a_reply(self):
         token = self.store.create()
         first = await self.turn(token)
-        key = first.json()["condition_tools"]["ids"]["formats_include"]
+        key = first.json()["condition_editor"]["ids"]["formats_include"]
         self.upstream.error = UpstreamError(422)
         rejected = await self.client.post(
             "/api/turn",
@@ -3428,10 +3439,12 @@ class WebsiteRouteTests(unittest.TestCase):
             {
                 "mode": "private",
                 "principal": {"kind": "private", "id": None},
+                "access_verified": True,
                 "can_search": True,
                 "limits": {"turns": None, "window_seconds": None},
                 "trace_policy": {
                     "available": False,
+                    "consent_version": "search-trace-v2",
                     "notice_version": "search-trace-v2",
                     "retention_days": 7.0,
                 },
@@ -3729,6 +3742,42 @@ class TransportTests(unittest.TestCase):
             )
 
         self.assertEqual(self.invoke(handler).status, "rejected")
+
+    def test_neighbouring_servers_preserve_log_suppression(self):
+        old = {
+            "status": "degraded",
+            "message": "Example",
+            "state": {},
+            "revision": "a" * 40,
+            "private": True,
+            "search": {
+                **plain_search().model_dump(),
+                "api_version": "1-draft",
+            },
+        }
+
+        def old_api(request):
+            self.assertIn(TURN_CONTRACT_HEADER, request.headers)
+            return httpx.Response(200, json=old)
+
+        result = self.invoke(old_api)
+        self.assertTrue(result.do_not_log)
+        self.assertEqual(result.search.api_version, "1")
+        self.assertNotIn("private", result.model_dump())
+        for flag in (True, False):
+            with self.assertRaises(ValueError):
+                TurnResponse.model_validate({**old, "do_not_log": flag})
+
+        api = Turn()
+        api.request = SimpleNamespace(
+            headers={"X-Depositar-Overview-Publishers": "1"}
+        )
+        reply = api.response_data(result)
+        self.assertTrue(reply["private"])
+        self.assertNotIn("do_not_log", reply)
+        self.assertEqual(reply["search"]["api_version"], "1-draft")
+        api.request.headers[TURN_CONTRACT_HEADER] = "34"
+        self.assertEqual(api.response_data(result), result.model_dump())
 
     def test_current_search_response_passes_the_bff_boundary(self):
         value = self.search_response()

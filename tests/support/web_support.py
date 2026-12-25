@@ -30,6 +30,8 @@ class BrowserTurnResponse(TurnResponse):
     def without_private_fields(cls, value):
         private = {
             "plan",
+            "do_not_log",
+            "private",
             "catalog_record_id",
             "retrieval_text",
             "ranking_query",
@@ -54,7 +56,7 @@ class FakeUpstream:
         self.error = None
         self.status = "ok"
         self.reason = "none"
-        self.private = False
+        self.do_not_log = False
 
     async def eligible(self, _dataset_ids):
         return True
@@ -83,7 +85,7 @@ class FakeUpstream:
                 state=SearchState.model_validate(payload["state"]),
                 search=plain_search(),
                 revision="b" * 40,
-                private=self.private,
+                do_not_log=self.do_not_log,
             )
         if self.status != "ok":
             # A reply that commits nothing keeps the request's state.
@@ -93,7 +95,7 @@ class FakeUpstream:
                 state=SearchState.model_validate(payload["state"]),
                 revision="b" * 40,
                 reason=self.reason,
-                private=self.private,
+                do_not_log=self.do_not_log,
             )
         return TurnResponse(
             status=self.status,
@@ -102,7 +104,7 @@ class FakeUpstream:
             revision="b" * 40,
             reason=self.reason,
             plan=SEARCH_PLAN,
-            private=self.private,
+            do_not_log=self.do_not_log,
         )
 
 

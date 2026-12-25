@@ -139,7 +139,7 @@ class TraceSink:
 
     def _enqueue(self, event, size):
         with self._condition:
-            session = self._session(event["test_session_id"])
+            session = self._session(event["shared_search_id"])
             if session is None:
                 return "session_limit"
             status = self._admit(event, size, session)
@@ -230,7 +230,7 @@ class TraceSink:
             self._deletes.add(identifier)
             retained = deque()
             for event, size in self._queue:
-                if event["test_session_id"] == identifier:
+                if event["shared_search_id"] == identifier:
                     self._bytes -= size
                 else:
                     retained.append((event, size))
@@ -267,7 +267,7 @@ class TraceSink:
 
     def _allowed(self, event):
         with self._condition:
-            session = self._sessions[event["test_session_id"]]
+            session = self._sessions[event["shared_search_id"]]
             return (
                 session.epoch == event["epoch"]
                 and session.deletion_status == "none"
@@ -279,7 +279,7 @@ class TraceSink:
     def _next_gap(self):
         # A later gap can outrun the queued first turn.
         starting = {
-            event["test_session_id"]
+            event["shared_search_id"]
             for event, _ in self._queue
             if event["turn"] == 1
         }
@@ -307,7 +307,7 @@ class TraceSink:
             if self._queue:
                 event, size = self._queue.popleft()
                 self._inflight_size = size
-                self._inflight = event["test_session_id"]
+                self._inflight = event["shared_search_id"]
                 return "event", event
             if self._closed:
                 if any(session.gaps for session in self._sessions.values()):
@@ -360,7 +360,7 @@ class TraceSink:
         self._next_prune = time.monotonic() + 30
 
     def _write(self, store: TraceStore, event):
-        identifier = event["test_session_id"]
+        identifier = event["shared_search_id"]
         if not self._allowed(event):
             return
         write = (
@@ -384,7 +384,7 @@ class TraceSink:
                     session.has_gaps = True
                     session.capture_status = "incomplete"
                 elif any(
-                    queued["test_session_id"] == identifier
+                    queued["shared_search_id"] == identifier
                     for queued, _ in self._queue
                 ):
                     session.capture_status = "queued"
@@ -409,7 +409,7 @@ class TraceSink:
             if operation == "delete":
                 self._sessions[value].deletion_status = "unavailable"
             elif operation == "event":
-                session = self._sessions[value["test_session_id"]]
+                session = self._sessions[value["shared_search_id"]]
                 if session.deletion_status == "none":
                     session.capture_status = "unavailable"
                     self._gap(session, value["turn"], "unavailable")
@@ -463,7 +463,7 @@ class TraceSink:
     def _reap(self):
         now = time.monotonic()
         with self._condition:
-            pending = {event["test_session_id"] for event, _ in self._queue}
+            pending = {event["shared_search_id"] for event, _ in self._queue}
             pending |= self._deletes
             for identifier, session in list(self._sessions.items()):
                 if (

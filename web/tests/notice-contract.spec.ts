@@ -73,7 +73,7 @@ for (const [code, expected] of Object.entries(copy)) {
             : "Notice fixture " + code;
     const http = await submit(page, query);
     expect(http.status()).toBe(200);
-    expect(await http.headerValue("X-Search-Condition-Tools")).toBeNull();
+    expect(await http.headerValue("X-Search-Condition-Editor")).toBeNull();
     const value: unknown = await http.json();
     if (!isPublicTurnReply(value))
       throw new Error("Invalid public fixture reply");

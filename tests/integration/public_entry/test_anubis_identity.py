@@ -673,7 +673,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         self.assertRegex(identifier, r"^[0-9a-f]{32}$")
         event = self.read_captured_turn(identifier)
         self.assertEqual(event["input"]["query"], query)
-        self.assertEqual(event["test_session_id"], identifier)
+        self.assertEqual(event["shared_search_id"], identifier)
         self.assertEqual(
             event["identities"]["bff_revision"], self.revisions[0]
         )
@@ -691,7 +691,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
             "/api/session",
             payload={
                 "capture": True,
-                "notice_version": policy["notice_version"],
+                "consent_version": policy["consent_version"],
             },
         )
         self.assertEqual(status, 200)
@@ -707,15 +707,15 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         )
         self.assertEqual(status, 200)
         self.assertEqual(turn["version"], 1)
-        identifier = session["trace"]["test_session_id"]
+        identifier = session["trace"]["shared_search_id"]
         self.assertRegex(identifier, r"^[0-9a-f]{32}$")
         event = self.read_captured_turn(identifier)
         self.assertEqual(
             event["identities"]["bff_revision"], self.revisions[0]
         )
-        self.assertEqual(event["test_session_id"], identifier)
+        self.assertEqual(event["shared_search_id"], identifier)
         self.assertEqual(
-            event["consent"]["notice_version"], policy["notice_version"]
+            event["consent"]["consent_version"], policy["consent_version"]
         )
         self.assertEqual(event["input"]["query"], query)
 

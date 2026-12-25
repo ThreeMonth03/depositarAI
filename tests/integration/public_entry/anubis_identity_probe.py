@@ -361,12 +361,15 @@ def _native_trace(query):
         "POST",
         "/api/session",
         cookie=cookie,
-        payload={"capture": True, "notice_version": policy["notice_version"]},
+        payload={
+            "capture": True,
+            "consent_version": policy["consent_version"],
+        },
     ) as response:
         assert response.status == 200, response.status
         session = json.load(response)
     assert session["trace"]["enabled"] is True
-    identifier = session["trace"]["test_session_id"]
+    identifier = session["trace"]["shared_search_id"]
     assert re.fullmatch(r"[0-9a-f]{32}", identifier)
     with _request(
         "POST",

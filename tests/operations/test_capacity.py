@@ -315,7 +315,7 @@ class SummaryTests(unittest.TestCase):
         summary = capacity.summarize(samples, 120)
         self.assertEqual(16, summary["turn_attempts"])
         self.assertEqual(10, summary["completed"])
-        self.assertEqual(5.0, summary["completed_per_minute"])
+        self.assertEqual(5.0, summary["non_degraded_replies_per_minute"])
         self.assertEqual(
             {"p50": 5, "p95": 10, "max": 10}, summary["latency_seconds"]
         )
@@ -337,7 +337,7 @@ class SummaryTests(unittest.TestCase):
 
     def test_empty_run_has_no_latency(self):
         summary = capacity.summarize([], 60)
-        self.assertEqual(0, summary["completed_per_minute"])
+        self.assertEqual(0, summary["non_degraded_replies_per_minute"])
         self.assertIsNone(summary["latency_seconds"]["p50"])
         self.assertIsNone(summary["slowest_stage"])
 

@@ -2,7 +2,13 @@
 
 from typing import Literal
 
-from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from depositarai.api.retrieval.schemas import (
     ResourceLink,
@@ -99,7 +105,12 @@ class TurnResponse(StrictModel):
     search: RetrievalResponse | None = None
     reason: Reason = "none"
     # Nobody may store the words of this message: see TurnContext.private.
-    private: bool = Field(default=False, exclude_if=lambda value: not value)
+    # Remove after 2027-03-31: old APIs reply with private.
+    do_not_log: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("do_not_log", "private"),
+        exclude_if=lambda value: not value,
+    )
     notice_details: NoticeDetails | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -179,11 +190,13 @@ class TurnResponse(StrictModel):
 
 
 # Optional extension to the strict API-to-BFF turn response.
+# Remove after 2027-03-31: distinguish the previous website on /v1/turn.
+TURN_CONTRACT_HEADER = "X-Depositar-Turn-Contract"
 OVERVIEW_PUBLISHER_HEADER = "X-Depositar-Overview-Publishers"
 
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {
-    "private": True,
+    "do_not_log": True,
     "plan": True,
     "catalog_record_id": True,
     "search": {

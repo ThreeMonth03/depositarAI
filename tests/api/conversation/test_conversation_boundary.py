@@ -39,7 +39,7 @@ class ConversationBoundaryTests(unittest.TestCase):
         version = self.client.get("/v1/version", headers=self.headers).json()
         self.assertEqual(version["revision"], "a" * 40)
         self.assertEqual(version["catalog_manifest_sha256"], "b" * 64)
-        self.assertFalse(version["generated_answers"])
+        self.assertFalse(version["free_text_search_answers"])
         self.assertEqual(version["filter_scope"], "index_prefilter")
 
     def test_retired_contracts_and_raw_model_endpoints_are_absent(self):

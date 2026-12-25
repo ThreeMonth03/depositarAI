@@ -309,7 +309,7 @@ class PublicConditionIds(PublicModel):
     extensions_exclude: Hex64 | MISSING = MISSING
 
 
-class PublicConditionTools(PublicModel):
+class PublicConditionEditor(PublicModel):
     ids: PublicConditionIds
     formats: list[str]
     max_formats: int = Field(gt=0)
@@ -357,7 +357,7 @@ class PublicTurnResult(PublicModel):
 
 
 class PublicTraceMetadata(PublicModel):
-    notice_version: ConsentVersion | Literal["search-trace-v2"]
+    consent_version: ConsentVersion | Literal["search-trace-v2"]
     retention_days: float = Field(gt=0)
 
 
@@ -426,7 +426,7 @@ class PublicDataUser(PublicModel):
 class PublicTracePolicy(PublicTraceMetadata):
     available: bool
     # A page offers sharing if the version of its own words is here.
-    notice_versions: list[ConsentVersion] | MISSING = MISSING
+    consent_versions: list[ConsentVersion] | MISSING = MISSING
     site: PublicSite | MISSING = MISSING
     operator: PublicOperator | MISSING = MISSING
     records: PublicRecords | MISSING = MISSING
@@ -445,7 +445,7 @@ class PublicTracePolicy(PublicTraceMetadata):
 
 class PublicTraceStatus(PublicTraceMetadata):
     enabled: bool
-    test_session_id: Hex32 | None
+    shared_search_id: Hex32 | None
     capture_status: CaptureStatus
     deletion_status: DeletionStatus
 
@@ -469,7 +469,7 @@ class PublicTurnReply(PublicModel):
     result: PublicTurnResult
     context_used: PublicContext
     trace: PublicTraceStatus | MISSING = MISSING
-    condition_tools: PublicConditionTools | MISSING = MISSING
+    condition_editor: PublicConditionEditor | MISSING = MISSING
     search_versions: (
         Annotated[
             list[Annotated[int, Field(ge=1, le=MAX_QUESTIONS)]],
@@ -523,7 +523,7 @@ class PublicAgent(PublicModel):
 class PublicAccess(PublicModel):
     mode: Literal["private", "anonymous"]
     principal: PublicPrincipal
-    can_search: Literal[True]
+    access_verified: Literal[True]
     limits: PublicAccessLimits
     trace_policy: PublicTracePolicy | MISSING = MISSING
     site_notice: PublicSiteNotice | MISSING = MISSING

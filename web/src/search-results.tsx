@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 
 import type {
-  ConditionTools,
+  ConditionEditor as EditorOptions,
   ReportInteraction,
   SearchState,
   TurnResult,
@@ -180,7 +180,7 @@ function ExportControls({
 
 type ConditionEditor = {
   state: SearchState;
-  tools: ConditionTools;
+  tools: EditorOptions;
   disabled: boolean;
   notice?: ReactNode;
   onEdit: SubmitEdit;

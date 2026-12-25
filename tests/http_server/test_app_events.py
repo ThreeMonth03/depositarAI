@@ -218,7 +218,7 @@ class AppEventTests(unittest.TestCase):
                         plan=None,
                         search=None,
                         timing_ms={},
-                        private=True,
+                        do_not_log=True,
                     )
                 )
                 event.applied_conditions = Conditions.model_construct(
@@ -251,7 +251,7 @@ class AppEventTests(unittest.TestCase):
             plan=None,
             search=None,
             timing_ms={},
-            private=True,
+            do_not_log=True,
         )
         for require_session in (False, True):
             for error in (None, RuntimeError, CancelledError):
@@ -312,7 +312,7 @@ class AppEventTests(unittest.TestCase):
                     relevant_count=1,
                 ),
                 timing_ms={"total": 12.5},
-                private=False,
+                do_not_log=False,
             )
         )
         for keep_raw in (False, True):

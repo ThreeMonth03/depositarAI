@@ -5,7 +5,7 @@ import copy
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.quality.contract import validate_cases
 
-from .contract import validate_event
+from .contract import TraceManifest, validate_event
 
 
 def _events(exported):
@@ -21,6 +21,7 @@ def _events(exported):
         or not 1 <= len(exported["events"]) <= 100
     ):
         raise ValueError("trace_quality_incomplete")
+    manifest = TraceManifest.model_validate(exported["manifest"]).model_dump()
     events = [validate_event(value) for value in exported["events"]]
     turns = list(range(1, len(events) + 1))
     if (
@@ -28,8 +29,7 @@ def _events(exported):
         or exported["manifest"].get("turns") != turns
         or any(not event["capture"]["complete"] for event in events)
         or any(
-            event["test_session_id"]
-            != exported["manifest"].get("test_session_id")
+            event["shared_search_id"] != manifest.get("shared_search_id")
             for event in events
         )
     ):

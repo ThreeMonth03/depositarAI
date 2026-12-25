@@ -3,7 +3,7 @@ import { expect } from "@playwright/test";
 
 import type {
   Card,
-  ConditionTools,
+  ConditionEditor,
   Reply,
   SearchConditions,
   TurnResult,
@@ -140,8 +140,8 @@ export async function fixture(
         ...privateAccess,
         trace_policy: {
           available: true,
-          notice_version: "search-trace-v3",
-          notice_versions: ["search-trace-v3", "search-trace-v4"],
+          consent_version: "search-trace-v3",
+          consent_versions: ["search-trace-v3", "search-trace-v4"],
           retention_days: 3,
         },
       },
@@ -193,7 +193,7 @@ export const conditions: SearchConditions = {
   formats: { mode: "any", include: ["CSV"], exclude: [] },
 };
 
-const tools: ConditionTools = {
+const tools: ConditionEditor = {
   ids: {},
   formats: ["CSV", "PDF", "JSON"],
   max_formats: 3,
@@ -275,7 +275,7 @@ export function results(options: Partial<Search> = {}): TurnResult {
 export async function reply(
   route: Route,
   result = results(),
-  overrides: Partial<ConditionTools> = {},
+  overrides: Partial<ConditionEditor> = {},
 ) {
   const { version } = route.request().postDataJSON();
   const applied = result.search?.applied_conditions;
@@ -283,7 +283,7 @@ export async function reply(
     version: version + 1,
     context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
     result,
-    condition_tools: {
+    condition_editor: {
       ...tools,
       ids: {
         ...(applied?.time && { time: "a".repeat(64) }),

@@ -119,14 +119,14 @@ def event(
         stages["rerank"] = [{"dataset_id": DATASET, "score": score}]
     return {
         "trace_version": 7,
-        "test_session_id": identifier,
+        "shared_search_id": identifier,
         "epoch": 0,
         "turn": turn,
         "request_id": f"{turn:032x}",
         "upstream_request_id": f"upstream-{turn}",
         "timestamp": STAMP,
         "consent": {
-            "notice_version": NOTICE_VERSION,
+            "consent_version": NOTICE_VERSION,
             "consented_at": STAMP,
         },
         "context": {"reference_time": STAMP, "timezone": "Asia/Taipei"},
@@ -305,7 +305,7 @@ def sealed_bundle(test, base):
 def overview_update(value):
     return {
         key: value[key]
-        for key in ("test_session_id", "turn", "epoch", "request_id")
+        for key in ("shared_search_id", "turn", "epoch", "request_id")
     } | {
         "overview_update": {
             "status": "failed",

@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   CatalogFacets,
   CatalogField,
-  ConditionTools,
+  ConditionEditor,
   SearchState,
 } from "./api/endpoints";
 import { catalogFields, commonFields } from "./api/endpoints";
@@ -87,7 +87,7 @@ type Editor = {
 };
 
 type ToolProps = {
-  tools: ConditionTools;
+  tools: ConditionEditor;
   state: SearchState;
   disabled: boolean;
   facets?: CatalogFacets;

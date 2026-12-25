@@ -62,7 +62,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   expect(ordinaryResponse.request().postDataJSON()).toEqual({});
   const ordinaryTrace = (await ordinaryResponse.json()).trace;
   expect(ordinaryTrace.enabled).toBe(false);
-  expect(ordinaryTrace.test_session_id).toBeNull();
+  expect(ordinaryTrace.shared_search_id).toBeNull();
   if (root) expect(await ids()).toEqual([]);
 
   await page.getByRole("button", { name: "新搜尋" }).click();
@@ -79,10 +79,10 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   const consentResponse = await consent;
   expect(consentResponse.request().postDataJSON()).toEqual({
     capture: true,
-    notice_version: "search-trace-v4",
+    consent_version: "search-trace-v4",
   });
   const session = await consentResponse.json();
-  const identifier = session.trace.test_session_id;
+  const identifier = session.trace.shared_search_id;
   expect(identifier).toMatch(/^[a-f0-9]{32}$/);
   expect(identifier).not.toBe(session.token);
   const readStatus = () =>

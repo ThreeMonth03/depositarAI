@@ -146,7 +146,7 @@ class MemorySink:
         self.events = [
             event
             for event in self.events
-            if event["test_session_id"] != test_id
+            if event["shared_search_id"] != test_id
         ]
         return self.deletion
 
@@ -465,7 +465,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def session(self, client, *, capture=True, headers=None):
         response = client.post(
             "/api/session",
-            json={"capture": True, "notice_version": NOTICE_VERSION}
+            json={"capture": True, "consent_version": NOTICE_VERSION}
             if capture
             else {},
             headers=headers or self.headers,
@@ -498,6 +498,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 "available": True,
                 # An old page sends this one, and this page the version of
                 # its own words, if it is in the list.
+                "consent_version": "search-trace-v3",
+                "consent_versions": ["search-trace-v3", NOTICE_VERSION],
                 "notice_version": "search-trace-v3",
                 "notice_versions": ["search-trace-v3", NOTICE_VERSION],
                 "retention_days": 7.0,
@@ -507,8 +509,13 @@ class ConsentedWebsiteTests(unittest.TestCase):
         for choice in (
             {"capture": True},
             {"capture": 1},
-            {"capture": True, "notice_version": "old"},
-            {"capture": True, "notice_version": "search-trace-v2"},
+            {"capture": True, "consent_version": "old"},
+            {
+                "capture": True,
+                "consent_version": NOTICE_VERSION,
+                "notice_version": "search-trace-v3",
+            },
+            {"capture": True, "consent_version": "search-trace-v2"},
         ):
             response = client.post(
                 "/api/session", json=choice, headers=self.headers
@@ -521,27 +528,35 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertFalse(self.upstream.capture_replay)
         fresh, _ = self.session(client)
         self.assertNotEqual(default["token"], fresh["token"])
-        self.assertNotEqual(fresh["token"], fresh["trace"]["test_session_id"])
+        self.assertNotEqual(fresh["token"], fresh["trace"]["shared_search_id"])
         self.assertEqual(self.sessions.get(fresh["token"]).state.topic, "")
-        self.assertIsNone(default["trace"]["test_session_id"])
+        self.assertIsNone(default["trace"]["shared_search_id"])
 
     def test_a_record_names_the_version_that_the_person_read(self):
         client = self.start()
-        for version in ("search-trace-v3", NOTICE_VERSION):
+        for field, version in (
+            ("notice_version", "search-trace-v3"),
+            ("consent_version", NOTICE_VERSION),
+        ):
             opened = client.post(
                 "/api/session",
-                json={"capture": True, "notice_version": version},
+                json={"capture": True, field: version},
                 headers=self.headers,
             ).json()
+            self.assertEqual(version, opened["trace"]["consent_version"])
             self.assertEqual(version, opened["trace"]["notice_version"])
+            self.assertEqual(
+                opened["trace"]["shared_search_id"],
+                opened["trace"]["test_session_id"],
+            )
             headers = {
                 **self.headers,
                 "Authorization": "Bearer " + opened["token"],
             }
             reply = self.turn(client, headers).json()
-            self.assertEqual(version, reply["trace"]["notice_version"])
+            self.assertEqual(version, reply["trace"]["consent_version"])
             consent = self.sink.events[-1]["consent"]
-            self.assertEqual(version, consent["notice_version"])
+            self.assertEqual(version, consent["consent_version"])
 
     def test_previous_browser_can_search_after_notice_changes(self):
         client = self.start()
@@ -552,6 +567,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(
             {
                 "available": False,
+                "consent_version": "search-trace-v2",
                 "notice_version": "search-trace-v2",
                 "retention_days": 7.0,
             },
@@ -562,7 +578,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(200, turn.status_code, turn.text)
         for trace in (session["trace"], turn.json()["trace"]):
             self.assertFalse(trace["enabled"])
-            self.assertEqual("search-trace-v2", trace["notice_version"])
+            self.assertEqual("search-trace-v2", trace["consent_version"])
 
     def test_status_read_is_payload_free_and_keeps_owner_and_origin_checks(
         self,
@@ -596,7 +612,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         client = self.start(settings=SETTINGS)
         response = client.post(
             "/api/session",
-            json={"capture": True, "notice_version": NOTICE_VERSION},
+            json={"capture": True, "consent_version": NOTICE_VERSION},
             headers=self.headers,
         )
         self.assertEqual(response.status_code, 503)
@@ -612,7 +628,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         token = self.sessions.create(
             capture=True,
             consented_at=recorded["timestamp"],
-            notice_version=NOTICE_VERSION,
+            consent_version=NOTICE_VERSION,
         )
         session = self.sessions.get(token)
         snapshot = trace.begin(
@@ -950,7 +966,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         records = self.record_debug_logs()
         value, headers = self.session(client)
-        identifier = value["trace"]["test_session_id"]
+        identifier = value["trace"]["shared_search_id"]
         response = self.turn(client, headers, query=query)
         self.assertEqual(200, response.status_code)
         self.assertNotIn(translation, response.text)
@@ -1061,7 +1077,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 _, headers = self.session(client)
                 first = self.turn(client, headers, top_k=5)
                 self.assertEqual(200, first.status_code, first.text)
-                condition_id = first.json()["condition_tools"]["ids"]["time"]
+                condition_id = first.json()["condition_editor"]["ids"]["time"]
                 edit = client.post(
                     "/api/turn",
                     headers=headers,
@@ -1216,7 +1232,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             "/api/overview", json={"version": 1}, headers=headers
         )
         self.assertEqual(200, overview.status_code, overview.text)
-        return session["trace"]["test_session_id"], result, overview.json()
+        return session["trace"]["shared_search_id"], result, overview.json()
 
     def test_replay_keeps_overview_selection_beyond_the_first_five_cards(self):
         backend = StageBackend()
@@ -1422,7 +1438,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 self.assertEqual(503, outcome.status_code)
                 self.assertEqual("unmeasured", bridge.stage_reply["status"])
             client.close()
-            event = store.export(session["trace"]["test_session_id"])[
+            event = store.export(session["trace"]["shared_search_id"])[
                 "events"
             ][0]
             self.assertEqual("unmeasured", event["overview"]["status"])
@@ -1447,7 +1463,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 )
                 self.assertEqual(503, outcome.status_code)
             client.close()
-            identifier = session["trace"]["test_session_id"]
+            identifier = session["trace"]["shared_search_id"]
             stage = store.export(identifier)["events"][0]["overview"]
             self.assertEqual("unavailable", stage["reason"])
             self.assertEqual([False] * 5, stage["dataset_cited"])
@@ -1469,7 +1485,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 session, headers = self.session(client)
                 self._interleave_overviews(client, bridge, headers)
             client.close()
-            turns = store.export(session["trace"]["test_session_id"])["events"]
+            turns = store.export(session["trace"]["shared_search_id"])[
+                "events"
+            ]
             self.assertEqual("not_requested", turns[0]["overview"]["reason"])
             self.assertEqual("validated", turns[1]["overview"]["reason"])
 
@@ -1539,7 +1557,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self._wait_trace_status(
                 client, headers, "capture_status", "captured"
             )
-            identifier = value["trace"]["test_session_id"]
+            identifier = value["trace"]["shared_search_id"]
             self.assertFalse(TraceStore(root).export(identifier)["complete"])
             client.close()
             exported = TraceStore(root).export(identifier)
@@ -1576,12 +1594,12 @@ class ConsentedWebsiteTests(unittest.TestCase):
         _, headers = self.session(client)
         self.turn(client, headers, query="河川水質")
         self.upstream.status, self.upstream.reason = "rejected", "distress"
-        self.upstream.private = True
+        self.upstream.do_not_log = True
         reply = self.turn(client, headers, version=1, query="測試私人訊息")
         self.assertEqual(200, reply.status_code)
-        self.assertNotIn("private", reply.json()["result"])
+        self.assertNotIn("do_not_log", reply.json()["result"])
         self.upstream.status, self.upstream.reason = "ok", "none"
-        self.upstream.private = False
+        self.upstream.do_not_log = False
         self.turn(client, headers, version=1, query="地下水位")
         self.assertEqual([1, 2], [event["turn"] for event in self.sink.events])
         self.assertEqual([], self.sink.gaps)
@@ -1597,7 +1615,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         client = self.start()
         _, headers = self.session(client)
         self.turn(client, headers, query="河川水質")
-        self.upstream.private = True
+        self.upstream.do_not_log = True
         for status in ("ok", "degraded"):
             self.upstream.status = status
             version = 1 if status == "ok" else 2
@@ -1607,7 +1625,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self.assertEqual("unavailable", reply["trace"]["capture_status"])
             # The visitor can still delete the earlier record.
             self.assertTrue(reply["trace"]["enabled"])
-        self.upstream.status, self.upstream.private = "ok", False
+        self.upstream.status, self.upstream.do_not_log = "ok", False
         self.turn(client, headers, version=3, query="只要 PDF")
         self.assertEqual([1], [event["turn"] for event in self.sink.events])
         self.assertEqual([], self.sink.gaps)
@@ -1615,13 +1633,13 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def test_a_record_that_failed_to_start_stops_with_its_search(self):
         client = self.start()
         _, headers = self.session(client)
-        self.upstream.private = True
+        self.upstream.do_not_log = True
         with patch(
             "depositarai.website_backend.trace.SearchTrace.begin",
             side_effect=RuntimeError,
         ):
             self.turn(client, headers, query="測試私人訊息")
-        self.upstream.private = False
+        self.upstream.do_not_log = False
         self.turn(client, headers, version=1, query="只要 PDF")
         self.assertEqual([], self.sink.events)
 
@@ -1760,7 +1778,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             (
                 {
                     "Authorization": "Bearer "
-                    + value["trace"]["test_session_id"]
+                    + value["trace"]["shared_search_id"]
                 },
                 401,
             ),
@@ -2077,6 +2095,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 "available": True,
                 # An old page sends this one, and this page the version of
                 # its own words, if it is in the list.
+                "consent_version": "search-trace-v3",
+                "consent_versions": ["search-trace-v3", NOTICE_VERSION],
                 "notice_version": "search-trace-v3",
                 "notice_versions": ["search-trace-v3", NOTICE_VERSION],
                 "retention_days": 7.0,
@@ -2098,7 +2118,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertFalse(self.upstream.capture_replay)
         self.assertEqual(list(root.glob("*/turn-*.json")), [])
         value, headers = self.session(client, headers=public_headers())
-        identifier = value["trace"]["test_session_id"]
+        identifier = value["trace"]["shared_search_id"]
         self.assertRegex(identifier, r"^[0-9a-f]{32}$")
         self.assertNotEqual(identifier, value["token"])
         response = self.turn(client, headers, query="尋找海岸水位資料")
@@ -2175,16 +2195,19 @@ class ConsentedWebsiteTests(unittest.TestCase):
             json={"capture": True, "notice_version": "search-trace-v3"},
             headers=other_visitor,
         ).json()
-        self.assertEqual("search-trace-v3", value["trace"]["notice_version"])
+        self.assertEqual("search-trace-v3", value["trace"]["consent_version"])
+        self.assertEqual("visitor_limit", value["trace"]["capture_status"])
         value, headers = self.session(client, headers=other_visitor)
         self.assertEqual(
             value["trace"],
             {
                 "enabled": False,
+                "shared_search_id": None,
                 "test_session_id": None,
+                "consent_version": NOTICE_VERSION,
                 "notice_version": NOTICE_VERSION,
                 "retention_days": 7.0,
-                "capture_status": "visitor_limit",
+                "capture_status": "network_limit",
                 "deletion_status": "none",
             },
         )
@@ -2221,7 +2244,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         client.close()
         record = TraceStore(root, limits).export(
-            value["trace"]["test_session_id"]
+            value["trace"]["shared_search_id"]
         )
         self.assertEqual(record["events"], [])
         self.assertEqual(

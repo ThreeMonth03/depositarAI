@@ -259,7 +259,7 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         self.assertEqual(self.probe("session", fresh_guest)["status"], 200)
         for account, code in (
             ("alice", "guest_quota_exceeded"),
-            (fresh_guest, "pool_quota_exceeded"),
+            (fresh_guest, "network_quota_exceeded"),
         ):
             rejected = self.probe(
                 "turn", account, {"query": "氣候", "version": 0}

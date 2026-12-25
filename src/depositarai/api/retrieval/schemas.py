@@ -495,7 +495,7 @@ class Card(StrictModel):
 
 
 class RetrievalResponse(StrictModel):
-    api_version: Literal["1-draft"] = "1-draft"
+    api_version: Literal["1"] = "1"
     request_id: str
     revision: str
     catalog_manifest_sha256: str
@@ -537,6 +537,12 @@ class RetrievalResponse(StrictModel):
     # Private HTTP header metadata lives outside the JSON schemas.
     _rerank_replay: dict | None = PrivateAttr(default=None)
     _pinned_first: str | None = PrivateAttr(default=None)
+
+    # Remove after 2027-03-31: older retrieval replies used a draft label.
+    @field_validator("api_version", mode="before")
+    @classmethod
+    def read_draft_version(cls, value):
+        return "1" if value == "1-draft" else value
 
     @field_validator("facets", mode="before")
     @classmethod

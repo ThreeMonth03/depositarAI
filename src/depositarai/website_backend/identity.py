@@ -111,7 +111,7 @@ class AccessIdentity:
                 "kind": self.principal.kind,
                 "id": self.principal.subject,
             },
-            "can_search": True,
+            "access_verified": True,
             "limits": {
                 "turns": self.turns,
                 "window_seconds": self.window_seconds,

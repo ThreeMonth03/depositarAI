@@ -644,9 +644,9 @@
         "principal": {
           "$ref": "#/$defs/PublicPrincipal"
         },
-        "can_search": {
+        "access_verified": {
           "const": true,
-          "title": "Can Search",
+          "title": "Access Verified",
           "type": "boolean"
         },
         "limits": {
@@ -672,7 +672,7 @@
       "required": [
         "mode",
         "principal",
-        "can_search",
+        "access_verified",
         "limits"
       ],
       "title": "PublicAccess",
@@ -1058,6 +1058,50 @@
       "title": "PublicConditionCounts",
       "type": "object"
     },
+    "PublicConditionEditor": {
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "$ref": "#/$defs/PublicConditionIds"
+        },
+        "formats": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+        },
+        "max_formats": {
+          "exclusiveMinimum": 0,
+          "title": "Max Formats",
+          "type": "integer"
+        },
+        "max_catalog_values": {
+          "const": 4,
+          "title": "Max Catalog Values",
+          "type": "integer"
+        },
+        "min_year": {
+          "exclusiveMinimum": 0,
+          "title": "Min Year",
+          "type": "integer"
+        },
+        "max_year": {
+          "exclusiveMinimum": 0,
+          "title": "Max Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ids",
+        "formats",
+        "max_formats",
+        "min_year",
+        "max_year"
+      ],
+      "title": "PublicConditionEditor",
+      "type": "object"
+    },
     "PublicConditionIds": {
       "additionalProperties": false,
       "properties": {
@@ -1335,50 +1379,6 @@
         "formats"
       ],
       "title": "PublicConditionSet",
-      "type": "object"
-    },
-    "PublicConditionTools": {
-      "additionalProperties": false,
-      "properties": {
-        "ids": {
-          "$ref": "#/$defs/PublicConditionIds"
-        },
-        "formats": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Formats",
-          "type": "array"
-        },
-        "max_formats": {
-          "exclusiveMinimum": 0,
-          "title": "Max Formats",
-          "type": "integer"
-        },
-        "max_catalog_values": {
-          "const": 4,
-          "title": "Max Catalog Values",
-          "type": "integer"
-        },
-        "min_year": {
-          "exclusiveMinimum": 0,
-          "title": "Min Year",
-          "type": "integer"
-        },
-        "max_year": {
-          "exclusiveMinimum": 0,
-          "title": "Max Year",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "ids",
-        "formats",
-        "max_formats",
-        "min_year",
-        "max_year"
-      ],
-      "title": "PublicConditionTools",
       "type": "object"
     },
     "PublicConditions": {
@@ -2532,7 +2532,7 @@
     "PublicTracePolicy": {
       "additionalProperties": false,
       "properties": {
-        "notice_version": {
+        "consent_version": {
           "anyOf": [
             {
               "enum": [
@@ -2546,7 +2546,7 @@
               "type": "string"
             }
           ],
-          "title": "Notice Version"
+          "title": "Consent Version"
         },
         "retention_days": {
           "exclusiveMinimum": 0,
@@ -2557,7 +2557,7 @@
           "title": "Available",
           "type": "boolean"
         },
-        "notice_versions": {
+        "consent_versions": {
           "items": {
             "enum": [
               "search-trace-v3",
@@ -2565,7 +2565,7 @@
             ],
             "type": "string"
           },
-          "title": "Notice Versions",
+          "title": "Consent Versions",
           "type": "array"
         },
         "site": {
@@ -2604,7 +2604,7 @@
         }
       },
       "required": [
-        "notice_version",
+        "consent_version",
         "retention_days",
         "available"
       ],
@@ -2614,7 +2614,7 @@
     "PublicTraceStatus": {
       "additionalProperties": false,
       "properties": {
-        "notice_version": {
+        "consent_version": {
           "anyOf": [
             {
               "enum": [
@@ -2628,7 +2628,7 @@
               "type": "string"
             }
           ],
-          "title": "Notice Version"
+          "title": "Consent Version"
         },
         "retention_days": {
           "exclusiveMinimum": 0,
@@ -2639,7 +2639,7 @@
           "title": "Enabled",
           "type": "boolean"
         },
-        "test_session_id": {
+        "shared_search_id": {
           "anyOf": [
             {
               "pattern": "^[0-9a-f]{32}$",
@@ -2649,7 +2649,7 @@
               "type": "null"
             }
           ],
-          "title": "Test Session Id"
+          "title": "Shared Search Id"
         },
         "capture_status": {
           "enum": [
@@ -2660,7 +2660,7 @@
             "oversize",
             "queue_full",
             "session_limit",
-            "visitor_limit",
+            "network_limit",
             "total_limit",
             "unavailable",
             "revoked",
@@ -2683,10 +2683,10 @@
         }
       },
       "required": [
-        "notice_version",
+        "consent_version",
         "retention_days",
         "enabled",
-        "test_session_id",
+        "shared_search_id",
         "capture_status",
         "deletion_status"
       ],
@@ -2722,8 +2722,8 @@
         "trace": {
           "$ref": "#/$defs/PublicTraceStatus"
         },
-        "condition_tools": {
-          "$ref": "#/$defs/PublicConditionTools"
+        "condition_editor": {
+          "$ref": "#/$defs/PublicConditionEditor"
         },
         "search_versions": {
           "items": {

@@ -1,5 +1,5 @@
 import type {
-  ConditionTools,
+  ConditionEditor,
   OverviewSentence,
   ReportInteraction,
   TurnResult,
@@ -23,7 +23,7 @@ export type SearchMessage = {
   savedSearch?: PublicSavedSearch;
   expandedResults?: boolean;
   requestedTopK?: number;
-  conditionTools?: ConditionTools | null;
+  conditionEditor?: ConditionEditor | null;
   exportSnapshot?: ResultExportSnapshot | null;
   overview?: OverviewView;
   reportInteraction?: ReportInteraction;

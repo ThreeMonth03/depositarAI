@@ -288,7 +288,7 @@ conversation, so the browser sends only a token and a number:
 
 | Request | What it does |
 | --- | --- |
-| `GET /api/access` | Says whether the visitor may search, and what is left of the quota |
+| `GET /api/access` | Confirms access with `access_verified` and gives the limits. It checks no quota. |
 | `POST /api/session` | Starts a conversation and returns a `token` |
 | `POST /api/turn` | Searches, or changes one condition |
 | `POST /api/overview` | Gets the summary of the last search |
@@ -315,6 +315,10 @@ with httpx.Client(base_url=site, headers={"Origin": site}, timeout=60) as page:
     print(page.post("/api/turn", json=question).json())
 ```
 
+For a shared search, send the `consent_version` of the words the visitor read. The
+policy lists the accepted `consent_versions`. The reply gives the `shared_search_id`
+for deletion. A `network_limit` stops sharing for this search.
+
 `version` is the number of the last answer. If another tab was faster, the reply is 409
 `session_changed`, so an old page can't overwrite a newer search. `Origin` must be the
 address of the site.
@@ -327,6 +331,8 @@ TypeScript types from it.
 with `kubectl port-forward`, and put `http://127.0.0.1:18083` into `site`. This way needs
 no puzzle, so keep it on this machine. There, `/_depositar_operator/api/turn` in place of
 `/api/turn` gives the full reply. The public entry never offers this address.
+The page gets the condition IDs and bounds in `condition_editor`. The operator route
+sends them in `X-Search-Condition-Editor`.
 
 ### If the connection breaks
 
@@ -337,6 +343,11 @@ sends a search twice by itself, because each one counts toward the quota. The ru
 in [errors.ts] and [session.ts].
 
 ## When the format changes
+
+A search reply has `api_version` set to `"1"`. In `/v1/version`, `free_text_search_answers`
+is false. The site reports dataset summaries separately as `dataset_overview`. A turn
+with `do_not_log` set to true keeps the message and its conditions out of logs and
+shared records.
 
 `conversation_contract_version` in `/v1/version` is the number of the contract. The
 website server and the search API must have the same one, so they are always released

@@ -364,7 +364,7 @@ function SearchApp() {
   if (!isRunning && help?.isNew && (help.reply || notice))
     announcement = `${m.helpNote} ${announcement}`;
   const showConditionAccess =
-    verification?.condition && latestResultId && conditionTurn?.conditionTools;
+    verification?.condition && latestResultId && conditionTurn?.conditionEditor;
   const siteNotice = accessInfo?.site_notice;
   const agents = accessInfo?.agents;
   const asked = agents?.find(({ name }) => name === agent);
@@ -634,11 +634,11 @@ function SearchApp() {
                               }
                               onRetryOverview={() => retryOverview(source.id)}
                               conditionEditor={
-                                conditionTurn?.conditionTools &&
+                                conditionTurn?.conditionEditor &&
                                 conditionTurn.result
                                   ? {
                                       state: conditionTurn.result.state,
-                                      tools: conditionTurn.conditionTools,
+                                      tools: conditionTurn.conditionEditor,
                                       disabled: composerDisabled,
                                       notice: showConditionAccess
                                         ? accessNotice

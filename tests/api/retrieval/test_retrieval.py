@@ -209,6 +209,11 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(retrieval=type(retrieval).__name__):
                 self.backend.retrieval = retrieval
                 result = await self.search()
+                self.assertEqual(result["api_version"], "1")
+                old = {**result, "api_version": "1-draft"}
+                self.assertEqual(
+                    RetrievalResponse.model_validate(old).api_version, "1"
+                )
                 self.assertTrue(
                     {"answer", "planning_status", "clarification"}.isdisjoint(
                         result

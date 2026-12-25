@@ -21,6 +21,7 @@ from depositarai.api.conversation.wire.agent_settings import (
 from depositarai.api.conversation.wire.public_replies import OverviewResponse
 from depositarai.api.conversation.wire.turn_replies import (
     OVERVIEW_PUBLISHER_HEADER,
+    TURN_CONTRACT_HEADER,
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import EligibilityReply
@@ -40,6 +41,7 @@ from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
 )
+from depositarai.api.shared.config import CONVERSATION_CONTRACT_VERSION
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
     MAX_OVERVIEW_RESPONSE_BYTES,
@@ -322,6 +324,7 @@ class Upstream:
         """Run one turn with any opaque keys set by the website."""
         keys = {
             OVERVIEW_PUBLISHER_HEADER: "1",
+            TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION),
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,
             RERANK_REPLAY_HEADER: "1" if capture_replay else None,

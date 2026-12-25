@@ -67,10 +67,10 @@ export function TraceChoice({
 }) {
   const m = useMessages();
   const locale = useLocale();
-  const hasTrace = !!trace?.test_session_id;
+  const hasTrace = !!trace?.shared_search_id;
   if (!policy) return null;
   const canShare =
-    policy.available && !!policy.notice_versions?.includes(consentVersion);
+    policy.available && !!policy.consent_versions?.includes(consentVersion);
   const unavailable =
     featuresOf(policy).sharing &&
     !policy.available &&
@@ -80,7 +80,7 @@ export function TraceChoice({
   const showChoice = canShare || hasTrace || error;
   const canWithdraw =
     hasSession &&
-    !!trace?.test_session_id &&
+    !!trace?.shared_search_id &&
     (trace.enabled ||
       error ||
       ["pending", "unavailable"].includes(trace.deletion_status));
@@ -95,7 +95,7 @@ export function TraceChoice({
           : m.helpImprove;
   return (
     <TraceDisclosure
-      key={trace?.test_session_id}
+      key={trace?.shared_search_id}
       label={label}
       heading={m.helpImprove}
       closeLabel={m.traceClose}
@@ -127,10 +127,10 @@ export function TraceChoice({
           </label>
         </>
       )}
-      {trace?.test_session_id && (
+      {trace?.shared_search_id && (
         <div className="trace-state" aria-live="polite">
           <p>{deletionMessage(trace, hasSession, m)}</p>
-          <p className="trace-id">{m.traceId(trace.test_session_id)}</p>
+          <p className="trace-id">{m.traceId(trace.shared_search_id)}</p>
         </div>
       )}
       {error && (

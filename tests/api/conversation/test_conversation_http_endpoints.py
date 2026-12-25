@@ -32,7 +32,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             self.settings.manifest_sha256, version["catalog_manifest_sha256"]
         )
         self.assertFalse(version["persistent_memory"])
-        self.assertFalse(version["generated_answers"])
+        self.assertFalse(version["free_text_search_answers"])
         self.assertEqual(
             CONVERSATION_CONTRACT_VERSION,
             version["conversation_contract_version"],

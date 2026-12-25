@@ -909,7 +909,7 @@ class RetrievalEngine:
         start = time.monotonic()
         deadline = min(start + 120, request_deadline)
         result = {
-            "api_version": "1-draft",
+            "api_version": "1",
             "request_id": request_id,
             "revision": self.settings.revision,
             "catalog_manifest_sha256": self.settings.manifest_sha256,

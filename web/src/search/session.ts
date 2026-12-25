@@ -252,7 +252,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
           "DELETE",
           10_000,
         );
-        if (current.trace?.test_session_id) {
+        if (current.trace?.shared_search_id) {
           clearedTrace = decodeResetReply(response, current.trace);
           if (clearedTrace.enabled) throw new Error("trace_not_stopped");
         }
@@ -271,7 +271,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         return;
       }
       setError((m) => m.resetUnconfirmed);
-      if (current?.trace?.test_session_id) recording.blockAfterReset();
+      if (current?.trace?.shared_search_id) recording.blockAfterReset();
     } finally {
       resetting.current = false;
       setResetting(false);
@@ -563,7 +563,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         searchVersion: reply.result.search ? reply.version : undefined,
         expandedResults: edit?.op === "repeat" && reply.result.status === "ok",
         requestedTopK: attempt.topK,
-        conditionTools: reply.condition_tools,
+        conditionEditor: reply.condition_editor,
         exportSnapshot,
         ...(cited ? { overview: { state: "loading" as const } } : {}),
       },

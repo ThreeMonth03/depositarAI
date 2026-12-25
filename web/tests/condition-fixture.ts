@@ -41,7 +41,7 @@ export async function turn(
   expect(response.status()).toBe(200);
   const sent = response.request().postDataJSON();
   const reply: Reply = await response.json();
-  expect(await response.headerValue("X-Search-Condition-Tools")).toBeNull();
+  expect(await response.headerValue("X-Search-Condition-Editor")).toBeNull();
   if (sent.edit) {
     expect(sent).not.toHaveProperty("query");
     expect(sent).not.toHaveProperty("state");

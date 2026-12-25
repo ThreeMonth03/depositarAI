@@ -112,9 +112,9 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"type": "string"
 			},
 			"principal": { "$ref": "#/$defs/PublicPrincipal" },
-			"can_search": {
+			"access_verified": {
 				"const": true,
-				"title": "Can Search",
+				"title": "Access Verified",
 				"type": "boolean"
 			},
 			"limits": { "$ref": "#/$defs/PublicAccessLimits" },
@@ -130,7 +130,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"required": [
 			"mode",
 			"principal",
-			"can_search",
+			"access_verified",
 			"limits"
 		],
 		"title": "PublicAccess",
@@ -191,7 +191,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	var pattern6 = /* @__PURE__ */ new RegExp("\\S", "u");
 	var schema37 = {
 		"properties": {
-			"notice_version": {
+			"consent_version": {
 				"anyOf": [{
 					"enum": ["search-trace-v3", "search-trace-v4"],
 					"type": "string"
@@ -199,7 +199,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					"const": "search-trace-v2",
 					"type": "string"
 				}],
-				"title": "Notice Version"
+				"title": "Consent Version"
 			},
 			"retention_days": {
 				"exclusiveMinimum": 0,
@@ -210,12 +210,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"title": "Available",
 				"type": "boolean"
 			},
-			"notice_versions": {
+			"consent_versions": {
 				"items": {
 					"enum": ["search-trace-v3", "search-trace-v4"],
 					"type": "string"
 				},
-				"title": "Notice Versions",
+				"title": "Consent Versions",
 				"type": "array"
 			},
 			"site": { "$ref": "#/$defs/PublicSite" },
@@ -238,7 +238,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}
 		},
 		"required": [
-			"notice_version",
+			"consent_version",
 			"retention_days",
 			"available"
 		],
@@ -857,7 +857,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
-				if (data.notice_version === void 0 && (missing0 = "notice_version") || data.retention_days === void 0 && (missing0 = "retention_days") || data.available === void 0 && (missing0 = "available")) {
+				if (data.consent_version === void 0 && (missing0 = "consent_version") || data.retention_days === void 0 && (missing0 = "retention_days") || data.available === void 0 && (missing0 = "available")) {
 					validate23.errors = [{
 						instancePath,
 						schemaPath: "#/required",
@@ -867,16 +867,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}];
 					return false;
 				} else {
-					if (data.notice_version !== void 0) {
-						let data0 = data.notice_version;
+					if (data.consent_version !== void 0) {
+						let data0 = data.consent_version;
 						const _errs1 = errors;
 						const _errs2 = errors;
 						let valid1 = false;
 						const _errs3 = errors;
 						if (typeof data0 !== "string") {
 							const err0 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf/0/type",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf/0/type",
 								keyword: "type",
 								params: { type: "string" },
 								message: "must be string"
@@ -887,10 +887,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 						if (!(data0 === "search-trace-v3" || data0 === "search-trace-v4")) {
 							const err1 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf/0/enum",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf/0/enum",
 								keyword: "enum",
-								params: { allowedValues: schema37.properties.notice_version.anyOf[0].enum },
+								params: { allowedValues: schema37.properties.consent_version.anyOf[0].enum },
 								message: "must be equal to one of the allowed values"
 							};
 							if (vErrors === null) vErrors = [err1];
@@ -902,8 +902,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						const _errs5 = errors;
 						if (typeof data0 !== "string") {
 							const err2 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf/1/type",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf/1/type",
 								keyword: "type",
 								params: { type: "string" },
 								message: "must be string"
@@ -914,8 +914,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 						if ("search-trace-v2" !== data0) {
 							const err3 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf/1/const",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf/1/const",
 								keyword: "const",
 								params: { allowedValue: "search-trace-v2" },
 								message: "must be equal to constant"
@@ -928,8 +928,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						valid1 = valid1 || _valid0;
 						if (!valid1) {
 							const err4 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf",
 								keyword: "anyOf",
 								params: {},
 								message: "must match a schema in anyOf"
@@ -996,8 +996,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								var valid0 = _errs9 === errors;
 							} else var valid0 = true;
 							if (valid0) {
-								if (data.notice_versions !== void 0) {
-									let data3 = data.notice_versions;
+								if (data.consent_versions !== void 0) {
+									let data3 = data.consent_versions;
 									const _errs11 = errors;
 									if (errors === _errs11) {
 										if (Array.isArray(data3)) {
@@ -1007,8 +1007,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												const _errs13 = errors;
 												if (typeof data4 !== "string") {
 													validate23.errors = [{
-														instancePath: instancePath + "/notice_versions/" + i0,
-														schemaPath: "#/properties/notice_versions/items/type",
+														instancePath: instancePath + "/consent_versions/" + i0,
+														schemaPath: "#/properties/consent_versions/items/type",
 														keyword: "type",
 														params: { type: "string" },
 														message: "must be string"
@@ -1017,10 +1017,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												}
 												if (!(data4 === "search-trace-v3" || data4 === "search-trace-v4")) {
 													validate23.errors = [{
-														instancePath: instancePath + "/notice_versions/" + i0,
-														schemaPath: "#/properties/notice_versions/items/enum",
+														instancePath: instancePath + "/consent_versions/" + i0,
+														schemaPath: "#/properties/consent_versions/items/enum",
 														keyword: "enum",
-														params: { allowedValues: schema37.properties.notice_versions.items.enum },
+														params: { allowedValues: schema37.properties.consent_versions.items.enum },
 														message: "must be equal to one of the allowed values"
 													}];
 													return false;
@@ -1029,8 +1029,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 										} else {
 											validate23.errors = [{
-												instancePath: instancePath + "/notice_versions",
-												schemaPath: "#/properties/notice_versions/type",
+												instancePath: instancePath + "/consent_versions",
+												schemaPath: "#/properties/consent_versions/type",
 												keyword: "type",
 												params: { type: "array" },
 												message: "must be array"
@@ -1595,10 +1595,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	}
 	validate23.evaluated = {
 		"props": {
-			"notice_version": true,
+			"consent_version": true,
 			"retention_days": true,
 			"available": true,
-			"notice_versions": true,
+			"consent_versions": true,
 			"site": true,
 			"operator": true,
 			"records": true,
@@ -1784,7 +1784,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
-				if (data.mode === void 0 && (missing0 = "mode") || data.principal === void 0 && (missing0 = "principal") || data.can_search === void 0 && (missing0 = "can_search") || data.limits === void 0 && (missing0 = "limits")) {
+				if (data.mode === void 0 && (missing0 = "mode") || data.principal === void 0 && (missing0 = "principal") || data.access_verified === void 0 && (missing0 = "access_verified") || data.limits === void 0 && (missing0 = "limits")) {
 					validate22.errors = [{
 						instancePath,
 						schemaPath: "#/required",
@@ -1950,13 +1950,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							var valid0 = _errs3 === errors;
 						} else var valid0 = true;
 						if (valid0) {
-							if (data.can_search !== void 0) {
-								let data4 = data.can_search;
+							if (data.access_verified !== void 0) {
+								let data4 = data.access_verified;
 								const _errs14 = errors;
 								if (typeof data4 !== "boolean") {
 									validate22.errors = [{
-										instancePath: instancePath + "/can_search",
-										schemaPath: "#/properties/can_search/type",
+										instancePath: instancePath + "/access_verified",
+										schemaPath: "#/properties/access_verified/type",
 										keyword: "type",
 										params: { type: "boolean" },
 										message: "must be boolean"
@@ -1965,8 +1965,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}
 								if (true !== data4) {
 									validate22.errors = [{
-										instancePath: instancePath + "/can_search",
-										schemaPath: "#/properties/can_search/const",
+										instancePath: instancePath + "/access_verified",
+										schemaPath: "#/properties/access_verified/const",
 										keyword: "const",
 										params: { allowedValue: true },
 										message: "must be equal to constant"
@@ -2386,7 +2386,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"props": {
 			"mode": true,
 			"principal": true,
-			"can_search": true,
+			"access_verified": true,
 			"limits": true,
 			"trace_policy": true,
 			"site_notice": true,
@@ -2419,7 +2419,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"props": {
 			"mode": true,
 			"principal": true,
-			"can_search": true,
+			"access_verified": true,
 			"limits": true,
 			"trace_policy": true,
 			"site_notice": true,
@@ -2472,7 +2472,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	};
 	var schema53 = {
 		"properties": {
-			"notice_version": {
+			"consent_version": {
 				"anyOf": [{
 					"enum": ["search-trace-v3", "search-trace-v4"],
 					"type": "string"
@@ -2480,7 +2480,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					"const": "search-trace-v2",
 					"type": "string"
 				}],
-				"title": "Notice Version"
+				"title": "Consent Version"
 			},
 			"retention_days": {
 				"exclusiveMinimum": 0,
@@ -2491,12 +2491,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"title": "Enabled",
 				"type": "boolean"
 			},
-			"test_session_id": {
+			"shared_search_id": {
 				"anyOf": [{
 					"pattern": "^[0-9a-f]{32}$",
 					"type": "string"
 				}, { "type": "null" }],
-				"title": "Test Session Id"
+				"title": "Shared Search Id"
 			},
 			"capture_status": {
 				"enum": [
@@ -2507,7 +2507,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					"oversize",
 					"queue_full",
 					"session_limit",
-					"visitor_limit",
+					"network_limit",
 					"total_limit",
 					"unavailable",
 					"revoked",
@@ -2530,10 +2530,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			}
 		},
 		"required": [
-			"notice_version",
+			"consent_version",
 			"retention_days",
 			"enabled",
-			"test_session_id",
+			"shared_search_id",
 			"capture_status",
 			"deletion_status"
 		],
@@ -2618,7 +2618,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							if (errors === errors) {
 								if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 									let missing2;
-									if (data2.notice_version === void 0 && (missing2 = "notice_version") || data2.retention_days === void 0 && (missing2 = "retention_days") || data2.enabled === void 0 && (missing2 = "enabled") || data2.test_session_id === void 0 && (missing2 = "test_session_id") || data2.capture_status === void 0 && (missing2 = "capture_status") || data2.deletion_status === void 0 && (missing2 = "deletion_status")) {
+									if (data2.consent_version === void 0 && (missing2 = "consent_version") || data2.retention_days === void 0 && (missing2 = "retention_days") || data2.enabled === void 0 && (missing2 = "enabled") || data2.shared_search_id === void 0 && (missing2 = "shared_search_id") || data2.capture_status === void 0 && (missing2 = "capture_status") || data2.deletion_status === void 0 && (missing2 = "deletion_status")) {
 										validate36.errors = [{
 											instancePath: instancePath + "/trace",
 											schemaPath: "#/$defs/PublicTraceStatus/required",
@@ -2628,16 +2628,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}];
 										return false;
 									} else {
-										if (data2.notice_version !== void 0) {
-											let data3 = data2.notice_version;
+										if (data2.consent_version !== void 0) {
+											let data3 = data2.consent_version;
 											const _errs9 = errors;
 											const _errs10 = errors;
 											let valid5 = false;
 											const _errs11 = errors;
 											if (typeof data3 !== "string") {
 												const err0 = {
-													instancePath: instancePath + "/trace/notice_version",
-													schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/type",
+													instancePath: instancePath + "/trace/consent_version",
+													schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/type",
 													keyword: "type",
 													params: { type: "string" },
 													message: "must be string"
@@ -2648,10 +2648,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 											if (!(data3 === "search-trace-v3" || data3 === "search-trace-v4")) {
 												const err1 = {
-													instancePath: instancePath + "/trace/notice_version",
-													schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/enum",
+													instancePath: instancePath + "/trace/consent_version",
+													schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/enum",
 													keyword: "enum",
-													params: { allowedValues: schema53.properties.notice_version.anyOf[0].enum },
+													params: { allowedValues: schema53.properties.consent_version.anyOf[0].enum },
 													message: "must be equal to one of the allowed values"
 												};
 												if (vErrors === null) vErrors = [err1];
@@ -2663,8 +2663,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											const _errs13 = errors;
 											if (typeof data3 !== "string") {
 												const err2 = {
-													instancePath: instancePath + "/trace/notice_version",
-													schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/1/type",
+													instancePath: instancePath + "/trace/consent_version",
+													schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/1/type",
 													keyword: "type",
 													params: { type: "string" },
 													message: "must be string"
@@ -2675,8 +2675,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 											if ("search-trace-v2" !== data3) {
 												const err3 = {
-													instancePath: instancePath + "/trace/notice_version",
-													schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/1/const",
+													instancePath: instancePath + "/trace/consent_version",
+													schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/1/const",
 													keyword: "const",
 													params: { allowedValue: "search-trace-v2" },
 													message: "must be equal to constant"
@@ -2689,8 +2689,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											valid5 = valid5 || _valid0;
 											if (!valid5) {
 												const err4 = {
-													instancePath: instancePath + "/trace/notice_version",
-													schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf",
+													instancePath: instancePath + "/trace/consent_version",
+													schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf",
 													keyword: "anyOf",
 													params: {},
 													message: "must match a schema in anyOf"
@@ -2757,8 +2757,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													var valid4 = _errs17 === errors;
 												} else var valid4 = true;
 												if (valid4) {
-													if (data2.test_session_id !== void 0) {
-														let data6 = data2.test_session_id;
+													if (data2.shared_search_id !== void 0) {
+														let data6 = data2.shared_search_id;
 														const _errs19 = errors;
 														const _errs20 = errors;
 														let valid6 = false;
@@ -2767,8 +2767,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															if (typeof data6 === "string") {
 																if (!pattern8.test(data6)) {
 																	const err5 = {
-																		instancePath: instancePath + "/trace/test_session_id",
-																		schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/0/pattern",
+																		instancePath: instancePath + "/trace/shared_search_id",
+																		schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/0/pattern",
 																		keyword: "pattern",
 																		params: { pattern: "^[0-9a-f]{32}$" },
 																		message: "must match pattern \"^[0-9a-f]{32}$\""
@@ -2779,8 +2779,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																}
 															} else {
 																const err6 = {
-																	instancePath: instancePath + "/trace/test_session_id",
-																	schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/0/type",
+																	instancePath: instancePath + "/trace/shared_search_id",
+																	schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/0/type",
 																	keyword: "type",
 																	params: { type: "string" },
 																	message: "must be string"
@@ -2795,8 +2795,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														const _errs23 = errors;
 														if (data6 !== null) {
 															const err7 = {
-																instancePath: instancePath + "/trace/test_session_id",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/1/type",
+																instancePath: instancePath + "/trace/shared_search_id",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/1/type",
 																keyword: "type",
 																params: { type: "null" },
 																message: "must be null"
@@ -2809,8 +2809,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														valid6 = valid6 || _valid1;
 														if (!valid6) {
 															const err8 = {
-																instancePath: instancePath + "/trace/test_session_id",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf",
+																instancePath: instancePath + "/trace/shared_search_id",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf",
 																keyword: "anyOf",
 																params: {},
 																message: "must match a schema in anyOf"
@@ -2843,7 +2843,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																}];
 																return false;
 															}
-															if (!(data7 === "disabled" || data7 === "ready" || data7 === "queued" || data7 === "captured" || data7 === "oversize" || data7 === "queue_full" || data7 === "session_limit" || data7 === "visitor_limit" || data7 === "total_limit" || data7 === "unavailable" || data7 === "revoked" || data7 === "incomplete" || data7 === "shutdown" || data7 === "projection_invalid")) {
+															if (!(data7 === "disabled" || data7 === "ready" || data7 === "queued" || data7 === "captured" || data7 === "oversize" || data7 === "queue_full" || data7 === "session_limit" || data7 === "network_limit" || data7 === "total_limit" || data7 === "unavailable" || data7 === "revoked" || data7 === "incomplete" || data7 === "shutdown" || data7 === "projection_invalid")) {
 																validate36.errors = [{
 																	instancePath: instancePath + "/trace/capture_status",
 																	schemaPath: "#/$defs/PublicTraceStatus/properties/capture_status/enum",
@@ -3122,7 +3122,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (errors === errors) {
 											if (data4 && typeof data4 == "object" && !Array.isArray(data4)) {
 												let missing1;
-												if (data4.notice_version === void 0 && (missing1 = "notice_version") || data4.retention_days === void 0 && (missing1 = "retention_days") || data4.enabled === void 0 && (missing1 = "enabled") || data4.test_session_id === void 0 && (missing1 = "test_session_id") || data4.capture_status === void 0 && (missing1 = "capture_status") || data4.deletion_status === void 0 && (missing1 = "deletion_status")) {
+												if (data4.consent_version === void 0 && (missing1 = "consent_version") || data4.retention_days === void 0 && (missing1 = "retention_days") || data4.enabled === void 0 && (missing1 = "enabled") || data4.shared_search_id === void 0 && (missing1 = "shared_search_id") || data4.capture_status === void 0 && (missing1 = "capture_status") || data4.deletion_status === void 0 && (missing1 = "deletion_status")) {
 													validate39.errors = [{
 														instancePath: instancePath + "/trace",
 														schemaPath: "#/$defs/PublicTraceStatus/required",
@@ -3132,16 +3132,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}];
 													return false;
 												} else {
-													if (data4.notice_version !== void 0) {
-														let data5 = data4.notice_version;
+													if (data4.consent_version !== void 0) {
+														let data5 = data4.consent_version;
 														const _errs12 = errors;
 														const _errs13 = errors;
 														let valid3 = false;
 														const _errs14 = errors;
 														if (typeof data5 !== "string") {
 															const err0 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/type",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/type",
 																keyword: "type",
 																params: { type: "string" },
 																message: "must be string"
@@ -3152,10 +3152,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														}
 														if (!(data5 === "search-trace-v3" || data5 === "search-trace-v4")) {
 															const err1 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/enum",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/enum",
 																keyword: "enum",
-																params: { allowedValues: schema53.properties.notice_version.anyOf[0].enum },
+																params: { allowedValues: schema53.properties.consent_version.anyOf[0].enum },
 																message: "must be equal to one of the allowed values"
 															};
 															if (vErrors === null) vErrors = [err1];
@@ -3167,8 +3167,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														const _errs16 = errors;
 														if (typeof data5 !== "string") {
 															const err2 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/1/type",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/1/type",
 																keyword: "type",
 																params: { type: "string" },
 																message: "must be string"
@@ -3179,8 +3179,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														}
 														if ("search-trace-v2" !== data5) {
 															const err3 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/1/const",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/1/const",
 																keyword: "const",
 																params: { allowedValue: "search-trace-v2" },
 																message: "must be equal to constant"
@@ -3193,8 +3193,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														valid3 = valid3 || _valid0;
 														if (!valid3) {
 															const err4 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf",
 																keyword: "anyOf",
 																params: {},
 																message: "must match a schema in anyOf"
@@ -3261,8 +3261,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																var valid2 = _errs20 === errors;
 															} else var valid2 = true;
 															if (valid2) {
-																if (data4.test_session_id !== void 0) {
-																	let data8 = data4.test_session_id;
+																if (data4.shared_search_id !== void 0) {
+																	let data8 = data4.shared_search_id;
 																	const _errs22 = errors;
 																	const _errs23 = errors;
 																	let valid4 = false;
@@ -3271,8 +3271,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		if (typeof data8 === "string") {
 																			if (!pattern8.test(data8)) {
 																				const err5 = {
-																					instancePath: instancePath + "/trace/test_session_id",
-																					schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/0/pattern",
+																					instancePath: instancePath + "/trace/shared_search_id",
+																					schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/0/pattern",
 																					keyword: "pattern",
 																					params: { pattern: "^[0-9a-f]{32}$" },
 																					message: "must match pattern \"^[0-9a-f]{32}$\""
@@ -3283,8 +3283,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			}
 																		} else {
 																			const err6 = {
-																				instancePath: instancePath + "/trace/test_session_id",
-																				schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/0/type",
+																				instancePath: instancePath + "/trace/shared_search_id",
+																				schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/0/type",
 																				keyword: "type",
 																				params: { type: "string" },
 																				message: "must be string"
@@ -3299,8 +3299,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	const _errs26 = errors;
 																	if (data8 !== null) {
 																		const err7 = {
-																			instancePath: instancePath + "/trace/test_session_id",
-																			schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/1/type",
+																			instancePath: instancePath + "/trace/shared_search_id",
+																			schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/1/type",
 																			keyword: "type",
 																			params: { type: "null" },
 																			message: "must be null"
@@ -3313,8 +3313,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	valid4 = valid4 || _valid1;
 																	if (!valid4) {
 																		const err8 = {
-																			instancePath: instancePath + "/trace/test_session_id",
-																			schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf",
+																			instancePath: instancePath + "/trace/shared_search_id",
+																			schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf",
 																			keyword: "anyOf",
 																			params: {},
 																			message: "must match a schema in anyOf"
@@ -3347,7 +3347,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			}];
 																			return false;
 																		}
-																		if (!(data9 === "disabled" || data9 === "ready" || data9 === "queued" || data9 === "captured" || data9 === "oversize" || data9 === "queue_full" || data9 === "session_limit" || data9 === "visitor_limit" || data9 === "total_limit" || data9 === "unavailable" || data9 === "revoked" || data9 === "incomplete" || data9 === "shutdown" || data9 === "projection_invalid")) {
+																		if (!(data9 === "disabled" || data9 === "ready" || data9 === "queued" || data9 === "captured" || data9 === "oversize" || data9 === "queue_full" || data9 === "session_limit" || data9 === "network_limit" || data9 === "total_limit" || data9 === "unavailable" || data9 === "revoked" || data9 === "incomplete" || data9 === "shutdown" || data9 === "projection_invalid")) {
 																			validate39.errors = [{
 																				instancePath: instancePath + "/trace/capture_status",
 																				schemaPath: "#/$defs/PublicTraceStatus/properties/capture_status/enum",
@@ -6119,7 +6119,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								if (errors === errors) {
 									if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
 										let missing2;
-										if (data2.notice_version === void 0 && (missing2 = "notice_version") || data2.retention_days === void 0 && (missing2 = "retention_days") || data2.enabled === void 0 && (missing2 = "enabled") || data2.test_session_id === void 0 && (missing2 = "test_session_id") || data2.capture_status === void 0 && (missing2 = "capture_status") || data2.deletion_status === void 0 && (missing2 = "deletion_status")) {
+										if (data2.consent_version === void 0 && (missing2 = "consent_version") || data2.retention_days === void 0 && (missing2 = "retention_days") || data2.enabled === void 0 && (missing2 = "enabled") || data2.shared_search_id === void 0 && (missing2 = "shared_search_id") || data2.capture_status === void 0 && (missing2 = "capture_status") || data2.deletion_status === void 0 && (missing2 = "deletion_status")) {
 											const err1 = {
 												instancePath: instancePath + "/trace",
 												schemaPath: "#/$defs/PublicTraceStatus/required",
@@ -6131,16 +6131,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											else vErrors.push(err1);
 											errors++;
 										} else {
-											if (data2.notice_version !== void 0) {
-												let data3 = data2.notice_version;
+											if (data2.consent_version !== void 0) {
+												let data3 = data2.consent_version;
 												const _errs11 = errors;
 												const _errs12 = errors;
 												let valid5 = false;
 												const _errs13 = errors;
 												if (typeof data3 !== "string") {
 													const err2 = {
-														instancePath: instancePath + "/trace/notice_version",
-														schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/type",
+														instancePath: instancePath + "/trace/consent_version",
+														schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/type",
 														keyword: "type",
 														params: { type: "string" },
 														message: "must be string"
@@ -6151,10 +6151,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												}
 												if (!(data3 === "search-trace-v3" || data3 === "search-trace-v4")) {
 													const err3 = {
-														instancePath: instancePath + "/trace/notice_version",
-														schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/enum",
+														instancePath: instancePath + "/trace/consent_version",
+														schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/enum",
 														keyword: "enum",
-														params: { allowedValues: schema53.properties.notice_version.anyOf[0].enum },
+														params: { allowedValues: schema53.properties.consent_version.anyOf[0].enum },
 														message: "must be equal to one of the allowed values"
 													};
 													if (vErrors === null) vErrors = [err3];
@@ -6166,8 +6166,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												const _errs15 = errors;
 												if (typeof data3 !== "string") {
 													const err4 = {
-														instancePath: instancePath + "/trace/notice_version",
-														schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/1/type",
+														instancePath: instancePath + "/trace/consent_version",
+														schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/1/type",
 														keyword: "type",
 														params: { type: "string" },
 														message: "must be string"
@@ -6178,8 +6178,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												}
 												if ("search-trace-v2" !== data3) {
 													const err5 = {
-														instancePath: instancePath + "/trace/notice_version",
-														schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/1/const",
+														instancePath: instancePath + "/trace/consent_version",
+														schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/1/const",
 														keyword: "const",
 														params: { allowedValue: "search-trace-v2" },
 														message: "must be equal to constant"
@@ -6192,8 +6192,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												valid5 = valid5 || _valid1;
 												if (!valid5) {
 													const err6 = {
-														instancePath: instancePath + "/trace/notice_version",
-														schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf",
+														instancePath: instancePath + "/trace/consent_version",
+														schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf",
 														keyword: "anyOf",
 														params: {},
 														message: "must match a schema in anyOf"
@@ -6264,8 +6264,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														var valid4 = _errs19 === errors;
 													} else var valid4 = true;
 													if (valid4) {
-														if (data2.test_session_id !== void 0) {
-															let data6 = data2.test_session_id;
+														if (data2.shared_search_id !== void 0) {
+															let data6 = data2.shared_search_id;
 															const _errs21 = errors;
 															const _errs22 = errors;
 															let valid6 = false;
@@ -6274,8 +6274,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																if (typeof data6 === "string") {
 																	if (!pattern8.test(data6)) {
 																		const err10 = {
-																			instancePath: instancePath + "/trace/test_session_id",
-																			schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/0/pattern",
+																			instancePath: instancePath + "/trace/shared_search_id",
+																			schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/0/pattern",
 																			keyword: "pattern",
 																			params: { pattern: "^[0-9a-f]{32}$" },
 																			message: "must match pattern \"^[0-9a-f]{32}$\""
@@ -6286,8 +6286,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	}
 																} else {
 																	const err11 = {
-																		instancePath: instancePath + "/trace/test_session_id",
-																		schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/0/type",
+																		instancePath: instancePath + "/trace/shared_search_id",
+																		schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/0/type",
 																		keyword: "type",
 																		params: { type: "string" },
 																		message: "must be string"
@@ -6302,8 +6302,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															const _errs25 = errors;
 															if (data6 !== null) {
 																const err12 = {
-																	instancePath: instancePath + "/trace/test_session_id",
-																	schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/1/type",
+																	instancePath: instancePath + "/trace/shared_search_id",
+																	schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/1/type",
 																	keyword: "type",
 																	params: { type: "null" },
 																	message: "must be null"
@@ -6316,8 +6316,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															valid6 = valid6 || _valid2;
 															if (!valid6) {
 																const err13 = {
-																	instancePath: instancePath + "/trace/test_session_id",
-																	schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf",
+																	instancePath: instancePath + "/trace/shared_search_id",
+																	schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf",
 																	keyword: "anyOf",
 																	params: {},
 																	message: "must match a schema in anyOf"
@@ -6350,7 +6350,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	else vErrors.push(err14);
 																	errors++;
 																}
-																if (!(data7 === "disabled" || data7 === "ready" || data7 === "queued" || data7 === "captured" || data7 === "oversize" || data7 === "queue_full" || data7 === "session_limit" || data7 === "visitor_limit" || data7 === "total_limit" || data7 === "unavailable" || data7 === "revoked" || data7 === "incomplete" || data7 === "shutdown" || data7 === "projection_invalid")) {
+																if (!(data7 === "disabled" || data7 === "ready" || data7 === "queued" || data7 === "captured" || data7 === "oversize" || data7 === "queue_full" || data7 === "session_limit" || data7 === "network_limit" || data7 === "total_limit" || data7 === "unavailable" || data7 === "revoked" || data7 === "incomplete" || data7 === "shutdown" || data7 === "projection_invalid")) {
 																	const err15 = {
 																		instancePath: instancePath + "/trace/capture_status",
 																		schemaPath: "#/$defs/PublicTraceStatus/properties/capture_status/enum",
@@ -6417,10 +6417,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								valid2 = valid2 || _valid0;
 								if (_valid0) {
 									var props0 = {};
-									props0.notice_version = true;
+									props0.consent_version = true;
 									props0.retention_days = true;
 									props0.enabled = true;
-									props0.test_session_id = true;
+									props0.shared_search_id = true;
 									props0.capture_status = true;
 									props0.deletion_status = true;
 								}
@@ -7267,7 +7267,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		if (errors === 0) {
 			if (data && typeof data == "object" && !Array.isArray(data)) {
 				let missing0;
-				if (data.notice_version === void 0 && (missing0 = "notice_version") || data.retention_days === void 0 && (missing0 = "retention_days") || data.available === void 0 && (missing0 = "available")) {
+				if (data.consent_version === void 0 && (missing0 = "consent_version") || data.retention_days === void 0 && (missing0 = "retention_days") || data.available === void 0 && (missing0 = "available")) {
 					validate52.errors = [{
 						instancePath,
 						schemaPath: "#/required",
@@ -7277,16 +7277,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}];
 					return false;
 				} else {
-					if (data.notice_version !== void 0) {
-						let data0 = data.notice_version;
+					if (data.consent_version !== void 0) {
+						let data0 = data.consent_version;
 						const _errs1 = errors;
 						const _errs2 = errors;
 						let valid1 = false;
 						const _errs3 = errors;
 						if (typeof data0 !== "string") {
 							const err0 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf/0/type",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf/0/type",
 								keyword: "type",
 								params: { type: "string" },
 								message: "must be string"
@@ -7297,10 +7297,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 						if (!(data0 === "search-trace-v3" || data0 === "search-trace-v4")) {
 							const err1 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf/0/enum",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf/0/enum",
 								keyword: "enum",
-								params: { allowedValues: schema37.properties.notice_version.anyOf[0].enum },
+								params: { allowedValues: schema37.properties.consent_version.anyOf[0].enum },
 								message: "must be equal to one of the allowed values"
 							};
 							if (vErrors === null) vErrors = [err1];
@@ -7312,8 +7312,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						const _errs5 = errors;
 						if (typeof data0 !== "string") {
 							const err2 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf/1/type",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf/1/type",
 								keyword: "type",
 								params: { type: "string" },
 								message: "must be string"
@@ -7324,8 +7324,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 						if ("search-trace-v2" !== data0) {
 							const err3 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf/1/const",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf/1/const",
 								keyword: "const",
 								params: { allowedValue: "search-trace-v2" },
 								message: "must be equal to constant"
@@ -7338,8 +7338,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						valid1 = valid1 || _valid0;
 						if (!valid1) {
 							const err4 = {
-								instancePath: instancePath + "/notice_version",
-								schemaPath: "#/properties/notice_version/anyOf",
+								instancePath: instancePath + "/consent_version",
+								schemaPath: "#/properties/consent_version/anyOf",
 								keyword: "anyOf",
 								params: {},
 								message: "must match a schema in anyOf"
@@ -7406,8 +7406,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								var valid0 = _errs9 === errors;
 							} else var valid0 = true;
 							if (valid0) {
-								if (data.notice_versions !== void 0) {
-									let data3 = data.notice_versions;
+								if (data.consent_versions !== void 0) {
+									let data3 = data.consent_versions;
 									const _errs11 = errors;
 									if (errors === _errs11) {
 										if (Array.isArray(data3)) {
@@ -7417,8 +7417,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												const _errs13 = errors;
 												if (typeof data4 !== "string") {
 													validate52.errors = [{
-														instancePath: instancePath + "/notice_versions/" + i0,
-														schemaPath: "#/properties/notice_versions/items/type",
+														instancePath: instancePath + "/consent_versions/" + i0,
+														schemaPath: "#/properties/consent_versions/items/type",
 														keyword: "type",
 														params: { type: "string" },
 														message: "must be string"
@@ -7427,10 +7427,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												}
 												if (!(data4 === "search-trace-v3" || data4 === "search-trace-v4")) {
 													validate52.errors = [{
-														instancePath: instancePath + "/notice_versions/" + i0,
-														schemaPath: "#/properties/notice_versions/items/enum",
+														instancePath: instancePath + "/consent_versions/" + i0,
+														schemaPath: "#/properties/consent_versions/items/enum",
 														keyword: "enum",
-														params: { allowedValues: schema37.properties.notice_versions.items.enum },
+														params: { allowedValues: schema37.properties.consent_versions.items.enum },
 														message: "must be equal to one of the allowed values"
 													}];
 													return false;
@@ -7439,8 +7439,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 										} else {
 											validate52.errors = [{
-												instancePath: instancePath + "/notice_versions",
-												schemaPath: "#/properties/notice_versions/type",
+												instancePath: instancePath + "/consent_versions",
+												schemaPath: "#/properties/consent_versions/type",
 												keyword: "type",
 												params: { type: "array" },
 												message: "must be array"
@@ -8005,10 +8005,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	}
 	validate52.evaluated = {
 		"props": {
-			"notice_version": true,
+			"consent_version": true,
 			"retention_days": true,
 			"available": true,
-			"notice_versions": true,
+			"consent_versions": true,
 			"site": true,
 			"operator": true,
 			"records": true,
@@ -8042,10 +8042,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	}
 	validate51.evaluated = {
 		"props": {
-			"notice_version": true,
+			"consent_version": true,
 			"retention_days": true,
 			"available": true,
-			"notice_versions": true,
+			"consent_versions": true,
 			"site": true,
 			"operator": true,
 			"records": true,
@@ -23124,7 +23124,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										if (errors === errors) {
 											if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
 												let missing3;
-												if (data11.notice_version === void 0 && (missing3 = "notice_version") || data11.retention_days === void 0 && (missing3 = "retention_days") || data11.enabled === void 0 && (missing3 = "enabled") || data11.test_session_id === void 0 && (missing3 = "test_session_id") || data11.capture_status === void 0 && (missing3 = "capture_status") || data11.deletion_status === void 0 && (missing3 = "deletion_status")) {
+												if (data11.consent_version === void 0 && (missing3 = "consent_version") || data11.retention_days === void 0 && (missing3 = "retention_days") || data11.enabled === void 0 && (missing3 = "enabled") || data11.shared_search_id === void 0 && (missing3 = "shared_search_id") || data11.capture_status === void 0 && (missing3 = "capture_status") || data11.deletion_status === void 0 && (missing3 = "deletion_status")) {
 													validate61.errors = [{
 														instancePath: instancePath + "/trace",
 														schemaPath: "#/$defs/PublicTraceStatus/required",
@@ -23134,16 +23134,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}];
 													return false;
 												} else {
-													if (data11.notice_version !== void 0) {
-														let data12 = data11.notice_version;
+													if (data11.consent_version !== void 0) {
+														let data12 = data11.consent_version;
 														const _errs31 = errors;
 														const _errs32 = errors;
 														let valid9 = false;
 														const _errs33 = errors;
 														if (typeof data12 !== "string") {
 															const err10 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/type",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/type",
 																keyword: "type",
 																params: { type: "string" },
 																message: "must be string"
@@ -23154,10 +23154,10 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														}
 														if (!(data12 === "search-trace-v3" || data12 === "search-trace-v4")) {
 															const err11 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/enum",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/enum",
 																keyword: "enum",
-																params: { allowedValues: schema53.properties.notice_version.anyOf[0].enum },
+																params: { allowedValues: schema53.properties.consent_version.anyOf[0].enum },
 																message: "must be equal to one of the allowed values"
 															};
 															if (vErrors === null) vErrors = [err11];
@@ -23169,8 +23169,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														const _errs35 = errors;
 														if (typeof data12 !== "string") {
 															const err12 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/1/type",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/1/type",
 																keyword: "type",
 																params: { type: "string" },
 																message: "must be string"
@@ -23181,8 +23181,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														}
 														if ("search-trace-v2" !== data12) {
 															const err13 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/1/const",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/1/const",
 																keyword: "const",
 																params: { allowedValue: "search-trace-v2" },
 																message: "must be equal to constant"
@@ -23195,8 +23195,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 														valid9 = valid9 || _valid1;
 														if (!valid9) {
 															const err14 = {
-																instancePath: instancePath + "/trace/notice_version",
-																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf",
+																instancePath: instancePath + "/trace/consent_version",
+																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf",
 																keyword: "anyOf",
 																params: {},
 																message: "must match a schema in anyOf"
@@ -23263,8 +23263,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																var valid8 = _errs39 === errors;
 															} else var valid8 = true;
 															if (valid8) {
-																if (data11.test_session_id !== void 0) {
-																	let data15 = data11.test_session_id;
+																if (data11.shared_search_id !== void 0) {
+																	let data15 = data11.shared_search_id;
 																	const _errs41 = errors;
 																	const _errs42 = errors;
 																	let valid10 = false;
@@ -23273,8 +23273,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		if (typeof data15 === "string") {
 																			if (!pattern8.test(data15)) {
 																				const err15 = {
-																					instancePath: instancePath + "/trace/test_session_id",
-																					schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/0/pattern",
+																					instancePath: instancePath + "/trace/shared_search_id",
+																					schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/0/pattern",
 																					keyword: "pattern",
 																					params: { pattern: "^[0-9a-f]{32}$" },
 																					message: "must match pattern \"^[0-9a-f]{32}$\""
@@ -23285,8 +23285,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			}
 																		} else {
 																			const err16 = {
-																				instancePath: instancePath + "/trace/test_session_id",
-																				schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/0/type",
+																				instancePath: instancePath + "/trace/shared_search_id",
+																				schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/0/type",
 																				keyword: "type",
 																				params: { type: "string" },
 																				message: "must be string"
@@ -23301,8 +23301,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	const _errs45 = errors;
 																	if (data15 !== null) {
 																		const err17 = {
-																			instancePath: instancePath + "/trace/test_session_id",
-																			schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf/1/type",
+																			instancePath: instancePath + "/trace/shared_search_id",
+																			schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf/1/type",
 																			keyword: "type",
 																			params: { type: "null" },
 																			message: "must be null"
@@ -23315,8 +23315,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	valid10 = valid10 || _valid2;
 																	if (!valid10) {
 																		const err18 = {
-																			instancePath: instancePath + "/trace/test_session_id",
-																			schemaPath: "#/$defs/PublicTraceStatus/properties/test_session_id/anyOf",
+																			instancePath: instancePath + "/trace/shared_search_id",
+																			schemaPath: "#/$defs/PublicTraceStatus/properties/shared_search_id/anyOf",
 																			keyword: "anyOf",
 																			params: {},
 																			message: "must match a schema in anyOf"
@@ -23349,7 +23349,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			}];
 																			return false;
 																		}
-																		if (!(data16 === "disabled" || data16 === "ready" || data16 === "queued" || data16 === "captured" || data16 === "oversize" || data16 === "queue_full" || data16 === "session_limit" || data16 === "visitor_limit" || data16 === "total_limit" || data16 === "unavailable" || data16 === "revoked" || data16 === "incomplete" || data16 === "shutdown" || data16 === "projection_invalid")) {
+																		if (!(data16 === "disabled" || data16 === "ready" || data16 === "queued" || data16 === "captured" || data16 === "oversize" || data16 === "queue_full" || data16 === "session_limit" || data16 === "network_limit" || data16 === "total_limit" || data16 === "unavailable" || data16 === "revoked" || data16 === "incomplete" || data16 === "shutdown" || data16 === "projection_invalid")) {
 																			validate61.errors = [{
 																				instancePath: instancePath + "/trace/capture_status",
 																				schemaPath: "#/$defs/PublicTraceStatus/properties/capture_status/enum",
@@ -23407,12 +23407,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										var valid0 = _errs28 === errors;
 									} else var valid0 = true;
 									if (valid0) {
-										if (data.condition_tools !== void 0) {
+										if (data.condition_editor !== void 0) {
 											const _errs51 = errors;
-											if (!validate115(data.condition_tools, {
-												instancePath: instancePath + "/condition_tools",
+											if (!validate115(data.condition_editor, {
+												instancePath: instancePath + "/condition_editor",
 												parentData: data,
-												parentDataProperty: "condition_tools",
+												parentDataProperty: "condition_editor",
 												rootData,
 												dynamicAnchors
 											})) {
@@ -23533,7 +23533,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"result": true,
 			"context_used": true,
 			"trace": true,
-			"condition_tools": true,
+			"condition_editor": true,
 			"search_versions": true
 		},
 		"dynamicProps": false,
@@ -23565,7 +23565,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"result": true,
 			"context_used": true,
 			"trace": true,
-			"condition_tools": true,
+			"condition_editor": true,
 			"search_versions": true
 		},
 		"dynamicProps": false,

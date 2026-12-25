@@ -361,7 +361,9 @@ class WebsiteView(APIView):
             if shape == "turn":
                 response.data = browser_turn(response.data, state["key_file"])
             else:
-                response.data = public_reply(shape, response.data)
+                response.data = public_reply(
+                    shape, response.data, request=request
+                )
         filter_headers(response.headers)
         return response
 
@@ -406,7 +408,7 @@ def _record_turn(
         and result["reason"] in {"off_topic", "distress"}
     ):
         result["search_anyway"] = sessions.search_anyway_token(
-            session, payload.query, judged=not upstream_result.private
+            session, payload.query, judged=not upstream_result.do_not_log
         )
     if session.version == payload.version:
         add_turn_metadata(
@@ -581,11 +583,11 @@ def _access_version(request):
     return request.headers.get("X-Depositar-Access-Version")
 
 
-def _session_open_error(request, error, trace, capture_limit, notice_version):
+def _session_open_error(request, error, trace, capture_limit, consent_version):
     response = problem(error.status, error.code)
     if capture_limit is not None:
         response.data["trace"] = trace.status(
-            start_limit=capture_limit, notice_version=notice_version
+            start_limit=capture_limit, consent_version=consent_version
         )
     if error.code in {"session_capacity", "session_busy"}:
         # Nothing was created: the entrance can refund its creation quota.
@@ -600,7 +602,7 @@ def _capture_problem(choice, settings, *, public):
         return None
     if not public and settings.trace_root is None:
         return problem(503, "capture_unavailable")
-    if choice.notice_version is None:
+    if choice.consent_version is None:
         return problem(422, "invalid_request")
     return None
 
@@ -641,7 +643,7 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
                         captured,
                         access,
                         trace,
-                        choice.notice_version,
+                        choice.consent_version,
                     )
                     if opened is None:
                         store = sessions
@@ -654,7 +656,7 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
                         network=access.network,
                         capture=choice.capture,
                         consented_at=utc_now(),
-                        notice_version=choice.notice_version,
+                        consent_version=choice.consent_version,
                     )
             except SessionError as error:
                 return _session_open_error(
@@ -662,7 +664,7 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
                     error,
                     trace,
                     capture_limit,
-                    choice.notice_version,
+                    choice.consent_version,
                 )
             token, session = opened
             reply = {
@@ -673,7 +675,7 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
                 "trace": trace.status(
                     session,
                     start_limit=capture_limit,
-                    notice_version=choice.notice_version,
+                    consent_version=choice.consent_version,
                 ),
             }
             if request.scope["state"].get("operator"):

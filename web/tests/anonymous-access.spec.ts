@@ -70,7 +70,7 @@ for (const [code, retryAfter, message] of [
   ["guest_quota_exceeded", null, "本小時的搜尋次數已用完，請稍後再試。"],
   ["rate_limited", "5", "送出搜尋的頻率較高，請稍候再試。請約 5 秒後再試。"],
   [
-    "pool_quota_exceeded",
+    "network_quota_exceeded",
     "120",
     "你所在網路共用的搜尋次數已用完，同一網路（例如同一學校或公司）的訪客共用這個額度。請約 2 分鐘後再試。",
   ],

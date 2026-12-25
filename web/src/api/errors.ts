@@ -28,7 +28,7 @@ export type ErrorCode =
   | "global_quota_exceeded"
   | "guest_quota_exceeded"
   | "misdirected_request"
-  | "pool_quota_exceeded"
+  | "network_quota_exceeded"
   | "public_entry_maintenance"
   | "quota_exceeded"
   | "rate_limited"
@@ -88,7 +88,7 @@ function anonymousQuotaMessage(
   switch (code) {
     case "guest_quota_exceeded":
       return (m) => m.guestQuota(windowSeconds === 3600);
-    case "pool_quota_exceeded":
+    case "network_quota_exceeded":
       return (m) => m.networkQuota;
     case "global_quota_exceeded":
       return (m) => m.siteQuota;

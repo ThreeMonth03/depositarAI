@@ -50,13 +50,34 @@ _WARNINGS = dict.fromkeys(
 ) | {code: code for code in get_args(PublicWarning)}
 
 
-def public_reply(name, value):
+def public_reply(name, value, *, request=None):
     """Serialize only the selected model's public fields."""
-    return (
+    reply = (
         PUBLIC_RESPONSES[name]
         .model_validate(value)
         .model_dump(mode="json", exclude_unset=True)
     )
+    # Remove after 2027-03-31: open pages require the old reply fields.
+    if name == "access":
+        reply["can_search"] = reply["access_verified"]
+    if "condition_editor" in reply:
+        reply["condition_tools"] = reply["condition_editor"]
+    policy = reply if name == "tracePolicy" else reply.get("trace_policy")
+    if policy is not None:
+        policy["notice_version"] = policy["consent_version"]
+        if "consent_versions" in policy:
+            policy["notice_versions"] = policy["consent_versions"]
+    trace = reply.get("trace")
+    if trace is not None:
+        trace["notice_version"] = trace["consent_version"]
+        trace["test_session_id"] = trace["shared_search_id"]
+        if (
+            trace["capture_status"] == "network_limit"
+            and request is not None
+            and "notice_version" in request.data
+        ):
+            trace["capture_status"] = "visitor_limit"
+    return reply
 
 
 def filter_headers(headers):

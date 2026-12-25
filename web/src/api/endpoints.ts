@@ -21,7 +21,7 @@ export type {
   PublicCard as Card,
   PublicFacets as CatalogFacets,
   PublicConditionSet as ConditionSet,
-  PublicConditionTools as ConditionTools,
+  PublicConditionEditor as ConditionEditor,
   ValueGroup as ExtensionCondition,
   ValueGroup as FormatCondition,
   InferredLanguage,

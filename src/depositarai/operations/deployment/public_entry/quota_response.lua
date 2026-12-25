@@ -73,8 +73,7 @@ end
 
 local QUOTA_CODES = {
     Global = "global_quota_exceeded",
-    -- A source network shares its allowance like a pool does.
-    Network = "pool_quota_exceeded",
+    Network = "network_quota_exceeded",
     Individual = "guest_quota_exceeded",
 }
 

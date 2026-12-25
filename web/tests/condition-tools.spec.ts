@@ -510,7 +510,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
   );
   expect(removal).toEqual({
     op: "remove",
-    id: empty.condition_tools?.ids.time,
+    id: empty.condition_editor?.ids.time,
   });
   expect(relaxed.result.state.time).toBeNull();
   expect(relaxed.result.search?.cards.length).toBeGreaterThan(0);
@@ -576,11 +576,11 @@ for (const operation of ["remove", "update"] as const) {
     await firstSearch(page);
     await byName(page, "時間").click();
     const previous = await setYears(page, "2024");
-    const firstId = previous.condition_tools?.ids.time;
+    const firstId = previous.condition_editor?.ids.time;
 
     const attempts: string[] = [];
     const lookups: string[] = [];
-    let committedTools: Reply["condition_tools"];
+    let committedTools: Reply["condition_editor"];
     page.on("request", (request) => {
       if (
         new URL(request.url()).pathname === "/api/session" &&
@@ -601,7 +601,7 @@ for (const operation of ["remove", "update"] as const) {
       const committed = await route.fetch();
       expect(committed.ok()).toBe(true);
       const saved: Reply = await committed.json();
-      committedTools = saved.condition_tools;
+      committedTools = saved.condition_editor;
       const repeated = await route.fetch();
       expect(repeated.status()).toBe(409);
       return route.fulfill({ response: repeated });
@@ -623,7 +623,7 @@ for (const operation of ["remove", "update"] as const) {
     }
     const recovered = await reconciliation;
     const reply: Reply = await recovered.json();
-    expect(reply.condition_tools).toEqual(committedTools);
+    expect(reply.condition_editor).toEqual(committedTools);
     expect(reply.version).toBe(previous.version + 1);
     if (operation === "remove") {
       expect(reply.result.state.time).toBeNull();

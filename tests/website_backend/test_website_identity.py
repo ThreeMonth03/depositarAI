@@ -48,10 +48,12 @@ def access_payload(*, kind="guest", subject=ALICE, mode="anonymous"):
     return {
         "mode": mode,
         "principal": {"kind": kind, "id": subject},
+        "access_verified": True,
         "can_search": True,
         "limits": {"turns": 10, "window_seconds": 86400},
         "trace_policy": {
             "available": False,
+            "consent_version": "search-trace-v2",
             "notice_version": "search-trace-v2",
             "retention_days": 7.0,
         },
@@ -132,7 +134,7 @@ class PrincipalTests(unittest.TestCase):
             {
                 "mode": "private",
                 "principal": {"kind": "private", "id": None},
-                "can_search": True,
+                "access_verified": True,
                 "limits": {"turns": None, "window_seconds": None},
             },
         )
@@ -487,7 +489,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
                 response.json()["limits"],
                 {"turns": turns, "window_seconds": window},
             )
-            self.assertTrue(response.json()["can_search"])
+            self.assertTrue(response.json()["access_verified"])
         self.assertEqual(self.store.items, {})
         self.assertEqual(self.upstream.calls, [])
 
@@ -813,7 +815,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         identity = public_headers()
         created = self.client.post(
             "/api/session",
-            json={"capture": True, "notice_version": NOTICE_VERSION},
+            json={"capture": True, "consent_version": NOTICE_VERSION},
             headers=identity,
         )
         self.assertEqual(created.status_code, 200)
@@ -834,7 +836,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(read.status_code, 200)
         self.assertEqual(set(read.json()), {"trace"})
         self.assertFalse(read.json()["trace"]["enabled"])
-        self.assertIsNone(read.json()["trace"]["test_session_id"])
+        self.assertIsNone(read.json()["trace"]["shared_search_id"])
         self.assertEqual(read.json()["trace"]["capture_status"], "disabled")
         self.assertNotIn("synthetic private", read.text)
         withdrawn = self.client.request(

@@ -91,7 +91,7 @@ class TurnEvent:
 
     def returned(self, result):
         self.status, self.reason = result.status, result.reason
-        self.private = result.private
+        self.private = result.do_not_log
         # Even without its words, a request ID leads to the other searches.
         self.recorded = result.reason != "distress"
         for name, verdict in getattr(result, "_verdicts", {}).items():

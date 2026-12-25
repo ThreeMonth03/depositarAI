@@ -374,7 +374,7 @@ def summarize(samples, window):
     summary = {
         "turn_attempts": len(turns),
         "completed": len(done),
-        "completed_per_minute": _rounded(len(done) * 60 / window),
+        "non_degraded_replies_per_minute": _rounded(len(done) * 60 / window),
         "latency_seconds": _latency(done),
         "rejected_429": busy,
         "rejected_429_ratio": _rounded(busy / len(turns), 3) if turns else 0,

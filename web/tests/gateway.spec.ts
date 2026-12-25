@@ -200,8 +200,8 @@ test("gateway API routes stay distinct from frontend files", async ({
     ...privateAccess,
     trace_policy: {
       available: true,
-      notice_version: "search-trace-v3",
-      notice_versions: ["search-trace-v3", "search-trace-v4"],
+      consent_version: "search-trace-v3",
+      consent_versions: ["search-trace-v3", "search-trace-v4"],
       retention_days: 3,
       operator: { name: "Example Operator", email: "privacy@example.test" },
       deletion_contact: "privacy@example.test",
