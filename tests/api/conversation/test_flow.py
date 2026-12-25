@@ -37,7 +37,10 @@ from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
-from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.conversation.wire.public_replies import (
+    UNAVAILABLE,
+    OverviewRequest,
+)
 from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import (
@@ -51,9 +54,11 @@ from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
 from tests.support.dataset_fixtures import (
+    CONDITIONS,
     IDS,
     ConversationFixture,
     ConversationHTTPFixture,
+    report,
 )
 
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
@@ -308,6 +313,48 @@ def test_picture_and_judge_use_the_same_setting(monkeypatch):
     )
     asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
     assert not any(op == "scope" for op, *_ in backend.calls)
+
+
+@pytest.mark.parametrize(
+    ("failure", "stage"),
+    [
+        ("withdrawals", "eligibility_unavailable"),
+        ("retrieve", "retrieval_unavailable"),
+        ("condition_states", "condition_filter_unavailable"),
+    ],
+)
+def test_search_logs_one_failure(caplog, tmp_path, failure, stage):
+    backend = ConversationFixture()
+    settings = SETTINGS
+    if failure == "withdrawals":
+        settings = replace(settings, eligibility_root=tmp_path)
+    else:
+        backend.fail = failure
+    if failure == "condition_states":
+        backend.retrieval = {
+            **report("氣候", conditions=CONDITIONS),
+            "vector_fallback": True,
+        }
+    engine = ConversationEngine(settings, backend)
+    request = ConditionEditRequest.model_validate(
+        {
+            "edit": {
+                "op": "restore",
+                "state": {"topic": "氣候", **CONDITIONS},
+            },
+            "state": {"topic": "水質"},
+        }
+    )
+    reply = asyncio.run(engine.turn(request, "test"))
+    assert (reply.status, reply.message) == ("unavailable", UNAVAILABLE)
+    assert reply.search is None
+    assert reply.state == request.state
+    assert stage not in reply.model_dump_json()
+    assert [
+        message
+        for message in caplog.messages
+        if message.startswith("conversation_failed ")
+    ] == [f"conversation_failed request_id=test stage={stage}"]
 
 
 @pytest.mark.parametrize(

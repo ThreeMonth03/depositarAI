@@ -12,7 +12,7 @@ from depositarai.eligibility import EligibilityError
 
 from .languages import alternate_queries
 from .results import ValidatedSearch
-from .search_run import SearchRun
+from .search_run import RetrievalFailure, SearchRun
 
 
 @dataclass(frozen=True)
@@ -110,5 +110,7 @@ def confirm_eligible(
 
 
 def eligibility_unavailable(result: dict[str, Any]):
-    result.update(status="unavailable", warnings=["eligibility_unavailable"])
+    result.update(
+        status="unavailable", warnings=[RetrievalFailure.ELIGIBILITY]
+    )
     result.pop("rerank_relevance_cutoff", None)

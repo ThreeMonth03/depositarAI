@@ -34,6 +34,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
@@ -161,14 +162,20 @@ async def _rank(turn: TurnContext, committed: SearchToRun):
     search._pinned_first = pinned
     turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
     if search.status != "ok":
-        LOGGER.warning(
-            "conversation_failed request_id=%s stage=retrieval_pipeline "
-            "step=%s",
-            turn.request_id,
-            turn.step,
-        )
-        return turn.response("unavailable", UNAVAILABLE)
+        return retrieval_failure(turn, search)
     return await _found(turn, committed, search, text, ranked.query)
+
+
+def retrieval_failure(turn: TurnContext, search: RetrievalResponse):
+    """Log one fixed cause, never the warning text or a recovered error."""
+    stage = next(
+        (cause for cause in RetrievalFailure if cause in search.warnings),
+        RetrievalFailure.RETRIEVAL,
+    )
+    LOGGER.warning(
+        "conversation_failed request_id=%s stage=%s", turn.request_id, stage
+    )
+    return turn.response("unavailable", UNAVAILABLE)
 
 
 async def _found(

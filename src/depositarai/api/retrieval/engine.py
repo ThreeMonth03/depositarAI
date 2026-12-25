@@ -28,7 +28,7 @@ from .cards import render_cards
 from .conditions import executable_conditions, verify_conditions
 from .facets import FacetLabels
 from .rerank import Reranker
-from .search_run import SearchRun
+from .search_run import RetrievalFailure, SearchRun
 
 if TYPE_CHECKING:
     from .schemas import RetrievalRequest
@@ -116,9 +116,9 @@ class RetrievalEngine:
         except (BackendFailure, ValueError, TypeError, KeyError) as error:
             # An unreadable withdrawal list never serves withdrawn datasets.
             warning = (
-                "eligibility_unavailable"
+                RetrievalFailure.ELIGIBILITY
                 if isinstance(error, EligibilityError)
-                else "retrieval_unavailable"
+                else RetrievalFailure.RETRIEVAL
             )
             result.update(status="unavailable", warnings=[warning])
             return run.finish()
@@ -130,7 +130,7 @@ class RetrievalEngine:
             return run.finish()
         except (BackendFailure, ValueError, TypeError, KeyError):
             result.update(status="unavailable")
-            result["warnings"].append("condition_filter_unavailable")
+            result["warnings"].append(RetrievalFailure.CONDITIONS)
             return run.finish()
         if rank:
             # Score the filtered group afresh after losing a candidate.

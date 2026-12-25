@@ -336,7 +336,11 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
             "conversation_degraded request_id=synthetic cause=",
             logs.output[0],
         )
-        self.assertIn("stage=plain_search", logs.output[-1])
+        self.assertEqual(
+            "conversation_failed request_id=synthetic "
+            "stage=retrieval_unavailable",
+            logs.records[-1].getMessage(),
+        )
 
     async def test_a_usable_model_proposal_can_choose_a_different_topic(self):
         backend = AbsentBackend({**PLAN, "topic": "transects of dunes"})
