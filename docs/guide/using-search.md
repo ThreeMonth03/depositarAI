@@ -116,11 +116,14 @@ the question. The page **Data and privacy** of each site says how it is there, a
 service.
 
 To make the search better, the site also keeps your questions, your filters and the results that you
-open. Its monitoring keeps them for one year at most, and its log files have no fixed limit. Before
-that, the site masks e-mail addresses, telephone numbers, and the numbers of Taiwanese IDs and
-residence permits in their usual forms, unless its operator has chosen to keep your own words. It
-can't recognize names and postal addresses, so please leave them out. Only the people who maintain
-the site and its server can read these records.
+open. Its monitoring keeps them for one year at most. The programs of the site also write them into
+log files. A full file is deleted within two days, but the newest one stays until it is full or its
+program is replaced, so it has no fixed limit.
+
+Before the site keeps your question, it masks e-mail addresses, telephone numbers, and the numbers
+of Taiwanese IDs and residence permits in their usual forms, unless its operator has chosen to keep
+your own words. It can't recognize names and postal addresses, so please leave them out. Only the
+people who maintain the site and its server can read these records.
 
 If you turn on **Help improve search**, the site also records your whole next search in your own
 words, without masking anything. It deletes this record after seven days, or earlier if you ask for
@@ -139,3 +142,5 @@ publishes the most data about water quality?" Give the tool the file and
 [our instructions for it](https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md).
 
 **There is no public API,** which would let your own program use the search. Use the file instead.
+Only if you run a site of your own, your program can search there with [the requests of the
+website](reference/website-api.md).

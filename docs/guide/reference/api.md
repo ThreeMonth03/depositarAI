@@ -19,7 +19,13 @@ network rules of the cluster let only the website server through, and the Helm c
 no setting that changes this. This page describes it for people who change the website
 server or test the search API.
 
-## Your first request
+<a id="your-first-request"></a>
+
+## Try the search API with invented data
+
+**To search on your own site from a program, use the [requests of the
+website](website-api.md) instead.** This section is for people who change our code. It
+shows what the website server sends to the search API.
 
 The smallest request has only a question. It goes to `/v1/turn` with POST, and the
 service key stands in the header `Authorization`:
