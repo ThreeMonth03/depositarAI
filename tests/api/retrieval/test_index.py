@@ -923,7 +923,22 @@ class WithdrawnRecallTests(unittest.TestCase):
         for branch in ("lexical", "vector"):
             with self.subTest(branch=branch):
                 self.assertEqual(self.ids[:12], self.recall(client, branch))
-        with patch.object(client, "_search", side_effect=self.search_response):
+
+    def test_a_two_card_map_keeps_one_unknown_when_branches_disagree(self):
+        client = self.area_client(unknown=2, inside=2)
+        client.map_area = True
+
+        def search(body):
+            response = self.search_response(body)
+            hits = response["hits"]["hits"]
+            if hits[0]["_source"]["dataset_id"] in client.area_ids:
+                return response
+            # Each branch finds a different unlocated dataset. Both see
+            # the same two in the box, so fusion favours those two.
+            vector = "nested" in body["query"]["bool"]["must"][0]
+            return self.response([hits[int(vector)]["_source"]])
+
+        with patch.object(client, "_search", side_effect=search):
             box = "bbox:120.0000000,23.0000000,121.0000000,24.0000000"
             fused, _ = retrieve(
                 client,
@@ -932,7 +947,7 @@ class WithdrawnRecallTests(unittest.TestCase):
                 [[0.1] * 768],
                 2,
             )
-        self.assertEqual([hit.id for hit in fused], [self.ids[0], self.ids[2]])
+        self.assertEqual([hit.id for hit in fused], [self.ids[2], self.ids[0]])
 
     def test_supplemental_failure_keeps_all_twenty_primary_area_hits(self):
         client = self.area_client(unknown=0, inside=20)
