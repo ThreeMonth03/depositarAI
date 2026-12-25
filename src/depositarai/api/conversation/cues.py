@@ -140,10 +140,11 @@ _RESULT_RANK = re.compile(
 )
 # "number 5" alone is a dataset, unless a noun stands before it, as in
 # "station number 5", or it begins a name, as in "No. 3 Reservoir".
+# A hash still marks a rank before an uppercase format, as in "#2 PDF".
 _PLAIN_RANK = re.compile(
     r"(?P<alone>(?:^|[,;:.!?]|\b(?:in|of|from|for|about|to|does|is|has|what))"
     r"\s*)?(?:\bnumber|\bno\.|(?P<hash>#))\s*(?P<number>\d{1,2})\b"
-    r"(?!\s+(?-i:[A-Z]))",
+    r"(?(hash)|(?!\s+(?-i:[A-Z])))",
     re.IGNORECASE,
 )
 # Statistic or comparison wording: about one shown result, it asks about

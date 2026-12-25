@@ -56,6 +56,7 @@ class CueTests(unittest.TestCase):
             "Do the first dataset and #2 have the same format?",
             "第一筆和 #2 的格式一樣嗎",
             "#2 and the first dataset",
+            "Compare the first dataset and #2 PDF files",
         ):
             with self.subTest(query=query):
                 self.assertIsNone(cues.stated_rank(query))
