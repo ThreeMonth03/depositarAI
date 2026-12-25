@@ -174,26 +174,15 @@ function SearchApp() {
     canRestartStoppedTurn,
     waiting,
     isResetting,
-    captureChoice,
-    setCaptureChoice,
     trace,
-    traceError,
-    isTraceBusy,
-    captureBlocked,
     hasSession,
-    withdrawCapture,
+    withdrawTrace,
     notice,
     mustReset,
     clock,
     epoch,
     access,
-    accessMaintenance,
-    accessInfo,
-    verification,
     draft,
-    retryVerification,
-    confirmVerification,
-    cancelVerification,
     canRetry,
     retryText,
     retryAt,
@@ -205,10 +194,10 @@ function SearchApp() {
     agent,
     setAgent,
     editConditions,
-    recheckAccess,
     retryOverview,
   } = useSearchSession(showHelp, () => composer.current?.getText() ?? "");
 
+  const { info: accessInfo, verification } = access;
   const turnPending = useRef(false);
   const retryTurn = useRef<HTMLButtonElement>(null);
   const restoreConditions = useRef(false);
@@ -253,10 +242,10 @@ function SearchApp() {
   const composerDisabled =
     isRunning ||
     isResetting ||
-    captureBlocked ||
+    trace.isBlocked ||
     mustReset ||
     verification?.phase === "leaving" ||
-    access !== "ready";
+    access.status !== "ready";
   const hasConversation = messages.length > 0;
   const resetButton = (
     <button
@@ -266,7 +255,7 @@ function SearchApp() {
         setAgent(undefined);
         void reset();
       }}
-      disabled={isRunning || isTraceBusy || isResetting}
+      disabled={isRunning || trace.isWithdrawing || isResetting}
     >
       {m.newSearch}
     </button>
@@ -350,15 +339,15 @@ function SearchApp() {
   const asked = agents?.find(({ name }) => name === agent);
   const accessNotice = (
     <SearchAccess
-      status={access}
-      maintenance={localize(accessMaintenance, m)}
+      status={access.status}
+      maintenance={localize(access.maintenance, m)}
       phase={verification?.phase}
       interrupted={verification?.interrupted ?? false}
       condition={verification?.condition ?? false}
-      retryVerification={retryVerification}
-      confirmVerification={confirmVerification}
-      cancelVerification={cancelVerification}
-      recheck={recheckAccess}
+      retryVerification={access.retryVerification}
+      confirmVerification={access.confirmVerification}
+      cancelVerification={access.cancelVerification}
+      recheck={access.recheck}
     />
   );
   const progress = isRunning && (
@@ -378,18 +367,18 @@ function SearchApp() {
         hidden={showHelp}
       >
         <SiteHeader>
-          {access === "ready" && (
+          {access.status === "ready" && (
             <TraceChoice
               key={epoch}
               policy={accessInfo?.trace_policy}
-              selected={captureChoice}
-              setSelected={setCaptureChoice}
-              trace={trace}
-              error={traceError ? m[traceError] : ""}
+              selected={trace.isChosen}
+              setSelected={trace.setChosen}
+              trace={trace.status}
+              error={trace.error ? m[trace.error] : ""}
               hasSession={hasSession}
               locked={isRunning || isResetting || mustReset}
-              withdrawing={isTraceBusy}
-              withdraw={withdrawCapture}
+              withdrawing={trace.isWithdrawing}
+              withdraw={withdrawTrace}
             />
           )}
           <a
@@ -547,7 +536,9 @@ function SearchApp() {
                               <button
                                 type="button"
                                 className="search-anyway"
-                                disabled={composerDisabled || isTraceBusy}
+                                disabled={
+                                  composerDisabled || trace.isWithdrawing
+                                }
                                 onClick={() =>
                                   void searchAnyway(previous.text, override)
                                 }
@@ -681,8 +672,8 @@ function SearchApp() {
                         disabled={
                           isRunning ||
                           isResetting ||
-                          captureBlocked ||
-                          access !== "ready"
+                          trace.isBlocked ||
+                          access.status !== "ready"
                         }
                       >
                         {m.retrySearch}

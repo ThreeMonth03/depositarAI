@@ -237,6 +237,31 @@ test("a busy overview ends when a newer message is answered", async ({
   expect(versions).toEqual([1]);
 });
 
+test("a busy overview ends with its search", async ({ page }) => {
+  let calls = 0;
+  let refuse = () => {};
+  const left = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route("**/api/overview", async (route) => {
+    calls++;
+    await left;
+    await busyOverview(route);
+  });
+  await page.clock.install();
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  await expect.poll(() => calls).toBe(1);
+  await page.getByRole("button", { name: /新搜尋/ }).click();
+  await expect(overview(page)).toHaveCount(0);
+  const refused = page.waitForResponse("**/api/overview");
+  refuse();
+  await (await refused).finished();
+  // The page would ask again after about a second.
+  for (let second = 0; second < 5; second++) await page.clock.runFor(1000);
+  expect(calls).toBe(1);
+});
+
 // The first dataset of this search doesn't confirm the format.
 const unconfirmedFirst = "颱風路徑 CSV";
 

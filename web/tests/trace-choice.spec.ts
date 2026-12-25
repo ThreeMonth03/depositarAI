@@ -42,6 +42,7 @@ async function installAPI(page: Page) {
     oldServer: false,
     failTurn: false,
     limitCapture: false,
+    ignoreChoice: false,
     holdTurn: null as Promise<void> | null,
     holdDelete: null as Promise<void> | null,
     holdGet: null as Promise<void> | null,
@@ -94,7 +95,8 @@ async function installAPI(page: Page) {
           },
         });
       state.sessionLost = false;
-      state.trace = status(body.capture === true && !state.limitCapture);
+      const isChosen = body.capture === true && !state.limitCapture;
+      state.trace = status(isChosen !== state.ignoreChoice);
       return route.fulfill({
         json: {
           token: `synthetic-session-${state.sessionBodies.length}`,
@@ -263,6 +265,24 @@ test("a server that doesn’t know the words of the page still searches", async 
 const openTrace = (page: Page) =>
   page.locator(".trace-choice:not([open]) > summary").click();
 
+for (const [chosen, name] of [
+  [false, "records without a choice"],
+  [true, "doesn’t confirm the record"],
+] as const)
+  test(`a server that ${name} gets no question`, async ({ page }) => {
+    const state = await installAPI(page);
+    state.ignoreChoice = true;
+    await page.goto("/");
+    if (chosen) {
+      await openTrace(page);
+      await choice(page).check();
+    }
+    await submit(page);
+    await expect(page.locator(".state-notice.error")).toBeVisible();
+    expect(state.sessionBodies).toHaveLength(1);
+    expect(state.turns).toEqual([]);
+  });
+
 test("public panel explains why capture is unavailable and searches without consent", async ({
   page,
 }) => {
@@ -316,6 +336,8 @@ for (const code of ["session_store_unavailable", "a_later_code"]) {
     await submit(page);
     await expect(page.getByRole("alert")).toContainText("這次無法提供紀錄");
     await expect(page.getByRole("button", { name: "＋ 新搜尋" })).toBeEnabled();
+    await openTrace(page);
+    await expect(choice(page)).not.toBeChecked();
     expect(state.turns).toEqual([]);
   });
 }
@@ -459,37 +481,41 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   expect(api.turns.map((turn) => turn.version)).toEqual([0, 1, 2]);
 });
 
-test("withdrawal remains available in flight and a late turn cannot restore capture", async ({
-  page,
-}) => {
-  const api = await installAPI(page);
-  let release = () => {};
-  api.holdTurn = new Promise<void>((resolve) => {
-    release = resolve;
+for (const [deletion, text] of [
+  ["pending", "還在等候刪除"],
+  ["complete", "紀錄已刪除"],
+] as const)
+  test(`withdrawal remains available in flight and a late turn cannot restore capture (${deletion})`, async ({
+    page,
+  }) => {
+    const api = await installAPI(page);
+    let release = () => {};
+    api.holdTurn = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.deletion = deletion;
+    try {
+      await page.goto("/");
+      await openTrace(page);
+      await choice(page).check();
+      await submit(page);
+      await openTrace(page);
+      await expect(
+        page.getByRole("button", { name: "撤回並刪除紀錄" }),
+      ).toBeEnabled();
+      await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+      await expect(page.locator(".trace-state")).toContainText(text);
+      release();
+      await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
+      await expect(page.locator(".trace-state")).toContainText(text);
+      await expect(choice(page)).not.toBeChecked();
+      await expect(
+        page.getByRole("button", { name: "撤回並刪除紀錄" }),
+      ).toHaveCount(0);
+    } finally {
+      release();
+    }
   });
-  api.deletion = "pending";
-  try {
-    await page.goto("/");
-    await openTrace(page);
-    await choice(page).check();
-    await submit(page);
-    await openTrace(page);
-    await expect(
-      page.getByRole("button", { name: "撤回並刪除紀錄" }),
-    ).toBeEnabled();
-    await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
-    await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
-    release();
-    await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
-    await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
-    await expect(choice(page)).not.toBeChecked();
-    await expect(
-      page.getByRole("button", { name: "撤回並刪除紀錄" }),
-    ).toHaveCount(0);
-  } finally {
-    release();
-  }
-});
 
 test("failed withdrawal pauses new turns until a successful retry", async ({
   page,
@@ -534,6 +560,9 @@ test("failed reset keeps the conversation and never claims deletion; pending res
   );
   await expect(page.locator(".message")).toHaveCount(2);
   await expect(page.locator(".trace-state")).not.toContainText("已刪除");
+  await expect(
+    page.getByRole("textbox", { name: "搜尋或追問" }),
+  ).toBeDisabled();
   api.failDelete = false;
   api.deletion = "pending";
   await page.getByRole("button", { name: "新搜尋" }).click();
@@ -578,6 +607,28 @@ for (const deleted of [false, true])
     await expect(completedReplies(page)).toHaveCount(1);
     expect(api.sessionBodies[1]).toEqual({});
   });
+
+test("a withdrawal during a new search asks for no second deletion", async ({
+  page,
+}) => {
+  const api = await installAPI(page);
+  let release = () => {};
+  api.holdDelete = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.goto("/");
+  await openTrace(page);
+  await choice(page).check();
+  await submit(page);
+  await expect(completedReplies(page)).toHaveCount(1);
+  await page.getByRole("button", { name: "新搜尋" }).click();
+  await expect.poll(() => api.deletes).toBe(1);
+  await openTrace(page);
+  await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+  release();
+  await expect(page.locator(".message")).toHaveCount(0);
+  expect(api.patches).toEqual([]);
+});
 
 test("a late reset response cannot restore traces after account restoration", async ({
   page,
@@ -719,6 +770,7 @@ test("authenticated status polling recognizes captured and stops after success",
 }) => {
   const api = await installAPI(page);
   api.getStatuses = ["captured"];
+  await page.clock.install();
   await page.goto("/");
   await openTrace(page);
   await choice(page).check();
@@ -728,6 +780,7 @@ test("authenticated status polling recognizes captured and stops after success",
     "先前提問的紀錄已保存",
   );
   await expect(page.locator(".trace-state")).not.toContainText("沒能保存");
+  for (let second = 0; second < 5; second++) await page.clock.runFor(1000);
   expect(api.gets).toEqual(["Bearer synthetic-session-1"]);
 });
 

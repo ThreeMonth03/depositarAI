@@ -1,18 +1,7 @@
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 
-import type {
-  Access,
-  ReportInteraction,
-  Session,
-  TraceStatus,
-} from "../api/endpoints";
-import { reportInteraction, requestAccess } from "../api/endpoints";
+import type { ReportInteraction, Session, TraceStatus } from "../api/endpoints";
+import { reportInteraction } from "../api/endpoints";
 import {
   ApiError,
   classifySearchError,
@@ -23,21 +12,18 @@ import {
 import { request } from "../api/http";
 import type { ConditionEdit, TurnReconciliation, TurnWait } from "../api/turn";
 import {
-  BUSY_RETRY_ATTEMPTS,
   busyRetryAfter,
-  decodeOverview,
   decodeReply,
   decodeResetReply,
-  decodeTraceReply,
   openSession,
   overviewSources,
-  retryWhileBusy,
   sendTurn,
 } from "../api/turn";
 import limits from "../generated/limits";
 import type { PublicTurnReply as Reply } from "../generated/public-types";
 import type { LocalizedText } from "../locale";
-import { getLocale, localize } from "../locale";
+import { localize } from "../locale";
+import { useAccess } from "./access";
 import type { Attempt, NewAttempt, RetryQuery } from "./attempt";
 import {
   agentOf,
@@ -51,17 +37,10 @@ import {
 } from "./attempt";
 import type { ResultExportSnapshot } from "./export";
 import { createResultExport } from "./export";
-import type { OverviewView, SearchMessage } from "./messages";
+import type { SearchMessage } from "./messages";
+import { useOverviews } from "./overview";
 import { withShownChanges } from "./summary";
-import {
-  canAutomaticallyVerify,
-  canReplay,
-  claimReplay,
-  clearVerificationText,
-  returnedFromVerification,
-  startVerification,
-  takeVerificationText,
-} from "./verification";
+import { useTrace } from "./trace";
 
 export const MAX_QUERY_LENGTH = limits.questionCharacters;
 
@@ -77,16 +56,16 @@ export function queryTooLong(text: string): boolean {
   return [...normalized].length > MAX_QUERY_LENGTH;
 }
 
-type OverviewTarget = { session: Session; version: number; cited: number };
-type Verification = {
-  phase: "automatic" | "required" | "storage-unavailable" | "leaving";
-  interrupted: boolean;
-  condition: boolean;
-  query?: string;
-  agent?: string;
-};
 type SearchNotice = { message: LocalizedText; tone: "error" | "info" };
 type StoppedDraft = { text: string };
+
+function timeIn(milliseconds: number) {
+  return Date.now() + milliseconds;
+}
+
+function isPast(time: number) {
+  return Date.now() >= time;
+}
 
 export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
@@ -96,31 +75,14 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [mustReset, setMustReset] = useState(false);
   const [clock, setClock] = useState("");
   const [epoch, setEpoch] = useState(0);
-  const [captureChoice, setCaptureChoice] = useState(false);
-  const [trace, setTrace] = useState<TraceStatus | null>(null);
-  const [traceError, setTraceError] = useState<
-    "" | "traceResetUnconfirmed" | "traceWithdrawalUnconfirmed"
-  >("");
-  const [isTraceBusy, setTraceBusy] = useState(false);
-  const [captureBlocked, setCaptureBlocked] = useState(false);
   const [hasSession, setHasSession] = useState(false);
   const [isResetting, setResetting] = useState(false);
-  const [access, setAccess] = useState<
-    "checking" | "ready" | "verify" | "unavailable" | "maintenance"
-  >("checking");
-  const [accessMaintenance, setAccessMaintenance] = useState<LocalizedText>("");
-  const [accessInfo, setAccessInfo] = useState<Access | null>(null);
-  const [verification, setVerification] = useState<Verification | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [agent, setAgent] = useState<string>();
-  const [arrivedAt] = useState(Date.now);
-  const verificationTimer = useRef<number | null>(null);
   const [retryQuery, setRetryQuery] = useState<RetryQuery | null>(null);
   const maintenanceDraft = useRef<RetryQuery | null>(null);
   // When a busy refusal suggests sending the failed search again.
   const [retryAt, setRetryAt] = useState<number | null>(null);
-  const [accessAttempt, setAccessAttempt] = useState(0);
-  const previousAccess = useRef<Access | null>(null);
   const session = useRef<Session | null>(null);
   const activeExport = useRef<ResultExportSnapshot | null>(null);
   // These IDs are component-local React keys, not authentication tokens.
@@ -134,10 +96,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     sent: boolean;
   } | null>(null);
   const stoppedDraft = useRef<StoppedDraft | null>(null);
-  const traceBusy = useRef(false);
+  const [canRestart, setCanRestart] = useState(false);
   const resetting = useRef(false);
-  const traceGeneration = useRef(0);
-  const overviewTargets = useRef(new Map<string, OverviewTarget>());
   const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expiresAt = useRef(Infinity);
   const timezone =
@@ -148,224 +108,66 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       if (expiry.current) clearTimeout(expiry.current);
       pendingTurn.current?.controller.abort();
       generation.current++;
-      traceGeneration.current++;
       activeExport.current = null;
       session.current = null;
     },
     [],
   );
 
+  function keepStopped(stopped: StoppedDraft | null) {
+    stoppedDraft.current = stopped;
+    setCanRestart(stopped !== null);
+  }
+
   function setError(message: LocalizedText) {
     setNotice({ message, tone: "error" });
   }
 
-  const recheckAccess = useCallback(() => {
-    setAccess("checking");
-    setAccessAttempt((value) => value + 1);
-  }, []);
-  const clearSessionForAccess = useEffectEvent(() => {
-    clearSession();
-  });
-  const verifyAccess = useEffectEvent(() => {
-    requireVerification(messages.length > 0);
-  });
-  const verifyAutomatically = useEffectEvent((attempt: Verification) => {
-    verificationTimer.current = null;
-    if (location.pathname === "/") navigateToVerification(attempt, true);
-  });
-  const replayVerifiedQuery = useEffectEvent(
-    (query: string, toAgent?: string) => {
-      void submit(query, undefined, undefined, true, { agent: toAgent });
-    },
-  );
-
-  useEffect(() => {
-    let active = true;
-    requestAccess()
-      .then((value) => {
-        if (!active) return;
-        const previous = previousAccess.current;
-        if (
-          previous &&
-          (previous.mode !== value.mode ||
-            previous.principal.kind !== value.principal.kind ||
-            previous.principal.id !== value.principal.id)
-        ) {
-          clearSessionForAccess();
-          setMustReset(false);
-          setError((m) => m.identityChanged);
-        }
-        previousAccess.current = value;
-        setAccessInfo(value);
-        setAccess("ready");
-      })
-      .catch((err) => {
-        if (!active) return;
-        if (
-          isVerificationRequired(err) &&
-          previousAccess.current?.mode !== "private"
-        ) {
-          verifyAccess();
-        } else if (isPublicEntryMaintenance(err)) {
-          setAccessMaintenance(() => maintenanceMessage(err));
-          setAccess("maintenance");
-        } else {
-          setAccess("unavailable");
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [accessAttempt]);
-
-  useEffect(() => {
-    const restored = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
-      // Recheck the identity before reusing a restored page.
-      clearSessionForAccess();
-      setMustReset(false);
-      setNotice(null);
-      setVerification(null);
-      recheckAccess();
-    };
-    window.addEventListener("pageshow", restored);
-    return () => {
-      window.removeEventListener("pageshow", restored);
-    };
-  }, [recheckAccess]);
-
-  useEffect(() => {
-    if (showHelp || verification?.phase !== "automatic") return undefined;
-    verificationTimer.current = window.setTimeout(
-      () => {
-        verifyAutomatically(verification);
-      },
-      verification.query ? 1400 : 0,
+  const { trace, recording } = useTrace(isOpen);
+  const overviews = useOverviews(isOpen, (id, overview) => {
+    setMessages((prev) =>
+      prev.map((message) =>
+        message.id === id ? { ...message, overview } : message,
+      ),
     );
-    return cancelVerificationTimer;
-  }, [showHelp, verification]);
+  });
 
-  useEffect(() => {
-    if (showHelp || access === "checking") return;
-    const pending = takeVerificationText();
-    if (!pending || accessInfo?.mode === "private") return;
-    const redirected = returnedFromVerification();
-    const restoreDraft = (query: string, toAgent?: string) => {
+  /** A session that ended never comes back, and the next one is a new object. */
+  function isOpen(opened: Session) {
+    return session.current === opened;
+  }
+
+  // useAccess and clearSession call each other, because another identity ends
+  // the search, and the end of a search ends the check that would send it.
+  const { access, check } = useAccess({
+    showHelp,
+    boxText,
+    hasConversation: messages.length > 0,
+    endSearch(error) {
+      clearSession();
+      setMustReset(false);
+      setNotice(error ? { message: error, tone: "error" } : null);
+    },
+    fillBox(query, toAgent) {
       setDraft(query);
       setAgent(agentOf(toAgent));
-      if (access === "verify" || !redirected)
-        setVerification({
-          phase: "required",
-          interrupted: false,
-          condition: false,
-        });
-    };
-    if ("draft" in pending) {
-      restoreDraft(pending.draft);
-      return;
-    }
-    if (
-      access !== "ready" ||
-      accessInfo?.mode !== "anonymous" ||
-      !redirected ||
-      !canReplay(pending, arrivedAt)
-    ) {
-      restoreDraft(pending.query, pending.agent);
-      return;
-    }
-    const ownerGeneration = generation.current;
-    const lastMessageId = nextMessageId.current;
-    void claimReplay(pending).then((claimed) => {
-      // A search sent by hand in the meantime replaces this one.
-      if (
-        generation.current !== ownerGeneration ||
-        nextMessageId.current !== lastMessageId
-      )
-        return;
-      if (claimed && location.pathname === "/") {
-        replayVerifiedQuery(pending.query, pending.agent);
-      } else restoreDraft(pending.query, pending.agent);
-    });
-  }, [access, accessInfo?.mode, arrivedAt, showHelp]);
-
-  function requireVerification(
-    interrupted: boolean,
-    query?: string,
-    condition = false,
-    allowAutomatic = true,
-    toAgent?: string,
-  ) {
-    setAccess("verify");
-    setVerification({
-      phase:
-        allowAutomatic && !interrupted && canAutomaticallyVerify()
-          ? "automatic"
-          : "required",
-      interrupted,
-      condition,
-      query,
-      agent: toAgent,
-    });
-    if (!interrupted && query) setDraft(query);
-  }
-
-  function navigateToVerification(
-    attempt: Verification,
-    automatic: boolean,
-    typed = boxText(),
-  ) {
-    const text = attempt.query
-      ? { query: attempt.query, agent: attempt.agent }
-      : typed
-        ? { draft: typed }
-        : undefined;
-    const outcome = startVerification(automatic, text);
-    setVerification({
-      ...attempt,
-      phase: outcome === "blocked" ? "required" : outcome,
-    });
-  }
-
-  function cancelVerificationTimer() {
-    if (verificationTimer.current !== null)
-      window.clearTimeout(verificationTimer.current);
-    verificationTimer.current = null;
-  }
-
-  function retryVerification() {
-    const required = { interrupted: false, condition: false, ...verification };
-    if (verification ? verification.phase === "required" : access === "verify")
-      navigateToVerification({ ...required, phase: "required" }, false);
-  }
-
-  function confirmVerification() {
-    if (verification?.phase === "storage-unavailable")
-      navigateToVerification({ ...verification, query: undefined }, false, "");
-  }
-
-  function cancelVerification() {
-    if (verification?.phase === "storage-unavailable")
-      setVerification({ ...verification, phase: "required" });
-  }
-
+    },
+    resend(query, toAgent) {
+      void submit(query, undefined, undefined, true, { agent: toAgent });
+    },
+  });
   function clearSession(traceStatus: TraceStatus | null = null) {
     generation.current++;
-    stoppedDraft.current = null;
-    traceGeneration.current++;
+    keepStopped(null);
     setHasSession(false);
-    setCaptureChoice(false);
-    setTrace(traceStatus);
-    setTraceError("");
-    setCaptureBlocked(false);
+    recording.clear(traceStatus);
     session.current = null;
     activeExport.current = null;
-    overviewTargets.current.clear();
+    overviews.forget();
     if (expiry.current) clearTimeout(expiry.current);
     expiry.current = null;
     expiresAt.current = Infinity;
-    cancelVerificationTimer();
-    clearVerificationText();
-    setVerification(null);
+    check.end();
     setDraft("");
     setMessages([]);
     setClock("");
@@ -374,65 +176,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setEpoch((e) => e + 1);
   }
 
-  function pollTraceStatus(current: Session, traceFence: number) {
-    const ownerGeneration = generation.current;
-    const identifier = current.trace?.test_session_id;
-    if (!identifier) return;
-    const isCurrent = () =>
-      generation.current === ownerGeneration &&
-      traceGeneration.current === traceFence &&
-      session.current === current &&
-      current.trace?.test_session_id === identifier;
-    void (async () => {
-      for (const delay of [100, 500, 1500]) {
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        if (!isCurrent()) return;
-        let next: TraceStatus;
-        try {
-          next = decodeTraceReply(
-            await request<unknown>(
-              "/api/session",
-              undefined,
-              current.token,
-              "GET",
-              10_000,
-            ),
-          );
-        } catch {
-          // Status checks never alter search state or recovery actions.
-          return;
-        }
-        if (!isCurrent() || next.test_session_id !== identifier) return;
-        current.trace = next;
-        setTrace(next);
-        if (
-          next.capture_status !== "queued" &&
-          next.deletion_status !== "pending"
-        )
-          return;
-      }
-    })();
-  }
-
-  function applyTurnTrace(
-    current: Session,
-    next: TraceStatus | undefined,
-    traceFence: number,
-  ) {
-    if (!next || traceFence !== traceGeneration.current) return;
-    current.trace = next;
-    setTrace(next);
-    if (next.capture_status === "queued") pollTraceStatus(current, traceFence);
-  }
-
   async function reset() {
-    if (busy.current || traceBusy.current || resetting.current) return;
+    if (busy.current || recording.isBusy() || resetting.current) return;
     resetting.current = true;
-    cancelVerificationTimer();
-    clearVerificationText();
-    if (verification)
-      setVerification({ ...verification, phase: "required", query: undefined });
-    traceGeneration.current++;
+    check.forgetQuestion();
+    recording.begin();
     setResetting(true);
     const current = session.current;
     const ownerGeneration = generation.current;
@@ -456,7 +204,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       const retained = stoppedDraft.current;
       clearSession(clearedTrace);
       if (retained) keepText(retained);
-      if (access === "verify") recheckAccess();
+      if (access.status === "verify") access.recheck();
       setNotice(null);
       setMustReset(false);
     } catch (err) {
@@ -467,54 +215,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         return;
       }
       setError((m) => m.resetUnconfirmed);
-      if (current?.trace?.test_session_id) {
-        setTraceError("traceResetUnconfirmed");
-        setCaptureBlocked(true);
-      }
+      if (current?.trace?.test_session_id) recording.blockAfterReset();
     } finally {
       resetting.current = false;
       setResetting(false);
-    }
-  }
-
-  async function withdrawCapture() {
-    const current = session.current;
-    if (
-      !current?.trace?.test_session_id ||
-      traceBusy.current ||
-      resetting.current
-    )
-      return;
-    // A late turn response must not restore a choice the user has withdrawn.
-    traceGeneration.current++;
-    traceBusy.current = true;
-    setTraceBusy(true);
-    setCaptureBlocked(true);
-    setTraceError("");
-    try {
-      const response = decodeTraceReply(
-        await request<unknown>(
-          "/api/session",
-          { capture: false },
-          current.token,
-          "PATCH",
-          10_000,
-        ),
-      );
-      if (session.current !== current) return;
-      if (response.enabled) throw new Error("trace_not_stopped");
-      current.trace = response;
-      setTrace(response);
-      setCaptureChoice(false);
-      setCaptureBlocked(false);
-      if (response.deletion_status === "pending")
-        pollTraceStatus(current, traceGeneration.current);
-    } catch {
-      if (session.current !== current) return;
-      setTraceError("traceWithdrawalUnconfirmed");
-    } finally {
-      traceBusy.current = false;
-      setTraceBusy(false);
     }
   }
 
@@ -538,7 +242,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         ),
       );
     if (pending.sent) {
-      stoppedDraft.current = retained;
+      keepStopped(retained);
       // A disconnected turn can still commit against this session.
       setMustReset(true);
     }
@@ -552,11 +256,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return !(
       !text ||
       (needsSession && session.current === null) ||
-      [busy, resetting, traceBusy].some((ref) => ref.current) ||
-      captureBlocked ||
+      busy.current ||
+      resetting.current ||
+      recording.isBusy() ||
+      trace.isBlocked ||
       mustReset ||
-      verification?.phase === "leaving" ||
-      access !== "ready"
+      access.verification?.phase === "leaving" ||
+      access.status !== "ready"
     );
   }
 
@@ -597,7 +303,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   async function deliver(attempt: Attempt) {
     let current = attempt.session;
     if (!current) {
-      current = await openSession(captureChoice, attempt.signal);
+      current = await openSession(trace.isChosen, attempt.signal);
       if (isStale(attempt)) return;
       startSession(attempt, current);
     }
@@ -616,7 +322,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setDraft(null);
     setAgent(agentOf(message.agent));
     maintenanceDraft.current = null;
-    setVerification(null);
+    check.dismiss();
     const id =
       edit?.op === "repeat" || (retry && !retry.freshSession)
         ? null
@@ -645,7 +351,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       signal: controller.signal,
       generation: generation.current,
       // A newer attempt invalidates status responses from an earlier turn.
-      traceGeneration: ++traceGeneration.current,
+      traceGeneration: recording.begin(),
       session: session.current,
     };
   }
@@ -663,35 +369,20 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     attempt.session = opened;
     session.current = opened;
     setHasSession(true);
-    setTrace(opened.trace ?? null);
-    checkCapture(opened.trace);
+    const refusal = recording.confirm(opened.trace);
+    if (refusal) setNotice({ message: refusal, tone: "info" });
     const lifetime = opened.expires_in * 1000;
-    expiresAt.current = Date.now() + lifetime;
+    expiresAt.current = timeIn(lifetime);
     expiry.current = setTimeout(expireSession, lifetime);
   }
 
   /** A background tab or a sleeping computer can hold the timer back. */
   function endIfDue(question?: string) {
-    if (Date.now() < expiresAt.current) return false;
+    if (!isPast(expiresAt.current)) return false;
     // One more click sends the question as a new search.
     if (question) stoppedDraft.current ??= { text: question };
     expireSession();
     return true;
-  }
-
-  function checkCapture(status: TraceStatus | undefined) {
-    const enabled = !!status?.enabled;
-    if (enabled && !captureChoice) throw new Error("unexpected_capture");
-    if (enabled || !captureChoice) return;
-    const refusal = status?.capture_status;
-    if (refusal === "visitor_limit") {
-      setNotice({ message: (m) => m.traceVisitorLimit, tone: "info" });
-    } else if (refusal === "session_limit" || refusal === "unavailable") {
-      setNotice({ message: (m) => m.traceNotStarted, tone: "info" });
-    } else {
-      throw new Error("capture_not_confirmed");
-    }
-    setCaptureChoice(false);
   }
 
   /** The new page has an empty box. What was typed goes before what was sent. */
@@ -732,7 +423,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       attempt.replay ? 0 : undefined,
       attempt.signal,
       // The public entry counts what a guest sends, unless the site is busy.
-      previousAccess.current?.mode === "private",
+      access.info?.mode === "private",
     );
   }
 
@@ -744,7 +435,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     // Without a reply, the visitor gets the question back.
     if (!("reply" in sent) && !attempt.edit) setDraft(attempt.text);
     if ("uncommitted" in sent) {
-      applyTurnTrace(current, sent.trace, attempt.traceGeneration);
+      recording.update(current, sent.trace, attempt.traceGeneration);
       setRetryQuery(retryOf(attempt, sent.recoveryAttempt));
       setRetryAt(null);
       setError((m) => m.turnUnavailable);
@@ -778,7 +469,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     );
     activeExport.current = exportSnapshot;
     current.version = reply.version;
-    applyTurnTrace(current, reply.trace, attempt.traceGeneration);
+    recording.update(current, reply.trace, attempt.traceGeneration);
     setClock(reply.context_used.reference_date);
     const id = String(++nextMessageId.current);
     const cited =
@@ -799,12 +490,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       },
     ]);
     if (cited) {
-      overviewTargets.current.set(id, {
+      overviews.request(id, {
         session: current,
         version: reply.version,
         cited,
       });
-      void loadOverview(id);
     }
   }
 
@@ -814,7 +504,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   ): ReportInteraction | undefined {
     if (!interaction) return undefined;
     return (action) =>
-      session.current === current
+      isOpen(current)
         ? reportInteraction(action, current.token, version, interaction)
         : Promise.reject(new Error("interaction_session_ended"));
   }
@@ -824,18 +514,16 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     // Expiry invalidates failed replies as well as successful ones.
     if (isStale(attempt)) return undefined;
     const current = attempt.session;
-    if (current) applyTurnTrace(current, traceOf(err), attempt.traceGeneration);
-    if (isVerificationRequired(err) && accessInfo?.mode === "anonymous") {
+    if (current)
+      recording.update(current, traceOf(err), attempt.traceGeneration);
+    if (isVerificationRequired(err) && access.info?.mode === "anonymous") {
       holdForVerification(attempt);
       return false;
     }
-    const { recovery, message } = classifySearchError(
-      err,
-      previousAccess.current,
-    );
+    const { recovery, message } = classifySearchError(err, access.info);
     offerRecovery(attempt, err, recovery);
     const declined = !current && isRecordingDeclined(err);
-    if (declined) setCaptureChoice(false);
+    if (declined) trace.setChosen(false);
     setNotice({
       message: declined
         ? (m) => `${localize(message, m)} ${m.traceDidNotStart}`
@@ -853,133 +541,59 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const { text, edit } = attempt;
     const isReset = recovery === "reset";
     if (!edit && (isReset || isPublicEntryMaintenance(err))) {
-      if (isReset) stoppedDraft.current = { text };
+      if (isReset) keepStopped({ text });
       else maintenanceDraft.current = heldDraft(attempt);
       setDraft(text);
     }
     if (isReset) setMustReset(true);
     else if (!isRefusedAsWritten(err)) setRetryQuery(retryOf(attempt));
     const wait = busyRetryAfter(err);
-    setRetryAt(wait === null ? null : Date.now() + wait * 1000);
-    if (err instanceof ApiError && err.status === 410) recheckAccess();
+    setRetryAt(wait === null ? null : timeIn(wait * 1000));
+    if (err instanceof ApiError && err.status === 410) access.recheck();
   }
 
   function holdForVerification(attempt: Attempt) {
-    const { id, text, edit, retry, replay } = attempt;
+    const { id, text, edit, retry, replay, agent: toAgent } = attempt;
     const conversation = messages.length > (retry ? 1 : 0);
-    if (!conversation)
+    if (!conversation) {
       setMessages((prev) =>
         prev.filter((message) =>
           retry ? message.role !== "user" : message.id !== id,
         ),
       );
-    requireVerification(
-      conversation,
-      edit ? undefined : text,
-      !!edit,
-      !replay,
-      attempt.agent,
-    );
-  }
-
-  function setOverview(id: string, overview: OverviewView) {
-    setMessages((prev) =>
-      prev.map((message) =>
-        message.id === id ? { ...message, overview } : message,
-      ),
-    );
-  }
-
-  // The website allows one overview per turn. It runs beside the next turn,
-  // so it never sets the turn's busy flag; a reset or expiry discards it.
-  async function loadOverview(id: string) {
-    const target = overviewTargets.current.get(id);
-    if (!target) return;
-    const locale = getLocale();
-    const ownerGeneration = generation.current;
-    const isCurrent = () =>
-      generation.current === ownerGeneration &&
-      session.current === target.session;
-    setOverview(id, { state: "loading" });
-    try {
-      const sent = await retryWhileBusy(
-        () => {
-          // A newer version ends the offer of a summary for this one.
-          if (target.session.version !== target.version)
-            throw new Error("overview_superseded");
-          return request<unknown>(
-            "/api/overview",
-            { version: target.version, locale },
-            target.session.token,
-            "POST",
-            55_000,
-          );
-        },
-        isCurrent,
-        BUSY_RETRY_ATTEMPTS,
-      );
-      if (sent === null || !isCurrent()) return;
-      const overview = decodeOverview(sent, target.version, target.cited);
-      overviewTargets.current.delete(id);
-      setOverview(
-        id,
-        overview.status === "ok"
-          ? { state: "ready", sentences: overview.sentences }
-          : {
-              state: "failed",
-              message: (m) => m.overviewUnavailable,
-              retry: false,
-            },
-      );
-    } catch (err) {
-      if (!isCurrent()) return;
-      // Only a request the website did not accept can be sent again.
-      const maintenance = isPublicEntryMaintenance(err);
-      const retry =
-        maintenance || (err instanceof ApiError && err.status === 429);
-      if (!retry) overviewTargets.current.delete(id);
-      setOverview(id, {
-        state: "failed",
-        message: maintenance
-          ? maintenanceMessage(err)
-          : retry
-            ? (m) => m.overviewBusy
-            : (m) => m.overviewUnavailable,
-        retry,
-      });
+      if (!edit) setDraft(text);
     }
+    check.require({
+      interrupted: conversation,
+      condition: !!edit,
+      allowAutomatic: !replay,
+      query: edit ? undefined : text,
+      agent: toAgent,
+    });
   }
 
   return {
     messages,
-    retryOverview: (id: string) => void loadOverview(id),
+    retryOverview: overviews.retry,
     canExportSnapshot: (snapshot: ResultExportSnapshot) =>
       session.current !== null && activeExport.current === snapshot,
     isRunning,
     stopWaiting,
-    canRestartStoppedTurn: stoppedDraft.current !== null,
+    canRestartStoppedTurn: canRestart,
     waiting,
     isResetting,
-    captureChoice,
-    setCaptureChoice,
     trace,
-    traceError,
-    isTraceBusy,
-    captureBlocked,
     hasSession,
-    withdrawCapture,
+    withdrawTrace: () => {
+      if (session.current && !resetting.current)
+        void recording.withdraw(session.current);
+    },
     notice,
     mustReset,
     clock,
     epoch,
     access,
-    accessMaintenance,
-    accessInfo,
-    verification,
     draft,
-    retryVerification,
-    confirmVerification,
-    cancelVerification,
     canRetry: retryQuery !== null,
     retryText: retryQuery?.edit ? undefined : retryQuery?.text,
     retryAt: retryQuery !== null ? retryAt : null,
@@ -994,6 +608,5 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       submit(query, undefined, undefined, false, { agent: "search" }),
     editConditions: (edit: ConditionEdit, label: LocalizedText) =>
       submit(label, undefined, edit),
-    recheckAccess,
   };
 }

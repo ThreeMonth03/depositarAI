@@ -20,7 +20,6 @@ const complexityCeilings = {
   "src/result-notices.tsx": 21,
   "src/result-overview.tsx": 14,
   "src/search-results.tsx": 40,
-  "src/search/session.ts": 16,
 };
 
 export default defineConfig(
