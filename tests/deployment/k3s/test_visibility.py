@@ -88,13 +88,13 @@ class VisibilityTests(unittest.TestCase):
         ):
             return watchdog.run({"root": self.root}, watchdog.CHECK)
 
-    def run_cli(self, *arguments, command="withdrawals"):
+    def run_cli(self, *arguments, command="withdrawals", **settings):
         root = repository_root()
         launcher = root / "scripts/depositarai.py"
         stdout, stderr = StringIO(), StringIO()
         with TemporaryDirectory() as temporary:
             config = Path(temporary) / "config.json"
-            config.write_text(json.dumps({"root": temporary}))
+            config.write_text(json.dumps({"root": temporary, **settings}))
             argv = [str(launcher), command, str(config), *arguments]
             with (
                 patch.object(sys, "argv", argv),
@@ -115,6 +115,32 @@ class VisibilityTests(unittest.TestCase):
             )
         self.assertEqual(0, code)
         self.assertEqual("checked", json.loads(output)["status"])
+
+    def test_hourly_check_reports_an_unreadable_certificate_without_secrets(
+        self,
+    ):
+        with (
+            patch.object(
+                visibility, "public_names", return_value=set(CATALOG.values())
+            ),
+            patch.object(
+                subprocess,
+                "run",
+                side_effect=subprocess.CalledProcessError(
+                    1, "private", stderr=b"private"
+                ),
+            ),
+        ):
+            code, output, errors = self.run_cli(
+                watchdog.CHECK, kubeconfig="private"
+            )
+        self.assertEqual((code, errors), (0, ""))
+        self.assertNotIn("private", output)
+        report = json.loads(output)
+        self.assertEqual(report["status"], "checked")
+        self.assertEqual(
+            report["kubeconfig"], {"code": "refresh_certificate_unavailable"}
+        )
 
     def test_the_handbook_withdraws_with_either_hourly_unit(self):
         page = (PAGES / "withdraw-a-dataset.md").read_text()

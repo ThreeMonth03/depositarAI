@@ -55,6 +55,7 @@ from depositarai.operations.metadata_sync import (
     sync,
     visibility,
 )
+from depositarai.operations.shared import openssl
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
@@ -1092,12 +1093,24 @@ class RefreshFixture(unittest.TestCase):
         self.set_window(day, minute)
         return refresh.run(self.cfg, rollback=rollback)
 
-    def run_cli(self, *args):
+    def run_cli(self, *args, client=b"token"):
         path = self.root / "config.json"
         path.write_text(json.dumps(self.cfg))
         output = StringIO()
+        run = refresh_cluster.subprocess.run
+
+        def kubectl(command, **options):
+            if command[5:7] == ["config", "view"]:
+                return SimpleNamespace(stdout=client)
+            return run(command, **options)
+
         with (
             patch.object(sys, "argv", ["k3s-refresh", str(path), *args]),
+            patch.object(
+                refresh_cluster.subprocess,
+                "run",
+                side_effect=kubectl,
+            ),
             patch.object(
                 refresh.refresh_status,
                 "STATUS_FILE",
@@ -1360,6 +1373,9 @@ class RefreshTests(RefreshFixture):
             },
         )
         self.assertIsNone(report["last_refresh"])
+        self.assertEqual(
+            report["kubeconfig"], {"code": "refresh_token_no_expiry"}
+        )
         self.assertFalse((self.root / refresh.STATE).exists())
         self.assertEqual([], self.patches)
         self.tls_check.assert_called_once_with(self.cluster, self.cfg)
@@ -1393,6 +1409,25 @@ class RefreshTests(RefreshFixture):
             },
         )
         self.assertNotEqual(report["live"]["catalog_day"], self.state()["day"])
+
+    def test_preflight_reads_the_current_copy_even_without_a_nightly_run(self):
+        self.set_window()
+        with (
+            patch.object(refresh_cluster, "datetime", self.clock),
+            patch.object(
+                openssl, "expiry", return_value=self.wall + timedelta(days=30)
+            ),
+            patch.object(openssl, "certificates", return_value=[b"leaf"]),
+        ):
+            code, report = self.run_cli("--preflight", client=b"bGVhZg==")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            report["kubeconfig"],
+            {
+                "code": "refresh_certificate_expiring",
+                "days_left": 30,
+            },
+        )
 
     def test_scheduled_refresh_refuses_before_writing_a_journal(self):
         self.set_window()
@@ -1433,6 +1468,15 @@ class RefreshTests(RefreshFixture):
                             "status": status,
                             "reason": "outside_start_window",
                             "idle_api": "skipped",
+                            **(
+                                {
+                                    "kubeconfig": {
+                                        "code": "refresh_token_no_expiry"
+                                    }
+                                }
+                                if args
+                                else {}
+                            ),
                         },
                     ),
                     self.run_cli(*args),
@@ -1454,7 +1498,17 @@ class RefreshTests(RefreshFixture):
             },
             result,
         )
-        self.assertEqual((1, {**result, "status": "failed"}), scheduled)
+        self.assertEqual(
+            (
+                1,
+                {
+                    **result,
+                    "status": "failed",
+                    "kubeconfig": {"code": "refresh_token_no_expiry"},
+                },
+            ),
+            scheduled,
+        )
         self.assertEqual([], self.probes)
         self.assertFalse((self.root / refresh.STATE).exists())
 

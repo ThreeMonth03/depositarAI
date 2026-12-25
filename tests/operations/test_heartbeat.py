@@ -230,6 +230,31 @@ def test_a_wrong_setting_is_reported(server, run, monkeypatch, site, code):
     assert server.pings == [(f"/{PING_ID}/fail", code)]
 
 
+def test_an_expiring_copy_reaches_healthchecks(run, monkeypatch, tmp_path):
+    monkeypatch.setattr(refresh_status, "STATUS_FILE", tmp_path / "result")
+    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
+    pings = []
+
+    def fetch(url, method, body):
+        pings.append((url, method, json.loads(body)))
+        return 200, "text/plain", b"OK"
+
+    monkeypatch.setattr(heartbeat, "fetch", fetch)
+    code = "refresh_certificate_expiring"
+    refresh_status.record(
+        {"status": "unchanged", "kubeconfig": {"code": code, "days_left": 30}}
+    )
+    result = run("refresh")
+    assert (result.status, result.code, result.delivery) == (
+        1,
+        code,
+        "delivered",
+    )
+    assert pings == [
+        (PING_URL + "/fail", "POST", {"code": code, "help": heartbeat.HELP})
+    ]
+
+
 def test_the_refresh_result_is_reported(server, run, monkeypatch, tmp_path):
     status_file = tmp_path / "last-run.json"
     monkeypatch.setattr(refresh_status, "STATUS_FILE", status_file)
@@ -354,5 +379,5 @@ def test_the_installed_unit_runs_each_check(url_file, name):
     assert result.stderr == ""
     report = json.loads(result.stdout)
     assert report["delivery"] == "ValueError"
-    assert re.fullmatch("ok|refresh_[a-z]+", report["code"])
+    assert re.fullmatch("ok|refresh_[a-z_]+", report["code"])
     assert PING_ID not in result.stdout

@@ -37,10 +37,13 @@ from depositarai.operations.deployment.install import (
     nightly,
     run,
 )
+from depositarai.operations.deployment.refresh import cluster
+from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release import settings, units
 from depositarai.operations.metadata_sync import cache
+from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
 from depositarai.transport.http import HTTPResponse
@@ -746,9 +749,91 @@ def later(machine, days):
             return datetime.now(tz) + timedelta(days)
 
     machine.days = days
-    with patch.object(inputs, "datetime", Later):
+    with (
+        patch.object(inputs, "datetime", Later),
+        patch.object(cluster, "datetime", Later),
+        patch.object(nightly.status, "datetime", Later),
+    ):
         yield
     machine.days = 0
+
+
+@pytest.mark.parametrize("embedded", [True, False])
+def test_renewed_server_leaves_the_refresh_copy_expiring(
+    machine, refresh_config, folder, tmp_path, capsys, embedded
+):
+    def issue():
+        return openssl.run(
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-subj",
+            "/CN=fixture",
+            "-days",
+            "365",
+            "-keyout",
+            os.devnull,
+        )
+
+    def view(words, _options):
+        assert words[1:10] == [
+            "--kubeconfig",
+            str(config_file),
+            "--namespace",
+            cluster.NAMESPACE,
+            "config",
+            "view",
+            "--minify",
+            "--flatten",
+            "--raw",
+        ]
+        user = json.loads(Path(words[2]).read_bytes())["users"][0]["user"]
+        if "client-certificate-data" in user:
+            return user["client-certificate-data"].encode()
+        return base64.b64encode(
+            (config_file.parent / user["client-certificate"]).read_bytes()
+        )
+
+    config_file = tmp_path / "kubeconfig"
+    copy_file = tmp_path / "copy"
+    copy_file.write_bytes(issue())
+    user = (
+        {
+            "client-certificate-data": base64.b64encode(
+                copy_file.read_bytes()
+            ).decode()
+        }
+        if embedded
+        else {"client-certificate": copy_file.name}
+    )
+    config_file.write_text(json.dumps({"users": [{"user": user}]}))
+    with patch.dict(os.environ, KUBECONFIG=str(config_file)):
+        installed(refresh_config)
+    config = folder / nightly.SETTINGS
+    server = tmp_path / "server"
+    with later(machine, 345):
+        server.write_bytes(issue())
+        assert not inputs.ends(server.read_bytes(), timedelta(days=90))
+        assert inputs.ends(copy_file.read_bytes(), timedelta(days=30))
+        capsys.readouterr()
+        with (
+            patch.object(refresh, "run", return_value={"status": "unchanged"}),
+            patch.object(machine, "kubectl_", side_effect=view),
+            patch.dict(os.environ, KUBECONFIG=str(server)),
+        ):
+            assert refresh.main([str(config), "--scheduled"]) == 0
+        output = capsys.readouterr()
+        report = json.loads(output.out)
+        assert report["status"] == "unchanged"
+        assert report["kubeconfig"] == {
+            "code": "refresh_certificate_expiring",
+            "days_left": 20,
+        }
+        record = json.loads(nightly.status.STATUS_FILE.read_bytes())
+        assert record["kubeconfig"] == report["kubeconfig"]
+        assert nightly.status.check() == "refresh_certificate_expiring"
 
 
 def test_two_runs_a_year_keep_all_certificates(machine, folder):

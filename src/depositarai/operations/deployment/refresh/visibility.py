@@ -19,6 +19,9 @@ from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
+from depositarai.operations.deployment.refresh.cluster import (
+    inspect_kubeconfig,
+)
 from depositarai.operations.deployment.refresh.record import (
     SlotPendingError,
     require_clear_journal,
@@ -328,9 +331,11 @@ def main():
             action.add_argument("--dataset-id", required=True)
     args = parser.parse_args()
     progress = refresh_status.Progress()
+    config = None
     try:
+        config = strict_json(args.config.read_bytes())
         report = run(
-            strict_json(args.config.read_bytes()),
+            config,
             args.command,
             getattr(args, "dataset_id", None),
             progress,
@@ -349,6 +354,12 @@ def main():
         subprocess.SubprocessError,
     ) as error:
         report = blocked(error, progress.stage)
+    if (
+        args.command == CHECK
+        and isinstance(config, dict)
+        and "kubeconfig" in config
+    ):
+        report = {**report, "kubeconfig": inspect_kubeconfig(config)}
     failed = report["status"] in {"anomaly", "failed", "incomplete"} or (
         report["status"] == "skipped" and args.command != CHECK
     )

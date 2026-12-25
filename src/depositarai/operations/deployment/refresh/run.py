@@ -38,6 +38,7 @@ from depositarai.operations.deployment.refresh.cluster import (
     APIStatusError,
     Cluster,
     check,
+    inspect_kubeconfig,
     remaining,
 )
 from depositarai.operations.deployment.refresh.record import (
@@ -813,6 +814,23 @@ def run(
         )
 
 
+def _failed(error: Exception, stage: str):
+    result: dict[str, Any] = {
+        "status": "failed",
+        "reason": "k3s_refresh_blocked",
+        "stage": stage,
+        "exception": type(error).__name__,
+        **failures.known_failure_diagnostic(error),
+    }
+    if isinstance(error, (CatalogBuildError, SlotPendingError)):
+        result["error_code"] = str(error)
+    if isinstance(error, APIStatusError):
+        result["http_status"] = error.http_status
+    if subcommand := getattr(error, "kubectl_subcommand", None):
+        result["kubectl_subcommand"] = subcommand
+    return result
+
+
 def main(argv: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
@@ -826,6 +844,7 @@ def main(argv: Sequence[str] | None = None):
     args = parser.parse_args(argv)
     progress = refresh_status.Progress()
     exit_code = 0
+    config = None
     try:
         config = strict_json(args.config.read_bytes())
         if args.preflight:
@@ -843,22 +862,16 @@ def main(argv: Sequence[str] | None = None):
         exit_code = int(args.preflight)
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
-        result = {
-            "status": "failed",
-            "reason": "k3s_refresh_blocked",
-            "stage": progress.stage,
-            "exception": type(error).__name__,
-            **failures.known_failure_diagnostic(error),
-        }
-        if isinstance(error, (CatalogBuildError, SlotPendingError)):
-            result["error_code"] = str(error)
-        if isinstance(error, APIStatusError):
-            result["http_status"] = error.http_status
-        if subcommand := getattr(error, "kubectl_subcommand", None):
-            result["kubectl_subcommand"] = subcommand
+        result = _failed(error, progress.stage)
         exit_code = 1
     if not args.preflight:
         result = {**result, **progress.details()}
+    if (
+        (args.preflight or args.record_scheduled_result)
+        and isinstance(config, dict)
+        and "kubeconfig" in config
+    ):
+        result = {**result, "kubeconfig": inspect_kubeconfig(config)}
     result = {**result, **refresh_policy.next_step(result)}
     if args.record_scheduled_result:
         result = refresh_status.record(result)
