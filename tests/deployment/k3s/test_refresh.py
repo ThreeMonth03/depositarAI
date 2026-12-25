@@ -11,8 +11,10 @@ import time
 import unittest
 from configparser import ConfigParser
 from contextlib import closing, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from io import StringIO
+from itertools import chain, repeat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -837,6 +839,22 @@ class RefreshFixture(unittest.TestCase):
 
 
 class RefreshTests(RefreshFixture):
+    def test_refresh_validates_the_active_catalog_once_before_sync(self):
+        active = self.cfg["seed"]["manifest"]
+        self.extent(EXTENT_A)
+        self.rows[0]["internal_note"] = "new"
+        with patch.object(
+            CatalogBundle, "load", wraps=CatalogBundle.load
+        ) as load:
+            result = self.run_window()
+        self.assertEqual(result["status"], "unchanged")
+        reads = [
+            call
+            for call in load.call_args_list
+            if call.kwargs["expected_manifest_sha256"] == active
+        ]
+        self.assertEqual(len(reads), 1)
+
     def test_read_only_preflight_does_not_start_a_refresh(self):
         code, report = self.run_cli("--preflight")
         self.assertEqual(0, code)
@@ -2081,14 +2099,14 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
         # Exercise the writer after proving the production guard rejects it.
         with (
             patch.object(
-                refresh, "CatalogBundle", wraps=CatalogBundle
-            ) as reader,
+                CatalogBundle, "load", wraps=CatalogBundle.load
+            ) as load,
             patch.object(vectors, "_admit", return_value=self.document_count),
         ):
-            reader.load.side_effect = [
-                SimpleNamespace(embedding_identity=None),
-                DEFAULT,
-            ]
+            load.side_effect = chain(
+                [replace(self.bundle, embedding_identity=None)],
+                repeat(DEFAULT),
+            )
             result = self.run_window(day=16)
         self.assertEqual("refreshed", result["status"])
         self.assertEqual(0, result["reused_documents"])

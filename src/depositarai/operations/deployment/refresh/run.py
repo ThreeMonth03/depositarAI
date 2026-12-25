@@ -16,7 +16,6 @@ from uuid import uuid4
 
 from depositarai import private_io
 from depositarai.catalog.build.identity import RECIPE_VERSION
-from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations import refresh_policy
 from depositarai.operations.catalog import (
@@ -53,7 +52,10 @@ from depositarai.operations.deployment.release.verify import (
     version_matches,
 )
 from depositarai.operations.metadata_sync import sync
-from depositarai.operations.metadata_sync.storage import CatalogTarget
+from depositarai.operations.metadata_sync.storage import (
+    Baseline,
+    CatalogTarget,
+)
 from depositarai.operations.shared import source_identity
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
@@ -659,10 +661,8 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     active = state["active"]
     check(active["revision"] == revision)
     cluster.verify_route(active, state["service_uid"])
-    bundle = CatalogBundle.load(
-        Path(active["bundle_path"]),
-        expected_manifest_sha256=active["manifest"],
-    )
+    baseline = Baseline(Path(active["bundle_path"]), active["manifest"])
+    bundle = baseline.catalog
     current = chunks.embedding_identity(cfg["embedding"])
     if bundle.embedding_identity not in (None, current):
         return {
@@ -685,7 +685,7 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     with reader.reading(cluster, cfg, active) as read_files:
         report = sync.sync(
             CatalogTarget(cache, RECIPE_VERSION, current),
-            baseline=(active["bundle_path"], active["manifest"]),
+            baseline=baseline,
             force=True,
             carry_profiles=True,
             read_files=read_files,

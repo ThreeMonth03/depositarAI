@@ -182,16 +182,14 @@ def _open_run(runs_fd):
 
 
 def _baseline(value):
-    if value is None:
-        return None
+    if value is None or isinstance(value, storage.Baseline):
+        return value
     if not isinstance(value, tuple) or len(value) != 2:
         raise storage.SyncError(
             "baseline must be (bundle_path, manifest_sha256)"
         )
     path, manifest = value
-    return CatalogBundle.load(
-        storage.real_path(path), expected_manifest_sha256=manifest
-    )
+    return storage.Baseline(Path(path), manifest)
 
 
 def _observation(kind, snapshot_sha256, run_id, interval=(None, None)):
@@ -1005,8 +1003,8 @@ def sync(
 ):
     """Stage an immutable snapshot, bundle, and change report.
 
-    Pass a baseline as (sealed_bundle_path, manifest_sha256). ``read_files``
-    can add texts to the carried ones, in what is left of the download time.
+    Pass a baseline as (path, manifest_sha256) or a verified Baseline.
+    ``read_files`` can add texts in the remaining download time.
     """
     options.check_ttl(ttl_seconds)
     if type(force) is not bool:
@@ -1023,10 +1021,11 @@ def sync(
             "offline snapshot and network fetch are mutually exclusive"
         )
     # Refuse bad active identity before any network request.
-    before = _baseline(baseline)
+    baseline = _baseline(baseline)
+    before = baseline.catalog if baseline else None
     routed_bundle = (
-        (Path(baseline[0]), before)
-        if carry_profiles and baseline is not None and before is not None
+        (baseline.path, baseline.catalog)
+        if carry_profiles and baseline is not None
         else None
     )
     started = time.monotonic()
