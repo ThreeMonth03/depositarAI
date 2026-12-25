@@ -117,7 +117,7 @@ feedback** has the searches, requests for AI summaries, clicks and ratings.
     ```
 
     Most searches have two lines, from `web` and from `conversation-api`. If you are sure that this
-    is the question, copy its `session_id`. If nothing fits, go on with [your
+    is the question, copy its `session_id` and its time. If nothing fits, go on with [your
     answer](#answer-the-person).
 
     **Never type a name or a number of the person,** because Loki writes your query into its own
@@ -125,15 +125,17 @@ feedback** has the searches, requests for AI summaries, clicks and ratings.
     time. A telephone number or an e-mail address shows as `[PHONE]` or `[EMAIL]`, and you can look
     for that.
 
-2. **Look at everything that belongs to it.** This shows the searches, requests
-   for AI summaries, clicks and ratings of the whole conversation:
+2. **Find the whole conversation.** So far, you have only one line of it. A conversation lasts at
+    most 30 minutes, so set the time anew: from one hour before this question to one hour after it.
+    This shows all its searches, requests for AI summaries, clicks and ratings:
 
     ```text
     {job=~".+"} |= "<session_id>"
     ```
 
-    Copy each `request_id` too, and join all of them with `|`. Then look for this list in **Access
-    and abuse** as well, where the entry may have written about the same requests:
+    Copy each `request_id`, and join all of them with `|`. Look for this list in **Questions and
+    feedback** and then in **Access and abuse**, where the entry may have written about the same
+    requests. Write down how many lines each of the two shows:
 
     ```text
     {job=~".+"} |~ "<session_id>|<request_id>|<request_id>"
@@ -151,8 +153,9 @@ Wait until the search is 90 minutes old, because the site itself keeps the conve
 If the person has shared the search with you, also [delete that
 record](../reference/logs.md#read-a-record).
 
-1. **Delete the log files first,** because the collector can read them again when it restarts. Set
-   `ids` to the list from above. The second command prints each file that has one of them:
+1. **Delete the log files first,** because the collector can read them again when it restarts. On
+   the host, set the [names in the commands](../operations.md#names-in-the-commands), and `ids` to
+   the list from above. The second command prints each file that has one of them:
 
     ```sh
     ids='<session_id>|<request_id>|<request_id>'
@@ -165,32 +168,39 @@ record](../reference/logs.md#read-a-record).
     next release. For `conversation-api-<slot>`, delete the Pod. **Go on only if** the command
     prints nothing.
 
-2. **Delete the lines in Loki.** Open a way to it, and leave the command running:
+2. **Delete the lines in both Lokis.** The first one has **Questions and feedback**, and the second
+    one **Access and abuse**. Open a way to each, in a terminal of its own with the same names, and
+    leave both commands running:
 
     ```sh
     kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-qa" 3100
     ```
 
-    In a second terminal, set `ids` again, and set `from_utc` and `to_utc` to the times of your
-    query in Grafana, for example `2026-12-21T08:00:00Z`. This must print `204`:
-
     ```sh
-    curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
-      --request POST --get http://127.0.0.1:3100/loki/api/v1/delete \
-      --data-urlencode "query={job=~\".+\"} |~ \"${ids:?}\"" \
-      --data-urlencode "start=${from_utc:?}" --data-urlencode "end=${to_utc:?}"
+    kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-access" 3101:3100
     ```
 
-    If you found lines in **Access and abuse**, do the same for these. Their Loki is the Service
-    that ends with `-obs-access`.
+    In a third terminal, set `ids` again, and set `from_utc` and `to_utc` to the two hours around
+    the question, for example `2026-12-21T08:00:00Z`. This must print `204` twice:
 
-3. **See that they are gone.** After five minutes, Grafana doesn't show the lines any more. Loki
-    deletes them from the disk one day later, and then writes how many there were. `deleted_lines`
-    must be the number that you saw in Grafana:
+    ```sh
+    for port in 3100 3101; do
+      curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
+        --request POST --get "http://127.0.0.1:$port/loki/api/v1/delete" \
+        --data-urlencode "query={job=~\".+\"} |~ \"${ids:?}\"" \
+        --data-urlencode "start=${from_utc:?}" --data-urlencode "end=${to_utc:?}"
+    done
+    ```
+
+3. **See that they are gone.** After five minutes, the search for the whole list must show nothing
+    any more in Grafana, in neither of the two. Loki deletes the lines from the disk one day later,
+    and then writes how many there were. `deleted_lines` must be the numbers that you wrote down:
 
     ```sh
     kubectl --namespace "$OBS_NAMESPACE" logs "statefulset/$OBS_RELEASE-obs-qa" --container qa \
       --since 48h | grep 'marked as processed'
+    kubectl --namespace "$OBS_NAMESPACE" logs "statefulset/$OBS_RELEASE-obs-access" \
+      --container access --since 48h | grep 'marked as processed'
     ```
 
 ### Answer the person
@@ -228,7 +238,8 @@ logs are collected again. k3s starts everything by itself. So do the first two s
 the machine off, or as soon as you see that it was off:
 
 1. Show the [maintenance page](release.md#show-the-maintenance-page).
-2. Stop the program that collects the logs. `OBS_NAMESPACE` is the namespace of the monitoring:
+2. Stop the program that collects the logs, with the [names in the
+    commands](../operations.md#names-in-the-commands):
 
     ```sh
     kubectl --namespace "$OBS_NAMESPACE" scale deployment \
@@ -334,9 +345,11 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
 2. **Redis.** There is nothing to install. Two hours after the start, both Pods must be ready, as in
    [See that it is deleted](#see-that-it-is-deleted). Delete old copies of their files yourself,
    such as `dump.rdb` or a copy from a move.
-3. **Monitoring.** Install its chart with `qa.retentionDays=1` and `access.retentionDays=1`, and
-   make a test event. Two days later, Loki must not find it any more, the log of its compactor must
-   say that it deletes, and the counts in Prometheus must still be there. Then set the real times.
+3. **Monitoring.** [Install its
+   chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
+   with `qa.retentionDays=1` and `access.retentionDays=1`, and make a test event. Two days later,
+   Loki must not find it any more, the log of its compactor must say that it deletes, and the counts
+   in Prometheus must still be there. Then set the real times.
 4. **Shared searches,** if visitors may share them: the test in step 4 of [the section
    above](#let-visitors-share-a-search).
 5. **The machine in front,** if there is one. Its proxy starts only if its own log is limited too.
