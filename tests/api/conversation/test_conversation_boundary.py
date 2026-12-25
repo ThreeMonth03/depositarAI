@@ -1002,6 +1002,65 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 200)
         self.assertEqual({}, self.line._networks)
 
+    async def test_four_visitors_from_one_or_four_networks(self):
+        # Hold both kinds of search until all four have arrived.
+        release = asyncio.Event()
+        running, plain = asyncio.Event(), asyncio.Event()
+        call = self.backend.call
+
+        async def hold(operation, payload, timeout):
+            if operation in ("scope", "retrieve"):
+                (running if operation == "scope" else plain).set()
+                await release.wait()
+            return await call(operation, payload, timeout)
+
+        self.backend.call = hold
+        for networks, expected in (
+            ("aaaa", (1, 1, 1, 1)),
+            ("abcd", (1, 3, 0, 0)),
+        ):
+            with self.subTest(networks=networks):
+                running.clear()
+                plain.clear()
+                release.clear()
+                requests = [
+                    self.queued(str(i) * 64, network * 64)
+                    for i, network in enumerate(networks)
+                ]
+                try:
+                    await running.wait()
+                    await self.waiting(expected[1])
+                    if expected[2]:
+                        await plain.wait()
+                        await asyncio.wait(
+                            requests, return_when=asyncio.FIRST_COMPLETED
+                        )
+                    # Running, waiting, searching plainly, refused.
+                    self.assertEqual(
+                        (
+                            self.line.used,
+                            len(self.line._line),
+                            int(plain.is_set()),
+                            sum(task.done() for task in requests),
+                        ),
+                        expected,
+                    )
+                finally:
+                    release.set()
+                replies = await asyncio.gather(*requests)
+                outcomes = [
+                    reply.json()["error"]["code"]
+                    if reply.status_code == 429
+                    else reply.json()["status"]
+                    for reply in replies
+                ]
+                self.assertCountEqual(
+                    outcomes,
+                    ["ok"] * (expected[0] + expected[1])
+                    + ["degraded"] * expected[2]
+                    + ["busy"] * expected[3],
+                )
+
     async def test_waiting_line_is_bounded_and_a_cancelled_waiter_leaves(self):
         task = await self.hold_owner("scope")
         waiting = [self.queued(str(n) * 64) for n in range(4)]
