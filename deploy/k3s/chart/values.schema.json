@@ -374,7 +374,7 @@
         "enabled": {"type": "boolean"},
         "files": {
           "type": "object",
-          "propertyNames": {"enum": ["per_night", "minutes", "mebibytes", "pause_seconds"]},
+          "propertyNames": {"enum": ["per_night", "reread_per_night", "minutes", "mebibytes", "pause_seconds"]},
           "additionalProperties": {"type": "integer", "minimum": 0}
         }
       }
