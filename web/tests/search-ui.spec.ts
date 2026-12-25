@@ -656,6 +656,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.locator("section.examples button").first().click();
       await expect(consent).toBeHidden();
       await expect(box).toBeFocused();
+      // An example of two lines makes the box higher.
+      await box.fill("");
 
       await trigger.click();
       await consent.check();

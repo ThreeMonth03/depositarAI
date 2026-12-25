@@ -360,11 +360,21 @@ export function goal(field: ConditionField, applied: SearchConditions): string {
     return formatParts(applied.formats).join(m.listSeparator);
   if (field === "extensions" && applied.extensions)
     return extensionParts(applied.extensions).join(m.listSeparator);
+  return "";
+}
+
+/** The same for a list, where the name of a place or a language is enough. */
+export function wantedLabel(
+  field: ConditionField,
+  applied: SearchConditions,
+): string {
+  const wanted = goal(field, applied);
+  if (wanted) return wanted;
   if (field === "place") return placeConditionLabel(applied.place) ?? "";
   return catalogChips(applied)
     .filter(({ group }) => group.startsWith(field + "_"))
     .map(({ label }) => label())
-    .join(m.listSeparator);
+    .join(getMessages().listSeparator);
 }
 
 export function stateParts(

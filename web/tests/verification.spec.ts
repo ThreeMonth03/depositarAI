@@ -613,17 +613,24 @@ test("retrying a failed verification preserves the edited draft for manual submi
   expect(turns).toEqual([edited]);
 });
 
+/** page.clock would also hide that the visitor comes back from a check. */
+async function holdTime(page: Page, start: number) {
+  await page.addInitScript((time) => {
+    Date.now = () => Number(sessionStorage.getItem("testTime") ?? time);
+  }, start);
+  return (time: number) =>
+    page.evaluate((value) => {
+      sessionStorage.setItem("testTime", String(value));
+    }, time);
+}
+
 for (const delay of [119_000, 120_000, 601_000]) {
   test(`verification return after ${delay / 1000}s follows the two-minute replay window`, async ({
     page,
   }) => {
     const now = Date.now();
     const proof = "/.within.website/x/cmd/anubis/api/pass-challenge";
-    // Keep real Navigation Timing entries and vary only the replay clock.
-    await page.addInitScript((initialTime) => {
-      Date.now = () =>
-        Number(sessionStorage.getItem("replayTestTime") ?? initialTime);
-    }, now);
+    const setTime = await holdTime(page, now);
     const visits = await stubVerification(page, (route) =>
       route.fulfill({
         status: 403,
@@ -640,11 +647,7 @@ for (const delay of [119_000, 120_000, 601_000]) {
     await search(page, query);
     const proofLink = page.getByRole("link", { name: "驗證完成" });
     await expect(proofLink).toBeVisible();
-    await page.evaluate(
-      (returnTime) =>
-        sessionStorage.setItem("replayTestTime", String(returnTime)),
-      now + delay,
-    );
+    await setTime(now + delay);
     await proofLink.click();
     await expect(page).toHaveURL(/\/$/);
     await expect(input(page)).toBeEnabled();
@@ -741,6 +744,7 @@ async function holdReplay(page: Page) {
     });
     Object.assign(locks, {
       request: async (...args: Parameters<typeof claim>) => {
+        document.documentElement.dataset.replay = "waiting";
         await granted;
         const claimed: unknown = await claim(...args);
         document.documentElement.dataset.replay = "decided";
@@ -764,14 +768,14 @@ test("the replay window can close while waiting for the lock", async ({
   await stubVerification(page);
   const turns = await refuseFirstSession(page);
   const now = Date.now();
-  await page.clock.setFixedTime(now);
+  const setTime = await holdTime(page, now);
   await page.goto("/");
   const visit = page.waitForRequest("**/verify");
   await search(page, "水質");
   await visit;
   await expect(page).toHaveURL(/\/$/);
-  await expect(input(page)).toBeEnabled();
-  await page.clock.setFixedTime(now + 121_001);
+  await expect(page.locator("html")).toHaveAttribute("data-replay", "waiting");
+  await setTime(now + 121_001);
   await decideReplay();
   await expect(input(page)).toHaveValue("水質");
   expect(turns).toEqual([]);
@@ -779,16 +783,13 @@ test("the replay window can close while waiting for the lock", async ({
 
 test("opening a session can outlast the replay window", async ({ page }) => {
   const now = Date.now();
-  await page.clock.setFixedTime(now);
+  const setTime = await holdTime(page, now);
   await stubVerification(page);
   const turns = await refuseFirstSession(page);
-  let first = true;
+  let sessions = 0;
   await page.route("**/api/session", async (route) => {
-    if (first) {
-      first = false;
-      return requireVerification(route);
-    }
-    await page.clock.setFixedTime(now + 120_000);
+    if (++sessions === 1) return requireVerification(route);
+    await setTime(now + 120_000);
     return session(route, "verification-test");
   });
   await page.goto("/");
@@ -798,6 +799,7 @@ test("opening a session can outlast the replay window", async ({ page }) => {
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("水質");
   await expect(page.locator(".message.user")).toHaveCount(0);
+  expect(sessions).toBe(2);
   expect(turns).toEqual([]);
 });
 
