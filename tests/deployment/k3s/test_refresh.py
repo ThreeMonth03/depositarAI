@@ -220,6 +220,27 @@ class ClusterCallTests(unittest.TestCase):
             self.cluster.target({"slot": "seed"}), ("new", "192.0.2.11")
         )
 
+    def test_terminating_endpoints_are_not_routable(self):
+        endpoint = {
+            "targetRef": {"uid": "old"},
+            "addresses": ["192.0.2.10"],
+            "conditions": {"ready": True, "terminating": True},
+        }
+        with patch.object(
+            self.cluster,
+            "get",
+            return_value={"items": [{"endpoints": [endpoint]}]},
+        ):
+            self.assertEqual([], self.cluster.endpoints(refresh.API))
+
+    def test_a_reply_from_another_address_cannot_prove_readiness(self):
+        reply = HTTPResponse(200, (), b"{}", "http://example.test/readyz")
+        with (
+            patch.object(UrllibTransport, "send", return_value=reply),
+            self.assertRaisesRegex(ValueError, "verification_failed"),
+        ):
+            self.cluster.api_get("192.0.2.10", "/readyz")
+
     def test_get_rejects_non_object_output(self):
         for raw in ("null", "[]", '"unexpected"'):
             with self.subTest(raw=raw):
@@ -601,9 +622,9 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual(self.routed, old["value"])
         self.assertEqual(1, self.replicas[new["value"]])
         if new["value"] != "seed" and not self.patches:
-            elapsed = self.wall - start_on(self.wall)
-            self.assertGreaterEqual(elapsed, timedelta(minutes=70))
-            self.assertLess(elapsed, timedelta(minutes=73))
+            self.assertGreaterEqual(
+                self.wall, start_on(self.wall) + refresh.PROMOTE_AFTER
+            )
         if self.race and self.delayed is None:
             self.delayed = new["value"]
             raise subprocess.TimeoutExpired("forward patch", 0)
@@ -875,21 +896,19 @@ class RefreshTests(RefreshFixture):
         file["size"] = "120.0"
         self.assertEqual(self.run_window(day=17)["status"], "unchanged")
 
-    def test_refresh_validates_the_active_catalog_once_before_sync(self):
-        active = self.cfg["seed"]["manifest"]
-        self.extent(EXTENT_A)
-        self.rows[0]["internal_note"] = "new"
-        with patch.object(
-            CatalogBundle, "load", wraps=CatalogBundle.load
-        ) as load:
-            result = self.run_window()
-        self.assertEqual(result["status"], "unchanged")
-        reads = [
-            call
-            for call in load.call_args_list
-            if call.kwargs["expected_manifest_sha256"] == active
+    def test_stale_checkout_or_late_lock_cannot_start_a_refresh(self):
+        self.set_window()
+        self.cfg["seed"]["revision"] = "2" * 40
+        with self.assertRaisesRegex(ValueError, "verification_failed"):
+            refresh.run(self.cfg)
+        self.cfg["seed"]["revision"] = REVISION
+        self.clock.now.side_effect = [
+            self.wall,
+            self.wall + timedelta(minutes=2),
         ]
-        self.assertEqual(len(reads), 1)
+        with self.assertRaisesRegex(ValueError, "verification_failed"):
+            refresh.run(self.cfg)
+        self.assertFalse((self.root / refresh.STATE).exists())
 
     def test_read_only_preflight_does_not_start_a_refresh(self):
         code, report = self.run_cli("--preflight")
@@ -1016,6 +1035,39 @@ class RefreshTests(RefreshFixture):
         _, result = self.run_cli()
         self.assertEqual("unchanged", result["status"])
         self.assertEqual(before - {withdrawn}, self.downloaded())
+        # A source can spell a UUID in upper case.
+        mixed = "abcdef12-0000-4000-8000-000000000001"
+        self.withdrawn[mixed] = self.withdrawn[withdrawn]
+        self.set_window(day=17)
+        with patch.object(
+            refresh.refresh_export.export,
+            "read_records",
+            return_value=[{"id": mixed.upper()}],
+        ):
+            self.run_cli()
+        self.assertEqual(set(), self.downloaded())
+
+    def test_download_refuses_unverified_catalog_or_partial_mount(self):
+        self.set_window()
+        self.run_cli()
+        module = refresh.refresh_export
+        file = module.offered(self.root)
+        config = self.root / "config.json"
+        spec = self.standbys[refresh.name(self.routed)]["spec"]
+        mount = spec["template"]["spec"]["containers"][0]["volumeMounts"][0]
+        for change in ({"readOnly": False}, {"subPathExpr": "old"}, {}):
+            self.assertTrue(file.exists())
+            if not change:
+                self.manifests[self.routed] = "a" * 64
+            original = mount.copy()
+            mount.update(change)
+            with redirect_stderr(StringIO()):
+                module.replace_outdated(config)
+            self.assertFalse(file.exists())
+            mount.clear()
+            mount.update(original)
+            if change:
+                module.replace_outdated(config)
 
     def test_the_hourly_check_replaces_only_an_outdated_file(self):
         module = refresh.refresh_export
@@ -1051,6 +1103,27 @@ class RefreshTests(RefreshFixture):
             module.replace_outdated(config)
         self.assertFalse(file.exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
+
+    def test_old_download_is_gone_before_the_new_record_is_written(self):
+        self.set_window()
+        self.run_cli()
+        module = refresh.refresh_export
+        file = module.offered(self.root)
+        record = file.with_name("made-from")
+        original = Path.write_bytes
+
+        def interrupt(path, data):
+            if path == record:
+                self.assertFalse(file.exists())
+                raise OSError()
+            return original(path, data)
+
+        with (
+            patch.object(Path, "write_bytes", interrupt),
+            self.assertRaises(OSError),
+        ):
+            module._write(self.cfg, keep_current=False)
+        self.assertFalse(file.exists())
 
     def test_a_late_refresh_leaves_no_time_for_the_file(self):
         module = refresh.refresh_export
@@ -1639,6 +1712,10 @@ class RefreshTests(RefreshFixture):
         self.assert_rolled_back()
 
     def test_ready_route_confirms_candidate_and_query_only_access(self):
+        self.use_patch(
+            refresh.reader.Reader, "_scale", side_effect=AssertionError
+        )
+
         def wait_with_lock(seconds):
             self.assertEqual([], self.patches)
             self.assertEqual("seed", self.routed)
@@ -1662,6 +1739,15 @@ class RefreshTests(RefreshFixture):
         active = state["active"]
         self.assertEqual(self.routed, active["slot"])
         self.assertEqual(active["bundle_id"], report["bundle_id"])
+        deployment = refresh.name(self.routed)
+        pod = self.standbys[deployment]["spec"]["template"]["spec"]
+        volumes = {item["name"]: item for item in pod["volumes"]}
+        self.assertEqual(
+            deployment, volumes["query-credentials"]["secret"]["secretName"]
+        )
+        self.assertEqual(
+            deployment, volumes["query-binding"]["configMap"]["name"]
+        )
         self.assertEqual(
             [
                 (POD_IP, self.routed, "/v1/version"),

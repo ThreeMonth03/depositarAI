@@ -32,12 +32,20 @@ class OverviewProjectionTests(unittest.TestCase):
 
 
 class EventTests(unittest.TestCase):
-    def test_zero_duration_is_valid_for_a_rounded_stage(self):
-        value = event()
-        value["timing_ms"]["backend_total"] = 0.0
-        self.assertEqual(
-            validate_event(value)["timing_ms"], value["timing_ms"]
-        )
+    def test_private_fields_and_false_completeness_are_rejected(self):
+        for change in (
+            {"timestamp": "2026-11-12T00:00:00"},
+            {"unavailable_trace": ["private error sentinel"]},
+            {"capture": {"complete": True, "gaps": ["upstream_unavailable"]}},
+            {"timing_ms": {"backend_total": 1.0}},
+            {"timing_ms": {"bff_total": float("inf")}},
+            {"authorization": "credential sentinel"},
+        ):
+            with (
+                self.subTest(fields=list(change)),
+                self.assertRaises(ValueError),
+            ):
+                validate_event(event() | change)
 
     def test_an_overview_cannot_cite_a_card_below_the_relevance_cut(self):
         value = event(1, score=4.0)
@@ -57,6 +65,15 @@ class EventTests(unittest.TestCase):
         value["overview"]["dataset_ids"] = [other]
         with self.assertRaisesRegex(ValueError, "overview_datasets_invalid"):
             validate_event(value)
+        search["cards"][1]["rerank_score"] = 1.0
+        search["relevant_count"] = 2
+        selected = value["overview"]["dataset_ids"]
+        selected.insert(0, search["cards"][0]["dataset_id"])
+        value["overview"]["dataset_cited"].append(False)
+        validate_event(value)
+        selected.reverse()
+        with self.assertRaisesRegex(ValueError, "overview_datasets_invalid"):
+            validate_event(value)
 
     def test_stage_trace_preserves_only_discarded_catalog_field_names(self):
         value = event()
@@ -74,7 +91,9 @@ class EventTests(unittest.TestCase):
             validate_event(value)
 
     def test_events_with_and_without_a_ranking_are_readable(self):
-        for value in (event(1), event(2), event(2, score=None)):
+        rounded = event(2)
+        rounded["timing_ms"]["backend_total"] = 0.0
+        for value in (event(1), rounded, event(2, score=None)):
             self.assertEqual(value, validate_event(copy.deepcopy(value)))
 
     def test_unknown_or_mistyped_versions_are_rejected(self):

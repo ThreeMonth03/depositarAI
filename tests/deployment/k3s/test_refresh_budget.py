@@ -39,17 +39,7 @@ class RefreshBudgetTests(unittest.TestCase):
         self.assertEqual(2_000, api_m)
         self.assertEqual(api_m, slot_api_m)
         available_m = ALLOCATABLE_CPU_M - OTHER_WORKLOAD_CPU_M
-        for outcome, warm_slots, expected_free_m in (
-            ("success", 2, 2_925),
-            ("failure", 1, 4_925),
-        ):
-            with self.subTest(outcome=outcome):
-                slot_cpu_m = warm_slots * api_m
-                seed_at_one_free_m = available_m - slot_cpu_m - seed_requests_m
-                seed_at_zero_free_m = (
-                    available_m - slot_cpu_m - slot_requests_m
-                )
-                self.assertEqual(
-                    api_m, seed_at_zero_free_m - seed_at_one_free_m
-                )
-                self.assertEqual(expected_free_m, seed_at_zero_free_m)
+        self.assertEqual(api_m, seed_requests_m - slot_requests_m)
+        for warm_slots, expected_free_m in ((2, 2_925), (1, 4_925)):
+            remaining = available_m - warm_slots * api_m - slot_requests_m
+            self.assertEqual(expected_free_m, remaining)

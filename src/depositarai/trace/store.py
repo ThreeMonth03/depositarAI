@@ -31,6 +31,20 @@ def _accepts_overview(event: Mapping[str, Any], update: Mapping[str, Any]):
     )
 
 
+def _complete(
+    manifest: Mapping[str, Any], events: list[dict[str, Any]]
+) -> bool:
+    """Require the same nonempty, uninterrupted evidence at seal and export."""
+    actual = [event["turn"] for event in events]
+    return (
+        bool(actual)
+        and actual == manifest["turns"]
+        and actual == list(range(1, len(actual) + 1))
+        and not manifest["gaps"]
+        and all(event["capture"]["complete"] for event in events)
+    )
+
+
 # Remove after 2027-03-31: rollback needs the original manifest to
 # prune at expires_at rather than a full lifetime after the last write.
 def _manifest_bytes(manifest: dict[str, Any]):
@@ -367,14 +381,10 @@ class TraceStore:
         with self._root() as root, files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
             events = self._events(fd, identifier, owned)
-            actual = [event["turn"] for event in events]
             complete = (
                 manifest["sealed"]
                 and ".unsealed.json" not in owned
-                and actual == manifest["turns"]
-                and actual == list(range(1, len(actual) + 1))
-                and not manifest["gaps"]
-                and all(event["capture"]["complete"] for event in events)
+                and _complete(manifest, events)
             )
             return {
                 "trace_version": 1,
@@ -390,14 +400,8 @@ class TraceStore:
         with self._root() as root, files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
             events = self._events(fd, identifier, owned)
-            actual = [event["turn"] for event in events]
-            if (
-                manifest["writer_id"] != self.generation
-                or not actual
-                or actual != manifest["turns"]
-                or actual != list(range(1, len(actual) + 1))
-                or manifest["gaps"]
-                or any(not event["capture"]["complete"] for event in events)
+            if manifest["writer_id"] != self.generation or not _complete(
+                manifest, events
             ):
                 return False
             if not allowed():

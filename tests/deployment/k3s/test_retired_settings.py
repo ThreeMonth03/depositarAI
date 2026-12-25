@@ -32,3 +32,5 @@ def test_conflict_names_both_paths_without_values():
     assert str(error.value) == (
         "cutover.nodeName and placement.nodeName disagree"
     )
+    with pytest.raises(ValueError, match="disagree"):
+        migrate({"monitoring": True, "monitoringKeepsLogs": 1})

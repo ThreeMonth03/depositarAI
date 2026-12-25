@@ -490,6 +490,17 @@ class VisibilityTests(unittest.TestCase):
                     self.assertEqual("withdrawal_list_full", report["reason"])
         self.assertEqual([], self.calls)
         self.assertEqual(original, data[eligibility.FILE_NAME])
+        # One restoration makes room for exactly one withdrawal.
+        key = next(iter(entries))
+        self.run_cli(watchdog.RESTORE, "--dataset-id", key)
+        code, output, _ = self.run_cli(
+            watchdog.WITHDRAW, "--dataset-id", IDS[0]
+        )
+        self.assertEqual(0, code)
+        self.assertEqual(
+            eligibility.MAX_DATASETS,
+            json.loads(output)["eligibility"]["count"],
+        )
 
     def test_invalid_manual_requests_change_nothing(self):
         config = {"root": "fixture"}

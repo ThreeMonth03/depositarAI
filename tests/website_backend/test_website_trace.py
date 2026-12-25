@@ -2295,6 +2295,7 @@ class TraceSettingsTests(unittest.TestCase):
         self.assertEqual(TraceLimits(shutdown_seconds=10).shutdown_seconds, 10)
         for values in (
             {"queue_items": 0},
+            {"shutdown_seconds": 11},
             {"shutdown_seconds": float("inf")},
             {"max_turns": 101},
             {"queue_bytes": True},

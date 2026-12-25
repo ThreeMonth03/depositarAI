@@ -327,5 +327,17 @@ def test_the_chart_and_the_check_have_the_same_forms():
     }
 
 
+def test_the_package_can_fill_its_budget_exactly(agents, monkeypatch):
+    from depositarai.operations.deployment.install import agents as package
+
+    files = [item for item in agents.iterdir() if item.is_file()]
+    settings = yaml.safe_load((agents / package.SETTINGS).read_bytes())
+    size = sum(item.stat().st_size for item in files)
+    monkeypatch.setattr(
+        package, "MAX_BYTES", size + len(json.dumps(settings).encode())
+    )
+    assert package.read(agents)[0]["agents"]["kind"] == "Secret"
+
+
 def test_a_site_without_agents_gets_nothing_for_them():
     assert "extensions" not in render_chart().lower()

@@ -49,7 +49,12 @@ def folder(tmp_path):
             tmp_path / f"{name}.pem",
         )
     images = {
-        "installed": {"web": "web:old", "office-origin": "own", "api": "a@1"},
+        "installed": {
+            "web": "web:old",
+            "office-origin": "own",
+            "api": "a@1",
+            "retired": "old",
+        },
         "images": {"web": "web:new", "api": "a@1"},
     }
     for name, rows in images.items():
@@ -142,6 +147,8 @@ def test_the_changes_are_shown_before_a_release(site, capsys):
     items, values, shown = site[0](capsys)
     assert "\n-old line\n" in shown
     assert "- web: web:old\n+ web: web:new\nSettings that" in shown
+    assert "- retired: old\n+ retired: none" in shown
+    assert "office-origin:" not in shown
     assert {item["kind"] for item in items.values()} == {"ConfigMap"}
     # Before a release, the same list appears, and the cluster stays as it is.
     assert site[0](capsys, "--pull-only") == (

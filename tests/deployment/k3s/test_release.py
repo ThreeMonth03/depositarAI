@@ -262,14 +262,19 @@ class FakeCommands:
         if "--no-hooks" in args:
             return self.slot_sync(args)
         if "--dry-run=server" in args:
-            return self.status(
-                7, "pending-upgrade", NEW, self.applied, slot=self.render_slot
-            )
+            return self.preview()
         return self.upgrade()
 
     @staticmethod
     def values(args):
         return json.loads(Path(args[args.index("-f") + 1]).read_text())
+
+    def preview(self):
+        if self.mode.startswith("resume-") and self.current["version"] == 7:
+            return False
+        return self.status(
+            7, "pending-upgrade", NEW, self.applied, slot=self.render_slot
+        )
 
     def render(self, args):
         assert Path(args[2]).name == "incumbent"
@@ -807,6 +812,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertIn("first record the embedding image", err)
         self.assertEqual((1, False), (code, self.active))
 
+    def test_a_disabled_but_active_timer_can_still_refresh(self):
+        self.show_overrides[units.TIMER] = {"ActiveState": "active"}
+        with patch.object(units, "_run", side_effect=self.systemctl):
+            self.assertTrue(units.is_on())
+
     def test_matching_units_are_unchanged_and_timer_is_restored(self):
         self.write_installed(*list(self.rendered.values())[:2])
         # Without paths, the command uses those of the installed service.
@@ -1326,6 +1336,14 @@ class ReleaseTests(unittest.TestCase):
                 )
         self.assert_reports_a_changed_site(Path.unlink)
 
+    def test_a_concurrent_catalog_change_stops_the_binding_write(self):
+        def changed(journal):
+            record = json.loads(journal.read_text())
+            record["active"]["manifest"] = "a" * 64
+            journal.write_text(json.dumps(record))
+
+        self.assert_reports_a_changed_site(changed)
+
     def test_a_lost_refresh_account_doesn_t_hide_the_release(self):
         for error in (KeyError("no such user ID"), PermissionError("root")):
             lost = patch.object(release, "as_owner", side_effect=error)
@@ -1416,12 +1434,56 @@ class ReleaseTests(unittest.TestCase):
             commands.ReleaseError, "missing Service read-back"
         ):
             transaction.route_selector()
+        original = service(SLOT)
+        replaced = deepcopy(original)
+        replaced["metadata"]["uid"] = "other"
+        replies = [json.dumps(row).encode() for row in (original, replaced)]
+        with patch.object(transaction, "kube", side_effect=replies):
+            transaction.check_route()
+            with self.assertRaisesRegex(commands.ReleaseError, "identity"):
+                transaction.check_route()
+
+    def test_input_changes_restart_the_edge_except_for_the_live_switch(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        edge = deployment("public-edge", OLD, annotations={})
+        volumes = edge["spec"]["template"]["spec"]["volumes"]
+        volumes.append({"name": "entry-mode", "configMap": {"name": "mode"}})
+
+        def checksum(version, mode):
+            def identity(action, kind, name, *args, **options):
+                return f"uid {mode if name == 'mode' else version}".encode()
+
+            with patch.object(transaction, "kube", side_effect=identity):
+                return transaction.pin_input_checksums({"public-edge": edge})
+
+        self.assertNotEqual(checksum(1, 1), checksum(2, 1))
+        self.assertEqual(checksum(1, 1), checksum(1, 2))
+
+    def test_an_unchanged_routed_api_needs_no_patch(self):
+        def unchanged(fake):
+            fake.live[ROUTED]["spec"] = deepcopy(fake.applied["spec"])
+            catalog = fake.before["spec"]
+            fake.live[ROUTED]["spec"] = candidate_spec(
+                fake.live[ROUTED]["spec"], *release.served_catalog(catalog)
+            )
+            fake.live[ROUTED]["spec"]["progressDeadlineSeconds"] = 600
+
+        self.change = unchanged
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        self.assertEqual([], fake.routed_specs)
 
     def test_equal_slots_skip_sync(self):
         fake, code, out, err = self.run_release("helm-first")
         self.assertEqual(0, code, err)
         self.assertNotIn(7, fake.history)
         self.assertIn("release_revision=7", out)
+        conflict = {
+            "refresh": {"slot": SLOT},
+            "cutover": {"refreshSlot": "seed"},
+        }
+        with self.assertRaisesRegex(commands.ReleaseError, "disagree"):
+            stored_slot(conflict)
 
     def test_unplanned_renders_and_failed_revisions_refuse_first(self):
         for mode, guard, promoted in (

@@ -368,12 +368,22 @@ def test_a_long_build_says_how_far_it_is(folder, record, server, capsys):
     assert said[1] == "7 datasets are done."
 
 
-def test_vectors_of_two_images_never_share_an_index(folder, record, server):
+@pytest.mark.parametrize("status", [200, 404])
+def test_vectors_of_two_images_never_share_an_index(
+    folder, record, server, status
+):
     server.index.interrupted = True
     with pytest.raises(ValueError, match="transport_failed"):
         build(folder, record)
     server.index.interrupted = False
-    _, done = build(folder, record, OTHER_IMAGES)
+    original = server.answer
+
+    def deleted(method, *args, **options):
+        result = original(method, *args, **options)
+        return (status, {}) if method == "DELETE" else result
+
+    with patch.object(server, "answer", deleted):
+        _, done = build(folder, record, OTHER_IMAGES)
     assert server.deleted == 1
     assert done["written_this_invocation"] == 12
 
@@ -548,6 +558,13 @@ def test_the_metadata_is_copied_once(folder, record, snapshot):
     # The time of the copy isn't part of the revision.
     assert catalog.download(folder, "b" * 40, MODEL_DIGEST) == record
     assert snapshot.call_count == 1
+    # The installed copy came from an older recipe.
+    inputs.write(folder / catalog.RECORD, json.dumps({**record, "recipe": 3}))
+    assert (
+        catalog.download(folder, REVISION, MODEL_DIGEST)["recipe"]
+        == catalog.RECIPE_VERSION
+    )
+    assert snapshot.call_count == 2
 
 
 def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):
