@@ -178,7 +178,9 @@ def render(namespace, values):
     country = values.get("countryCollector", {})
     collector = None
     if country.get("release"):
-        collector = "{release}-obs-country.{namespace}.svc".format(**country)
+        # Match observability.name in the observability chart.
+        name = country["release"][:43].removesuffix("-")
+        collector = f"{name}-obs-country.{country['namespace']}.svc"
     service, address = ("service", "kube-dns"), "jsonpath={.spec.clusterIP}"
     dns = get("kube-system", *service, output=address).decode()
     _require("." in dns, "kube-dns has no IPv4 address")

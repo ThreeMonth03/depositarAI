@@ -125,6 +125,17 @@ def test_a_release_names_the_settings_after_their_content(site, capsys):
     assert ("secret", "entry-tls", "json") not in reads
 
 
+@pytest.mark.parametrize("name", ["a" * 44, "a" * 42 + "-b"])
+def test_country_collector_uses_the_chart_service_name(site, capsys, name):
+    country = {"release": name, "namespace": "monitoring"}
+    items, values, _ = site[0](capsys, countryCollector=country)
+    entry = values["inputs"]["entrySettings"]
+    nginx = items[entry]["data"]["antibot-nginx.conf"]
+    service = name[:43].removesuffix("-") + "-obs-country"
+    assert f"{service}.monitoring.svc" in nginx
+    assert f"{name}-obs-country.monitoring.svc" not in nginx
+
+
 def test_the_changes_are_shown_before_a_release(site, capsys):
     items, values, shown = site[0](capsys)
     assert "\n-old line\n" in shown
