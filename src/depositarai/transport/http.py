@@ -15,10 +15,14 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
-from http.client import HTTPConnection, HTTPSConnection
+from http.client import HTTPConnection, HTTPMessage, HTTPSConnection
+from http.client import HTTPResponse as ClientResponse
 from ipaddress import IPv4Address
-from typing import Any, Optional, Protocol
+from typing import IO, TYPE_CHECKING, Optional, Protocol, TypedDict
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    from typing import Unpack
 
 # Where a service answers, without a key. The chart accepts the same addresses.
 ADDRESS = r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.~-]+)*/?"
@@ -39,6 +43,14 @@ def is_address(value: str) -> bool:
 
 
 _BodyReader = Optional[Callable[[int], bytes]]
+_OnConnect = Callable[[socket.socket], None]
+
+
+class _ConnectionOptions(TypedDict, total=False):
+    port: int | None
+    timeout: float | None
+    source_address: tuple[str, int] | None
+    blocksize: int
 
 
 @dataclass(frozen=True)
@@ -65,12 +77,25 @@ class HTTPTransport(Protocol):
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> None:
         return None
 
 
 class _BoundConnection(HTTPConnection):
-    def __init__(self, *args, on_connect, **kwargs):
+    def __init__(
+        self,
+        *args: Unpack[tuple[str]],
+        on_connect: _OnConnect,
+        **kwargs: Unpack[_ConnectionOptions],
+    ):
         super().__init__(*args, **kwargs)
         self._on_connect = on_connect
 
@@ -84,24 +109,35 @@ class _BoundTLSConnection(_BoundConnection, HTTPSConnection):
 
 
 class _BoundHTTP(urllib.request.HTTPHandler):
-    def __init__(self, on_connect):
+    def __init__(self, on_connect: _OnConnect):
         super().__init__()
         self._connection = partial(_BoundConnection, on_connect=on_connect)
 
-    def http_open(self, req):
+    def http_open(self, req: urllib.request.Request):
         return self.do_open(self._connection, req)
 
 
 class _BoundHTTPS(urllib.request.HTTPSHandler):
-    def __init__(self, on_connect):
+    def __init__(self, on_connect: _OnConnect):
         super().__init__()
         self._connection = partial(_BoundTLSConnection, on_connect=on_connect)
 
-    def https_open(self, req):
+    def https_open(self, req: urllib.request.Request):
         return self.do_open(self._connection, req)
 
 
-def _remaining(deadline):
+def _set_read_timeout(reader: ClientResponse | IO[bytes], remaining: float):
+    fp = getattr(reader, "fp", None)
+    raw = getattr(fp, "raw", None)
+    connection = getattr(raw, "_sock", None)
+    if connection is None or not callable(
+        getattr(connection, "settimeout", None)
+    ):
+        raise OSError("cannot enforce Ollama transport deadline")
+    connection.settimeout(max(0.001, remaining))
+
+
+def _remaining(deadline: float):
     remaining = deadline - time.monotonic()
     if not math.isfinite(remaining) or remaining <= 0:
         raise TimeoutError("Ollama transport deadline expired")
@@ -111,7 +147,7 @@ def _remaining(deadline):
 class UrllibTransport:
     """Bounded proxy-free HTTP; callers own origin and operation policy."""
 
-    def __init__(self, *, on_connect=None) -> None:
+    def __init__(self, *, on_connect: _OnConnect | None = None) -> None:
         handlers = (
             [_BoundHTTP(on_connect), _BoundHTTPS(on_connect)]
             if on_connect is not None
@@ -121,7 +157,7 @@ class UrllibTransport:
             urllib.request.ProxyHandler({}), _NoRedirect(), *handlers
         )
 
-    def _open(self, raw_request, timeout):
+    def _open(self, raw_request: urllib.request.Request, timeout: float):
         try:
             return self._opener.open(raw_request, timeout=timeout)
         except urllib.error.HTTPError as error:
@@ -141,7 +177,10 @@ class UrllibTransport:
 
     @staticmethod
     def _read_bounded_body(
-        response: Any, *, deadline: float, max_bytes: int
+        response: ClientResponse | urllib.error.HTTPError,
+        *,
+        deadline: float,
+        max_bytes: int,
     ) -> bytes:
         """Read one body under its absolute deadline and byte cap."""
         # HTTPError wraps HTTPResponse; only its body reader is one level
@@ -163,14 +202,7 @@ class UrllibTransport:
             is_closed = getattr(read_response, "isclosed", None)
             if callable(is_closed) and is_closed():
                 break
-            fp = getattr(read_response, "fp", None)
-            raw = getattr(fp, "raw", None)
-            socket = getattr(raw, "_sock", None)
-            if socket is None or not callable(
-                getattr(socket, "settimeout", None)
-            ):
-                raise OSError("cannot enforce Ollama transport deadline")
-            socket.settimeout(max(0.001, remaining))
+            _set_read_timeout(read_response, remaining)
             read1 = getattr(read_response, "read1", None)  # type: _BodyReader
             if not callable(read1):
                 raise OSError("cannot enforce bounded Ollama body reads")
