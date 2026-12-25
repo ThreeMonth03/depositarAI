@@ -188,6 +188,65 @@ test("a second click, an example and the search button lead to the search", asyn
   ]);
 });
 
+test("an invalid question comes back for editing without a retry", async ({
+  page,
+}) => {
+  const turns = await serve(page, { ...privateAccess, agents });
+  await page.route(
+    "**/api/turn",
+    (route) =>
+      route.fulfill({
+        status: 422,
+        json: { error: { code: "invalid_request" } },
+      }),
+    { times: 1 },
+  );
+  await page.goto("/");
+  const question = "river\u200bwater";
+  const button = page.getByRole("button", { name: title.zh, exact: true });
+  await button.click();
+  await ask(page, question);
+  await expect(page.getByRole("alert")).toContainText("請調整問題後再試");
+  await expect(page.getByRole("textbox")).toHaveValue(question);
+  await expect(page.getByRole("button", { name: "重試這次搜尋" })).toHaveCount(
+    0,
+  );
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await ask(page, "river water");
+  await expect(page.locator(".assistant")).toHaveCount(1);
+  expect(turns).toEqual([{ query: "river water", agent: "units", version: 0 }]);
+});
+
+test("retry sends the old question to its own destination", async ({
+  page,
+}) => {
+  const sent = await serve(page, { ...privateAccess, agents });
+  await page.route(
+    "**/api/turn",
+    (route) =>
+      route.fulfill({ status: 429, json: { error: { code: "rate_limited" } } }),
+    { times: 1 },
+  );
+  await page.goto("/");
+  await ask(page, "水質");
+  const retry = page.getByRole("button", { name: "重試這次搜尋" });
+  await expect(retry).toBeVisible();
+  const button = page.getByRole("button", { name: title.zh, exact: true });
+  await button.click();
+  const box = page.getByRole("textbox");
+  await box.fill(languages["zh-TW"].question);
+  await retry.click();
+  await expect(page.locator(".assistant")).toHaveCount(1);
+  await expect(box).toHaveValue(languages["zh-TW"].question);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await box.press("Enter");
+  await expect(page.locator(".assistant")).toHaveCount(2);
+  expect(sent).toEqual([
+    { query: "水質", agent: undefined, version: 0 },
+    { query: languages["zh-TW"].question, agent: "units", version: 1 },
+  ]);
+});
+
 test("the chosen agent survives the browser check", async ({ page }) => {
   let isVerified = true;
   const sent = await serve(

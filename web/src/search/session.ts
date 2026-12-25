@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { ReportInteraction, Session, TraceStatus } from "../api/endpoints";
 import { reportInteraction } from "../api/endpoints";
@@ -24,7 +24,12 @@ import type { PublicTurnReply as Reply } from "../generated/public-types";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 import { useAccess } from "./access";
-import type { Attempt, NewAttempt, RetryQuery } from "./attempt";
+import type {
+  Attempt,
+  AttemptOptions,
+  NewAttempt,
+  RetryQuery,
+} from "./attempt";
 import {
   agentOf,
   heldDraft,
@@ -41,6 +46,7 @@ import type { SearchMessage } from "./messages";
 import { useOverviews } from "./overview";
 import { withShownChanges } from "./summary";
 import { useTrace } from "./trace";
+import { canReplay } from "./verification";
 
 export const MAX_QUERY_LENGTH = limits.questionCharacters;
 
@@ -57,7 +63,7 @@ export function queryTooLong(text: string): boolean {
 }
 
 type SearchNotice = { message: LocalizedText; tone: "error" | "info" };
-type StoppedDraft = { text: string };
+type Draft = { text: string; agent?: string };
 
 function timeIn(milliseconds: number) {
   return Date.now() + milliseconds;
@@ -92,20 +98,18 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const pendingTurn = useRef<{
     controller: AbortController;
     id: string | null;
-    draft?: StoppedDraft;
+    draft?: Draft;
     sent: boolean;
   } | null>(null);
-  const stoppedDraft = useRef<StoppedDraft | null>(null);
+  const stoppedDraft = useRef<Draft | null>(null);
   const [canRestart, setCanRestart] = useState(false);
   const resetting = useRef(false);
-  const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expiresAt = useRef(Infinity);
   const timezone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Taipei";
 
   useEffect(
     () => () => {
-      if (expiry.current) clearTimeout(expiry.current);
       pendingTurn.current?.controller.abort();
       generation.current++;
       activeExport.current = null;
@@ -114,7 +118,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     [],
   );
 
-  function keepStopped(stopped: StoppedDraft | null) {
+  function keepStopped(stopped: Draft | null) {
     stoppedDraft.current = stopped;
     setCanRestart(stopped !== null);
   }
@@ -142,6 +146,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const { access, check } = useAccess({
     showHelp,
     boxText,
+    agent,
     hasConversation: messages.length > 0,
     endSearch(error) {
       clearSession();
@@ -149,13 +154,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       setNotice(error ? { message: error, tone: "error" } : null);
     },
     fillBox(query, toAgent) {
-      // Keep the visitor's new text and its destination together.
-      if (boxText()) return;
-      setDraft(query);
-      setAgent(agentOf(toAgent));
+      keepText({ text: query, agent: toAgent });
     },
-    resend(query, toAgent) {
-      void submit(query, undefined, undefined, true, { agent: toAgent });
+    resend(replay) {
+      void submit(replay.query, { replay });
     },
   });
   function clearSession(traceStatus: TraceStatus | null = null) {
@@ -166,8 +168,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     session.current = null;
     activeExport.current = null;
     overviews.forget();
-    if (expiry.current) clearTimeout(expiry.current);
-    expiry.current = null;
     expiresAt.current = Infinity;
     check.end();
     setDraft("");
@@ -178,14 +178,20 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setEpoch((e) => e + 1);
   }
 
+  function isBusy() {
+    return busy.current || recording.isBusy() || resetting.current;
+  }
+
   async function reset() {
-    if (busy.current || recording.isBusy() || resetting.current) return;
+    if (isBusy()) return;
     resetting.current = true;
     check.forgetQuestion();
     recording.begin();
     setResetting(true);
     const current = session.current;
     const ownerGeneration = generation.current;
+    const stillCurrent = () =>
+      generation.current === ownerGeneration && session.current === current;
     try {
       let clearedTrace: TraceStatus | null = null;
       if (current) {
@@ -201,8 +207,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
           if (clearedTrace.enabled) throw new Error("trace_not_stopped");
         }
       }
-      if (generation.current !== ownerGeneration || session.current !== current)
-        return;
+      if (!stillCurrent()) return;
       const retained = stoppedDraft.current;
       clearSession(clearedTrace);
       if (retained) keepText(retained);
@@ -210,8 +215,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       setNotice(null);
       setMustReset(false);
     } catch (err) {
-      if (generation.current !== ownerGeneration || session.current !== current)
-        return;
+      if (!stillCurrent()) return;
       if (isPublicEntryMaintenance(err)) {
         setNotice({ message: maintenanceMessage(err), tone: "info" });
         return;
@@ -235,7 +239,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const pending = pendingTurn.current;
     if (!pending || pending.controller.signal.aborted) return;
     pending.controller.abort();
-    const retained = pending.draft ?? { text: currentDraft };
+    const retained = pending.draft ?? { text: currentDraft, agent };
     setDraft(retained.text);
     if (pending.id)
       setMessages((prev) =>
@@ -258,9 +262,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return !(
       !text ||
       (needsSession && session.current === null) ||
-      busy.current ||
-      resetting.current ||
-      recording.isBusy() ||
+      isBusy() ||
       trace.isBlocked ||
       mustReset ||
       access.verification?.phase === "leaving" ||
@@ -270,26 +272,20 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   async function submit(
     query: LocalizedText,
-    retry?: RetryQuery,
-    edit = retry?.edit,
-    replay = false,
-    choice: { searchAnyway?: string; agent?: string } = { agent },
+    options: AttemptOptions = { agent },
   ) {
     const text = localize(query);
+    const message = newAttempt(text, messages, options);
+    if (endIfDue(message.edit ? undefined : message)) return undefined;
+    if (!canSubmit(text, !!(message.edit || message.searchAnyway)))
+      return undefined;
     // An edit sends its ID or values. Its label stays in the transcript.
-    const typed = edit ? "" : text;
-    if (endIfDue(typed)) return undefined;
-    const needsSession = [edit, choice.searchAnyway].some(Boolean);
-    if (!canSubmit(text, needsSession)) return undefined;
-    if (queryTooLong(typed)) {
+    if (!message.edit && queryTooLong(text)) {
       setRetryQuery(null);
       setError((m) => m.queryLength(MAX_QUERY_LENGTH));
       return undefined;
     }
-    const attempt = beginAttempt(
-      query,
-      newAttempt(text, messages, { retry, edit, replay, ...choice }),
-    );
+    const attempt = beginAttempt(query, message);
     try {
       await deliver(attempt);
     } catch (err) {
@@ -311,6 +307,12 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       if (isStale(attempt)) return;
       startSession(attempt, current);
     }
+    // Opening a session can take the question past its replay deadline.
+    if (attempt.replay && !canReplay(attempt.replay)) {
+      setMessages((prev) => prev.filter(({ id }) => id !== attempt.id));
+      keepText(attempt);
+      return;
+    }
     const sent = await sendAttempt(attempt, current);
     if (sent === null || isStale(attempt)) return;
     applySent(attempt, current, sent);
@@ -324,7 +326,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setNotice(null);
     setRetryQuery(null);
     setDraft(null);
-    setAgent(agentOf(message.agent));
+    if (!boxText()) setAgent(agentOf(message.agent));
     maintenanceDraft.current = null;
     check.dismiss();
     const id =
@@ -335,7 +337,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     pendingTurn.current = {
       controller,
       id,
-      draft: edit ? undefined : { text },
+      draft: edit ? undefined : { text, agent: message.agent },
       sent: false,
     };
     if (id) {
@@ -377,28 +379,47 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     if (refusal) setNotice({ message: refusal, tone: "info" });
     const lifetime = opened.expires_in * 1000;
     expiresAt.current = timeIn(lifetime);
-    expiry.current = setTimeout(expireSession, lifetime);
   }
 
+  // The timer must see questions held for verification after the session opened.
+  const onExpiry = useEffectEvent(expireSession);
+  useEffect(() => {
+    if (!hasSession) return undefined;
+    const timer = setTimeout(onExpiry, expiresAt.current - Date.now());
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [hasSession]);
+
   /** A background tab or a sleeping computer can hold the timer back. */
-  function endIfDue(question?: string) {
+  function endIfDue(question?: Draft) {
     if (!isPast(expiresAt.current)) return false;
     // One more click sends the question as a new search.
-    if (question) stoppedDraft.current ??= { text: question };
+    if (question)
+      stoppedDraft.current ??= { text: question.text, agent: question.agent };
     expireSession();
     return true;
   }
 
   /** The new page has an empty box. What was typed goes before what was sent. */
-  function keepText(sent?: StoppedDraft) {
-    const text = boxText() || sent?.text;
-    if (text) setDraft(text);
-    return text;
+  function keepText(sent?: Draft) {
+    const typed = boxText();
+    if (typed) setDraft(typed);
+    else if (sent) {
+      setDraft(sent.text);
+      setAgent(agentOf(sent.agent));
+    }
+    return typed || sent?.text;
   }
 
   function expireSession() {
     const held = maintenanceDraft.current;
-    const sent = held ?? stoppedDraft.current ?? pendingTurn.current?.draft;
+    const verification = access.verification;
+    const question = verification?.query
+      ? { text: verification.query, agent: verification.agent }
+      : undefined;
+    const sent =
+      held ?? stoppedDraft.current ?? pendingTurn.current?.draft ?? question;
     clearSession();
     const text = keepText(sent);
     if (held) {
@@ -542,15 +563,16 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     err: unknown,
     recovery: "reset" | "retry",
   ) {
-    const { text, edit } = attempt;
+    const { text, agent: toAgent, edit } = attempt;
     const isReset = recovery === "reset";
-    if (!edit && (isReset || isPublicEntryMaintenance(err))) {
-      if (isReset) keepStopped({ text });
-      else maintenanceDraft.current = heldDraft(attempt);
-      setDraft(text);
+    const refused = isRefusedAsWritten(err);
+    if (!edit && (isReset || isPublicEntryMaintenance(err) || refused)) {
+      if (isReset) keepStopped({ text, agent: toAgent });
+      else if (!refused) maintenanceDraft.current = heldDraft(attempt);
+      keepText(attempt);
     }
     if (isReset) setMustReset(true);
-    else if (!isRefusedAsWritten(err)) setRetryQuery(retryOf(attempt));
+    else if (!refused) setRetryQuery(retryOf(attempt));
     const wait = busyRetryAfter(err);
     setRetryAt(wait === null ? null : timeIn(wait * 1000));
     if (err instanceof ApiError && err.status === 410) access.recheck();
@@ -601,16 +623,15 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     canRetry: retryQuery !== null,
     retryText: retryQuery?.edit ? undefined : retryQuery?.text,
     retryAt: retryQuery !== null ? retryAt : null,
-    retry: () => retryQuery && submit(retryQuery.text, retryQuery),
+    retry: () => retryQuery && submit(retryQuery.text, { retry: retryQuery }),
     reset,
     submit,
     searchAnyway: (query: string, token: string) =>
-      submit(query, undefined, undefined, false, { searchAnyway: token }),
+      submit(query, { searchAnyway: token }),
     agent,
     setAgent,
-    searchInstead: (query: string) =>
-      submit(query, undefined, undefined, false, { agent: "search" }),
+    searchInstead: (query: string) => submit(query, { agent: "search" }),
     editConditions: (edit: ConditionEdit, label: LocalizedText) =>
-      submit(label, undefined, edit),
+      submit(label, { edit, agent }),
   };
 }

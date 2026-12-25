@@ -242,6 +242,49 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
   expect(turns).toHaveLength(3);
 });
 
+test("expiry while waiting for verification saves a manual draft", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-10-16T12:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-10-16T12:00:01Z"));
+  await stubVerification(page);
+  const turns: string[] = [];
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...anonymousAccess,
+        agents: [{ name: "units", title: { zh: "單位換算", en: "Units" } }],
+      },
+    }),
+  );
+  await page.route("**/api/session", (route) => session(route, "guest"));
+  await page.route("**/api/turn", (route) => {
+    turns.push(route.request().postDataJSON().query);
+    return turns.length === 2
+      ? requireVerification(route)
+      : reply(route, turns.length);
+  });
+  await page.goto("/");
+  await search(page, "水質");
+  await expect(page.locator(".assistant")).toHaveCount(1);
+  await page.clock.fastForward(1_799_000);
+  const agent = page.getByRole("button", { name: "單位換算" });
+  await agent.click();
+  const question = "3 英尺是幾公尺？";
+  await search(page, question);
+  await expect(retryButton(page)).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(input(page)).toHaveValue(question);
+  await expect(agent).toHaveAttribute("aria-pressed", "true");
+  const visit = page.waitForRequest("**/verify");
+  await retryButton(page).click();
+  await visit;
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue(question);
+  await expect(agent).toHaveAttribute("aria-pressed", "true");
+  expect(turns).toEqual(["水質", question]);
+});
+
 test("a second challenge offers same-tab verification and the automatic cooldown expires", async ({
   page,
   context,
@@ -714,36 +757,82 @@ async function holdReplay(page: Page) {
   };
 }
 
-test("a query that comes back leaves the text that the visitor is typing", async ({
+test("the replay window can close while waiting for the lock", async ({
   page,
 }) => {
   const decideReplay = await holdReplay(page);
   await stubVerification(page);
   const turns = await refuseFirstSession(page);
-  await page.route("**/api/access", (route) =>
-    route.fulfill({
-      json: {
-        ...anonymousAccess,
-        agents: [{ name: "units", title: { zh: "單位換算", en: "Units" } }],
-      },
-    }),
-  );
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
   await page.goto("/");
   const visit = page.waitForRequest("**/verify");
-  await search(page, "驗證前的查詢");
+  await search(page, "水質");
   await visit;
   await expect(page).toHaveURL(/\/$/);
-  const agent = page.getByRole("button", { name: "單位換算" });
-  await agent.click();
-  await input(page).fill("正在寫的下一題");
-  // Another copy of this tab has sent the query.
-  await page.evaluate(() => localStorage.clear());
+  await expect(input(page)).toBeEnabled();
+  await page.clock.setFixedTime(now + 121_001);
   await decideReplay();
-  await expect(page.getByRole("button", { name: "送出搜尋" })).toBeEnabled();
-  await expect(input(page)).toHaveValue("正在寫的下一題");
-  await expect(agent).toHaveAttribute("aria-pressed", "true");
+  await expect(input(page)).toHaveValue("水質");
   expect(turns).toEqual([]);
 });
+
+test("opening a session can outlast the replay window", async ({ page }) => {
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  await stubVerification(page);
+  const turns = await refuseFirstSession(page);
+  let first = true;
+  await page.route("**/api/session", async (route) => {
+    if (first) {
+      first = false;
+      return requireVerification(route);
+    }
+    await page.clock.setFixedTime(now + 120_000);
+    return session(route, "verification-test");
+  });
+  await page.goto("/");
+  const visit = page.waitForRequest("**/verify");
+  await search(page, "水質");
+  await visit;
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("水質");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  expect(turns).toEqual([]);
+});
+
+for (const claimed of [false, true])
+  test(`a returning query leaves the new draft and agent intact (claimed: ${claimed})`, async ({
+    page,
+  }) => {
+    const decideReplay = await holdReplay(page);
+    await stubVerification(page);
+    const turns = await refuseFirstSession(page);
+    await page.route("**/api/access", (route) =>
+      route.fulfill({
+        json: {
+          ...anonymousAccess,
+          agents: [{ name: "units", title: { zh: "單位換算", en: "Units" } }],
+        },
+      }),
+    );
+    await page.goto("/");
+    const visit = page.waitForRequest("**/verify");
+    await search(page, "驗證前的查詢");
+    await visit;
+    await expect(page).toHaveURL(/\/$/);
+    const agent = page.getByRole("button", { name: "單位換算" });
+    await agent.click();
+    await input(page).fill("正在寫的下一題");
+    // Without a permit, another copy of this tab has sent the query.
+    if (!claimed) await page.evaluate(() => localStorage.clear());
+    await decideReplay();
+    if (claimed) await expect(page.locator(".assistant")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "送出搜尋" })).toBeEnabled();
+    await expect(input(page)).toHaveValue("正在寫的下一題");
+    await expect(agent).toHaveAttribute("aria-pressed", "true");
+    expect(turns).toEqual(claimed ? ["驗證前的查詢"] : []);
+  });
 
 test("a search by hand replaces a query that is still on its way back", async ({
   page,

@@ -14,6 +14,7 @@ import {
   maintenanceMessage,
 } from "../api/errors";
 import type { LocalizedText } from "../locale";
+import type { PendingQuery } from "./verification";
 import {
   canAutomaticallyVerify,
   canReplay,
@@ -41,6 +42,7 @@ type Verification = {
 export function useAccess({
   showHelp,
   boxText,
+  agent,
   hasConversation,
   endSearch,
   fillBox,
@@ -48,10 +50,11 @@ export function useAccess({
 }: {
   showHelp: boolean;
   boxText: () => string;
+  agent?: string;
   hasConversation: boolean;
   endSearch: (error?: LocalizedText) => void;
   fillBox: (query: string, agent?: string) => void;
-  resend: (query: string, agent?: string) => void;
+  resend: (pending: PendingQuery) => void;
 }) {
   const [status, setStatus] = useState<AccessStatus>("checking");
   const [maintenance, setMaintenance] = useState<LocalizedText>("");
@@ -59,7 +62,6 @@ export function useAccess({
   const mode = info?.mode;
   const [verification, setVerification] = useState<Verification | null>(null);
   const [requests, setRequests] = useState(0);
-  const [arrivedAt] = useState(Date.now);
   const previous = useRef<Access | null>(null);
   const timer = useRef<number | null>(null);
   // Goes up with each newer search, so that no older question is sent after it.
@@ -152,8 +154,8 @@ export function useAccess({
     const pending = takeVerificationText();
     if (!pending || mode === "private") return;
     const redirected = returnedFromVerification();
-    const restoreDraft = (query: string, agent?: string) => {
-      restoreText(query, agent);
+    const restoreDraft = (query: string, toAgent?: string) => {
+      restoreText(query, toAgent);
       if (status === "verify" || !redirected)
         setVerification({
           phase: "required",
@@ -162,14 +164,14 @@ export function useAccess({
         });
     };
     if ("draft" in pending) {
-      restoreDraft(pending.draft);
+      restoreDraft(pending.draft, pending.agent);
       return;
     }
     if (
       status !== "ready" ||
       mode !== "anonymous" ||
       !redirected ||
-      !canReplay(pending, arrivedAt)
+      !canReplay(pending)
     ) {
       restoreDraft(pending.query, pending.agent);
       return;
@@ -178,11 +180,11 @@ export function useAccess({
     void claimReplay(pending).then((claimed) => {
       // A search sent by hand in the meantime replaces this one.
       if (newerSearches.current !== searches) return;
-      if (claimed && location.pathname === "/") {
-        resendQuery(pending.query, pending.agent);
+      if (claimed && location.pathname === "/" && canReplay(pending)) {
+        resendQuery(pending);
       } else restoreDraft(pending.query, pending.agent);
     });
-  }, [status, mode, arrivedAt, showHelp]);
+  }, [status, mode, showHelp]);
 
   function leaveForCheck(
     attempt: Verification,
@@ -192,7 +194,7 @@ export function useAccess({
     const text = attempt.query
       ? { query: attempt.query, agent: attempt.agent }
       : typed
-        ? { draft: typed }
+        ? { draft: typed, agent }
         : undefined;
     const outcome = startVerification(automatic, text);
     setVerification({

@@ -5,6 +5,7 @@ import type { ConditionEdit, TurnSubmission } from "../api/turn";
 import { MAX_LOOKUP_ATTEMPTS, newTurnAttempt } from "../api/turn";
 import { isMapArea } from "../map-area";
 import type { SearchMessage } from "./messages";
+import type { PendingQuery } from "./verification";
 
 export const DEFAULT_RESULT_LIMIT = 10;
 const EXPANDED_RESULT_LIMIT = 20;
@@ -24,8 +25,13 @@ export type NewAttempt = Omit<RetryQuery, "freshSession"> & {
   recoveryAttempts: readonly string[];
   searchAnyway?: string;
   retry?: RetryQuery;
-  replay: boolean;
+  replay?: PendingQuery;
 };
+
+export type AttemptOptions = Pick<
+  NewAttempt,
+  "retry" | "edit" | "searchAnyway" | "agent" | "replay"
+>;
 
 /** What a message carries from the click to its reply. */
 export type Attempt = NewAttempt & {
@@ -55,18 +61,12 @@ function resultLimit(
 export function newAttempt(
   text: string,
   messages: readonly SearchMessage[],
-  {
-    retry,
-    edit,
-    replay,
-    searchAnyway,
-    agent,
-  }: Pick<NewAttempt, "retry" | "edit" | "replay" | "searchAnyway" | "agent">,
+  { retry, edit = retry?.edit, replay, searchAnyway, agent }: AttemptOptions,
 ): NewAttempt {
   return {
     text,
     topK: retry?.topK ?? resultLimit(messages, edit),
-    agent: retry ? retry.agent : agent,
+    agent: retry ? retry.agent : replay ? replay.agent : agent,
     edit,
     searchAnyway,
     submission: retry?.submission,
@@ -134,7 +134,8 @@ export function traceOf(error: unknown): TraceStatus | undefined {
 export function isRefusedAsWritten(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    ["invalid_condition_edit", "invalid_search_anyway"].includes(error.code)
+    (["invalid_condition_edit", "invalid_search_anyway"].includes(error.code) ||
+      (error.status === 422 && error.code === "invalid_request"))
   );
 }
 
