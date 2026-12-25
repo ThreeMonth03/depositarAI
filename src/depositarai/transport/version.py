@@ -50,6 +50,7 @@ CHANGES = (
     "carry their licence and number of files.",
     "A turn can name the agent that the visitor chose, and the message before "
     "if an agent answered it. An agent answers with tables, lists and texts.",
+    "Cards can say that a location comes from the files or from the text.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

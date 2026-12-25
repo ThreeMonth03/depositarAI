@@ -801,6 +801,14 @@
           "title": "Coverage Counties",
           "type": "array"
         },
+        "coverage_source": {
+          "enum": [
+            "files",
+            "text"
+          ],
+          "title": "Coverage Source",
+          "type": "string"
+        },
         "presentation": {
           "$ref": "#/$defs/PublicCardPresentation"
         },

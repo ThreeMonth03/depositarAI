@@ -400,6 +400,10 @@ class Card(StrictModel):
         max_length=22,
         exclude_if=lambda value: value is None,
     )
+    # Where we read the location, if the publisher didn't give it.
+    coverage_source: Literal["files", "text"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     presentation: dict | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

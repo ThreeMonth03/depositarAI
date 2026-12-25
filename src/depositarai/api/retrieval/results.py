@@ -313,6 +313,10 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
     return card
 
 
+# The publisher gave the other locations.
+_AREA_SOURCES = {"file_coordinates": "files", "inferred_region": "text"}
+
+
 def add_card_area(card, metadata):
     """Expose county identifiers from the verified catalog extent."""
     extent = metadata.get("extent", spatial.UNKNOWN)
@@ -320,8 +324,11 @@ def add_card_area(card, metadata):
         card["coverage_counties"] = sorted(
             {code[:5] for code in extent["codes"]}
         )
+        if source := _AREA_SOURCES.get(extent["provenance"]):
+            card["coverage_source"] = source
     elif county := metadata.get("inferred_county"):
         card["coverage_counties"] = [county]
+        card["coverage_source"] = "text"
 
 
 def catalog_card(document, metadata, rank):

@@ -5,6 +5,7 @@ import json
 import pytest
 
 from depositarai.api.retrieval import index
+from depositarai.api.retrieval.results import catalog_card
 from depositarai.catalog import coordinates, policy, spatial, steps
 from depositarai.catalog.build import identity
 from depositarai.catalog.build.builder import build_bundle
@@ -164,6 +165,11 @@ def test_a_search_near_a_place_and_on_the_map_finds_it(build, text):
         ("county:67000", False),
     ):
         assert evaluate(index.area_filter(key), stored) is found, key
+    card = catalog_card(
+        document, bundle.condition_metadata[document["dataset_id"]], 1
+    )
+    assert card["coverage_counties"] == ["64000"]
+    assert card["coverage_source"] == "files"
 
 
 def test_what_the_publisher_gives_wins(build):

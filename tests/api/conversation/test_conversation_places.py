@@ -1,5 +1,6 @@
 """Ground place conditions and report unsupported location wording."""
 
+import json
 import unicodedata
 from unittest.mock import patch
 
@@ -40,18 +41,52 @@ class ConversationHTTPTests(ConversationHTTPCase):
             IDS[1]: {"extent": {"provenance": "geometry", "codes": []}},
             IDS[2]: {"extent": {"provenance": "unknown"}},
         }
+        cards = self.cards_of(rows)
+        self.assertEqual(
+            cards[IDS[0]]["coverage_counties"], ["63000", "65000"]
+        )
+        self.assertEqual(cards[IDS[1]]["coverage_counties"], [])
+        self.assertNotIn("coverage_counties", cards[IDS[2]])
+        for card in cards.values():
+            self.assertNotIn("coverage_source", card)
+
+    def test_card_tells_where_we_read_the_place(self):
+        codes = ["64000060"]
+        rows = {
+            IDS[0]: {
+                "extent": {
+                    "provenance": "file_coordinates",
+                    "shape": {
+                        "type": "Point",
+                        "coordinates": [120.29971, 22.59855],
+                    },
+                    "codes": codes,
+                }
+            },
+            IDS[1]: {
+                "extent": {"provenance": "inferred_region", "codes": codes}
+            },
+            IDS[2]: {
+                "extent": {"provenance": "unknown"},
+                "inferred_county": "64000",
+            },
+        }
+        cards = self.cards_of(rows)
+        for identifier, source in zip(IDS, ("files", "text", "text")):
+            card = cards[identifier]
+            self.assertEqual(card["coverage_counties"], ["64000"])
+            self.assertEqual(card["coverage_source"], source)
+        # A report can name the place of a protected animal.
+        self.assertNotIn("22.59855", json.dumps(cards))
+
+    def cards_of(self, rows):
         with patch(
             "depositarai.api.shared.catalog.read_facet_metadata",
             return_value=rows,
         ):
             client = self.facet_test_client()
             search = self.facet_search(client)
-        cards = {card["dataset_id"]: card for card in search["cards"]}
-        self.assertEqual(
-            cards[IDS[0]]["coverage_counties"], ["63000", "65000"]
-        )
-        self.assertEqual(cards[IDS[1]]["coverage_counties"], [])
-        self.assertNotIn("coverage_counties", cards[IDS[2]])
+        return {card["dataset_id"]: card for card in search["cards"]}
 
     def test_first_turn_keeps_date_and_format_with_unsupported_place(self):
         self.backend.plan = {**PLAN, "topic": "風洞校正紀錄"}
