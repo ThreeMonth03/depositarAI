@@ -31,7 +31,11 @@
 
 [flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。
 
-若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `Piece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。
+若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `Piece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
+
+網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。
+
+**並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。適用於所有訊息的規則，應寫在網站伺服器的 `admitted_turn`。
 
 以下指令會依照這些檔案畫出流程圖：
 
@@ -293,4 +297,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 1a24f0bbc298 -->
+<!-- English: 55dad8cd652b -->

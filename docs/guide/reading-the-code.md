@@ -42,9 +42,15 @@ its own, because it is a request of its own.
 can return (`Output`) and which models it may ask (`possible_models`).
 
 To change the flow, change an arrow in `flow.yaml`, or write a subclass of `Piece` and name it there.
-When the API starts, it checks that each step gets the type that it takes. An operator can do the same
-without a change in this repository, with a `flow.yaml` beside their `extensions.yaml`. That file
-needs only the list that they change, `message` or `summary`.
+When the API starts, it checks that each step gets the type that it takes.
+
+An operator can do the same without a change in this repository, with a `flow.yaml` beside their
+`extensions.yaml`. That file needs only the list that they change, `message` or `summary`. Their class
+imports `Piece` from `depositarai.api.conversation.flow`, and the types from the step before it. Unlike
+`depositarai.extension`, these can change with every version.
+
+**A step can't reach every message.** If the queue is full, a first question skips all of them, and
+`PlainSearch` answers it. A rule for every message belongs in `admitted_turn` of the website.
 
 This command draws the picture from these files:
 
