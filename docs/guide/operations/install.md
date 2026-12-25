@@ -32,9 +32,27 @@ You don't need a graphics card. With one from NVIDIA, you can
 [run some models on this machine](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#choose-the-card-or-the-cpu).
 
 Your own work takes about an hour. After that, the machine computes the vectors that find
-descriptions with the same meaning. In our test with four cores, it computed one in a second. Most
-datasets need one to three, so 5,000 datasets take about three hours. Later, the site needs you
-twice a year, when you [renew the certificates](#renew-the-certificates).
+descriptions with the same meaning. Most datasets need one to three. Machines with four cores
+computed between 0.8 and 2 vectors in a second. For 5,000 datasets with two vectors each, that would
+be one and a half to three and a half hours. Later, the site needs you twice a year, when you
+[renew the certificates](#renew-the-certificates).
+
+### Tested
+
+In December 2026, we installed the site with this page on a machine from GitHub. The datasets were
+invented, and a small program played the language models.
+
+| What | Measured |
+| --- | --- |
+| Machine | 4 cores, 16 GB of memory, no graphics card |
+| Datasets | 3,024, with two vectors each |
+| Memory | At most 5.4 GB in use, by everything on the machine |
+| Disk | 2 GB for Kubernetes and the tools, and 13 GB for the site |
+| First `install` | 91 minutes, 85 of them for the vectors |
+| `install` again, without a change | 10 seconds |
+
+We haven't tested smaller machines, or other graphics cards than [our
+own](../is-it-for-you.md#what-it-needs).
 
 ## Prepare the machine
 
