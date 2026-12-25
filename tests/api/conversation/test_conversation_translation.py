@@ -524,7 +524,8 @@ class TranslationWorkerTests(unittest.TestCase):
                 self.assertEqual({"topic_zh": None}, value)
         for length, expected in ((256, "水" * 256), (257, None)):
             with self.subTest(length=length):
-                value, _ = self.generate(json.dumps({"topic_zh": "水" * length}))
+                reply = json.dumps({"topic_zh": "水" * length})
+                value, _ = self.generate(reply)
                 self.assertEqual({"topic_zh": expected}, value)
 
     def test_invalid_requests_and_outputs_raise(self):

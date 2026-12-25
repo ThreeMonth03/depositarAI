@@ -924,10 +924,11 @@ class WithdrawnRecallTests(unittest.TestCase):
             with self.subTest(branch=branch):
                 self.assertEqual(self.ids[:12], self.recall(client, branch))
         with patch.object(client, "_search", side_effect=self.search_response):
+            box = "bbox:120.0000000,23.0000000,121.0000000,24.0000000"
             fused, _ = retrieve(
                 client,
                 ["降雨"],
-                {"place": "bbox:120.0000000,23.0000000,121.0000000,24.0000000"},
+                {"place": box},
                 [[0.1] * 768],
                 2,
             )
