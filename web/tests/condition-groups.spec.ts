@@ -13,6 +13,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
+import { getMessages } from "../src/locale";
 import { resultSections } from "../src/search/summary";
 import { privateAccess } from "./access-fixture";
 
@@ -252,11 +253,21 @@ test.describe("resultSections", () => {
     const sections = resultSections({ ...search, cards });
     expect(sections).toMatchObject({ pending: [1], weaker: [4, 5] });
     expect(sections.duplicates.get(1)).toEqual([3, 6]);
+    const mixed = cards.with(2, {
+      ...cards[2],
+      presentation: cards[3].presentation,
+    });
+    // Only the group with no known location counts against the map.
+    expect(
+      resultSections({ ...search, cards: mixed }).unknownLocationCount,
+    ).toBe(1);
   });
 
   test("honors the comparison range and unscored searches", () => {
     const search = mixedMapSearch();
-    expect(resultSections(search, 5)).toMatchObject({
+    const compared = resultSections(search, 5);
+    expect(compared.label).toBe(getMessages().resultCountGeneral(2));
+    expect(compared).toMatchObject({
       primary: [0, 3],
       pending: [1, 4],
       noLocation: [2],

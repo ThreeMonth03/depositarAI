@@ -1,6 +1,16 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { boxKey } from "../src/map-area";
+
+test("a box must still have an area after rounding for the search", () => {
+  expect(boxKey([120, 22, 120.00000001, 23])).toBeUndefined();
+  expect(boxKey([120, 22, 121, 22])).toBeUndefined();
+  expect(boxKey([120, 22, 120.0000001, 23])).toBe(
+    "bbox:120.0000000,22.0000000,120.0000001,23.0000000",
+  );
+});
+
 const map = (page: Page) =>
   page.getByRole("region", { name: "搜尋範圍地圖", exact: true });
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
