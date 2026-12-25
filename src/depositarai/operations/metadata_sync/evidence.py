@@ -246,25 +246,19 @@ def verified_latest(run: CacheRun, checked_at: float):
         checked_at,
     )
     origin_id = observed["evidence_run_id"]
-    origin_version = 1 if observed["kind"] == "unknown_legacy" else 2
-    # A legacy observation must still lead to a version 1 receipt.
-    if (
-        origin_id != value["run_id"]
-        or origin_version != value["schema_version"]
-    ):
-        origin = (
-            receipt
-            if origin_id == value["run_id"]
-            else _read_receipt(run.folders["runs"], origin_id)
-        )
-        _source_receipt(
-            origin,
-            value,
-            observed,
-            origin_id,
-            origin_version,
-            checked_at,
-        )
+    origin = (
+        receipt
+        if origin_id == value["run_id"]
+        else _read_receipt(run.folders["runs"], origin_id)
+    )
+    _source_receipt(
+        origin,
+        value,
+        observed,
+        origin_id,
+        1 if observed["kind"] == "unknown_legacy" else 2,
+        checked_at,
+    )
     return {
         **value,
         "schema_version": 2,

@@ -21,6 +21,23 @@ from tests.metadata_sync.sync_fixture import SyncFixture
 
 
 class EvidenceTests(SyncFixture):
+    def test_origin_receipt_is_checked_even_for_the_current_run(self):
+        first = self.sync()
+        with (
+            patch.object(
+                evidence, "_read_receipt", wraps=evidence._read_receipt
+            ) as read,
+            patch.object(
+                evidence, "_source_receipt", wraps=evidence._source_receipt
+            ) as check,
+        ):
+            self.sync(settings=SyncPolicy(ttl_seconds=60))
+        read.assert_called_once()
+        self.assertEqual(check.call_count, 2)
+        current, origin = check.call_args_list
+        self.assertIs(current.args[0], origin.args[0])
+        self.assertEqual(origin.args[3:5], (first["run_id"], 2))
+
     def test_online_observation_precedes_build_and_survives_two_ttl_hits(self):
         clock = [1000]
         build = builder.build_bundle
