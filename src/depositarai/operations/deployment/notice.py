@@ -1,7 +1,10 @@
 """Publish a site notice through the k3s web Deployment's ConfigMap."""
 
+import argparse
 import subprocess
 from base64 import b64decode
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.website_backend import site_notice
@@ -9,12 +12,15 @@ from depositarai.website_backend.site_notice import (
     FILENAME,
     PROJECTED_MOUNT,
     NoticeError,
+    SiteNotice,
 )
 
 WEB = "deployment/web"
 
 
-def _kubectl(prefix, *args, body=None):
+def _kubectl(
+    prefix: Sequence[str], *args: str, body: Mapping[str, Any] | None = None
+):
     return subprocess.run(
         [*prefix, *args],
         input=canonical_json(body) if body is not None else b"",
@@ -24,7 +30,7 @@ def _kubectl(prefix, *args, body=None):
     ).stdout
 
 
-def _target(prefix):
+def _target(prefix: Sequence[str]):
     raw = _kubectl(prefix, "get", WEB, "-o", "json")
     try:
         pod = strict_json(raw)["spec"]["template"]["spec"]
@@ -56,7 +62,7 @@ def _target(prefix):
         raise NoticeError("site_notice_k3s_target_invalid") from None
 
 
-def _show(prefix, config_map):
+def _show(prefix: Sequence[str], config_map: str):
     raw = _kubectl(prefix, "get", config_map, "-o", "json")
     try:
         record = strict_json(raw)
@@ -75,7 +81,9 @@ def _show(prefix, config_map):
     return None
 
 
-def _publish(prefix, config_map, notice):
+def _publish(
+    prefix: Sequence[str], config_map: str, notice: SiteNotice | None
+):
     encoded = canonical_json(notice) if notice is not None else b""
     if len(encoded) > site_notice.MAX_BYTES:
         raise NoticeError("site_notice_storage_invalid")
@@ -93,7 +101,7 @@ def _publish(prefix, config_map, notice):
     )
 
 
-def command(options):
+def command(options: argparse.Namespace):
     """Read or update the notice for one k3s web Deployment."""
     action = options.notice_action
     notice = site_notice.new_notice(options) if action == "set" else None

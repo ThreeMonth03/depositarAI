@@ -5,7 +5,10 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterable, Mapping, Sequence
 from hashlib import sha256
+from pathlib import Path
+from typing import Any
 
 from depositarai.operations.deployment.refresh.record import API, SLOT
 from depositarai.serialization import canonical_json, strict_json
@@ -24,12 +27,12 @@ class ReleaseError(ValueError):
     """Report a fixed release or rollback guard failure."""
 
 
-def _require(condition, guard):
+def _require(condition: object, guard: str):
     if not condition:
         raise ReleaseError(guard)
 
 
-def kubectl_wait(seconds, margin):
+def kubectl_wait(seconds: float, margin: int):
     """Reserve subprocess grace within the budget for a kubectl wait."""
     timeout = math.floor(seconds)
     wait = timeout - margin
@@ -39,7 +42,14 @@ def kubectl_wait(seconds, margin):
 
 
 def _run(
-    tool, scope, action, args, *, timeout, log_stderr=True, env_extra=None
+    tool: str,
+    scope: Sequence[str],
+    action: str,
+    args: Sequence[str | Path],
+    *,
+    timeout: float,
+    log_stderr: bool = True,
+    env_extra: Mapping[str, str] | None = None,
 ):
     # The pinned history limit must not come from the caller's environment.
     env = {k: v for k, v in os.environ.items() if k != "HELM_MAX_HISTORY"}
@@ -65,7 +75,7 @@ def _run(
         raise ReleaseError(f"{tool} {action} failed") from None
 
 
-def _deployments(rows):
+def _deployments(rows: Iterable[Mapping[str, Any]]):
     return {
         row["metadata"]["name"]: row
         for row in rows
@@ -73,11 +83,11 @@ def _deployments(rows):
     }
 
 
-def _template(row):
+def _template(row: Mapping[str, Any]):
     return row["spec"]["template"]
 
 
-def _config_references(template):
+def _config_references(template: Mapping[str, Any]):
     """Yield each mounted input, and whether its version counts."""
     for volume in template["spec"].get("volumes", ()):
         # The entry reads the maintenance switch while it runs.
@@ -88,21 +98,28 @@ def _config_references(template):
             yield "secret", volume["secret"]["secretName"], counts
 
 
-def _api_container(row):
+def _api_container(row: Mapping[str, Any]):
     [container] = [
         c for c in _template(row)["spec"]["containers"] if c["name"] == API
     ]
     return container
 
 
-def _status(release):
+def _status(release: Mapping[str, Any]):
     return release["info"]["status"]
 
 
 class ReleaseCommands:
     """Hold one release's scope, commands and Service read-back."""
 
-    def __init__(self, name, namespace, slot, manifest=None, root=None):
+    def __init__(
+        self,
+        name: str,
+        namespace: str,
+        slot: str | None,
+        manifest: str | None = None,
+        root: Path | None = None,
+    ):
         self.name = name
         self.namespace = namespace
         self.scope = ("--namespace", namespace)
@@ -115,16 +132,16 @@ class ReleaseCommands:
         self.tail = 0
         self.deadline = time.monotonic() + RUN_SECONDS
 
-    def budget(self, seconds, step):
+    def budget(self, seconds: float, step: str):
         _require(
             time.monotonic() + seconds <= self.deadline,
             f"release run deadline before {step}",
         )
 
-    def helm(self, action, *args, timeout=20):
+    def helm(self, action: str, *args: str, timeout: float = 20):
         return _run("helm", self.scope, action, args, timeout=timeout)
 
-    def helm_rollback(self, version, seconds):
+    def helm_rollback(self, version: int, seconds: int):
         self.helm(
             "rollback",
             self.name,
@@ -136,7 +153,13 @@ class ReleaseCommands:
             timeout=seconds + COMMAND_TIMEOUT_GRACE,
         )
 
-    def kube(self, action, *args, timeout=20, log_stderr=True):
+    def kube(
+        self,
+        action: str,
+        *args: str,
+        timeout: float = 20,
+        log_stderr: bool = True,
+    ):
         return _run(
             "kubectl",
             self.scope,
@@ -146,18 +169,20 @@ class ReleaseCommands:
             log_stderr=log_stderr,
         )
 
-    def status(self, *args, timeout=20):
+    def status(self, *args: str, timeout: float = 20):
         return strict_json(
             self.helm(
                 "status", self.name, "-o", "json", *args, timeout=timeout
             )
         )
 
-    def inventory(self, *, timeout=20):
+    def inventory(self, *, timeout: float = 20):
         output = self.kube("get", "deployments", "-o", "json", timeout=timeout)
         return _deployments(strict_json(output)["items"])
 
-    def pin_input_checksums(self, deployments):
+    def pin_input_checksums(
+        self, deployments: Mapping[str, Mapping[str, Any]]
+    ):
         """Bind the release render to the mounted inputs' UIDs and versions."""
         options = []
         for name in ("office-origin", "public-edge"):
@@ -188,7 +213,7 @@ class ReleaseCommands:
             )
         return options
 
-    def check_route(self, *, timeout=20):
+    def check_route(self, *, timeout: float = 20):
         output = self.kube(
             "get",
             "service",
@@ -210,7 +235,7 @@ class ReleaseCommands:
             self.route = observed
         return service
 
-    def check_slot(self, selector):
+    def check_slot(self, selector: Mapping[str, str]):
         slot = selector.get(SLOT)
         if self.slot:
             _require(slot == self.slot, "Service slot")
@@ -225,7 +250,7 @@ class ReleaseCommands:
             raise ReleaseError("missing Service read-back")
         return route[1]
 
-    def check_routed_deployment(self, row):
+    def check_routed_deployment(self, row: Mapping[str, Any]):
         selector = self.route_selector()
         labels = _template(row)["metadata"]["labels"]
         _require(

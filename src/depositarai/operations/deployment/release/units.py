@@ -4,10 +4,12 @@ import json
 import os
 import re
 import shlex
+from collections.abc import Mapping, Sequence
 from configparser import ConfigParser, Error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Any
 
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh.record import (
@@ -42,7 +44,7 @@ UNIT_FIELDS = {
 }
 
 
-def _path_value(path):
+def _path_value(path: Path):
     value = str(path)
     _require(
         path.is_absolute() and not re.search(r"[\x00-\x1f\x7f]", value),
@@ -51,15 +53,15 @@ def _path_value(path):
     return value.replace("%", "%%")
 
 
-def _exec_path(path):
+def _exec_path(path: Path):
     return json.dumps(_path_value(path).replace("$", "$$"), ensure_ascii=False)
 
 
-def _timer(service):
+def _timer(service: str):
     return service.replace(".service", ".timer")
 
 
-def render_units(checkout, python, config):
+def render_units(checkout: Path, python: Path, config: Path):
     """Render the repository units while retaining their other directives."""
     source = checkout / "deploy/systemd"
     directory = _path_value(checkout)
@@ -91,7 +93,7 @@ def render_units(checkout, python, config):
     return units
 
 
-def _properties(name, data):
+def _properties(name: str, data: bytes):
     section, fields = UNIT_FIELDS[name.rpartition(".")[2]]
     unit = ConfigParser(interpolation=None, strict=False)
     try:
@@ -111,7 +113,7 @@ def installed_refresh():
     return Path(python), Path(config)
 
 
-def require_absolute_paths(settings):
+def require_absolute_paths(settings: Mapping[str, Any]):
     """Refuse a path that depends on the folder in which the units start."""
     seed = settings["seed"]
     paths = {name: settings.get(name, "/") for name in PATH_SETTINGS}
@@ -125,7 +127,7 @@ def require_absolute_paths(settings):
     )
 
 
-def unit_drift(unit_dir, rendered):
+def unit_drift(unit_dir: Path, rendered: Mapping[str, bytes]):
     """Return drift by unit, including edits outside the release directives."""
     drift = {}
     for name, desired in rendered.items():
@@ -149,7 +151,7 @@ def user_unit_directory():
     return directory
 
 
-def _replace_file(path, data):
+def _replace_file(path: Path, data: bytes):
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
@@ -161,7 +163,9 @@ def _replace_file(path, data):
             temporary.unlink(missing_ok=True)
 
 
-def _systemd(tool, scope, action, args):
+def _systemd(
+    tool: str, scope: Sequence[str], action: str, args: Sequence[str]
+):
     return _run(
         tool,
         scope,
@@ -176,11 +180,11 @@ def _systemd(tool, scope, action, args):
     )
 
 
-def _systemctl(action, *args):
+def _systemctl(action: str, *args: str):
     return _systemd("systemctl", ("--user", "--timestamp=utc"), action, args)
 
 
-def _show(name, *fields):
+def _show(name: str, *fields: str):
     raw = _systemctl("show", "--property=" + ",".join(fields), name)
     lines = raw.decode().splitlines()
     properties = dict(line.split("=", 1) for line in lines if "=" in line)
@@ -201,7 +205,7 @@ def is_on():
     return False
 
 
-def switch_timers(action):
+def switch_timers(action: str):
     """Enable or disable the nightly refresh and its hourly check."""
     _systemctl(action, "--now", TIMER, _timer(VISIBILITY))
 
@@ -218,7 +222,7 @@ def require_stopped_refresh():
         )
 
 
-def _loaded(name, unit_dir, *fields):
+def _loaded(name: str, unit_dir: Path, *fields: str):
     live = _show(name, "FragmentPath", "DropInPaths", *fields)
     _require(
         live["FragmentPath"] == str(unit_dir / name),
@@ -228,7 +232,7 @@ def _loaded(name, unit_dir, *fields):
     return live
 
 
-def _exec_matches(name, argv):
+def _exec_matches(name: str, argv: list[str]):
     # systemctl flattens argv[]. The structured property preserves paths with
     # spaces as single arguments.
     unit = name.replace("-", "_2d").replace(".", "_2e")
@@ -243,7 +247,7 @@ def _exec_matches(name, argv):
     return len(rows) == 1 and rows[0][:3] == [argv[0], argv, False]
 
 
-def _verify_loaded(unit_dir, rendered, name):
+def _verify_loaded(unit_dir: Path, rendered: Mapping[str, bytes], name: str):
     service = _loaded(
         name, unit_dir, "ExecStart", "WorkingDirectory", "TimeoutStartUSec"
     )
@@ -296,7 +300,7 @@ def _next_elapse():
     return next_elapse
 
 
-def install_units(unit_dir, rendered):
+def install_units(unit_dir: Path, rendered: Mapping[str, bytes]):
     """Check the manager, publish changes and verify the effective schedule.
 
     This always starts the refresh timer. The visibility timer pauses during
@@ -329,7 +333,9 @@ def install_units(unit_dir, rendered):
     return "installed" if drift else "unchanged", next_elapse
 
 
-def confirm_and_record_embedding_digest(binding, result=Path()):
+def confirm_and_record_embedding_digest(
+    binding: Mapping[str, Any], result: Path = Path()
+):
     """Refuse a new embedding image until a result names both digests."""
     namespace = (
         binding["environment"]["SITE_NAMESPACE"]

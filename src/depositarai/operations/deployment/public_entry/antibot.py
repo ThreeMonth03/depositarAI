@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import proxy_tls_config, tls
@@ -25,13 +26,15 @@ ASSET_ROOT = repository_root() / "deploy/config/public-entry/antibot"
 POLICY = ASSET_ROOT / "policy.json"
 
 
-def _replace_directive(nginx, old, new, *, required=True):
+def _replace_directive(
+    nginx: str, old: str, new: str, *, required: bool = True
+):
     if required and nginx.count(old) != 1:
         raise ValueError("k3s_asset_contract_changed")
     return nginx.replace(old, new)
 
 
-def _mtls_gateway(nginx, host, *, required):
+def _mtls_gateway(nginx: str, host: str, *, required: bool):
     # Anubis listens within the edge sandbox.
     nginx = nginx.replace("http://antibot:8923", "http://127.0.0.1:8923")
     # Authenticate both ends of the hop to APISIX.
@@ -56,7 +59,7 @@ def _mtls_gateway(nginx, host, *, required):
     )
 
 
-def _abuse_assets(networks):
+def _abuse_assets(networks: Sequence[str]):
     base = (proxy_tls_config.ASSETS / proxy_tls_config.ABUSE_SCRIPT).read_text(
         encoding="utf-8"
     )
@@ -83,15 +86,15 @@ def _abuse_assets(networks):
 
 
 def render_challenge_assets(
-    public_origin,
-    proxy_sources,
+    public_origin: str,
+    proxy_sources: Sequence[str],
     *,
-    audit_peer=None,
-    abuse_allowlist=(),
-    observability_access=False,
-    mode_enabled=False,
-    mtls_gateway=None,
-    dns_resolver=None,
+    audit_peer: str | None = None,
+    abuse_allowlist: Sequence[str] = (),
+    observability_access: bool = False,
+    mode_enabled: bool = False,
+    mtls_gateway: str | None = None,
+    dns_resolver: str | None = None,
 ):
     """Render Anubis and edge policy for the supplied ingress transport."""
     origin = urlsplit(public_origin)

@@ -7,9 +7,11 @@ import re
 import sys
 import time
 from base64 import b64decode
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.operations.deployment.opensearch_tls import read_bounded
@@ -64,6 +66,8 @@ from depositarai.operations.deployment.release.verify import (
 from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
+Deployments = Mapping[str, Mapping[str, Any]]
+
 CHART = "deploy/k3s/chart"
 # Reserve command overhead and time for Helm to settle.
 ROUTED_ROLLOUT_MARGIN = 35
@@ -84,13 +88,13 @@ TRANSACTION_FLAGS = {
 }
 
 
-def _remaining(deadline):
+def _remaining(deadline: float):
     seconds = math.floor(deadline - time.monotonic())
     _require(seconds > 0, "release time budget")
     return seconds
 
 
-def _check_options(options):
+def _check_options(options: Sequence[str]):
     for option in options:
         flag = option.partition("=")[0]
         _require(
@@ -100,23 +104,23 @@ def _check_options(options):
         )
 
 
-def _annotations(row):
+def _annotations(row: Mapping[str, Any]):
     return _template(row)["metadata"].get("annotations") or {}
 
 
-def _api_image(row):
+def _api_image(row: Mapping[str, Any]):
     return _api_container(row)["image"]
 
 
-def _image_values(release):
+def _image_values(release: Mapping[str, Any]):
     return (release.get("config") or {}).get("images") or {}
 
 
-def _op(op, path, value):
+def _op(op: str, path: str, value: object):
     return {"op": op, "path": path, "value": value}
 
 
-def _patch(row, operations):
+def _patch(row: Mapping[str, Any], operations: Sequence[Mapping[str, Any]]):
     identity = _op("test", "/metadata/uid", row["metadata"]["uid"])
     return (
         "patch",
@@ -128,14 +132,14 @@ def _patch(row, operations):
     )
 
 
-def _spec_patch(row, spec):
+def _spec_patch(row: Mapping[str, Any], spec: Mapping[str, Any]):
     return _patch(
         row,
         [_op("test", "/spec", row["spec"]), _op("replace", "/spec", spec)],
     )
 
 
-def _check_spec(row, *states):
+def _check_spec(row: Mapping[str, Any], *states: Mapping[str, Any]):
     """Refuse a routed API that something else changed."""
     _require(
         any(
@@ -147,11 +151,11 @@ def _check_spec(row, *states):
     )
 
 
-def _grace(row):
+def _grace(row: Mapping[str, Any]):
     return _template(row)["spec"].get("terminationGracePeriodSeconds", 30)
 
 
-def _standbys(live, active):
+def _standbys(live: Deployments, active: str | None):
     """Name the running APIs of the other slots. The chart has the seed.
 
     Without an active slot, the release doesn't hold the lock of the refresh.
@@ -166,7 +170,7 @@ def _standbys(live, active):
     ]
 
 
-def _version(row):
+def _version(row: Mapping[str, Any]):
     env = {
         item["name"]: item.get("value") for item in _api_container(row)["env"]
     }
@@ -176,7 +180,7 @@ def _version(row):
 class Release(SlotSync, RoutedVerification):
     mixed = False
 
-    def plan(self, rendered):
+    def plan(self, rendered: Deployments):
         releases = strict_json(
             self.helm(
                 "list",
@@ -231,7 +235,7 @@ class Release(SlotSync, RoutedVerification):
         _require(not report["reasons"], "scheduler capacity")
         return previous, live, candidate
 
-    def check_key(self, *rows):
+    def check_key(self, *rows: Mapping[str, Any]):
         """Compare the key of the website with that of the serving API."""
         keys = set()
         for row in rows:
@@ -247,7 +251,9 @@ class Release(SlotSync, RoutedVerification):
             keys.add(key.removesuffix(b"\n"))
         _require(len(keys) == 1, "another API key in inputs.queryCredentials")
 
-    def routed_candidate(self, baseline, rendered):
+    def routed_candidate(
+        self, baseline: Mapping[str, Any], rendered: Mapping[str, Any]
+    ):
         """Give the routed API the chart's settings and its own catalog.
 
         The cluster fills in its defaults without a change, so the read-backs
@@ -262,7 +268,9 @@ class Release(SlotSync, RoutedVerification):
             )
         )
 
-    def scale_down_owners(self, live, scale_downs):
+    def scale_down_owners(
+        self, live: Deployments, scale_downs: Mapping[str, int]
+    ):
         if not scale_downs:
             return {}
         deployments_by_uid = {
@@ -273,28 +281,39 @@ class Release(SlotSync, RoutedVerification):
         )
         return replica_set_owners(replica_sets["items"], deployments_by_uid)
 
-    def plan_budget(self, previous, live, candidate):
+    def plan_budget(
+        self,
+        previous: Mapping[str, Any] | None,
+        live: Deployments,
+        candidate: Mapping[str, Any] | None,
+    ):
         verify = 0
-        if candidate:
+        if candidate and self.routed:
             rows = live[self.routed], candidate
             grace = max(map(_grace, rows))
             verify = 20 + grace + ENDPOINT_MARGIN + VERSION_SECONDS
         upgrade = HELM_COMMAND_SECONDS + ROLLBACK_SECONDS if previous else 660
         stop = 20 * len(_standbys(live, self.slot))
         self.tail = stop + upgrade + verify
-        sync = self.slot and (self.resume or _slot(previous) != self.slot)
+        sync = (
+            self.slot
+            and previous is not None
+            and (self.resume or _slot(previous) != self.slot)
+        )
         worst = RUN_SECONDS - (self.deadline - time.monotonic())
         worst += RENDER_SECONDS + self.tail + (SYNC_SECONDS if sync else 0)
         print(f"release_worst_case_seconds={math.ceil(worst)}", flush=True)
 
-    def stop_standbys(self, live):
+    def stop_standbys(self, live: Deployments):
         """Stop the API of the day before, because a new one may need room."""
         for name in _standbys(live, self.slot):
             stop = _op("replace", "/spec/replicas", 0)
             self.kube(*_patch(live[name], [stop]))
             print(f"release_standby_stopped={name}", flush=True)
 
-    def wait_started(self, job, revision, images):
+    def wait_started(
+        self, job: Future[bytes], revision: int, images: Mapping[str, str]
+    ):
         deadline = time.monotonic() + 50
         while True:
             finished = job.done()
@@ -318,7 +337,7 @@ class Release(SlotSync, RoutedVerification):
             )
             time.sleep(1)
 
-    def rollout(self, name, watch_deadline):
+    def rollout(self, name: str | None, watch_deadline: float):
         wait, timeout = kubectl_wait(
             _remaining(watch_deadline) + COMMAND_TIMEOUT_GRACE,
             COMMAND_TIMEOUT_GRACE,
@@ -327,7 +346,15 @@ class Release(SlotSync, RoutedVerification):
             "rollout", "status", f"deployment/{name}", wait, timeout=timeout
         )
 
-    def forward(self, command, revision, api_patch, images, *, timeout):
+    def forward(
+        self,
+        command: Sequence[str],
+        revision: int,
+        api_patch: tuple[str, ...] | None,
+        images: Mapping[str, str],
+        *,
+        timeout: int,
+    ):
         deadline = time.monotonic() + HELM_WAIT_SECONDS - ROUTED_ROLLOUT_MARGIN
         with ThreadPoolExecutor(max_workers=1) as executor:
             job = executor.submit(self.helm, *command, timeout=timeout)
@@ -357,14 +384,24 @@ class Release(SlotSync, RoutedVerification):
         _require(_image_values(current) == images, "target Helm images")
         self.check_route()
 
-    def verify_routed(self, baseline, candidate, version_plan):
+    def verify_routed(
+        self,
+        baseline: Mapping[str, Any],
+        candidate: Mapping[str, Any],
+        version_plan: tuple[str, Mapping[str, Any], str | None],
+    ):
         row = self.inventory()[self.routed]
         self.check_routed_deployment(row)
         _check_spec(row, candidate)
         peer = self.wait_endpoint(row, max(_grace(baseline), _grace(row)))
         _check_version(peer, *version_plan)
 
-    def rollback_plan(self, previous, live, candidate):
+    def rollback_plan(
+        self,
+        previous: Mapping[str, Any],
+        live: Deployments,
+        candidate: Mapping[str, Any] | None,
+    ):
         revision = previous["version"]
         current = self.status()
         _require(current["version"] == revision + 1, "rollback Helm revision")
@@ -383,7 +420,7 @@ class Release(SlotSync, RoutedVerification):
         self.check_route()
         now = self.inventory()
         patch = None
-        if self.routed:
+        if self.routed and candidate is not None:
             row, before = now[self.routed], live[self.routed]
             self.check_routed_deployment(row)
             _check_spec(row, before, candidate)
@@ -394,7 +431,12 @@ class Release(SlotSync, RoutedVerification):
         )
         return patch, _saved_annotations(old, live, now)
 
-    def restore_annotations(self, saved, failures, deadline):
+    def restore_annotations(
+        self,
+        saved: Mapping[str, tuple[str | None, Mapping[str, str]]],
+        failures: list[str],
+        deadline: float,
+    ):
         if not saved:
             return []
         current = self.inventory(timeout=min(20, _remaining(deadline)))
@@ -425,7 +467,9 @@ class Release(SlotSync, RoutedVerification):
         )
         return changed
 
-    def verify_routed_rollback(self, before, deadline):
+    def verify_routed_rollback(
+        self, before: Mapping[str, Any], deadline: float
+    ):
         self.rollout(self.routed, deadline - COMMAND_TIMEOUT_GRACE)
         row = self.inventory(timeout=min(20, _remaining(deadline)))[
             self.routed
@@ -438,7 +482,7 @@ class Release(SlotSync, RoutedVerification):
             "routed API rollback read-back",
         )
 
-    def restore_helm(self, previous, deadline):
+    def restore_helm(self, previous: Mapping[str, Any], deadline: float):
         # The caller reserves annotation time after this deadline, so a Helm
         # overrun ends these reads instead of spending that reserve.
         seconds = min(
@@ -456,14 +500,21 @@ class Release(SlotSync, RoutedVerification):
         )
         self.check_route(timeout=min(20, _remaining(deadline)))
 
-    def wait_annotation_rollouts(self, changed, deadline, failures):
+    def wait_annotation_rollouts(
+        self, changed: Sequence[str], deadline: float, failures: list[str]
+    ):
         for name in changed:
             try:
                 self.rollout(name, deadline - COMMAND_TIMEOUT_GRACE)
             except ReleaseError:
                 failures.append(f"Deployment {name} annotations rollout")
 
-    def rollback(self, previous, live, candidate):
+    def rollback(
+        self,
+        previous: Mapping[str, Any],
+        live: Deployments,
+        candidate: Mapping[str, Any] | None,
+    ):
         try:
             patch, saved = self.rollback_plan(previous, live, candidate)
         except (KeyError, TypeError, ValueError) as error:
@@ -514,7 +565,9 @@ class Release(SlotSync, RoutedVerification):
         result = "failed (" + ", ".join(failures) + ")" if failures else "ok"
         print(f"release_rollback={result}", file=sys.stderr)
 
-    def preview(self, command, workloads):
+    def preview(
+        self, command: Sequence[str], workloads: Sequence[Mapping[str, Any]]
+    ):
         preview = strict_json(
             self.helm(
                 *command,
@@ -542,7 +595,9 @@ class Release(SlotSync, RoutedVerification):
             )
         return _image_values(preview)
 
-    def apply(self, workloads, options):
+    def apply(
+        self, workloads: Sequence[Mapping[str, Any]], options: Sequence[str]
+    ):
         _check_options(options)
         for row in workloads:
             if row["kind"] == "Service" and row["metadata"]["name"] == API:
@@ -550,10 +605,10 @@ class Release(SlotSync, RoutedVerification):
         rendered = _deployments(workloads)
         options = (*options, *self.pin_input_checksums(rendered))
         previous, live, candidate = self.plan(rendered)
-        if candidate:
+        if candidate and self.routed:
             self.version_plan = self.read_versions(live[self.routed])
         self.plan_budget(previous, live, candidate)
-        if self.resume:
+        if self.resume and previous is not None:
             previous = self.sync_slot(previous)
         values_policy = ("--reset-values",) if previous else ()
         command = (
@@ -571,12 +626,19 @@ class Release(SlotSync, RoutedVerification):
         )
         return self.upgrade(command, previous, live, candidate, images)
 
-    def upgrade(self, command, previous, live, candidate, images):
-        baseline = live.get(self.routed)
+    def upgrade(
+        self,
+        command: Sequence[str],
+        previous: Mapping[str, Any] | None,
+        live: Deployments,
+        candidate: Mapping[str, Any] | None,
+        images: Mapping[str, str],
+    ):
+        baseline = live[self.routed] if self.routed else {}
         api_patch = None
         if candidate and candidate["spec"] != baseline["spec"]:
             api_patch = _spec_patch(baseline, candidate["spec"])
-        if self.slot:
+        if self.slot and previous is not None:
             previous = self.sync_slot(previous)
         revision = previous["version"] + 1 if previous else 1
         self.budget(self.tail, "Helm upgrade")
@@ -598,7 +660,9 @@ class Release(SlotSync, RoutedVerification):
         return revision
 
 
-def _office_origin_change(rendered, old, live):
+def _office_origin_change(
+    rendered: Deployments, old: Deployments, live: Deployments
+):
     name = "office-origin"
     if name not in rendered:
         return name in old or name in live
@@ -609,7 +673,9 @@ def _office_origin_change(rendered, old, live):
     )
 
 
-def _changed_deployments(rendered, old, live):
+def _changed_deployments(
+    rendered: Deployments, old: Deployments, live: Deployments
+):
     changed = {}
     scale_down_only = set()
     for name, row in rendered.items():
@@ -633,7 +699,7 @@ def _changed_deployments(rendered, old, live):
     return changed, scale_down_only
 
 
-def _saved_annotations(old, live, now):
+def _saved_annotations(old: Deployments, live: Deployments, now: Deployments):
     saved = {}
     for name in old:
         if name not in live:
@@ -650,7 +716,7 @@ def _saved_annotations(old, live, now):
     return saved
 
 
-def _annotation_patch(row, desired):
+def _annotation_patch(row: Mapping[str, Any], desired: Mapping[str, str]):
     return _patch(
         row,
         [
@@ -664,7 +730,7 @@ def _annotation_patch(row, desired):
     )
 
 
-def _active_record(record):
+def _active_record(record: Mapping[str, Any]):
     slot = record["active"]["slot"]
     _require(
         "pending" not in record and re.fullmatch(r"seed|[0-9a-f]{16}", slot),
@@ -673,7 +739,9 @@ def _active_record(record):
     return record["active"]
 
 
-def _refresh_active(root, *, seed=None):
+def _refresh_active(
+    root: Path | str, *, seed: Mapping[str, Any] | None = None
+):
     fd = private_io.open_directory(Path(root))
     try:
         record = read_record(fd)
@@ -686,7 +754,7 @@ def _refresh_active(root, *, seed=None):
     return _active_record(record)
 
 
-def _binding_target(active):
+def _binding_target(active: Mapping[str, Any]):
     incumbent = os.environ.get("K3S_INCUMBENT_REVISION", "")
     target = source_identity.require_clean_revision(Path.cwd())
     _require(
@@ -705,7 +773,9 @@ def _binding_target(active):
     return target
 
 
-def _move_refresh_binding(root, fd, active, target):
+def _move_refresh_binding(
+    root: Path, fd: int, active: Mapping[str, Any], target: str
+):
     # Helm and the routed API are already verified. On any error keep the
     # timer paused so a retry can finish publishing the binding. The account
     # owns the record, so a damaged one must not hide that the site changed.
@@ -736,7 +806,13 @@ def _move_refresh_binding(root, fd, active, target):
         ) from error
 
 
-def _apply_release(name, namespace, refresh_root, path, options):
+def _apply_release(
+    name: str,
+    namespace: str,
+    refresh_root: str,
+    path: str,
+    options: Sequence[str],
+):
     workloads = read_release_workloads(Path(path), namespace)
     fields = {}
     if refresh_root:
@@ -770,11 +846,11 @@ def _apply_release(name, namespace, refresh_root, path, options):
     )
 
 
-def _print_receipt(**fields):
+def _print_receipt(**fields: str | int | bool):
     print(json.dumps({"release_receipt": fields}))
 
 
-def _check_refresh_units(refresh_root):
+def _check_refresh_units(refresh_root: str):
     """Refuse a running refresh, and name the units that will change."""
     with as_owner(refresh_root):
         python, config = release_units.installed_refresh()
@@ -789,7 +865,7 @@ def _check_refresh_units(refresh_root):
     print(json.dumps({"refresh_unit_drift": drift}))
 
 
-def _release_refresh_units(*paths):
+def _release_refresh_units(*paths: str | Path):
     checkout = Path.cwd()
     if len(paths) < 2:
         paths = (*release_units.installed_refresh(), *paths)

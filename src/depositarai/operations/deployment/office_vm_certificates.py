@@ -4,8 +4,10 @@ import errno
 import os
 import re
 import stat
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.operations.shared import openssl
@@ -26,7 +28,7 @@ _KEY_SELECTION_CODES = {
 }
 
 
-def _vm_directory(root):
+def _vm_directory(root: Path):
     """Accept a flat VM snapshot or a local selector to a copied generation."""
     directory = private_io.open_directory_path(root)
     try:
@@ -49,7 +51,7 @@ def _vm_directory(root):
         os.close(directory)
 
 
-def _inventory_paths(root):
+def _inventory_paths(root: Path):
     try:
         directory = _vm_directory(root)
     except FileNotFoundError:
@@ -61,7 +63,7 @@ def _inventory_paths(root):
     return {role: directory / name for role, name in _FILES.items()}
 
 
-def _read_public_certificate(parent, name):
+def _read_public_certificate(parent: int, name: str):
     descriptor = os.open(
         name,
         os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
@@ -74,12 +76,12 @@ def _read_public_certificate(parent, name):
         return stream.read(openssl.CERT_LIMIT + 1)
 
 
-def _expiration_dates(parent, name):
+def _expiration_dates(parent: int, name: str):
     raw = _read_public_certificate(parent, name)
     return [openssl.expiry(pem) for pem in openssl.certificates(raw)]
 
 
-def _expiry_status(remaining):
+def _expiry_status(remaining: timedelta):
     if remaining <= timedelta(0):
         return "error", "tls_certificate_expired"
     if remaining <= timedelta(days=7):
@@ -89,7 +91,7 @@ def _expiry_status(remaining):
     return "ok", "ok"
 
 
-def _diagnostic(role, code):
+def _diagnostic(role: str, code: str):
     return {
         "role": role,
         "status": "error",
@@ -99,7 +101,7 @@ def _diagnostic(role, code):
     }
 
 
-def _certificates(role, parent, name, now):
+def _certificates(role: str, parent: int, name: str, now: datetime):
     try:
         dates = _expiration_dates(parent, name)
     except FileNotFoundError:
@@ -124,7 +126,7 @@ def _certificates(role, parent, name, now):
     return rows
 
 
-def _key_code(parent, name):
+def _key_code(parent: int, name: str):
     # The certificate and key share the same selected directory descriptor.
     # lstat inspects the key entry without opening it or following a link.
     try:
@@ -144,7 +146,9 @@ def _key_code(parent, name):
     return "ok"
 
 
-def _read_role(role, path, now, key_name):
+def _read_role(
+    role: str, path: Path | str, now: datetime, key_name: str | None
+):
     if isinstance(path, str):
         return [_diagnostic(role, path)], _KEY_SELECTION_CODES.get(path)
     try:
@@ -159,7 +163,7 @@ def _read_role(role, path, now, key_name):
         os.close(parent)
 
 
-def _role_rows(role, path, now):
+def _role_rows(role: str, path: Path | str, now: datetime):
     key_name = _KEY_FILES.get(role)
     rows, code = _read_role(role, path, now, key_name)
     if key_name is not None:
@@ -168,7 +172,7 @@ def _role_rows(role, path, now):
     return rows
 
 
-def worst_result(rows):
+def worst_result(rows: Sequence[Mapping[str, Any]]):
     """Return the highest severity and its diagnostic code."""
     severity = {"ok": 0, "warning": 1, "error": 2}
     certificates = [(row["status"], row["code"]) for row in rows]
@@ -180,7 +184,7 @@ def worst_result(rows):
     return max(certificates + keys, key=lambda result: severity[result[0]])
 
 
-def vm_expiry(vm_dir):
+def vm_expiry(vm_dir: Path | str):
     """Inspect the actual VM generation on the VM operator's host."""
     now = datetime.now(timezone.utc)
     return [

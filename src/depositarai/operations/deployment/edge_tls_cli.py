@@ -10,7 +10,7 @@ from depositarai.operations.deployment import proxy_tls_config as tls
 from depositarai.serialization import canonical_json
 
 
-def _hsts_argument(command):
+def _hsts_argument(command: argparse.ArgumentParser):
     command.add_argument(
         "--hsts",
         action=argparse.BooleanOptionalAction,
@@ -65,7 +65,7 @@ def main():
         return 1
 
 
-def _vm_inventory(directory):
+def _vm_inventory(directory: Path):
     from depositarai.operations.deployment import office_vm_certificates
 
     rows = office_vm_certificates.vm_expiry(directory)
@@ -73,7 +73,7 @@ def _vm_inventory(directory):
     return int(office_vm_certificates.worst_result(rows)[0] == "error")
 
 
-def _operate(options):
+def _operate(options: argparse.Namespace):
     if options.action == "run-reverse":
         command = edge_tls_ssh.reverse_command(options.settings)
         return os.execv(command[0], command)

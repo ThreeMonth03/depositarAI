@@ -15,10 +15,12 @@ import json
 import shutil
 import sys
 from base64 import b64decode
+from collections.abc import Mapping, Sequence
 from difflib import unified_diff
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from typing import Any
 
 from depositarai.operations.deployment import (
     entry_settings,
@@ -48,7 +50,7 @@ INPUTS = {
 OFFICE = "office-origin-settings"  # `entry.proxy.settings` names it.
 
 
-def vm_address(value):
+def vm_address(value: str):
     if type(value) is not str or not value.endswith("/32"):
         raise ValueError("vm_address_invalid")
     return proxy_tls_config.ipv4(value.removesuffix("/32"))
@@ -73,14 +75,14 @@ FORMS = {
 }
 
 
-def get(namespace, *what, output):
+def get(namespace: str, *what: str, output: str):
     """Return an object as kubectl prints it, or nothing if it is missing."""
     arguments = (*what, "--ignore-not-found", "-o", output)
     scope = ("--namespace", namespace)
     return _run("kubectl", scope, "get", arguments, timeout=20)
 
 
-def secret_key(namespace, name, key):
+def secret_key(namespace: str, name: str, key: str):
     """Read only this key, because others can be private keys."""
     path = "jsonpath={.data." + key.replace(".", r"\.") + "}"
     value = get(namespace, "secret", name, output=path)
@@ -88,7 +90,12 @@ def secret_key(namespace, name, key):
     return b64decode(value)
 
 
-def merged_values(namespace, options, *files, check=""):
+def merged_values(
+    namespace: str,
+    options: Sequence[str | Path],
+    *files: Path,
+    check: str = "",
+):
     """Let Helm merge the options, with a chart that prints its values.
 
     :param files: the values, the schema and templates of a chart, to use them
@@ -112,7 +119,7 @@ def merged_values(namespace, options, *files, check=""):
     return strict_json(text.splitlines()[-1])
 
 
-def require_refresh_user(folder, values):
+def require_refresh_user(folder: str | Path, values: Mapping[str, Any]):
     """Stop if the site still names the user of its refresh as before.
 
     The old names gave this user fewer rights. So the operator has to give the
@@ -135,12 +142,12 @@ def require_refresh_user(folder, values):
     )
 
 
-def installed_inputs(folder):
+def installed_inputs(folder: str | Path):
     installed = strict_json(Path(folder, "installed.json").read_bytes())
     return installed.get("inputs") or {}
 
 
-def show_images(folder):
+def show_images(folder: str | Path):
     """Print the images that change. The office origin has its own pin."""
     installed, new = (
         strict_json(Path(folder, name).read_bytes()).get("images") or {}
@@ -153,7 +160,7 @@ def show_images(folder):
             print(f"+ {name}: {new.get(name, 'none')}")
 
 
-def require_listener(values):
+def require_listener(values: Mapping[str, Any]):
     """Stop at a setting of the listener that is missing or wrong."""
     entry, office = values["entry"], values["entry"]["proxy"]
     given = {
@@ -172,7 +179,7 @@ def require_listener(values):
             raise ReleaseError(f"{name}: expected {form}") from None
 
 
-def render(namespace, values):
+def render(namespace: str, values: Mapping[str, Any]):
     """Return the files of each object for the site with these values."""
     require_listener(values)
     inputs, office = values["inputs"], values["entry"]["proxy"]
@@ -212,7 +219,7 @@ def render(namespace, values):
     return {**files, OFFICE: settings["officeOriginSettings"]}
 
 
-def render_inner(namespace, entry_tls):
+def render_inner(namespace: str, entry_tls: str):
     """Return the files that a site without an office entry needs too."""
     with NamedTemporaryFile() as file:
         file.write(secret_key(namespace, entry_tls, "public-entry.pem"))
@@ -229,7 +236,9 @@ def render_inner(namespace, entry_tls):
     }
 
 
-def show_changes(namespace, name, installed, data):
+def show_changes(
+    namespace: str, name: str, installed: str | None, data: Mapping[str, str]
+):
     """Print the lines that change."""
     before = installed and get(
         namespace, "configmap", installed, output="json"
@@ -246,7 +255,7 @@ def show_changes(namespace, name, installed, data):
             print(line)
 
 
-def stored(name, data):
+def stored(name: str, data: Mapping[str, str]):
     """Return an object that never changes, named after its content."""
     digest = sha256(canonical_json(data)).hexdigest()[:16]
     return {
@@ -258,7 +267,9 @@ def stored(name, data):
     }
 
 
-def _release_values(namespace, folder, options):
+def _release_values(
+    namespace: str, folder: str | Path, options: Sequence[str]
+):
     # Remove after 2027-03-31: the installed values and the options can still
     # use old names.
     stored, installed = Path(folder, "values.json"), None
@@ -270,7 +281,7 @@ def _release_values(namespace, folder, options):
     return values
 
 
-def main(*arguments):
+def main(*arguments: str):
     pull_only = arguments[0] == "--pull-only"
     namespace, folder, *options = arguments[pull_only:]
     show_images(folder)

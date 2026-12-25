@@ -7,11 +7,13 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 from ipaddress import IPv4Address
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from depositarai import private_io
@@ -77,7 +79,7 @@ class RefreshDeferredError(Exception):
 
 
 class APIStatusError(ValueError):
-    def __init__(self, status):
+    def __init__(self, status: int):
         super().__init__("k3s_refresh_api_status")
         self.http_status = status
 
@@ -89,12 +91,12 @@ class RefreshWindow:
     promote_end: datetime
 
 
-def check(condition):
+def check(condition: object):
     if not condition:
         raise ValueError("k3s_refresh_verification_failed")
 
 
-def window(now):
+def window(now: datetime):
     start = start_on(now)
     if not start <= now < start + timedelta(minutes=2):
         return None
@@ -103,7 +105,7 @@ def window(now):
     )
 
 
-def wait_for_promotion(schedule, deadline):
+def wait_for_promotion(schedule: RefreshWindow, deadline: float):
     now = datetime.now(timezone.utc)
     delay = (schedule.promote_start - now).total_seconds()
     if time.monotonic() + max(0, delay) >= deadline - VERIFY_RESERVE:
@@ -112,7 +114,7 @@ def wait_for_promotion(schedule, deadline):
         time.sleep(delay)
 
 
-def promotion_deadline(schedule, deadline):
+def promotion_deadline(schedule: RefreshWindow, deadline: float):
     now = datetime.now(timezone.utc)
     tick = time.monotonic()
     wall_seconds = (schedule.promote_end - now).total_seconds()
@@ -124,18 +126,18 @@ def promotion_deadline(schedule, deadline):
     return deadline
 
 
-def remaining(deadline, limit):
+def remaining(deadline: float, limit: float):
     seconds = min(deadline - time.monotonic(), limit)
     if seconds <= 0:
         raise TimeoutError("k3s_refresh_deadline")
     return seconds
 
 
-def catalog_index_name(release):
+def catalog_index_name(release: Mapping[str, Any]):
     return catalog_index(release["bundle_id"], release.get("generation"))
 
 
-def version_fields(release):
+def version_fields(release: Mapping[str, Any]):
     return {
         "revision": release["revision"],
         "catalog_manifest_sha256": release["manifest"],
@@ -143,7 +145,7 @@ def version_fields(release):
 
 
 class Cluster:
-    def __init__(self, config, deadline):
+    def __init__(self, config: Mapping[str, Any], deadline: float):
         self.prefix = [
             "kubectl",
             "--kubeconfig",
@@ -154,7 +156,13 @@ class Cluster:
         self.key = read_secret(Path(config["api_key"]))
         self.deadline = deadline
 
-    def call(self, *args, body=None, timeout=35, kubectl_timeout_margin=None):
+    def call(
+        self,
+        *args: str,
+        body: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+        timeout: float = 35,
+        kubectl_timeout_margin: int | None = None,
+    ):
         command = self.prefix + list(args)
         seconds = remaining(self.deadline, timeout)
         if kubectl_timeout_margin is not None:
@@ -185,18 +193,18 @@ class Cluster:
             return None
         return strict_json(run.stdout)
 
-    def get(self, kind, *args, timeout=35) -> dict:
+    def get(self, kind: str, *args: str, timeout: float = 35) -> dict:
         value = self.call("get", kind, *args, "-o", "json", timeout=timeout)
         if not isinstance(value, dict):
             raise ValueError("k3s_refresh_resource_response_invalid")
         return value
 
-    def service(self, uid, *, timeout=35):
+    def service(self, uid: str, *, timeout: float = 35):
         service = self.get("service", API, timeout=timeout)
         check(service["metadata"]["uid"] == uid)
         return service
 
-    def endpoints(self, service):
+    def endpoints(self, service: str):
         slices = self.get(
             "endpointslices", "-l", "kubernetes.io/service-name=" + service
         )["items"]
@@ -209,11 +217,13 @@ class Cluster:
             for address in endpoint["addresses"]
         ]
 
-    def peer(self, service):
+    def peer(self, service: str):
         [(_uid, peer)] = self.endpoints(service)
         return peer
 
-    def probe(self, peer, release, *, retry=True):
+    def probe(
+        self, peer: str, release: Mapping[str, Any], *, retry: bool = True
+    ):
         while True:
             check(version_matches(self.version(peer), version_fields(release)))
             try:
@@ -230,10 +240,10 @@ class Cluster:
                 remaining(self.deadline, 1)
                 return
 
-    def version(self, peer):
+    def version(self, peer: str):
         return self.api_get(peer, "/v1/version")
 
-    def api_get(self, peer, path):
+    def api_get(self, peer: str, path: str):
         origin = f"http://{IPv4Address(peer)}:8000"
         headers = (
             ("Content-Type", "application/json"),
@@ -250,7 +260,7 @@ class Cluster:
             raise APIStatusError(response.status)
         return strict_json(response.body)
 
-    def target(self, release):
+    def target(self, release: Mapping[str, Any]):
         items = self.pods(release["slot"])
         pods = [
             pod
@@ -267,10 +277,10 @@ class Cluster:
         )
         return pod["metadata"]["uid"], pod["status"]["podIP"]
 
-    def pods(self, slot):
+    def pods(self, slot: str):
         return self.get("pods", "-l", f"{SLOT}={slot}")["items"]
 
-    def verify_route(self, release, uid):
+    def verify_route(self, release: Mapping[str, Any], uid: str):
         target = self.target(release)
         while True:
             service = self.service(uid)
@@ -288,7 +298,7 @@ class Cluster:
                     return
             time.sleep(remaining(self.deadline, 0.5))
 
-    def probe_routed(self, address, release):
+    def probe_routed(self, address: str, release: Mapping[str, Any]):
         peer = str(IPv4Address(address))
         version = read_routed_version(
             peer, self.key, remaining(self.deadline, 30)
@@ -296,7 +306,7 @@ class Cluster:
         check(version_matches(version, version_fields(release)))
         self.verify_ready(self.api_get(peer, "/readyz"), release)
 
-    def verify_ready(self, value, release):
+    def verify_ready(self, value: object, release: Mapping[str, Any]):
         """Require the reranker, unless the settings turn it off."""
         api = self.get("deployment", name(release["slot"]))
         [container] = api["spec"]["template"]["spec"]["containers"]
@@ -304,7 +314,14 @@ class Cluster:
         reranker = off not in container["env"]
         verify_ready(value, release["documents"], reranker=reranker)
 
-    def switch(self, service, old, new, *, timeout=35):
+    def switch(
+        self,
+        service: Mapping[str, Any],
+        old: str,
+        new: str,
+        *,
+        timeout: float = 35,
+    ):
         check(service["spec"]["selector"][SLOT] == old)
         meta = service["metadata"]
         patch = [
@@ -336,7 +353,7 @@ class Cluster:
             timeout=timeout,
         )
 
-    def create(self, kind, object_name, **fields):
+    def create(self, kind: str, object_name: str, **fields: object):
         self.call(
             "create",
             "-f",
@@ -352,7 +369,13 @@ class Cluster:
         )
 
 
-def stage(cluster, cfg, active, candidate, work):
+def stage(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    active: Mapping[str, Any],
+    candidate: dict[str, Any],
+    work: Path,
+):
     peer = cluster.peer("opensearch-search")
     embedding_peer = cluster.peer("filtered-embedding")
     # A tag can move, so vectors come only from an image with a fixed digest.
@@ -403,7 +426,14 @@ def stage(cluster, cfg, active, candidate, work):
     return proof["binding"], password
 
 
-def admin(cluster, cfg, peer, *, ca_pem=None, **options):
+def admin(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    peer: str,
+    *,
+    ca_pem: bytes | None = None,
+    **options: Any,
+):
     return OpenSearchClient(
         peer,
         Path(cfg["ca"]).read_bytes() if ca_pem is None else ca_pem,
@@ -413,11 +443,20 @@ def admin(cluster, cfg, peer, *, ca_pem=None, **options):
     )
 
 
-def deploy(cluster, claim, active, candidate, binding, password, *, spec=None):
+def deploy(
+    cluster: Cluster,
+    claim: str,
+    active: Mapping[str, Any],
+    candidate: Mapping[str, Any],
+    binding: Mapping[str, Any],
+    password: str,
+    *,
+    spec: dict[str, Any] | None = None,
+):
     new = name(candidate["slot"])
     if spec is None:
-        spec = cluster.get("deployment", name(active["slot"]))["spec"]
-        spec = candidate_spec(spec, claim, candidate)
+        template = cluster.get("deployment", name(active["slot"]))["spec"]
+        spec = candidate_spec(template, claim, candidate)
     cluster.create(
         "ConfigMap",
         new,
@@ -440,7 +479,13 @@ def deploy(cluster, claim, active, candidate, binding, password, *, spec=None):
     cluster.create("Deployment", new, spec=spec)
 
 
-def recover(cluster, state, save, seed_index, progress):
+def recover(
+    cluster: Cluster,
+    state: dict[str, Any],
+    save: Callable[[], None],
+    seed_index: str,
+    progress: refresh_status.Progress,
+):
     pending, active = state["pending"], state["active"]
     uid = state["service_uid"]
     for attempt in range(3):
@@ -458,7 +503,7 @@ def recover(cluster, state, save, seed_index, progress):
     retain_candidate(cluster, state, save, seed_index, progress)
 
 
-def scale_down_candidate(cluster, slot):
+def scale_down_candidate(cluster: Cluster, slot: str):
     deployment = name(slot)
     row = cluster.call(
         "get",
@@ -474,7 +519,9 @@ def scale_down_candidate(cluster, slot):
     set_api_replicas(cluster, slot, row, 0)
 
 
-def set_api_replicas(cluster, slot, row, replicas):
+def set_api_replicas(
+    cluster: Cluster, slot: str, row: Mapping[str, Any], replicas: int
+):
     patch = [
         {
             "op": "test",
@@ -499,7 +546,7 @@ def set_api_replicas(cluster, slot, row, replicas):
     )
 
 
-def warm_rollback_target(cluster, state):
+def warm_rollback_target(cluster: Cluster, state: dict[str, Any]):
     active = state["active"]
     slot = active["slot"]
     pending = state["pending"]
@@ -517,7 +564,14 @@ def warm_rollback_target(cluster, state):
     wait_for_api(cluster, active)
 
 
-def idle_api(cluster, state, slot, progress, *, wait=True):
+def idle_api(
+    cluster: Cluster,
+    state: dict[str, Any],
+    slot: str,
+    progress: refresh_status.Progress,
+    *,
+    wait: bool = True,
+):
     # A queued forward patch must be fenced before idling its target.
     try:
         active = state["active"]["slot"]
@@ -543,7 +597,7 @@ def idle_api(cluster, state, slot, progress, *, wait=True):
     return True
 
 
-def wait_for_pod_drain(cluster, slot):
+def wait_for_pod_drain(cluster: Cluster, slot: str):
     # Terminating Pods retain requests until they exit.
     while any(
         pod.get("status", {}).get("phase") in {"Pending", "Running", "Unknown"}
@@ -553,7 +607,13 @@ def wait_for_pod_drain(cluster, slot):
 
 
 def retain_candidate(
-    cluster, state, save, seed_index, progress, *, route_unchanged=False
+    cluster: Cluster,
+    state: dict[str, Any],
+    save: Callable[[], None],
+    seed_index: str,
+    progress: refresh_status.Progress,
+    *,
+    route_unchanged: bool = False,
 ):
     pending, active = state["pending"], state["active"]
     slot = pending["slot"]
@@ -579,7 +639,7 @@ def retain_candidate(
         save()
 
 
-def retired_slot(cfg, state):
+def retired_slot(cfg: Mapping[str, Any], state: dict[str, Any]):
     """Name the slot that the next candidate replaces, but never the seed."""
     previous = state.get("previous")
     if (
@@ -591,7 +651,13 @@ def retired_slot(cfg, state):
     return previous["slot"]
 
 
-def retire(cluster, cfg, state, root, progress):
+def retire(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    root: Path,
+    progress: refresh_status.Progress,
+):
     if (slot := retired_slot(cfg, state)) is None:
         return
     previous, active = state["previous"], state["active"]
@@ -632,7 +698,14 @@ def retire(cluster, cfg, state, root, progress):
         shutil.rmtree(work)
 
 
-def prepare(cluster, cfg, state, save, schedule, progress):
+def prepare(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    schedule: RefreshWindow,
+    progress: refresh_status.Progress,
+):
     try:
         progress.stage = "certificates"
         _, tls_report = check_refresh_tls(cluster, cfg)
@@ -656,7 +729,15 @@ def prepare(cluster, cfg, state, save, schedule, progress):
     return result
 
 
-def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
+def prepare_catalog(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    revision: str,
+    schedule: RefreshWindow,
+    progress: refresh_status.Progress,
+):
     progress.stage = "verify_active"
     active = state["active"]
     check(active["revision"] == revision)
@@ -714,7 +795,9 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     }
 
 
-def candidate_release(cache, report, revision, generation):
+def candidate_release(
+    cache: Path, report: Mapping[str, Any], revision: str, generation: str
+):
     candidate = {
         **build_inputs.candidate(report, revision),
         "generation": generation,
@@ -725,7 +808,15 @@ def candidate_release(cache, report, revision, generation):
     return candidate
 
 
-def build_candidate(cluster, cfg, state, save, candidate, progress, spec):
+def build_candidate(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    candidate: dict[str, Any],
+    progress: refresh_status.Progress,
+    spec: dict[str, Any],
+):
     active = state["active"]
     check(candidate["slot"] != active["slot"])
     seed_index = catalog_index_name(cfg["seed"])
@@ -751,7 +842,7 @@ def build_candidate(cluster, cfg, state, save, candidate, progress, spec):
     wait_for_api(cluster, candidate)
 
 
-def wait_for_api(cluster, release):
+def wait_for_api(cluster: Cluster, release: Mapping[str, Any]):
     cluster.call(
         "rollout",
         "status",
@@ -762,7 +853,15 @@ def wait_for_api(cluster, release):
     cluster.probe(cluster.target(release)[1], release)
 
 
-def promote(cluster, cfg, state, save, service, deadline, progress):
+def promote(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    service: Mapping[str, Any],
+    deadline: float,
+    progress: refresh_status.Progress,
+):
     active, candidate = state["active"], state["pending"]
     cluster.deadline = deadline - ROLLBACK_RESERVE
     try:
@@ -787,7 +886,15 @@ def promote(cluster, cfg, state, save, service, deadline, progress):
         raise
 
 
-def refresh_once(cluster, cfg, state, save, schedule, deadline, progress):
+def refresh_once(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    schedule: RefreshWindow,
+    deadline: float,
+    progress: refresh_status.Progress,
+):
     try:
         result = prepare(cluster, cfg, state, save, schedule, progress)
         if "pending" not in state:
@@ -830,7 +937,13 @@ def refresh_once(cluster, cfg, state, save, schedule, deadline, progress):
     return {"status": "refreshed", **result}
 
 
-def _read_state(cluster, cfg, fd, *, rollback=False):
+def _read_state(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    fd: int,
+    *,
+    rollback: bool = False,
+):
     try:
         return read_record(fd)
     except FileNotFoundError:
@@ -841,7 +954,7 @@ def _read_state(cluster, cfg, fd, *, rollback=False):
         }
 
 
-def check_refresh_tls(cluster, cfg):
+def check_refresh_tls(cluster: Cluster, cfg: Mapping[str, Any]):
     """Check the local CA bundle and the index's presented certificates."""
     ca_pem = opensearch_tls.read_bounded(Path(cfg["ca"]), MAX_CA_BYTES)
     client = admin(
@@ -855,7 +968,7 @@ def check_refresh_tls(cluster, cfg):
     return client, report
 
 
-def run_preflight(cfg, progress):
+def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
     """Verify refresh TLS, the routed API and index mapping read-only."""
     progress.stage = "initialize"
     reader.limits(cfg)
@@ -876,7 +989,12 @@ def run_preflight(cfg, progress):
         return report
 
 
-def run(cfg, *, rollback=False, progress=None):
+def run(
+    cfg: Mapping[str, Any],
+    *,
+    rollback: bool = False,
+    progress: refresh_status.Progress | None = None,
+):
     progress = refresh_status.Progress() if progress is None else progress
     progress.stage = "initialize"
     reader.limits(cfg)
@@ -918,7 +1036,7 @@ def run(cfg, *, rollback=False, progress=None):
         )
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     mode = parser.add_mutually_exclusive_group()

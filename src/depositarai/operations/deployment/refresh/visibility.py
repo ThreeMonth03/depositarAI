@@ -6,8 +6,10 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from http.client import HTTPException
 from pathlib import Path
+from typing import Any
 
 from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
@@ -58,7 +60,9 @@ class SlotPendingError(ValueError):
     pass
 
 
-def routed_inputs(cluster, config, fd):
+def routed_inputs(
+    cluster: refresh.Cluster, config: Mapping[str, Any], fd: int
+):
     try:
         journal = strict_json(
             private_io.read_file(
@@ -96,7 +100,7 @@ def routed_inputs(cluster, config, fd):
     return active, volume["configMap"]["name"]
 
 
-def catalog_datasets(active):
+def catalog_datasets(active: Mapping[str, Any]):
     bundle = CatalogBundle.load(
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
@@ -106,7 +110,13 @@ def catalog_datasets(active):
 
 
 def publish(
-    cluster, configmap, previous, datasets, *, checked_at, resume=None
+    cluster: refresh.Cluster,
+    configmap: Mapping[str, Any],
+    previous: eligibility.Withdrawals,
+    datasets: Mapping[str, Mapping[str, str]],
+    *,
+    checked_at: int | None,
+    resume: str | None = None,
 ):
     changed = datasets != previous.datasets
     value = previous
@@ -149,7 +159,14 @@ def publish(
 
 
 def plan_changes(
-    command, catalog, previous, dataset_id, deadline, *, root, resume
+    command: str,
+    catalog: Mapping[str, str],
+    previous: eligibility.Withdrawals,
+    dataset_id: str | None,
+    deadline: float,
+    *,
+    root: Path | str,
+    resume: str | None,
 ):
     if command == CHECK:
         accepted = difference.accepted(root)
@@ -193,14 +210,19 @@ def plan_changes(
     )
 
 
-def confirmed_state(dataset_id, deadline):
+def confirmed_state(dataset_id: str, deadline: float):
     state = visibility.dataset_state(dataset_id, deadline)
     if state == visibility.UNKNOWN:
         raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
     return state
 
 
-def run(config, command, dataset_id=None, progress=None):
+def run(
+    config: Mapping[str, Any],
+    command: str,
+    dataset_id: str | None = None,
+    progress: refresh_status.Progress | None = None,
+):
     progress = refresh_status.Progress() if progress is None else progress
     root = Path(config["root"])
     if command != CHECK:
@@ -270,7 +292,7 @@ def run(config, command, dataset_id=None, progress=None):
         }
 
 
-def find_cause(error, stage):
+def find_cause(error: Exception, stage: str):
     subcommand = getattr(error, "kubectl_subcommand", None)
     if isinstance(error, SlotPendingError):
         return "slot_pending"
@@ -288,7 +310,7 @@ def find_cause(error, stage):
     return CAUSES[stage] if subcommand == "patch" else "kubectl_failed"
 
 
-def blocked(error, stage):
+def blocked(error: Exception, stage: str):
     """Report how far the command came, and what stopped it there."""
     report = {
         "status": "failed",

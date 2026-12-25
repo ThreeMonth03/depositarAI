@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 from depositarai.limits import LIMITS
 
+from .policy import EntryQuotas
 from .quota import TURN_RULES, rule_window
 
 # An Anubis pass lasts this long. A guest identity in the anonymous mode is
@@ -17,7 +19,9 @@ def identity_lua():
     return Path(__file__).with_suffix(".lua").read_text(encoding="utf-8")
 
 
-def render_identity_policy(quotas, public_origin, internal_networks):
+def render_identity_policy(
+    quotas: EntryQuotas, public_origin: str, internal_networks: Sequence[str]
+):
     """Render challenge identity from explicit trusted infrastructure."""
     windows = {
         rule.capitalize(): rule_window(quotas, rule) for rule in TURN_RULES

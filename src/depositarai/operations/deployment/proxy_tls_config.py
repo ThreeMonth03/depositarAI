@@ -63,7 +63,9 @@ class ConnectionBudget:
             raise ConnectionBudgetError()
 
 
-def _stream(role, listen, budget, client_access):
+def _stream(
+    role: str, listen: str, budget: ConnectionBudget, client_access: str
+):
     budget.verify()
     source = (ASSETS / "stream.conf.template").read_text(encoding="utf-8")
     fields = {
@@ -83,7 +85,14 @@ def _stream(role, listen, budget, client_access):
     return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).rstrip()
 
 
-def status_page(*, zh_title, en_title, zh_message, en_message, marker=""):
+def status_page(
+    *,
+    zh_title: str,
+    en_title: str,
+    zh_message: str,
+    en_message: str,
+    marker: str = "",
+):
     """Return the page of an outage as text for a quoted string in nginx."""
     source = (ASSETS / "maintenance.html").read_text(encoding="utf-8")
     fields = {
@@ -97,7 +106,7 @@ def status_page(*, zh_title, en_title, zh_message, en_message, marker=""):
     return page.replace("'", "\\'")
 
 
-def dns_name(value):
+def dns_name(value: str | None):
     if (
         type(value) is not str
         or len(value) > 253
@@ -109,7 +118,7 @@ def dns_name(value):
     return value
 
 
-def public_authority(value):
+def public_authority(value: str):
     if type(value) is not str:
         raise ValueError("edge_tls_origin_invalid")
     parsed = urlsplit(value)
@@ -121,7 +130,7 @@ def public_authority(value):
     return host, authority, port
 
 
-def ipv4(value, *, allow_unspecified=False):
+def ipv4(value: str | None, *, allow_unspecified: bool = False):
     if type(value) is not str:
         raise ValueError("edge_tls_address_invalid")
     address = IPv4Address(value)
@@ -134,7 +143,7 @@ def ipv4(value, *, allow_unspecified=False):
     return str(address)
 
 
-def client_fingerprints(values):
+def client_fingerprints(values: list[str]):
     if (
         type(values) is not list
         or not 1 <= len(values) <= 2
@@ -148,13 +157,13 @@ def client_fingerprints(values):
     return values
 
 
-def port_number(value):
+def port_number(value: int):
     if type(value) is not int or not 1 <= value <= 65535:
         raise ValueError("edge_tls_port_invalid")
     return value
 
 
-def transport_address(transport, address):
+def transport_address(transport: str, address: str):
     if transport not in TRANSPORTS:
         raise ValueError("edge_tls_transport_invalid")
     address = ipv4(address)
@@ -165,15 +174,15 @@ def transport_address(transport, address):
 
 def render_proxy(
     template: tuple[str, Path],
-    authority_parts,
-    client_address,
-    listen,
-    budget,
+    authority_parts: tuple[str, str, int],
+    client_address: str,
+    listen: str,
+    budget: ConnectionBudget,
     *,
-    hsts=False,
-    proxy_request_id="$audit_id",
-    client_access="",
-    **variables,
+    hsts: bool = False,
+    proxy_request_id: str = "$audit_id",
+    client_access: str = "",
+    **variables: str,
 ):
     role, source_path = template
     host, authority, port = authority_parts
@@ -226,13 +235,13 @@ def origin_script():
 
 
 def render_origin(
-    public_origin,
-    vm_address,
-    fingerprints,
-    entry_address,
-    entry_port,
+    public_origin: str,
+    vm_address: str,
+    fingerprints: list[str],
+    entry_address: str,
+    entry_port: int,
     *,
-    entry_dns_resolver=None,
+    entry_dns_resolver: str | None = None,
 ):
     client_fingerprints(fingerprints)
     settings = {
@@ -263,7 +272,7 @@ def render_origin(
     )
 
 
-def _origin_upstream(address, port, resolver):
+def _origin_upstream(address: str, port: int, resolver: str | None):
     if resolver is None:
         return f"proxy_pass http://{ipv4(address)}:{port};"
     return f"""resolver {ipv4(resolver)} valid=10s ipv6=off;

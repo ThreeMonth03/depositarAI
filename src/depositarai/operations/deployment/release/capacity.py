@@ -1,11 +1,18 @@
 """Read-only scheduler headroom check for a single-node k3s release."""
 
+from __future__ import annotations
+
 import math
 import re
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from fractions import Fraction
 from subprocess import SubprocessError
+from typing import TYPE_CHECKING, Any
 
 from depositarai.operations.deployment.refresh.record import SLOT
+
+if TYPE_CHECKING:
+    from depositarai.operations.deployment.refresh.run import Cluster
 
 GPU = "nvidia.com/gpu"
 RESOURCES = ("cpu", "memory", GPU)
@@ -21,7 +28,7 @@ SCALES = {
 }
 
 
-def _quantity(value):
+def _quantity(value: str | int | float):
     match = re.fullmatch(
         r"(\+?(?:\d+(?:\.\d*)?|\.\d+))([a-zA-Z]*|[eE][+-]?\d+)",
         str(value),
@@ -35,7 +42,11 @@ def _quantity(value):
     return Fraction(number) * scale
 
 
-def _container_request(container, statuses, resource):
+def _container_request(
+    container: Mapping[str, Any],
+    statuses: Mapping[str, Mapping[str, Any]],
+    resource: str,
+):
     resources = container.get("resources", {})
     status = statuses.get(container["name"], {})
     return max(
@@ -51,7 +62,9 @@ def _container_request(container, statuses, resource):
     )
 
 
-def _pod_request(spec, status, resource):
+def _pod_request(
+    spec: Mapping[str, Any], status: Mapping[str, Any], resource: str
+):
     statuses = {
         row["name"]: row
         for key in ("containerStatuses", "initContainerStatuses")
@@ -78,11 +91,15 @@ def _pod_request(spec, status, resource):
     return total + _quantity(spec.get("overhead", {}).get(resource, 0))
 
 
-def _live_replicas(deployment):
+def _live_replicas(deployment: Mapping[str, Any] | None):
     return deployment["spec"].get("replicas", 1) if deployment else 0
 
 
-def _replacement_deltas(requests, incumbent, replacements):
+def _replacement_deltas(
+    requests: Sequence[Fraction],
+    incumbent: Mapping[str, Any],
+    replacements: int,
+):
     pod = incumbent["spec"]["template"]["spec"]
     return (
         replacements * max(0, request - _pod_request(pod, {}, resource))
@@ -90,7 +107,7 @@ def _replacement_deltas(requests, incumbent, replacements):
     )
 
 
-def _surge_pods(strategy, replicas, incumbents):
+def _surge_pods(strategy: Mapping[str, Any], replicas: int, incumbents: int):
     if strategy.get("type") == "Recreate" or not incumbents:
         return 0
     rolling = strategy.get("rollingUpdate") or {}
@@ -100,7 +117,12 @@ def _surge_pods(strategy, replicas, incumbents):
     return int(surge)
 
 
-def _request_plan(request, delta, added_pods, surge_pods):
+def _request_plan(
+    request: Fraction | int,
+    delta: Fraction | int,
+    added_pods: int,
+    surge_pods: int,
+):
     added = added_pods * request
     return {
         "rollout_growth": added + (0 if surge_pods else delta),
@@ -109,7 +131,11 @@ def _request_plan(request, delta, added_pods, surge_pods):
     }
 
 
-def _planned_capacity(deployments, live, scale_down_only):
+def _planned_capacity(
+    deployments: Mapping[str, Mapping[str, Any]],
+    live: Mapping[str, Mapping[str, Any]],
+    scale_down_only: Collection[str],
+):
     for name, spec in deployments.items():
         replicas = spec.get("replicas", 1)
         if not replicas or name in scale_down_only:
@@ -129,7 +155,7 @@ def _planned_capacity(deployments, live, scale_down_only):
         cpu, memory, gpu = requests
         cpu_delta, memory_delta, gpu_delta = (
             _replacement_deltas(requests, incumbent, min(incumbents, replicas))
-            if incumbents
+            if incumbent and incumbents
             else (0, 0, 0)
         )
         if not any((extra_pods, cpu_delta, memory_delta, gpu_delta)):
@@ -151,7 +177,9 @@ def _planned_capacity(deployments, live, scale_down_only):
         }
 
 
-def _scheduled_pods(node, pods):
+def _scheduled_pods(
+    node: Mapping[str, Any], pods: Iterable[Mapping[str, Any]]
+):
     return [
         pod
         for pod in pods
@@ -160,7 +188,7 @@ def _scheduled_pods(node, pods):
     ]
 
 
-def _available(node, pods):
+def _available(node: Mapping[str, Any], pods: Sequence[Mapping[str, Any]]):
     return (
         _quantity(node["status"]["allocatable"].get(resource, 0))
         - sum(
@@ -170,7 +198,10 @@ def _available(node, pods):
     )
 
 
-def scale_down_targets(deployments, live):
+def scale_down_targets(
+    deployments: Mapping[str, Mapping[str, Any]],
+    live: Mapping[str, Mapping[str, Any]],
+):
     """Return the target counts of Deployments whose plans remove replicas."""
     return {
         name: replicas
@@ -180,7 +211,7 @@ def scale_down_targets(deployments, live):
     }
 
 
-def _controller_uid(metadata, kind):
+def _controller_uid(metadata: Mapping[str, Any], kind: str):
     return next(
         (
             ref["uid"]
@@ -191,18 +222,27 @@ def _controller_uid(metadata, kind):
     )
 
 
-def replica_set_owners(replica_sets, deployments_by_uid):
+def replica_set_owners(
+    replica_sets: Iterable[Mapping[str, Any]],
+    deployments_by_uid: Mapping[str, str],
+):
     """Map ReplicaSet UIDs to the tracked Deployment controller names."""
     owners = {}
     for row in replica_sets:
         metadata = row["metadata"]
-        owner = deployments_by_uid.get(_controller_uid(metadata, "Deployment"))
+        uid = _controller_uid(metadata, "Deployment")
+        owner = deployments_by_uid.get(uid) if uid is not None else None
         if owner is not None:
             owners[metadata["uid"]] = owner
     return owners
 
 
-def _scale_down_credit(pods, namespace, targets, owners):
+def _scale_down_credit(
+    pods: Sequence[Mapping[str, Any]],
+    namespace: str,
+    targets: Mapping[str, int],
+    owners: Mapping[str, str] | None,
+):
     if not owners:
         return 0, 0
     by_deployment = {name: [] for name in targets}
@@ -212,7 +252,8 @@ def _scale_down_credit(pods, namespace, targets, owners):
             "deletionTimestamp"
         ):
             continue
-        name = owners.get(_controller_uid(metadata, "ReplicaSet"))
+        uid = _controller_uid(metadata, "ReplicaSet")
+        name = owners.get(uid) if uid is not None else None
         if name in by_deployment:
             by_deployment[name].append(pod)
     # A partial scale-down can retain any of the live Pods. Count only the
@@ -231,11 +272,11 @@ def _scale_down_credit(pods, namespace, targets, owners):
     )
 
 
-def _rollout_request(request):
+def _rollout_request(request: Mapping[str, Fraction | int]):
     return request["rollout_growth"] + request["surge"]
 
 
-def _largest_request(planned, resource):
+def _largest_request(planned: Sequence[Mapping[str, Any]], resource: str):
     return max(
         (
             row
@@ -247,7 +288,7 @@ def _largest_request(planned, resource):
     )
 
 
-def _surge_report(row):
+def _surge_report(row: Mapping[str, Any] | None):
     if row is None:
         return None
     return {
@@ -257,7 +298,7 @@ def _surge_report(row):
     }
 
 
-def _required_request(planned, resource):
+def _required_request(planned: Sequence[Mapping[str, Any]], resource: str):
     requests = [row[resource] for row in planned]
     rollout = sum(request["rollout_growth"] for request in requests) + max(
         (request["surge"] for request in requests), default=0
@@ -266,7 +307,9 @@ def _required_request(planned, resource):
     return max(rollout, sum(request["final_growth"] for request in requests))
 
 
-def _resource_refusals(requirements):
+def _resource_refusals(
+    requirements: Iterable[tuple[str, Fraction | int, Fraction | int]],
+):
     return [
         resource
         for resource, required, available in requirements
@@ -275,14 +318,14 @@ def _resource_refusals(requirements):
 
 
 def evaluate_capacity(
-    nodes,
-    pods,
-    namespace,
-    deployments,
-    live,
+    nodes: Mapping[str, Any],
+    pods: Mapping[str, Any],
+    namespace: str,
+    deployments: Mapping[str, Mapping[str, Any]],
+    live: Mapping[str, Mapping[str, Any]],
     *,
-    replica_set_deployments=None,
-    scale_down_only=(),
+    replica_set_deployments: Mapping[str, str] | None = None,
+    scale_down_only: Collection[str] = (),
 ):
     """Return request headroom and all refusals for the planned Deployments.
 
@@ -349,7 +392,7 @@ def evaluate_capacity(
     }
 
 
-def capacity_counts(report):
+def capacity_counts(report: Mapping[str, Any]):
     """Select the numeric capacity fields for journal receipts."""
     counts = {
         key: report[key]
@@ -379,7 +422,7 @@ def capacity_counts(report):
 class SchedulerCapacityError(Exception):
     """The refresh could not establish scheduler capacity."""
 
-    def __init__(self, error):
+    def __init__(self, error: Exception):
         super().__init__("scheduler_capacity_unavailable")
         self.report = {
             "status": str(self),
@@ -388,7 +431,13 @@ class SchedulerCapacityError(Exception):
         }
 
 
-def refresh_capacity(cluster, namespace, active, candidate, retired):
+def refresh_capacity(
+    cluster: Cluster,
+    namespace: str,
+    active: str,
+    candidate: str,
+    retired: str | None,
+):
     """Read scheduler capacity for the candidate's inherited Pod template.
 
     The refresh deletes the retired slot before it starts the candidate.

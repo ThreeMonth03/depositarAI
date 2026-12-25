@@ -5,7 +5,9 @@ import re
 import ssl
 import subprocess
 from collections import defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from depositarai.operations.deployment.opensearch_tls import secret_data
 from depositarai.operations.shared import openssl
@@ -23,12 +25,12 @@ _KEY_FILE = re.compile(
 
 
 class CertificateRefusalError(ValueError):
-    def __init__(self, report):
+    def __init__(self, report: Mapping[str, Any]):
         super().__init__("k3s_certificate_preflight_blocked")
         self.report = report
 
 
-def _pod_spec(workload):
+def _pod_spec(workload: Mapping[str, Any]):
     kind = workload["kind"]
     if kind == "Pod":
         return workload["spec"]
@@ -39,7 +41,7 @@ def _pod_spec(workload):
     return None
 
 
-def _sources(volume):
+def _sources(volume: Mapping[str, Any]):
     if "secret" in volume:
         source = volume["secret"]
         yield source["secretName"], source
@@ -49,7 +51,7 @@ def _sources(volume):
             yield source["name"], source
 
 
-def _mounts(spec):
+def _mounts(spec: Mapping[str, Any]):
     paths = defaultdict(set)
     for group in ("initContainers", "containers", "ephemeralContainers"):
         for container in spec.get(group, []):
@@ -58,7 +60,7 @@ def _mounts(spec):
     return paths
 
 
-def _keys(source, paths):
+def _mounted_keys(source: Mapping[str, Any], paths: set[str | None]):
     if "items" not in source:
         return paths
     return {
@@ -73,11 +75,19 @@ def _keys(source, paths):
     }
 
 
-def _certificate_key(key):
+def _certificate_key(key: str):
     return _CERT_KEY.search(key) and not _KEY_FILE.search(key)
 
 
-def references(workloads):
+def _certificate_keys(source: Mapping[str, Any], paths: set[str | None]):
+    return {
+        key
+        for key in _mounted_keys(source, paths)
+        if key is None or _certificate_key(key)
+    }
+
+
+def references(workloads: Iterable[Mapping[str, Any]]):
     """Collect certificate keys and full-volume mounts without item lists."""
     required = defaultdict(set)
     for workload in workloads:
@@ -86,23 +96,20 @@ def references(workloads):
             continue
         mounts = _mounts(spec)
         for volume in spec.get("volumes", []):
-            if volume["name"] in mounts:
-                for name, source in _sources(volume):
-                    keys = {
-                        key
-                        for key in _keys(source, mounts[volume["name"]])
-                        if key is None or _certificate_key(key)
-                    }
-                    if keys:
-                        required[name].update(keys)
+            if volume["name"] not in mounts:
+                continue
+            for name, source in _sources(volume):
+                keys = _certificate_keys(source, mounts[volume["name"]])
+                if keys:
+                    required[name].update(keys)
     return required
 
 
-def _row(secret, key, code, **fields):
+def _row(secret: str, key: str, code: str, **fields: str):
     return {"secret": secret, "key": key, "code": code, **fields}
 
 
-def _dates(certificates, now, **source):
+def _dates(certificates: Iterable[bytes], now: datetime, **source: str):
     rows = []
     for index, cert in enumerate(certificates, start=1):
         end = openssl.expiry(cert)
@@ -124,7 +131,12 @@ def _dates(certificates, now, **source):
     return rows
 
 
-def _secret_findings(name, keys, get_secret, now):
+def _secret_findings(
+    name: str,
+    keys: set[str | None],
+    get_secret: Callable[[str], Mapping[str, Any]],
+    now: datetime,
+):
     try:
         actual, data = secret_data(get_secret(name))
         if actual != name:
@@ -139,7 +151,7 @@ def _secret_findings(name, keys, get_secret, now):
         return [
             _row(name, key, "secret_unavailable") for key in _sorted_keys(keys)
         ]
-    scoped = keys - {None}
+    scoped = {key for key in keys if key is not None}
     if None in keys:
         scoped.update(key for key in data if _certificate_key(key))
     rows = []
@@ -153,11 +165,11 @@ def _secret_findings(name, keys, get_secret, now):
     return rows
 
 
-def _sorted_keys(keys):
+def _sorted_keys(keys: set[str | None]):
     return sorted("*" if key is None else key for key in keys)
 
 
-def _report(findings):
+def _report(findings: Sequence[Mapping[str, Any]]):
     blocked = any(row["code"] != "certificate_warning" for row in findings)
     return {
         "status": "blocked" if blocked else "ready",
@@ -172,7 +184,12 @@ def _report(findings):
     }
 
 
-def inspect_refresh(ca, peer_certificates, *, now=None):
+def inspect_refresh(
+    ca: bytes,
+    peer_certificates: Callable[[], Iterable[bytes]],
+    *,
+    now: datetime | None = None,
+):
     """Check the configured trust bundle and the chain sent by the index."""
     now = datetime.now(timezone.utc) if now is None else now
     try:
@@ -200,7 +217,12 @@ def inspect_refresh(ca, peer_certificates, *, now=None):
     return _report(findings)
 
 
-def inspect(workloads, get_secret, *, now=None):
+def inspect(
+    workloads: Iterable[Mapping[str, Any]],
+    get_secret: Callable[[str], Mapping[str, Any]],
+    *,
+    now: datetime | None = None,
+):
     """Inspect mounted certificate keys and return metadata-only findings."""
     now = datetime.now(timezone.utc) if now is None else now
     refs = references(workloads)

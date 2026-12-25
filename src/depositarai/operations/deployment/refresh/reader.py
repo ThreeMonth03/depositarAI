@@ -4,17 +4,24 @@ The files come from strangers, so nothing else opens them. The Pod runs from
 the start of the download until the new catalog is built.
 """
 
+from __future__ import annotations
+
 import copy
 import json
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from contextlib import contextmanager
 from http.client import HTTPException
+from typing import TYPE_CHECKING, Any
 
 from depositarai.operations.documents import extractor, pending_extraction
 from depositarai.operations.metadata_sync import source
 from depositarai.serialization import strict_json
+
+if TYPE_CHECKING:
+    from .run import Cluster
 
 NAME = "resource-extractor"
 PORT = 8002
@@ -30,7 +37,7 @@ class Reader:
     A Pod that doesn't start or stop is no reason to end the refresh.
     """
 
-    def __init__(self, cluster):
+    def __init__(self, cluster: Cluster):
         # Its own copy, because it must stop even if the time is up.
         self.cluster = copy.copy(cluster)
         self.image = self.address = ""
@@ -39,11 +46,11 @@ class Reader:
         self._scale(1)
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, *_: object):
         self.cluster.deadline = time.monotonic() + STOP_SECONDS
         self._scale(0)
 
-    def _scale(self, replicas):
+    def _scale(self, replicas: int):
         patch = json.dumps({"spec": {"replicas": replicas}})
         try:
             self.cluster.call(
@@ -89,7 +96,7 @@ class Reader:
         except (OSError, ValueError, HTTPException):
             return False
 
-    def read(self, raw, file_format, encoding):
+    def read(self, raw: bytes, file_format: str, encoding: str):
         """Return the report of the Pod, which nobody has checked yet."""
         path = f"/read/{file_format}/{encoding}/first_record"
         limit = extractor.MAX_REPORT_BYTES
@@ -97,19 +104,23 @@ class Reader:
             self._ask(path, pending_extraction.READ_SECONDS, limit, raw)
         )
 
-    def _ask(self, path, seconds, limit, body=None):
+    def _ask(
+        self, path: str, seconds: float, limit: int, body: bytes | None = None
+    ):
         deadline = time.monotonic() + seconds
         url = self.address + path
         return source.fetch_bytes(url, deadline, limit=limit, body=body)
 
 
-def limits(config):
+def limits(config: Mapping[str, Any]):
     """Read the settings for the files, or raise an error for a wrong one."""
     return pending_extraction.Limits(**config.get("files", {}))
 
 
 @contextmanager
-def reading(cluster, config, active):
+def reading(
+    cluster: Cluster, config: Mapping[str, Any], active: Mapping[str, Any]
+):
     """Run the Pod and yield the new-file step for ``stage-catalog``.
 
     The step is None if the settings switch it off.

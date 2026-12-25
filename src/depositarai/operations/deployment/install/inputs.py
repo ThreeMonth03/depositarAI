@@ -9,8 +9,11 @@ import secrets
 import shutil
 import subprocess
 from base64 import b64encode
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from functools import partial
+from pathlib import Path
+from typing import Any
 
 from depositarai import eligibility, private_io
 from depositarai.catalog import embedding
@@ -73,7 +76,7 @@ PASSWORDS = ("api_key", "index-admin", *SECRETS["sessionsCredentials"])
 PASSWORDS += (*SECRETS["entryCredentials"],)
 
 
-def write(path, text):
+def write(path: Path, text: str):
     """Write a file that only this user can read, in one step."""
     folder = private_io.open_directory(path.parent)
     try:
@@ -84,7 +87,7 @@ def write(path, text):
         os.close(folder)
 
 
-def make_files(folder):
+def make_files(folder: Path):
     """Make the folders, the passwords, the certificates and the model."""
     private = folder / "private"
     for path in (private, folder / "build", *(folder / v for v in VOLUMES)):
@@ -114,7 +117,7 @@ def make_files(folder):
     file.unlink(missing_ok=True)
 
 
-def _make(folder, fill, *source):
+def _make(folder: Path, fill: Callable[..., None], *source: Path):
     """Fill the folder beside its place, so that a half one is never there."""
     new = folder.with_name(f".{folder.name}.new")
     shutil.rmtree(new, ignore_errors=True)
@@ -123,7 +126,7 @@ def _make(folder, fill, *source):
     new.rename(folder)
 
 
-def _index_users(password):
+def _index_users(password: str):
     """Name the administrator of the index with a hash of the password."""
     line = subprocess.run(
         ["htpasswd", "-niBC", "12", "admin"],
@@ -136,12 +139,12 @@ def _index_users(password):
     return template.replace("__ADMIN_HASH__", line.strip().split(":", 1)[1])
 
 
-def ends(pem, left=timedelta()):
+def ends(pem: bytes, left: timedelta = timedelta()):
     """Tell whether this certificate ends within this time."""
     return expiry(pem) <= datetime.now(timezone.utc) + left
 
 
-def _missing(file, left):
+def _missing(file: Path, left: timedelta):
     """Tell whether the certificate isn't there, or ends within this time."""
     try:
         return ends(file.read_bytes(), left)
@@ -149,7 +152,7 @@ def _missing(file, left):
         return True
 
 
-def _certificates(private):
+def _certificates(private: Path):
     """Issue the certificates that are missing or end soon."""
     index = partial(
         opensearch_tls.issue_node,
@@ -175,7 +178,7 @@ def _certificates(private):
             _make(folder, issue, ca.parent)
 
 
-def _download_embedding(file, folder):
+def _download_embedding(file: Path, folder: Path):
     """Download the one model that every site runs itself."""
     download = ROOT / "scripts/ci/install/install-common.sh"
     if not file.exists():
@@ -189,13 +192,13 @@ def _download_embedding(file, folder):
     import_embedding(file, folder)
 
 
-def secret(key, files):
+def secret(key: str, files: Mapping[str, bytes]):
     """Return a Secret for an input of the chart, with these files."""
     data = {name: b64encode(text).decode() for name, text in files.items()}
     return {**stored(key.lower(), data), "kind": "Secret"}
 
 
-def objects(folder):
+def objects(folder: Path):
     """Return each object that never changes, by its input of the chart."""
     names = ("opensearch.yml", "roles.yml", "roles_mapping.yml")
     settings = {name: (OPENSEARCH / name).read_text() for name in names}
@@ -208,7 +211,7 @@ def objects(folder):
     return rows
 
 
-def reader(folder, record):
+def reader(folder: Path, record: Mapping[str, Any]):
     """Return what the search API needs to read the index of this catalog."""
     work = folder / "build" / record["bundle_id"]
     binding = {BINDING_NAME: (work / BINDING_NAME).read_text()}
@@ -220,7 +223,7 @@ def reader(folder, record):
     }
 
 
-def lists(namespace):
+def lists(namespace: str):
     """Return the missing ones of what only an operator changes later."""
     empty = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
     data = {"eligibility": empty, "entryMode": {"open": "normal"}}
