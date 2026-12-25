@@ -46,18 +46,19 @@ class HTTPSettingsTests(unittest.TestCase):
                 "-B",
                 "-c",
                 "from django.conf import settings\n"
-                "from django.core.exceptions import ImproperlyConfigured\n"
                 "from depositarai.http_server.settings import configure\n"
                 "settings.configure()\n"
-                "try: configure()\n"
-                "except ImproperlyConfigured: print('refused')\n",
+                "configure()\n",
             ],
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
             timeout=10,
         )
-        self.assertEqual(result.stdout.strip(), "refused")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "Django settings belong to another application", result.stderr
+        )
 
     def test_standalone_configuration_preserves_process_timezone(self):
         result = subprocess.run(
