@@ -8,16 +8,19 @@ import os
 import shutil
 import tempfile
 import unittest
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.catalog import metadata
 from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.build import normalize
-from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
+from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.operations.catalog import chunks
 from depositarai.operations.documents import controller, enrichment, sets
 from depositarai.operations.metadata_sync import sync as metadata_sync
@@ -70,14 +73,14 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.base = self.sync()
         self.profile = self.make_profile()
 
-    def fetch(self, after_id, size, _deadline):
+    def fetch(self, after_id: str | None, size: int, _deadline: float):
         self.fetches += 1
         return keyset_page(self.rows, after_id, size)
 
-    def sync(self, **options):
+    def sync(self, **options: Any):
         return metadata_sync.sync(self.cache, fetch=self.fetch, **options)
 
-    def make_profile(self, row=None):
+    def make_profile(self, row: dict[str, Any] | None = None):
         row = self.rows[0] if row is None else row
         resource = row["resources"][0]
         content = hashlib.sha256(b"uniqueColumn42\nsecretValue\n").hexdigest()
@@ -114,14 +117,14 @@ class ResourceEnrichmentTests(unittest.TestCase):
             },
         }
 
-    def publish(self, profile=None):
+    def publish(self, profile: Mapping[str, Any] | None = None):
         raw = private_io.canonical(profile or self.profile)
         path = self.profiles / (hashlib.sha256(raw).hexdigest() + ".json")
         path.write_bytes(raw)
         path.chmod(0o600)
         return path
 
-    def load(self, paths):
+    def load(self, paths: Sequence[Path]):
         return enrichment.load_profiles(
             paths,
             self.base["bundle_path"],
@@ -129,7 +132,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             self.base["snapshot_path"],
         )
 
-    def carry(self, baseline):
+    def carry(self, baseline: Mapping[str, Any]):
         return self.sync(
             baseline=(baseline["bundle_path"], baseline["manifest_sha256"]),
             selection=ProfileSelection(carry_profiles=True),
@@ -222,7 +225,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             document["depositar_document_sha256"],
         )
 
-    def sealed_profile(self, report):
+    def sealed_profile(self, report: Mapping[str, Any]):
         path = Path(report["bundle_path"])
         bundle = CatalogBundle.load(
             path, expected_manifest_sha256=report["manifest_sha256"]
@@ -231,7 +234,13 @@ class ResourceEnrichmentTests(unittest.TestCase):
             entry = json.loads(artifact.readline())["resources"][0]
         return bundle.documents[0], entry
 
-    def assert_carry_counts(self, report, carried, missing, discarded):
+    def assert_carry_counts(
+        self,
+        report: Mapping[str, Any],
+        carried: int,
+        missing: int,
+        discarded: int,
+    ):
         counts = report["resource_profiles"]
         self.assertEqual(
             (carried, missing, discarded),
@@ -304,7 +313,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
                 resource["last_modified"] = after
                 self.assert_carry_counts(self.carry(baseline), *expected)
 
-    def tamper_sealed_profile(self, baseline):
+    def tamper_sealed_profile(self, baseline: Mapping[str, Any]):
         artifact = Path(baseline["bundle_path"]) / RESOURCE_CONTEXT_NAME
         with gzip.open(artifact, "rb") as stream:
             data = stream.read()
@@ -335,7 +344,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         fetches = self.fetches
         original_fetch = self.fetch
 
-        def fetch(*args):
+        def fetch(*args: Any):
             if self.fetches == fetches:
                 self.tamper_sealed_profile(baseline)
             return original_fetch(*args)
@@ -473,11 +482,11 @@ class ResourceEnrichmentTests(unittest.TestCase):
         original_read = enrichment._read_profile
         original_validate = enrichment.extractor.validate_report
 
-        def read(profile_path):
+        def read(profile_path: str | Path):
             events.append("read")
             return original_read(profile_path)
 
-        def consume(*args, **kwargs):
+        def consume(*args: Any, **kwargs: Any):
             events.append("consume")
             return original_validate(*args, **kwargs)
 
@@ -670,7 +679,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         original = enrichment.load_profiles
         before = (self.cache / "latest.json").read_bytes()
 
-        def mutate(*args, **kwargs):
+        def mutate(*args: Any, **kwargs: Any):
             result = original(*args, **kwargs)
             snapshot_path = Path(args[3])
             changed = deepcopy(self.rows)
@@ -843,7 +852,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             (document, entry), self.sealed_profile(self.carry(rebuilt))
         )
 
-    def many_profiles(self, count, *, dataset_groups=None):
+    def many_profiles(self, count: int, *, dataset_groups: int | None = None):
         template = deepcopy(self.rows[0])
         groups = {}
         for index in range(count):
@@ -889,7 +898,13 @@ class ResourceEnrichmentTests(unittest.TestCase):
             references, key=lambda row: (row["dataset_id"], row["resource_id"])
         )
 
-    def publish_set(self, references, failures=(), *, source_sha256=None):
+    def publish_set(
+        self,
+        references: Sequence[Mapping[str, Any]],
+        failures: Sequence[Mapping[str, Any]] = (),
+        *,
+        source_sha256: str | None = None,
+    ):
         manifest = json.loads(
             (
                 Path(self.base["bundle_path"]) / "bundle-manifest.json"
@@ -909,7 +924,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             os.close(descriptor)
         return self.root / result["profile_set_file"]
 
-    def load_set(self, path, **kwargs):
+    def load_set(self, path: Path, **kwargs: Any):
         return enrichment.load_profiles(
             [],
             self.base["bundle_path"],
@@ -1079,11 +1094,11 @@ class ResourceEnrichmentTests(unittest.TestCase):
         original_read = enrichment._read_profile
         original_validate = enrichment.extractor.validate_report
 
-        def read(profile_path):
+        def read(profile_path: str | Path):
             events.append("read")
             return original_read(profile_path)
 
-        def consume(*args, **kwargs):
+        def consume(*args: Any, **kwargs: Any):
             events.append("consume")
             return original_validate(*args, **kwargs)
 
@@ -1409,7 +1424,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         previous = (self.cache / "latest.json").read_bytes()
         original = enrichment.load_profiles
 
-        def replace_after_import(*args, **kwargs):
+        def replace_after_import(*args: Any, **kwargs: Any):
             result = original(*args, **kwargs)
             saved = captured.with_name(captured.name + "-saved")
             captured.rename(saved)
@@ -1458,7 +1473,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         previous = (self.cache / "latest.json").read_bytes()
         original = enrichment.load_profiles
 
-        def change_snapshot(*args, **kwargs):
+        def change_snapshot(*args: Any, **kwargs: Any):
             result = original(*args, **kwargs)
             snapshot = Path(args[3])
             changed = deepcopy(self.rows)
@@ -1505,9 +1520,9 @@ class ResourceEnrichmentTests(unittest.TestCase):
                     text="A" * 320 + "e\u200b\u0301",
                     rows_observed=None if file_format == "PDF" else 1,
                 )
-                validator = enrichment.resources.validate_enrichment_resources
+                validator = enrichment.provenance.validate_enrichment_resources
                 with patch.object(
-                    enrichment.resources,
+                    enrichment.provenance,
                     "validate_enrichment_resources",
                     wraps=validator,
                 ) as checked:

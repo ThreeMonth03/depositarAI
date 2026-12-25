@@ -14,11 +14,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.catalog.build.policy import BundleError
-from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
+from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.operations.documents import (
     batches,
     controller,
@@ -39,13 +40,22 @@ class MetadataStorageTests(unittest.TestCase):
         self.fd = private_io.open_directory(self.root)
         self.addCleanup(os.close, self.fd)
 
-    def record(self, raw, *, name="record.json", mode=0o600):
+    def record(
+        self, raw: bytes, *, name: str = "record.json", mode: int = 0o600
+    ):
         path = self.root / name
         path.write_bytes(raw)
         path.chmod(mode)
         return path
 
-    def bundle(self, raw, *, name="bundle", mode=0o400, artifact=b"\0"):
+    def bundle(
+        self,
+        raw: bytes,
+        *,
+        name: str = "bundle",
+        mode: int = 0o400,
+        artifact: bytes = b"\0",
+    ):
         path = self.root / name
         path.mkdir()
         self.addCleanup(path.chmod, 0o700)
@@ -116,7 +126,7 @@ class MetadataStorageTests(unittest.TestCase):
         spare, _ = self.bundle(b"{}", name="spare")
         read = private_io.read_file
 
-        def read_and_replace(*arguments, **options):
+        def read_and_replace(*arguments: Any, **options: Any):
             raw = read(*arguments, **options)
             path.rename(self.root / "moved")
             spare.rename(path)
@@ -159,7 +169,7 @@ class MetadataStorageTests(unittest.TestCase):
                     controller._catalog_artifact(*arguments)
 
     def test_profile_baseline_must_hold_the_same_source_and_manifest(self):
-        def bundle(name, **fields):
+        def bundle(name: str, **fields: Any):
             manifest = {
                 "bundle_id": name,
                 "builder": {"source_sha256": name},
@@ -175,7 +185,7 @@ class MetadataStorageTests(unittest.TestCase):
         catalog = SimpleNamespace(source_records_sha256="records")
         record = {"catalog_manifest_sha256": digest}
 
-        def baseline(name, **fields):
+        def baseline(name: str, **fields: Any):
             path, sealed = bundle(name, **fields)
             built = {"bundle_path": path, "manifest_sha256": sealed}
             with (

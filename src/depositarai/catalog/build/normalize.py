@@ -6,16 +6,22 @@ from collections.abc import Iterable, Mapping, MutableMapping, Sequence
 from itertools import chain
 from typing import Any
 
-from depositarai.catalog import formats
+from depositarai.catalog import formats, layout, provenance
 from depositarai.catalog import resources as resource_contract
 from depositarai.catalog.metadata import (
     _WHITESPACE_RE,
+    STRING_LIMITS,
     _clean_text,
     _increment,
     _unique_names,
     join_cjk_file_text,
 )
-from depositarai.catalog.policy import inferred_region_text
+from depositarai.catalog.policy import (
+    CATALOG_LABEL,
+    CATALOG_SEARCH_ROLE,
+    CATALOG_VIRTUAL_HOST,
+    inferred_region_text,
+)
 
 from . import policy
 
@@ -44,7 +50,7 @@ def _bound_fess_text(
     *,
     clipped: bool = False,
 ) -> str:
-    limit = policy.STRING_LIMITS[limit_name]
+    limit = STRING_LIMITS[limit_name]
     if clipped or len(value) > limit:
         marker = "...[truncated]"
         value = value[: limit - len(marker)] + marker
@@ -247,7 +253,7 @@ def resource_enrichment(
             )
         )
     try:
-        validated = resource_contract.validate_enrichment_resources(prepared)
+        validated = provenance.validate_enrichment_resources(prepared)
     except ValueError as exc:
         raise policy.BundleError(
             "resource enrichment is invalid: %s" % exc
@@ -406,11 +412,11 @@ def fess_document(
         "content": content,
         "mimetype": "text/plain",
         "filetype": "txt",
-        "label": [policy.FIXED_LABEL],
+        "label": [CATALOG_LABEL],
         "lang": ["auto"],
-        "role": [policy.FIXED_SEARCH_ROLE],
+        "role": [CATALOG_SEARCH_ROLE],
         "boost": 1.0,
-        "virtual_host": [policy.FIXED_VIRTUAL_HOST],
+        "virtual_host": [CATALOG_VIRTUAL_HOST],
         "dataset_id": corpus["dataset_id"],
         "name": corpus["name"],
         "notes": _redacted_fess_text(corpus["notes"], "notes", counters),
@@ -445,7 +451,7 @@ def fess_document(
             dict(entry["context"]) for entry in resource_context
         ],
     }
-    if frozenset(document) != policy.FESS_FIELD_ALLOWLIST:
+    if frozenset(document) != layout.FESS_FIELD_ALLOWLIST:
         raise AssertionError("Fess document escaped its field allowlist")
     if any(
         "@" in item

@@ -66,8 +66,6 @@ docstring-code-format = false
 # Keep the reranker/server.py exceptions for the next image change.
 "src/depositarai/api/retrieval/engine.py" = ["ANN001", "PLR0913"]
 "src/depositarai/api/retrieval/query.py" = ["PLR0913"]
-"src/depositarai/catalog/bundle.py" = ["ANN001"]
-"src/depositarai/catalog/resources.py" = ["ANN001"]
 "src/depositarai/operations/capacity.py" = ["PLR0913"]
 "src/depositarai/operations/catalog/access.py" = ["PLR0913"]
 "src/depositarai/operations/catalog/transport.py" = ["PLR0913"]

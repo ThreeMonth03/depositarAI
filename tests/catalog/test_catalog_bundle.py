@@ -9,15 +9,24 @@ import stat
 import sys
 import tempfile
 import unittest
+from collections.abc import (
+    Callable,
+    Iterable,
+    Mapping,
+    MutableMapping,
+    Sequence,
+)
 from datetime import date
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
-from depositarai.api.shared.catalog import clear, public_keys
+from depositarai.api.shared.catalog import clear, file_texts, public_keys
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
-from depositarai.catalog import geometry, regions, spatial
+from depositarai.catalog import geometry, layout, regions, spatial
 from depositarai.catalog import metadata as catalog_metadata
+from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.build import (
     builder,
     cli,
@@ -26,13 +35,11 @@ from depositarai.catalog.build import (
     policy,
     storage,
 )
-from depositarai.catalog.bundle import (
-    DOCUMENTS_NAME,
-    CatalogBundle,
-    _validated_document,
-)
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.coverage import file_years, title_coverage
+from depositarai.catalog.document import validate_document
 from depositarai.catalog.errors import BundleError
+from depositarai.catalog.layout import DOCUMENTS_NAME
 from depositarai.catalog.policy import recipe_source_identity
 from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import project
@@ -72,7 +79,9 @@ EXPECTED_FESS_FIELDS = {
 }
 
 
-def _dataset(identifier=UUID_1, slug="dataset-one"):
+def _dataset(
+    identifier: str = UUID_1, slug: str = "dataset-one"
+) -> dict[str, Any]:
     return {
         "id": identifier,
         "name": slug,
@@ -124,8 +133,12 @@ def _dataset(identifier=UUID_1, slug="dataset-one"):
 
 
 def _resource_enrichment(
-    *, kind="CSV", columns=None, text="", resource_id=RESOURCE_UUID
-):
+    *,
+    kind: str = "CSV",
+    columns: list[str] | None = None,
+    text: str = "",
+    resource_id: str = RESOURCE_UUID,
+) -> dict[str, Any]:
     columns = (
         ["observation_time", "rainfall_mm"] if columns is None else columns
     )
@@ -151,7 +164,7 @@ def _resource_enrichment(
     }
 
 
-def _make_writable(path):
+def _make_writable(path: str | Path):
     """Unlock a sealed folder for removal, without following any link."""
     root = Path(path)
     if root.is_symlink():
@@ -176,7 +189,12 @@ class CatalogBundleTests(unittest.TestCase):
         self.output = self.base / "bundles"
         self.output.mkdir(mode=0o700)
 
-    def write_jsonl(self, records, name="datasets.jsonl", compressed=False):
+    def write_jsonl(
+        self,
+        records: Iterable[Mapping[str, Any]],
+        name: str = "datasets.jsonl",
+        compressed: bool = False,
+    ):
         path = self.base / name
         opener = gzip.open if compressed else open
         with opener(path, "wb") as stream:
@@ -194,7 +212,7 @@ class CatalogBundleTests(unittest.TestCase):
         return path
 
     @staticmethod
-    def read_jsonl(path):
+    def read_jsonl(path: str | Path):
         with gzip.open(
             path, "rt", encoding="utf-8", errors="strict"
         ) as stream:
@@ -332,10 +350,20 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertNotIn("inferred_county", corpus)
         self.assertEqual("geometry", corpus["extent"]["provenance"])
 
-    def assert_bundle_rejects_condition_change(self, package, change, error):
+    def assert_bundle_rejects_condition_change(
+        self,
+        package: Mapping[str, Any],
+        change: Callable[[dict[str, Any], MutableMapping[str, Any]], None],
+        error: str,
+    ):
         fill_gaps = catalog_metadata.fill_gaps
 
-        def fill(record, corpus, counters, **options):
+        def fill(
+            record: Mapping[str, Any],
+            corpus: dict[str, Any],
+            counters: MutableMapping[str, Any],
+            **options: Any,
+        ):
             fill_gaps(record, corpus, counters, **options)
             change(corpus, counters)
 
@@ -363,7 +391,9 @@ class CatalogBundleTests(unittest.TestCase):
             y_max=None,
         )
 
-        def change(corpus, _counters):
+        def change(
+            corpus: dict[str, Any], _counters: MutableMapping[str, Any]
+        ):
             corpus.update(keywords=["彰化縣"], inferred_county="10007")
 
         self.assert_bundle_rejects_condition_change(
@@ -380,7 +410,9 @@ class CatalogBundleTests(unittest.TestCase):
             resources=[{"name": "調査票"}],
         )
 
-        def change(corpus, _counters):
+        def change(
+            corpus: dict[str, Any], _counters: MutableMapping[str, Any]
+        ):
             corpus["resources"][0]["description"] = (
                 "These are the readings from each station in the survey."
             )
@@ -406,7 +438,9 @@ class CatalogBundleTests(unittest.TestCase):
         for field in ("inferred_county", "inferred_language"):
             with self.subTest(field=field):
 
-                def change(corpus, _counters):
+                def change(
+                    corpus: dict[str, Any], _counters: MutableMapping[str, Any]
+                ):
                     del corpus[field]
 
                 self.assert_bundle_rejects_condition_change(
@@ -440,7 +474,7 @@ class CatalogBundleTests(unittest.TestCase):
             y_max=25.12,
         )
 
-        def change(corpus, counters):
+        def change(corpus: dict[str, Any], counters: MutableMapping[str, Any]):
             del corpus["spatial_issues"]
             corpus.update(extent=spatial.UNKNOWN, inferred_county="10010")
             counters["extent_bbox_derived"] -= 1
@@ -779,12 +813,12 @@ class CatalogBundleTests(unittest.TestCase):
                 original = catalog_metadata.fill_gaps
 
                 def fill(
-                    raw,
-                    corpus,
-                    counters,
-                    _original=original,
-                    _value=value,
-                    **options,
+                    raw: Mapping[str, Any],
+                    corpus: dict[str, Any],
+                    counters: MutableMapping[str, Any],
+                    _original: Callable[..., None] = original,
+                    _value: list[dict[str, str]] | None = value,
+                    **options: Any,
                 ):
                     _original(raw, corpus, counters, **options)
                     if _value is not None:
@@ -1097,11 +1131,13 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(raw["spatial"], package["spatial"])
 
         self.assertEqual(set(fess), EXPECTED_FESS_FIELDS)
-        self.assertEqual(policy.FESS_FIELD_ALLOWLIST, EXPECTED_FESS_FIELDS)
-        self.assertEqual(fess["role"], [policy.FIXED_SEARCH_ROLE])
+        self.assertEqual(layout.FESS_FIELD_ALLOWLIST, EXPECTED_FESS_FIELDS)
+        self.assertEqual(fess["role"], [catalog_policy.CATALOG_SEARCH_ROLE])
         self.assertEqual(fess["boost"], 1.0)
-        self.assertEqual(fess["virtual_host"], [policy.FIXED_VIRTUAL_HOST])
-        self.assertEqual(fess["label"], [policy.FIXED_LABEL])
+        self.assertEqual(
+            fess["virtual_host"], [catalog_policy.CATALOG_VIRTUAL_HOST]
+        )
+        self.assertEqual(fess["label"], [catalog_policy.CATALOG_LABEL])
         for searchable_metadata in (
             "Data set/測試",
             "Title",
@@ -1288,11 +1324,15 @@ class CatalogBundleTests(unittest.TestCase):
                 bundle.condition_values[field],
             )
 
-    def load_with_corpus(self, **fields):
+    def load_with_corpus(self, **fields: Any):
         """Load a sealed bundle whose corpus differs from its document."""
         original = normalize.fess_document
 
-        def fess_document(corpus, counters, **options):
+        def fess_document(
+            corpus: dict[str, Any],
+            counters: MutableMapping[str, Any],
+            **options: Any,
+        ):
             result = original(corpus, counters, **options)
             corpus.update(fields)
             return result
@@ -1669,7 +1709,9 @@ class CatalogBundleTests(unittest.TestCase):
         serialized = json.dumps(fess, ensure_ascii=False)
         self.assertNotIn("@", serialized)
         self.assertIn("[email removed]", fess["notes"])
-        self.assertLessEqual(len(fess["notes"]), policy.STRING_LIMITS["notes"])
+        self.assertLessEqual(
+            len(fess["notes"]), catalog_metadata.STRING_LIMITS["notes"]
+        )
         self.assertEqual(["[email removed]"], fess["tags"])
         loaded = CatalogBundle.load(
             bundle, expected_manifest_sha256=result["manifest_sha256"]
@@ -1705,7 +1747,7 @@ class CatalogBundleTests(unittest.TestCase):
         )
         result = builder.build_bundle(source, self.output)
         bundle = Path(result["bundle_path"])
-        manifest_raw = (bundle / policy.MANIFEST_NAME).read_bytes()
+        manifest_raw = (bundle / layout.MANIFEST_NAME).read_bytes()
         manifest = json.loads(manifest_raw)
 
         self.assertRegex(manifest["bundle_id"], r"^[0-9a-f]{64}$")
@@ -1731,7 +1773,7 @@ class CatalogBundleTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            set(manifest["artifacts"]), set(policy.ARTIFACT_NAMES)
+            set(manifest["artifacts"]), set(layout.ARTIFACT_NAMES)
         )
         for name, descriptor in manifest["artifacts"].items():
             artifact_raw = (bundle / name).read_bytes()
@@ -1760,7 +1802,7 @@ class CatalogBundleTests(unittest.TestCase):
                 stat.S_IMODE((bundle / name).stat().st_mode), 0o400
             )
         self.assertEqual(
-            stat.S_IMODE((bundle / policy.MANIFEST_NAME).stat().st_mode), 0o400
+            stat.S_IMODE((bundle / layout.MANIFEST_NAME).stat().st_mode), 0o400
         )
         self.assertEqual(
             manifest["builder"]["source_sha256"],
@@ -1775,11 +1817,29 @@ class CatalogBundleTests(unittest.TestCase):
     def test_bundle_rejects_same_size_artifact_rewrite_with_restored_mtime(
         self,
     ):
-        report = builder.build_bundle(
-            self.write_jsonl([_dataset()]), self.output
-        )
-        bundle = Path(report["bundle_path"])
-        path = bundle / DOCUMENTS_NAME
+        for name in (layout.DOCUMENTS_NAME, layout.RESOURCE_CONTEXT_NAME):
+            with self.subTest(name=name):
+                root = self.base / f"of-{name}"
+                root.mkdir(mode=0o700)
+                report = builder.build_bundle(
+                    self.write_jsonl([_dataset()]), root
+                )
+                bundle = Path(report["bundle_path"])
+                digest = report["manifest_sha256"]
+                CatalogBundle.load(bundle, expected_manifest_sha256=digest)
+                self._rewrite(bundle / name)
+                with self.assertRaisesRegex(
+                    BundleError, "artifact digest differs from its manifest"
+                ):
+                    CatalogBundle.load(bundle, expected_manifest_sha256=digest)
+        # The API reads this one artifact again after the start.
+        with self.assertRaisesRegex(
+            BundleError, "artifact digest differs from its manifest"
+        ):
+            file_texts(bundle, digest)
+
+    def _rewrite(self, path):
+        """Change one bit, and leave the size and the time as they were."""
         raw = bytearray(path.read_bytes())
         path.chmod(0o600)
         before = path.stat()
@@ -1792,12 +1852,19 @@ class CatalogBundleTests(unittest.TestCase):
             (before.st_ino, before.st_size, before.st_mtime_ns),
             (after.st_ino, after.st_size, after.st_mtime_ns),
         )
-        with self.assertRaisesRegex(
-            BundleError, "sealed artifact digest differs from its manifest"
-        ):
-            CatalogBundle.load(
-                bundle, expected_manifest_sha256=report["manifest_sha256"]
-            )
+
+    def test_a_changed_report_does_not_change_the_policy(self):
+        source = self.write_jsonl([_dataset()])
+        report = builder.build_bundle(source, self.output)
+        report["manifest"]["policy"]["selection"]["private"] = True
+        CatalogBundle.load(
+            Path(report["bundle_path"]),
+            expected_manifest_sha256=report["manifest_sha256"],
+        )
+        second = self.base / "second"
+        second.mkdir(mode=0o700)
+        again = builder.build_bundle(source, second)
+        self.assertEqual(again["manifest_sha256"], report["manifest_sha256"])
 
     def test_build_cli_prints_only_a_bounded_summary(self):
         source = self.write_jsonl([_dataset()], "cli.jsonl")
@@ -1835,7 +1902,7 @@ class CatalogBundleTests(unittest.TestCase):
         result_a = builder.build_bundle(source_a, self.output)
         bytes_before = {
             name: (Path(result_a["bundle_path"]) / name).read_bytes()
-            for name in policy.ARTIFACT_NAMES + (policy.MANIFEST_NAME,)
+            for name in layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,)
         }
         result_b = builder.build_bundle(source_b, self.output)
 
@@ -1861,7 +1928,7 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertFalse(second["created"])
         self.assertEqual(0o500, stat.S_IMODE(destination.stat().st_mode))
         self.assertEqual(
-            set(policy.ARTIFACT_NAMES + (policy.MANIFEST_NAME,)),
+            set(layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,)),
             {path.name for path in destination.iterdir()},
         )
 
@@ -1873,7 +1940,11 @@ class CatalogBundleTests(unittest.TestCase):
         calls = 0
 
         def mutate_after_hash(
-            directory_fd, name, records, schema_version, expanded_bytes
+            directory_fd: int,
+            name: str,
+            records: int,
+            schema_version: int,
+            expanded_bytes: int,
         ):
             nonlocal calls
             result = original(
@@ -1975,13 +2046,13 @@ class CatalogBundleTests(unittest.TestCase):
         document = self.read_jsonl(
             Path(built["bundle_path"]) / "fess-documents.jsonl.gz"
         )[0]
-        self.assertEqual(document, _validated_document(document))
+        self.assertEqual(document, validate_document(document))
         for url in (document["url"] + "?", document["url"][:-3] + "two"):
             with (
                 self.subTest(url=url),
                 self.assertRaisesRegex(BundleError, "URL is outside"),
             ):
-                _validated_document({**document, "url": url})
+                validate_document({**document, "url": url})
 
     def test_rejects_gzip_expansion_bomb(self):
         source = self.base / "bomb.jsonl.gz"
@@ -2008,13 +2079,13 @@ class CatalogBundleTests(unittest.TestCase):
 
     def test_rejects_output_artifacts_outside_importer_caps(self):
         source = self.write_jsonl([_dataset()], "output-cap.jsonl")
-        with mock.patch.object(policy, "MAX_ARTIFACT_LINE_BYTES", 128):
+        with mock.patch.object(storage, "MAX_DOCUMENT_LINE_BYTES", 128):
             with self.assertRaisesRegex(policy.BundleError, "artifact record"):
                 builder.build_bundle(source, self.output)
-        with mock.patch.object(policy, "MAX_ARTIFACT_EXPANDED_BYTES", 128):
+        with mock.patch.object(layout, "MAX_ARTIFACT_EXPANDED_BYTES", 128):
             with self.assertRaisesRegex(policy.BundleError, "expanded-size"):
                 builder.build_bundle(source, self.output)
-        with mock.patch.object(policy, "MAX_ARTIFACT_COMPRESSED_BYTES", 1):
+        with mock.patch.object(layout, "MAX_ARTIFACT_COMPRESSED_BYTES", 1):
             with self.assertRaisesRegex(policy.BundleError, "compressed-size"):
                 builder.build_bundle(source, self.output)
 
@@ -2095,7 +2166,7 @@ class CatalogBundleTests(unittest.TestCase):
         package = _dataset()
         package["resources"] = [
             {"id": "resource-%d" % index, "url": "https://example/%d" % index}
-            for index in range(policy.MAX_RESOURCES + 1)
+            for index in range(catalog_metadata.MAX_RESOURCES + 1)
         ]
         source = self.write_jsonl([package], "resources.jsonl")
         with self.assertRaisesRegex(policy.BundleError, "resource limit"):
@@ -2108,7 +2179,9 @@ class CatalogBundleTests(unittest.TestCase):
         corpus = self.read_jsonl(
             Path(result["bundle_path"]) / "corpus.v2.jsonl.gz"
         )[0]
-        self.assertEqual(len(corpus["resources"]), policy.MAX_RESOURCES)
+        self.assertEqual(
+            len(corpus["resources"]), catalog_metadata.MAX_RESOURCES
+        )
         self.assertEqual(corpus["temporal"]["status"], "partial")
         self.assertEqual(corpus["temporal"]["end"], package["end_time"])
 
@@ -2193,7 +2266,7 @@ class CatalogBundleTests(unittest.TestCase):
         original = storage._open_directory_chain
         swapped = False
 
-        def swap_after_parent_open(path, description):
+        def swap_after_parent_open(path: str, description: str):
             nonlocal swapped
             descriptor = original(path, description)
             if path == str(source_parent) and not swapped:
@@ -2238,7 +2311,7 @@ class CatalogBundleTests(unittest.TestCase):
 
         original = storage._open_output_root
 
-        def swap_after_root_open(path):
+        def swap_after_root_open(path: str):
             descriptor = original(path)
             managed_parent.rename(pinned_parent)
             managed_parent.symlink_to(
@@ -2311,7 +2384,7 @@ class CatalogBundleTests(unittest.TestCase):
             def __len__(self):
                 return len(selected)
 
-            def __getitem__(self, name):
+            def __getitem__(self, name: str):
                 events.append("context-value")
                 return selected[name]
 
@@ -2321,16 +2394,20 @@ class CatalogBundleTests(unittest.TestCase):
                 yield row
             events.append("records-exhausted")
 
-        def normalize_record(row, counters, **options):
+        def normalize_record(
+            row: Mapping[str, Any],
+            counters: MutableMapping[str, Any],
+            **options: Any,
+        ):
             events.append("normalize")
             return clean_package(row, counters, **options)
 
-        def root_descriptor(path):
+        def root_descriptor(path: str):
             descriptor = open_root(path)
             retained.append(descriptor)
             return descriptor
 
-        def lock_descriptor(descriptor):
+        def lock_descriptor(descriptor: int):
             lock = open_lock(descriptor)
             retained.append(lock)
             return lock
@@ -2386,22 +2463,32 @@ class CatalogBundleTests(unittest.TestCase):
         clean_package = catalog_metadata.clean_package
         open_root, open_lock = storage._open_output_root, storage._open_lock
 
-        def normalize_record(row, counters, **options):
+        def normalize_record(
+            row: Mapping[str, Any],
+            counters: MutableMapping[str, Any],
+            **options: Any,
+        ):
             events.append("normalize")
             return clean_package(row, counters, **options)
 
-        def enrich(corpus, context, counters, *, sealed):
+        def enrich(
+            corpus: dict[str, Any],
+            context: Sequence[Mapping[str, Any]],
+            counters: MutableMapping[str, Any],
+            *,
+            sealed: bool,
+        ):
             events.append("enrich")
             self.assertIs(context, selected[UUID_1])
             self.assertFalse(sealed)
             raise failure
 
-        def root_descriptor(path):
+        def root_descriptor(path: str):
             descriptor = open_root(path)
             retained.append(descriptor)
             return descriptor
 
-        def lock_descriptor(descriptor):
+        def lock_descriptor(descriptor: int):
             lock = open_lock(descriptor)
             retained.append(lock)
             return lock
@@ -2566,10 +2653,10 @@ class CatalogBundleTests(unittest.TestCase):
         malformed["unexpected"] = "must reach closed validation"
         del malformed["context"]["columns"]
         before = json.dumps(malformed, sort_keys=True)
-        validate = normalize.resource_contract.validate_enrichment_resources
+        validate = normalize.provenance.validate_enrichment_resources
         with (
             mock.patch.object(
-                normalize.resource_contract,
+                normalize.provenance,
                 "validate_enrichment_resources",
                 wraps=validate,
             ) as checked,
@@ -2618,7 +2705,7 @@ class CatalogBundleTests(unittest.TestCase):
                 )
 
     def test_final_unicode_normalization_precedes_character_limits(self):
-        limit = policy.STRING_LIMITS["resource_context_name"]
+        limit = catalog_metadata.STRING_LIMITS["resource_context_name"]
         marker = "...[truncated]"
         for count in (limit, limit + 1):
             with self.subTest(count=count):
@@ -2653,7 +2740,7 @@ class CatalogBundleTests(unittest.TestCase):
 class TitleCoverageTests(unittest.TestCase):
     """Titles name periods in ROC years; anything uncertain names none."""
 
-    def coverage(self, title, modified="2026-06-01T00:00:00"):
+    def coverage(self, title: str, modified: str = "2026-06-01T00:00:00"):
         found = title_coverage(title, modified)
         return None if found is None else (found["start"], found["end"])
 

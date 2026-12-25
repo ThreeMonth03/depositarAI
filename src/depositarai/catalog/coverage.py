@@ -33,7 +33,7 @@ def dated_versions(dataset_url: str, resources: Iterable[Mapping[str, Any]]):
             day = date(
                 int(match["year"]), int(match["month"]), int(match["day"])
             )
-            resource_contract._text(
+            resource_contract.resource_text(
                 name, resource_contract.MAX_RESOURCE_NAME_CHARS, required=True
             )
             url = resource_contract.resource_url(

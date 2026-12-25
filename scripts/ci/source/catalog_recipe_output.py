@@ -2,15 +2,18 @@
 
 import gzip
 import hashlib
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from depositarai.catalog import embedding
 from depositarai.catalog.build.builder import build_bundle
 from depositarai.catalog.build.identity import RECIPE_VERSION
-from depositarai.catalog.bundle import ARTIFACT_NAMES, CatalogBundle
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
+from depositarai.catalog.layout import ARTIFACT_NAMES
 from depositarai.operations.catalog import access, chunks, schema, writer
 from depositarai.serialization import canonical_json
 from scripts.ci.source.catalog_recipe_sample import sample
@@ -18,7 +21,7 @@ from scripts.ci.source.catalog_recipe_sample import sample
 _IDENTITY = "0" * 64
 
 
-def _dataset_output(bundle, document):
+def _dataset_output(bundle: CatalogBundle, document: Mapping[str, Any]):
     parts = chunks.split(document["content"])
     inputs = [
         embedding.document_text(document["title"], part) for part in parts
@@ -44,7 +47,7 @@ def _dataset_output(bundle, document):
     }
 
 
-def _bundle_output(built):
+def _bundle_output(built: Mapping[str, Any]):
     path = Path(built["bundle_path"])
     bundle = CatalogBundle.load(
         path,
@@ -78,7 +81,7 @@ def _bundle_output(built):
     }
 
 
-def build_sample(root):
+def build_sample(root: Path):
     rows, profiles = sample()
     source = root / "sample.jsonl"
     source.write_bytes(b"".join(canonical_json(row) for row in rows))

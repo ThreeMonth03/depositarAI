@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
-from depositarai.catalog import metadata, resources
+from depositarai.catalog import metadata, provenance, resources
 from depositarai.catalog.build import normalize, snapshot
-from depositarai.catalog.build import policy as build_policy
-from depositarai.catalog.bundle import (
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.errors import BundleError
+from depositarai.catalog.layout import (
+    MAX_ARTIFACT_EXPANDED_BYTES,
     RESOURCE_CONTEXT_NAME,
-    BundleError,
-    CatalogBundle,
 )
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.documents import (
@@ -39,7 +39,7 @@ _FILE_TIMESTAMP = re.compile(
     r"(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)?\Z"
 )
 MAX_REPORT_BYTES = 3 * 1024**2
-MAX_CONTEXT_BYTES = build_policy.MAX_ARTIFACT_EXPANDED_BYTES
+MAX_CONTEXT_BYTES = MAX_ARTIFACT_EXPANDED_BYTES
 ERROR_CODES = frozenset(
     {
         "document_enrichment_profile_invalid",
@@ -332,7 +332,7 @@ def _add_context(
     entries.append(raw)
     entries.sort(key=lambda item: item["context"]["resource_id"])
     try:
-        resources.validate_enrichment_resources(entries)
+        provenance.validate_enrichment_resources(entries)
     except ValueError as error:
         raise EnrichmentError(
             "document_enrichment_selection_invalid"

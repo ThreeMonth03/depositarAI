@@ -13,7 +13,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
+from depositarai.catalog import layout
 from depositarai.catalog.codec import EmbeddingIdentity, gzip_embedding_field
+from depositarai.catalog.policy import MAX_DOCUMENT_LINE_BYTES, MAX_DOCUMENTS
 from depositarai.private_files import (
     DIRECTORY,
     directory_identity,
@@ -211,7 +213,7 @@ def write_gzip_jsonl(
     *,
     embedding_identity: Optional[EmbeddingIdentity] = None,
 ) -> int:
-    if not 1 <= len(rows) <= policy.MAX_ROWS:
+    if not 1 <= len(rows) <= MAX_DOCUMENTS:
         raise policy.BundleError("artifact record count is outside its limit")
     flags = (
         os.O_WRONLY
@@ -235,13 +237,13 @@ def write_gzip_jsonl(
                 raw.write(gzip_embedding_field(embedding_identity))
             for row in rows:
                 encoded = codec.canonical_json(row) + b"\n"
-                if len(encoded) > policy.MAX_ARTIFACT_LINE_BYTES:
+                if len(encoded) > MAX_DOCUMENT_LINE_BYTES:
                     raise policy.BundleError(
                         "artifact record exceeds its byte limit"
                     )
                 if (
                     expanded_size + len(encoded)
-                    > policy.MAX_ARTIFACT_EXPANDED_BYTES
+                    > layout.MAX_ARTIFACT_EXPANDED_BYTES
                 ):
                     raise policy.BundleError(
                         "artifact exceeds its expanded-size limit"
@@ -320,7 +322,7 @@ def _artifact_description(
     expanded_bytes: int,
 ) -> dict[str, Any]:
     digest, size = _hash_file(directory_fd, name)
-    if size > policy.MAX_ARTIFACT_COMPRESSED_BYTES:
+    if size > layout.MAX_ARTIFACT_COMPRESSED_BYTES:
         raise policy.BundleError("artifact exceeds its compressed-size limit")
     return {
         "sha256": digest,
@@ -370,7 +372,7 @@ def _cleanup_directory_entry(
 ) -> None:
     """Remove only the known contents of the exact held directory inode."""
 
-    for artifact_name in policy.ARTIFACT_NAMES + (policy.MANIFEST_NAME,):
+    for artifact_name in layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(artifact_name, dir_fd=directory_fd)
     try:
@@ -400,7 +402,7 @@ def _move_portable_artifacts(source_fd: int, destination_fd: int) -> None:
     # Directory-entry moves require owner write permission; consumers never
     # reference this random private staging name.
     os.fchmod(source_fd, 0o700)
-    for name in policy.ARTIFACT_NAMES + (policy.MANIFEST_NAME,):
+    for name in layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,):
         os.rename(
             name,
             name,
@@ -517,13 +519,13 @@ def _verify_existing(
         raise policy.BundleError(
             "bundle destination ownership or permissions are unsafe"
         )
-    expected_names = set(policy.ARTIFACT_NAMES + (policy.MANIFEST_NAME,))
+    expected_names = set(layout.ARTIFACT_NAMES + (layout.MANIFEST_NAME,))
     if set(os.listdir(directory_fd)) != expected_names:
         raise policy.BundleError(
             "existing bundle has unexpected or missing entries"
         )
     manifest_digest, manifest_size = _hash_file(
-        directory_fd, policy.MANIFEST_NAME
+        directory_fd, layout.MANIFEST_NAME
     )
     if manifest_size != len(
         manifest_bytes
@@ -531,7 +533,7 @@ def _verify_existing(
         raise policy.BundleError(
             "existing bundle manifest does not match the requested build"
         )
-    for name in policy.ARTIFACT_NAMES:
+    for name in layout.ARTIFACT_NAMES:
         digest, size = _hash_file(directory_fd, name)
         if (
             digest != expected_artifacts[name]["sha256"]

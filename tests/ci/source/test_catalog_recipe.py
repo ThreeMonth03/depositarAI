@@ -5,9 +5,11 @@ import shutil
 import struct
 import subprocess
 import sys
+from collections.abc import Sequence
 from io import BytesIO
 from pathlib import Path
 from tarfile import open as open_tar
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -20,13 +22,14 @@ from depositarai.catalog.build.identity import (
     validate_recipe_version,
 )
 from depositarai.catalog.build.policy import BundleError as BuildError
-from depositarai.catalog.bundle import BundleError, CatalogBundle
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import (
     UnsupportedEmbeddingIdentity,
     gzip_embedding_field,
     manifest_line,
     verify_bundle_identity,
 )
+from depositarai.catalog.errors import BundleError
 from depositarai.catalog.policy import (
     recipe_source_identity,
     valid_bundle_builder,
@@ -47,13 +50,13 @@ VERSIONED_ROLLBACK_BASE = "49660f2caf52c7c382cc5c58823e3e535f146011"
 STOPWORDS = "deploy/config/opensearch/dictionary/en/stopwords.txt"
 
 
-def _run(root, args, **kwargs):
+def _run(root: Path, args: Sequence[str], **kwargs: Any):
     return subprocess.run(
         args, cwd=root, text=True, capture_output=True, timeout=30, **kwargs
     )
 
 
-def _git(root, *args):
+def _git(root: Path, *args: str):
     return _run(
         root,
         [
@@ -68,13 +71,13 @@ def _git(root, *args):
     ).stdout.strip()
 
 
-def _commit(root, message):
+def _commit(root: Path, message: str):
     _git(root, "add", ".")
     _git(root, "commit", "-qm", message)
     return _git(root, "rev-parse", "HEAD")
 
 
-def _check(root, base, head):
+def _check(root: Path, base: str, head: str):
     return _run(
         root,
         [
@@ -92,14 +95,14 @@ def _check(root, base, head):
     )
 
 
-def test_sample_matches_recorded_recipe(monkeypatch):
+def test_sample_matches_recorded_recipe(monkeypatch: pytest.MonkeyPatch):
     # It must be the same on every machine.
     monkeypatch.setattr(os, "cpu_count", lambda: 4)
     assert sample_digest() == SAMPLE_SHA256
 
 
 @pytest.fixture
-def recipe_repo(tmp_path):
+def recipe_repo(tmp_path: Path):
     shutil.copytree(
         ROOT / "src/depositarai",
         tmp_path / "src/depositarai",
@@ -122,13 +125,13 @@ def recipe_repo(tmp_path):
     return tmp_path, _commit(tmp_path, "Base")
 
 
-def _replace(path, before, after):
+def _replace(path: Path, before: str, after: str):
     original = path.read_text(encoding="utf-8")
     assert before in original
     path.write_text(original.replace(before, after, 1), encoding="utf-8")
 
 
-def test_changed_projection_requires_bump(recipe_repo):
+def test_changed_projection_requires_bump(recipe_repo: tuple[Path, str]):
     root, base = recipe_repo
     _replace(
         root / "src/depositarai/conditions/predicates.py",
@@ -141,7 +144,9 @@ def test_changed_projection_requires_bump(recipe_repo):
     assert "sample output changed" in result.stderr
 
 
-def test_query_and_operator_comment_edits_keep_version(recipe_repo):
+def test_query_and_operator_comment_edits_keep_version(
+    recipe_repo: tuple[Path, str],
+):
     root, base = recipe_repo
     path = root / "src/depositarai/operations/metadata_sync/sync.py"
     path.write_bytes(path.read_bytes() + b"\n# Editorial update\n")
@@ -166,7 +171,10 @@ def test_query_and_operator_comment_edits_keep_version(recipe_repo):
     ],
 )
 def test_a_changed_data_file_requires_bump(
-    recipe_repo, monkeypatch, path, row
+    recipe_repo: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    row: str,
 ):
     root, base = recipe_repo
     monkeypatch.chdir(root)
@@ -194,7 +202,7 @@ def test_a_changed_data_file_requires_bump(
     ],
 )
 def test_opensearch_analysis_changes_require_bump(
-    recipe_repo, path, monkeypatch
+    recipe_repo: tuple[Path, str], path: str, monkeypatch: pytest.MonkeyPatch
 ):
     root, base = recipe_repo
     monkeypatch.chdir(root)
@@ -239,7 +247,10 @@ def test_opensearch_analysis_changes_require_bump(
     ],
 )
 def test_opensearch_build_instruction_changes_require_bump(
-    recipe_repo, monkeypatch, before, after
+    recipe_repo: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    before: str,
+    after: str,
 ):
     root, base = recipe_repo
     monkeypatch.chdir(root)
@@ -263,7 +274,7 @@ def test_opensearch_build_instruction_changes_require_bump(
     ],
 )
 def test_tightening_sample_bound_requires_bump(
-    recipe_repo, path, before, after
+    recipe_repo: tuple[Path, str], path: str, before: str, after: str
 ):
     root, base = recipe_repo
     _replace(root / "src/depositarai/catalog" / path, before, after)
@@ -272,7 +283,9 @@ def test_tightening_sample_bound_requires_bump(
     assert "sample output changed" in result.stderr
 
 
-def test_recorded_fingerprint_changes_require_bump(recipe_repo, monkeypatch):
+def test_recorded_fingerprint_changes_require_bump(
+    recipe_repo: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+):
     root, base = recipe_repo
     monkeypatch.chdir(root)
     _replace(root / IDENTITY, SAMPLE_SHA256, "a" * 64)
@@ -283,7 +296,9 @@ def test_recorded_fingerprint_changes_require_bump(recipe_repo, monkeypatch):
         check_recipe(base, head, lambda: SAMPLE_SHA256)
 
 
-def test_bumped_recipe_rejects_stale_fingerprint(recipe_repo, monkeypatch):
+def test_bumped_recipe_rejects_stale_fingerprint(
+    recipe_repo: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+):
     root, base = recipe_repo
     monkeypatch.chdir(root)
     _replace(
@@ -307,7 +322,7 @@ def test_bumped_recipe_rejects_stale_fingerprint(recipe_repo, monkeypatch):
     "rollback_base", [ROLLBACK_BASE, VERSIONED_ROLLBACK_BASE]
 )
 def test_previous_release_reader_loads_written_bundle(
-    tmp_path, monkeypatch, rollback_base
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rollback_base: str
 ):
     # It refuses what a newer step finds. release.md says how to go back.
     known = [step for step in steps.STEPS if step.since < 3]
@@ -385,7 +400,10 @@ def test_previous_release_reader_loads_written_bundle(
     ],
 )
 def test_reader_rejects_malformed_embedding_identity(
-    tmp_path, monkeypatch, payload, length_delta
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: bytes,
+    length_delta: int,
 ):
     _use_embedding_payload(monkeypatch, payload, length_delta=length_delta)
     built = build_sample(tmp_path)
@@ -396,7 +414,9 @@ def test_reader_rejects_malformed_embedding_identity(
         )
 
 
-def _use_embedding_payload(monkeypatch, payload, *, length_delta=0):
+def _use_embedding_payload(
+    monkeypatch: pytest.MonkeyPatch, payload: bytes, *, length_delta: int = 0
+):
     extra = (
         struct.pack(
             "<H2sH", len(payload) + 4, b"DI", len(payload) + length_delta
@@ -408,7 +428,7 @@ def _use_embedding_payload(monkeypatch, payload, *, length_delta=0):
 
 @pytest.mark.parametrize("version", [1, 2])
 def test_newer_embedding_payload_loads_but_cannot_reuse_vectors(
-    tmp_path, monkeypatch, version
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int
 ):
     current = chunks.embedding_identity({})
     known = current._asdict() if version == 1 else {}
@@ -431,7 +451,7 @@ def test_newer_embedding_payload_loads_but_cannot_reuse_vectors(
 
 
 def test_unversioned_embedding_payload_keeps_its_identity(
-    tmp_path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     current = chunks.embedding_identity({})
     _use_embedding_payload(monkeypatch, json.dumps(current._asdict()).encode())
@@ -449,7 +469,7 @@ def test_writer_rejects_oversized_embedding_identity():
         gzip_embedding_field(oversized)
 
 
-def test_writer_context_admits_the_bundle_recipe_version(tmp_path):
+def test_writer_context_admits_the_bundle_recipe_version(tmp_path: Path):
     built = build_sample(tmp_path)
     service = {
         "bundle": built["bundle_path"],
@@ -479,12 +499,14 @@ def test_sealed_manifest_requires_a_line_terminator():
         (object(), "cannot be reproduced"),
     ],
 )
-def test_sealed_manifest_refuses_an_unverifiable_bundle_identity(value, error):
+def test_sealed_manifest_refuses_an_unverifiable_bundle_identity(
+    value: object, error: str
+):
     with pytest.raises(BundleError, match=error):
         verify_bundle_identity({"bundle_id": "0" * 64, "field": value})
 
 
 @pytest.mark.parametrize("version", [0, True, RECIPE_VERSION + 1, 2**64])
-def test_writer_rejects_invalid_recipe_version(version):
+def test_writer_rejects_invalid_recipe_version(version: int):
     with pytest.raises(BuildError, match="recipe version is invalid"):
         validate_recipe_version(version)

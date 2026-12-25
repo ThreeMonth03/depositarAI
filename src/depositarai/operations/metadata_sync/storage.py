@@ -24,12 +24,9 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog.build import builder
 from depositarai.catalog.build.codec import strict_json
-from depositarai.catalog.bundle import (
-    MANIFEST_NAME,
-    MAX_MANIFEST_BYTES,
-    CatalogBundle,
-)
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import EmbeddingIdentity
+from depositarai.catalog.layout import MANIFEST_NAME, MAX_MANIFEST_BYTES
 from depositarai.site import BUILT_IN, SITE
 
 from .ckan import ENDPOINT
