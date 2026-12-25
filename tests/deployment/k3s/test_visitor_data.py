@@ -113,9 +113,9 @@ def test_the_chart_and_the_website_have_the_same_checks():
     ):
         pattern = f"^({check.pattern})?$".replace("(?:", "(")
         assert field["pattern"] == pattern
-    same = {"$ref": "#/definitions/name"}
-    assert operator["name"] == same
-    assert names["languageModel"]["properties"]["provider"] == same
+    same = "#/definitions/name"
+    assert operator["name"]["$ref"] == same
+    assert names["languageModel"]["properties"]["provider"]["$ref"] == same
     refused = helm("--set-string", "operator.email=somebody")
     assert "/operator/email" in refused.stderr
 

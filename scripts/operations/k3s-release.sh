@@ -36,6 +36,7 @@ cleanup() { # A Pod that stays behind doesn't fail the release.
 
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
 transaction=(python3 -B -m depositarai.operations.deployment.release.run)
+settings=(python3 -B -m depositarai.operations.deployment.release.settings)
 arguments=("$@") only_given='' pull_only=''
 [[ ${1-} != --pull-only ]] || { pull_only=1 && shift; }
 [[ ${1-} != --only-given ]] || { only_given=1 && shift; }
@@ -62,6 +63,10 @@ git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
   stop 'Check out a commit of origin/main first.'
 K3S_RELEASE_REVISION=$(git rev-parse HEAD)
 export K3S_RELEASE_REVISION
+# install holds the lock, has checked its file and passes its own values too.
+if [[ $# -gt 0 && ( -z $only_given || -z ${SITE_LOCK-} ) ]]; then
+  "${settings[@]}" --check-site "$namespace" "$@"
+fi
 python3 -B -m depositarai.operations.image_registry > "$work/images.json"
 helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
   2> "$work/error" || grep -q 'release: not found' "$work/error" ||
@@ -86,8 +91,7 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   slot_check=(--refresh-root "$refresh_root")
 fi
 
-python3 -B -m depositarai.operations.deployment.release.settings \
-  ${pull_only:+--pull-only} "$namespace" "$work" "$@"
+"${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" "$@"
 set -- -f "$work/normalized.json" -f "$work/settings.json"
 # This stops, also with --pull-only, if the chart refuses a stored value.
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" > "$work/release.yaml"

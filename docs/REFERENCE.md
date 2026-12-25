@@ -11,7 +11,9 @@ variables of the two programs, so you rarely set a variable yourself.
 ## The settings of a new site
 
 [my-site.yaml](../deploy/k3s/my-site.yaml) has the settings that a new site needs. The command
-`install` reads it, and it can have every other value of the chart too:
+`install` reads it. The table explains them. The file can have other values of the chart too,
+except those that the commands fill in. The comments in
+[values.yaml](../deploy/k3s/chart/values.yaml) name them, and `install` stops if it finds one.
 
 | Value | What to give it |
 |---|---|

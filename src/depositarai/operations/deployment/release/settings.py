@@ -1,6 +1,7 @@
 """Show what a release changes, and store the settings of the site's entry.
 
   settings [--pull-only] NAMESPACE FOLDER [HELM_OPTION...]
+  settings --check-site NAMESPACE [HELM_OPTION...]
 
 The release script puts the installed values and the images of its commit into
 the folder. This program compares the images, renders the settings from the
@@ -39,7 +40,10 @@ from depositarai.operations.deployment.release.commands import (
     _run,
 )
 from depositarai.operations.deployment.release.retired_settings import migrate
+from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json, strict_json
+
+CHART = repository_root() / "deploy/k3s/chart"
 
 # The value of `inputs` that names each object.
 INPUTS = {
@@ -117,6 +121,65 @@ def merged_values(
             "helm", scope, "template", (*arguments, *options), timeout=60
         )
     return strict_json(text.splitlines()[-1])
+
+
+def _reserved_paths(
+    given: Mapping[str, Any],
+    schema: Mapping[str, Any],
+    owners: set[str],
+    prefix: str = "",
+):
+    """Use only chart names in the error. A value may be a password."""
+    for name, field in schema.get("properties", {}).items():
+        if name not in given or not field:
+            continue
+        path = prefix + name
+        value = given[name]
+        if field.get("x-owner") in owners and not (
+            field.get("properties") and isinstance(value, dict) and value
+        ):
+            yield path
+        elif isinstance(value, dict):
+            yield from _reserved_paths(value, field, owners, path + ".")
+        elif any(
+            child.get("x-owner") in owners
+            for child in field.get("properties", {}).values()
+            if child
+        ):
+            # A blank table would erase the generated names below it.
+            yield path
+
+
+def _proxy(values: Mapping[str, Any]) -> Mapping[str, Any]:
+    entry = values.get("entry")
+    proxy = entry.get("proxy") if isinstance(entry, dict) else None
+    return proxy if isinstance(proxy, dict) else {}
+
+
+def _uses_listener(proxy: Mapping[str, Any]):
+    return proxy.get("enabled") or proxy.get("precheck")
+
+
+def site_overrides(
+    namespace: str, options: Sequence[str | Path], *, install: bool
+):
+    """Check only the operator's settings, before any other values win."""
+    given = migrate(merged_values(namespace, options))
+    schema = strict_json((CHART / "values.schema.json").read_bytes())
+    owners = {"release", "command"}
+    if install:
+        owners.add("install")
+    # A site without the listener may have its own ConfigMaps.
+    if install or _uses_listener(_proxy(given)):
+        owners.add("office")
+    paths = sorted(_reserved_paths(given, schema, owners))
+    if paths:
+        lines = [
+            f"{path}: the commands set this. Delete it from your settings."
+            for path in paths
+        ]
+        raise ReleaseError("\n".join(lines))
+    return given
 
 
 def require_refresh_user(folder: str | Path, values: Mapping[str, Any]):
@@ -282,15 +345,19 @@ def _release_values(
 
 
 def main(*arguments: str):
+    if arguments[0] == "--check-site":
+        _, namespace, *options = arguments
+        site_overrides(namespace, options, install=False)
+        return
     pull_only = arguments[0] == "--pull-only"
     namespace, folder, *options = arguments[pull_only:]
     show_images(folder)
     values = _release_values(namespace, folder, options)
     require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
-    office = values.get("entry", {}).get("proxy", {})
+    office = _proxy(values)
     inputs = values.get("inputs", {})
-    if office.get("enabled") or office.get("precheck"):
+    if _uses_listener(office):
         files = render(namespace, values)
     elif inputs.get("entryTLS") and not inputs.get("gatewaySettings"):
         files = render_inner(namespace, inputs["entryTLS"])

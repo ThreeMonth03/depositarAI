@@ -729,6 +729,16 @@ def selects(selector, labels):
     )
 
 
+def schema_properties(field, definitions):
+    """Include the shared fields of a model before its own restrictions."""
+    children = {}
+    for part in field.get("allOf", [field]):
+        if "$ref" in part:
+            name = part["$ref"].split("/")[-1]
+            children.update(definitions[name].get("properties", {}))
+    return children | field.get("properties", {})
+
+
 class HelmTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -910,16 +920,51 @@ class HelmTests(unittest.TestCase):
                     output,
                 )
 
+    def test_the_schema_names_every_value_and_known_owners(self):
+        schema = json.loads((CHART / "values.schema.json").read_text())
+        values = yaml.safe_load((CHART / "values.yaml").read_text())
+        # A value without an owner is for the operator of the site.
+        owners = {"install", "release", "office", "command", "retired"}
+
+        def check(field, default, path):
+            children = schema_properties(field, schema["definitions"])
+            if "x-owner" in field:
+                self.assertIn(field["x-owner"], owners, path)
+            for child in field.get("patternProperties", {}).values():
+                check(child, {}, path)
+            if not children:
+                return
+            self.assertLessEqual(set(default), set(children), path)
+            for name, child in children.items():
+                if child is not False:
+                    check(child, default.get(name, {}), f"{path}.{name}")
+
+        check(schema, values, "")
+        for name, field in schema["definitions"].items():
+            if "properties" in field:
+                check(field, {}, name)
+
     def test_images_name_only_what_the_chart_reads(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
-        names = schema["properties"]["images"]["propertyNames"]["enum"]
+        images = schema["properties"]["images"]["properties"]
+        bake = json.loads((DEPLOY / "docker/bake.json").read_text())
+        targets = bake["group"]["k3s"]["targets"]
+        self.assertEqual(
+            {
+                name
+                for name, field in images.items()
+                if field.get("x-owner") == "release"
+            },
+            set(targets),
+        )
+        self.assertNotIn("x-owner", images["office-origin"])
         workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
         read = {
             workload.get("imageKey", name)
             for name, workload in workloads.items()
             if "image" not in workload
         }
-        self.assertEqual({*read, "office-origin"}, set(names))
+        self.assertEqual({*read, "office-origin"}, set(images))
         # A stored digest that no container runs would mislead the operator.
         for name in ("antibot", "quota-redis"):
             with self.subTest(name=name):

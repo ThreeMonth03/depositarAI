@@ -1164,6 +1164,71 @@ def test_wrong_settings_stop_first(machine, folder, file):
     assert not list(folder.iterdir())
 
 
+def test_copied_defaults_stop_before_install_changes_anything(machine, file):
+    file.write_bytes((CHART / "values.yaml").read_bytes())
+    error = refused(file, machine)
+    for path in (
+        "onlyIndex",
+        "prepared",
+        "identity.uid",
+        "identity.manifest",
+        "inputs.entryTLS",
+        "inputs.queryCredentials",
+        "placement.nodeName",
+        "refresh.slot",
+        "storage.bundle",
+        "agents.services",
+        "inputChecksums",
+        "sourceRevision",
+    ):
+        assert f"{path}: " in error
+    assert "delete this line" in error.lower()
+    assert "inputs.catalogDownload" not in error
+    assert not machine.asked
+    assert all(words[0] == "helm" for words in machine.programs)
+
+
+def test_old_names_and_empty_values_stop_together(machine, file):
+    with file.open("a") as settings_file:
+        settings_file.write(
+            "cutover: {refreshSlot: null, office: {settings: private}}\n"
+            "inputs: {catalogTLS: '', catalogDownload: cache}\n"
+            "images: {web: private, office-origin: pin}\n"
+            "onlyIndex: false\n"
+        )
+    error = refused(file, machine)
+    for path in (
+        "refresh.slot",
+        "entry.proxy.settings",
+        "inputs.catalogTLS",
+        "images.web",
+        "onlyIndex",
+    ):
+        assert f"{path}: " in error
+    assert "private" not in error
+    assert "office-origin" not in error
+    assert "catalogDownload" not in error
+
+
+def test_blank_tables_cannot_remove_generated_values(machine, file):
+    text = file.read_text().replace(OFF, "refresh: ''")
+    file.write_text(text + "inputs:\nidentity: null\n")
+    error = refused(file, machine)
+    for path in ("inputs", "identity", "refresh"):
+        assert f"{path}: " in error
+
+
+def test_a_site_can_name_its_embedding_and_download(machine, file):
+    digest = "a" * 64
+    with file.open("a") as settings_file:
+        settings_file.write(
+            f"identity: {{embeddingManifest: {digest}}}\n"
+            "inputs: {catalogDownload: cache}\n"
+        )
+    installed(file)
+    assert machine.releases[-1][1]["identity"]["embeddingManifest"] == digest
+
+
 def test_install_reads_old_settings_without_editing_the_file(machine, file):
     original = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
     file.write_text(original + "cutover: {enabled: true}\n")

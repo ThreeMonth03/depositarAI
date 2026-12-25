@@ -39,7 +39,6 @@ from depositarai.operations.deployment.release.commands import (
     _require,
     _run,
 )
-from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,
@@ -48,7 +47,7 @@ from depositarai.secrets import SERVICE_KEY, one_line
 from depositarai.serialization import compact_json, strict_json
 from depositarai.site import read_site
 
-CHART = inputs.ROOT / "deploy/k3s/chart"
+CHART = settings.CHART
 NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
 RELEASE = os.environ.get("HELM_RELEASE", "depositarai")
 SCOPE = ("--namespace", NAMESPACE)
@@ -66,8 +65,7 @@ WAY_IN = (
 def install(file: Path):
     own = "the site needs a namespace of its own, and not default"
     _require(NAMESPACE != "default", own)
-    # Remove after 2027-03-31: move only the overrides, before chart defaults.
-    overrides = migrate(settings.merged_values(NAMESPACE, ["-f", file]))
+    overrides = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
     with NamedTemporaryFile() as normalized:
         normalized.write(compact_json(overrides))
         normalized.flush()

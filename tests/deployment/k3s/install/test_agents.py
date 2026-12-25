@@ -321,10 +321,9 @@ def test_the_chart_and_the_check_have_the_same_forms():
     assert forms["secret"]["pattern"] == f"^({SECRET.pattern})?$"
     settings = schema["properties"]["agents"]["properties"]["services"]
     [service] = settings["patternProperties"].values()
-    assert service["properties"] == {
-        "address": {"$ref": "#/definitions/address"},
-        "keySecret": {"$ref": "#/definitions/secret"},
-    }
+    fields = service["properties"]
+    assert fields["address"]["$ref"] == "#/definitions/address"
+    assert fields["keySecret"]["$ref"] == "#/definitions/secret"
 
 
 def test_the_package_can_fill_its_budget_exactly(agents, monkeypatch):
