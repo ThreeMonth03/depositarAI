@@ -51,6 +51,19 @@ class ContractTests(unittest.TestCase):
 
 
 class CueTests(unittest.TestCase):
+    def test_a_hash_reference_must_agree_with_the_ordinal(self):
+        for query in (
+            "Do the first dataset and #2 have the same format?",
+            "第一筆和 #2 的格式一樣嗎",
+            "#2 and the first dataset",
+        ):
+            with self.subTest(query=query):
+                self.assertIsNone(cues.stated_rank(query))
+        self.assertEqual(2, cues.stated_rank("the second dataset, #2"))
+        self.assertEqual(
+            1, cues.stated_rank("first dataset for station number 2")
+        )
+
     def test_file_contents_cues_distinguish_metadata_and_value_questions(self):
         for query, expected in (
             ("第二筆的格式是什麼", False),
