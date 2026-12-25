@@ -158,11 +158,18 @@ def test_both_pages_learn_what_the_site_lacks(monkeypatch, path):
 
 
 @pytest.mark.parametrize(
+    "place",
+    [
+        {"class": "a.B", "services": ["own", "maps"]},
+        {"mcp": "maps", "tool": "find", "purpose": "Find a place."},
+    ],
+)
+@pytest.mark.parametrize(
     ("answer", "providers"),
     [("own", ["Example Maps"]), ("Example", ["Example", "Example Maps"])],
 )
 def test_the_page_learns_who_gets_data_from_an_agent(
-    monkeypatch, tmp_path, answer, providers
+    monkeypatch, tmp_path, answer, providers, place
 ):
     title = {"zh": "地點", "en": "Places"}
     agent = {"title": title, "when": "Where?", "prompt": "Find it."}
@@ -176,8 +183,8 @@ def test_the_page_learns_who_gets_data_from_an_agent(
             "unused": {**maps, "provider": "Unused"},
         },
         "tools": {
-            "place": {"class": "a.B", "services": ["own", "maps"]},
-            "other": {"class": "a.C", "services": ["unused"]},
+            "place": place,
+            "other": {"class": "a.C", "services": ["own", "unused"]},
         },
         "agents": {"places": {**agent, "tools": ["place", "catalog_search"]}},
     }

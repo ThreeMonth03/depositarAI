@@ -1,0 +1,109 @@
+"""Let an agent use a tool of an MCP server, as the settings describe it."""
+
+import time
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, ValidationError, create_model
+
+from depositarai.api.shared.mcp import Server
+from depositarai.extension import Form, Table, Tool, ToolError
+
+_TYPES = {"string": str, "integer": int, "number": float, "boolean": bool}
+
+
+class RemoteTool(Tool):
+    """:param settings: a tool with ``mcp`` in the settings file."""
+
+    def __init__(self, settings):
+        self.settings = settings
+        self.purpose = settings.purpose
+        self.seconds = settings.seconds or Tool.seconds
+        self.Input = _form(settings.input)
+
+    def run(self, request):
+        service = self.services[self.settings.mcp]
+        deadline = time.monotonic() + self.seconds
+        result = Server(service.address, service.key, deadline).ask(
+            "tools/call",
+            name=self.settings.tool,
+            arguments=request.model_dump(by_alias=True, exclude_none=True),
+        )
+        return read_result(result)
+
+
+def _form(fields):
+    """Return a form that checks the input before the server gets it."""
+    made: dict[str, Any] = {}
+    for number, (name, given) in enumerate(fields.items()):
+        kind: Any = _TYPES[given.type]
+        if given.enum:
+            kind = Literal[tuple(given.enum)]
+        if given.many:
+            kind = list[kind]
+        if given.optional:
+            kind = kind | None
+        about = Field(alias=name, description=given.description or None)
+        # A server can use names that Python doesn't allow.
+        made[f"field_{number}"] = (kind, about)
+    return create_model("Input", __base__=Form, **made)
+
+
+class _Resource(BaseModel):
+    text: str | None = None
+
+
+class _Part(BaseModel):
+    text: str | None = None
+    resource: _Resource = _Resource()
+    # The address of a link.
+    uri: str | None = None
+
+
+class _Result(BaseModel):
+    content: list[_Part] = Field(default_factory=list)
+    structured: Any = Field(default=None, alias="structuredContent")
+    failed: bool = Field(default=False, alias="isError")
+
+
+def read_result(value):
+    """Return rows as a table for the page, and the rest for the model.
+
+    The page shows no text, because servers write it for models.
+
+    :raises ToolError: if the tool failed, in the words of the server.
+    """
+    result = _Result.model_validate(value)
+    parts = [p.text or p.resource.text or p.uri for p in result.content]
+    text = "\n".join(filter(None, parts))
+    if result.failed:
+        raise ToolError(text)
+    if result.structured is not None:
+        return _table(result.structured) or result.structured
+    unread = parts.count(None)
+    if unread:
+        note = f"{unread} images, sounds or files are left out"
+        if not text:
+            raise ToolError(note)
+        return {"text": text, "note": note}
+    return text or "done"
+
+
+def _table(found):
+    """Return rows with plain fields as a table, if the page can show it."""
+    if isinstance(found, dict) and len(found) == 1:
+        # Some servers can return only an object, so they wrap the rows.
+        [found] = found.values()
+    if not isinstance(found, list) or not found:
+        return None
+    if not all(isinstance(row, dict) for row in found):
+        return None
+    if any(isinstance(v, dict | list) for row in found for v in row.values()):
+        return None
+    columns = list(dict.fromkeys(name for row in found for name in row))
+    try:
+        # Too many columns would make the rows too large to build.
+        Table(columns=columns, rows=[])
+        rows = [[row.get(name) for name in columns] for row in found]
+        return Table(columns=columns, rows=rows)
+    except ValidationError:
+        return None

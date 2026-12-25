@@ -1,0 +1,25 @@
+# The model follows the texts below. Read them, change what isn't right, and
+# delete each tool that your agents don't need.
+services:
+  maps: {address: 'https://maps.example.org/mcp', provider: Example Maps}
+tools:
+  # The server says that this tool only reads (readOnlyHint).
+  search_places:
+    mcp: maps
+    tool: search_places
+    purpose: Find places by their name. Returns the area of each one in hectares.
+    input:
+      query: {type: string, description: A part of the name}
+      kind:
+        type: string
+        enum: [park, lake]
+        optional: true
+      limit: {type: integer, description: 'default: 10, maximum: 50, minimum: 1', optional: true}
+  # This tool may change something, so don't give it to a public site.
+  # The server says nothing about this.
+  delete_place:
+    mcp: maps
+    tool: delete_place
+    purpose: Delete a place.
+    input:
+      name: {type: string}

@@ -9,9 +9,11 @@ import sys
 
 import pytest
 
-from depositarai.api.shared import model_service
+from depositarai.api.shared import mcp, model_service
 from depositarai.operations.agents import cli
 from depositarai.operations.shared.paths import repository_root
+from depositarai.transport.http import HTTPResponse
+from tests.support.mcp_server import recorded
 
 ROOT = repository_root()
 EXAMPLE = ROOT / "examples/agents"
@@ -38,7 +40,7 @@ def blocks(request):
 def test_the_files_of_the_guide_are_those_of_the_example(blocks):
     files = [file.read_text() for file in EXAMPLE.iterdir() if file.is_file()]
     shown = [text for kind, text in blocks if kind in {"python", "yaml"}]
-    assert len(shown) == 7
+    assert len(shown) == 8
     for text in shown:
         assert any(text in file for file in files), text
 
@@ -58,8 +60,22 @@ def _model(_self, operation, payload):
     return {"tool": "convert", "input": {"length": 3, "unit": "foot"}}
 
 
+class _Maps:
+    """Stand in for the MCP server, with the words of a real one."""
+
+    def send(self, request, **_):
+        assert request.url == "https://maps.example.org/mcp"
+        wanted = json.loads(request.body)
+        for each in recorded(2026):
+            if each["request"]["body"] == wanted:
+                body = each["reply"]["body"].encode()
+                return HTTPResponse(200, (), body, request.url)
+        raise AssertionError(wanted)
+
+
 def test_the_commands_of_the_guide_work(blocks, folder, capsys, monkeypatch):
     monkeypatch.setattr(cli.Models, "dispatch", _model)
+    monkeypatch.setattr(mcp, "UrllibTransport", _Maps)
     ran = []
     for (kind, text), (shows, output) in zip(blocks, [*blocks[1:], ("", "")]):
         if kind != "sh" or not text.startswith("agents "):
@@ -69,11 +85,12 @@ def test_the_commands_of_the_guide_work(blocks, folder, capsys, monkeypatch):
         assert cli.main(arguments) == 0
         shown = capsys.readouterr().out
         ran.append(arguments[0])
-        if shows == "text":
+        if shows == "text" or arguments[0] == "mcp":
             assert shown == output
         if arguments[0] == "ask":
             assert "page: 3 feet are 0.914 metres.\n" in shown
-    assert ran == ["check", "tool", "ask", "ask", "choose"]
+    assert "page:    Small Lake | 1.5 | lake\n" in shown
+    assert ran == ["check", "tool", "ask", "ask", "choose", "mcp", "tool"]
 
 
 @pytest.mark.parametrize(

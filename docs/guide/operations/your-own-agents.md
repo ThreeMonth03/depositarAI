@@ -5,7 +5,7 @@ You add two things for that, and the code of the site stays as it is:
 
 - An **agent** answers one kind of message. You describe it in a settings file.
 - A **tool** does something for an agent, such as a calculation or a request to another service.
-  You write it in Python.
+  You write it in Python, or you [take it from an MCP server](#use-a-tool-of-an-mcp-server).
 
 This page shows both with an example that converts lengths. Its files are in the folder
 [examples/agents](https://github.com/ThreeMonth03/depositarAI/tree/main/examples/agents).
@@ -329,6 +329,91 @@ For a trial on your machine, put the key into a file with the name of the servic
 sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_key
 ```
 
+## Use a tool of an MCP server
+
+Many services offer their tools over MCP, the Model Context Protocol. For such a tool, you write no
+Python. A program of your own can be an MCP server, too.
+
+First, ask the server for its tools. Give the service a name, and say where it is and who runs it.
+If you run it yourself, write `own`:
+
+```sh
+agents mcp maps https://maps.example.org/mcp "Example Maps"
+```
+
+The command prints settings for each tool:
+
+```yaml
+# The model follows the texts below. Read them, change what isn't right, and
+# delete each tool that your agents don't need.
+services:
+  maps: {address: 'https://maps.example.org/mcp', provider: Example Maps}
+tools:
+  # The server says that this tool only reads (readOnlyHint).
+  search_places:
+    mcp: maps
+    tool: search_places
+    purpose: Find places by their name. Returns the area of each one in hectares.
+    input:
+      query: {type: string, description: A part of the name}
+      kind:
+        type: string
+        enum: [park, lake]
+        optional: true
+      limit: {type: integer, description: 'default: 10, maximum: 50, minimum: 1', optional: true}
+  # This tool may change something, so don't give it to a public site.
+  # The server says nothing about this.
+  delete_place:
+    mcp: maps
+    tool: delete_place
+    purpose: Delete a place.
+    input:
+      name: {type: string}
+```
+
+Save this as `maps.yaml`. **Then read it, because the model does what these texts say.** They come
+from the server. Change what isn't right, and delete the tools that you don't need.
+
+The model never sees another text about the tool. The site doesn't ask the server for its list
+again, so nobody can add a tool or change a text later. If the server changes, start the command
+again.
+
+| Key | Meaning |
+| --- | --- |
+| `mcp` | The name of the service |
+| `tool` | The name that the server gives the tool |
+| `purpose` | Tells the model what the tool is for |
+| `input` | What the model fills in. `type` is `string`, `integer`, `number` or `boolean`. With `enum`, only these texts are possible, and `list: true` means several values. The model may leave out a field with `optional: true`. |
+
+The site checks the input before the server gets it. If a field of the server needs more than this,
+the command leaves it out and says so. If the tool can't do without the field, it leaves out the tool.
+
+**Give a site for the public only tools that read.** Every visitor can bring an agent to use its
+tools, also one that writes, sends or deletes. Above each tool stands what the server says about
+that. This is only its word, so look it up if it matters.
+
+Now try a tool. This asks the server:
+
+```sh
+agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": null}'
+```
+
+If the result is right, copy the lines into `extensions.yaml`, and add the tool to the list of your
+agent. If the file already has `services:` or `tools:`, add only the lines below it. From then on, it
+is a tool like one of your own.
+
+- **The page shows a table** if the server returns `structuredContent` with a list of rows, and the
+  rows fit into the [limits](#limits). The model alone reads everything else, such as texts and links.
+  Images, sounds and files are left out.
+- **If the server needs a key,** put it into a file [as above](#ask-another-service), here
+  `maps_service_key`, before you start the command. The server gets it as
+  `Authorization: Bearer`. There is no other way to log in.
+- **If only the cluster reaches the server,** open a tunnel, for example with
+  `kubectl port-forward`. Then add `--at maps=http://127.0.0.1:8080/mcp` to the commands `mcp`,
+  `tool` and `ask`. The settings keep the real address.
+- **The server has to speak MCP over HTTP** (the transport "Streamable HTTP"). The site can't start
+  a server as a program.
+
 ## Give the files to the site
 
 1. If a service needs a key, store it in a Secret. `SITE_NAMESPACE` is from
@@ -374,6 +459,7 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | A tool | 10 seconds. `seconds` allows up to 30. |
 | All steps of an agent | 60 seconds, and at most 8 tools. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
 | All results of a message | The model reads 8,000 characters. Each step gets the same share. |
+| A reply of an MCP server | 256 KB |
 | An answer | 2,000 characters |
 | On the page | The last 4 results. A table has up to 8 columns and 50 rows, a list 20 items, and a text 2,000 characters. Control characters and marks for the direction of writing are left out. |
 

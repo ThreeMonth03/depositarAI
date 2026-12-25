@@ -12,7 +12,9 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
+    Discriminator,
     Field,
+    Tag,
     ValidationError,
     ValidationInfo,
     field_validator,
@@ -102,11 +104,73 @@ class AgentTitle(StrictModel):
     en: str = Field(min_length=1, max_length=60)
 
 
-class ToolSettings(StrictModel):
-    path: _ClassPath = Field(alias="class")
+class _AnyTool(StrictModel):
     seconds: float | None = Field(default=None, gt=0, le=MAX_TOOL_SECONDS)
+
+
+class ClassTool(_AnyTool):
+    """A tool that the operator has written in Python."""
+
+    path: _ClassPath = Field(alias="class")
     # Each service that gets data from this tool.
     services: list[Name] = Field(default_factory=list, max_length=8)
+
+
+class InputField(StrictModel):
+    """One thing that the model tells the tool of an MCP server."""
+
+    type: Literal["string", "integer", "number", "boolean"]
+    description: str = Field(default="", max_length=500)
+    # The only texts that the server accepts.
+    enum: list[str] = Field(default_factory=list, max_length=300)
+    # The server gets a list of such values.
+    many: bool = Field(default=False, alias="list")
+    # The model can leave it out.
+    optional: bool = False
+
+    @model_validator(mode="after")
+    def enum_of_texts(self) -> Self:
+        if self.enum and self.type != "string":
+            raise ValueError("only a field of the type string has an enum")
+        return self
+
+
+class McpTool(_AnyTool):
+    """A tool of an MCP server.
+
+    The model reads only what stands here. So a server can't change what our
+    model is told, and the site starts without asking it.
+    """
+
+    # The service with the address of the server.
+    mcp: Name
+    # It goes into a header of HTTP, too.
+    tool: Annotated[
+        str,
+        _form(
+            re.compile("[!-~]{1,128}").fullmatch,
+            "the name that the server gives it, without spaces",
+        ),
+    ]
+    purpose: str = Field(min_length=1, max_length=1000)
+    input: dict[Annotated[str, Field(min_length=1)], InputField] = Field(
+        default_factory=dict, max_length=50
+    )
+
+    @property
+    def services(self) -> list[str]:
+        return [self.mcp]
+
+
+def _kind(value):
+    """Say which of the two an operator means, before anything is checked."""
+    return "[mcp]" if type(value) is dict and "mcp" in value else "[class]"
+
+
+_Tool = Annotated[
+    Annotated[ClassTool, Tag("[class]")] | Annotated[McpTool, Tag("[mcp]")],
+    Discriminator(_kind),
+]
 
 
 class AgentSettings(StrictModel):
@@ -129,7 +193,7 @@ class ExtensionSettings(StrictModel):
     chooser: Literal["model", "visitor"] = "model"
     agents: dict[Name, AgentSettings] = Field(default_factory=dict)
     services: dict[Name, ServiceSettings] = Field(default_factory=dict)
-    tools: dict[Name, ToolSettings] = Field(default_factory=dict)
+    tools: dict[Name, _Tool] = Field(default_factory=dict)
 
     @field_validator("agents")
     @classmethod
@@ -219,11 +283,16 @@ _FAULTS = {
 }
 
 
+# Words of Pydantic and of this module that no file has.
+_NO_KEYS = {"[key]", "[class]", "[mcp]"}
+
+
 def faults(error: ValidationError) -> list[str]:
     """Say in one line each which fields are wrong, without their values."""
     found = []
     for each in error.errors(include_input=False, include_url=False):
-        place = ".".join(str(part) for part in each["loc"] if part != "[key]")
+        keys = [str(part) for part in each["loc"] if part not in _NO_KEYS]
+        place = ".".join(keys)
         words = each["msg"].removeprefix("Value error, ")
         line = f"{place}: {_FAULTS.get(each['type'], words)}"
         found.append(line.removeprefix(": "))

@@ -1,0 +1,194 @@
+"""Check what an agent gets from the tool of an MCP server."""
+
+import asyncio
+import logging
+import tracemalloc
+from types import SimpleNamespace
+
+import pytest
+
+from depositarai.api.conversation.agents.load import load
+from depositarai.api.conversation.agents.remote_tool import read_result
+from depositarai.api.conversation.agents.use_tool import use_tool
+from depositarai.api.conversation.wire.agent_settings import (
+    SettingsError,
+    checked_settings,
+)
+from depositarai.extension import Table, ToolError
+from depositarai.transport.http import UrllibTransport
+from tests.support.mcp_server import play, reply, result
+
+SETTINGS = {
+    "services": {
+        "maps": {"address": "https://maps.example", "provider": "Maps"}
+    },
+    "tools": {
+        "find": {
+            "mcp": "maps",
+            "tool": "findPlace",
+            "purpose": "Find a place.",
+            "seconds": 2,
+            "input": {
+                "the-name": {"type": "string", "description": "A name"},
+                "kinds": {
+                    "type": "string",
+                    "enum": ["park", "lake"],
+                    "list": True,
+                    "optional": True,
+                },
+                "limit": {"type": "integer", "optional": True},
+            },
+        }
+    },
+}
+
+
+@pytest.fixture
+def use():
+    """Let an agent use the tool on a server with this reply."""
+    stops = []
+
+    def used(answer, **given):
+        address, got, stop = play(answer)
+        stops.append(stop)
+        settings = checked_settings(SETTINGS)
+        settings.services["maps"].address = address
+        given = {"the-name": "Pond", "kinds": None, "limit": None, **given}
+        turn = SimpleNamespace(request_id="r-1", timing={})
+        step, shown = asyncio.run(
+            use_tool(turn, load(settings), "find", given, 500)
+        )
+        return step, shown, got
+
+    yield used
+    for stop in stops:
+        stop()
+
+
+def test_the_site_starts_without_asking_a_server(monkeypatch):
+    monkeypatch.delattr(UrllibTransport, "send")
+    tool = load(checked_settings(SETTINGS)).tools["find"]
+    assert tool.code.purpose == "Find a place."
+    # A request must not go on after nobody waits for the tool any more.
+    assert tool.code.seconds == tool.seconds == 2
+    kind = {"type": "string", "enum": ["park", "lake"]}
+    assert tool.form == {
+        "type": "object",
+        "properties": {
+            "the-name": {"type": "string", "description": "A name"},
+            "kinds": {
+                "anyOf": [{"type": "array", "items": kind}, {"type": "null"}]
+            },
+            "limit": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        },
+        "required": ["the-name", "kinds", "limit"],
+        "additionalProperties": False,
+    }
+
+
+def test_the_server_gets_only_what_the_model_fills_in(use):
+    step, shown, [got] = use(result({"content": []}), kinds=["lake"])
+    given = {"the-name": "Pond", "kinds": ["lake"]}
+    assert got["body"]["params"]["arguments"] == given
+    assert got["body"]["params"]["name"] == "findPlace"
+    assert (step.result, step.error, shown) == ("done", "", None)
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"kinds": ["sea"]}, {"limit": "many"}, {"day": "today"}]
+)
+def test_a_wrong_input_never_reaches_the_server(use, wrong):
+    step, _, got = use(result({}), **wrong)
+    assert step.error.startswith("wrong input: ")
+    assert got == []
+
+
+def test_the_model_reads_why_a_tool_failed_but_no_other_words(use, caplog):
+    failed = {"content": [{"type": "text", "text": "no such place"}]}
+    step, shown, _ = use(result({**failed, "isError": True}))
+    assert (step.error, shown) == ("no such place", None)
+    refused = {"error": {"code": -32603, "message": "Pond is a secret"}}
+    with caplog.at_level(logging.WARNING):
+        step, _, _ = use(reply(refused))
+    assert step.error == "the tool failed"
+    assert "kind=McpError" in caplog.text
+    assert "secret" not in caplog.text
+
+
+def test_a_server_that_hangs_ends_like_a_slow_tool(use):
+    step, _, _ = use({**result({}), "open": 3})
+    assert step.error == "the tool took too long"
+
+
+ROWS = [{"name": "Pond", "area": 1.5}, {"name": "Lake", "deep": True}]
+
+
+@pytest.mark.parametrize("found", [ROWS, {"result": ROWS}, {"places": ROWS}])
+def test_plain_rows_are_a_table(found):
+    table = read_result({"structuredContent": found, "content": []})
+    assert isinstance(table, Table)
+    assert table.columns == ["name", "area", "deep"]
+    assert table.rows == [["Pond", "1.5", ""], ["Lake", "", "True"]]
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        {"total": 3},
+        {"places": ROWS, "total": 120},
+        {"result": []},
+        ["Pond"],
+        [{"name": "Pond", "at": [1, 2]}],
+        [{"name": "x" * 201}],
+        [{"name": "Pond"}] * 51,
+        [{str(number): number} for number in range(9)],
+    ],
+)
+def test_the_model_alone_reads_what_the_page_can_not_show(found):
+    text = {"type": "text", "text": "the same as text"}
+    assert read_result({"structuredContent": found, "content": [text]}) == (
+        found
+    )
+
+
+def test_a_server_can_not_fill_the_memory():
+    rows = [{str(number): number} for number in range(3000)]
+    tracemalloc.start()
+    assert read_result({"structuredContent": rows}) == rows
+    _, most = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert most < 20_000_000
+
+
+IMAGE = {"type": "image", "data": "AAAA", "mimeType": "image/png"}
+
+
+@pytest.mark.parametrize(
+    ("parts", "read"),
+    [
+        ([{"type": "text", "text": "a"}] * 2, "a\na"),
+        ([{"type": "resource", "resource": {"text": "a file"}}], "a file"),
+        (
+            [{"type": "resource_link", "uri": "file:///a", "name": "a"}],
+            "file:///a",
+        ),
+        (
+            [{"type": "text", "text": "a"}, IMAGE],
+            {"text": "a", "note": "1 images, sounds or files are left out"},
+        ),
+        ([], "done"),
+    ],
+)
+def test_the_model_reads_all_texts(parts, read):
+    assert read_result({"content": parts}) == read
+
+
+def test_an_image_alone_is_no_result():
+    with pytest.raises(ToolError, match="^1 images, sounds or files are left"):
+        read_result({"content": [IMAGE]})
+
+
+def test_a_tool_needs_its_service():
+    tools = SETTINGS["tools"]
+    with pytest.raises(SettingsError, match="find: services has no maps"):
+        checked_settings({"tools": tools})

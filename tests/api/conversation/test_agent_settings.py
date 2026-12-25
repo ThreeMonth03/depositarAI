@@ -11,6 +11,7 @@ from depositarai.api.conversation.wire.agent_settings import (
     read_settings,
 )
 
+MCP = {"mcp": "maps", "tool": "find", "purpose": "Find a place."}
 AGENT = {
     "title": {"zh": "幫手", "en": "Helper"},
     "when": "Somebody needs help.",
@@ -55,6 +56,31 @@ def without(key):
             "tools.a.class: expected .* my_module.MyClass",
         ),
         ({"chooser": "secret"}, "chooser: Input should be 'model' or"),
+        ({"tools": {"a": MCP}}, "tools: a: services has no maps"),
+        ({"tools": {"a": {"mcp": "maps"}}}, "tools.a.tool: Field required"),
+        (
+            {"tools": {"a": {**MCP, "class": "my.Tool"}}},
+            "tools.a.class: there is no such key",
+        ),
+        (
+            {"tools": {"a": {**MCP, "tool": "a secret"}}},
+            "tools.a.tool: expected the name that the server gives it",
+        ),
+        (
+            {"tools": {"a": {**MCP, "input": {"day": {"type": "secret"}}}}},
+            "tools.a.input.day.type: Input should be 'string'",
+        ),
+        (
+            {
+                "tools": {
+                    "a": {
+                        **MCP,
+                        "input": {"day": {"type": "integer", "enum": ["1"]}},
+                    }
+                }
+            },
+            "tools.a.input.day: only a field of the type string has an enum",
+        ),
     ],
 )
 def test_a_mistake_is_named_without_its_value(settings, words):
