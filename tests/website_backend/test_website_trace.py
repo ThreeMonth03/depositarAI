@@ -1661,7 +1661,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
         async def during_summary(*args, **kwargs):
             upstream.result = upstream.result.model_copy(
-                update={"do_not_log": True}
+                update={"log_without_question": True}
             )
             private = await asyncio.to_thread(
                 self.turn, client, headers, version=1
