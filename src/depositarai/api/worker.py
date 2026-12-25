@@ -5,6 +5,7 @@ import os
 import time
 
 from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.api.shared.rerank_replay import reranker_digests
 from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
@@ -17,7 +18,6 @@ from depositarai.reranker.contract import (
     METRICS_HEADER,
     MODEL_REVISION,
     REQUEST_DEADLINE_S,
-    reranker_digests,
     validate_order,
     validate_request,
 )

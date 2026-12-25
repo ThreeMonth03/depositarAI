@@ -11,8 +11,9 @@ Some things don't work yet, so this site is for trying and not for visitors:
   For example, visitors have to come through a second machine.
 - **No contents of files.** The search knows the titles and descriptions, but not what stands in
   the CSV and PDF files.
-- **No AI summary without a graphics card.** The reranker chooses the datasets for it, and needs a
-  card from NVIDIA.
+- **No AI summary without a graphics card.** The reranker chooses the datasets for it. [On the
+  CPU](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-reranker-on-the-cpu)
+  it is slow, so these steps leave it out.
 - **Unknown quality.** We have measured the search only with our own models and with depositar. We
   don't know how well it works with other models or without the reranker. Nobody has measured how
   well one model alone recognizes messages that don't ask for data.

@@ -220,6 +220,10 @@ timeoutSeconds: 5
     - name: {{ $key }}
       value: {{ tpl $value $root | quote }}
     {{- end }}
+    {{- if $c.threadsAsLimit }}
+    - name: OMP_NUM_THREADS
+      valueFrom: {resourceFieldRef: {resource: limits.cpu}}
+    {{- end }}
   resources:
     requests:
       cpu: {{ $request.cpu | quote }}

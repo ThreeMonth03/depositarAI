@@ -35,6 +35,7 @@ from depositarai.api.shared.admission import (
     RERANK_REPLAY_FIELD,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.rerank_replay import rebuild_replay
 from depositarai.api.shared.stages import (
     MAX_STAGE_BYTES,
     STAGE_TRACE_HEADER,
@@ -49,7 +50,6 @@ from depositarai.reranker.contract import (
     MODEL_SHA256,
     PROMPT_SHA256,
     rank_scores,
-    rebuild_replay,
     validate_request,
 )
 from depositarai.serialization import canonical_json

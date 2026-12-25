@@ -53,10 +53,6 @@ line-ending = "auto"
 docstring-code-format = false
 
 [lint.per-file-ignores]
-# A change to the first two files rebuilds the reranker image. Fix them with
-# the next change of that image.
-"scripts/ci/install/install_python_profile.py" = ["PTH100"]
-"src/depositarai/reranker/server.py" = ["N818", "TRY300"]
 # Test doubles keep the signature of their caller, tests call a closure in the
 # loop turn that creates it, and nested contexts show the order of the steps.
 # A test's program for another interpreter chooses where it imports from.

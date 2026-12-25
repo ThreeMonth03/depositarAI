@@ -1162,13 +1162,13 @@ class HelmTests(unittest.TestCase):
             # Helm must not read a brace in the file as a template.
             path.write_text('{"name": {"en": "{{ .Values.x }}"}}\n')
             given = path.read_text()
-            readers = {"conversation-api", "reranker", "web"}
+            readers = {"conversation-api", "web"}
             for text in ("", given):
                 setting = ("--set-file", f"site={path}") if text else ()
                 result = helm(*setting)
                 self.assertEqual(0, result.returncode, result.stderr)
                 entry = {"name": "DEPOSITAR_SITE", "value": text}
-                self.assertLessEqual(
+                self.assertEqual(
                     readers,
                     {
                         container["name"]

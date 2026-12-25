@@ -41,11 +41,12 @@ privacy tells visitors most of these numbers. The code reads them from
 [`limits.json`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/limits.json).
 A test compares that file with this table.
 
-**A longer question needs more than a change of this file.** The reranker takes 512
-characters too (`reranker/contract.py`). The scope model has room for about 519 Chinese
-characters, and a longer message ends with `unavailable` (`SCOPE_NUM_CTX` in
-`model_policy.py`). A request has room for about 1,300 of them (4 KiB in
-`website_backend/app.py`, in each nginx and in APISIX).
+**A longer question needs more than a change of this file.** The scope model has room for
+about 519 Chinese characters, and a longer message ends with `unavailable`
+(`SCOPE_NUM_CTX` in `model_policy.py`). A request has room for about 1,300 of them (4 KiB
+in `website_backend/app.py`, in each nginx and in APISIX). The reranker reads the subject
+first and then the dataset, 512 tokens in all (`reranker/model.py`). So the longer the
+subject is, the less it reads of the dataset.
 
 | Limit | Value | Name in `limits.json` |
 | --- | --- | --- |
@@ -190,7 +191,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | `TURN_DEADLINE_S` | One search, with the wait | `api/conversation/context.py` |
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
 | `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/app.py` |
-| `REQUEST_DEADLINE_S` | The reranker, with all its attempts | `reranker/contract.py` |
+| `REQUEST_DEADLINE_S` | The reranker, with all its attempts. On the CPU, it has more time. | `reranker/contract.py` |
 
 The time limits lie inside each other, so that the inner program always gives up first
 and can still answer. `tests/deployment/test_request_layers.py` checks this for the
@@ -267,9 +268,11 @@ would send searches to the same GPU.
 ### When two versions share the reranker
 
 During a release, the old and the new search API use the same reranker. If it is busy,
-the API asks again until `REQUEST_DEADLINE_S` is over, and then goes on with the order of
-the two searches. The reply has one of the warnings `rerank_busy`, `rerank_timeout` or
-`rerank_unavailable`. A few of these during a release are normal. If they stay, look at
-the GPU.
+the API asks up to four times, and each time it waits up to 2 seconds. All of this has to
+fit into `REQUEST_DEADLINE_S`. Then the API goes on with the order of the two searches.
+The reply has one of the warnings `rerank_busy`, `rerank_timeout` or `rerank_unavailable`.
+A few of these during a release are normal. If they stay, look at the reranker and its
+card, or [its CPU].
 
+[its CPU]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-reranker-on-the-cpu
 [same address]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#models-at-the-same-address

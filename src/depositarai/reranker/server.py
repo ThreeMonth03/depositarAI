@@ -4,7 +4,7 @@ generation.
 Releases running side by side share a FIFO inference slot. Queueing and
 inference count against each request's deadline. An expired or disconnected
 request can hold the slot only until its current micro-batch returns. A
-process watchdog remains in place for stuck CUDA work.
+process watchdog remains in place for work that is stuck.
 """
 
 # The request handler names the type of its own server.
@@ -39,7 +39,7 @@ from .contract import (
 from .model import batch_metrics
 
 
-class SlotBusy(Exception):
+class SlotBusyError(Exception):
     """The initial slot wait elapsed before any scoring began."""
 
 
@@ -240,14 +240,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             validate_order(value, len(passages))
             self._require_active(deadline)
-            return 200, value
-        except SlotBusy:
+        except SlotBusyError:
             return 503, {"error": "busy"}
         except TimeoutError:
             return 504, {"error": "timeout"}
         except Exception:  # noqa: BLE001
             # Return fixed HTTP status and body for unexpected model failures.
             return 503, {"error": "ranking_unavailable"}
+        return 200, value
 
     def _disconnected(self):
         poll = select.poll()
@@ -271,12 +271,14 @@ class Handler(BaseHTTPRequestHandler):
         slot = self.server.inference
         if not slot.acquire(deadline=wait_until, cancelled=self._disconnected):
             self._require_active(deadline)
-            raise SlotBusy()
+            raise SlotBusyError
         try:
             self._require_active(deadline)
-            # Keep ownership until this micro-batch has unwound. An
-            # executing CUDA forward cannot safely be interrupted.
-            watchdog = threading.Timer(9, os._exit, args=(70,))
+            # Keep ownership until this micro-batch has unwound. A forward
+            # cannot safely be interrupted.
+            watchdog = threading.Timer(
+                REQUEST_DEADLINE_S + 1, os._exit, args=(70,)
+            )
             watchdog.daemon = True
             watchdog.start()
             try:

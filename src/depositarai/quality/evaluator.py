@@ -11,16 +11,16 @@ from depositarai.api.retrieval.metadata import (
     card_coverage,
     validate_temporal_coverage,
 )
-from depositarai.conditions.predicates import combine, project
-from depositarai.conditions.query import (
-    classify_parts,
-    supplemental_formats,
-)
-from depositarai.reranker.contract import (
+from depositarai.api.shared.rerank_replay import (
     REPLAY_FIELDS,
     ReplayCoverageError,
     rebuild_replay,
     validate_replay_candidates,
+)
+from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.query import (
+    classify_parts,
+    supplemental_formats,
 )
 
 from .contract import (

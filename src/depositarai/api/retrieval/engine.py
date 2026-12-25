@@ -30,6 +30,11 @@ from depositarai.api.shared.backend_contract import (
     before_rerank_deadline,
 )
 from depositarai.api.shared.catalog import withdrawals
+from depositarai.api.shared.rerank_replay import (
+    PASSAGE_VERSION,
+    passage,
+    replay_release_id,
+)
 from depositarai.api.shared.session_cache import SessionCache, is_running
 from depositarai.api.shared.stages import current_trace, stage_status
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
@@ -44,13 +49,11 @@ from depositarai.conditions.query import (
 )
 from depositarai.eligibility import EligibilityError
 from depositarai.reranker.contract import (
+    DEVICE,
     LOCK_WAIT_S,
     MODEL_ID,
     MODEL_REVISION,
-    PASSAGE_VERSION,
     REQUEST_DEADLINE_S,
-    passage,
-    replay_release_id,
     text_sha256,
     validate_ranking,
     validate_request,
@@ -69,6 +72,8 @@ _HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
+# Left of the turn for the reply. A ranking on the CPU can take all the rest.
+AFTER_RANKING_S = 5 if DEVICE == "cpu" else 0
 
 
 def _observe_conditions(result, found, retained):
@@ -563,15 +568,12 @@ class RetrievalEngine:
 
         Fusion orders the hits of both index branches by combined rank, so
         a hit that only one branch ranks well falls past the first
-        candidate_limit, which hold roughly the best half of each branch. A
-        reranked search therefore retrieves twice as many and keeps the
-        best ranked (see kept_candidates); a search without the reranker
-        keeps the fused order and needs no more.
+        candidate_limit. A search that a card reranks therefore retrieves
+        twice as many and keeps the best (see kept_candidates).
         """
         limit = self.candidate_limit(request)
-        if not self.settings.rerank_enabled or _PLAIN.get():
-            return limit
-        return 2 * limit
+        ranks = self.settings.rerank_enabled and not _PLAIN.get()
+        return 2 * limit if ranks and DEVICE != "cpu" else limit
 
     async def retrieve_candidates(
         self, request, result, call, excluded, *, exact_ids=()
@@ -1004,7 +1006,7 @@ class RetrievalEngine:
             # Score the filtered group afresh after losing a candidate.
             session = None
         found = await self.rerank_candidates(
-            request, result, found, call, deadline, session
+            request, result, found, call, deadline - AFTER_RANKING_S, session
         )
         _observe_ranking(result, found)
         try:

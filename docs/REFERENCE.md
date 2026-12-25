@@ -62,6 +62,7 @@ the first six rows, except for the labels and `catalogDownload`, which its site 
 | `SEARCH_API_TURN_SLOTS` | `1` | Searches at the same time, 1 to 4 (`aiConcurrency.max_inflight_turns`) |
 | `SEARCH_API_SCOPE_SLOTS`, `SEARCH_API_ANSWER_SLOTS` | `1` | Calls to each language model at the same time, 1 or 2 (`aiConcurrency`) |
 | `SEARCH_API_SCOPE_USE` | none | `answer` if the answer model does [the subject check](#let-the-answer-model-do-the-subject-check) (`models.scope.use`) |
+| `RERANKER_DEVICE` | `cuda:0` | `cpu` if [the reranker runs on the CPU](#the-reranker-on-the-cpu) (`models.reranker.device`). The reranker needs the same value. |
 | `SEARCH_API_ANSWER_*`, `SEARCH_API_SCOPE_*` and `SEARCH_API_SUMMARY_*` with `API`, `ADDRESS`, `MODEL` and `EFFORT`, and `SEARCH_API_RERANKER_ADDRESS` | our own models in the cluster | [Another place for a model](#models) (`models`) |
 | `SEARCH_API_EXTENSIONS_FILE` | none | JSON file with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site) |
 
@@ -266,24 +267,43 @@ models:
 | empty | The [plug-in](development/OUR_SITE.md#hand-out-the-graphics-cards) of Kubernetes gives the model whole cards of its own: two for the answer model, one for each of the others. |
 | `"0"`, `"1,2"`, `GPU-…` | The cards with these numbers or names, as `nvidia-smi -L` lists them. Several models can share one. |
 | `all` | All cards. For the reranker, this works only on a machine with one card. |
-| `cpu` | No card. The present image of the reranker can't do this. |
+| `cpu` | No card |
 
 With named cards, Kubernetes doesn't count who uses which. So name them for every model that uses
 one, and check yourself that the memory is enough. Don't apply the files in `deploy/k3s/gpu/` to the
-cluster, because they forbid named cards. The reranker needs exactly one card, so the chart refuses
+cluster, because they forbid named cards. The reranker can't use several cards, so the chart refuses
 a list for it.
 
 | Model | Memory on a card | On the CPU |
 |---|---|---|
 | Subject check | 5.8 GB | About 6 GB, a guess. With four cores of a Xeon E5-2620 v4, half of the messages took more than 52 seconds, but a search waits only 20. |
 | Answer model | Up to 7.2 GB on each of two cards. On one card about 14 GB, a guess. | More than 16 GB, a guess, so raise `limits.answer-model.memory`. We guess that it is too slow for a search. |
-| Reranker | 5.1 GB | Not possible yet |
+| Reranker | 5.1 GB | About 7 GB and [much slower](#the-reranker-on-the-cpu), both a guess |
 | Embedding | Its file has 0.3 GB. We haven't tried a card, and don't know whether its vectors are the same there. | The normal place |
 
 What isn't called a guess was measured, on GTX 1080 Ti cards. Together the first three need about
 25 GB, so one card with 24 GB is too small for them. Without any card, the subject check and the
-answer model need a service, and you [turn the reranker off](#do-without-the-reranker). `limits`
-changes the most CPU and memory that a model may use.
+answer model need a service. `limits` changes the most CPU and memory that a model may use.
+
+### The reranker on the CPU
+
+With `models.reranker.device: cpu`, the reranker needs no card. Its scores should stay nearly the
+same, because the model and the precision of its numbers do. But it is much slower, so three things
+change:
+
+- A search waits up to 60 seconds for the reranker, and not 8.
+- The reranker reads 20 datasets for each search, and not 40.
+- After each dataset, it calculates whether the time is enough for the others. If not, it stops, and
+  the results keep the order of the index. The reply of the search API then has the warning
+  `rerank_timeout`.
+
+A reranker at an `address` gets only the 8 seconds, also if it runs on a CPU.
+
+Nobody has tried this with the real model yet. We guess that a dataset with a long description takes
+2 to 3 seconds on eight cores of a new processor. With 3 seconds, the time isn't enough for 20 of
+them. If you often see the warning, give the reranker more cores, for example with
+`limits: {reranker: {cpu: "16"}}`. It starts one thread for each core, and rounds up: `2500m` gives
+three threads. If this isn't enough, do without the reranker.
 
 ### Do without the reranker
 

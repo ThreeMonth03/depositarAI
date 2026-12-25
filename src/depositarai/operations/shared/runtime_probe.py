@@ -9,6 +9,7 @@ cannot prevent an ordinary request from restoring a ten-minute unload timer.
 
 from __future__ import annotations
 
+import argparse
 import dataclasses
 import json
 import math
@@ -399,4 +400,8 @@ def main():
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(
+        description="Ask both language models a fixed question, and print as "
+        "JSON whether they answer and are completely on the GPU.",
+    ).parse_args()
     raise SystemExit(main())

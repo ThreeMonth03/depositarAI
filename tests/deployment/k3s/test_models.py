@@ -187,6 +187,45 @@ class PlaceTests(ModelsCase):
             limits = containers(text)["answer-model"]["resources"]["limits"]
             self.assertEqual({"cpu": "16", "memory": "32Gi"}, limits)
 
+    def test_the_reranker_on_the_cpu_gets_threads_and_more_time(self):
+        """The search API must know it too, or it would give up first."""
+        for profile in PROFILES:
+            text = render(
+                *profile,
+                *setting("reranker", device="cpu"),
+                "--set-string",
+                "limits.reranker.cpu=16",
+            )
+            self.assertEqual(0, validate(text).returncode)
+            found = containers(text)
+            container = found["reranker"]
+            [threads] = [v for v in container["env"] if "valueFrom" in v]
+            self.assertEqual(
+                {
+                    "name": "OMP_NUM_THREADS",
+                    "valueFrom": {
+                        "resourceFieldRef": {"resource": "limits.cpu"}
+                    },
+                },
+                threads,
+            )
+            used = environment(
+                container
+                | {"env": [v for v in container["env"] if v != threads]}
+            )
+            self.assertEqual("cpu", used["RERANKER_DEVICE"])
+            self.assertEqual("void", used["NVIDIA_VISIBLE_DEVICES"])
+            self.assertEqual(
+                {"cpu": "16", "memory": "20Gi"},
+                container["resources"]["limits"],
+            )
+            api = environment(found["conversation-api"])
+            self.assertEqual("cpu", api["RERANKER_DEVICE"])
+            [pod] = [
+                pod for pod in pods(text) if container in pod["containers"]
+            ]
+            self.assertNotIn("runtimeClassName", pod)
+
     def test_places_that_do_not_go_together(self):
         for reason, options in (
             (
@@ -197,11 +236,6 @@ class PlaceTests(ModelsCase):
             (
                 "models.embedding.device names cards, so",
                 on_cards(roles=("embedding",)),
-            ),
-            (
-                "models.reranker.device can't be cpu, because the present "
-                "image of the reranker needs exactly one card",
-                setting("reranker", device="cpu"),
             ),
             (
                 "models.reranker.device can't be 0,1, because",

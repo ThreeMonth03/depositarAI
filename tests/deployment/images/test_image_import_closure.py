@@ -220,7 +220,7 @@ def test_every_image_that_reads_the_site_file_has_it():
         for image, files in PYTHON_IMAGES.items()
         if "src/depositarai/site.py" in files
     }
-    assert readers == {"conversation-api", "reranker", "web"}
+    assert readers == {"conversation-api", "web"}
     assert all(SITE_FILE in PYTHON_IMAGES[image] for image in readers)
 
 

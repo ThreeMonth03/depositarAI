@@ -8,16 +8,18 @@ from typing import get_args
 from unittest.mock import patch
 
 from depositarai.api.conversation.wire.turn_replies import Reason
+from depositarai.api.shared.rerank_replay import (
+    PASSAGE_VERSION,
+    passage,
+    replay_release_id,
+)
 from depositarai.operations.shared.paths import repository_root
 from depositarai.quality import contract, evaluator
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
     MODEL_SHA256,
-    PASSAGE_VERSION,
     PROMPT_SHA256,
-    passage,
-    replay_release_id,
     text_sha256,
 )
 from tests.quality.fixtures import capture, non_search, plan_for, turn

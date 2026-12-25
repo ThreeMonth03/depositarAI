@@ -39,6 +39,7 @@
 !src/depositarai/api/shared/admission.py
 !src/depositarai/api/shared/catalog_limits.py
 !src/depositarai/api/shared/dates.py
+!src/depositarai/api/shared/rerank_replay.py
 !src/depositarai/api/shared/schemas.py
 !src/depositarai/api/shared/stages.py
 !src/depositarai/api/shared/stage_contract.py

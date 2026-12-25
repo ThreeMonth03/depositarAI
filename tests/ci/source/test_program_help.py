@@ -9,9 +9,6 @@ import pytest
 from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
-# Its commands read a file that is gone. It goes with the next reranker image
-# (#1298), because each change of it builds this image again.
-BROKEN = "scripts/ci/install/install_python_profile.py"
 
 
 def programs():
@@ -39,5 +36,5 @@ def test_a_program_explains_its_options(path):
         timeout=60,
         check=False,
     )
-    explained = result.returncode == 0 and "usage: " in result.stdout
-    assert explained == (path != BROKEN), result.stderr
+    assert result.returncode == 0, result.stderr
+    assert "usage: " in result.stdout

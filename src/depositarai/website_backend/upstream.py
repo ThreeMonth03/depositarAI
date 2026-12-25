@@ -40,6 +40,7 @@ from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
 )
+from depositarai.api.shared.rerank_replay import validate_replay
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
     MAX_OVERVIEW_RESPONSE_BYTES,
@@ -54,7 +55,6 @@ from depositarai.http_server.abuse import (
     mark_event,
 )
 from depositarai.http_server.app_events import EVENT_SESSION_HEADER
-from depositarai.reranker.contract import validate_replay
 from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.trace.limits import TraceLimits

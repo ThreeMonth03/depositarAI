@@ -161,7 +161,7 @@ def test_other_files_repeat_the_limit(limit, path, pattern, factor):
 
 def test_both_small_models_take_the_longest_question():
     longest = "水" * LIMITS["questionCharacters"]
-    # The image of the reranker doesn't have limits.json.
+    # The image of the reranker doesn't have limits.json, so it can't compare.
     validate_request({"query": longest, "passages": ["水"]})
     # The scope model counts bytes, and refuses a text that is too long
     # before it asks the server.

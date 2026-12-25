@@ -204,7 +204,8 @@ from the entry of the dataset, and [file_quotes.py] also looks into the
 [texts of its files](catalog.md#contents-of-csv-and-pdf-files):
 
 1. A program cuts the texts into passages of up to 240 characters. The column names of a CSV
-   file are one passage. The 80 that share the most words with the question go on.
+   file are one passage. The 80 that share the most words with the question go on, or 20
+   if the reranker runs on the CPU.
 2. The reranker takes the 12 that fit the question best. It reads both languages. If it is
    off, busy or too slow, the shared words decide.
 3. The answer model gets them with numbers, and returns up to three numbers.

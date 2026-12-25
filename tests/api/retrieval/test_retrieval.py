@@ -226,6 +226,10 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.calls.clear()
         await self.search(top_k=20)
         self.assertEqual(self.backend.calls[0][1]["top_k"], 40)
+        self.backend.calls.clear()
+        with patch("depositarai.api.retrieval.engine.DEVICE", "cpu"):
+            await self.search(top_k=20)
+        self.assertEqual(self.backend.calls[0][1]["top_k"], 20)
 
     async def test_card_coverage_is_required_and_preserved_after_reranking(
         self,
