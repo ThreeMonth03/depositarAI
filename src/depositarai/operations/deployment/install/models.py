@@ -31,6 +31,8 @@ def check(models, keys):
     :param models: the part `models` of the settings
     :param keys: the key in each Secret that the settings name
     """
+    if not models.get("reranker", {}).get("enabled", True):
+        print("The site will show no AI summary: the reranker is off.")
     asked = set()
     for role, model in models.items():
         if model.get("api") != "openai":
@@ -47,6 +49,8 @@ def check(models, keys):
         if inside or service in asked:
             continue
         asked.add(service)
+        if role == "answer":
+            print(f"Each question of a visitor will go to {host}.")
         print(f"Asking the model of {role} a question.", flush=True)
         if fault := _fault(service):
             raise ValueError(f"the test of models.{role} failed: {fault}")

@@ -344,13 +344,17 @@ renew() { # The certificates of Kubernetes too, long before they end
 }
 
 go_back() { # The version before runs on the same data, and then the new one again.
+  local before
   names
-  # As the page says, without the settings that only the new version knows.
-  settings 'main@{1}'
-  follow 'Go back to the version before'
-  runs 'main@{1}'
-  search 路燈 before
+  before=$(git -C "$HOME/depositarAI" rev-parse 'main@{1}')
+  # What the page asks for before each new version, as it was then
+  settings "$before"
+  git -C "$HOME/depositarAI" switch --quiet --detach "$before"
+  follow 'Keep what runs now'
   settings main
+  follow 'Go back to the version before'
+  runs "$before"
+  search 路燈 before
   follow 'Get a new version'
   runs main
   search

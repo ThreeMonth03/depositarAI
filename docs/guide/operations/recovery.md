@@ -19,13 +19,14 @@ read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 If visitors still get good results, there is no hurry. Do these steps in this order, but not [while
 the refresh works](../operations.md#what-runs-when):
 
-1. On the host, open `tmux`, go to your own checkout, and set the [names in the
+1. On the host, open `tmux`, so that a lost connection stops nothing.
+2. Go to your own checkout, and set the [names in the
    commands](../operations.md#names-in-the-commands).
-2. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page).
+3. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page).
    Open the public address. **Go on only if** you see the page there.
-3. [Save what is running](#see-what-is-running), and wait two and a half minutes. A search that has
+4. [Save what is running](#see-what-is-running), and wait two and a half minutes. A search that has
    already started can take two minutes.
-4. Turn off the timer of the refresh:
+5. Turn off the timer of the refresh:
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer

@@ -60,6 +60,19 @@ A real refresh also waits, so that the searches move to the new catalog at 20:40
 We haven't tested smaller machines, or other graphics cards than [our
 own](../is-it-for-you.md#what-it-needs).
 
+### What you should keep somewhere else
+
+The site makes no backup. Almost everything can be made again, but not this. Keep a copy on
+another machine:
+
+- `~/my-site.yaml`, with your settings
+- the key of the model service, or where you get a new one
+- a list of the datasets that you [took out by hand](nightly-refresh.md#withdraw-a-dataset).
+  Without it, they come back into the search.
+- your own agents and models, if you have any
+
+[What can't come back](recovery.md#what-cant-come-back) has the whole list.
+
 ## Prepare the machine
 
 ### Close the ports
@@ -201,7 +214,8 @@ cd ~/depositarAI
 python3 scripts/depositarai.py install ~/my-site.yaml
 ```
 
-First, the command asks the model one invented question. If the model doesn't reply in a JSON schema,
+First, the command says where the questions of visitors will go, and whether there will be an AI
+summary. Then it asks the model one invented question. If the model doesn't reply in a JSON schema,
 the command stops before it changes anything. It doesn't ask a model that runs in the cluster.
 
 Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
@@ -293,7 +307,18 @@ you have more than 200 datasets, [you must agree
 first](nightly-refresh.md#after-a-version-that-fills-a-new-field). After a change under `site`,
 except of `title`, [make the catalog anew](#make-the-catalog-anew) yourself.
 
+### Keep what runs now
+
+Do this before each new version, so that you can go back:
+
+```sh
+git -C ~/depositarAI rev-parse HEAD > ~/my-site-before.txt
+cp -p ~/my-site.yaml ~/my-site-before.yaml
+```
+
 ### Get a new version
+
+If the new version needs another setting, change `~/my-site.yaml` first.
 
 ```sh
 cd ~/depositarAI
@@ -305,16 +330,15 @@ python3 scripts/depositarai.py install ~/my-site.yaml
 
 ### Go back to the version before
 
-If the new version doesn't work, install the one from before the last `git pull`:
+If the new version doesn't work, install the one that ran before, with its settings:
 
 ```sh
 cd ~/depositarAI
-git switch --detach main@{1}
+git switch --detach "$(cat ~/my-site-before.txt)"
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site-before.yaml
 ```
 
-- If you have added a setting that only the new version knows, take it out first.
 - If a refresh has already made a catalog that the old version can't read, `install` fails, and the
   new version runs on. Then [make the catalog anew](#make-the-catalog-anew) with the old version.
 - Don't use `helm rollback`. After a [certificate has ended](#renew-the-certificates), `install`

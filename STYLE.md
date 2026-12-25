@@ -21,12 +21,26 @@ change first, and keep improvements of style in commits of their own.
 
 ## Names
 
-- **Ask one question of each new name: what does somebody expect who reads it for the first time,
-  and is that what is there?** `sync` sounds as if the live search changes. It only writes a catalog
-  into a folder, so it is `stage-catalog` now. No tool finds such a name, so look for it in reviews.
+- **Read a new name where it is used, without its definition. What would you expect?** If something
+  else is there, find another name. These are names that we had to change:
+
+  | Ask | Before | Now |
+  | --- | --- | --- |
+  | How far does the change go? | `sync` | `stage-catalog` |
+  | What does switching it on promise? | `monitoring` | `monitoringKeepsLogs` |
+  | Who shares the limit? | `session_limit` | `session_per_guest` |
+  | What still happens when it is true? | `do_not_log` | `log_without_question` |
+  | What exactly is counted? | `catalog_new_vectors_limit` | `catalog_datasets_to_embed_limit` |
+
+  No tool finds such a name, so look for it in reviews. The [API guidelines of
+  Swift](https://www.swift.org/documentation/api-design-guidelines/) go further into this.
+- One thing has one name, and two things don't share one. Leave out a word that the folder already
+  says, unless two files then have the same name.
 - Take most care with the names that others use: settings, commands and their options, fields of a
   reply, and codes of errors. To change one later takes a release that reads both names.
 - A function that deletes or writes something says so with its verb.
+- After a rename, search for the old name where no type check looks: commands in the guides,
+  settings, JSON, names in quotation marks. Then run one of the changed examples in a fresh clone.
 
 ## Python
 
@@ -102,7 +116,8 @@ doesn't show why something is refused, write the reason down.
    "but". Use everyday words, and explain a technical term the first time.
 5. **A step is one action,** its command, and what you should see.
 6. **A task can be done on one page.** Knowledge stands in one place, and the others link to it.
-7. **One part has one name.**
+7. **One part has one name.** In Chinese, the catalog is 資料集目錄, and a folder on a disk is
+   資料夾. Readers took 目錄 alone for a folder.
 8. **What is true only once, or only for our own site, isn't in the handbook.** Plans belong in
    Issues, and results of tests in pull requests. How it was before is in Git. What is only about
    our own machine goes to `docs/development/`.
@@ -129,6 +144,9 @@ at your change in the [local preview](docs/development/MAINTAINING.md#the-handbo
 - The table `complexityCeilings` in the configuration keeps old functions above the limit of 10
   from growing. Lower the number when you split one.
 - Before you keep an export, check whether something still uses it.
+- When code waits for a reply, ask what the visitor can do in the meantime: type, start another
+  search, leave. The late reply must not overwrite it. `web/tests/verification.spec.ts` shows how
+  to hold a reply back in a test.
 - nginx runs the scripts under `deploy/` with its njs engine, which knows only a part of ES2015.
   Keep the index loops in these files, and every catch binding. The name of an unused one starts
   with `_`.
@@ -140,6 +158,9 @@ Run the tests of the part you changed first, and all required checks before the 
 page for maintainers has [the commands](docs/development/MAINTAINING.md#run-the-checks).
 
 A test checks what the code does, not how a page or a text happens to look.
+
+When you repair a defect, write the test first and see it fail for the reason in the report. Then
+repair the code, and run the same test again. A test that never failed may check nothing.
 
 When you add or move a module of the product, check that its image still gets it: the
 `COPY` lines of the Dockerfile and the list of allowed files. A change of a model, of the

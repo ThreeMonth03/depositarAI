@@ -58,9 +58,19 @@ def test_a_good_service_gets_one_question(service, capsys):
     # A service that ignores the schema can't guess the form of the reply.
     assert "JSON" not in str(body["messages"])
     assert "colour" in str(body["response_format"])
-    assert (
-        capsys.readouterr().out == "Asking the model of answer a question.\n"
-    )
+    assert capsys.readouterr().out.splitlines() == [
+        "Each question of a visitor will go to 127.0.0.1.",
+        "Asking the model of answer a question.",
+    ]
+
+
+def test_a_site_without_the_reranker_says_what_it_lacks(service, capsys):
+    off = {"enabled": False}
+    check(service, answer={"api": "ollama"}, scope=OFF, reranker=off)
+    assert "no AI summary" in capsys.readouterr().out
+    on = {"enabled": True}
+    check(service, answer={"api": "ollama"}, scope=OFF, reranker=on)
+    assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
