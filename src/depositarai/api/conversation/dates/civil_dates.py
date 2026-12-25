@@ -480,7 +480,12 @@ def _year_part_bounds(year, part):
 
 
 def _civil_period(query, match, year):
-    value = _civil_value(match, year)
+    era = match.groupdict().get("era")
+    value = (
+        _checked_civil_value(match, era)
+        if era in _JAPANESE_ERAS
+        else _civil_value(match, year)
+    )
     start, end, precision = date_bounds(value)
     if precision == "year":
         return _stated_year_subperiod(query, match, year) or (start, end)
