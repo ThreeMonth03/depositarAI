@@ -90,9 +90,6 @@
     "@typescript-eslint/no-deprecated": {
       "count": 1
     },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-misused-spread": {
       "count": 1
     },
@@ -195,11 +192,8 @@
     "@typescript-eslint/no-misused-spread": {
       "count": 2
     },
-    "@typescript-eslint/use-unknown-in-catch-callback-variable": {
-      "count": 1
-    },
     "complexity": {
-      "count": 4
+      "count": 2
     },
     "sonarjs/cognitive-complexity": {
       "count": 1

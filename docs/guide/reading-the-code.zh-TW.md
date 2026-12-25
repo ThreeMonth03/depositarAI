@@ -67,7 +67,7 @@
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
-| 網頁要求摘要 | `loadOverview` | [session.ts] |
+| 網頁要求摘要 | `useOverviews` | [overview.ts] |
 | 網站伺服器列出頁面上的資料集 | `admitted_overview` | [website turn.py] |
 | 回答模型說明其中最多三個。如果另外設定了撰寫摘要的模型，則由該模型說明 | `generate` | [overview ask.py] |
 | 程式檢查每個句子，並補上標題、期間和格式 | `checked_sentences` | [sentences.py] |
@@ -187,6 +187,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 | `/docs` | 人工撰寫的 [API 說明](reference/api.md) |
 
 [session.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts
+[overview.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/overview.ts
 [turn.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/turn.ts
 [endpoints.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts
 [website app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py
@@ -216,4 +217,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
-<!-- English: 4fefc364164d -->
+<!-- English: 760fce7682a8 -->

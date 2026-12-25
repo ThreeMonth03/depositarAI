@@ -125,7 +125,7 @@ class TimeoutTests(unittest.TestCase):
     def test_an_overview(self):
         browser = values(
             r'"/api/overview",[^}]+},[^}]+?(\d+)_000,',
-            read("web/src/search/session.ts"),
+            read("web/src/search/overview.ts"),
         )
         self.assert_ordered(
             OVERVIEW_DEADLINE_S,
