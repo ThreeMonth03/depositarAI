@@ -290,23 +290,12 @@ def slot_embedding(context, deadline):
         )
 
     manifest = embedding.catalog_manifest(context["compose"])
-    cores = embedding.DEFAULT_NUM_THREADS
-    if service["active"] is None:
-        # A new site can have a machine with few cores.
-        cores = min(cores, os.cpu_count() or 1)
-    return SlotEmbedding(request, manifest, num_thread=cores)
+    return SlotEmbedding(request, manifest)
 
 
 class SlotEmbedding:
-    def __init__(
-        self,
-        request,
-        expected=None,
-        *,
-        num_thread=embedding.DEFAULT_NUM_THREADS,
-    ):
+    def __init__(self, request, expected=None):
         self.request = request
-        self.num_thread = num_thread
         embedding.verify_model(self.request("/api/tags", None), expected)
 
     def __call__(self, inputs):
@@ -314,9 +303,7 @@ class SlotEmbedding:
             yield from embedding.decode(
                 self.request(
                     "/api/embed",
-                    embedding.request_payload(
-                        group, truncate=True, num_thread=self.num_thread
-                    ),
+                    embedding.request_payload(group, truncate=True),
                 ),
                 len(group),
             )

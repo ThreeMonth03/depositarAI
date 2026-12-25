@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest
@@ -22,7 +23,7 @@ C1_WEIGHTS_DIGEST = (
 CATALOG_MANIFEST = "x-depositar-embedding-manifest-sha256"
 API_MANIFEST = "SEARCH_API_EMBEDDING_MANIFEST_SHA256"
 DIMENSIONS = 768
-DEFAULT_NUM_THREADS = 8
+MAX_THREADS = 8
 QUERY_PREFIX = "task: search result | query: "
 DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
 
@@ -35,12 +36,15 @@ def document_text(title, content):
     return DOCUMENT_TEMPLATE.format(title=title or "none", content=content)
 
 
-def request_payload(texts, *, truncate, num_thread=DEFAULT_NUM_THREADS):
+def request_payload(texts, *, truncate):
+    # With more threads than cores, they wait for each other: a question then
+    # takes four seconds instead of 0.03. The model runs on this machine too.
+    threads = min(MAX_THREADS, os.cpu_count() or 1)
     return {
         "model": MODEL,
         "input": texts,
         "truncate": truncate,
-        "options": {"num_gpu": 0, "num_thread": num_thread},
+        "options": {"num_gpu": 0, "num_thread": threads},
     }
 
 

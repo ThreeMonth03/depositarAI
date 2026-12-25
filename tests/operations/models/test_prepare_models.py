@@ -151,6 +151,9 @@ class ModelFetchTests(unittest.TestCase):
         model_pins = self.manifests / self.model.split(":")[0]
         (model_pins / "config.json").write_bytes(self.config)
         (model_pins / "params.json").write_bytes(params)
+        # So Git writes them on Ubuntu, where each account has its own group.
+        for file in model_pins.iterdir():
+            file.chmod(0o664)
         source = self.root / "text-q8.gguf"
         with (
             patch.object(models.embedding, "MODEL", self.model),
@@ -159,11 +162,16 @@ class ModelFetchTests(unittest.TestCase):
                 models.embedding, "WEIGHTS_DIGEST", self.digest(self.weights)
             ),
         ):
+            source.touch(0o600)
             source.write_bytes(b"!" + self.weights[1:])
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 models.import_embedding(source, self.stage)
             self.assertFalse((self.stage / "manifests").exists())
             source.write_bytes(self.weights)
+            source.chmod(0o664)
+            with self.assertRaisesRegex(ValueError, "unsafe source file"):
+                models.import_embedding(source, self.stage)
+            source.chmod(0o600)
             staged = models.import_embedding(source, self.stage)
         self.assertEqual(staged["models"], {self.model: expected})
         self.assertLessEqual(

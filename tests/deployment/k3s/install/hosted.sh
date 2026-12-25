@@ -6,6 +6,8 @@ set -euo pipefail
   echo 'Only for a hosted runner, because it installs k3s.' >&2
   exit 1
 }
+# As an account of Ubuntu has it. Others in its group may then write its files.
+umask 0002
 checkout=${GITHUB_WORKSPACE:?}
 checks=$HOME/checks/checks/bin/python3
 
@@ -190,7 +192,7 @@ go_on() {
 search() {
   names
   open_site
-  ours first_search
+  ours first_search "$@"
   follow 'Test the models' ../../REFERENCE.md
 }
 
@@ -341,7 +343,7 @@ go_back() { # The version before runs on the same data, and then the new one aga
   names
   follow 'Go back to the version before'
   runs 'main@{1}'
-  search
+  search before
   follow 'Get a new version'
   runs main
   search

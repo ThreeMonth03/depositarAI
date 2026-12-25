@@ -34,10 +34,13 @@ def _dataset_output(bundle, document):
         lambda _, content: [{"vector": vector} for _ in content],
         lambda _: (),
     )
+    request = embedding.request_payload(inputs, truncate=True)
+    # This number depends on the machine, and the sample must not.
+    request["options"]["num_thread"] = embedding.MAX_THREADS
     return {
         "indexed": list(computed),
         "reused": list(carried),
-        "embedding": embedding.request_payload(inputs, truncate=True),
+        "embedding": request,
     }
 
 
