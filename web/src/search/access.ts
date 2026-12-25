@@ -1,0 +1,279 @@
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+
+import type { Access } from "../api/endpoints";
+import { requestAccess } from "../api/endpoints";
+import {
+  isPublicEntryMaintenance,
+  isVerificationRequired,
+  maintenanceMessage,
+} from "../api/errors";
+import type { LocalizedText } from "../locale";
+import {
+  canAutomaticallyVerify,
+  canReplay,
+  claimReplay,
+  clearVerificationText,
+  returnedFromVerification,
+  startVerification,
+  takeVerificationText,
+} from "./verification";
+
+type AccessStatus =
+  "checking" | "ready" | "verify" | "unavailable" | "maintenance";
+type Verification = {
+  phase: "automatic" | "required" | "storage-unavailable" | "leaving";
+  // Whether results are on the page, which the visitor would lose by leaving.
+  interrupted: boolean;
+  // Whether a changed condition brought the check.
+  condition: boolean;
+  // The question to send after the check, and the agent it goes to.
+  query?: string;
+  agent?: string;
+};
+
+/** Find out whether this browser may search, and send a guest to the check. */
+export function useAccess({
+  showHelp,
+  boxText,
+  hasConversation,
+  endSearch,
+  fillBox,
+  resend,
+}: {
+  showHelp: boolean;
+  boxText: () => string;
+  hasConversation: boolean;
+  endSearch: (error?: LocalizedText) => void;
+  fillBox: (query: string, agent?: string) => void;
+  resend: (query: string, agent?: string) => void;
+}) {
+  const [status, setStatus] = useState<AccessStatus>("checking");
+  const [maintenance, setMaintenance] = useState<LocalizedText>("");
+  const [info, setInfo] = useState<Access | null>(null);
+  const mode = info?.mode;
+  const [verification, setVerification] = useState<Verification | null>(null);
+  const [requests, setRequests] = useState(0);
+  const [arrivedAt] = useState(Date.now);
+  const previous = useRef<Access | null>(null);
+  const timer = useRef<number | null>(null);
+  // Goes up with each newer search, so that no older question is sent after it.
+  const newerSearches = useRef(0);
+
+  const recheck = useCallback(() => {
+    setStatus("checking");
+    setRequests((value) => value + 1);
+  }, []);
+  const endCurrentSearch = useEffectEvent(endSearch);
+  const restoreText = useEffectEvent(fillBox);
+  const resendQuery = useEffectEvent(resend);
+  const verifyAccess = useEffectEvent(() => {
+    requireCheck({ interrupted: hasConversation });
+  });
+  const verifyAutomatically = useEffectEvent((attempt: Verification) => {
+    timer.current = null;
+    if (location.pathname === "/") leaveForCheck(attempt, true);
+  });
+
+  useEffect(
+    () => () => {
+      newerSearches.current++;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let active = true;
+    requestAccess()
+      .then((value) => {
+        if (!active) return;
+        const before = previous.current;
+        if (
+          before &&
+          (before.mode !== value.mode ||
+            before.principal.kind !== value.principal.kind ||
+            before.principal.id !== value.principal.id)
+        )
+          endCurrentSearch((m) => m.identityChanged);
+        previous.current = value;
+        setInfo(value);
+        setStatus("ready");
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        if (
+          isVerificationRequired(err) &&
+          previous.current?.mode !== "private"
+        ) {
+          verifyAccess();
+        } else if (isPublicEntryMaintenance(err)) {
+          setMaintenance(() => maintenanceMessage(err));
+          setStatus("maintenance");
+        } else {
+          setStatus("unavailable");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [requests]);
+
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      // Recheck the identity before reusing a restored page.
+      endCurrentSearch();
+      recheck();
+    };
+    window.addEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+    };
+  }, [recheck]);
+
+  useEffect(() => {
+    if (showHelp || verification?.phase !== "automatic") return undefined;
+    timer.current = window.setTimeout(
+      () => {
+        verifyAutomatically(verification);
+      },
+      verification.query ? 1400 : 0,
+    );
+    return cancelTimer;
+  }, [showHelp, verification]);
+
+  useEffect(() => {
+    if (showHelp || status === "checking") return;
+    const pending = takeVerificationText();
+    if (!pending || mode === "private") return;
+    const redirected = returnedFromVerification();
+    const restoreDraft = (query: string, agent?: string) => {
+      restoreText(query, agent);
+      if (status === "verify" || !redirected)
+        setVerification({
+          phase: "required",
+          interrupted: false,
+          condition: false,
+        });
+    };
+    if ("draft" in pending) {
+      restoreDraft(pending.draft);
+      return;
+    }
+    if (
+      status !== "ready" ||
+      mode !== "anonymous" ||
+      !redirected ||
+      !canReplay(pending, arrivedAt)
+    ) {
+      restoreDraft(pending.query, pending.agent);
+      return;
+    }
+    const searches = newerSearches.current;
+    void claimReplay(pending).then((claimed) => {
+      // A search sent by hand in the meantime replaces this one.
+      if (newerSearches.current !== searches) return;
+      if (claimed && location.pathname === "/") {
+        resendQuery(pending.query, pending.agent);
+      } else restoreDraft(pending.query, pending.agent);
+    });
+  }, [status, mode, arrivedAt, showHelp]);
+
+  function leaveForCheck(
+    attempt: Verification,
+    automatic: boolean,
+    typed = boxText(),
+  ) {
+    const text = attempt.query
+      ? { query: attempt.query, agent: attempt.agent }
+      : typed
+        ? { draft: typed }
+        : undefined;
+    const outcome = startVerification(automatic, text);
+    setVerification({
+      ...attempt,
+      phase: outcome === "blocked" ? "required" : outcome,
+    });
+  }
+
+  function cancelTimer() {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  }
+
+  function retryVerification() {
+    const required = { interrupted: false, condition: false, ...verification };
+    if (verification ? verification.phase === "required" : status === "verify")
+      leaveForCheck({ ...required, phase: "required" }, false);
+  }
+
+  function confirmVerification() {
+    if (verification?.phase === "storage-unavailable")
+      leaveForCheck({ ...verification, query: undefined }, false, "");
+  }
+
+  function cancelVerification() {
+    if (verification?.phase === "storage-unavailable")
+      setVerification({ ...verification, phase: "required" });
+  }
+
+  function requireCheck({
+    allowAutomatic = true,
+    condition = false,
+    ...check
+  }: Partial<Verification> & {
+    interrupted: boolean;
+    allowAutomatic?: boolean;
+  }) {
+    setStatus("verify");
+    setVerification({
+      ...check,
+      condition,
+      phase:
+        allowAutomatic && !check.interrupted && canAutomaticallyVerify()
+          ? "automatic"
+          : "required",
+    });
+  }
+
+  /** A newer search takes the place of the one that waits for the check. */
+  function dismiss() {
+    newerSearches.current++;
+    setVerification(null);
+  }
+
+  /** The check stays due, but no longer sends the question. */
+  function forgetQuestion() {
+    cancelTimer();
+    clearVerificationText();
+    if (verification)
+      setVerification({ ...verification, phase: "required", query: undefined });
+  }
+
+  function end() {
+    cancelTimer();
+    clearVerificationText();
+    dismiss();
+  }
+
+  return {
+    // What the page shows, and what the visitor can do about it.
+    access: {
+      status,
+      maintenance,
+      info,
+      verification,
+      recheck,
+      retryVerification,
+      confirmVerification,
+      cancelVerification,
+    },
+    // What a search does to the check.
+    check: { require: requireCheck, dismiss, forgetQuestion, end },
+  };
+}
