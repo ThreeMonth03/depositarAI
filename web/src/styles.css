@@ -172,15 +172,15 @@ h1[tabindex="-1"]:focus,
   --brand-icon-size: 2rem;
   display: flex;
   align-items: center;
-  flex: none;
   gap: calc(var(--brand-icon-size) / 9);
   color: var(--ink);
   font-size: var(--text-lg);
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.065em;
+  overflow-wrap: anywhere;
   text-decoration: none;
-  white-space: nowrap;
+  text-wrap: balance;
 }
 
 .brand-mark img {

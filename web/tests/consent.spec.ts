@@ -11,8 +11,8 @@ import versions from "./consent-versions.json" with { type: "json" };
 // People agree to these words, and each record names the version that they
 // read. So other words need another version, also if they mean the same.
 const pages = {
-  "zh-TW": { panel: chinese("site"), details: consent["zh-TW"] },
-  en: { panel: english("site"), details: consent.en },
+  "zh-TW": { panel: chinese("site", "title"), details: consent["zh-TW"] },
+  en: { panel: english("site", "title"), details: consent.en },
 };
 
 for (const [locale, { panel, details }] of Object.entries(pages))

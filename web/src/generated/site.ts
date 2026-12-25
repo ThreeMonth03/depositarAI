@@ -4,5 +4,6 @@ export default {
   "name": {
     "zh": "depositar",
     "en": "depositar"
-  }
+  },
+  "title": "depositar AI"
 };

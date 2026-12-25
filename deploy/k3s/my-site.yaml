@@ -7,6 +7,8 @@
 site:
   address: https://ckan.example.org
   name: {zh: 開放資料, en: Open Data}
+  # The words at the top of the page. Left out: depositar AI.
+  title: Open Data Search
   filter: ""
   types: []
   fields: {}
@@ -32,7 +34,8 @@ monitoring: false
 # a card in this machine.
 models:
   # Reads each question and writes the AI summary. Left out: our own model, on two
-  # NVIDIA cards.
+  # NVIDIA cards. The address needs https. Only a service with a private address, such as
+  # one in your own network, can have http.
   answer:
     api: openai
     address: https://models.example/v1

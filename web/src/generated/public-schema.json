@@ -2182,6 +2182,10 @@
         },
         "name": {
           "$ref": "#/$defs/PublicSiteName"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
         }
       },
       "required": [

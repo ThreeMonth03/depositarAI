@@ -69,13 +69,13 @@ export function useHelpNavigation() {
   }, []);
 
   useLayoutEffect(() => {
-    document.title = showHelp ? `${m.help} | depositar AI` : "depositar AI";
+    document.title = showHelp ? `${m.help} | ${m.siteTitle}` : m.siteTitle;
     if (previousView.current && !showHelp) {
       focusLink(helpOpener.current ?? helpLink.current);
       window.scrollTo(0, searchScroll.current);
     }
     previousView.current = showHelp;
-  }, [showHelp, focusLink, m.help]);
+  }, [showHelp, focusLink, m.help, m.siteTitle]);
 
   function openHelp(event: MouseEvent<HTMLAnchorElement>) {
     if (!followHere(event)) return;

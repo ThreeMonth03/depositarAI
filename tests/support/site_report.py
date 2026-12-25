@@ -20,7 +20,7 @@ FILE = (
 
 def filters(after_id):
     request = source._page_request(after_id, 1)
-    return parse_qs(urlsplit(request.full_url).query)["fq"]
+    return parse_qs(urlsplit(request.full_url).query).get("fq")
 
 
 def takes_document(url):

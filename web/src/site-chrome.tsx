@@ -29,6 +29,7 @@ export function BrandMark({
   onClick?: MouseEventHandler<HTMLAnchorElement>;
 }) {
   const m = useMessages();
+  const [name, ai] = m.siteTitle.split(/(?<= )(AI)$/);
   const mark = (
     <>
       <picture>
@@ -39,7 +40,8 @@ export function BrandMark({
         <img src={searchSymbol} alt="" width="64" height="64" />
       </picture>
       <span id={nameId}>
-        depositar <span className="brand-accent">AI</span>
+        {name}
+        {ai && <span className="brand-accent">{ai}</span>}
       </span>
     </>
   );

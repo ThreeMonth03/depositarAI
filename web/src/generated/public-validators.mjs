@@ -344,6 +344,21 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 						var valid0 = true;
 					} else var valid0 = true;
+					if (valid0) {
+						if (data.title !== void 0) {
+							if (typeof data.title !== "string") {
+								validate24.errors = [{
+									instancePath: instancePath + "/title",
+									schemaPath: "#/properties/title/type",
+									keyword: "type",
+									params: { type: "string" },
+									message: "must be string"
+								}];
+								return false;
+							}
+							var valid0 = true;
+						} else var valid0 = true;
+					}
 				}
 			}
 		} else {
@@ -362,7 +377,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	validate24.evaluated = {
 		"props": {
 			"address": true,
-			"name": true
+			"name": true,
+			"title": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false
@@ -4175,6 +4191,21 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}
 						var valid0 = true;
 					} else var valid0 = true;
+					if (valid0) {
+						if (data.title !== void 0) {
+							if (typeof data.title !== "string") {
+								validate47.errors = [{
+									instancePath: instancePath + "/title",
+									schemaPath: "#/properties/title/type",
+									keyword: "type",
+									params: { type: "string" },
+									message: "must be string"
+								}];
+								return false;
+							}
+							var valid0 = true;
+						} else var valid0 = true;
+					}
 				}
 			}
 		} else {
@@ -4193,7 +4224,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	validate47.evaluated = {
 		"props": {
 			"address": true,
-			"name": true
+			"name": true,
+			"title": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false

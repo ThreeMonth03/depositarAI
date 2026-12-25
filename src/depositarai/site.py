@@ -29,6 +29,7 @@ _ADDRESS = (
 _EXPECTED = {
     "address": "https, a host name and at most a path, without a last slash",
     "name": "zh and en, each with 1 to 60 characters",
+    "title": "1 to 40 characters, or no such key",
     "filter": 'one part such as organization:parks, or ""',
     "types": 'a list such as ["info"], or []',
     "fields": f"one of {', '.join(sorted(_FIELDS))}, and a path of 1 to 5 "
@@ -49,6 +50,12 @@ class Site:
     # Other types than "dataset" that the catalog takes.
     types: Sequence[str]
     fields: Mapping[str, str]
+    # What visitors read at the top of the page.
+    title: str = "depositar AI"
+
+    def source(self) -> dict[str, Any]:
+        """Return what decides about the catalog, so all but the title."""
+        return {k: v for k, v in vars(self).items() if k != "title"}
 
     def translate(self, record: Any) -> Any:
         """Give a downloaded record our field names; keep all other fields."""
@@ -126,6 +133,7 @@ def read_site(raw: bytes) -> Site:
             "name": isinstance(site.name, dict)
             and site.name.keys() == {"zh", "en"}
             and _match(site.name.values(), r"\S(?:.{0,58}\S)?"),
+            "title": _match([site.title], r"\S(?:.{0,38}\S)?"),
             "filter": _match([site.filter], r"(?:[a-z_]+:[A-Za-z0-9_-]+)?"),
             "types": isinstance(site.types, list)
             and _match(site.types, r"[A-Za-z0-9_-]+"),
@@ -156,5 +164,5 @@ SITE = read_site(_given.encode()) if _given else BUILT_IN
 PUBLIC = (
     {}
     if SITE == BUILT_IN
-    else {"site": {"address": SITE.address, "name": SITE.name}}
+    else {"site": {n: getattr(SITE, n) for n in ("address", "name", "title")}}
 )

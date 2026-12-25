@@ -18,8 +18,8 @@ import {
   switchToChinese,
 } from "./english-fixture";
 
-const en = englishTexts(startSite.name.en);
-const zhTW = chineseTexts(startSite.name.zh);
+const en = englishTexts(startSite.name.en, startSite.title);
+const zhTW = chineseTexts(startSite.name.zh, startSite.title);
 
 function catalogKeys(value: unknown): unknown {
   if (value !== null && typeof value === "object")

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { inUnit } from "./duration";
+import type { PublicSite } from "./generated/public-types";
 import startSite from "./generated/site";
 import type { Messages } from "./locale-zh-tw";
 import zhTW from "./locale-zh-tw";
@@ -13,12 +14,12 @@ let locale: Locale = "zh-TW";
 let catalog = zhTW;
 // The build knows our own site, so the page never waits for its name.
 let site = startSite;
-let messages = catalog(site.name.zh);
+let messages = catalog(site.name.zh, site.title);
 
 function show(next: Locale, texts: typeof zhTW) {
   locale = next;
   catalog = texts;
-  messages = catalog(site.name[next === "en" ? "en" : "zh"]);
+  messages = catalog(site.name[next === "en" ? "en" : "zh"], site.title);
 }
 
 export function loadEnglish() {
@@ -72,9 +73,9 @@ export function getSiteAddress() {
 }
 
 /** Take over the site that the website names if it isn't our own. */
-export function setSite(next?: typeof startSite) {
+export function setSite(next?: PublicSite) {
   if (!next) return;
-  site = next;
+  site = { ...startSite, ...next };
   show(locale, catalog);
   for (const listener of listeners) listener();
 }
