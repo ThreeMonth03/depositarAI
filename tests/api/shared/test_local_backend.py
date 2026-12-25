@@ -290,6 +290,24 @@ class SealedBundleTests(unittest.TestCase):
             verify_membership=False,
         )
 
+    def test_facets_reuse_only_the_verified_binding(self):
+        first = SimpleNamespace(condition_metadata={"a": {}})
+        second = SimpleNamespace(condition_metadata={"b": {}})
+        with patch.object(
+            catalog.CatalogBundle, "load", side_effect=[first, second]
+        ) as load:
+            settings = self.settings()
+            catalog.sealed_bundle(settings)
+            self.assertIs(
+                first.condition_metadata, catalog.read_facet_metadata(settings)
+            )
+            load.assert_called_once()
+            other = self.settings(manifest="b" * 64)
+            self.assertIs(
+                second.condition_metadata, catalog.read_facet_metadata(other)
+            )
+            self.assertIs(first, catalog.sealed_bundle(settings))
+
     def test_a_new_binding_replaces_the_cached_copy(self):
         with patch.object(
             catalog.CatalogBundle,

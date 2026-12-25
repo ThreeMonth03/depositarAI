@@ -2,7 +2,7 @@
 
 A release binds one immutable bundle path and manifest digest. Required readers
 share a verified read-only copy. A different binding replaces the cached copy.
-Optional facet preload verifies the same artifacts without taking the lock.
+Optional facet preload can still verify independently without taking the lock.
 """
 
 import threading
@@ -49,9 +49,14 @@ def sealed_bundle(settings: Settings):
 
 def read_facet_metadata(settings: Settings):
     """Read verified facet labels independently of the shared bundle lock."""
+    # Startup has already verified the binding for public keys. A miss must
+    # still allow an independent read without blocking required readers.
+    key = (settings.bundle_path, settings.manifest_sha256)
+    if (bundle := _cached.get(key)) is not None:
+        return bundle.condition_metadata
     return CatalogBundle.load(
-        settings.bundle_path,
-        expected_manifest_sha256=settings.manifest_sha256,
+        key[0],
+        expected_manifest_sha256=key[1],
         verify_membership=False,
     ).condition_metadata
 
