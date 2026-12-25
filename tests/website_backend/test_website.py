@@ -1010,6 +1010,40 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(409, recovered.status_code, recovered.text)
         self.assertEqual("session_changed", recovered.json()["error"]["code"])
 
+    def test_reset_during_eligibility_check_prevents_recovery(self):
+        self.use_conversation_engine()
+        self.headers["X-Search-Turn"] = "v2:0:" + "a" * 32
+        first = self.turn().raise_for_status()
+        self.assertTrue(first.json()["result"]["search"]["cards"])
+
+        async def eligible(_ids):
+            reset = await asyncio.to_thread(
+                self.client.delete, "/api/session", headers=self.headers
+            )
+            self.assertEqual(200, reset.status_code)
+            return True
+
+        with patch.object(self.upstream, "eligible", eligible):
+            recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(410, recovered.status_code)
+        self.assertEqual(recovered.json()["error"]["code"], "session_expired")
+
+    def test_expired_snapshot_during_eligibility_keeps_only_version(self):
+        self.use_conversation_engine()
+        self.headers["X-Search-Turn"] = "v2:0:" + "a" * 32
+        self.turn().raise_for_status()
+        expires = self.store.get(self.token).reply_expires
+
+        async def eligible(_ids):
+            self.store.clock = lambda: expires
+            return True
+
+        with patch.object(self.upstream, "eligible", eligible):
+            recovered = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(
+            {"status": "committed", "version": 1}, recovered.json()
+        )
+
     def test_recovery_checks_the_current_api_eligibility(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

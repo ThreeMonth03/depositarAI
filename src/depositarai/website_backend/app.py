@@ -646,11 +646,16 @@ async def _session_status(request, sessions, trace, upstream):
         )
     if status == "failed":
         return Response({"status": status, "trace": trace.status(session)})
-    replayable = reply is not None and await _can_replay(reply, upstream)
-    # In-memory sessions can advance while the eligibility check runs.
-    if session.version != version + 1:
-        raise SessionError(409, "session_changed")
-    if not replayable or reply is None:
+    if reply is not None:
+        replayable = await _can_replay(reply, upstream)
+        # During the check the session can end, advance, or lose its reply.
+        # Reconcile again against the store, including across Redis workers.
+        session, _, current = await sessions.reconcile(
+            token, owner, version, attempts
+        )
+        if not replayable or current != reply:
+            reply = None
+    if reply is None:
         return Response({"status": "committed", "version": session.version})
     response = Response(
         {
