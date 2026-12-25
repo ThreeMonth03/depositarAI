@@ -192,7 +192,7 @@ test("drawing applies to the current result and keeps the two result groups", as
     },
   });
   await expect(
-    latest(page).getByText(/框選範圍內 1 筆 · 位置未知 1 筆/),
+    latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
   await expect(
     latest(page).getByRole("link", { name: "臺北土壤樣本" }),
@@ -208,7 +208,7 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(unknown).toBeVisible();
   await query(page, "請繼續搜尋");
   await expect(
-    latest(page).getByText(/框選範圍內 1 筆 · 位置未知 1 筆/),
+    latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
   await expect(map(page)).toHaveCount(0);
 });
@@ -300,7 +300,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
     .selectOption({ label: "臺北市" });
   await apply(page).press("Enter");
   await expect(
-    latest(page).getByText(/縣市範圍內 1 筆 · 位置未知 1 筆/),
+    latest(page).getByText(/縣市範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
   await expect(
     latest(page).getByRole("link", { name: "臺北土壤樣本" }),

@@ -40,7 +40,7 @@ datasets come first, and others follow. To see nothing else, write "only":
 | Filter | What you can write | Good to know |
 | --- | --- | --- |
 | Years | "from 2015 to 2020", "since 2020", "before 1900", "last year" | These are the years that the data covers, not the date of the upload. A dataset from 2018 fits "from 2015 to 2020" too. |
-| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties, but not with districts. For a place in another country, draw a box on the map under **Area**. |
+| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties. For a district, write its Chinese name, as in "near 淡水區". For a place in another country, draw a box on the map under **Area**. |
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
 | Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
 

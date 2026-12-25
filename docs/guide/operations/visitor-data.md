@@ -53,7 +53,8 @@ so that no sentence there becomes wrong because of a setting:
 If this ConfigMap is missing, the page says that it can't show the periods at the moment, or
 whether countries are counted. This happens when the monitoring is older than the site, so [update
 the monitoring](alarms.md#get-the-alarms-by-e-mail) first. If your site has no monitoring at all,
-set `monitoring=false`.
+set `monitoring=false`. Set it to `true` before the monitoring gets the first log of a visitor, or
+the page says that nobody keeps these logs.
 
 ## See that it is deleted
 

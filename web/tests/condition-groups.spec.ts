@@ -328,8 +328,8 @@ for (const locale of ["zh-TW", "en"] as const)
         );
         await expect(results.locator(".result-context")).toContainText(
           en
-            ? "5 in the selected city or county · 2 with unknown locations"
-            : "縣市範圍內 5 筆 · 位置未知 2 筆",
+            ? "5 in the selected city or county · 2 not clear"
+            : "縣市範圍內 5 筆 · 無法確認 2 筆",
         );
         const disclosure = results.locator(".more-results");
         const toggle = disclosure.getByRole("button", {
@@ -349,10 +349,10 @@ for (const locale of ["zh-TW", "en"] as const)
           en
             ? [
                 "Conditions not confirmed",
-                "No location information",
+                "Not clear whether they cover this area",
                 "Possible matches",
               ]
-            : ["條件無法確認", "沒有地點資訊", "可能相關"],
+            : ["條件無法確認", "無法確認是否涵蓋這個範圍", "可能相關"],
         );
         await expect(sections.locator(":scope > p")).toHaveText(
           en

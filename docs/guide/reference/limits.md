@@ -119,8 +119,9 @@ You can only make these three periods shorter.
 
 The table above has the quotas of the public entry. Each search counts three times: for
 the visitor, for the network, and for everybody together. New conversations are counted
-in the same way. When a quota is used up, the reply has the error code
-`guest_quota_exceeded`, `pool_quota_exceeded` or `global_quota_exceeded`.
+in the same way. When a quota for searches is used up, the reply has the error code
+`guest_quota_exceeded`, `pool_quota_exceeded` or `global_quota_exceeded`. For a new
+conversation it is `quota_exceeded`, whichever quota it was.
 
 To change them, write the fields into the Helm values and
 [release](../operations/release.md#the-steps):

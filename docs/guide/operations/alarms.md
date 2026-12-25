@@ -243,15 +243,22 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   grep -o 'conversation_degraded.*' | grep -o 'cause=[^"]*' | sort | uniq -c
 ```
 
-If there is only `waiting line full` or `waited too long`, too many people search at once, and it
-ends by itself. With any other reason, such as `BackendTimeout`, the model hangs.
+| Reason | What it means, and what to do |
+| --- | --- |
+| `waiting line full`, `waited too long` | Too many people search at once. It ends by itself. |
+| `unreadable reply`, `refinement without a change` | The model answers, but not in the form that the search needs. If you have just changed the model or its settings, go back to the ones before. |
+| Any other, such as `BackendTimeout` | The model doesn't answer. |
 
-**If the model hangs,** delete its Pod, and the cluster starts a new one. Until the model is in the
-GPU again, all searches show plain results for some minutes:
+**If the model doesn't answer and runs in your cluster,** delete its Pod, and the cluster starts a
+new one. Until the model is in the GPU again, all searches show plain results for some minutes:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
 ```
+
+**If you use the model of a service** (`models.answer.address`), there is no such Pod. See on the
+page of the service whether it works, whether your key is still valid, and whether your quota there
+is used up.
 
 ## Alarms that leave you time
 

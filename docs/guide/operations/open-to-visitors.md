@@ -142,11 +142,14 @@ passed, nobody may come in, and nothing may collect logs except for the test.
 
 ## Let visitors in
 
-1. Replace the part `cutover` in your settings, and start `install` again. [The listener on the
+1. Replace the part `cutover` in your settings, and set `monitoring` to `true`. Otherwise the
+   privacy page tells your visitors that nobody keeps the logs. Then start `install` again. [The
+   listener on the
    host](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-listener-on-the-host)
-   explains the values:
+   explains the values of `cutover`:
 
     ```yaml
+    monitoring: true
     cutover:
       publicOrigin: https://search.example.org
       office:

@@ -141,6 +141,8 @@ export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
 SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
 REFRESH_ROOT=/srv/depositarai    # 設定檔中的 storage.folder
 REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
+SITE_LEASE=~/depositarai.lock    # 空白檔案，只用於站台鎖
+touch "$SITE_LEASE"
 as_refresh() { (cd ~/depositarAI && "$@"); }
 ```
 
@@ -239,4 +241,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms.zh-TW.md#get-the-alarms-by-e-mail)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 5834ccc5d187 -->
+<!-- English: 0572d9170664 -->

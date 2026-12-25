@@ -190,13 +190,19 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   grep -o 'conversation_degraded.*' | grep -o 'cause=[^"]*' | sort | uniq -c
 ```
 
-如果只有 `waiting line full` 或 `waited too long`，代表同時搜尋的人數過多，稍後會自行恢復。如果出現其他原因，例如 `BackendTimeout`，代表模型已經停止回應。
+| 原因 | 意思和處理方式 |
+| --- | --- |
+| `waiting line full`、`waited too long` | 同時搜尋的人數過多，稍後會自行恢復。 |
+| `unreadable reply`、`refinement without a change` | 模型有回應，但格式不符合搜尋的需要。如果剛更換模型或修改它的設定，請改回原本的設定。 |
+| 其他原因，例如 `BackendTimeout` | 模型沒有回應。 |
 
-**如果模型停止回應，** 請刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只依字面顯示結果：
+**如果沒有回應的模型在你的叢集中執行，** 請刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只依字面顯示結果：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
 ```
+
+**如果使用外部服務的模型**（`models.answer.address`），叢集中沒有這個 Pod。請查看該服務是否正常運作、金鑰是否仍然有效，以及使用額度是否已經用完。
 
 ## 可以稍後處理的告警
 
@@ -436,4 +442,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 0d85655d4328 -->
+<!-- English: c1f83a2700eb -->

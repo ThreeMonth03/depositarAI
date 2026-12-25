@@ -111,7 +111,8 @@ prints nothing if every file is there and intact:
   sha256sum --check --quiet)
 ```
 
-The Pods compare the models with the same digests, and don't become ready if one differs.
+The Pods don't check this. They become ready when Ollama lists the model, and the model for the
+subject check also compares its manifest. So check the folder yourself after each copy.
 
 [Change a model](../../docs/development/MAINTAINING.md#adopt-or-change-a-model) says which other
 places name a model.

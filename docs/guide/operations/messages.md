@@ -113,6 +113,7 @@ error page. A program gets JSON with `error.code`:
 | 429 `rate_limited`, or 429 without a code | Browser check, or the office VM | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
 | 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
+| 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the office VM | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
 | 503 `service_unavailable`, or the page "We can’t verify your browser at the moment" | Browser check | The next part doesn't answer, or the browser check itself doesn't. See which [Pod isn't ready](../operations.md#is-the-site-well). |
@@ -133,9 +134,12 @@ reference](../reference/api.md#when-it-fails).
 
 **The limit ends at the next full hour,** for everybody at the same time. `retry_after_seconds` in
 the answer says how long that is. If your site has set `quota_window_seconds`, the time is as long
-as it says. New conversations have limits of their own with the same codes. [Limits and
-capacity](../reference/limits.md#limits-that-you-can-change) has them, and says how to change a
-limit.
+as it says.
+
+**New conversations have limits of their own,** and the code is always `quota_exceeded`, whichever
+of the three limits it was. Their time is `session_window_seconds`. [Limits and
+capacity](../reference/limits.md#limits-that-you-can-change) has all limits, and says how to change
+one.
 
 ## A line in a log
 
