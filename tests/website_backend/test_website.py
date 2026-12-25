@@ -591,6 +591,7 @@ class WebHTTPTests(unittest.TestCase):
         second_record = result(2, 0.5)
         bundle = SimpleNamespace(
             documents=[first_record, second_record],
+            by_id={IDS[0]: first_record, IDS[1]: second_record},
             condition_metadata={
                 row["dataset_id"]: {"title": row["title"]}
                 for row in (first_record, second_record)
@@ -693,6 +694,7 @@ class WebHTTPTests(unittest.TestCase):
         records = [result(index, 1.0) for index in range(1, 6)]
         bundle = SimpleNamespace(
             documents=records,
+            by_id={row["dataset_id"]: row for row in records},
             condition_metadata={
                 row["dataset_id"]: {"title": row["title"]} for row in records
             },
@@ -794,6 +796,7 @@ class WebHTTPTests(unittest.TestCase):
         rows = [result(index, 1.0) for index in range(1, 4)]
         titles = SimpleNamespace(
             documents=rows,
+            by_id={row["dataset_id"]: row for row in rows},
             condition_metadata={
                 row["dataset_id"]: {"title": row["title"]} for row in rows
             },
