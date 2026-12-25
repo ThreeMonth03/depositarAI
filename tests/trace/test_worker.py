@@ -134,6 +134,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(sink.status(IDENTIFIER)["capture_status"], "oversize")
 
     def test_note_gap_without_data_queue_and_wrong_epoch_fenced(self):
+        self.assertEqual("revoked", self.sink.enqueue({**event(), "epoch": 1}))
         self.assertEqual(
             self.sink.note_gap(IDENTIFIER, 0, 1, "projection_invalid"),
             "projection_invalid",
