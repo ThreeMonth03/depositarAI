@@ -230,6 +230,17 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual("checked", report["status"])
         self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
 
+    def test_exactly_twenty_missing_datasets_can_be_confirmed(self):
+        catalog = {
+            f"00000000-0000-4000-8000-{n:012d}": str(n) for n in range(20)
+        }
+        with patch.object(watchdog, "catalog_datasets", return_value=catalog):
+            report = self.check(["other"], [visibility.PRIVATE] * 20)
+        self.assertEqual("checked", report["status"])
+        self.assertEqual(
+            dict.fromkeys(catalog, visibility.PRIVATE), self.listed()
+        )
+
     def test_unreadable_approvals_dont_keep_a_private_dataset(self):
         path = Path(self.root, difference.FILE)
         for content, mode in (
