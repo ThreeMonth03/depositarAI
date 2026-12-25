@@ -5,6 +5,7 @@ import { siteHref } from "../site-chrome";
 import { chinese as ofAgents } from "./agents";
 import { chinese as browser } from "./browser";
 import { consent as consents } from "./consent";
+import { chinese as countries } from "./countries";
 import type { Facts, Service } from "./facts";
 import {
   atEntry,
@@ -818,39 +819,6 @@ const metrics = ({ days, features }: Facts) => ({
           )}
           。監控儀表板上的事件註記最多保留 <Limit name="dashboardNoteDays" />
           ，警示通知紀錄保留 <Limit name="alarmRecordDays" />。
-        </p>
-      </Details>
-    </>
-  ),
-});
-
-const countries = ({ countsCountries, keepsAddresses }: Facts) => ({
-  id: "country-counts",
-  heading: "國家或地區統計",
-  content: (
-    <>
-      {countsCountries === undefined ? (
-        <p data-promise="country-counts-unknown">
-          目前無法顯示網站是否統計請求來自哪些國家或地區。如有統計，統計服務會以網站內的資料庫查詢
-          IP 位址所屬的國家或地區，統計只有各地的請求數。
-        </p>
-      ) : keepsAddresses === false ? (
-        <p data-promise="country-totals-only">
-          網站會統計請求來自哪些國家或地區。統計服務以網站內的資料庫查詢 IP
-          位址所屬的國家或地區，將次數加一後，隨即丟棄 IP
-          位址。統計只有各地的請求數。
-        </p>
-      ) : (
-        <p data-promise="country-totals-beside-addresses">
-          網站會統計請求來自哪些國家或地區。統計服務以網站內的資料庫查詢 IP
-          位址所屬的國家或地區。統計只有各地的請求數，但 IP 位址仍保存在
-          <a href="#access-logs">連線紀錄</a>中。
-        </p>
-      )}
-      <Details label="計入和不計入的請求">
-        <p>
-          {keepsAddresses === false && "來自內部網路的請求只傳送固定標記，"}
-          健康檢查不計入。查不出國家或地區的請求，歸入「私有或未知」。速度過快、超過上限或遭封鎖的請求只抽樣計入，因此數字無法用來推算訪客人數。
         </p>
       </Details>
     </>

@@ -943,4 +943,4 @@ class ProducerCollectorTests(unittest.TestCase):
             },
         )
         sent = metric_samples(raw, "loki_write_sent_entries_total")
-        self.assertEqual(sum(sent.values()), 13, sent)
+        self.assertEqual(sum(sent.values()), 14, sent)

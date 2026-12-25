@@ -5,6 +5,7 @@ import { siteHref } from "../site-chrome";
 import { english as ofAgents } from "./agents";
 import { english as browser } from "./browser";
 import { consent as consents } from "./consent";
+import { english as countries } from "./countries";
 import type { Facts, Service } from "./facts";
 import { atEntry, counted, ifShared, onlyForAgents, providers } from "./facts";
 import type { Texts } from "./outline";
@@ -531,9 +532,9 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
             [
               "The page requests a pending AI summary",
               <span data-promise="summary-record">
-                The request, search and turn IDs link the summary to your search.
-                The site records the outcome and counts, by reason, how many
-                sentences it kept, replaced with dataset facts or dropped.
+                The request, search and turn IDs link the summary to your
+                search. The site records the outcome and counts, by reason, how
+                many sentences it kept, replaced with dataset facts or dropped.
               </span>,
             ],
             [
@@ -933,48 +934,6 @@ const metrics = ({ days, features }: Facts) => ({
           . The dashboard keeps notes about events for up to{" "}
           <Limit name="dashboardNoteDays" /> and the history of alerts for{" "}
           <Limit name="alarmRecordDays" />.
-        </p>
-      </Details>
-    </>
-  ),
-});
-
-const countries = ({ countsCountries, keepsAddresses }: Facts) => ({
-  id: "country-counts",
-  heading: "Country or region counts",
-  content: (
-    <>
-      {countsCountries === undefined ? (
-        <p data-promise="country-counts-unknown">
-          We can’t show at the moment whether the site counts from which
-          countries or regions requests come. If it does, an internal service
-          looks up the IP address in a database of our own, and the count has
-          only the number of requests for each place.
-        </p>
-      ) : keepsAddresses === false ? (
-        <p data-promise="country-totals-only">
-          The site counts from which countries or regions requests come. An
-          internal service looks up the IP address in a database of our own,
-          adds one to the count and then discards the address. Only the number
-          of requests for each place is kept.
-        </p>
-      ) : (
-        <p data-promise="country-totals-beside-addresses">
-          The site counts from which countries or regions requests come. An
-          internal service looks up the IP address in a database of our own. The
-          count has only the number of requests for each place, but the address
-          itself stays in the <a href="#access-logs">connection logs</a>.
-        </p>
-      )}
-      <Details label="Which requests count">
-        <p>
-          {keepsAddresses === false
-            ? "For requests from private networks, only a fixed mark is sent, and automatic"
-            : "Automatic"}{" "}
-          health checks aren’t counted. Requests without a known place are
-          counted as “private or unknown”. Of the requests that were too fast,
-          beyond a limit or blocked, only a sample is counted, so the numbers
-          can’t tell how many visitors there were.
         </p>
       </Details>
     </>
