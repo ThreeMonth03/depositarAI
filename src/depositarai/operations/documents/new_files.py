@@ -97,7 +97,10 @@ def _changed_at(resource):
 
 
 def waiting(files, texts, tried, today):
-    """List the files that could be read tonight, the latest change first.
+    """List the files that could be read tonight, in their order.
+
+    Each dataset gets one file before any gets its second, the latest change
+    first. So broken files of one dataset don't end the night for the others.
 
     :param files: The entries of the files at the source, by dataset.
     :param texts: The texts that the catalog has already, by dataset.
@@ -116,9 +119,10 @@ def waiting(files, texts, tried, today):
             and _is_due(tried.get(identifier), fingerprint, today)
         ]
         due.sort(key=lambda item: item[0], reverse=True)
-        found += due[: resources.MAX_RESOURCES - len(known)]
-    found.sort(key=lambda item: item[0], reverse=True)
-    return [item[1:] for item in found]
+        found += enumerate(due[: resources.MAX_RESOURCES - len(known)])
+    found.sort(key=lambda item: item[1][0], reverse=True)
+    found.sort(key=lambda item: item[0])
+    return [item[1:] for _, item in found]
 
 
 class _Site:
