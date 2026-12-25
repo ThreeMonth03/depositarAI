@@ -187,13 +187,7 @@ function SearchApp() {
     clock,
     epoch,
     access,
-    accessMaintenance,
-    accessInfo,
-    verification,
     draft,
-    retryVerification,
-    confirmVerification,
-    cancelVerification,
     canRetry,
     retryText,
     retryAt,
@@ -205,10 +199,10 @@ function SearchApp() {
     agent,
     setAgent,
     editConditions,
-    recheckAccess,
     retryOverview,
   } = useSearchSession(showHelp, () => composer.current?.getText() ?? "");
 
+  const { info: accessInfo, verification } = access;
   const turnPending = useRef(false);
   const retryTurn = useRef<HTMLButtonElement>(null);
   const restoreConditions = useRef(false);
@@ -256,7 +250,7 @@ function SearchApp() {
     captureBlocked ||
     mustReset ||
     verification?.phase === "leaving" ||
-    access !== "ready";
+    access.status !== "ready";
   const hasConversation = messages.length > 0;
   const resetButton = (
     <button
@@ -350,15 +344,15 @@ function SearchApp() {
   const asked = agents?.find(({ name }) => name === agent);
   const accessNotice = (
     <SearchAccess
-      status={access}
-      maintenance={localize(accessMaintenance, m)}
+      status={access.status}
+      maintenance={localize(access.maintenance, m)}
       phase={verification?.phase}
       interrupted={verification?.interrupted ?? false}
       condition={verification?.condition ?? false}
-      retryVerification={retryVerification}
-      confirmVerification={confirmVerification}
-      cancelVerification={cancelVerification}
-      recheck={recheckAccess}
+      retryVerification={access.retryVerification}
+      confirmVerification={access.confirmVerification}
+      cancelVerification={access.cancelVerification}
+      recheck={access.recheck}
     />
   );
   const progress = isRunning && (
@@ -378,7 +372,7 @@ function SearchApp() {
         hidden={showHelp}
       >
         <SiteHeader>
-          {access === "ready" && (
+          {access.status === "ready" && (
             <TraceChoice
               key={epoch}
               policy={accessInfo?.trace_policy}
@@ -682,7 +676,7 @@ function SearchApp() {
                           isRunning ||
                           isResetting ||
                           captureBlocked ||
-                          access !== "ready"
+                          access.status !== "ready"
                         }
                       >
                         {m.retrySearch}
