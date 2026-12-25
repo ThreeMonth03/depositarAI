@@ -1330,6 +1330,28 @@ class RelevanceQualityTests(unittest.TestCase):
                     row["relevance"]["reranker_replay"],
                 )
 
+    def test_duplicate_cards_get_one_hit(self):
+        value, _ = self.assessed_turn(
+            "land-use-shp-zoning",
+            ["relevant", "relevant"],
+            2,
+            ids=["reed", "reed"],
+        )
+        _, row = self.evaluate_turn(value)
+        self.assertIn("duplicate_dataset_id", row["issues"])
+        scored = row["relevance"]
+        self.assertEqual(1, scored["judged_count"])
+        self.assertEqual(1, scored["top5"]["relevant_hit_count"])
+
+    def test_pooled_review_grades_the_returned_dataset(self):
+        value, _ = self.assessed_turn(
+            "land-use-shp-zoning", ["relevant"], 1, ids=["reed"]
+        )
+        value["relevance_review"]["judgments"]["moss"] = "relevant"
+        _, row = self.evaluate_turn(value)
+        self.assertEqual(1, row["relevance"]["judged_count"])
+        self.assertEqual("complete", row["relevance"]["review_status"])
+
     def test_review_from_a_different_catalog_does_not_grade_the_cards(self):
         value, _ = self.assessed_turn("land-use-shp-zoning", ["relevant"], 1)
         value["relevance_review"]["catalog_manifest_sha256"] = "d" * 64

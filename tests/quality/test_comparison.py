@@ -1,0 +1,170 @@
+"""Compare invented pond surveys, using the same plan for both captures."""
+
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from math import log2
+from pathlib import Path
+
+from depositarai.operations.evaluation import quality
+from depositarai.quality.comparison import compare
+from tests.quality.fixtures import capture, plan_for, turn
+
+
+def survey(ids, judgments, number=1):
+    row = turn(None, version=number, retain_topic=number > 1)
+    search = row["response"]["result"]["search"]
+    card = search["cards"][0]
+    search.update(
+        cards=[
+            dict(card, rank=rank, dataset_id=key)
+            for rank, key in enumerate(ids, 1)
+        ],
+        candidate_count=len(ids),
+    )
+    search["condition_counts"]["not_checked"] = len(ids)
+    source = row["source_metadata"][card["dataset_id"]]
+    row["source_metadata"] = dict.fromkeys(ids, source)
+    if judgments is not None:
+        row["relevance_review"] = {
+            "catalog_manifest_sha256": search["catalog_manifest_sha256"],
+            "judgments": judgments,
+        }
+    return row
+
+
+def paired(before, after, judgments):
+    baseline = capture(survey(before, judgments))
+    candidate = capture(survey(after, None))
+    return compare(baseline, candidate, plan_for(baseline))
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_votes_and_resampling_use_whole_conversations(self):
+        pool = {"reed": "relevant", "moss": "irrelevant"}
+        before = capture(
+            survey(["moss"], pool),
+            survey(["moss"], pool, 2),
+            survey(["reed"], pool, 3),
+        )
+        after = capture(
+            survey(["reed"], pool),
+            survey(["reed"], pool, 2),
+            survey(["moss"], pool, 3),
+        )
+        for run, ids in (
+            (before, ["reed", "moss"]),
+            (after, ["moss", "moss"]),
+        ):
+            for name, key in zip(["short", "same"], ids, strict=True):
+                run["cases"].append(
+                    {"id": name, "turns": [survey([key], pool)]}
+                )
+        after["cases"].reverse()
+        report = compare(before, after, plan_for(before))
+        self.assertEqual(
+            (1, 1, 1), tuple(report[key] for key in ("wins", "losses", "ties"))
+        )
+        self.assertAlmostEqual(1 / 3, report["cases"][0]["difference"])
+        self.assertAlmostEqual(-2 / 9, report["difference"])
+        # The three draws can all be the short case or all the long case.
+        self.assertEqual([-1, 1 / 3], report["bootstrap_95"])
+
+    def test_full_pool_includes_datasets_outside_both_lists(self):
+        before = capture(survey(["reed", "reed"], {"reed": "relevant"}))
+        after = capture(
+            survey(
+                ["reed", "moss"],
+                {"reed": "relevant", "moss": "relevant", "fern": "relevant"},
+            )
+        )
+        report = compare(before, after, plan_for(before))
+        ideal = 1 + 1 / log2(3) + 0.5
+        self.assertAlmostEqual(1 / ideal, report["baseline_ndcg"])
+        self.assertAlmostEqual((ideal - 0.5) / ideal, report["candidate_ndcg"])
+        self.assertEqual(1, report["baseline_top10"]["returned"])
+        self.assertEqual("win", report["verdict"])
+
+    def test_top_ten_ignores_the_eleventh_and_counts_unknowns_once(self):
+        ponds = [f"pond-{n}" for n in range(11)]
+        pool = dict.fromkeys(ponds, "irrelevant")
+        pool[ponds[0]] = "relevant"
+        pool[ponds[1]] = "undetermined"
+        del pool[ponds[2]]
+        del pool[ponds[10]]
+        report = paired(ponds, [ponds[0], ponds[1], ponds[1]], pool)
+        self.assertEqual(0.2, report["baseline_top10"]["unjudged_fraction"])
+        self.assertEqual(0.5, report["candidate_top10"]["unjudged_fraction"])
+        self.assertEqual("inconclusive", report["verdict"])
+
+    def test_an_unknown_can_reverse_a_lead(self):
+        report = paired(["fern", "reed"], ["reed"], {"reed": "relevant"})
+        self.assertGreater(report["difference"], 0)
+        self.assertLess(report["lower"], 0)
+        self.assertEqual("inconclusive", report["status"])
+        self.assertEqual(
+            (0, 0, 0, 1),
+            tuple(
+                report[key]
+                for key in ("wins", "losses", "ties", "inconclusive")
+            ),
+        )
+
+    def test_shared_unknown_at_same_rank_cannot_reverse_a_lead(self):
+        report = paired(["fern"], ["fern", "reed"], {"reed": "relevant"})
+        self.assertGreater(report["lower"], 0)
+        self.assertEqual("win", report["verdict"])
+
+    def test_all_unknown_is_not_a_tie_but_identical_rankings_are(self):
+        report = paired(["fern"], ["reed"], {})
+        self.assertEqual("inconclusive", report["verdict"])
+        self.assertEqual(1, report["candidate_top10"]["unjudged_fraction"])
+        self.assertEqual("tie", paired(["fern"], ["fern"], {})["verdict"])
+        self.assertIsNone(
+            paired([], [], {})["baseline_top10"]["unjudged_fraction"]
+        )
+
+    def test_cli_rejects_misaligned_or_conflicting_evidence(self):
+        before = capture(survey(["reed"], {"reed": "relevant"}))
+        after = capture(survey(["fern"], {"fern": "irrelevant"}))
+        with tempfile.TemporaryDirectory() as directory:
+            plan, first, second = (
+                Path(directory) / key for key in ("plan", "first", "second")
+            )
+            plan.write_text(json.dumps(plan_for(before)))
+            first.write_text(json.dumps(before))
+            args = [
+                "--plan",
+                str(plan),
+                "--input",
+                str(first),
+                "--compare",
+                str(second),
+            ]
+            for change, code in (
+                (lambda row: None, 0),
+                (lambda row: row.pop("relevance_review"), 1),
+                (lambda row: row.update(query="different"), 2),
+                (
+                    lambda row: row["relevance_review"]["judgments"].update(
+                        reed="irrelevant"
+                    ),
+                    2,
+                ),
+                (
+                    lambda row: row["relevance_review"].update(
+                        catalog_manifest_sha256="c" * 64
+                    ),
+                    2,
+                ),
+            ):
+                value = json.loads(json.dumps(after))
+                change(value["cases"][0]["turns"][0])
+                second.write_text(json.dumps(value))
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(code, quality.main(args))
+                self.assertNotIn("reed", output.getvalue())
+                self.assertNotIn("different", output.getvalue())

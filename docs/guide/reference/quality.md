@@ -103,8 +103,12 @@ question are judged one by one.
 3. **Judge without knowing** which version found a dataset, and at which place: relevant,
    not relevant, or can't be decided. Let two people or two models do this separately,
    and decide only where they differ.
-4. **Calculate nDCG@10** for each version. This number says whether the relevant datasets
-   are among the first ten, and near the top.
+4. **Compare the captures** with `check-search-quality --plan plan.json --input old.json
+   --compare new.json` to score both lists against the same ideal order of all judged
+   datasets, counting each once and giving more weight to early matches (nDCG@10).
+   The report counts wins, losses and ties by conversation, resamples whole conversations
+   to estimate uncertainty and shows each side's share of unjudged results in the first
+   ten, with no winner if those results could erase or reverse the lead.
 
 Include questions that have no answer in the catalog, because the site should say so.
 Include some that aren't a search for data at all.
