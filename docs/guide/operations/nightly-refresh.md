@@ -100,7 +100,8 @@ check](#check-it-without-running-it).
     with step 1.
 
 This holds for 30 hours, and only for the datasets as they were found. The hourly check still asks
-the source about each missing dataset before it takes it out.
+the source about each missing dataset before it takes it out. A new version of the program can
+compare more than the one before, such as the size of a file. Then the refresh asks once more.
 
 If the log says `differences_unreadable`, delete `differences.json`. The next run that stops at a
 limit writes it again.
