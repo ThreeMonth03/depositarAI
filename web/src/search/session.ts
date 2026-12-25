@@ -58,7 +58,6 @@ export function queryTooLong(text: string): boolean {
   return [...normalized].length > MAX_QUERY_LENGTH;
 }
 
-type OverviewTarget = { session: Session; version: number; cited: number };
 type SearchNotice = { message: LocalizedText; tone: "error" | "info" };
 type StoppedDraft = { text: string };
 
@@ -68,6 +67,86 @@ function timeIn(milliseconds: number) {
 
 function isPast(time: number) {
   return Date.now() >= time;
+}
+
+type OverviewTarget = { session: Session; version: number; cited: number };
+
+/** Only a request the website did not accept can be sent again. */
+function failureOf(err: unknown) {
+  const maintenance = isPublicEntryMaintenance(err);
+  const isBusy = err instanceof ApiError && err.status === 429;
+  const message: LocalizedText = maintenance
+    ? maintenanceMessage(err)
+    : isBusy
+      ? (m) => m.overviewBusy
+      : (m) => m.overviewUnavailable;
+  return { state: "failed" as const, message, retry: maintenance || isBusy };
+}
+
+/** Ask for the AI summary of a reply, and offer to ask again if it fails. */
+function useOverviews(
+  isOpen: (session: Session) => boolean,
+  show: (id: string, overview: OverviewView) => void,
+) {
+  // The replies whose summary the visitor can still get.
+  const targets = useRef(new Map<string, OverviewTarget>());
+
+  // The website allows one overview per turn. It runs beside the next turn,
+  // so it never sets the turn's busy flag; a reset or expiry discards it.
+  async function load(id: string) {
+    const target = targets.current.get(id);
+    if (!target) return;
+    const locale = getLocale();
+    const isCurrent = () => isOpen(target.session);
+    show(id, { state: "loading" });
+    try {
+      const sent = await retryWhileBusy(
+        () => {
+          // A newer version ends the offer of a summary for this one.
+          if (target.session.version !== target.version)
+            throw new Error("overview_superseded");
+          return request<unknown>(
+            "/api/overview",
+            { version: target.version, locale },
+            target.session.token,
+            "POST",
+            55_000,
+          );
+        },
+        isCurrent,
+        BUSY_RETRY_ATTEMPTS,
+      );
+      if (sent === null || !isCurrent()) return;
+      const overview = decodeOverview(sent, target.version, target.cited);
+      targets.current.delete(id);
+      show(
+        id,
+        overview.status === "ok"
+          ? { state: "ready", sentences: overview.sentences }
+          : {
+              state: "failed",
+              message: (m) => m.overviewUnavailable,
+              retry: false,
+            },
+      );
+    } catch (err) {
+      if (!isCurrent()) return;
+      const failure = failureOf(err);
+      if (!failure.retry) targets.current.delete(id);
+      show(id, failure);
+    }
+  }
+
+  return {
+    request(id: string, target: OverviewTarget) {
+      targets.current.set(id, target);
+      void load(id);
+    },
+    retry: (id: string) => void load(id),
+    forget: () => {
+      targets.current.clear();
+    },
+  };
 }
 
 export function useSearchSession(showHelp: boolean, boxText: () => string) {
@@ -110,7 +189,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const traceBusy = useRef(false);
   const resetting = useRef(false);
   const traceGeneration = useRef(0);
-  const overviewTargets = useRef(new Map<string, OverviewTarget>());
   const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expiresAt = useRef(Infinity);
   const timezone =
@@ -135,6 +213,19 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   function setError(message: LocalizedText) {
     setNotice({ message, tone: "error" });
+  }
+
+  const overviews = useOverviews(isOpen, (id, overview) => {
+    setMessages((prev) =>
+      prev.map((message) =>
+        message.id === id ? { ...message, overview } : message,
+      ),
+    );
+  });
+
+  /** A session that ended never comes back, and the next one is a new object. */
+  function isOpen(opened: Session) {
+    return session.current === opened;
   }
 
   // useAccess and clearSession call each other, because another identity ends
@@ -167,7 +258,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setCaptureBlocked(false);
     session.current = null;
     activeExport.current = null;
-    overviewTargets.current.clear();
+    overviews.forget();
     if (expiry.current) clearTimeout(expiry.current);
     expiry.current = null;
     expiresAt.current = Infinity;
@@ -602,12 +693,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       },
     ]);
     if (cited) {
-      overviewTargets.current.set(id, {
+      overviews.request(id, {
         session: current,
         version: reply.version,
         cited,
       });
-      void loadOverview(id);
     }
   }
 
@@ -617,7 +707,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   ): ReportInteraction | undefined {
     if (!interaction) return undefined;
     return (action) =>
-      session.current === current
+      isOpen(current)
         ? reportInteraction(action, current.token, version, interaction)
         : Promise.reject(new Error("interaction_session_ended"));
   }
@@ -684,77 +774,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     });
   }
 
-  function setOverview(id: string, overview: OverviewView) {
-    setMessages((prev) =>
-      prev.map((message) =>
-        message.id === id ? { ...message, overview } : message,
-      ),
-    );
-  }
-
-  // The website allows one overview per turn. It runs beside the next turn,
-  // so it never sets the turn's busy flag; a reset or expiry discards it.
-  async function loadOverview(id: string) {
-    const target = overviewTargets.current.get(id);
-    if (!target) return;
-    const locale = getLocale();
-    const ownerGeneration = generation.current;
-    const isCurrent = () =>
-      generation.current === ownerGeneration &&
-      session.current === target.session;
-    setOverview(id, { state: "loading" });
-    try {
-      const sent = await retryWhileBusy(
-        () => {
-          // A newer version ends the offer of a summary for this one.
-          if (target.session.version !== target.version)
-            throw new Error("overview_superseded");
-          return request<unknown>(
-            "/api/overview",
-            { version: target.version, locale },
-            target.session.token,
-            "POST",
-            55_000,
-          );
-        },
-        isCurrent,
-        BUSY_RETRY_ATTEMPTS,
-      );
-      if (sent === null || !isCurrent()) return;
-      const overview = decodeOverview(sent, target.version, target.cited);
-      overviewTargets.current.delete(id);
-      setOverview(
-        id,
-        overview.status === "ok"
-          ? { state: "ready", sentences: overview.sentences }
-          : {
-              state: "failed",
-              message: (m) => m.overviewUnavailable,
-              retry: false,
-            },
-      );
-    } catch (err) {
-      if (!isCurrent()) return;
-      // Only a request the website did not accept can be sent again.
-      const maintenance = isPublicEntryMaintenance(err);
-      const retry =
-        maintenance || (err instanceof ApiError && err.status === 429);
-      if (!retry) overviewTargets.current.delete(id);
-      setOverview(id, {
-        state: "failed",
-        message: maintenance
-          ? maintenanceMessage(err)
-          : retry
-            ? (m) => m.overviewBusy
-            : (m) => m.overviewUnavailable,
-        retry,
-      });
-    }
-  }
-
   return {
     messages,
-    retryOverview: (id: string) => void loadOverview(id),
+    retryOverview: overviews.retry,
     canExportSnapshot: (snapshot: ResultExportSnapshot) =>
       session.current !== null && activeExport.current === snapshot,
     isRunning,
