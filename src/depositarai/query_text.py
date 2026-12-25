@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import unicodedata
 
-from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.errors import UnsafeQueryError
+from depositarai.catalog.query import MAX_QUERY_CHARS, normalize_query
 
 
 def read_query(query: object) -> tuple[str, None] | tuple[None, str]:
@@ -17,6 +18,12 @@ def read_query(query: object) -> tuple[str, None] | tuple[None, str]:
     if not 1 <= len(query) <= MAX_QUERY_CHARS or any(
         unicodedata.category(c) == "Cc" for c in query
     ):
+        return None, "query characters"
+    # A literal search must be possible even when the planner is unavailable.
+    # Keep the full message for the planner, including punctuation.
+    try:
+        normalize_query(query)
+    except UnsafeQueryError:
         return None, "query characters"
     return query, None
 

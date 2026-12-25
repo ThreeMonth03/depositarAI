@@ -495,6 +495,19 @@ class WebHTTPTests(unittest.TestCase):
             headers=self.headers,
         )
 
+    def test_a_message_without_search_terms_can_be_corrected(self):
+        for text in ("…", "？！", "🌊" * 512):
+            with self.subTest(text=text[:1]):
+                reply = self.turn(query=text)
+                self.assertEqual(422, reply.status_code)
+                self.assertEqual(
+                    "invalid_request", reply.json()["error"]["code"]
+                )
+        self.assertEqual([], self.upstream.calls)
+        reply = self.turn(query="🌊 河川水質")
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual(1, reply.json()["version"])
+
     def test_success_commits_state_and_server_clock(self):
         response = self.turn(top_k=20)
         self.assertEqual(response.status_code, 200, response.text)
