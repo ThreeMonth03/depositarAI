@@ -76,7 +76,7 @@ def _settle(session, result, turn):
         # asked for again.
         session.upstream_busy = True
         return
-    if result.do_not_log and session.capture_enabled:
+    if result.log_without_question and session.capture_enabled:
         # Later records would repeat what nobody judged.
         session.trace_paused, session.capture_status = True, "unavailable"
     _commit(session, result, turn)
@@ -239,7 +239,7 @@ async def admitted_turn(
             response = problem(503, "upstream_unavailable")
         else:
             _settle(session, result, turn)
-            if not (_is_catalog_turn(result) or result.do_not_log):
+            if not (_is_catalog_turn(result) or result.log_without_question):
                 _link_overview(session, snapshot)
             projected = result.model_dump(exclude=TRACE_ONLY)
             if isinstance(result.plan, CatalogTurnPlan) and (

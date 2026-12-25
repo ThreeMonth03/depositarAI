@@ -18,7 +18,7 @@ _ACCEPT = (
 _NEEDS_NEW_INDEX = {
     "refresh_count_anomaly",
     "catalog_embedding_identity_changed",
-    "catalog_new_vectors_limit",
+    "catalog_datasets_to_embed_limit",
     # Remove after 2027-03-31: reports from the previous release.
     "catalog_shadow_cache_miss_limit",
 }

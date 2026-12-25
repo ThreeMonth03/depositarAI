@@ -168,6 +168,9 @@ class ErrorCodeTests(unittest.TestCase):
         codes = {
             *re.findall(r'"code": ?"(\w+)"', "".join(servers().values())),
             *re.findall(r'"(\w+_quota_exceeded)"', quota),
+            # The gateway sends this instead of pool_quota_exceeded after
+            # 2027-03-31. Pages must know it before that.
+            "network_quota_exceeded",
         }
         page = re.findall(r'\n  \| "(\w+)"', read("web/src/api/errors.ts"))
         self.assertEqual(codes - set(get_args(ErrorCode)), set(page))

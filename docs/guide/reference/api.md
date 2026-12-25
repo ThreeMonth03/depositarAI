@@ -346,8 +346,8 @@ in [errors.ts] and [session.ts].
 
 A search reply has `api_version` set to `"1"`. In `/v1/version`, `free_text_search_answers`
 is false. The site reports dataset summaries separately as `dataset_overview`. A turn
-with `do_not_log` set to true keeps the message and its conditions out of logs and
-shared records.
+with `log_without_question` set to true can still leave its status and reason in the log.
+The question and its conditions stay out of logs and shared records.
 
 `conversation_contract_version` in `/v1/version` is the number of the contract. The
 website server and the search API must have the same one, so they are always released

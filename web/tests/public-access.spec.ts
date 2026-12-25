@@ -537,6 +537,7 @@ test("guest mode lets visitors search immediately with a compact mobile layout",
 for (const [code, message] of [
   ["guest_quota_exceeded", "本小時的搜尋次數已用完"],
   ["network_quota_exceeded", "你所在網路共用的搜尋次數已用完"],
+  ["pool_quota_exceeded", "你所在網路共用的搜尋次數已用完"],
   ["global_quota_exceeded", "全站的搜尋次數已用完"],
 ] as const)
   test(`${code} preserves results and retries only the failed turn when requested`, async ({

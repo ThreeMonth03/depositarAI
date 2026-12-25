@@ -1594,12 +1594,12 @@ class ConsentedWebsiteTests(unittest.TestCase):
         _, headers = self.session(client)
         self.turn(client, headers, query="河川水質")
         self.upstream.status, self.upstream.reason = "rejected", "distress"
-        self.upstream.do_not_log = True
+        self.upstream.log_without_question = True
         reply = self.turn(client, headers, version=1, query="測試私人訊息")
         self.assertEqual(200, reply.status_code)
-        self.assertNotIn("do_not_log", reply.json()["result"])
+        self.assertNotIn("log_without_question", reply.json()["result"])
         self.upstream.status, self.upstream.reason = "ok", "none"
-        self.upstream.do_not_log = False
+        self.upstream.log_without_question = False
         self.turn(client, headers, version=1, query="地下水位")
         self.assertEqual([1, 2], [event["turn"] for event in self.sink.events])
         self.assertEqual([], self.sink.gaps)
@@ -1615,7 +1615,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         client = self.start()
         _, headers = self.session(client)
         self.turn(client, headers, query="河川水質")
-        self.upstream.do_not_log = True
+        self.upstream.log_without_question = True
         for status in ("ok", "degraded"):
             self.upstream.status = status
             version = 1 if status == "ok" else 2
@@ -1625,7 +1625,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self.assertEqual("unavailable", reply["trace"]["capture_status"])
             # The visitor can still delete the earlier record.
             self.assertTrue(reply["trace"]["enabled"])
-        self.upstream.status, self.upstream.do_not_log = "ok", False
+        self.upstream.status, self.upstream.log_without_question = "ok", False
         self.turn(client, headers, version=3, query="只要 PDF")
         self.assertEqual([1], [event["turn"] for event in self.sink.events])
         self.assertEqual([], self.sink.gaps)
@@ -1633,13 +1633,13 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def test_a_record_that_failed_to_start_stops_with_its_search(self):
         client = self.start()
         _, headers = self.session(client)
-        self.upstream.do_not_log = True
+        self.upstream.log_without_question = True
         with patch(
             "depositarai.website_backend.trace.SearchTrace.begin",
             side_effect=RuntimeError,
         ):
             self.turn(client, headers, query="測試私人訊息")
-        self.upstream.do_not_log = False
+        self.upstream.log_without_question = False
         self.turn(client, headers, version=1, query="只要 PDF")
         self.assertEqual([], self.sink.events)
 

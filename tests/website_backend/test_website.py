@@ -3761,12 +3761,15 @@ class TransportTests(unittest.TestCase):
             return httpx.Response(200, json=old)
 
         result = self.invoke(old_api)
-        self.assertTrue(result.do_not_log)
+        self.assertTrue(result.log_without_question)
+        self.assertIs(result.model_dump()["log_without_question"], True)
         self.assertEqual(result.search.api_version, "1")
         self.assertNotIn("private", result.model_dump())
         for flag in (True, False):
             with self.assertRaises(ValueError):
-                TurnResponse.model_validate({**old, "do_not_log": flag})
+                TurnResponse.model_validate(
+                    {**old, "log_without_question": flag}
+                )
 
         api = Turn()
         api.request = SimpleNamespace(
@@ -3774,7 +3777,7 @@ class TransportTests(unittest.TestCase):
         )
         reply = api.response_data(result)
         self.assertTrue(reply["private"])
-        self.assertNotIn("do_not_log", reply)
+        self.assertNotIn("log_without_question", reply)
         self.assertEqual(reply["search"]["api_version"], "1-draft")
         api.request.headers[TURN_CONTRACT_HEADER] = "34"
         self.assertEqual(api.response_data(result), result.model_dump())

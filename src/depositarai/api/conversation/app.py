@@ -475,8 +475,8 @@ class Turn(SlotSearch):
             headers.get(OVERVIEW_PUBLISHER_HEADER) == "1"
             and TURN_CONTRACT_HEADER not in headers
         ):
-            if "do_not_log" in data:
-                data["private"] = data.pop("do_not_log")
+            if "log_without_question" in data:
+                data["private"] = data.pop("log_without_question")
             if data["search"]:
                 data["search"]["api_version"] = "1-draft"
         _fit_turn_facets(data)

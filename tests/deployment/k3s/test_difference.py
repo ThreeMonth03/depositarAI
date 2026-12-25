@@ -127,7 +127,7 @@ class NightlyDifferenceTests(RefreshFixture):
         for row in self.rows[:3]:
             row["title"] += " (revised)"
         result = self.night(15)
-        code = "catalog_new_vectors_limit"
+        code = "catalog_datasets_to_embed_limit"
         self.assertEqual(
             ("failed", code), (result["status"], result["error_code"])
         )

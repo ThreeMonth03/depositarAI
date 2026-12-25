@@ -193,6 +193,13 @@ def test_the_table_for_operators_has_the_same_numbers():
         assert name.endswith(units[unit.removesuffix("s")])
 
 
+def test_the_session_capacity_reference_leads_to_its_definition():
+    page = (ROOT / "docs/guide/reference/limits.md").read_text()
+    [file] = re.findall(r"^\| `SESSION_CAPACITY` .*?\| `([^`]+)`", page, re.M)
+    source = ROOT / "src/depositarai" / file
+    assert re.search(r"^SESSION_CAPACITY = ", source.read_text(), re.M)
+
+
 def test_the_browser_check_is_the_version_that_was_read():
     assert (LIMITS["checkMinutes"], LIMITS["referrerMinutes"]) == (30, 1)
     assert "/anubis:v1.29.0@" in ANUBIS_IMAGE, (

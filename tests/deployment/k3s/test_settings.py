@@ -374,6 +374,53 @@ def test_old_options_are_written_with_new_names(tmp_path):
     )
 
 
+def test_old_overrides_win_over_installed_values(tmp_path):
+    proxy = {"clientFingerprints": ["a", "b"], "settings": {"x": 1, "y": 2}}
+    installed = {
+        "cutover": {"office": proxy},
+        "entryPolicy": {"session_limit": 5, "quota_global": 300},
+        "monitoring": False,
+    }
+    stored = tmp_path / "values.json"
+    stored.write_text(json.dumps(installed))
+    given = tmp_path / "given.yaml"
+    given.write_text("entryPolicy:\n  session_limit: 7\n")
+    sets = (
+        "monitoring=true",
+        "cutover.office.settings.y=3",
+        "entry.proxy.clientFingerprints[0]=c",
+    )
+    options = ("-f", stored, "-f", given, "--set", ",".join(sets))
+    assert settings._release_values("site", tmp_path, options) == {
+        "entry": {
+            "proxy": {
+                "clientFingerprints": ["c", "b"],
+                "settings": {"x": 1, "y": 3},
+            }
+        },
+        "entryPolicy": {"session_per_guest": 7, "quota_global": 300},
+        "monitoringKeepsLogs": True,
+    }
+
+
+@pytest.mark.parametrize(
+    ("installed", "sets"),
+    [
+        ({"monitoring": False, "monitoringKeepsLogs": True}, "a=1"),
+        (
+            {"monitoring": False},
+            "monitoring=false,monitoringKeepsLogs=true",
+        ),
+    ],
+)
+def test_an_old_and_a_new_name_must_agree(tmp_path, installed, sets):
+    stored = tmp_path / "values.json"
+    stored.write_text(json.dumps(installed))
+    options = ("-f", stored, "--set", sets)
+    with pytest.raises(ValueError, match="monitoringKeepsLogs disagree"):
+        settings._release_values("site", tmp_path, options)
+
+
 def test_installed_values_move_before_new_overrides(tmp_path):
     previous = {
         "cutover": {

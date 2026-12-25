@@ -280,7 +280,7 @@ class SearchTrace:
     def finish(self, session, snapshot, result, started):
         if snapshot is None:
             return
-        if result is None or result.do_not_log:
+        if result is None or result.log_without_question:
             # The record goes on as if this message had not been sent. A turn
             # without a reply was not judged either.
             session.trace_attempt -= 1

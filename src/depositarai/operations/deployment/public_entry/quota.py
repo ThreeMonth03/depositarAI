@@ -15,8 +15,17 @@ REDIS = {
     "redis_timeout": 1000,
 }
 # Keep rule order and Redis key shapes stable for existing visitor counters.
-TURN_RULES = ("individual", "network", "global")
-TURN_CEILINGS = ("quota_per_guest", "quota_per_network", "quota_global")
+TURN_RULES = {
+    "individual": "quota_per_guest",
+    "network": "quota_per_network",
+    "global": "quota_global",
+}
+TURN_CEILINGS = tuple(TURN_RULES.values())
+WINDOWS = {
+    "quota_per_guest": "quota_guest_window_seconds",
+    "quota_per_network": "quota_network_window_seconds",
+    "quota_global": "quota_global_window_seconds",
+}
 SESSION_CEILINGS = (
     "session_per_guest",
     "session_per_network",
@@ -35,7 +44,7 @@ def rule_window(config, rule):
     :param rule: a name from ``TURN_RULES``; a rule without its own window
         uses ``quota_window_seconds``.
     """
-    own = getattr(config, "quota_" + rule + "_window_seconds", None)
+    own = getattr(config, WINDOWS[TURN_RULES[rule]])
     return config.quota_window_seconds if own is None else own
 
 

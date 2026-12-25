@@ -29,6 +29,7 @@ export type ErrorCode =
   | "guest_quota_exceeded"
   | "misdirected_request"
   | "network_quota_exceeded"
+  | "pool_quota_exceeded"
   | "public_entry_maintenance"
   | "quota_exceeded"
   | "rate_limited"
@@ -88,7 +89,9 @@ function anonymousQuotaMessage(
   switch (code) {
     case "guest_quota_exceeded":
       return (m) => m.guestQuota(windowSeconds === 3600);
+    // Remove the second code after 2027-03-31: the gateway sends it until then.
     case "network_quota_exceeded":
+    case "pool_quota_exceeded":
       return (m) => m.networkQuota;
     case "global_quota_exceeded":
       return (m) => m.siteQuota;

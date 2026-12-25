@@ -120,7 +120,7 @@ You can only make these three periods shorter.
 The table above has the quotas of the public entry. Each search counts three times: for
 the visitor, for the network, and for everybody together. New conversations are counted
 in the same way. When a quota for searches is used up, the reply has the error code
-`guest_quota_exceeded`, `network_quota_exceeded` or `global_quota_exceeded`. For a new
+`guest_quota_exceeded`, `pool_quota_exceeded` or `global_quota_exceeded`. For a new
 conversation it is `quota_exceeded`, whichever quota it was.
 
 To change them, write the fields into the Helm values and
@@ -188,7 +188,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | --- | --- | --- |
 | `SEARCH_WAITING`, `SEARCH_WAIT_SECONDS` | Places in the line, and the longest wait | `api/shared/admission.py` |
 | `PLAIN_SEARCH_SLOTS` | Plain searches at the same time | `api/shared/admission.py` |
-| `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_per_guests.py` |
+| `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_limits.py` |
 | `TURN_DEADLINE_S` | One search, with the wait | `api/conversation/context.py` |
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
 | `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/app.py` |

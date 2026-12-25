@@ -205,7 +205,7 @@ end
 local native = '{"error":{"code":"quota_exceeded"}}'
 for _, case in ipairs({
     {"Individual", "guest", "guest_quota_exceeded"},
-    {"Network", "guest", "network_quota_exceeded",
+    {"Network", "guest", "pool_quota_exceeded",
         {["X-Individual-RateLimit-Remaining"] = 5}},
     {"Global", "guest", "global_quota_exceeded",
         {["X-Individual-RateLimit-Remaining"] = 5, ["X-Network-RateLimit-Remaining"] = 9}},

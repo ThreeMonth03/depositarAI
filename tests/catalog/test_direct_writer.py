@@ -288,7 +288,7 @@ class WriterTests(unittest.TestCase):
             known = [None] * new + [[VECTOR]] * (documents - new)
             service = {"document_count": documents, "active": {}}
             refusal = self.assertRaisesRegex(
-                CatalogBuildError, "new_vectors_limit"
+                CatalogBuildError, "catalog_datasets_to_embed_limit"
             )
             with (
                 self.subTest(documents=documents, new=new),

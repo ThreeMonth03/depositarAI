@@ -828,6 +828,10 @@ search on the site, and give back the lease.
   hand](../guide/operations/release.md#go-back-by-hand).
 - If its `deploy/k3s/chart/values.yaml` has no `operator`, but `helm get values` shows one for the
   site, its chart refuses this setting. So go back by hand too.
+- If that file has a `cutover`, its chart refuses the names that the site stores now. Go back by hand
+  here too. `helm rollback` brings back the old names together with the old version. The old
+  version can't list the shared records if one of them is from the newer one, so read them with the
+  newer checkout until they expire. A page that is still open has to be loaded again.
 - If that file has an `antibotStore`, it needs a Secret whose name newer releases don't keep. Take
   the newest one, and add it to `ARGS` in both commands with `make release` as
   `--set inputs.antibotStore=` and the name without `secret/`:

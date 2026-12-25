@@ -1,6 +1,8 @@
 """Move site overrides before Helm supplies defaults."""
 
 # Remove after 2027-03-31.
+from __future__ import annotations
+
 from copy import deepcopy
 
 from .commands import ReleaseError
@@ -45,8 +47,33 @@ def _parent(values, path, *, create=False):
     return values, key
 
 
-def migrate(overrides: dict) -> dict:
-    """Return a copy with only current names and no chart defaults."""
+def _over(installed, given):
+    if isinstance(installed, dict) and isinstance(given, dict):
+        changes = {
+            key: _over(installed.get(key), value)
+            for key, value in given.items()
+        }
+        return {**installed, **changes}
+    return given
+
+
+def _rename(values, installed, new, value):
+    """Store the value of an old name. Return whether the new one agrees."""
+    target, key = _parent(values, new, create=True)
+    before, _ = _parent(installed, new)
+    if key in before and before[key] == target.get(key):
+        value = target[key] = _over(before[key], value)
+    current = target.setdefault(key, value)
+    return type(current) is type(value) and current == value
+
+
+def migrate(overrides: dict, installed: dict | None = None) -> dict:
+    """Return a copy with only current names and no chart defaults.
+
+    :param installed: the values of the last release with current names, if
+        they are part of ``overrides``. An old name then wins over them,
+        because only the operator can have given it.
+    """
     values = deepcopy(overrides)
     for old, new in RENAMES.items():
         source, key = _parent(values, old)
@@ -57,9 +84,7 @@ def migrate(overrides: dict) -> dict:
             if value is not True:
                 raise ReleaseError(f"{old} must be true")
             continue
-        target, key = _parent(values, new, create=True)
-        current = target.setdefault(key, value)
-        if type(current) is not type(value) or current != value:
+        if not _rename(values, installed or {}, new, value):
             raise ReleaseError(f"{old} and {new} disagree")
 
     cutover = values.pop("cutover", {})

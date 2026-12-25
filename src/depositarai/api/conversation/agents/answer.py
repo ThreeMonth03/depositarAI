@@ -140,18 +140,27 @@ async def _run_agent(turn, extensions, name):
         batch = _batch(reply, tools, remaining, seen)
         # Leave room for later calls even if this batch fills its share.
         reserved = MIN_RESULT_CHARS * (remaining - len(batch))
-        for index, use in enumerate(batch):
-            size = (space - reserved) // (len(batch) - index)
-            step, shown = await use_tool(
-                turn, extensions, use["tool"], use["input"], size
-            )
-            if not step.error:
-                space -= len(json.dumps(step.result, ensure_ascii=False))
-            steps.append(step)
-            if shown:
-                displays.append(shown)
+        results, space = await _run_batch(
+            turn, extensions, batch, space, reserved
+        )
+        steps.extend(step for step, _ in results)
+        displays.extend(shown for _, shown in results if shown)
         # A reply with only repeats makes no progress. Ask for the answer.
         remaining = remaining - len(batch) if batch else 0
+
+
+async def _run_batch(turn, extensions, batch, space, reserved):
+    """Share the available space again after each tool returns."""
+    results = []
+    for index, use in enumerate(batch):
+        size = (space - reserved) // (len(batch) - index)
+        step, shown = await use_tool(
+            turn, extensions, use["tool"], use["input"], size
+        )
+        if not step.error:
+            space -= len(json.dumps(step.result, ensure_ascii=False))
+        results.append((step, shown))
+    return results, space
 
 
 def _for_model(step):

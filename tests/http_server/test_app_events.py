@@ -218,7 +218,7 @@ class AppEventTests(unittest.TestCase):
                         plan=None,
                         search=None,
                         timing_ms={},
-                        do_not_log=True,
+                        log_without_question=True,
                     )
                 )
                 event.applied_conditions = Conditions.model_construct(
@@ -228,6 +228,8 @@ class AppEventTests(unittest.TestCase):
                 )
                 event.http_status = 200
         (row,) = records(output)
+        self.assertEqual(row["event"], "turn")
+        self.assertEqual(row["status"], "rejected")
         self.assertEqual(row["scope_outcome"], "out_of_scope")
         self.assertIsNone(row["question_analysis"])
         self.assertIsNone(row["question_raw"])
@@ -251,7 +253,7 @@ class AppEventTests(unittest.TestCase):
             plan=None,
             search=None,
             timing_ms={},
-            do_not_log=True,
+            log_without_question=True,
         )
         for require_session in (False, True):
             for error in (None, RuntimeError, CancelledError):
@@ -312,7 +314,7 @@ class AppEventTests(unittest.TestCase):
                     relevant_count=1,
                 ),
                 timing_ms={"total": 12.5},
-                do_not_log=False,
+                log_without_question=False,
             )
         )
         for keep_raw in (False, True):

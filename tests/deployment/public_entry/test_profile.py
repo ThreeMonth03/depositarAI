@@ -114,14 +114,20 @@ class PublicEntryTests(unittest.TestCase):
         self.assertEqual(
             routes(
                 session_limit=10,
-                quota_individual_window_seconds=3600,
+                quota_individual_window_seconds=1800,
                 tightened_quotas=old,
             ),
             routes(
                 session_per_guest=10,
-                quota_guest_window_seconds=3600,
+                quota_guest_window_seconds=1800,
                 tightened_quotas=ceilings,
             ),
+        )
+        self.assertEqual(
+            self.identity_options(quota_individual_window_seconds=1800)[
+                "windows"
+            ]["Individual"],
+            1800,
         )
         self.rejects("fields", session_limit=10, session_per_guest=9)
         self.rejects("fields", tightened_quotas=old | {"session_per_guest": 4})
@@ -476,17 +482,20 @@ class PublicEntryTests(unittest.TestCase):
             ["127.0.0.1"], config["nginx_config"]["http"]["real_ip_from"]
         )
         # The adapter refuses a request still from a proxy or a container.
-        (options,) = {
-            route["plugins"]["serverless-post-function"]["functions"][0]
-            for route in routes().values()
-            if "serverless-post-function" in route["plugins"]
-        }
-        decoded = json.loads(
-            json.loads(options.split("decode(", 1)[1].rsplit("))", 1)[0])
-        )
+        decoded = self.identity_options()
         self.assertEqual(
             ["127.0.0.1/32", "203.0.113.0/25"],
             decoded["internal_networks"],
+        )
+
+    def identity_options(self, **settings):
+        (options,) = {
+            route["plugins"]["serverless-post-function"]["functions"][0]
+            for route in routes(**settings).values()
+            if "serverless-post-function" in route["plugins"]
+        }
+        return json.loads(
+            json.loads(options.split("decode(", 1)[1].rsplit("))", 1)[0])
         )
 
     def test_anonymous_api_requests_are_rate_limited_per_network(self):

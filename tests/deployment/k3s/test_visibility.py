@@ -23,6 +23,7 @@ from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.shared.paths import repository_root
+from tests.support.handbook import PAGES
 
 IDS = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
 CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))
@@ -113,6 +114,27 @@ class VisibilityTests(unittest.TestCase):
             )
         self.assertEqual(0, code)
         self.assertEqual("checked", json.loads(output)["status"])
+
+    def test_the_handbook_withdraws_with_either_hourly_unit(self):
+        page = (PAGES / "nightly-refresh.md").read_text()
+        command = page.split("check=$(sed", 1)[1].split("' _ ", 1)[0]
+        command = command.split("\n", 1)[1]
+        for unit in ("k3s-visibility check-visibility", "withdrawals check"):
+            name, action = unit.split()
+            with self.subTest(unit=unit):
+                check = f"printf '%s\\n' {name} test.json {action}"
+                result = subprocess.run(
+                    ["bash", "-ec", command, "_", IDS[0]],
+                    env={"check": check},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=5,
+                )
+                self.assertEqual(
+                    result.stdout.splitlines(),
+                    [name, "test.json", "add", "--dataset-id", IDS[0]],
+                )
 
     def test_launcher_runs_scheduled_and_manual_commands(self):
         with patch.object(

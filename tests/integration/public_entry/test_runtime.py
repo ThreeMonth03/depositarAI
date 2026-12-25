@@ -994,7 +994,7 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
                     {
                         "quota_exceeded",
                         "guest_quota_exceeded",
-                        "network_quota_exceeded",
+                        "pool_quota_exceeded",
                         "global_quota_exceeded",
                     },
                     result,
@@ -1181,7 +1181,7 @@ class PublicEntryGuestAccessTests(PublicEntryRuntimeFixture):
         )
         self.assertEqual(rejected["status"], 429)
         self.assertEqual(
-            rejected["value"]["error"]["code"], "network_quota_exceeded"
+            rejected["value"]["error"]["code"], "pool_quota_exceeded"
         )
         self.assertEqual(self.calls(), 2)
         self.compose("restart", "public-entry", timeout=30)
@@ -1194,7 +1194,7 @@ class PublicEntryGuestAccessTests(PublicEntryRuntimeFixture):
         )
         self.assertEqual(rejected["status"], 429)
         self.assertEqual(
-            rejected["value"]["error"]["code"], "network_quota_exceeded"
+            rejected["value"]["error"]["code"], "pool_quota_exceeded"
         )
         self.compose("stop", "--timeout", "2", "quota-redis", timeout=15)
         rejected = self.probe(
@@ -1222,10 +1222,7 @@ class PublicEntryNetworkConcurrencyTests(PublicEntryRuntimeFixture):
         self.assertEqual(sum(admitted.values()), 2)
         self.assertTrue(all(count <= 1 for count in admitted.values()))
         self.assertEqual(
-            sum(
-                result["code"] == "network_quota_exceeded"
-                for result in results
-            ),
+            sum(result["code"] == "pool_quota_exceeded" for result in results),
             2,
         )
         self.assertEqual(self.calls(), 2)

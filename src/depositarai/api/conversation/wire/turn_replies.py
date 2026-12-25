@@ -104,11 +104,11 @@ class TurnResponse(StrictModel):
     )
     search: RetrievalResponse | None = None
     reason: Reason = "none"
-    # Nobody may store the words of this message: see TurnContext.private.
+    # Log the turn without its question or conditions. See TurnContext.private.
     # Remove after 2027-03-31: old APIs reply with private.
-    do_not_log: bool = Field(
+    log_without_question: bool = Field(
         default=False,
-        validation_alias=AliasChoices("do_not_log", "private"),
+        validation_alias=AliasChoices("log_without_question", "private"),
         exclude_if=lambda value: not value,
     )
     notice_details: NoticeDetails | None = Field(
@@ -196,7 +196,7 @@ OVERVIEW_PUBLISHER_HEADER = "X-Depositar-Overview-Publishers"
 
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {
-    "do_not_log": True,
+    "log_without_question": True,
     "plan": True,
     "catalog_record_id": True,
     "search": {

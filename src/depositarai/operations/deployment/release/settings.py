@@ -259,13 +259,13 @@ def stored(name, data):
 
 
 def _release_values(namespace, folder, options):
-    # Remove after 2027-03-31: move stored overrides before applying options.
-    stored = Path(folder, "values.json")
+    # Remove after 2027-03-31: the installed values and the options can still
+    # use old names.
+    stored, installed = Path(folder, "values.json"), None
     if stored.exists():
-        previous = strict_json(stored.read_bytes())
-        stored.write_bytes(canonical_json(migrate(previous)))
-    # Remove after 2027-03-31: files and --set can still use old names.
-    values = migrate(merged_values(namespace, options))
+        installed = migrate(strict_json(stored.read_bytes()))
+        stored.write_bytes(canonical_json(installed))
+    values = migrate(merged_values(namespace, options), installed)
     Path(folder, "normalized.json").write_bytes(canonical_json(values))
     return values
 

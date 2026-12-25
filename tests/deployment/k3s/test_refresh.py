@@ -2008,7 +2008,7 @@ class LegacyRecipeRefreshTests(RefreshFixture):
         self.rows[0]["title"] = "Revised first title"
         self.rows[1]["notes"] = "Revised second dataset notes"
         with self.assertRaisesRegex(
-            catalog_errors.CatalogBuildError, "catalog_new_vectors_limit"
+            catalog_errors.CatalogBuildError, "catalog_datasets_to_embed_limit"
         ):
             self.run_window()
 

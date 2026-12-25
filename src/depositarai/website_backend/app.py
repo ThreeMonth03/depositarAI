@@ -408,7 +408,9 @@ def _record_turn(
         and result["reason"] in {"off_topic", "distress"}
     ):
         result["search_anyway"] = sessions.search_anyway_token(
-            session, payload.query, judged=not upstream_result.do_not_log
+            session,
+            payload.query,
+            judged=not upstream_result.log_without_question,
         )
     if session.version == payload.version:
         add_turn_metadata(

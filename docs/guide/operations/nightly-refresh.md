@@ -45,7 +45,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | --- | --- |
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
-| `catalog_new_vectors_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
+| `catalog_datasets_to_embed_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
 | Anything else, and the record has a `pending` slot | [Finish the refresh](recovery.md#finish-an-interrupted-refresh). |
 
 `stage` in the log says how far it came, and `seconds` how long each step took. These are the steps
@@ -217,6 +217,7 @@ now, you need only `REFRESH_ROOT`, and none of the steps of a release:
     sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c '
       PATH=/usr/local/bin:$PATH
       check=$(sed -n "s/^ExecStart=//p" ~/.config/systemd/user/depositarai-k3s-visibility.service)
+      check=${check%check-visibility}
       eval "${check%check} add --dataset-id \"\$1\""' _ "${dataset_id:?}"
     ```
 

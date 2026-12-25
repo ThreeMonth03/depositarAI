@@ -73,7 +73,8 @@ end
 
 local QUOTA_CODES = {
     Global = "global_quota_exceeded",
-    Network = "network_quota_exceeded",
+    -- Remove after 2027-03-31: open pages still read pool_quota_exceeded.
+    Network = "pool_quota_exceeded",
     Individual = "guest_quota_exceeded",
 }
 

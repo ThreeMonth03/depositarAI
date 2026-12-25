@@ -162,7 +162,7 @@ def _admit(bundle, donor, service):
         for row in bundle.documents
     )
     if misses > max(ALWAYS_ALLOWED, len(bundle.documents) // 20):
-        raise CatalogBuildError("catalog_new_vectors_limit")
+        raise CatalogBuildError("catalog_datasets_to_embed_limit")
     return misses
 
 

@@ -112,7 +112,7 @@ error page. A program gets JSON with `error.code`:
 | 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
 | 429 `rate_limited`, or 429 without a code | Browser check, or the office VM | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
-| 429 `guest_quota_exceeded`, `network_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
+| 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
 | 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the office VM | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
@@ -129,7 +129,7 @@ reference](../reference/api.md#when-it-fails).
 | Code | Whose searches | Usual limit in one hour | Setting in `entryPolicy` |
 | --- | --- | --- | --- |
 | `guest_quota_exceeded` | This visitor | 20 | `quota_per_guest` |
-| `network_quota_exceeded` | Everybody in the same network, for example a school | 60 | `quota_per_network` |
+| `pool_quota_exceeded` (later `network_quota_exceeded`) | Everybody in the same network, for example a school | 60 | `quota_per_network` |
 | `global_quota_exceeded` | All visitors together | 300 | `quota_global` |
 
 **The limit ends at the next full hour,** for everybody at the same time. `retry_after_seconds` in

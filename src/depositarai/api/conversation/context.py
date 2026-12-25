@@ -83,7 +83,7 @@ class TurnContext:
             message=message,
             timing_ms=self.timing,
             revision=self.settings.revision,
-            do_not_log=self.private,
+            log_without_question=self.private,
             **fields,
         )
         reply._verdicts = self.verdicts

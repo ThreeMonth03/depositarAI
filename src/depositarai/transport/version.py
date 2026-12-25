@@ -56,7 +56,7 @@ CHANGES = (
     "A condition edit can restore a search resolved by the website. "
     "A turn can offer earlier topics, newest first. A dataset question "
     "can point to one by number without running a search. "
-    "A turn uses do_not_log for the words that logs must omit. "
+    "A turn uses log_without_question for the words that logs must omit. "
     "Retrieval replies use api_version 1. The version endpoint reports "
     "free_text_search_answers separately from dataset_overview.",
 )
