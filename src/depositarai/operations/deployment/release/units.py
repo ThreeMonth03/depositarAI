@@ -191,6 +191,11 @@ def _show(name, *fields):
     return properties
 
 
+def is_on():
+    """Tell whether systemd starts the nightly refresh by itself."""
+    return _show(TIMER, "UnitFileState")["UnitFileState"] == "enabled"
+
+
 def switch_timers(action):
     """Enable or disable the nightly refresh and its hourly check."""
     _systemctl(action, "--now", TIMER, _timer(VISIBILITY))

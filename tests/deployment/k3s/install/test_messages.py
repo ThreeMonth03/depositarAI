@@ -42,6 +42,8 @@ OTHERS = {
     "Permission denied",
     "No space left on device",
     "local_tls_peer_invalid",
+    "invalid public metadata cache marker",
+    "the timer stays off until a comparison result names …",
 }
 
 
@@ -159,8 +161,9 @@ def test_each_message_of_the_release_script_is_explained():
     script = (ROOT / "scripts/operations/k3s-release.sh").read_text()
     stops = re.findall(r"\bstop ['\"]([A-Z][^'\"]*(?:'t [^\"]*)?)", script)
     assert len(stops) == script.count("stop '") + script.count('stop "H')
-    # Only a release with a nightly refresh can say this.
+    # Only somebody who starts the script without install can see these.
     stops.remove("Start the release as yourself, not as root.")
+    stops.remove("Start install instead.")
     for message in stops:
         assert any(covers(row, message) for row in RELEASE), message
 

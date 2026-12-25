@@ -210,8 +210,8 @@ for the refresh](../operations.md#on-a-site-from-install).
 
 - The refresh runs the code in `~/depositarAI`, and refuses to start if this isn't the version of
   the site. So start `install` on the same day as `git pull`.
-- `install` turns the timers off while it works. If it stops, start it again, or the next night has
-  no refresh.
+- While `install` works, no refresh starts. If it stops after a `git pull`, start it again, or the
+  next night has no refresh.
 - Nothing deletes the old catalogs in the folder `cache`. For 3,700 datasets, one has about 30 MB.
   [Make room](nightly-refresh.md#make-room-on-the-disk) before the disk is full.
 - With `refresh: {enabled: false}` in your settings, `install` turns the timers off.
@@ -222,8 +222,10 @@ for the refresh](../operations.md#on-a-site-from-install).
 There is one command for everything. Change `~/my-site.yaml`, and start `install` again. It
 changes only what is different and keeps the catalog. The site doesn't answer for a minute.
 
-A new version can read the metadata in another way. The next refresh then makes the new catalog.
-After a change under `site`, [make the catalog anew](#make-the-catalog-anew) yourself.
+A new version can read the metadata in another way. The next refresh then makes the new catalog. If
+you have more than 200 datasets, [you must agree
+first](nightly-refresh.md#after-a-version-that-fills-a-new-field). After a change under `site`,
+[make the catalog anew](#make-the-catalog-anew) yourself.
 
 ### Get a new version
 
@@ -247,6 +249,8 @@ python3 scripts/depositarai.py install ~/my-site.yaml
 ```
 
 - If you have added a setting that only the new version knows, take it out first.
+- If a refresh has already made a catalog that the old version can't read, `install` fails, and the
+  new version runs on. Then [make the catalog anew](#make-the-catalog-anew) with the old version.
 - Don't use `helm rollback`. After a [certificate has ended](#renew-the-certificates), `install`
   removes the programs and starts them anew, and Helm then knows no earlier version.
 - If the new version has brought a newer OpenSearch, the old one can't read the files of the index
@@ -271,14 +275,15 @@ python3 scripts/depositarai.py install ~/my-site.yaml
 ### Make the catalog anew
 
 You need this after a change under `site`, if the index is damaged, and if [the refresh asks for
-it](nightly-refresh.md#when-the-index-must-be-built-again). These commands remove the programs and
-the index, copy the metadata, and compute all vectors again. Nobody can search until they have
-ended. [Set the names](#set-the-names) first:
+it](nightly-refresh.md#when-the-index-must-be-built-again). These commands stop the refresh, remove
+the programs and the index, copy the metadata, and compute all vectors again. Nobody can search
+until they have ended. [Set the names](#set-the-names) first:
 
 ```sh
+systemctl --user stop 'depositarai-k3s-*'
 helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
 kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
-rm -rf "${site_folder:?}"/{index,cache}/* "$site_folder"/{catalog,refresh}.json
+sudo rm -rf "${site_folder:?}"/{index/*,cache,catalog.json,refresh.json}
 cd ~/depositarAI
 python3 scripts/depositarai.py install ~/my-site.yaml
 ```

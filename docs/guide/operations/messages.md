@@ -46,7 +46,10 @@ it goes on where it was. If it stops with the same message, look here:
 | `index_tls_…`, `local_tls_…`, `tls_certificate_invalid` | A certificate couldn't be read or made. [Install the programs](install.md#install-the-programs), because `openssl` may be missing. If it is there, the machine was too slow, so start again. If that doesn't help, a file is damaged. Then delete the folders `index`, `site` and `hop` in `private`, and the command makes them again. |
 | `the certificate of the index has ended` | The nightly refresh is on, so the command can't start the index anew by itself. [Replace the certificate](certificates.md#replace-an-ended-certificate-of-the-index), and start again. |
 | `the machine isn't prepared for the nightly refresh` | Type the last two commands of [Install Kubernetes](install.md#install-kubernetes), and start again. |
+| `another site here has the nightly refresh` | Only one site of a machine can have it. For the others, write `refresh: {enabled: false}`. If the other site is gone, turn its timers off with `systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer`, and start again. |
+| `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](install.md#make-the-catalog-anew). |
 | `the timers of the refresh don't start` | The site runs, but without a refresh at night. The lines above the message say why. After you have repaired it, start `install` again. |
+| `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](install.md#make-the-catalog-anew) when nobody needs the search for some hours. |
 | `the nightly refresh has lost its refresh.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](install.md#make-the-catalog-anew). |
 | Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
 

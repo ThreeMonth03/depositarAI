@@ -71,8 +71,8 @@ def install(file):
     _require(folder, "storage.folder must name a folder of this machine")
     folder = Path(folder)
     own = agents.read(values["agents"]["folder"])
-    able = not refresh["enabled"] or nightly.prepared()
-    _require(able, "the machine isn't prepared for the nightly refresh")
+    if refresh["enabled"]:
+        nightly.require_prepared(folder)
     with private_io.locked_directory(folder) as lock:
         made = _prepare(folder, values, *own)
         manifest = made["identity"]["embeddingManifest"]
@@ -82,7 +82,6 @@ def install(file):
         if refreshed:
             _, ended = _index_certificate()
             _require(not ended, "the certificate of the index has ended")
-            units.switch_timers("disable")
             record = catalog.read(folder, nightly.SETTINGS)["seed"]
         else:
             if _take_back(folder):
@@ -114,6 +113,8 @@ def install(file):
             first = {**record, "revision": revision}
             embedding, files = _builders(manifest)[1], refresh["files"]
             nightly.turn_on(folder, NAMESPACE, first, embedding, files)
+        elif nightly.holder() == folder:
+            units.switch_timers("disable")
     print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
 
@@ -303,7 +304,8 @@ def _release(folder, made, file, lock, refresh="", *, only_check=False):
         [*script, RELEASE, NAMESPACE, refresh, "-f", values, "-f", file],
         cwd=inputs.ROOT,
         check=False,
-        env={"K3S_IMAGE_STORE": "/var/lib/rancher/k3s", **os.environ},
+        env={"K3S_IMAGE_STORE": "/var/lib/rancher/k3s", **os.environ}
+        | {"SITE_LOCK": str(lock)},
         # The folder stays locked until the release ends, also without us.
         pass_fds=(lock,),
     )

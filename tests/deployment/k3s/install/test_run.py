@@ -112,6 +112,7 @@ class Machine:
         self.fails = False
         self.unpublished = False  # main has no images of this commit yet
         self.no_manager = False  # systemd doesn't run for this user
+        self.image = IMAGE  # of the model for the vectors in this version
         self.timers = False  # whether those of the refresh are on
         self.refused = None  # the object that Kubernetes doesn't take
         self.days = 0  # so far in the future is the command
@@ -128,13 +129,14 @@ class Machine:
         if words[0] == "openssl" and "-days" in words:
             place = words.index("-days") + 1
             words[place] = str(int(words[place]) + self.days)
-        if {"openssl", "kubeconform", "template", sys.executable} & {*words}:
+        # This one starts the timers, so it has a stand-in too.
+        if nightly.RELEASE in words:
+            words = ["refresh_units", *words]
+        elif {"openssl", "kubeconform", "template", sys.executable} & {*words}:
             return self.real(words, **options)
         if words[0] == "bash":
             words = words[1:]
         name = Path(words[0]).stem.replace("-", "_")
-        if words[0] == sys.executable:
-            name = "refresh_units"
         answer = getattr(self, f"{name}_")(words, options)
         status = answer if isinstance(answer, int) else 0
         return subprocess.CompletedProcess(words, status, answer)
@@ -145,17 +147,30 @@ class Machine:
         return f"admin:$2y$12${'h' * 53}\n\n"
 
     def refresh_units_(self, words, options):
-        """Read the settings as the refresh does, and start its first timer."""
-        assert words[3:5] == [nightly.RELEASE, "--refresh-units"]
+        """Check the settings and the image, and start the first timer."""
+        assert words[4:6] == [nightly.RELEASE, "--refresh-units"]
         file = Path(words[-1])
         settings = json.loads(file.read_text())
         units.require_absolute_paths(settings)
         assert settings["environment"].items() <= options["env"].items()
-        assert (file.parent / units.COMPARED).read_text() == DIGEST
-        self.timers = not self.no_manager
-        return int(self.no_manager)
+        # Without this record, a timer would run that nobody turns off.
+        assert (file.parent / STATE).exists()
+        if self.no_manager or self.image.partition("@")[2] != (
+            (file.parent / units.COMPARED).read_text()
+        ):
+            return 1
+        rendered = units.render_units(inputs.ROOT, Path(words[-2]), file)
+        directory = units.user_unit_directory()
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / units.SERVICE).write_bytes(rendered[units.SERVICE])
+        self.timers = True
+        self.before()
+        return 0
 
     def systemctl_(self, words, _options):
+        if words[3] == "show":
+            state = "enabled" if self.timers else "disabled"
+            return f"UnitFileState={state}\n".encode()
         assert words[-2:] == [units.TIMER, units._timer(units.VISIBILITY)]
         self.timers = words[3] == "enable"
         return b""
@@ -251,16 +266,15 @@ class Machine:
             words.remove("--pull-only")
         assert words[1] == "--only-given"
         # The folder stays locked as long as this program runs.
-        assert options["pass_fds"]
+        [lock] = options["pass_fds"]
+        assert options["env"]["SITE_LOCK"] == str(lock)
         made = json.loads(Path(words[6]).read_text())
         if self.fails or self.unpublished:
             return 1
         if only_check:
             self.checks.append(made)
             return 0
-        # A release refuses to start while the refresh can start.
         root = words[4]
-        assert not (root and self.timers)
         assert (Path(words[6]).parent / STATE).exists() == bool(root)
         # Helm refuses another release while one is pending.
         assert self.helm[-1:] in ([], ["deployed"])
@@ -275,7 +289,8 @@ class Machine:
         for name in services:
             spec = {"clusterIP": "172.20.0.2", "selector": {SLOT: "seed"}}
             self.objects["service", name] = {"spec": spec}
-        container = {"image": IMAGE, "env": [{"name": "A", "value": "1"}]}
+        env = [{"name": "A", "value": "1"}]
+        container = {"image": self.image, "env": env}
         spec = {"template": {"spec": {"containers": [container]}}}
         self.objects["deployment", services[1]] = {"spec": spec}
         self.objects["persistentvolumeclaim", "catalog"] = {}
@@ -295,10 +310,15 @@ class Machine:
 
     def build(self, folder, record, peers, embedding, _searched=None):
         assert peers == ["172.20.0.2", "172.20.0.2"]
+        # The model of the version before still runs at this moment.
         model = embedding["services"]["ollama-embedding"]
         assert model == {"image": IMAGE, "environment": {"A": "1"}}
         work = folder / "build" / record["bundle_id"]
         work.mkdir(exist_ok=True)
+        # The vectors stay, also if a later version has another image.
+        if not (work / catalog.SERVICE).exists():
+            service = json.dumps({"embedding": embedding})
+            inputs.write(work / catalog.SERVICE, service)
         binding = {"index": f"index-{record['bundle_id'][0]}"}
         (work / BINDING_NAME).write_text(json.dumps(binding))
         (work / SECRET_NAME).write_text(record["bundle_id"])
@@ -336,7 +356,12 @@ def machine(file, tmp_path):
     # Some systems let the group change every new file.
     before = os.umask(0o002)
     with (
-        patch.dict(os.environ, DEPOSITAR_SITE=site, KUBECONFIG="fixture"),
+        patch.dict(
+            os.environ,
+            DEPOSITAR_SITE=site,
+            KUBECONFIG="fixture",
+            XDG_CONFIG_HOME=str(tmp_path / "config"),
+        ),
         patch.object(subprocess, "run", side_effect=machine.run),
         patch.object(inputs, "import_embedding"),
         patch.object(nightly, "LINGER", tmp_path),
@@ -1167,17 +1192,72 @@ def test_the_settings_turn_the_refresh_off(machine, folder, refreshed):
     assert machine.releases[-1][0][2] == str(folder) and not machine.timers
 
 
-def test_a_machine_that_cannot_start_the_timers_says_so(
-    machine, folder, refreshed
-):
+def test_a_machine_that_cannot_start_the_timers_says_so(machine, refreshed):
     """The site runs then, and the next run tries the timers again."""
     machine.no_manager = True
     for _ in range(2):
         status, _, err = invoke(refreshed)
         assert status == 1 and "the timers of the refresh don't start" in err
-        assert machine.helm[-1] == "deployed"
-        assert not (folder / STATE).exists()
+        assert machine.helm[-1] == "deployed" and not machine.timers
     machine.no_manager = False
+    installed(refreshed)
+    assert machine.timers
+
+
+@pytest.mark.parametrize("switch", [REFRESH, OFF])
+def test_a_release_that_fails_leaves_the_timers_on(machine, refreshed, switch):
+    """For example, a night broke off, and its slot is still pending."""
+    installed(refreshed)
+    refreshed.write_text(refreshed.read_text().replace(REFRESH, switch))
+    machine.fails = True
+    assert invoke(refreshed)[0] == 1 and machine.timers
+    machine.fails = False
+    installed(refreshed)
+    assert machine.timers == (switch == REFRESH)
+
+
+def test_a_run_that_broke_off_leaves_no_timer_that_nobody_turns_off(
+    machine, folder, refreshed
+):
+    """The command ends as soon as systemd has the first timer."""
+
+    def end():
+        if machine.timers:
+            raise KeyboardInterrupt
+
+    machine.before = end
+    assert invoke(refreshed)[0] == 130 and machine.timers
+    machine.before = lambda: None
+    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
+    installed(refreshed)
+    assert not machine.timers and (folder / STATE).exists()
+
+
+def test_vectors_of_another_image_keep_the_refresh_off(
+    machine, folder, refreshed
+):
+    """A refresh would mix the vectors of both images in one index."""
+    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
+    installed(refreshed)
+    machine.image = "ollama@sha256:" + "5" * 64
+    refreshed.write_text(refreshed.read_text().replace(OFF, REFRESH))
+    for _ in range(2):
+        status, _, err = invoke(refreshed)
+        assert status == 1 and "the timers of the refresh don't start" in err
+        assert machine.helm[-1] == "deployed" and not machine.timers
+        assert (folder / units.COMPARED).read_text() == DIGEST
+
+
+def test_two_sites_never_share_the_timers(machine, folder, refreshed):
+    """The units have fixed names, so the second site would take them away."""
+    installed(refreshed)
+    unit = units.user_unit_directory() / units.SERVICE
+    unit.write_text(unit.read_text().replace(str(folder), "/srv/library"))
+    machine.releases.clear()
+    machine.changes.clear()
+    reason = "another site here has the nightly refresh"
+    assert reason in refused(refreshed, machine)
+    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
     installed(refreshed)
     assert machine.timers
 

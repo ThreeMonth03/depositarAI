@@ -42,12 +42,11 @@ arguments=("$@") only_given='' pull_only=''
 release=${1:?release name} namespace=${2:?namespace}
 refresh_root=${3?refresh root, or an empty string without a refresh}
 shift 3
-# The unit of the release has this folder. install runs as the owner of the lock.
+# The unit of the release has this folder.
 if [[ -n $refresh_root && -z $only_given && -z ${STATE_DIRECTORY-} ]]; then
   user=$(id -u)
   [[ $user != 0 ]] || stop 'Start the release as yourself, not as root.'
-  exec python3 -B -m depositarai.operations.deployment.release.start \
-    "${arguments[@]}"
+  exec python3 -B -m depositarai.operations.deployment.release.start "${arguments[@]}"
 fi
 export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?}
 scope=(--namespace "$namespace")
@@ -74,13 +73,14 @@ set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
 
 slot_check=()
 if [[ -z $pull_only && -n $refresh_root ]]; then
-  "${transaction[@]}" --check-refresh-units "$refresh_root"
+  # With the lock of install, no refresh can start, and its timers may stay on.
+  [[ -z $only_given ]] || flock --nonblock "${SITE_LOCK-}" || stop 'Start install instead.'
+  [[ -n $only_given ]] || "${transaction[@]}" --check-refresh-units "$refresh_root"
   K3S_INCUMBENT_REVISION=$(jq -r '.sourceRevision //
     error("Helm names no running commit")' "$work/installed.json")
   export K3S_INCUMBENT_REVISION K3S_INCUMBENT_CHART=$work/deploy/k3s/chart
   git archive "$K3S_INCUMBENT_REVISION" deploy/k3s/chart | tar -x -C "$work"
-  slot=$("${preflight[@]}" --active-refresh-slot "$refresh_root") ||
-    stop "$slot"
+  slot=$("${preflight[@]}" --active-refresh-slot "$refresh_root") || stop "$slot"
   slot=$(jq -er .slot <<< "$slot")
   set -- "$@" --set-string "cutover.refreshSlot=$slot"
   slot_check=(--refresh-root "$refresh_root")

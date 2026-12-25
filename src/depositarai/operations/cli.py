@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from contextlib import suppress
@@ -54,6 +55,12 @@ MODULES = {
         "depositarai.trace.cli",
         "inspect, export, replay or delete recorded searches",
     ),
+}
+# What the settings of the refresh say about the site. The rest of a site is
+# checked where it is read.
+SITE_NAMES = {
+    "SITE_NAMESPACE": r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?",
+    "DEPOSITAR_SITE": r"(\{[^\x00-\x1f]*\})?",
 }
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
@@ -482,13 +489,23 @@ def _run_k3s_notice(options):
 def _name_site(arguments):
     """Let a command of the refresh work on the site that its settings name.
 
-    The modules read these variables when they load. If the settings can't be
-    read, the command itself says so.
+    The modules read these two variables when they load. No other one counts,
+    because root can start the command too. If the settings can't be read, the
+    command itself says so.
     """
     for argument in arguments:
-        with suppress(OSError, ValueError, AttributeError, TypeError):
-            settings = json.loads(Path(argument).read_bytes())
-            os.environ.update(settings.get("environment", {}))
+        with suppress(OSError, ValueError, LookupError, TypeError):
+            named = json.loads(Path(argument).read_bytes())["environment"]
+            break
+    else:
+        return
+    for name, form in SITE_NAMES.items():
+        value = named.get(name) if isinstance(named, dict) else None
+        if not isinstance(value, str) or not re.fullmatch(form, value):
+            raise SystemExit(
+                f"The settings of the refresh have a wrong {name}."
+            )
+        os.environ[name] = value
 
 
 def _run_module(command, arguments):

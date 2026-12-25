@@ -105,20 +105,21 @@ name of the slot may differ. If you built the site again, there is nothing to co
 
 k3s starts everything by itself, and some minutes later visitors can search. **So show the
 [maintenance page](release.md#show-the-maintenance-page) before you turn the machine off, or as
-soon as you see that it was off.** Leave it on until the first four of these are done:
+soon as you see that it was off.** Leave it on until the first five of these are done:
 
 1. [What is too old is deleted](visitor-data.md#after-a-time-offline). This comes first, because old
    data must not be used or collected again.
 2. The node is `Ready`, and all Pods are `Running` with two equal numbers.
 3. The claims of the index and of both Redis stores have the same volumes as before.
-4. [What is running](#see-what-is-running) is what you wrote down in the [site
+4. The record of the refresh has no `pending` slot. It has one if the machine went down during a
+   refresh. Then [finish this refresh](#finish-an-interrupted-refresh), or the next check fails.
+5. [What is running](#see-what-is-running) is what you wrote down in the [site
    record](#the-site-record), and the [check of the
    refresh](nightly-refresh.md#check-it-without-running-it) passes.
-5. Take the page off, and search at once. If there are no results, show it again. [The
+6. Take the page off, and search at once. If there are no results, show it again. [The
    check](alarms.md#read-both-checks) of the office VM must say `ok`.
 
-If the machine went down during a refresh, also look for a `pending` slot, as in the next part. If
-you had turned off the timer of the refresh, turn it on now.
+If you had turned off the timer of the refresh, turn it on now.
 
 ## Finish an interrupted refresh
 

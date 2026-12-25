@@ -46,6 +46,7 @@ objects() { # Everything that a second run must leave alone, with its version
 }
 
 open_site() {
+  pkill -f 'port-forward --address' || true
   (follow 'Open a way to the site' > /dev/null 2>&1) &
   trap 'pkill -f "port-forward --address" || true' EXIT
 }
@@ -95,10 +96,10 @@ stand_ins() {
   local address folder=$HOME/stand-ins
   mkdir -p "$folder"
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Stand-in' \
-    -addext 'subjectAltName=DNS:ckan.example.org' \
+    -addext 'subjectAltName=DNS:ckan.example.org,DNS:second.example.org' \
     -keyout "$folder/key.pem" -out "$folder/certificate.pem" 2> /dev/null
   cat /etc/ssl/certs/ca-certificates.crt "$folder/certificate.pem" > "$folder/trusted.pem"
-  echo '127.0.0.1 ckan.example.org' | sudo tee -a /etc/hosts
+  echo '127.0.0.1 ckan.example.org second.example.org' | sudo tee -a /etc/hosts
   sudo sysctl --write net.ipv4.ip_unprivileged_port_start=443
   address=$(ip -4 -json route get 1.1.1.1 | jq -r '.[0].prefsrc')
   (ours stand_ins "$folder" "$address" > "$folder/log" 2>&1) &
@@ -394,6 +395,7 @@ another_name() { # A site can have any name, for example the one of a library.
   # A new version leaves the visitors with the catalog of the night.
   follow 'Start the installation'
   search 海龜
+  another_catalog
   remove
 }
 
@@ -418,6 +420,24 @@ night() { # A dataset changes, and the refresh brings it into the search.
     and .diff == {added: 0, missing: 0, changed: 4}'
   jq --exit-status '.status == "refreshed"' /var/lib/depositarai-refresh-status/last-run.json
   search 海龜
+}
+
+another_catalog() { # The site reads a second CKAN site, after nights with the first one.
+  local settings=$site_folder/refresh-settings.json
+  sed --in-place -e 's|https://ckan.example.org|https://second.example.org|' \
+    -e 's|organization:parks|organization:roads|' "$HOME/my-site.yaml"
+  # Without the commands of the page, the site and its nights stay as they are.
+  refused 'invalid public metadata cache marker' "$HOME/my-site.yaml"
+  search 海龜
+  systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer
+  follow 'Make the catalog anew'
+  search | tee "$HOME/second.log"
+  grep -q 'https://second.example.org/dataset/' "$HOME/second.log"
+  systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer
+  unit depositarai-k3s-visibility.service | tee "$HOME/night.log"
+  tail -n 1 "$HOME/night.log" | grep '"status": "checked"'
+  ours refresh_now "$settings" | tee "$HOME/night.log"
+  tail -n 1 "$HOME/night.log" | jq --exit-status '.status == "unchanged"'
 }
 
 outside() { # Only what listened before the installation may listen now.

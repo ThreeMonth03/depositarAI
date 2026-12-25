@@ -98,15 +98,16 @@ serving_api | diff "$SAVED_API" - && echo "The same API gets the searches."
 
 ## 主機重新啟動之後
 
-k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請在關機之前顯示[維護頁](release.md#show-the-maintenance-page)，或在發現主機曾經關機時立即顯示。** 完成下列前四項之後，才能關閉維護頁：
+k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請在關機之前顯示[維護頁](release.md#show-the-maintenance-page)，或在發現主機曾經關機時立即顯示。** 完成下列前五項之後，才能關閉維護頁：
 
 1. 確認[超過保存期限的資料已經刪除](visitor-data.md#after-a-time-offline)。這一項必須最先完成，以免舊資料再次被使用或收集。
 2. 確認節點的狀態為 `Ready`，所有 Pod 都是 `Running`，而且 `READY` 的兩個數字相同。
 3. 確認索引和兩個 Redis 使用的磁碟區與先前相同。
-4. 確認[網站的執行狀態](#see-what-is-running)與[網站紀錄](#the-site-record)相符，而且[更新的檢查](nightly-refresh.md#check-it-without-running-it)通過。
-5. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。辦公室 VM 的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
+4. 確認更新的狀態檔中沒有 `pending` 的 slot。如果主機在更新期間關機，就會留下這種 slot。請先[完成這次更新](#finish-an-interrupted-refresh)，否則下一項檢查不會通過。
+5. 確認[網站的執行狀態](#see-what-is-running)與[網站紀錄](#the-site-record)相符，而且[更新的檢查](nightly-refresh.md#check-it-without-running-it)通過。
+6. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。辦公室 VM 的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
 
-如果主機在更新期間關機，請依照下一節檢查是否有 `pending` 的 slot。如果先前停止了更新的排程，現在重新啟用。
+如果先前停止了更新的排程，現在重新啟用。
 
 <a id="finish-an-interrupted-refresh"></a>
 
@@ -271,4 +272,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 9cdd3b779705 -->
+<!-- English: 2a380be8316e -->

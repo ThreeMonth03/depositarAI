@@ -8,6 +8,7 @@ import os
 import pwd
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 from depositarai.operations.catalog import execution, vectors
@@ -24,10 +25,20 @@ RELEASE = "depositarai.operations.deployment.release.run"
 LINGER = Path("/var/lib/systemd/linger")
 
 
-def prepared():
-    """Tell whether the timers can always run, and say how a night was."""
+def require_prepared(folder):
+    """Refuse a machine on which the timers can't always run for this site."""
     lingers = (LINGER / pwd.getpwuid(os.getuid()).pw_name).exists()
-    return lingers and os.access(status.STATUS_FILE.parent, os.W_OK)
+    able = lingers and os.access(status.STATUS_FILE.parent, os.W_OK)
+    _require(able, "the machine isn't prepared for the nightly refresh")
+    others = holder() not in (None, folder)
+    _require(not others, "another site here has the nightly refresh")
+
+
+def holder():
+    """Return the folder of the site whose refresh is on, or None."""
+    if not (units.user_unit_directory() / units.SERVICE).exists():
+        return None
+    return units.installed_refresh()[1].parent if units.is_on() else None
 
 
 def turn_on(folder, namespace, record, embedding, files):
@@ -57,9 +68,15 @@ def turn_on(folder, namespace, record, embedding, files):
         "files": files,
     }
     execution.write_record(folder, SETTINGS, value, replace=True)
-    # This release brought the image, so nobody has to compare its vectors.
-    image = embedding["services"]["ollama-embedding"]["image"]
-    inputs.write(folder / units.COMPARED, image.rpartition("@")[2])
+    if not (folder / STATE).exists():
+        # The image that made the vectors, which can be older than this one
+        made = catalog.read(work, catalog.SERVICE)["embedding"]["services"]
+        image = made["ollama-embedding"]["image"]
+        inputs.write(folder / units.COMPARED, image.rpartition("@")[2])
+        uid = get(namespace, "service", API, output="jsonpath={.metadata.uid}")
+        active = {**seed, "slot": "seed"}
+        state = {"active": active, "service_uid": uid.decode()}
+        execution.write_record(folder, STATE, state)
     python = sys.executable
     ended = subprocess.run(
         [python, "-B", "-m", RELEASE, "--refresh-units"]
@@ -68,12 +85,11 @@ def turn_on(folder, namespace, record, embedding, files):
         check=False,
         env={**os.environ, "PYTHONPATH": "src", **site},
     )
+    if ended.returncode:
+        # A refresh would mix the vectors of two images.
+        with suppress(ValueError):
+            units.switch_timers("disable")
     reason = "the timers of the refresh don't start. The lines above say why"
     _require(not ended.returncode, reason)
-    if not (folder / STATE).exists():
-        uid = get(namespace, "service", API, output="jsonpath={.metadata.uid}")
-        active = {**seed, "slot": "seed"}
-        state = {"active": active, "service_uid": uid.decode()}
-        execution.write_record(folder, STATE, state)
     units.switch_timers("enable")
     print(f"The site reads its catalog again every day at {START:%H:%M} UTC.")

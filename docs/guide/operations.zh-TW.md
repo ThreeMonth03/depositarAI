@@ -144,7 +144,7 @@ REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
 as_refresh() { (cd ~/depositarAI && "$@"); }
 ```
 
-文件中寫 `make release` 的地方，請改為[執行 `install`](operations/install.md#start-the-installation)（英文）。它會先停止更新的排程，完成後再重新啟用。
+文件中寫 `make release` 的地方，請改為[執行 `install`](operations/install.md#start-the-installation)（英文）。執行期間不會開始更新，因此不必先停止更新的排程。
 
 更新的程式碼必須與網站的版本相同，否則當晚不會更新。因此執行 `git pull` 之後，請在同一天執行 `install`。如果 `install` 中途停止，請再執行一次，否則當晚也不會更新。
 
@@ -239,4 +239,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms.zh-TW.md#get-the-alarms-by-e-mail)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: c9d9df711fc1 -->
+<!-- English: 5834ccc5d187 -->

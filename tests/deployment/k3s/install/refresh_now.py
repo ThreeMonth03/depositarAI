@@ -14,6 +14,8 @@ from pathlib import Path
 
 
 def main(settings):
+    # As its service does it, which gives nobody else a right to its files
+    os.umask(0o077)
     # As the command of the timer does it, before the modules load
     os.environ.update(json.loads(Path(settings).read_bytes())["environment"])
     from depositarai.operations.deployment.refresh import export, run

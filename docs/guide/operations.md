@@ -167,8 +167,8 @@ as_refresh() { (cd ~/depositarAI && "$@"); }
 ```
 
 Where a page says `make release`, start
-[`install`](operations/install.md#start-the-installation). It turns the timers of the refresh off,
-and on again at its end.
+[`install`](operations/install.md#start-the-installation). You don't have to turn off a timer for
+it, because no refresh can start while it works.
 
 The refresh does nothing if its code isn't the version of the site. So start `install` on the same
 day as `git pull`. If `install` stops, start it again, or the next night has no refresh.
