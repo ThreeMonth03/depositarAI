@@ -27,7 +27,7 @@ from depositarai.private_files import (
 
 from . import formats as format_contract
 from . import resources as resource_contract
-from . import spatial
+from . import spatial, steps
 from .choices import CHOICES, group_by_values
 from .codec import (
     RecordedEmbeddingIdentity,
@@ -53,11 +53,9 @@ from .policy import (
     CATALOG_VIRTUAL_HOST,
     INFERRED_CONDITION_ROWS,
     MAX_DOCUMENTS,
-    MAX_INFERRED_REGIONS,
     SHA256_RE,
     bundle_recipe_version,
     catalog_label,
-    derived_coverage,
     inferred_region_text,
     valid_bundle_builder,
 )
@@ -764,14 +762,7 @@ def _validate_source_and_corpus(
     if (
         not isinstance(corpus, Mapping)
         or set(corpus)
-        - {
-            "inferred_language",
-            "inferred_county",
-            "inferred_regions",
-            "extent",
-            "spatial_issues",
-            "derived_coverage",
-        }
+        - {"extent", "spatial_issues", *(step.field for step in steps.STEPS)}
         != _CORPUS_KEYS
         or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
         or corpus.get("visibility") != "public"
@@ -866,47 +857,10 @@ def _validate_context_resources(
             )
 
 
-_INFERRED_REGION_FORMATS = {
-    "place": re.compile(r"[㐀-鿿\U00020000-\U000323af]{2,40}"),
-    "county": re.compile(r"[㐀-鿿]{2}[縣市]"),
-    "town": re.compile(r"[㐀-鿿\U00020000-\U000323af]{1,5}[鄉鎮市區]"),
-    "county_code": re.compile(r"[0-9]{5}"),
-    "town_code": re.compile(r"[0-9]{8}"),
-    "source": re.compile(r"title|notes"),
-}
-
-
-def _valid_region(region, corpus):
-    return (
-        isinstance(region, dict)
-        and region.keys() == _INFERRED_REGION_FORMATS.keys()
-        and all(
-            isinstance(region[key], str) and pattern.fullmatch(region[key])
-            for key, pattern in _INFERRED_REGION_FORMATS.items()
-        )
-        and isinstance(corpus.get(region["source"]), str)
-        and region["place"] in corpus[region["source"]]
-    )
-
-
 def _validate_region_projection(corpus, document):
     if "inferred_regions" not in corpus:
         return
-    regions = corpus["inferred_regions"]
-    if (
-        not isinstance(regions, list)
-        or not 1 <= len(regions) <= MAX_INFERRED_REGIONS
-        or not all(_valid_region(region, corpus) for region in regions)
-    ):
-        raise BundleError("inferred regions are invalid")
-    codes = [region["town_code"] for region in regions]
-    if (
-        codes != sorted(set(codes))
-        or len({(r["county_code"], r["county"], r["source"]) for r in regions})
-        != 1
-    ):
-        raise BundleError("inferred regions disagree on scope")
-    prefix = inferred_region_text(regions)
+    prefix = inferred_region_text(corpus["inferred_regions"])
     for field in ("important_content", "content"):
         if document[field] != prefix and not document[field].startswith(
             prefix + " "
@@ -940,41 +894,38 @@ def _validate_extent(source, corpus, verify_membership):
             )
         if _exact_json_equal(extent, expected):
             return (expected, issues) if "spatial_issues" in corpus else None
-    except ValueError:
+    except (KeyError, TypeError, ValueError):
         pass
     raise BundleError("catalog extent disagrees with the sealed source")
 
 
-def _validate_inferred_conditions(source, corpus, verified, *, required):
-    fields = ("inferred_county", "inferred_language")
-    if not required and not any(field in corpus for field in fields):
+def _validate_steps(source, corpus, verified, recipe_version):
+    """Run the steps again on the source, and compare what they add."""
+    # A catalog without a version may be older than the steps.
+    fields = [
+        step.field
+        for step in steps.STEPS
+        if step.field in corpus or step.since <= (recipe_version or 0)
+    ]
+    if not fields:
         return
     try:
         _, _, expected = normalize_package(
-            source, {}, shape_codes=(), verified_spatial=verified
+            source,
+            {},
+            shape_codes=(),
+            verified_spatial=verified,
+            recipe_version=recipe_version or 1,
         )
     except MetadataError as exc:
         raise BundleError("sealed source metadata is invalid") from exc
     for field in fields:
-        if (required or field in corpus) and (
-            corpus.get(field) != expected.get(field)
-            or (field in corpus) != (field in expected)
+        if (field in corpus) != (field in expected) or not _exact_json_equal(
+            corpus.get(field), expected.get(field)
         ):
             raise BundleError(
                 field.replace("_", " ") + " disagrees with source"
             )
-    if "inferred_county" in corpus and corpus.get("extent") != spatial.UNKNOWN:
-        raise BundleError("inferred county disagrees with catalog metadata")
-
-
-def _validate_derived_coverage(corpus):
-    if "derived_coverage" not in corpus:
-        return
-    period = corpus["derived_coverage"]
-    if not isinstance(period, dict) or not _exact_json_equal(
-        period, derived_coverage(corpus)
-    ):
-        raise BundleError("catalog derived coverage disagrees with metadata")
 
 
 def _bound_row(
@@ -984,7 +935,7 @@ def _bound_row(
     context_line: bytes,
     *,
     verify_membership: bool,
-    require_inferred_conditions: bool,
+    recipe_version: Optional[int],
 ) -> tuple[
     dict[str, Any], list[dict[str, Any]], Mapping[str, Any], Mapping[str, Any]
 ]:
@@ -993,12 +944,9 @@ def _bound_row(
     )
     source_id, source_resources = _validate_source_and_corpus(source, corpus)
     _validate_dataset_identity(source_id, corpus, document)
-    _validate_region_projection(corpus, document)
     verified_spatial = _validate_extent(source, corpus, verify_membership)
-    _validate_inferred_conditions(
-        source, corpus, verified_spatial, required=require_inferred_conditions
-    )
-    _validate_derived_coverage(corpus)
+    _validate_steps(source, corpus, verified_spatial, recipe_version)
+    _validate_region_projection(corpus, document)
     enrichment, contexts = _validated_enrichment(context_row, document)
     _validate_context_resources(
         document["url"], contexts, corpus, source_resources
@@ -1290,7 +1238,6 @@ def _condition_entry(
         corpus.get("bbox"), dict
     ):
         raise BundleError("condition metadata shape is invalid")
-    inferred = corpus.get("inferred_language")
     return MappingProxyType(
         {
             "temporal": MappingProxyType(dict(corpus["temporal"])),
@@ -1302,26 +1249,16 @@ def _condition_entry(
                 else {}
             ),
             "spatial_issues": tuple(corpus.get("spatial_issues", ())),
-            **(
-                {"inferred_county": code}
-                if (code := corpus.get("inferred_county"))
-                else {}
-            ),
-            **(
-                {
-                    "derived_coverage": MappingProxyType(
-                        corpus["derived_coverage"]
-                    )
-                }
-                if "derived_coverage" in corpus
-                else {}
-            ),
+            **{
+                step.field: spatial.freeze_extent(corpus[step.field])
+                for step in steps.STEPS
+                if step.field in corpus
+            },
             "resource_formats": tuple(corpus["resource_formats"]),
             **{
                 choice.name: _choice_labels(corpus, document, source, choice)
                 for choice in CHOICES
             },
-            "inferred_language": inferred,
             # Validates each resource as a mapping before names are read.
             "resource_evidence": _resource_evidence(corpus, contexts),
             "resource_names": tuple(
@@ -1349,6 +1286,7 @@ def _load_documents(
     manifest: Mapping[str, Any],
     *,
     verify_membership: bool,
+    recipe_version: Optional[int],
 ) -> tuple[
     tuple[Mapping[str, Any], ...],
     dict[str, Mapping[str, Any]],
@@ -1360,11 +1298,6 @@ def _load_documents(
     dataset_ids = set()
     dataset_id_digest = hashlib.sha256()
     summed_resource_count = 0
-    # Earlier bundles may predate these derivations. Check every stored label
-    # and also require completeness for bundles built with this recipe.
-    require_inferred_conditions = (
-        INFERRED_CONDITION_ROWS in manifest["normalization_counters"]
-    )
     for row_lines in zip(
         artifact_lines["source.jsonl.gz"],
         artifact_lines["corpus.v2.jsonl.gz"],
@@ -1374,7 +1307,7 @@ def _load_documents(
         document, contexts, corpus, source = _bound_row(
             *row_lines,
             verify_membership=verify_membership,
-            require_inferred_conditions=require_inferred_conditions,
+            recipe_version=recipe_version,
         )
         url = document["url"]
         dataset_id = document["dataset_id"]
@@ -1478,7 +1411,10 @@ class CatalogBundle:
             directory, manifest
         )
         documents, by_url, condition_metadata = _load_documents(
-            artifact_lines, manifest, verify_membership=verify_membership
+            artifact_lines,
+            manifest,
+            verify_membership=verify_membership,
+            recipe_version=recipe_version,
         )
         source_digest = hashlib.sha256()
         for line in artifact_lines[ARTIFACT_NAMES[0]]:

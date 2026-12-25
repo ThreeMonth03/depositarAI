@@ -9,9 +9,8 @@ from collections.abc import Mapping, MutableMapping
 from html.parser import HTMLParser
 from typing import Any, Optional
 
-from . import regions, resources
-from .language import infer_language
-from .policy import INFERRED_CONDITION_ROWS, derived_coverage
+from . import resources, steps
+from .policy import INFERRED_CONDITION_ROWS
 from .spatial import catalog_extent
 
 
@@ -505,23 +504,6 @@ def _resource_remarks(resources):
             yield _clean_text(remarks, "remarks", {}, "resource.remarks")
 
 
-def _add_inferred_language(package, corpus):
-    if package.get("language"):
-        return
-    files = (
-        resource[field]
-        for resource in corpus["resources"]
-        for field in ("name", "description")
-    )
-    remarks = _resource_remarks(package.get("resources") or ())
-    if inferred := infer_language(
-        corpus["title"],
-        corpus["notes"],
-        (corpus["remarks"], *files, *remarks),
-    ):
-        corpus["inferred_language"] = inferred
-
-
 def normalize_package(
     package: Any,
     counters: MutableMapping[str, Any],
@@ -529,6 +511,7 @@ def normalize_package(
     shape_codes=None,
     verified_spatial=None,
     geometry_fallback_ids=None,
+    recipe_version=None,
 ) -> tuple[str, str, dict[str, Any]]:
     dataset_id, slug, dataset_url = package_identity(package, counters)
 
@@ -651,63 +634,35 @@ def normalize_package(
         "state": "active",
         "dataset_type": "dataset",
     }
-    if inferred_regions := regions.infer_regions(
-        corpus["title"], corpus["notes"]
-    ):
-        corpus["inferred_regions"] = inferred_regions
     _add_extent(
-        package,
-        corpus,
-        counters,
-        shape_codes,
-        verified_spatial,
-        geometry_fallback_ids,
+        package, corpus, shape_codes, verified_spatial, geometry_fallback_ids
     )
-    _add_inferred_conditions(package, corpus, counters)
-    _add_derived_coverage(corpus)
+    record = steps.Record(corpus, tuple(_resource_remarks(resources_raw)))
+    for step in steps.STEPS:
+        if recipe_version is None or step.since <= recipe_version:
+            step.add(record)
+    _increment(counters, INFERRED_CONDITION_ROWS)
+    _increment(counters, "extent_" + corpus["extent"]["provenance"])
+    if "invalid_geometry" in corpus["spatial_issues"]:
+        _increment(counters, "extent_invalid_geometry")
     return dataset_id, dataset_url, corpus
 
 
-def _add_derived_coverage(corpus):
-    if period := derived_coverage(corpus):
-        corpus["derived_coverage"] = period
-
-
 def _add_extent(
-    package,
-    corpus,
-    counters,
-    shape_codes,
-    verified_spatial,
-    geometry_fallback_ids,
+    package, corpus, shape_codes, verified_spatial, geometry_fallback_ids
 ):
     if not package.get("spatial"):
         verified_spatial = None
-    extent, issues = verified_spatial or catalog_extent(
-        package,
-        corpus.get("inferred_regions", ()),
-        shape_codes=shape_codes,
-        on_budget_fallback=(
-            None
-            if geometry_fallback_ids is None
-            else lambda: geometry_fallback_ids.append(corpus["dataset_id"])
-        ),
-    )
-    corpus["extent"] = extent
-    corpus["spatial_issues"] = issues
-    _increment(counters, "extent_" + extent["provenance"])
-    if "invalid_geometry" in issues:
-        _increment(counters, "extent_invalid_geometry")
-
-
-def _add_inferred_conditions(package, corpus, counters):
-    _increment(counters, INFERRED_CONDITION_ROWS)
-    _add_inferred_language(package, corpus)
-    if corpus["extent"]["provenance"] == "unknown" and (
-        county := regions.infer_county(
-            corpus["title"],
-            corpus["notes"],
-            corpus["tags"] + corpus["keywords"],
+    corpus["extent"], corpus["spatial_issues"] = (
+        verified_spatial
+        or catalog_extent(
+            package,
+            (),
+            shape_codes=shape_codes,
+            on_budget_fallback=(
+                None
+                if geometry_fallback_ids is None
+                else lambda: geometry_fallback_ids.append(corpus["dataset_id"])
+            ),
         )
-    ):
-        corpus["inferred_county"] = county
+    )

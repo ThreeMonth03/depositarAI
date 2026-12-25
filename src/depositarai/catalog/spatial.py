@@ -678,9 +678,14 @@ def catalog_extent(
     if box is not None:
         extent = _shaped_extent("bbox_derived", _bbox_shape(box), shape_codes)
         return extent, issues
+    return places_extent(issues, regions), issues
+
+
+def places_extent(issues, regions):
+    """Use the towns in the text if the publisher gave no shape and no box."""
     if "invalid_geometry" not in issues and (codes := region_codes(regions)):
-        return {"provenance": "inferred_region", "codes": codes}, issues
-    return UNKNOWN, issues
+        return {"provenance": "inferred_region", "codes": codes}
+    return UNKNOWN
 
 
 @lru_cache(maxsize=1)

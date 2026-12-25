@@ -714,6 +714,10 @@ class CatalogBundleTests(unittest.TestCase):
         result = builder.build_bundle(source, self.output)
         with mock.patch.object(regions, "infer_regions", return_value=[]):
             legacy = builder.build_bundle(source, self.output)
+            comparable = CatalogBundle.load(
+                legacy["bundle_path"],
+                expected_manifest_sha256=legacy["manifest_sha256"],
+            )
         path, before = (Path(row["bundle_path"]) for row in (result, legacy))
         self.assertEqual(
             (before / "source.jsonl.gz").read_bytes(),
@@ -751,19 +755,20 @@ class CatalogBundleTests(unittest.TestCase):
         loaded = CatalogBundle.load(
             path, expected_manifest_sha256=result["manifest_sha256"]
         )
-        comparable = CatalogBundle.load(
-            before, expected_manifest_sha256=legacy["manifest_sha256"]
-        )
-        self.assertEqual(
-            comparable.condition_metadata, loaded.condition_metadata
-        )
+        metadata = dict(loaded.condition_metadata[UUID_1])
+        del metadata["inferred_regions"]
+        self.assertEqual(comparable.condition_metadata[UUID_1], metadata)
+        with self.assertRaisesRegex(BundleError, "inferred regions disagrees"):
+            CatalogBundle.load(
+                before, expected_manifest_sha256=legacy["manifest_sha256"]
+            )
 
     def test_inferred_regions_require_evidence_and_projection(self):
         dataset = dict(_dataset(), title="司馬庫斯聯絡道路調查")
         source = self.write_jsonl([dataset])
         cases = (
-            ([{"county": "新竹縣"}], "inferred regions are invalid"),
-            ([], "inferred regions are invalid"),
+            ([{"county": "新竹縣"}], "inferred regions disagrees"),
+            ([], "inferred regions disagrees"),
             (None, "indexed content omits inferred regions"),
         )
         for value, error in cases:

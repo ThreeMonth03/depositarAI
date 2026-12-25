@@ -180,6 +180,42 @@ same goes for the data files of the build, such as the table of places, and for 
 settings of the index. A change that only affects how a question is read needs no new
 version. CI compares the sample and fails if you forget it.
 
+### Add a field of your own
+
+Suppose you want to know the scale of a map, and your source has no field for it. Then
+add a *step*. This is a small class in [steps.py], which reads a record and fills one
+field:
+
+```python
+class Scale(Step):
+    """The scale of a map, such as 1:25000."""
+
+    field = "inferred_scale"
+    since = 3
+
+    def given(self, catalog):
+        return False
+
+    def find(self, record):
+        found = re.search(r"1:(\d+)", record.catalog["title"])
+        return found and int(found[1])
+```
+
+- `since` is the new `RECIPE_VERSION`. A site that runs already keeps its old catalog until
+  the next refresh, and nobody expects the field there.
+- `given` says whether the publisher has filled this in. Then the step doesn't run,
+  because the publisher knows it better.
+- `find` returns the value, or `None` if the text leaves a doubt. All texts that it gets
+  are cleaned: without HTML and without control characters.
+
+Put `Scale()` into the list `STEPS` at the end of the file, and raise `RECIPE_VERSION` as
+above. The rest works by itself. The build saves the value with the record, the check of a
+finished bundle computes it again, and the search finds it in `condition_metadata`. To let
+visitors choose by it, add an entry to [choices.py].
+
+A field that fills more than 200 datasets stops the next refresh, as any large change does.
+Look at the examples, and then [accept it](../operations/nightly-refresh.md#accept-a-large-change).
+
 **What a refresh reuses.** It copies the vectors of all datasets with the same title and
 text, if the embedding model, the template and the settings for the pieces are the same
 too. It stops if more than 5% of the catalog needs new vectors. So a new embedding model
@@ -250,3 +286,5 @@ After `anomaly`, look at the source. If the datasets are really gone, you can
 [accept the change](../operations/nightly-refresh.md#accept-a-large-change).
 
 [identity.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/build/identity.py
+[steps.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/steps.py
+[choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py

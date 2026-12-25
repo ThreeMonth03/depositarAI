@@ -124,8 +124,6 @@ def derived_coverage(corpus):
     Keep the publisher's coverage and resource filename years independent.
     Precision describes the exact portions printed in the source.
     """
-    if any(corpus["temporal"].get(key) for key in ("start", "end")):
-        return None
     modified = corpus["metadata_modified"]
     if not isinstance(modified, str) or not re.match(r"[0-9]{4}\b", modified):
         return None

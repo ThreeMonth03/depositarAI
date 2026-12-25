@@ -34,7 +34,7 @@ from pathlib import Path
 from ssl import SSLCertVerificationError
 
 from depositarai import private_io
-from depositarai.catalog import metadata, spatial
+from depositarai.catalog import metadata, spatial, steps
 from depositarai.catalog.build import policy
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build import storage as build_storage
@@ -229,7 +229,7 @@ def _changed_fields(before, after, identifier, a, b):
     )
     fields.update(
         field
-        for field in ("inferred_county", "inferred_language")
+        for field in (step.field for step in steps.STEPS)
         if old.get(field) != new.get(field)
     )
     old_extent = old.get("extent", spatial.UNKNOWN)
