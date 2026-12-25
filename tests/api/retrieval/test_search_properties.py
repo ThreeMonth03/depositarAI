@@ -1,0 +1,191 @@
+"""Check the index, the verification pass and the cards on the same rows."""
+
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from depositarai.api.retrieval import index, query
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.schemas import RetrievalRequest
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.identifiers import (
+    public_key_index,
+    verified_public_keys,
+)
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.choices import CHOICES
+from depositarai.conditions import index_fields
+from depositarai.conditions.predicates import combine
+from depositarai.conditions.query import validate_conditions
+from tests.support.dataset_fixtures import formats, result
+from tests.support.sealed_catalog_fixture import evaluate
+from tests.support.web_fixture import (
+    CATALOG_METADATA,
+    CATALOG_QUERY_IDS,
+    CATALOG_TOPIC,
+    Backend,
+)
+
+IDS = CATALOG_QUERY_IDS[CATALOG_TOPIC]
+ROWS = {key: CATALOG_METADATA[key] for key in IDS}
+BUNDLE = CatalogBundle("a" * 64, "b" * 64, (), {}, ROWS)
+SETTINGS = Settings("a" * 40, "b" * 64, Path("catalog"), Path("unused"), False)
+
+
+def _group(values, modes=("any",)):
+    return st.tuples(
+        st.permutations(values),
+        st.integers(0, min(3, len(values))),
+        st.sampled_from(modes),
+    ).map(
+        lambda args: formats(
+            args[0][: args[1]],
+            args[2] if args[1] > 1 else "any",
+            args[0][args[1] : args[1] + 1],
+        )
+    )
+
+
+def _conditions():
+    fields = {
+        choice.name: _group(
+            sorted({v for row in ROWS.values() for v in choice.values(row)})
+        )
+        for choice in CHOICES
+    }
+    kinds = sorted({row["resource_formats"][0] for row in ROWS.values()})
+    fields["formats"] = _group(kinds, ("any", "all"))
+    fields["time"] = st.sampled_from(
+        [
+            {"start": "2023", "end": "2023"},
+            {"start": "2024-02", "end": "2024-02"},
+            {"start": "2024", "end": None},
+        ]
+    )
+    return st.fixed_dictionaries({}, optional=fields)
+
+
+def _verdicts(conditions):
+    return {
+        key: index.condition_parts(key, row, conditions, None)
+        for key, row in ROWS.items()
+    }
+
+
+def _retained(conditions, withdrawn):
+    client = index.IndexClient.__new__(index.IndexClient)
+    client.by_id = ROWS
+    client.excluded = withdrawn | index.outside_choices(
+        BUNDLE, validate_conditions(conditions)
+    )
+    filters = [query.condition_filter(conditions)]
+    if client.dataset_filter:
+        filters.append(client.dataset_filter)
+    kept = set()
+    for key, row in ROWS.items():
+        meta = index_fields.metadata(row, BUNDLE.bundle_id)
+        flat = {f"{index_fields.FIELD}.{k}": v for k, v in meta.items()}
+        if all(evaluate(f, flat | {"_id": key}) for f in filters):
+            kept.add(key)
+    return kept
+
+
+@settings(max_examples=32)
+@given(
+    conditions=_conditions(),
+    withdrawn=st.sets(st.sampled_from(IDS)),
+    data=st.data(),
+)
+def test_conjunction_is_order_independent_and_only_narrows(
+    conditions, withdrawn, data
+):
+    previous = set(IDS) - withdrawn
+    prefix = {}
+    for name in data.draw(st.permutations(list(conditions))):
+        prefix[name] = conditions[name]
+        parts = _verdicts(prefix)
+        reverse = dict(reversed(prefix.items()))
+        assert parts == _verdicts(reverse)
+        kept = _retained(prefix, withdrawn)
+        assert kept == _retained(reverse, withdrawn)
+        assert kept == {
+            key
+            for key in IDS
+            if key not in withdrawn
+            and combine(parts[key].values()) != "outside"
+        }
+        assert kept <= previous
+        previous = kept
+
+
+@settings(max_examples=12)
+@given(choice=st.sampled_from(CHOICES))
+def test_the_same_value_cannot_be_required_and_forbidden(choice):
+    value = next(v for row in ROWS.values() for v in choice.values(row))
+    with pytest.raises(ValueError, match="included and excluded"):
+        validate_conditions({choice.name: formats([value], exclude=[value])})
+
+
+def _search(conditions, withdrawn):
+    request = RetrievalRequest(query=CATALOG_TOPIC, conditions=conditions)
+    engine = RetrievalEngine(Backend(), SETTINGS)
+    engine.facets.metadata = ROWS
+    with patch(
+        "depositarai.api.retrieval.candidates.withdrawals",
+        return_value=SimpleNamespace(ids=withdrawn),
+    ):
+        return asyncio.run(engine.search(request, "a" * 32))
+
+
+@settings(max_examples=24)
+@given(
+    conditions=_conditions(),
+    withdrawn=st.sets(st.sampled_from(IDS)),
+)
+def test_cards_and_option_counts_follow_the_visible_rows(
+    conditions, withdrawn
+):
+    reply = _search(conditions, withdrawn)
+    assert reply["status"] == "ok"
+    cards = reply["cards"]
+    shown = {card["dataset_id"] for card in cards}
+    assert len(shown) == len(cards)
+    assert shown == _retained(conditions, withdrawn)
+    parts = _verdicts(conditions)
+    for card in cards:
+        expected = parts[card["dataset_id"]]
+        assert card["condition_parts"] == expected
+        assert card["condition_status"] == (
+            combine(expected.values()) if conditions else "not_checked"
+        )
+    for choice in CHOICES:
+        options = reply["facets"][choice.name]
+        counts = {o["value"]: o["count"] for o in options}
+        selected = conditions.get(choice.name, formats())
+        values = set(selected["include"] + selected["exclude"])
+        for key in shown:
+            values.update(choice.values(ROWS[key]))
+        assert counts == {
+            value: sum(value in choice.values(ROWS[key]) for key in shown)
+            for value in values
+        }
+
+
+@settings(max_examples=20)
+@given(withdrawn=st.sets(st.sampled_from(IDS)))
+def test_withdrawn_identifiers_cannot_be_pinned_by_a_link(withdrawn):
+    rows = [
+        result(i, 1 / i) | {"dataset_id": key} for i, key in enumerate(IDS, 1)
+    ]
+    keys = public_key_index(rows, {})
+    for row in rows:
+        for value in (row["url"], row["dataset_id"]):
+            matches = verified_public_keys(keys, f"水質 {value}.", withdrawn)
+            key = row["dataset_id"]
+            expected = [] if key in withdrawn else [key]
+            assert [match.dataset_id for match in matches] == expected

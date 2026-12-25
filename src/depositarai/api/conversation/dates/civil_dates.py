@@ -85,8 +85,9 @@ _EXACT_ERA_QUALIFIERS = (
     r"更新|發布|发布|上架|建立|出版|學年|学年|"
     r"\b(?:last|past|next)\b"
 )
+_HALF_YEAR = r"半\s*年"
 _COMPLEX_TIME_QUALIFIERS = (
-    rf"{_EXACT_ERA_QUALIFIERS}|半年|初|底|末|春|夏|秋|冬|季"
+    rf"{_EXACT_ERA_QUALIFIERS}|{_HALF_YEAR}|初|底|末|春|夏|秋|冬|季"
 )
 _EXACT_TIME_QUALIFIERS = re.compile(_COMPLEX_TIME_QUALIFIERS, re.I)
 _ERA_QUALIFIERS = re.compile(_EXACT_ERA_QUALIFIERS, re.I)
@@ -111,7 +112,7 @@ _DATE_SUFFIX = re.compile(
     r"起|[前後后]|[再另]?\s*到(?=\s*(?:[0-9]|今|[現现]在|目前|更))|"
     r"再\s*往[前後后]|"
     r"至(?:今|少|(?=的|\W|$))|"
-    r"[初底末春夏秋冬季](?=的|\W|$)|[上下]?半年|季度|"
+    rf"[初底末春夏秋冬季](?=的|\W|$)|(?:[上下]\s*)?{_HALF_YEAR}|季度|"
     r"\b(?:before|after|onwards?|or (?:earlier|later))\b)",
     re.IGNORECASE,
 )
@@ -158,7 +159,8 @@ _START_SUFFIX = re.compile(
     re.IGNORECASE,
 )
 YEAR_PART = re.compile(
-    r"\s*(?:第?\s*(?P<quarter>[1-4一二三四])\s*季|(?P<half>[上下])半年)"
+    rf"\s*(?:第?\s*(?P<quarter>[1-4一二三四])\s*季|"
+    rf"(?P<half>[上下])\s*{_HALF_YEAR})"
 )
 _YEAR_PART = re.compile(
     rf"{YEAR_PART.pattern}|\s*(?<![a-z0-9])Q(?P<quarter_code>[1-4])(?![a-z0-9])",
