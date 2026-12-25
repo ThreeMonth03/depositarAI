@@ -116,7 +116,7 @@ def _overview_counts(header: str | None):
         return None
     try:
         return sentence_counts(strict_json(header.encode()))
-    except (ValueError, RecursionError):
+    except ValueError:
         return None
 
 

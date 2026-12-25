@@ -698,7 +698,10 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(shared=shared):
                 await self.check_new_turn_while_waiting(shared)
 
-    async def check_new_turn_while_waiting(self, shared):
+    async def test_a_reset_while_waiting_is_no_failure(self):
+        await self.check_new_turn_while_waiting(False, reset=True)
+
+    async def check_new_turn_while_waiting(self, shared, *, reset=False):
         request = OverviewRequest(
             query="Coastal surveys",
             catalog_manifest_sha256="b" * 64,
@@ -745,6 +748,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(FairQueue, "claim", line.claim),
             patch.object(line, "_acquire", queued),
+            patch.object(AppEventSink, "submit") as submit,
         ):
             async with httpx.AsyncClient(
                 transport=transport, base_url=ORIGIN, headers=headers
@@ -756,16 +760,52 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                     )
                     await asyncio.wait_for(waiting.wait(), 3)
                     self.assertIsNone(session.overview)
-                    latest.advance_turn()
-                    latest.overview_version = 2
-                    latest.overview = request
+                    if reset:
+                        store.items.clear()
+                    else:
+                        latest.advance_turn()
+                        latest.overview_version = 2
+                        latest.overview = request
                 response = await pending
         self.assertEqual(409, response.status_code)
         self.assertEqual(
             "overview_unavailable", response.json()["error"]["code"]
         )
         self.assertEqual([], upstream.overviews)
-        self.assertIs(request, latest.overview)
+        self.assertIs(None if reset else request, latest.overview)
+        (event,) = [
+            call.args[0].fields(False) for call in submit.call_args_list
+        ]
+        self.assertEqual("cancelled", event["outcome"])
+
+    async def test_a_withdrawal_while_waiting_asks_for_no_record(self):
+        session = self.pending(
+            OverviewRequest(
+                query="Coastal surveys",
+                catalog_manifest_sha256="b" * 64,
+                dataset_ids=IDS[:2],
+            )
+        )
+        session.capture_enabled = True
+        session.overview_trace = (1, 1, "r")
+        upstream, line, trace = OverviewUpstream(None), FairQueue(1), Mock()
+        async with line.claim("other"):
+            pending = asyncio.create_task(
+                admitted_overview(
+                    session,
+                    1,
+                    upstream,
+                    line,
+                    problem,
+                    OverviewEvent("r", "s", 1),
+                    trace=trace,
+                )
+            )
+            await asyncio.sleep(0)
+            self.assertIsNone(session.overview)
+            session.capture_enabled = False
+        await pending
+        self.assertEqual([{}], upstream.options)
 
     async def test_cancellation_is_recorded_and_propagated(self):
         request = OverviewRequest(
@@ -822,6 +862,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             '{"kept":-1}',
             '{"kept":65536}',
             '{"kept":"text"}',
+            '{"kept":1' + " " * 256 + "}",
         ):
             self.assertIsNone(_overview_counts(header))
         self.assertEqual({"kept": 1}, _overview_counts('{"kept":1}'))

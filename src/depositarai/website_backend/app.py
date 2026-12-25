@@ -842,13 +842,13 @@ async def _request_overview(
     upstream: Upstream,
     line: FairQueue,
     trace: SearchTrace,
-    sessions: Sessions,
+    store: Sessions,
+    admission: Sessions,
     events: AppEventSink | None,
-    latest: Callable[[], Awaitable[Session]],
 ):
     event = OverviewEvent(
         request.scope["state"]["request_id"],
-        sessions.event_session_id(session),
+        store.event_session_id(session),
         payload.version,
     )
     try:
@@ -859,10 +859,14 @@ async def _request_overview(
             line,
             problem,
             event,
-            latest=latest,
+            latest=partial(
+                store.read,
+                session_token(request),
+                request.scope["state"]["owner"],
+            ),
             trace=trace,
             locale=payload.locale,
-            **_admission_keys(request, session, sessions),
+            **_admission_keys(request, session, admission),
         )
     finally:
         if events is not None:
@@ -943,10 +947,10 @@ def create_app(
         async def post(self, request: Request):
             payload = UserOverview.model_validate(request.data)
             store = backend(request)
-            token = session_token(request)
-            owner = request.scope["state"]["owner"]
             async with store.overview(
-                token, owner, payload.version
+                session_token(request),
+                request.scope["state"]["owner"],
+                payload.version,
             ) as session:
                 return await _request_overview(
                     request,
@@ -955,9 +959,9 @@ def create_app(
                     upstream,
                     overview_line,
                     trace,
+                    store,
                     sessions,
                     events,
-                    latest=partial(store.read, token, owner),
                 )
 
     class TurnView(WebsiteView):

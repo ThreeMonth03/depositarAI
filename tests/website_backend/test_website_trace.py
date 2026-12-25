@@ -1199,7 +1199,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 self.assertIsNone(event["output"]["search"]["rerank_replay"])
                 self.assertIn("reranker_replay", event["unavailable_trace"])
 
-    def _stage_website(self, directory, *, backend=None, max_turns=1):
+    def _stage_website(
+        self, directory, *, backend=None, max_turns=1, sessions=None
+    ):
         key = directory / "key"
         key.write_text(KEY + "\n")
         key.chmod(0o600)
@@ -1222,7 +1224,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
             backend or StageBackend(),
         )
         bridge = ReplayHTTPBridge(api)
-        client = ASGITestClient(create_app(settings, Upstream(settings)))
+        client = ASGITestClient(
+            create_app(settings, Upstream(settings), sessions)
+        )
         self.addCleanup(client.close)
         return (
             client,
@@ -1739,8 +1743,16 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotIn("private sentinel", reply.text)
 
     def test_withdrawal_leaves_the_ordinary_summary_record(self):
+        # With shared sessions, a recorded search has a store of its own.
+        for sessions in (Sessions(), AllowanceStoreFixture()):
+            with self.subTest(store=type(sessions).__name__):
+                self.check_summary_record(sessions)
+
+    def check_summary_record(self, sessions):
         with tempfile.TemporaryDirectory() as temporary:
-            client, bridge, store = self._stage_website(Path(temporary))
+            client, bridge, store = self._stage_website(
+                Path(temporary), sessions=sessions
+            )
             with (
                 patch(
                     "depositarai.website_backend.upstream.httpx.AsyncClient",
@@ -1749,6 +1761,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 patch.object(AppEventSink, "submit", autospec=True) as submit,
             ):
                 session, headers = self.session(client)
+                self.assertEqual(
+                    not sessions.has_persistent_trace_allowances,
+                    session["token"] in sessions.items,
+                )
                 self.assertEqual(200, self.turn(client, headers).status_code)
                 reply = client.request(
                     "PATCH",

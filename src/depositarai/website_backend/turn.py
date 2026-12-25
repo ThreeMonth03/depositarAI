@@ -33,7 +33,7 @@ from depositarai.http_server.app_events import OverviewEvent, TurnEvent
 from depositarai.http_server.request_audit import mark_event
 from depositarai.website_backend.upstream import UpstreamError
 
-from .sessions import Session
+from .sessions import Session, SessionError
 from .trace import SearchTrace
 from .upstream import Upstream
 
@@ -366,6 +366,25 @@ def _overview_options(
     return options
 
 
+async def _still_current(
+    session: Session,
+    version: int,
+    latest: Callable[[], Awaitable[Session]] | None,
+):
+    """Tell whether no newer turn, reset or expiry came during the wait.
+
+    Redis gave us a detached copy of the session, so it has to be read again.
+    """
+    if latest is None:
+        return session.version == version
+    try:
+        return (await latest()).version == version
+    except SessionError as error:
+        if error.status != 410:
+            raise
+        return False
+
+
 async def admitted_overview(
     session: Session,
     version: int,
@@ -396,11 +415,9 @@ async def admitted_overview(
     link = _overview_link(trace, session)
     try:
         async with line.claim(client, network):
-            # The one-use request is gone, but a newer turn can commit
-            # while we wait. Redis gave us a detached copy of the session.
-            current = await latest() if latest is not None else session
-            if current.version != version:
+            if not await _still_current(session, version, latest):
                 event.outcome = "cancelled"
+                _finish_overview(trace, session, link, request, None)
                 return problem(409, "overview_unavailable")
             options = _overview_options(session, link, client, network)
             result = await upstream.overview(request.model_dump(), **options)
