@@ -216,6 +216,32 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(report, json.loads(manual[2].removeprefix("<3>")))
         self.assertEqual([], self.calls)
 
+    def test_an_incomplete_check_without_changes_does_not_write(self):
+        with patch.object(withdrawals, "MAX_CONFIRMATIONS", 0):
+            self.check(["first"], [])
+            self.calls.clear()
+            self.check(["first"], [])
+        self.assertFalse(self.calls)
+
+    def test_a_late_answer_cannot_update_the_list_or_its_timestamp(self):
+        with (
+            patch.object(watchdog, "time") as clock,
+            self.assertRaises(withdrawals.WithdrawalError),
+        ):
+            clock.monotonic.side_effect = [0, 0, withdrawals.CHECK_SECONDS]
+            self.check(["second", "third"], [visibility.PRIVATE])
+        self.assertFalse(self.calls)
+
+    def test_approval_of_an_edit_does_not_approve_a_removal(self):
+        with (
+            patch.object(withdrawals, "ANOMALY_MINIMUM", 1),
+            patch.object(
+                difference, "accepted", return_value={(IDS[0], "a" * 64)}
+            ),
+        ):
+            self.assertEqual("anomaly", self.check(["third"], [])["status"])
+        self.assertFalse(self.calls)
+
     def test_success_no_change_updates_freshness_without_changing_list(self):
         self.assertEqual("checked", self.check(CATALOG.values(), [])["status"])
         self.assertEqual(
@@ -336,7 +362,10 @@ class VisibilityTests(unittest.TestCase):
             1, self.check(CATALOG.values(), [])["eligibility"]["count"]
         )
         checked = self.configmap["data"][eligibility.CHECKED_AT]
-        item = watchdog.run(config, watchdog.RESTORE, IDS[0])
+        with patch.object(
+            watchdog, "catalog_datasets", side_effect=ValueError
+        ):
+            item = watchdog.run(config, watchdog.RESTORE, IDS[0])
         self.assertEqual("restored", item["status"])
         self.assertEqual(0, item["eligibility"]["count"])
         self.assertEqual(

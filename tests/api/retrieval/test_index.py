@@ -281,12 +281,46 @@ class IndexBoundaryTests(unittest.TestCase):
     def test_partial_results_are_errors_even_with_valid_hits(self):
         for key, value in (
             ("timed_out", True),
+            ("timed_out", None),
             ("terminated_early", True),
+            ("_shards", {"total": True, "successful": 1, "failed": 0}),
+            ("_shards", {"total": 5, "successful": 5, "failed": 1}),
             ("_shards", {"total": 5, "successful": 4, "failed": 1}),
             ("_shards", {"total": 5, "successful": 4, "failed": 0}),
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.check_hits({**self.response, key: value})
+
+    def test_an_area_must_include_every_intersection(self):
+        client = SimpleNamespace(
+            by_id=self.bundle.by_id,
+            bundle=self.bundle,
+            binding=BINDING,
+            _search=Mock(
+                return_value={
+                    **self.response,
+                    "hits": {
+                        "hits": [],
+                        "total": {"value": 1, "relation": "eq"},
+                    },
+                }
+            ),
+        )
+        with self.assertRaises(ValueError):
+            index.IndexClient.area_members(client, {})
+
+    def test_exact_recall_must_return_the_named_dataset(self):
+        client = object.__new__(index.IndexClient)
+        client.bundle = self.bundle
+        client.by_id = self.bundle.by_id
+        client.excluded = frozenset()
+        client.binding = BINDING
+        client.exact_urls = (self.doc["url"] + "-other",)
+        with (
+            patch.object(client, "_search", return_value=self.response),
+            self.assertRaises(ValueError),
+        ):
+            client.exact_recall("water", {})
 
     def test_hit_identity_projection_and_acl_drift_are_rejected(self):
         for field, value in (
@@ -440,6 +474,12 @@ class IndexBoundaryTests(unittest.TestCase):
             path.write_text(json.dumps(value))
             path.chmod(0o600)
             self.assertEqual(index.load_binding(path, self.bundle), value)
+            path.write_text(json.dumps(value).ljust(4096))
+            self.assertEqual(index.load_binding(path, self.bundle), value)
+            path.chmod(0o644)
+            with self.assertRaises(SetupError):
+                index.load_binding(path, self.bundle)
+            path.chmod(0o600)
             for change, message in (
                 ({"index": "fess.20260917120000"}, "index: expected"),
                 ({"index": "*"}, "index: expected"),
@@ -474,6 +514,7 @@ class IndexBoundaryTests(unittest.TestCase):
         with patch.object(index, "IndexClient") as client:
             for alternates in (
                 "空氣品質",
+                ("water",),
                 ["空氣品質"] * 2,
                 ["空氣品質", "PM2 5", "AQI", "air pollution"],
                 ["PM2.5"],
@@ -492,21 +533,58 @@ class IndexBoundaryTests(unittest.TestCase):
             ["空氣品質", "PM2 5"],
             index.alternate_queries(["空氣品質", "PM2 5"], "air quality"),
         )
+        forms = ["空氣品質", "PM2 5", "AQI"]
+        self.assertEqual(forms, index.alternate_queries(forms, "air quality"))
 
     def test_invalid_payload_cannot_reach_network(self):
         with patch.object(index, "IndexClient") as client:
             for payload in (
                 {},
-                {"query": "氣候", "top_k": True, "conditions": CONDITIONS},
+                {
+                    "query": "氣候",
+                    "top_k": True,
+                    "conditions": CONDITIONS,
+                    "withdrawn": [],
+                },
                 {
                     "query": "氣候",
                     "top_k": 5,
                     "conditions": {"bbox": [0, 0, 1, 1]},
+                    "withdrawn": [],
                 },
             ):
                 with self.assertRaises(ValueError):
                     index.search(payload, None)
             client.assert_not_called()
+
+    def test_a_choice_and_a_withdrawal_both_remove_candidates(self):
+        self.bundle.ids_by_choice = {"language": {("eng",): [IDS[0]]}}
+        payload = {
+            "query": "water",
+            "top_k": index.MAX_RETRIEVED,
+            "conditions": {"language": formats(["zho"])},
+            "withdrawn": [IDS[1]],
+        }
+        with (
+            patch.object(index, "sealed_bundle", return_value=self.bundle),
+            patch.object(
+                index, "IndexClient", side_effect=RuntimeError
+            ) as client,
+            self.assertRaises(RuntimeError),
+        ):
+            index.search(payload, None)
+        client.assert_called_once_with(self.bundle, {IDS[0], IDS[1]})
+
+    def test_exact_recall_refuses_unknown_ids_and_overlong_lists(self):
+        client = SimpleNamespace(by_id=self.bundle.by_id, excluded=set())
+        with self.assertRaises(ValueError):
+            index._exact_urls(client, [IDS[1]])
+        with patch.object(index, "MAX_PUBLIC_KEYS", 1):
+            self.assertEqual(
+                (self.doc["url"],), index._exact_urls(client, [IDS[0]])
+            )
+            with self.assertRaises(ValueError):
+                index._exact_urls(client, IDS[:2])
 
     def test_index_transport_builds_the_pinned_opener_once(self):
         context = object()
@@ -689,7 +767,7 @@ class IndexBoundaryTests(unittest.TestCase):
         ]
         branches = {name: set(by_id) for name in ("lexical", "vector")}
         pipeline = SimpleNamespace(
-            retrieve_with_embedding=lambda *_args: (fused, branches, False)
+            retrieve_with_embedding=lambda *_args: (fused, branches, True)
         )
         client = SimpleNamespace(by_id=by_id)
         with (
@@ -710,6 +788,7 @@ class IndexBoundaryTests(unittest.TestCase):
                     manifest_sha256=built["manifest_sha256"],
                 ),
             )
+        self.assertIs(result["vector_fallback"], True)
         cards = ValidatedSearch.from_report(
             "找 2040 年氣候",
             result,
@@ -1294,6 +1373,31 @@ class LanguageIndexTests(unittest.TestCase):
 
 
 class IndexPipelineTests(unittest.TestCase):
+    def test_the_worker_refuses_a_reply_for_a_different_catalog(self):
+        settings = SimpleNamespace(manifest_sha256="b" * 64)
+        bundle = SimpleNamespace(
+            manifest_sha256="a" * 64, condition_metadata={}
+        )
+        with (
+            patch.object(index, "sealed_bundle", return_value=bundle),
+            patch.object(index, "IndexClient"),
+            patch.object(
+                pipeline,
+                "retrieve_with_embedding",
+                return_value=([], {}, False),
+            ),
+            self.assertRaises(ValueError),
+        ):
+            index.search(
+                {
+                    "query": "water",
+                    "top_k": 1,
+                    "conditions": {},
+                    "withdrawn": [],
+                },
+                settings,
+            )
+
     def test_empty_time_format_and_combined_searches_use_the_same_pipeline(
         self,
     ):

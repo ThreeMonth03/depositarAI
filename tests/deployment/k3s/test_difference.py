@@ -2,19 +2,104 @@
 
 import json
 import sys
+import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai import private_io
-from depositarai.operations import refresh_policy
+from depositarai.operations import refresh_policy, withdrawals
 from depositarai.operations.catalog import build_index
 from depositarai.operations.cli import main as run_command
 from depositarai.operations.deployment.refresh import difference
-from depositarai.operations.metadata_sync import visibility
+from depositarai.operations.metadata_sync import ckan, visibility
 from tests.deployment.k3s.test_refresh import RefreshFixture
 
 GONE = 25
+
+
+class ShortScanTests(unittest.TestCase):
+    def test_every_missing_dataset_needs_its_own_confirmation(self):
+        with (
+            patch.object(withdrawals, "MAX_CONFIRMATIONS", 2),
+            patch.object(difference.transport, "Pace") as pace,
+            patch.object(ckan, "SITE", SimpleNamespace(filter="parks")),
+        ):
+            fetch = pace.return_value.fetch
+            fetch.side_effect = [visibility.PRIVATE, visibility.NOT_FOUND]
+            self.assertTrue(difference._confirmed_missing({"a", "b"}, 1))
+            self.assertFalse(difference._confirmed_missing({"a", "b", "c"}, 1))
+            fetch.side_effect = [visibility.PUBLIC, True, visibility.UNKNOWN]
+            self.assertFalse(difference._confirmed_missing({"a", "b"}, 1))
+            fetch.side_effect = [visibility.PUBLIC, True]
+            self.assertTrue(difference._confirmed_missing({"a"}, 1))
+            fetch.side_effect = [visibility.UNKNOWN, True]
+            self.assertFalse(difference._confirmed_missing({"a"}, 1))
+            self.assertEqual(8, fetch.call_count)
+            with patch.object(ckan, "SITE", SimpleNamespace(filter="")):
+                fetch.side_effect = [visibility.PUBLIC]
+                self.assertFalse(difference._confirmed_missing({"a"}, 1))
+
+    def test_an_approval_cannot_confirm_an_absence(self):
+        diff = {
+            "status": "review_required",
+            "added": [],
+            "changed": [],
+            "missing": ["a"],
+            "review_reasons": [],
+        }
+        cluster = SimpleNamespace(deadline=1)
+        with (
+            patch.object(difference, "accepted", return_value={("a", None)}),
+            patch.object(difference, "confirmed_gone", return_value=set()),
+            patch.object(
+                difference, "_confirmed_missing", return_value=False
+            ) as confirm,
+        ):
+            for deltas, expected in (
+                ([1, 1], "paused"),
+                ([1, 0], "changed"),
+                ([1], "changed"),
+            ):
+                result = difference.review(
+                    cluster,
+                    {"root": "fixture"},
+                    {},
+                    diff,
+                    None,
+                    [{"max_delta": n} for n in deltas],
+                )
+                self.assertEqual(expected, result["status"])
+            confirm.assert_called_once_with({"a"}, 1)
+
+    def test_only_unconfirmed_removals_need_another_source_request(self):
+        diff = {
+            "status": "review_required",
+            "added": [],
+            "changed": [],
+            "missing": ["a"],
+            "review_reasons": [],
+        }
+        scans = [{"max_delta": 1}] * 2
+        with (
+            patch.object(difference, "accepted", return_value=set()),
+            patch.object(difference, "confirmed_gone", return_value={"a"}),
+            patch.object(difference, "_confirmed_missing") as confirm,
+        ):
+            cluster = SimpleNamespace(deadline=1)
+            result = difference.review(
+                cluster, {"root": "fixture"}, {}, diff, None, scans
+            )
+            self.assertEqual("changed", result["status"])
+            confirm.assert_not_called()
+            diff["review_reasons"] = ["dataset_count_more_than_doubled"]
+            diff["missing"] = ["b"]
+            result = difference.review(
+                cluster, {"root": "fixture"}, {}, diff, None, scans
+            )
+            self.assertEqual("refresh_count_anomaly", result["reason"])
+            confirm.assert_not_called()
 
 
 class NightlyDifferenceTests(RefreshFixture):

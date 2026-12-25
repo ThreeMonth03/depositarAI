@@ -67,6 +67,10 @@ class ResourceContextTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         resources.resource_url(wrong, IDENTIFIER)
 
+    def test_a_publisher_link_needs_a_public_slug(self):
+        for slug in (None, "../other", "a/b"):
+            self.assertIsNone(resources.publisher_url(slug))
+
     def test_only_plain_text_is_a_link(self):
         class Text(str):
             """Equal to a link, but free to behave in another way."""
@@ -84,6 +88,16 @@ class ResourceContextTests(unittest.TestCase):
             ):
                 resources.resource_url(link, identifier)
         # The link of the dataset fits, but not the one of the file.
+        room = resources.MAX_URL_CHARS - len(
+            resources.DATASET_URL_PREFIX + "/resource/" + IDENTIFIER
+        )
+        exact = resources.canonical_dataset_url(
+            "水" * (room // 9) + "x" * (room % 9)
+        )
+        self.assertEqual(
+            resources.MAX_URL_CHARS,
+            len(resources.resource_url(exact, IDENTIFIER)),
+        )
         long = resources.canonical_dataset_url("水" * 222)
         self.assertLess(len(long), resources.MAX_URL_CHARS)
         with self.assertRaisesRegex(ValueError, "exceeds limit"):
@@ -112,6 +126,7 @@ class ResourceContextTests(unittest.TestCase):
         item = self.context()
         for value in (
             (item,),
+            [{**item, "url": item["url"][:-1] + "2"}],
             [item, item],
             [{**item, "content_sha256": "a" * 64}],
             [{**item, "resource_id": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"}],
@@ -129,6 +144,22 @@ class ResourceContextTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             resources.validate_resource_context([another, item])
 
+    def test_three_files_can_each_name_thirty_two_columns(self):
+        entries = []
+        for n in range(3):
+            identifier = IDENTIFIER[:-1] + str(n)
+            entries.append(
+                {
+                    **self.context(),
+                    "resource_id": identifier,
+                    "url": resources.resource_url(
+                        resources.canonical_dataset_url("water"), identifier
+                    ),
+                    "columns": [f"station {i}" for i in range(32)],
+                }
+            )
+        self.assertEqual(entries, resources.validate_resource_context(entries))
+
     def test_type_unicode_and_total_column_budgets_fail_closed(self):
         item = self.context()
         at_limit = [{**item, "columns": ["x" * 128] * 16}]
@@ -143,6 +174,8 @@ class ResourceContextTests(unittest.TestCase):
             {"columns": ["x" * 128] * 17},
             {"columns": []},
             {"format": "csv"},
+            {"format": "PDF", "excerpt": "Report"},
+            {"format": "PDF", "columns": [], "excerpt": " "},
             {"excerpt": "row values"},
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):

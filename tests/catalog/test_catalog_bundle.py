@@ -24,7 +24,7 @@ from unittest import mock
 from depositarai.api.shared.catalog import clear, file_texts, public_keys
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
-from depositarai.catalog import geometry, layout, regions, spatial
+from depositarai.catalog import geometry, layout, regions, sealed, spatial
 from depositarai.catalog import metadata as catalog_metadata
 from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.build import (
@@ -34,6 +34,7 @@ from depositarai.catalog.build import (
     identity,
     normalize,
     policy,
+    snapshot,
     storage,
 )
 from depositarai.catalog.bundle import CatalogBundle
@@ -1815,6 +1816,121 @@ class CatalogBundleTests(unittest.TestCase):
             hashlib.sha256(expected_ids).hexdigest(),
         )
 
+    def test_the_reader_checks_the_manifest_against_the_datasets(self):
+        source = self.write_jsonl([_dataset()])
+        result = builder.build_bundle(source, self.output)
+        folder = Path(result["bundle_path"])
+        path = folder / layout.MANIFEST_NAME
+        manifest = json.loads(path.read_bytes())
+        del manifest["bundle_id"]
+        counters = manifest["normalization_counters"].copy()
+        for key in list(counters):
+            if key.startswith("extent_"):
+                del counters[key]
+        counters["extent_file_coordinates"] = 1
+        for key, value in (
+            ("dataset_ids_sha256", "b" * 64),
+            ("resource_count", 0),
+            ("normalization_counters", counters),
+        ):
+            changed = {**manifest, key: value}
+            digest = codec.sha256_bytes(codec.canonical_json(changed))
+            raw = (
+                codec.canonical_json({**changed, "bundle_id": digest}) + b"\n"
+            )
+            path.chmod(0o600)
+            path.write_bytes(raw)
+            path.chmod(0o400)
+            folder = folder.rename(self.output / f"sha256-{digest}")
+            path = folder / layout.MANIFEST_NAME
+            with self.assertRaisesRegex(
+                BundleError, "identity digest|resource count|extent counts"
+            ):
+                CatalogBundle.load(
+                    folder,
+                    expected_manifest_sha256=hashlib.sha256(raw).hexdigest(),
+                )
+
+    def test_a_sealed_artifact_has_one_complete_record_per_line(self):
+        path = self.base / "artifact.gz"
+        for data in (b"{}", b"\n", b"{}\r\n"):
+            raw = gzip.compress(data)
+            path.write_bytes(raw)
+            path.chmod(0o600)
+            descriptor = {
+                "bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "records": 1,
+                "expanded_bytes": len(data),
+            }
+            with self.assertRaisesRegex(BundleError, "exceeds its bounds"):
+                sealed.read_artifact(path, descriptor)
+
+    def test_a_sealed_catalog_cannot_grow_extra_files(self):
+        result = builder.build_bundle(
+            self.write_jsonl([_dataset()]), self.output
+        )
+        folder = Path(result["bundle_path"])
+        folder.chmod(0o700)
+        (folder / "extra").touch()
+        folder.chmod(0o500)
+        with self.assertRaises(BundleError):
+            CatalogBundle.load(
+                folder, expected_manifest_sha256=result["manifest_sha256"]
+            )
+
+    def test_one_dataset_cannot_appear_under_two_links(self):
+        from depositarai.catalog import bundle
+
+        result = builder.build_bundle(
+            self.write_jsonl([_dataset(), _dataset(UUID_2, "other")]),
+            self.output,
+        )
+        verify = bundle.verify_row
+
+        def repeat_id(*args, **options):
+            row = verify(*args, **options)
+            return row._replace(
+                document={**row.document, "dataset_id": UUID_1}
+            )
+
+        with (
+            mock.patch.object(bundle, "verify_row", side_effect=repeat_id),
+            self.assertRaisesRegex(BundleError, "duplicate datasets"),
+        ):
+            CatalogBundle.load(
+                result["bundle_path"],
+                expected_manifest_sha256=result["manifest_sha256"],
+            )
+
+    def test_a_sealed_artifact_must_have_the_declared_size_and_rows(self):
+        result = builder.build_bundle(
+            self.write_jsonl([_dataset()]), self.output
+        )
+        path = Path(result["bundle_path"]) / layout.DOCUMENTS_NAME
+        descriptor = result["manifest"]["artifacts"][path.name]
+        for field in ("bytes", "records", "expanded_bytes"):
+            with self.assertRaises(BundleError):
+                sealed.read_artifact(
+                    path, {**descriptor, field: descriptor[field] + 1}
+                )
+
+        read = sealed._read_gzip_lines
+
+        def replace(fd):
+            lines = read(fd)
+            path.rename(self.base / "old")
+            path.write_bytes(b"new")
+            path.chmod(0o400)
+            return lines
+
+        path.parent.chmod(0o700)
+        with (
+            mock.patch.object(sealed, "_read_gzip_lines", side_effect=replace),
+            self.assertRaisesRegex(BundleError, "changed while reading"),
+        ):
+            sealed.read_artifact(path, descriptor)
+
     def test_bundle_rejects_same_size_artifact_rewrite_with_restored_mtime(
         self,
     ):
@@ -2070,6 +2186,35 @@ class CatalogBundleTests(unittest.TestCase):
             with self.assertRaisesRegex(policy.BundleError, "compressed-size"):
                 builder.build_bundle(source, self.output)
 
+    def test_a_snapshot_can_fill_each_limit_exactly(self):
+        source = self.write_jsonl([_dataset()])
+        size = source.stat().st_size
+        with mock.patch.multiple(
+            policy,
+            MAX_ROWS=1,
+            MAX_LINE_BYTES=size,
+            MAX_COMPRESSED_BYTES=size,
+            MAX_EXPANDED_BYTES=size,
+        ):
+            self.assertEqual([_dataset()], snapshot.load_source(str(source)))
+
+    def test_an_empty_or_non_object_snapshot_cannot_replace_a_catalog(self):
+        source = self.write_jsonl([])
+        for data in (b"", b"\n", b"[]\n"):
+            source.write_bytes(data)
+            with self.assertRaises(policy.BundleError):
+                snapshot.load_source(str(source))
+
+    def test_json_limits_include_the_last_digit_and_level(self):
+        depth = policy.MAX_NESTING
+        codec.strict_json(b"[" * depth + b"]" * depth)
+        for number in (b"1" * 128, b"0." + b"1" * 126):
+            codec.strict_json(number)
+            with self.assertRaises(policy.BundleError):
+                codec.strict_json(number + b"1")
+        with self.assertRaises(policy.BundleError):
+            codec.strict_json(b'["\\ud800"]')
+
     def test_rejects_overlong_line(self):
         package = _dataset()
         package["notes"] = "x" * 1024
@@ -2077,6 +2222,32 @@ class CatalogBundleTests(unittest.TestCase):
         with mock.patch.object(policy, "MAX_LINE_BYTES", 128):
             with self.assertRaisesRegex(policy.BundleError, "line-size"):
                 builder.build_bundle(source, self.output)
+
+    def test_a_single_record_can_fill_the_artifact_budgets(self):
+        with (
+            mock.patch.multiple(
+                storage, MAX_DOCUMENTS=1, MAX_DOCUMENT_LINE_BYTES=3
+            ),
+            mock.patch.multiple(
+                sealed,
+                MAX_DOCUMENTS=1,
+                MAX_DOCUMENT_LINE_BYTES=3,
+                MAX_ARTIFACT_EXPANDED_BYTES=3,
+            ),
+        ):
+            fd = os.open(self.output, os.O_RDONLY)
+            self.addCleanup(os.close, fd)
+            size = storage.write_gzip_jsonl(fd, "one.gz", [{}])
+            path = self.output / "one.gz"
+            with mock.patch.object(
+                layout, "MAX_ARTIFACT_COMPRESSED_BYTES", path.stat().st_size
+            ):
+                descriptor = storage._artifact_description(
+                    fd, path.name, 1, 1, size
+                )
+            self.assertEqual(
+                [b"{}"], sealed.read_artifact(path, descriptor)[0]
+            )
 
     def test_rejects_output_artifacts_outside_importer_caps(self):
         source = self.write_jsonl([_dataset()], "output-cap.jsonl")
@@ -2355,6 +2526,25 @@ class CatalogBundleTests(unittest.TestCase):
                 pinned_parent.rename(managed_parent)
 
         self.assertTrue(Path(result["bundle_path"]).is_dir())
+
+    def test_a_build_cannot_reuse_a_changed_manifest_or_extra_file(self):
+        source = self.write_jsonl([_dataset()])
+        result = builder.build_bundle(source, self.output)
+        bundle = Path(result["bundle_path"])
+        bundle.chmod(0o700)
+        with self.assertRaises(policy.BundleError):
+            builder.build_bundle(source, self.output)
+        extra = bundle / "extra"
+        extra.touch()
+        bundle.chmod(0o500)
+        with self.assertRaises(policy.BundleError):
+            builder.build_bundle(source, self.output)
+        bundle.chmod(0o700)
+        extra.unlink()
+        bundle.chmod(0o500)
+        self._rewrite(bundle / layout.MANIFEST_NAME)
+        with self.assertRaises(policy.BundleError):
+            builder.build_bundle(source, self.output)
 
     def test_existing_bundle_is_verified_not_overwritten(self):
         source = self.write_jsonl([_dataset()], "source.jsonl")
@@ -2705,6 +2895,53 @@ class CatalogBundleTests(unittest.TestCase):
             forwarded["unexpected"], "must reach closed validation"
         )
         self.assertEqual(json.dumps(malformed, sort_keys=True), before)
+
+    def test_a_profile_must_describe_a_supported_file_and_list_its_columns(
+        self,
+    ):
+        for kind, columns in (("ZIP", []), ("CSV", "station")):
+            with self.assertRaises(policy.BundleError):
+                normalize.resource_profile_content(
+                    kind,
+                    name="water",
+                    columns=columns,
+                    text="data",
+                    counters={},
+                )
+        info = normalize.resource_profile_content(
+            "CSV", name="water", columns=["x" * 128] * 16, text="", counters={}
+        )
+        self.assertFalse(info["truncated"])
+
+    def test_a_whole_word_at_the_work_limit_is_kept(self):
+        with mock.patch.object(normalize, "_MAX_JOIN_CHARS", 5):
+            self.assertEqual(
+                "river",
+                normalize._bounded_join(["river"], "title", {}, "clipped"),
+            )
+
+    def test_sealed_columns_keep_their_literal_text_on_the_next_build(self):
+        package = _dataset()
+        resources = package["resources"]
+        resources[0]["id"] = UUID_1
+        for key in (UUID_2, RESOURCE_UUID):
+            resources.append({**resources[0], "id": key})
+        _, _, corpus = catalog_metadata.normalize_package(package, {})
+        entries = [
+            _resource_enrichment(resource_id=key, columns=["&amp;", "水 位"])
+            for key in (UUID_1, UUID_2, RESOURCE_UUID)
+        ]
+        checked = normalize.resource_enrichment(
+            corpus, entries, {}, sealed=True
+        )
+        self.assertEqual("&amp; 水位", checked[0]["index_text"])
+        with self.assertRaises(policy.BundleError):
+            normalize.resource_enrichment(corpus, {}, {})
+        with self.assertRaises(policy.BundleError):
+            normalize.resource_enrichment(corpus, [{"context": None}], {})
+        del entries[0]["truncated"]
+        with self.assertRaises(policy.BundleError):
+            normalize.resource_enrichment(corpus, entries, {})
 
     def test_control_removal_preserves_unicode_normalization(self):
         import unicodedata
