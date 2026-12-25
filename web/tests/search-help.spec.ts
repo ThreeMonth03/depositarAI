@@ -132,8 +132,12 @@ test("Help qualifies filters and downloads in both languages", async ({
   page,
 }) => {
   for (const [lang, filters, files] of [
-    ["en", "Available filters depend on the catalog.", "if available"],
-    ["zh-TW", "可用的篩選條件依目錄而定。", "如有提供檔案"],
+    [
+      "en",
+      "has no data for a filter, its button is missing",
+      "If it has files",
+    ],
+    ["zh-TW", "資料目錄沒有的項目，不會顯示對應的按鈕", "下載其中提供的檔案"],
   ]) {
     await page.goto(`/help?lang=${lang}#conditions`);
     await expect(
