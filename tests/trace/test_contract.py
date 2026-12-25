@@ -29,6 +29,32 @@ class OverviewProjectionTests(unittest.TestCase):
 
 
 class EventTests(unittest.TestCase):
+    def test_zero_duration_is_valid_for_a_rounded_stage(self):
+        value = event()
+        value["timing_ms"]["backend_total"] = 0.0
+        self.assertEqual(
+            validate_event(value)["timing_ms"], value["timing_ms"]
+        )
+
+    def test_an_overview_cannot_cite_a_card_below_the_relevance_cut(self):
+        value = event(1, score=4.0)
+        search = value["output"]["search"]
+        other = "00000000-0000-4000-8000-000000000002"
+        search["rerank_replay"] = None
+        search["cards"].append(
+            {
+                **search["cards"][0],
+                "rank": 2,
+                "dataset_id": other,
+                "rerank_score": -3.0,
+            }
+        )
+        value["overview"] = overview_update(value)["overview_update"]
+        validate_event(value)
+        value["overview"]["dataset_ids"] = [other]
+        with self.assertRaisesRegex(ValueError, "overview_datasets_invalid"):
+            validate_event(value)
+
     def test_stage_trace_preserves_only_discarded_catalog_field_names(self):
         value = event()
         stages = value["stages"]
@@ -126,6 +152,11 @@ class ReplayTests(unittest.TestCase):
         read = validate_event(value)
         self.assertEqual(read["execution"]["plan"], value["execution"]["plan"])
         self.assertEqual(read["state_after"], value["state_before"])
+        value["output"].update(reason="agent_answer", status="ok")
+        with self.assertRaisesRegex(ValueError, "catalog_metadata_has_search"):
+            validate_event(value)
+        value["execution"]["plan"] = None
+        validate_event(value)
 
 
 class ScoreTests(unittest.TestCase):

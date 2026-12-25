@@ -103,7 +103,7 @@ class CLITests(unittest.TestCase):
         return output.getvalue()
 
     def test_replay_names_the_evidence_that_each_turn_lacks(self):
-        for turn in range(1, 5):
+        for turn in range(1, 7):
             value = event(turn)
             if turn == 1:
                 value["stages"] = None
@@ -115,6 +115,16 @@ class CLITests(unittest.TestCase):
                 value["stages"]["status"].update(
                     bm25="unmeasured", vector="unmeasured"
                 )
+                self.store.gap(IDENTIFIER, turn, "projection_invalid")
+            elif turn == 5:
+                value["stages"]["status"].update(
+                    bm25="failed", vector="failed"
+                )
+                value["stages"]["first_recall_failure"] = "vector"
+            elif turn == 6:
+                value["stages"]["status"].update(
+                    Read="failed", rerank="failed"
+                )
             self.store.append(value)
         rows = self._replay_rows(
             "--root", str(self.root), "--session", IDENTIFIER
@@ -122,7 +132,11 @@ class CLITests(unittest.TestCase):
         self.assertIn("| 1 | unknown | turn stages | trace |", rows)
         self.assertIn("| 2 | unknown | overview | trace |", rows)
         self.assertIn("| 3 | none recorded | — | trace |", rows)
-        self.assertIn("| 4 | unknown | bm25, vector | trace |", rows)
+        self.assertIn(
+            "| 4 | unknown | bm25, vector, capture gap | trace |", rows
+        )
+        self.assertIn("| 5 | vector | — | trace |", rows)
+        self.assertIn("| 6 | planning | — | trace |", rows)
 
     def test_replay_export_counts_actual_file_bytes_against_session_limit(
         self,
@@ -206,6 +220,14 @@ class CLITests(unittest.TestCase):
 
     def test_delete_and_expiry_prune_are_local_id_bound(self):
         self.store.append(event())
+        other = "f" * 32
+        self.store.append(event(identifier=other))
+        code, value = self.run_cli("inspect", "--session", IDENTIFIER)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [row["test_session_id"] for row in value["sessions"]],
+            [IDENTIFIER],
+        )
         code, value = self.run_cli("delete", "--session", IDENTIFIER)
         self.assertEqual((code, value["removed"]), (0, True))
         expired = TraceStore(
@@ -216,6 +238,9 @@ class CLITests(unittest.TestCase):
         expired.append(event())
         code, value = self.run_cli("prune")
         self.assertEqual((code, value["removed"]), (0, 1))
+        self.assertEqual(
+            [other], [row["test_session_id"] for row in self.store.inspect()]
+        )
 
     def test_private_config_is_bounded_and_unknown_fields_do_not_leak(self):
         path = self.base / "limits.json"

@@ -109,11 +109,6 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.sink.enqueue(event()), "queued")
         self.assertEqual(self.sink.enqueue(event(2)), "queue_full")
         self.sink.start()
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["capture_status"] == "incomplete"
-            )
-        )
         self.sink.close()
         exported = self.sink.store.export(IDENTIFIER)
         self.assertFalse(exported["complete"])
@@ -121,6 +116,29 @@ class WorkerTests(unittest.TestCase):
             exported["manifest"]["gaps"], [{"turn": 2, "status": "queue_full"}]
         )
         self.assertEqual(len(exported["events"]), 1)
+        self.assertEqual(
+            self.sink.status(IDENTIFIER)["capture_status"], "incomplete"
+        )
+
+    def test_a_later_success_cannot_hide_an_already_written_gap(self):
+        self.sink.enqueue(event())
+        self.sink.start()
+        wait_for(
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
+            )
+        )
+        self.sink.note_gap(IDENTIFIER, 0, 2, "queue_full")
+        # The writer drains pending gaps before the next queued event.
+        self.assertEqual(self.sink.enqueue(event(3)), "queued")
+        self.sink.close()
+        self.assertEqual(
+            self.sink.store.export(IDENTIFIER)["manifest"]["gaps"],
+            [{"turn": 2, "status": "queue_full"}],
+        )
+        self.assertEqual(
+            self.sink.status(IDENTIFIER)["capture_status"], "incomplete"
+        )
 
     def test_queue_byte_oversize_and_registry_limits(self):
         limits = replace(TraceLimits(), queue_bytes=1, max_sessions=1)
@@ -129,6 +147,11 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(
             sink.enqueue(event(identifier=OTHER)), "session_limit"
         )
+        first = event()
+        budget = len(private_io.canonical(first))
+        sink = TraceSink(self.root, replace(TraceLimits(), queue_bytes=budget))
+        self.assertEqual(sink.enqueue(first), "queued")
+        self.assertEqual(sink.enqueue(event(identifier=OTHER)), "queue_full")
         sink = TraceSink(self.root, replace(TraceLimits(), max_event_bytes=1))
         self.assertEqual(sink.enqueue(event()), "oversize")
         self.assertEqual(sink.status(IDENTIFIER)["capture_status"], "oversize")
@@ -286,6 +309,7 @@ class WorkerTests(unittest.TestCase):
                 self.sink.status(IDENTIFIER)["deletion_status"] == "complete"
             )
         )
+        self.assertEqual(self.sink.revoke(IDENTIFIER, 3), "complete")
 
     def test_disk_failure_and_failed_gap_never_seal_old_prefix(self):
         self.sink.enqueue(event())
