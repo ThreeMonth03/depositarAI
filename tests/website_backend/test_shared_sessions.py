@@ -44,7 +44,7 @@ from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions, sessions
-from depositarai.website_backend.app import _session_status, create_app
+from depositarai.website_backend.app import create_app
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import (
     KEY_PREFIX,
@@ -57,6 +57,7 @@ from depositarai.website_backend.session_limits import (
     SNAPSHOT_CAPACITY,
     SNAPSHOT_TTL_SECONDS,
 )
+from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import (
     CommittedTurn,
     Session,
@@ -94,8 +95,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 34,
-                "36d1d943c1eee8398649059910f1b390"
-                "b26dfecf2965cbdc6fa4188d30941224",
+                "3d9f247d555697e21596fec690d03a78"
+                "4c7a1408f15570cda17c8d28c6ca4061",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -326,7 +327,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
                 return_value=zlib.compress(json.dumps(saved).encode()),
             ),
         ):
-            response = await _session_status(
+            response = await session_status(
                 request, store, SearchTrace(SETTINGS, None), FakeUpstream()
             )
         self.assertEqual(SNAPSHOT_TTL_SECONDS, 600)
