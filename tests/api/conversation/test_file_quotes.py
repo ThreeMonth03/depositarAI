@@ -523,6 +523,7 @@ def test_a_withdrawn_dataset_is_not_named(
 
 
 SAMPLING = "How did they take samples in the first dataset?"
+SAMPLING_CHOICE = pick("貝勒管")
 
 
 def finds_the_sampling(payload: dict[str, Any]):
@@ -543,10 +544,10 @@ def fails(error: type[Exception]):
 def ask_with(
     ask: Callable[..., TurnResponse], monkeypatch: pytest.MonkeyPatch
 ):
-    """Ask about the sampling, with a stand-in for the reranker.
+    """Ask with a stand-in for the reranker.
 
-    The question shares no word with the text, so the shared words choose
-    the beginning of the file.
+    The default question shares no word with the text, so the shared words
+    choose the beginning of the file.
     """
     monkeypatch.setattr(
         "depositarai.api.retrieval.rerank.RERANK_BUSY_PAUSES_S", ()
@@ -556,6 +557,11 @@ def ask_with(
 
     def turn(
         rank: Callable[[dict[str, Any]], dict[str, Any] | Awaitable[Any]],
+        *,
+        question: str = SAMPLING,
+        choice: Callable[[dict[str, Any]], dict[str, Any]] = SAMPLING_CHOICE,
+        datasets: Sequence[str] = (WELLS,),
+        record: int | None = 1,
     ):
         async def ranked(
             operation: str, payload: dict[str, Any], timeout: float
@@ -567,7 +573,7 @@ def ask_with(
             return await reply if asyncio.iscoroutine(reply) else reply
 
         monkeypatch.setattr(ask.backend, "call", ranked)
-        reply = ask(SAMPLING, pick("貝勒管"), datasets=[WELLS])
+        reply = ask(question, choice, datasets=datasets, record=record)
         operation, payload, _ = ask.backend.calls[-1]
         assert operation == file_quotes.OPERATION
         return reply, [row["text"] for row in payload["passages"]]
@@ -577,6 +583,95 @@ def ask_with(
 
 def by_shared_words(settings: Settings):
     return [quote.text for quote in shown(settings, SAMPLING, WELLS)]
+
+
+def test_three_pdfs_leave_room_for_the_passage_at_rank_82(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    question = "Which files mention water temperature?"
+    method = "A thermistor was suspended twenty centimetres below the surface."
+    surveys = []
+    for pdf in range(1, 4):
+        text = " ".join(
+            f"Water temperature survey, station {pdf}-{i:02d} and nearby "
+            "sites visited by the team. This page lists the dates of visits "
+            "and names the staff who attended the survey at this location."
+            for i in range(1, 28)
+        )
+        row = entry("dataset-1", pdf, f"survey{pdf}.pdf", "PDF", text)
+        surveys.append((row["context"], text))
+    row = entry("dataset-2", 4, "method.pdf", "PDF", method)
+    files = {PONDS: surveys, BATS: [(row["context"], method)]}
+    monkeypatch.setattr(file_quotes, "file_texts", lambda *_: files)
+
+    def rank(payload: dict[str, Any]):
+        return rank_scores(
+            [float(method in text) for text in payload["passages"]]
+        )
+
+    reply, _ = ask_with(
+        rank,
+        question=question,
+        choice=pick(method),
+        datasets=[PONDS, BATS],
+        record=None,
+    )
+    ranked = [
+        text
+        for op, payload, _ in ask.backend.calls
+        if op == "rerank"
+        for text in payload["passages"]
+    ]
+    assert len(ranked) == 80
+    assert "station 1-27" in ranked[-2]
+    assert ranked[-1].endswith(method)
+    assert [(q.dataset_id, q.text) for q in reply.quotes] == [(BATS, method)]
+
+
+@pytest.mark.parametrize("rerank", [False, True])
+def test_one_place_per_dataset_in_the_final_twelve(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    rerank: bool,
+):
+    question = "哪些檔案有提到水井？"
+    ask.settings = dataclasses.replace(ask.settings, rerank_enabled=rerank)
+
+    def rank(payload: dict[str, Any]):
+        return rank_scores(
+            [
+                2 if "水井報告" in text else float("溫度計" in text)
+                for text in payload["passages"]
+            ]
+        )
+
+    _, offered = ask_with(
+        rank,
+        question=question,
+        choice=NOTHING,
+        datasets=[WELLS, PONDS],
+        record=None,
+    )
+    wells = shown(ask.settings, question, WELLS)
+    assert offered[:11] == [q.text for q in wells[:11]]
+    assert len(offered) == 12
+    if rerank:
+        assert "溫度計" in offered[-1]
+    else:
+        assert offered[-1] == "測站、水深"
+
+
+def test_number_2_keeps_the_single_dataset_order(
+    ask: Callable[..., TurnResponse],
+):
+    question = "How did they take samples in number 2?"
+    ask(question, NOTHING, record=1, datasets=[PONDS, WELLS])
+    offered = ask.backend.calls[-1][1]["passages"]
+    assert [row["text"] for row in offered] == [
+        q.text for q in shown(ask.settings, question, WELLS)[:12]
+    ]
 
 
 def test_the_reranker_chooses_the_passages(

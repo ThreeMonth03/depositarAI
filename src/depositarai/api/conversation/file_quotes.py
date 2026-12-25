@@ -88,10 +88,29 @@ class Choice(StrictModel):
     passages: list[Annotated[int, Field(ge=1)]] = Field(max_length=MAX_QUOTES)
 
 
+def _select(ranked: list[tuple[int, FileQuote]], limit: int):
+    """Reserve each dataset's best passage, then fill in rank order.
+
+    When there are more datasets than places, their best passages compete
+    for the places. Keep the original ranking for the next step.
+    """
+    if len(ranked) <= limit:
+        return ranked
+    first: dict[str, int] = {}
+    rest: list[int] = []
+    for position, (_, quote) in enumerate(ranked):
+        if quote.dataset_id in first:
+            rest.append(position)
+        else:
+            first[quote.dataset_id] = position
+    selected = [*first.values(), *rest][:limit]
+    return [ranked[i] for i in sorted(selected)]
+
+
 def passages(
     settings: Settings, records: Sequence[ShownRecord], question: str
 ):
-    """Return the passages that share the most words with a question first.
+    """Return up to 80 passages in order of shared words.
 
     Each comes with its place in the texts of the shown datasets.
     """
@@ -128,13 +147,14 @@ def passages(
             -sum(1 / common[word] for word in found[index][0]),
             found[index][1],
         ),
-    )[:MAX_RANKED]
-    return [(index, found[index][2]) for index in best]
+    )
+    ranked = [(index, found[index][2]) for index in best]
+    return _select(ranked, MAX_RANKED)
 
 
 async def best_passages(
     turn: TurnContext, records: Sequence[ShownRecord], question: str
-):
+) -> list[FileQuote]:
     """Return up to 12 passages for a question, in the order of the texts.
 
     The reranker chooses them, because it also reads a question in another
@@ -154,7 +174,7 @@ async def best_passages(
             offered = [offered[index] for index in order]
         except (BackendFailure, Busy, TypeError, ValueError) as error:
             _log_failure(turn, error, "rerank")
-    chosen = sorted(offered[:MAX_PASSAGES], key=itemgetter(0))
+    chosen = sorted(_select(offered, MAX_PASSAGES), key=itemgetter(0))
     return [quote for _, quote in chosen]
 
 
@@ -221,7 +241,7 @@ async def answer(
             offered = await best_passages(turn, records, question)
             if not offered:
                 return None
-            choice = Choice.model_validate(
+            choice: Choice = Choice.model_validate(
                 await turn.call(
                     OPERATION, model_input(question, offered), TIMEOUT_S
                 )
