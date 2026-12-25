@@ -391,25 +391,25 @@ class AppEventTests(unittest.TestCase):
     def test_failed_drop_report_is_retried_on_shutdown(self):
         output = StringIO()
         write = output.write
-        tried = Event()
-        reported = Event()
+        attempts = []
 
         def fail_once(value):
             if json.loads(value)["event"] != "app_event_drops":
                 return write(value)
-            if not tried.is_set():
-                tried.set()
+            attempts.append(value)
+            if len(attempts) == 1:
                 raise OSError("stream unavailable")
-            reported.set()
             return write(value)
 
+        sink = AppEventSink("bff", capacity=1, stream=output)
+        sink.submit(EVENT)
+        sink.submit(EVENT)
+        # Drain the closed queue directly. The first report follows the
+        # event, and only shutdown can trigger the second one.
+        sink.queue.shutdown()
         with patch.object(output, "write", fail_once):
-            sink = AppEventSink("bff", capacity=1, stream=output)
-            sink.submit(EVENT)
-            sink.submit(EVENT)
-            with sink.running():
-                self.assertTrue(tried.wait(3))
-        self.assertTrue(reported.is_set())
+            sink._drain()
+        self.assertEqual(len(attempts), 2)
         _, drop = records(output)
         self.assertEqual(drop["queue_drops_total"], 1)
         self.assertEqual(drop["write_failures_total"], 0)
