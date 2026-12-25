@@ -32,7 +32,7 @@ class ForeignCode:
         loop = asyncio.get_running_loop()
         outcome = loop.create_future()
 
-        def settle(result, error):
+        def settle(result: Any, error: Exception | None):
             self.running -= 1
             if outcome.done():
                 return  # Nobody waits any more.

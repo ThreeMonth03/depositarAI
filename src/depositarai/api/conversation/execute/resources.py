@@ -4,11 +4,22 @@ import asyncio
 
 from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.format_wording import stated_formats
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.retrieval.schemas import RetrievalResponse
+from depositarai.api.shared.config import Settings
 from depositarai.catalog.errors import BundleError
 from depositarai.eligibility import EligibilityError
 
 
-async def link_resources(settings, request, search, state):
+async def link_resources(
+    settings: Settings,
+    request: TurnRequest | ConditionEditRequest,
+    search: RetrievalResponse,
+    state: SearchState,
+):
     """Link each card to its files in the one format that the turn names."""
     message = request.message
     if not (message and search.cards and state.formats):

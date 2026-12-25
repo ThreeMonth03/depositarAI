@@ -1,10 +1,26 @@
 """Structured display notices paired with the private API's legacy text."""
 
-from collections.abc import Sequence
-from typing import Annotated, Generic, Literal, NotRequired, TypeVar
+from collections.abc import Iterable, Sequence
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Generic,
+    Literal,
+    NotRequired,
+    TypeVar,
+)
 
-from pydantic import ConfigDict, Field, WrapValidator, with_config
+from pydantic import (
+    ConfigDict,
+    Field,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    with_config,
+)
 from typing_extensions import TypedDict
+
+if TYPE_CHECKING:
+    from .turn_replies import TurnResponse
 
 
 @with_config(
@@ -125,10 +141,10 @@ class NoticeText(str):
         value.items = items
         return value
 
-    def __add__(self, other):
+    def __add__(self, other: str):
         return join_notices((self, other))
 
-    def __radd__(self, other):
+    def __radd__(self, other: str):
         return join_notices((other, self))
 
 
@@ -138,7 +154,7 @@ def _items(value: str) -> Sequence[NoticeItem]:
     return [{"text": value}] if value else []
 
 
-def join_notices(values):
+def join_notices(values: Iterable[str]):
     values = tuple(values)
     return NoticeText(
         "".join(values), [item for value in values for item in _items(value)]
@@ -149,7 +165,7 @@ def coded(code: str, text: str, **params: object):
     return NoticeText(text, [{"code": code, "params": params, "text": text}])
 
 
-def _preserve_notice(value, handler):
+def _preserve_notice(value: object, handler: ValidatorFunctionWrapHandler):
     text = handler(value)
     return value if isinstance(value, NoticeText) else text
 
@@ -157,7 +173,7 @@ def _preserve_notice(value, handler):
 NoticeString = Annotated[str, WrapValidator(_preserve_notice)]
 
 
-def notice_details(turn):
+def notice_details(turn: "TurnResponse"):
     details = {
         field: getattr(turn, field).items[0]
         for field in ("message", "followup_notice")

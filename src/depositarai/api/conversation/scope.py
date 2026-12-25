@@ -3,7 +3,8 @@
 A model of its own says so. On a site without one, the answer model does.
 """
 
-from typing import Literal
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
@@ -12,6 +13,7 @@ from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
 
 from . import cues
+from .wire.types import TurnRequest
 
 SCOPE_TIMEOUT_S = 20
 # The classifier learns how a question about data is handled: it becomes a
@@ -42,7 +44,7 @@ class Verdict(StrictModel):
         return self
 
 
-def framed_text(query, topic=""):
+def framed_text(query: str, topic: str = ""):
     """Frame a message for the classifier without shortening it.
 
     The topic in force tells what a follow-up refines.
@@ -55,7 +57,10 @@ def framed_text(query, topic=""):
     return prefix[: max(0, MAX_QUERY_CHARS - len(query))] + query
 
 
-async def classify(request, call) -> Verdict:
+async def classify(
+    request: TurnRequest,
+    call: Callable[[str, dict[str, Any], float], Awaitable[Any]],
+) -> Verdict:
     """Return the classifier's verdict, corrected for closed requests.
 
     :raises ValueError: when the classifier's reply has another shape.
@@ -73,7 +78,7 @@ async def classify(request, call) -> Verdict:
     return corrected(request, verdict)
 
 
-def corrected(request, verdict: Verdict) -> Verdict:
+def corrected(request: TurnRequest, verdict: Verdict) -> Verdict:
     """Change a verdict where the words of the message settle it."""
     query, state = request.query, request.state
     unsafe = verdict.decision == "unsafe"

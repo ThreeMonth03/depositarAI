@@ -1,10 +1,15 @@
 """Let an agent use a tool of an MCP server, as the settings describe it."""
 
 import time
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, create_model
 
+from depositarai.api.conversation.wire.agent_settings import (
+    InputField,
+    McpTool,
+)
 from depositarai.api.shared.mcp import Server
 from depositarai.extension import Form, Table, Tool, ToolError
 
@@ -14,13 +19,13 @@ _TYPES = {"string": str, "integer": int, "number": float, "boolean": bool}
 class RemoteTool(Tool):
     """:param settings: a tool with ``mcp`` in the settings file."""
 
-    def __init__(self, settings):
+    def __init__(self, settings: McpTool):
         self.settings = settings
         self.purpose = settings.purpose
         self.seconds = settings.seconds or Tool.seconds
         self.Input = _form(settings.input)
 
-    def run(self, request):
+    def run(self, request: Form):
         service = self.services[self.settings.mcp]
         deadline = time.monotonic() + self.seconds
         values = request.model_dump(by_alias=True)
@@ -37,7 +42,7 @@ class RemoteTool(Tool):
         return read_result(result)
 
 
-def _form(fields):
+def _form(fields: Mapping[str, InputField]):
     """Return a form that checks the input before the server gets it."""
     made: dict[str, Any] = {}
     for number, (name, given) in enumerate(fields.items()):
@@ -75,7 +80,7 @@ class _Result(BaseModel):
     failed: bool = Field(default=False, alias="isError")
 
 
-def read_result(value):
+def read_result(value: Mapping[str, Any]):
     """Return rows as a table for the page, and the rest for the model.
 
     The page shows no text, because servers write it for models.
@@ -98,7 +103,7 @@ def read_result(value):
     return text or "done"
 
 
-def _table(found):
+def _table(found: object):
     """Return rows with plain fields as a table, if the page can show it."""
     if isinstance(found, dict) and len(found) == 1:
         # Some servers can return only an object, so they wrap the rows.

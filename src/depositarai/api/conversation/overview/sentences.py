@@ -12,6 +12,8 @@ import logging
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
@@ -108,7 +110,10 @@ _CHINESE = {
 _LEADS = ("closest", "partly", "all_partly", "also")
 
 
-def absent_words(request, dataset):
+_Checked = tuple[dict[str, Any], str | None]
+
+
+def absent_words(request: str, dataset: Mapping[str, Any]):
     """Return the parts of a request that a record in its script lacks.
 
     The model takes them for contents of the dataset unless it is told.
@@ -132,20 +137,20 @@ def absent_words(request, dataset):
     return absent
 
 
-def _normal(text):
+def _normal(text: str):
     """Give compatibility characters and hyphens one form."""
     text = unicodedata.normalize("NFKC", text)
     return text.replace("\u2010", "-").replace("\u2011", "-")
 
 
 def checked_sentences(
-    drafts,
-    datasets,
-    request,
+    drafts: Sequence[object],
+    datasets: Sequence[Mapping[str, Any]],
+    request: str,
     *,
-    english,
-    follow_up=None,
-    confirmed_sources=None,
+    english: bool,
+    follow_up: str | None = None,
+    confirmed_sources: Sequence[int] | None = None,
 ):
     """Compose the shown sentences from the model's drafts.
 
@@ -195,7 +200,7 @@ def checked_sentences(
     ]
 
 
-def _leads(matches):
+def _leads(matches: Sequence[str]):
     """Name the lead of each sentence: one, before the first partial match.
 
     The model's "partly" is sometimes too careful, so the lead says "may".
@@ -207,18 +212,20 @@ def _leads(matches):
     return leads
 
 
-def _select(checked, confirmed_sources):
+def _select(
+    checked: Sequence[_Checked], confirmed_sources: Sequence[int] | None
+):
     """Choose the drafts to show, and whether the one is only the closest.
 
     A draft with a reason has no text to show. Its dataset is only named.
     """
 
-    def is_confirmed(item):
+    def is_confirmed(item: _Checked):
         return confirmed_sources is None or (
             item[0]["source"] in confirmed_sources
         )
 
-    def rank(item):
+    def rank(item: _Checked):
         source, match = item[0]["source"], item[0]["match"]
         # The reranker decides between datasets with the same verdict.
         return not is_confirmed(item), match != "yes", source
@@ -233,18 +240,24 @@ def _select(checked, confirmed_sources):
     return [], False
 
 
-def _entry(draft):
+def _entry(draft: object):
     """Read one entry of the reply. A missing text costs only the text."""
-    draft = draft if type(draft) is dict else {}
-    source, text = draft.get("source"), draft.get("contains")
+    entry = draft if type(draft) is dict else {}
+    source, text = entry.get("source"), entry.get("contains")
     return {
         "source": source if type(source) is int else None,
         "contains": text if type(text) is str else "",
-        "match": draft.get("match"),
+        "match": entry.get("match"),
     }
 
 
-def _checked(text, source, datasets, request, english):
+def _checked(
+    text: str,
+    source: int,
+    datasets: Sequence[Mapping[str, Any]],
+    request: str,
+    english: bool,
+):
     """Return the part of an explanation to show, and why there is none."""
     record = datasets[source - 1]
     fields = _fields(record)
@@ -270,7 +283,7 @@ def _checked(text, source, datasets, request, english):
     return text, None if in_language else "wrong_language"
 
 
-def _first_sentence(text):
+def _first_sentence(text: str):
     """Return the first sentence of a text, in one form of characters."""
     # Chinese punctuation keeps its width.
     text = re.sub(r"[^，：（）]+", lambda part: _normal(part[0]), text)
@@ -278,7 +291,9 @@ def _first_sentence(text):
     return " ".join(_SENTENCE_END.split(line, maxsplit=1)[0].split())
 
 
-def _names_another(text, record, datasets):
+def _names_another(
+    text: str, record: Mapping[str, Any], datasets: Sequence[Mapping[str, Any]]
+):
     """Whether a text has the title of another listed dataset."""
     text, own = _letters(text), _letters(record["title"])
     # The record's own title can have the other one in it.
@@ -291,7 +306,7 @@ def _names_another(text, record, datasets):
     )
 
 
-def _has_lead(text, english):
+def _has_lead(text: str, english: bool):
     """Whether a text has a phrase that only the code writes."""
     words = _ENGLISH if english else _CHINESE
     text = _normal(text).casefold()
@@ -300,23 +315,23 @@ def _has_lead(text, english):
     )
 
 
-def _letters(text):
+def _letters(text: str):
     return re.sub(r"[\W_]+", "", _normal(text).casefold())
 
 
-def _is_dictated(text, record):
+def _is_dictated(text: str, record: str):
     """Whether the record puts this text in quotes or after a colon."""
     text = re.escape(_normal(text))
     return re.search(rf"[:「『\"“‘']\s*{text}", record, re.IGNORECASE)
 
 
-def _is_english(text):
+def _is_english(text: str):
     latin = _LONG_LATIN_WORD.findall(_HAN.sub(" ", text))
     # An English sentence about a Chinese record can have long names.
     return len(latin) > len(_HAN.findall(text)) / 4
 
 
-def _fields(value):
+def _fields(value: object):
     if isinstance(value, str):
         return [_normal(value)]
     if isinstance(value, dict):
@@ -325,7 +340,13 @@ def _fields(value):
     return [field for item in items for field in _fields(item)]
 
 
-def _supported_part(text, dataset, fields, request, english):
+def _supported_part(
+    text: str,
+    dataset: Mapping[str, Any],
+    fields: Sequence[str],
+    request: str,
+    english: bool,
+):
     """End a text before the first clause with a detail the record lacks."""
     if english:
         text = _before_own_names(text, [*fields, request])
@@ -347,14 +368,14 @@ def _supported_part(text, dataset, fields, request, english):
     return text
 
 
-def _numbers(text):
+def _numbers(text: str):
     return {
         _NUMBER_WORDS.get(number, number.replace(",", "").lstrip("0"))
         for number in _NUMBER.findall(text.casefold())
     }
 
 
-def _supports_formats(clause, formats, description):
+def _supports_formats(clause: str, formats: set[str | None], description: str):
     """An unlisted format needs its wording in the description itself."""
     for word in re.findall(r"[A-Za-z0-9]+", clause):
         fmt = canonical_format(word) or canonical_format(
@@ -368,7 +389,7 @@ def _supports_formats(clause, formats, description):
     return True
 
 
-def _other_names(text, english):
+def _other_names(text: str, english: bool):
     """Return the words of a text in another script."""
     return "".join(
         char if char.isalpha() and not _own_character(char, english) else " "
@@ -376,7 +397,7 @@ def _other_names(text, english):
     ).split()
 
 
-def _before_own_names(text, sources):
+def _before_own_names(text: str, sources: Sequence[str]):
     """End a text before a phrase with a name of the model's own spelling."""
     known = {word.casefold() for word in _LATIN.findall(" ".join(sources))}
     for name in _LATIN.finditer(text):
@@ -388,14 +409,14 @@ def _before_own_names(text, sources):
     return text
 
 
-def _own_character(char, english):
+def _own_character(char: str, english: bool):
     if english:
         return _LATIN.match(char)
     # Big5 has the characters of Traditional Chinese and no simplified form.
     return _HAN.match(char) and char.encode("big5", "ignore")
 
 
-def _verdicts(checked, shown):
+def _verdicts(checked: Sequence[_Checked], shown: Sequence[_Checked]):
     """Pair each draft with its verdict, in the order of the reply."""
     for draft, reason in shown:
         yield draft, "metadata_fallback" if reason else "kept"
@@ -408,7 +429,7 @@ def _verdicts(checked, shown):
             yield draft, limit if draft["match"] in _MATCHES else "no_match"
 
 
-def _record_verdicts(checked, shown):
+def _record_verdicts(checked: Sequence[_Checked], shown: Sequence[_Checked]):
     verdicts = list(_verdicts(checked, shown))
     if (trace := current_trace.get()) is not None:
         trace.overview_input(checked)
@@ -426,14 +447,14 @@ def _record_verdicts(checked, shown):
 
 
 def sentence(
-    dataset,
-    explanation,
-    request,
+    dataset: Mapping[str, Any],
+    explanation: str | None,
+    request: str,
     *,
-    english,
-    lead="",
-    closest=False,
-    fits=True,
+    english: bool,
+    lead: str = "",
+    closest: bool = False,
+    fits: bool = True,
 ):
     """Compose one shown sentence.
 
@@ -464,13 +485,13 @@ def sentence(
     return start + _listed(facts, english) + end
 
 
-def _listed(facts, english):
+def _listed(facts: Sequence[str], english: bool):
     if not facts:
         return ""
     return f" ({', '.join(facts)})" if english else f"（{'，'.join(facts)}）"
 
 
-def _explanation(text, title, english):
+def _explanation(text: str, title: str, english: bool):
     text = _OPEN_BRACKET.sub("", text).rstrip(" ,，")
     if title and text.casefold().startswith(title.casefold() + " "):
         text = text[len(title) + 1 :]
@@ -482,7 +503,7 @@ def _explanation(text, title, english):
     return rest if rest and len(first) > 5 and first[2:] in title else text
 
 
-def _short_title(title):
+def _short_title(title: str):
     """Return a title that is safe between quotes, or "" for a notice."""
     title = clean_publisher_label(title).translate(_TITLE_QUOTES)
     # Two single quotes look like a double one.
@@ -504,7 +525,7 @@ def _short_title(title):
     return title
 
 
-def _facts(dataset, request, english):
+def _facts(dataset: Mapping[str, Any], request: str, english: bool):
     """Catalog facts that help to choose: the recorded period, the years in
     file names when the period lacks them, and the first formats."""
     request = unicodedata.normalize("NFKC", request)
@@ -527,7 +548,7 @@ def _facts(dataset, request, english):
     return facts + ([separator.join(formats)] if formats else [])
 
 
-def _recorded_period(coverage, english):
+def _recorded_period(coverage: Mapping[str, Any], english: bool):
     """The period that the card shows, and the words for it."""
     start, end = coverage["start"], coverage["end"]
     if not (start or end) or coverage_status(start, end) == "invalid":
@@ -538,7 +559,12 @@ def _recorded_period(coverage, english):
     return start, end, [period]
 
 
-def _other_file_years(dataset, start, end, request):
+def _other_file_years(
+    dataset: Mapping[str, Any],
+    start: str | None,
+    end: str | None,
+    request: str,
+):
     """All years in file names, or those that the person asked for if they
     lie outside the recorded period."""
     years = list(map(str, dataset["file_years"]))
@@ -549,14 +575,14 @@ def _other_file_years(dataset, start, end, request):
     return [y for y in years if y in asked and not first[:4] <= y <= last[:4]]
 
 
-def _open_period(start, end, english):
-    bound = _moment(_date(start or end), english)
+def _open_period(start: str | None, end: str | None, english: bool):
+    bound = _moment(_date(start or end or ""), english)
     if english:
         return f"from {bound}" if start else f"until {bound}"
     return f"{bound}起" if start else f"至 {bound}"
 
 
-def _period(start, end, english):
+def _period(start: str | None, end: str | None, english: bool):
     if not (start and end):
         return _open_period(start, end, english)
     first, last = _date(start), _date(end)
@@ -574,25 +600,27 @@ def _period(start, end, english):
     return years if english else f"{years} 年"
 
 
-def _months(first, last, english):
+def _months(
+    first: tuple[int, int | None], last: tuple[int, int | None], english: bool
+):
     if first == last:
         return _moment(first, english)
     opening, closing = _moment(first, english), _moment(last, english)
     if english:
         if first[0] == last[0]:
-            opening = calendar.month_name[first[1]]
+            opening = calendar.month_name[first[1] or 0]
         return f"{opening} to {closing}"
     if first[0] == last[0]:
         closing = f"{last[1]} 月"
     return f"{opening}至 {closing}"
 
 
-def _date(value):
+def _date(value: str):
     year, *rest = (int(part) for part in value.split("-"))
     return year, rest[0] if rest else None
 
 
-def _moment(date, english):
+def _moment(date: tuple[int, int | None], english: bool):
     year, month = date
     if english:
         return f"{calendar.month_name[month]} {year}" if month else str(year)

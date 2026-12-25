@@ -4,7 +4,8 @@ import asyncio
 import json
 import logging
 import time
-from typing import cast
+from collections.abc import Mapping, Sequence
+from typing import Literal
 
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.wire.agent_settings import SEARCH
@@ -15,11 +16,11 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend_contract import BackendFailure
-from depositarai.extension import Text, Turn
+from depositarai.extension import Agent, Step, Text, Turn
 from depositarai.serialization import compact_json
 
 from .ask import CHOOSE, STEP, choice_request, step_request, visitor_time
-from .load import Extensions
+from .load import Extensions, LoadedAgent, LoadedTool
 from .use_tool import use_tool
 
 LOGGER = logging.getLogger(__name__)
@@ -49,7 +50,9 @@ class NoAnswerError(Exception):
 
 
 async def answer(
-    turn: TurnContext, extensions: Extensions, is_edit: bool
+    turn: TurnContext[TurnRequest],
+    extensions: Extensions,
+    is_edit: bool,
 ) -> TurnResponse | None:
     """Return the reply of an agent.
 
@@ -79,7 +82,7 @@ async def answer(
         return None
 
 
-def _is_harmless(turn):
+def _is_harmless(turn: TurnContext):
     """Whether the scope check and the second opinion find nothing wrong.
 
     The second opinion alone notices a person in distress, so every site has
@@ -94,11 +97,13 @@ def _is_harmless(turn):
 
 
 async def choose_agent(
-    turn: TurnContext, extensions: Extensions, is_edit: bool = False
+    turn: TurnContext[TurnRequest],
+    extensions: Extensions,
+    is_edit: bool = False,
 ) -> str:
     """Return the name of the agent that takes the message, or ``search``."""
     # A change of a condition in the panel never gets here.
-    request = cast(TurnRequest, turn.request)
+    request = turn.request
     asked = request.agent
     if extensions.chooser == "visitor":
         return asked if asked in extensions.agents else SEARCH
@@ -111,7 +116,9 @@ async def choose_agent(
     return name if name in [*extensions.agents] else SEARCH
 
 
-async def _run_agent(turn, extensions, name):
+async def _run_agent(
+    turn: TurnContext[TurnRequest], extensions: Extensions, name: str
+):
     agent = extensions.agents[name]
     steps, displays = [], []
     space = MAX_RESULTS_CHARS
@@ -149,7 +156,13 @@ async def _run_agent(turn, extensions, name):
         remaining = remaining - len(batch) if batch else 0
 
 
-async def _run_batch(turn, extensions, batch, space, reserved):
+async def _run_batch(
+    turn: TurnContext[TurnRequest],
+    extensions: Extensions,
+    batch: list[dict[str, Any]],
+    space: int,
+    reserved: int,
+):
     """Share the available space again after each tool returns."""
     results = []
     for index, use in enumerate(batch):
@@ -163,12 +176,17 @@ async def _run_batch(turn, extensions, batch, space, reserved):
     return results, space
 
 
-def _for_model(step):
+def _for_model(step: Step):
     outcome = {"error": step.error} if step.error else {"result": step.result}
     return {"tool": step.tool, "input": step.input, **outcome}
 
 
-def _batch(reply, tools, remaining, seen):
+def _batch(
+    reply: object,
+    tools: Mapping[str, LoadedTool],
+    remaining: int,
+    seen: set[bytes],
+):
     """Check the whole reply before running its first tool."""
     wrong = "expected an answer or a nonempty list of uses"
     if type(reply) is not dict or reply.keys() != {"uses"}:
@@ -191,7 +209,7 @@ def _batch(reply, tools, remaining, seen):
     return batch
 
 
-def _check_use(use, tools):
+def _check_use(use: object, tools: Mapping[str, LoadedTool]):
     if type(use) is not dict or use.keys() != {"tool", "input"}:
         raise NoAnswerError("each use needs a tool and its input")
     name = use["tool"]
@@ -202,7 +220,13 @@ def _check_use(use, tools):
         raise NoAnswerError("the input of a tool must be an object")
 
 
-async def _run_answer_check(turn, agent, reply, steps, language):
+async def _run_answer_check(
+    turn: TurnContext[TurnRequest],
+    agent: LoadedAgent,
+    reply: object,
+    steps: Sequence[Step],
+    language: Literal["zh", "en"],
+):
     """Let the agent judge the reply of its model."""
     if type(reply) is not str:
         raise NoAnswerError("the answer of the model is no text")
@@ -224,7 +248,7 @@ async def _run_answer_check(turn, agent, reply, steps, language):
         raise NoAnswerError("the method answer") from error
 
 
-def _shown(code, seen):
+def _shown(code: Agent, seen: Turn):
     """Return the answer by the same rules as a text from a tool."""
     text = code.answer(seen)
     if isinstance(text, str):

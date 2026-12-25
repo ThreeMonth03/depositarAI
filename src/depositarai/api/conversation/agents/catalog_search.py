@@ -1,7 +1,10 @@
 """Let an agent search the catalog, as a visitor does."""
 
+from collections.abc import Iterable
+
 from pydantic import Field
 
+from depositarai.api.conversation.context import TurnContext
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import Form, Item, List, Tool, ToolError
@@ -19,7 +22,7 @@ class CatalogSearch(Tool):
     class Input(Form):
         query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
 
-    async def search(self, request, turn):
+    async def search(self, request: Input, turn: TurnContext):
         """Search within the deadline and the queues of the turn."""
         found = await turn.retrieval.search(
             RetrievalRequest(query=request.query, top_k=MAX_FOUND),
@@ -34,7 +37,7 @@ class CatalogSearch(Tool):
         )
 
 
-def shown(datasets) -> List:
+def shown(datasets: Iterable[tuple[str, str, str]]) -> List:
     """Return the title, the description and the link of each dataset.
 
     :raises ToolError: without any dataset.

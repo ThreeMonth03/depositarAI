@@ -19,7 +19,7 @@ from .file_edits import (
 )
 
 
-def _catalog_values(values):
+def _catalog_values(values: list[CatalogLabel]):
     if not all(catalog_label(value) for value in values):
         raise ValueError("invalid catalog label")
     return _unique(values)

@@ -1,5 +1,6 @@
 """Describe how a turn changed the committed search."""
 
+from collections.abc import Callable
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -7,6 +8,7 @@ from pydantic import Field, model_validator
 from depositarai.api.retrieval.schemas import (
     CatalogCondition,
     ExtensionCondition,
+    FormatCondition,
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel, with_choices
@@ -15,10 +17,12 @@ from depositarai.catalog.query import MAX_TOP_K
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.query_text import checked_query
 
-from .catalog_edits import GROUP_EDITS, CatalogEdit
+from .catalog_edits import GROUP_EDITS, CatalogEdit, CatalogInclude
 from .file_edits import (
     ExtensionEdit,
+    ExtensionInclude,
     FormatEdit,
+    IncludeEdit,
     apply_format_edit,
     canonical_format_edit,
 )
@@ -176,7 +180,7 @@ def executed_plan(
     )
 
 
-def _time_edit(base, state):
+def _time_edit(base: SearchState, state: SearchState):
     operation = "clear"
     if (base.time, base.unapplied_time) == (state.time, state.unapplied_time):
         return {"time_op": "keep", "time": None}
@@ -191,7 +195,12 @@ def _time_edit(base, state):
     }
 
 
-def _group_edit(base, group, edit, include):
+def _group_edit(
+    base: FormatCondition | ExtensionCondition | CatalogCondition | None,
+    group: FormatCondition | ExtensionCondition | CatalogCondition | None,
+    edit: Callable[..., FormatEdit | ExtensionEdit | CatalogEdit],
+    include: Callable[..., IncludeEdit | ExtensionInclude | CatalogInclude],
+):
     if base == group:
         return "keep"
     if group is None:

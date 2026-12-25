@@ -2,6 +2,8 @@
 
 import json
 import time
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.catalog import sealed_bundle
@@ -81,13 +83,13 @@ _CHINESE = {
 }
 
 
-def prompt(*, english):
+def prompt(*, english: bool):
     return _PROMPT.format(
         site=SITE.name["en"], **(_ENGLISH if english else _CHINESE)
     )
 
 
-def schema(count):
+def schema(count: int):
     fields = {
         "source": {"type": "integer", "minimum": 1, "maximum": count},
         "contains": {
@@ -106,7 +108,7 @@ def schema(count):
     }
 
 
-def model_input(request, datasets):
+def model_input(request: str, datasets: Sequence[Mapping[str, Any]]):
     """Return the model's JSON input, without the facts the code states."""
     records = []
     for dataset in datasets:
@@ -128,7 +130,7 @@ def model_input(request, datasets):
         limit //= 2
 
 
-def _shortened(value, limit):
+def _shortened(value: Any, limit: int):
     if isinstance(value, str):
         return value[:limit]
     if isinstance(value, list):
@@ -138,7 +140,11 @@ def _shortened(value, limit):
     return value
 
 
-def generate(payload, planner=None, settings=None):
+def generate(
+    payload: Mapping[str, Any],
+    planner: AnswerModelClient | None = None,
+    settings: Settings | None = None,
+):
     """Return checked sentences and elapsed milliseconds for one request."""
     request = OverviewRequest.model_validate(payload)
     settings = settings or Settings.from_environment()
@@ -180,11 +186,11 @@ def generate(payload, planner=None, settings=None):
     return worker_reply(status, timing, sentences, result["model_http_ms"])
 
 
-def _elapsed(tick):
+def _elapsed(tick: float):
     return round((time.perf_counter() - tick) * 1000, 3)
 
 
-def draft(result):
+def draft(result: Mapping[str, Any]):
     try:
         value = strict_json(result["visible_output"].encode())
         if (

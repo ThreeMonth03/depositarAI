@@ -6,6 +6,7 @@ words and identify wording that needs a notice or a clarification.
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 from depositarai.api.conversation.dates.calendar_masking import BOOK_TITLE
 from depositarai.api.conversation.dates.calendar_masking import (
@@ -396,11 +397,11 @@ _TITLED_LOOKUP = re.compile(
 )
 
 
-def _normalized(text):
+def _normalized(text: str):
     return unicodedata.normalize("NFKC", text)
 
 
-def without_distance(text):
+def without_distance(text: str):
     """Strip distance and coordinate cues outside literal quotes."""
     stripped = _SPATIAL_WORDING.sub(
         lambda match: " " if match["spatial"] else match[0], text
@@ -411,21 +412,21 @@ def without_distance(text):
     return "" if _DISTANCE_FILLER.fullmatch(remaining) else remaining
 
 
-def bare_recency_words(text):
+def bare_recency_words(text: str):
     text = _LATEST.sub(" ", _without_quoted_text(text))
     return tuple(
         dict.fromkeys(match[0] for match in _BARE_RECENCY.finditer(text))
     )
 
 
-def bare_recency(text):
+def bare_recency(text: str):
     """Detect unquantified recency wording outside latest cues and titles."""
     return bool(
         _BARE_RECENCY.search(_LATEST.sub(" ", _without_quoted_text(text)))
     )
 
 
-def resource_version(text):
+def resource_version(text: str):
     """Return 'latest' or a closed month operand for a resource version."""
     text = _without_quoted_text(_normalized(text)).strip()
     if not _HAS_VERSION_WORD.search(text):
@@ -437,7 +438,7 @@ def resource_version(text):
     return None
 
 
-def resource_version_followup(text):
+def resource_version_followup(text: str):
     operand = resource_version(text)
     if operand != "latest" or _LATEST_VERSION_REPLY.fullmatch(
         _normalized(text)
@@ -446,7 +447,7 @@ def resource_version_followup(text):
     return None
 
 
-def version_exclusion(text):
+def version_exclusion(text: str):
     text = _without_quoted_text(_normalized(text))
     exclusions = list(_VERSION_EXCLUSION.finditer(text))
     if not exclusions:
@@ -457,7 +458,7 @@ def version_exclusion(text):
     family = series[0][1].casefold()
     versions = [match[1].casefold().split(".") for match in exclusions]
 
-    def excludes(title):
+    def excludes(title: str):
         match = _VERSION_SERIES.match(_normalized(title))
         if not match or match[1].casefold() != family:
             return False
@@ -472,7 +473,7 @@ def version_exclusion(text):
     return excludes
 
 
-def comparison_entities(text):
+def comparison_entities(text: str):
     """Read two short literal names in a direct comparison."""
     text = _without_quoted_text(_normalized(text)).strip()
     if _FILE_FOLLOWUP_SEARCH.match(text):
@@ -493,11 +494,11 @@ def comparison_entities(text):
     return ()
 
 
-def _comparison_name_key(text):
+def _comparison_name_key(text: str):
     return " ".join(_normalized(text).replace("臺", "台").casefold().split())
 
 
-def _short_comparison_name(name):
+def _short_comparison_name(name: str):
     for suffix in _COMPARISON_CATEGORIES:
         if name.endswith(suffix):
             short = name.removesuffix(suffix).rstrip()
@@ -505,7 +506,7 @@ def _short_comparison_name(name):
     return name
 
 
-def _comparison_name_forms(names, allow_short_names):
+def _comparison_name_forms(names: Sequence[str], allow_short_names: bool):
     full = {name: _comparison_name_key(name) for name in names}
     yield from sorted(full.items(), key=lambda item: -len(item[1]))
     if allow_short_names:
@@ -518,7 +519,9 @@ def _comparison_name_forms(names, allow_short_names):
                 yield name, alias
 
 
-def matched_comparison_entities(names, text, *, allow_short_names=False):
+def matched_comparison_entities(
+    names: Sequence[str], text: str, *, allow_short_names: bool = False
+):
     """Match each name on its own span, preferring full names to aliases."""
     remaining = _comparison_name_key(text)
     matched = set()
@@ -534,14 +537,14 @@ def matched_comparison_entities(names, text, *, allow_short_names=False):
     return matched
 
 
-def asks_direct_value(text):
+def asks_direct_value(text: str):
     """Recognize a value request outside titles and approximate counts."""
     text = _without_quoted_text(_normalized(text))
     text = re.sub(r"好[幾几]", " ", text)
     return bool(_VALUE_QUESTION.search(text) or comparison_entities(text))
 
 
-def requests_file_rows(text):
+def requests_file_rows(text: str):
     """Recognize a direct request to return a range of file rows."""
     text = _without_quoted_text(_normalized(text)).strip()
     return bool(
@@ -549,7 +552,7 @@ def requests_file_rows(text):
     )
 
 
-def needs_file_rows(text):
+def needs_file_rows(text: str):
     """Recognize what only the rows of a file can answer, not its text."""
     text = _without_quoted_text(_normalized(text))
     if not re.search(_AGGREGATE, text):
@@ -561,7 +564,7 @@ def needs_file_rows(text):
     )
 
 
-def titled_lookup(query):
+def titled_lookup(query: str):
     """Recognize a complete catalogue lookup around a marked title."""
     match = _TITLED_LOOKUP.fullmatch(query.rstrip(" .!?。"))
     if match and (not match["author"] or match["artifact"] or match["lookup"]):
@@ -569,7 +572,7 @@ def titled_lookup(query):
     return None
 
 
-def stated_rank(text):
+def stated_rank(text: str):
     """Return the position in 第二筆 or "number 2", if only one."""
     text = _without_quoted_text(text)
     try:
@@ -589,12 +592,12 @@ def stated_rank(text):
     return ranks.pop() if len(ranks) == 1 else None
 
 
-def requests_code(text):
+def requests_code(text: str):
     """Recognize direct requests to write code."""
     return bool(_CODE_REQUEST.match(_normalized(text)))
 
 
-def asks_file_contents(text):
+def asks_file_contents(text: str):
     """Recognize questions and computations about the files in a result."""
     text = _normalized(text)
     shown = _SHOWN_RESULT.search(text)
@@ -623,13 +626,13 @@ def asks_file_contents(text):
     )
 
 
-def asks_inside_a_file(text):
+def asks_inside_a_file(text: str):
     """Whether a question names the inside of a file, as in 檔案裡有提到."""
     text = _without_quoted_text(_normalized(text))
     return bool(re.search(_INSIDE_A_FILE, text, re.IGNORECASE))
 
 
-def _without_quoted_text(text):
+def _without_quoted_text(text: str):
     """Mask titles and paired quotes at their original offsets."""
     return _TITLE_OR_QUOTE.sub(lambda quote: " " * len(quote[0]), text)
 
@@ -639,7 +642,7 @@ def stated_foreign_places(text: str) -> tuple[str, ...]:
     return foreign_areas(_without_quoted_text(text))
 
 
-def preferences(text):
+def preferences(text: str):
     """Name the soft preferences that are not treated as conditions."""
     text = _normalized(text)
     found = []
@@ -653,13 +656,13 @@ def preferences(text):
     return tuple(dict.fromkeys(found))
 
 
-def is_value_question(text):
+def is_value_question(text: str):
     """Whether a message asks for a value and not for datasets."""
     text = _normalized(text)
     return bool(_VALUE_QUESTION.search(text) or comparison_entities(text))
 
 
-def _topic_key(text):
+def _topic_key(text: str):
     return (
         re.sub(r"[\s的]", "", _normalized(text)).replace("臺", "台").casefold()
     )
@@ -678,6 +681,6 @@ _CATALOG_USE = re.compile(
 )
 
 
-def catalog_use_subject(query):
+def catalog_use_subject(query: str):
     match = _CATALOG_USE.fullmatch(_normalized(query))
     return (match["zh"] or match["en"]) if match else ""

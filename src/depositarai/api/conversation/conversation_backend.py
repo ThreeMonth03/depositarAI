@@ -1,5 +1,8 @@
 """Run the conversation's model calls in the API backend."""
 
+from collections.abc import Mapping
+from typing import Any
+
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.retrieval.retrieval_backend import run as retrieval_run
 from depositarai.api.shared.config import Settings
@@ -13,7 +16,7 @@ from .overview import ask as overview
 from .turn.ask import PlannerRequest, generate
 
 
-def plan(payload):
+def plan(payload: Mapping[str, Any]):
     """Return the planner's reply as text; the engine validates it."""
     result = generate(
         AnswerModelClient(ModelTransport("answer", keep_alive=-1)),
@@ -39,11 +42,11 @@ MODEL_TASKS = {
 class ConversationBackend(RetrievalBackend):
     operations = RetrievalBackend.operations | MODEL_TASKS.keys()
 
-    def __init__(self, *, settings: Settings | None = None, **kwargs):
+    def __init__(self, *, settings: Settings | None = None, **kwargs: Any):
         super().__init__(**kwargs)
         self._settings = settings
 
-    def dispatch(self, operation, payload):
+    def dispatch(self, operation: str, payload: Mapping[str, Any]):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
         if task := MODEL_TASKS.get(operation):

@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Iterable, Sequence
 
 from depositarai.catalog.formats import EXTENSION_FORMATS, literal_extension
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -45,7 +46,7 @@ _EXTENSION_LIST = re.compile(
 )
 
 
-def _format_tokens(names):
+def _format_tokens(names: Iterable[str]):
     """Group the fixed format vocabulary by initial for repeated scans."""
     groups = {}
     for name in sorted(names, key=len, reverse=True):
@@ -80,7 +81,7 @@ _SUFFIX_FILTER = re.compile(
 )
 
 
-def extension_filter_operand(text):
+def extension_filter_operand(text: str):
     """Read a labelled extension filter or a standalone dotted list."""
     text = text.strip().casefold()
     stripped = re.sub(
@@ -127,7 +128,7 @@ _FORMAT_CANDIDATE = re.compile(
 )
 
 
-def _bounded_format_text(text):
+def _bounded_format_text(text: str):
     if len(text) > MAX_QUERY_CHARS:
         return None
     text = unicodedata.normalize("NFKC", text)
@@ -169,7 +170,7 @@ def stated_formats(text: str) -> set[str]:
     }
 
 
-def _stated_branch_times(text):
+def _stated_branch_times(text: str):
     values = set(stated_civil_periods(text))
     for literal in relative_literals(text):
         try:
@@ -179,7 +180,7 @@ def _stated_branch_times(text):
     return frozenset(values)
 
 
-def _stated_branch_file_values(text):
+def _stated_branch_file_values(text: str):
     values = stated_formats(text)
     text = text.casefold()
     suffixes = set(_STANDALONE_SUFFIX.findall(text))
@@ -196,7 +197,7 @@ def _stated_branch_file_values(text):
     return frozenset(values)
 
 
-def paired_fields(text):
+def paired_fields(text: str):
     """Name the fields that one search cannot combine as written.
 
     In "2015 CSV and 2018 PDF" each format has its own period, and the
@@ -208,13 +209,13 @@ def paired_fields(text):
     return {"time"} if _has_pairs(_AND.split(text)) else set()
 
 
-def _has_pairs(branches):
+def _has_pairs(branches: Sequence[str]):
     """Whether two branches differ in their dates and in their files."""
-    branches = [
+    parts = [
         (_stated_branch_times(part), _stated_branch_file_values(part))
         for part in branches
     ]
-    pairs = [(times, files) for times, files in branches if times and files]
+    pairs = [(times, files) for times, files in parts if times and files]
     return bool(pairs) and all(
         len(set(values)) > 1 for values in zip(*pairs, strict=True)
     )
@@ -288,19 +289,19 @@ _ALL_FORMATS = re.compile(
 )
 
 
-def required_together(text):
+def required_together(text: str):
     """Formats the text says are each required, by fixed wording only."""
-    text = _bounded_format_text(text)
-    if text is None:
+    bounded = _bounded_format_text(text)
+    if bounded is None:
         return frozenset()
     return frozenset(
         FORMAT_ALIASES.get(name.upper(), name.upper())
-        for match in _ALL_FORMATS.finditer(text)
+        for match in _ALL_FORMATS.finditer(bounded)
         for name in re.findall(_FORMAT_NAME, match[0], re.IGNORECASE)
     )
 
 
-def _unquote_format(match):
+def _unquote_format(match: re.Match[str]):
     text = match[0]
     value = text[1:-1].strip()
     if text[0] not in "《〈" and _FORMAT_ITEM_RE.fullmatch(value):
@@ -311,13 +312,13 @@ def _unquote_format(match):
 _FORMAT_ITEM_RE = re.compile(_FORMAT_ITEM, re.I)
 
 
-def _file_format_text(query):
+def _file_format_text(query: str):
     """Read quoted format names only as operands of an explicit edit."""
     text = _bounded_format_text(query)
     return "" if text is None else _file_format_clause(text)
 
 
-def _file_format_clause(text):
+def _file_format_clause(text: str):
     if not _QUOTED.search(text):
         return text
     unquoted = _QUOTED.sub(_unquote_format, text)
@@ -326,7 +327,7 @@ def _file_format_clause(text):
     return "".join(_format_clause(part) for part in _split_clauses(text))
 
 
-def _format_clause(text):
+def _format_clause(text: str):
     unquoted = _QUOTED.sub(_unquote_format, text)
     if unquoted != text and (
         _replacement_match(unquoted)
@@ -337,7 +338,7 @@ def _format_clause(text):
     return _QUOTED.sub(" ", text)
 
 
-def _replacement_match(text):
+def _replacement_match(text: str):
     text = text.strip(" .!?。")
     if match := _REPLACE_FORMATS.fullmatch(text):
         return match
@@ -369,7 +370,7 @@ _TIME_SCOPE = (
 _PREVIOUS_GROUP = r"(?:剛才|刚才|剛剛|刚刚|原本|原[來来]|先前|之前)的?"
 
 
-def _dated_format_edit_text(head, tail):
+def _dated_format_edit_text(head: str, tail: str):
     if re.fullmatch(REPLACEMENT, head):
         return head + " " + re.sub(r"^的\s*", "", tail)
     if head and not _COVERAGE_REQUEST.fullmatch(head):
@@ -385,7 +386,7 @@ _CLAUSE_PARTS = re.compile(
 )
 
 
-def _split_clauses(text):
+def _split_clauses(text: str):
     """Split outside quoted text, keeping separators for reconstruction."""
     start = 0
     for match in _CLAUSE_PARTS.finditer(text):
@@ -396,20 +397,20 @@ def _split_clauses(text):
     yield text[start:]
 
 
-def _file_evidence_text(text, field):
+def _file_evidence_text(text: str, field: str):
     if field == "formats":
         return _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
     return _QUOTED.sub(" ", unicodedata.normalize("NFKC", text).casefold())
 
 
-def _mask_spans(text, spans):
+def _mask_spans(text: str, spans: Iterable[tuple[int, int]]):
     masked = list(text)
     for start, end in spans:
         masked[start:end] = " " * (end - start)
     return "".join(masked)
 
 
-def _exclusion_clauses(text):
+def _exclusion_clauses(text: str):
     """Read exclusion operands outside titles and labelled suffix lists."""
     if _REPLACE_FORMATS.fullmatch(text.strip(" .!?。")):
         return
@@ -450,7 +451,7 @@ _ARCHIVE_FORMAT = re.compile(
 )
 
 
-def _other_format_names(text):
+def _other_format_names(text: str):
     for match in _NAMED_OTHER_FORMAT.finditer(text):
         name = match[0].upper()
         yield "R SCRIPT" if name.startswith("R") else name
@@ -468,7 +469,7 @@ def _other_format_names(text):
             yield match[1].upper()
 
 
-def omitted_file_formats(query):
+def omitted_file_formats(query: str):
     """Read named file requirements with no corresponding format filter."""
     text = _QUOTED.sub(" ", _file_format_text(query))
     names = (
@@ -484,7 +485,7 @@ def omitted_file_formats(query):
     return sorted(names)
 
 
-def excludes_formats(query):
+def excludes_formats(query: str):
     """Whether the text rejects a supported format."""
     return any(
         edit.lastgroup in {"add", "replace", "postposed"}

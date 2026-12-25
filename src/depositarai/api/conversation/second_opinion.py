@@ -11,10 +11,13 @@ A site can do without the scope model. Then this answer decides alone, and
 without a usable one the site asks the user to try again.
 """
 
-from typing import Literal
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, Literal
 
 from depositarai.api.shared.answer_model import ask
 from depositarai.api.shared.schemas import StrictModel
+
+from .wire.types import TurnRequest
 
 OPERATION = "conversation_second_opinion"
 # A refusal does not wait long for a busy model.
@@ -97,7 +100,7 @@ class Opinion(StrictModel):
     asks_for: Literal["nothing", "forbidden", "distress", "data"]
 
 
-def generate(payload):
+def generate(payload: Mapping[str, Any]):
     """Return the planner model's opinion on one message.
 
     :raises ValueError: for an incomplete answer or one outside the schema.
@@ -113,7 +116,11 @@ def generate(payload):
     return Opinion.model_validate(reply).model_dump()
 
 
-async def asks_for(request, call, timeout=SECOND_OPINION_TIMEOUT_S) -> str:
+async def asks_for(
+    request: TurnRequest,
+    call: Callable[[str, dict[str, Any], float], Awaitable[Any]],
+    timeout: float = SECOND_OPINION_TIMEOUT_S,
+) -> str:
     """Return what the planner model thinks that a message asks for.
 
     :raises ValueError: when the reply has another shape.

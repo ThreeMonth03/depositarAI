@@ -52,7 +52,7 @@ async def execute_search(
     return await _rank(turn, committed)
 
 
-def _without_area(turn, committed):
+def _without_area(turn: TurnContext, committed: CommittedTurn):
     """Drop an area that cannot be checked, and say so."""
     state = committed.state.with_place(None)
     if state == SearchState(browse=True):
@@ -70,7 +70,7 @@ def _without_area(turn, committed):
     )
 
 
-async def _browse(turn, committed):
+async def _browse(turn: TurnContext, committed: CommittedTurn):
     search = await asyncio.to_thread(
         browse_search,
         turn.settings,
@@ -84,7 +84,7 @@ async def _browse(turn, committed):
     return _found(turn, committed, search)
 
 
-async def _rank(turn, committed):
+async def _rank(turn: TurnContext, committed: CommittedTurn):
     request, state = turn.request, committed.state
     message = request.message
     text = await _subject_text(request, committed)
@@ -122,7 +122,13 @@ async def _rank(turn, committed):
     return _found(turn, committed, search, text, ranked.query)
 
 
-def _found(turn, committed, search, text=None, ranking_query=None):
+def _found(
+    turn: TurnContext,
+    committed: CommittedTurn,
+    search: RetrievalResponse,
+    text: RetrievalText | None = None,
+    ranking_query: str | None = None,
+):
     if ranking_query == committed.state.topic:
         ranking_query = None
     return turn.response(
@@ -136,7 +142,9 @@ def _found(turn, committed, search, text=None, ranking_query=None):
     )
 
 
-async def _subject_text(request, committed) -> RetrievalText:
+async def _subject_text(
+    request: TurnRequest | ConditionEditRequest, committed: CommittedTurn
+) -> RetrievalText:
     state = committed.state
     if isinstance(request, ConditionEditRequest):
         # A condition edit keeps the subject, so its translation stands.
@@ -151,7 +159,9 @@ async def _subject_text(request, committed) -> RetrievalText:
         return subject_text(
             state, chinese or None, list(filter(None, english))
         )
-    forms = await committed.translate(state.topic)
+    forms = (
+        await committed.translate(state.topic) if committed.translate else ()
+    )
     if needs_translation(state.topic):
         return subject_text(state, next(iter(forms), None), [])
     return subject_text(state, None, forms)

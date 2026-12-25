@@ -1,8 +1,10 @@
 """Format notices for applied and omitted search conditions."""
 
 import re
+from collections.abc import Iterable, Sequence
 
 from depositarai.catalog import spatial
+from depositarai.catalog.choices import Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import is_area_preference
 from depositarai.query_text import checked_query
@@ -16,7 +18,7 @@ from .wire.notice_codes import NoticeText, coded
 from .wire.public_replies import MESSAGES
 
 
-def area_label(key):
+def area_label(key: str):
     if key.startswith("county:"):
         return spatial.area_name(key.removeprefix("county:"))
     if key.startswith("bbox:"):
@@ -27,7 +29,7 @@ def area_label(key):
     return spatial.area_definition(key)[0]
 
 
-def period_label(start, end):
+def period_label(start: str | None, end: str | None):
     return excluded_range_label((start, end)).removeprefix("排除 ")
 
 
@@ -44,7 +46,7 @@ _NOTICE_DATE = re.compile(
 )
 
 
-def _civil_values(value):
+def _civil_values(value: str):
     parts = value.split("～")
     matches = [_NOTICE_DATE.fullmatch(part) for part in parts]
     if len(parts) > 2 or not all(matches) or "年" not in value:
@@ -59,7 +61,7 @@ def _civil_values(value):
 _NOTICE_OPEN_PERIOD = re.compile(r"(.+?)(以前|起)")
 
 
-def _omission_period(value, excluded):
+def _omission_period(value: str, excluded: bool):
     prefix = "excluded_" if excluded else ""
     if match := _NOTICE_OPEN_PERIOD.fullmatch(value):
         period = _civil_values(match[1])
@@ -70,7 +72,7 @@ def _omission_period(value, excluded):
     return None
 
 
-def _omission_category(value):
+def _omission_category(value: str):
     if category := _OMISSION_CATEGORIES.get(value):
         return category
     if region := english_regions.stated_region_name(value):
@@ -85,7 +87,7 @@ def _omission_category(value):
     return _omission_period(value.removeprefix("排除 "), prefix == "排除")
 
 
-def omission_labels(values):
+def omission_labels(values: Iterable[str]):
     for value in values:
         if category := _omission_category(value):
             yield {"kind": "category", "value": category}
@@ -123,7 +125,7 @@ def _omission_label(value: str) -> str:
 _OMISSION_PREFIX = "未套用的條件："
 
 
-def omitted_notice(values, explanation=None):
+def omitted_notice(values: Iterable[str], explanation: str | None = None):
     values = [
         label
         for label in dict.fromkeys(map(_omission_label, values))
@@ -140,7 +142,7 @@ def omitted_notice(values, explanation=None):
     )
 
 
-def unset_choice_notice(choice, phrases):
+def unset_choice_notice(choice: Choice, phrases: Iterable[str]):
     """Name phrases that set no condition, and the button that can set it.
 
     It doesn't say what the person meant, because the model may have read
@@ -155,7 +157,7 @@ def unset_choice_notice(choice, phrases):
     )
 
 
-def excluded_places_notice(names):
+def excluded_places_notice(names: Sequence[str]):
     """Name the places that the search cannot leave out, and say so."""
     if not names:
         return ""
@@ -167,7 +169,7 @@ def excluded_places_notice(names):
     )
 
 
-def searched_as_text_notice(words):
+def searched_as_text_notice(words: Sequence[str]):
     """Name the words that the search looks for but does not filter by."""
     if not words:
         return ""
@@ -180,7 +182,7 @@ def searched_as_text_notice(words):
     )
 
 
-def ambiguous_place_notice(name, codes):
+def ambiguous_place_notice(name: str, codes: Iterable[str]):
     """List the areas that share a name, because the user can pick one."""
     options = list(dict.fromkeys(map(spatial.area_name, codes)))
     return coded(
@@ -192,7 +194,7 @@ def ambiguous_place_notice(name, codes):
     )
 
 
-def other_clause_notice(clauses):
+def other_clause_notice(clauses: Iterable[str]):
     text = ", ".join(
         clause.rstrip(_TERMINAL_PUNCTUATION) for clause in clauses
     )

@@ -11,7 +11,7 @@ from depositarai.catalog.choices import CatalogGroup
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.query_text import checked_query
 
-from .catalog_edits import GROUP_EDITS, CatalogValues
+from .catalog_edits import GROUP_EDITS, CatalogInclude, CatalogValues
 from .file_edits import FormatValues, IncludeEdit
 from .turn_plan import ConditionGroup, PlaceEdit, TurnPlan, executed_plan
 from .types import DatasetId, MapArea, SearchState
@@ -131,7 +131,9 @@ ConditionEdit = Annotated[
 ]
 
 
-def _set_condition(plan, state, edit):
+def _set_condition(
+    plan: dict[str, Any], state: SearchState, edit: SetCondition
+):
     value = edit.value
     if isinstance(value, SetMapArea):
         plan["place"] = PlaceEdit(place=value.area, place_source="map")
@@ -150,13 +152,17 @@ def _set_condition(plan, state, edit):
     _edit_side(plan, value.group, change)
 
 
-def _edit_side(plan, group, change):
+def _edit_side(
+    plan: dict[str, Any],
+    group: ConditionGroup,
+    change: Literal["clear"] | list[str] | IncludeEdit | CatalogInclude,
+):
     name, side = group.rsplit("_", 1)
     edit, _ = GROUP_EDITS[name]
     plan[name] = edit(**{"include": "keep", "exclude": "keep", side: change})
 
 
-def _remove_condition(plan, group):
+def _remove_condition(plan: dict[str, Any], group: ConditionGroup):
     if group == "time":
         plan["time_op"] = "clear"
     elif group == "place":
@@ -188,7 +194,7 @@ class ConditionEditRequest(StrictModel):
 
     @field_validator("previous_message")
     @classmethod
-    def message_text(cls, value):
+    def message_text(cls, value: str | None):
         return checked_query(value) if value is not None else None
 
     @property

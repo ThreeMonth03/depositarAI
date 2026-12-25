@@ -4,18 +4,37 @@ import asyncio
 import json
 import logging
 import time
+from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.wire.agent_settings import faults
-from depositarai.extension import List, Step, Table, Text, ToolError
+from depositarai.extension import (
+    Form,
+    List,
+    Step,
+    Table,
+    Text,
+    Tool,
+    ToolError,
+)
 
 from .catalog_search import CatalogSearch
+from .load import Extensions
+
+_Input = TypeVar("_Input", bound=Form)
 
 LOGGER = logging.getLogger(__name__)
 
 
-async def use_tool(turn, extensions, name, given, size):
+async def use_tool(
+    turn: TurnContext,
+    extensions: Extensions,
+    name: str,
+    given: dict[str, Any],
+    size: int,
+):
     """Return the step, and what the page shows of it.
 
     :param size: how many characters of the result the model reads.
@@ -26,7 +45,9 @@ async def use_tool(turn, extensions, name, given, size):
     try:
         if isinstance(tool.code, CatalogSearch):
             async with asyncio.timeout(tool.seconds):
-                found = await tool.code.search(_input(tool.code, given), turn)
+                found = await tool.code.search(
+                    _input(tool.code.Input, given), turn
+                )
             result = as_data(found, size)
         else:
             found, result = await tool.threads.run(
@@ -55,14 +76,14 @@ async def use_tool(turn, extensions, name, given, size):
     return Step(tool=name, input=given, result=result, error=error), shown
 
 
-def _run_tool(code, given, size):
+def _run_tool(code: Tool, given: dict[str, Any], size: int):
     """Run all code of the operator, in a thread that nobody else needs.
 
     The fields of a form can have checks of the operator, and a huge result
     takes time, too.
     """
     try:
-        found = code.run(_input(code, given))
+        found = code.run(_input(code.Input, given))
     except ToolError as error:
         raise ToolError(str(error)) from None
     for kind in (Text, Table, List):
@@ -75,15 +96,15 @@ def _run_tool(code, given, size):
     return found, as_data(found, size)
 
 
-def _input(code, given):
+def _input(form: type[_Input], given: dict[str, Any]) -> _Input:
     try:
-        return code.Input.model_validate(given)
+        return form.model_validate(given)
     except ValidationError as error:
         # The model can correct it in the next step.
         raise ToolError(f"wrong input: {faults(error)[0]}") from None
 
 
-def as_data(result, size):
+def as_data(result: Any, size: int):
     """Return a result as JSON data, or the start of its text if it is long.
 
     :raises TypeError: for a result that JSON can't hold.
