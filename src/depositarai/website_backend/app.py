@@ -909,7 +909,7 @@ def _trace_policy_view(sessions, trace, settings):
             public = request.scope["state"]["public_entry"]
             policy = trace.policy(sessions, replay_consent=True, public=public)
             records = await asyncio.to_thread(settings.records.public)
-            value = {"records": records, **settings.services}
+            value = {"records": records, **settings.data_users}
             return Response({**policy, **value, **site.PUBLIC})
 
     return TracePolicyView

@@ -157,6 +157,40 @@ def test_both_pages_learn_what_the_site_lacks(monkeypatch, path):
             assert features(options) == {**everything, name: False}
 
 
+@pytest.mark.parametrize(
+    ("answer", "providers"),
+    [("own", ["Example Maps"]), ("Example", ["Example", "Example Maps"])],
+)
+def test_the_page_learns_who_gets_data_from_an_agent(
+    monkeypatch, tmp_path, answer, providers
+):
+    title = {"zh": "地點", "en": "Places"}
+    agent = {"title": title, "when": "Where?", "prompt": "Find it."}
+    maps = {"provider": "Example Maps", "address": "https://maps.example"}
+    own = {"provider": "own", "address": "http://10.0.0.27:80"}
+    file = tmp_path / "extensions.json"
+    extensions = {
+        "services": {
+            "maps": maps,
+            "own": own,
+            "unused": {**maps, "provider": "Unused"},
+        },
+        "tools": {
+            "place": {"class": "a.B", "services": ["own", "maps"]},
+            "other": {"class": "a.C", "services": ["unused"]},
+        },
+        "agents": {"places": {**agent, "tools": ["place", "catalog_search"]}},
+    }
+    file.write_text(json.dumps(extensions))
+    options = settings(
+        monkeypatch, WEB_ANSWER_PROVIDER=answer, WEB_EXTENSIONS_FILE=str(file)
+    )
+    row = {"title": title, "providers": providers}
+    assert shown(options)["agents"] == [row]
+    file.write_text("{}")
+    assert "agents" not in shown(settings(monkeypatch))
+
+
 def test_the_page_follows_the_days_of_the_monitoring(tmp_path):
     path = tmp_path / "records.json"
     records = RecordSettings(monitoring_file=path)

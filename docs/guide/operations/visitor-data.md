@@ -43,6 +43,7 @@ so that no sentence there becomes wrong because of a setting:
 | Whether they have network addresses | `entryPolicy.observability_access` in the same values. If you close the public entry, leave it on until the monitoring has deleted its old logs. |
 | For how many days the monitoring keeps its data | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
 | Whether [an AI service outside](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet) gets the questions, and who runs it | `models.answer.provider`, `models.scope.provider` and, if you set it, `models.summary.provider` in the same values. The chart doesn't accept a service without its provider. |
+| Which of your agents sends data outside, and who gets it | `services` in the [settings file of the agents](your-own-agents.md#ask-another-service). A service outside that runs the answer model gets the messages for the agents too. |
 | Whether there is an AI summary | `models.reranker.enabled` in the same values |
 | Whether visitors can download the catalog file | `inputs.catalogDownload` in the same values |
 | Whether there are a human check with its cookies, limits for each visitor and blocks | `publicEntry.enabled` in the same values |
@@ -192,8 +193,9 @@ record](../reference/logs.md#read-a-record).
 
 ### Answer the person
 
-- **Deleted:** say so when the last step above is done. If your site uses an AI service outside, say
-  also that this service may have received the question too, and that you can't delete it there.
+- **Deleted:** say so when the last step above is done. If your site or one of its agents uses a service
+  outside, say also that this service may have received the question too, and that you can't delete
+  it there.
 - **Not found:** say that no search fits these words and this time. Other words or a more exact time
   can help, because we keep neither an account nor the network address with a search.
 - **Refused:** say so. The privacy page doesn't promise a reason.

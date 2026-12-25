@@ -2,10 +2,11 @@ import type { ReactNode } from "react";
 
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
+import { english as ofAgents } from "./agents";
 import { english as browser } from "./browser";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
-import { atEntry, counted, ifShared, providers } from "./facts";
+import { atEntry, counted, ifShared, onlyForAgents, providers } from "./facts";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
 import {
@@ -45,6 +46,7 @@ const records = (facts: Facts) => ({
         While a search is active, the server also holds the original words of
         your question. They expire after <Limit name="searchMinutes" />.
       </p>
+      {ofAgents.answers(facts)}
       <p data-promise="distress-left-out">
         When the site recognizes that you write about hurting yourself, it keeps
         no search record of that message. It can miss this. If it can’t tell, it
@@ -174,7 +176,7 @@ const unknown = (what: string, contact: Facts["operator"]) => (
 const unknownPeriod = (contact: Facts["operator"]) =>
   unknown("this period", contact);
 
-const unknownService = (contact: Facts["operator"]) =>
+const unknownService = ({ operator: contact }: Pick<Facts, "operator">) =>
   unknown("whether questions are sent to an outside AI service", contact);
 
 const connection = (facts: Facts) => ({
@@ -227,29 +229,24 @@ function addressUse({ keepsAddresses, days }: Facts) {
   );
 }
 
-const processing = ({ services, operator: contact, features }: Facts) => ({
+const processing = (facts: Facts) => ({
   id: "processing",
   heading: "Where the data is processed",
   content:
-    services === null ? (
+    facts.services === null ? (
       <p data-promise="no-outside-service">
-        {features.ai_summary
-          ? "The search and the AI summary run"
-          : "The search runs"}{" "}
-        on servers that we manage, and no question is sent to an outside AI
-        service. The site has no advertising and uses no third-party analytics
-        service.
+        {ofAgents.allHere(facts)}
+        The site has no advertising and uses no third-party analytics service.
       </p>
     ) : (
       <>
-        {services ? (
-          outsideInShort(services, features.ai_summary)
-        ) : (
+        {!facts.modelsKnown && (
           <p data-promise="outside-service-unknown">
-            {unknownService(contact)} Until then, please don’t enter personal
+            {unknownService(facts)} Until then, please don’t enter personal
             data.
           </p>
         )}
+        {facts.services && outsideInShort(facts.services, facts)}
         <p data-promise="no-advertising">
           The site has no advertising and uses no third-party analytics service.
         </p>
@@ -257,18 +254,17 @@ const processing = ({ services, operator: contact, features }: Facts) => ({
     ),
 });
 
+const titleOf = (services: Facts["services"]) =>
+  ofAgents.outside(services).replace("o", "O");
+
 const named = (services: Service[]) => providers(services).join(" and ");
 
-const outsideInShort = (services: Service[], hasSummary: boolean) => (
+const outsideInShort = (services: Service[], facts: Facts) => (
   <>
-    <OutsideInShort
-      services={services}
-      words={outside}
-      hasSummary={hasSummary}
-    />
+    <OutsideInShort {...facts} services={services} words={outside} />
     <p data-promise="outside-service-rules">
       The question isn’t masked first, so please don’t enter personal data.{" "}
-      {rulesOf(services)} See <a href="#ai-services">Outside AI services</a>.
+      {rulesOf(services)} See <a href="#ai-services">{titleOf(services)}</a>.
     </p>
   </>
 );
@@ -283,6 +279,7 @@ const outside = {
     "The search and the AI summary run on servers that we manage. ",
   inShort: (provider: string, { use, gets }: Work) =>
     `The site also uses the AI service of ${provider} to ${use}. This service gets ${gets}, and public information about datasets.`,
+  agents: ofAgents.service,
   works: {
     answer: {
       ...forQuestions,
@@ -333,9 +330,10 @@ function sharing(facts: Facts) {
         </p>
         {facts.services && (
           <p data-promise="sent-outside-anyway">
-            In both cases, your questions are sent to{" "}
-            <a href="#ai-services">outside AI services</a>. If a record is
-            withdrawn or deleted here, that deletes nothing there.
+            In both cases, your questions{" "}
+            {onlyForAgents(facts.services) ? "can be" : "are"} sent to{" "}
+            <a href="#ai-services">{ofAgents.outside(facts.services)}</a>. If a
+            record is withdrawn or deleted here, that deletes nothing there.
           </p>
         )}
         <h3>How to share</h3>
@@ -506,12 +504,13 @@ function dataRows(facts: Facts): ReactNode[][] {
   ];
 }
 
-function sentRow({ services }: Facts): ReactNode[] {
+function sentRow({ services, modelsKnown }: Facts): ReactNode[] {
   const hidden = "if any is sent, can’t be shown at the moment";
+  const rest = modelsKnown ? "" : "; others can’t be shown at the moment";
   return [
-    <a href="#ai-services">Content sent to outside AI services</a>,
-    services ? `Decided by ${named(services)}` : hidden,
-    services ? named(services) : hidden,
+    <a href="#ai-services">Content sent to {ofAgents.outside(services)}</a>,
+    services ? `Decided by ${named(services)}${rest}` : hidden,
+    services ? `${named(services)}${rest}` : hidden,
   ];
 }
 
@@ -610,11 +609,14 @@ const activeSearch = ({ features }: Facts) => ({
   ),
 });
 
-const services = ({ services: known, operator: contact }: Facts) => ({
+const services = ({ services: known, ...facts }: Facts) => ({
   id: "ai-services",
-  heading: "Outside AI services",
+  heading: titleOf(known),
   content: known ? (
     <>
+      {!facts.modelsKnown && (
+        <p data-promise="outside-service-unknown">{unknownService(facts)}</p>
+      )}
       <p data-promise="what-goes-outside">
         When you ask a question or change a filter, the server sends the content
         in this table as needed. This also applies to questions that leave no
@@ -628,7 +630,7 @@ const services = ({ services: known, operator: contact }: Facts) => ({
       <p data-promise="outside-without-address">
         Your IP address, your cookies and the version of your browser are not
         sent. The question isn’t masked first, so any email address or phone
-        number in it is sent too.
+        number in it {onlyForAgents(known) ? "can be" : "is"} sent too.
       </p>
       <p data-promise="rules-of-the-service">
         {rulesOf(known)} If a record of this site is deleted, that deletes
@@ -636,7 +638,7 @@ const services = ({ services: known, operator: contact }: Facts) => ({
       </p>
     </>
   ) : (
-    <p data-promise="outside-service-unknown">{unknownService(contact)}</p>
+    <p data-promise="outside-service-unknown">{unknownService(facts)}</p>
   ),
 });
 

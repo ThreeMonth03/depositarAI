@@ -1489,6 +1489,29 @@
       "title": "PublicCoverage",
       "type": "object"
     },
+    "PublicDataUser": {
+      "additionalProperties": false,
+      "description": "An agent, and who gets data from it outside.",
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/AgentTitle"
+        },
+        "providers": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Providers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "providers"
+      ],
+      "title": "PublicDataUser",
+      "type": "object"
+    },
     "PublicErrorCode": {
       "additionalProperties": false,
       "properties": {
@@ -2386,6 +2409,13 @@
         },
         "features": {
           "$ref": "#/$defs/PublicFeatures"
+        },
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/PublicDataUser"
+          },
+          "title": "Agents",
+          "type": "array"
         },
         "deletion_contact": {
           "title": "Deletion Contact",
