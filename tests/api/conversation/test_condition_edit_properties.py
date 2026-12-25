@@ -29,6 +29,24 @@ def apply_edit(state, edit):
     return request.plan().apply(state)
 
 
+def test_adding_a_format_keeps_the_groups_existing_mode():
+    state = SearchState(
+        topic="rainfall",
+        formats=FormatCondition(mode="all", include=["CSV", "PDF"]),
+    )
+    edit = {
+        "op": "add",
+        "value": {
+            "group": "formats_include",
+            "mode": "any",
+            "values": ["ZIP"],
+        },
+    }
+    assert apply_edit(state, edit).formats == FormatCondition(
+        mode="all", include=["CSV", "PDF", "ZIP"]
+    )
+
+
 @settings(max_examples=48)
 @given(
     topic=TOPICS,
