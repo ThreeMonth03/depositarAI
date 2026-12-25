@@ -19,6 +19,10 @@ from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
+from depositarai.operations.deployment.refresh.record import (
+    SlotPendingError,
+    require_clear_journal,
+)
 from depositarai.operations.metadata_sync import visibility
 from depositarai.serialization import strict_json
 
@@ -56,10 +60,6 @@ KUBECTL_CAUSES = (
 )
 
 
-class SlotPendingError(ValueError):
-    pass
-
-
 def routed_inputs(
     cluster: refresh.Cluster, config: Mapping[str, Any], fd: int
 ):
@@ -73,8 +73,7 @@ def routed_inputs(
         active = {**config["seed"], "slot": "seed"}
         service = cluster.get("service", refresh.API)
     else:
-        if "pending" in journal:
-            raise SlotPendingError("k3s_refresh_slot_pending")
+        require_clear_journal(journal)
         active = journal["active"]
         service = cluster.service(journal["service_uid"])
     refresh.check(service["spec"]["selector"][refresh.SLOT] == active["slot"])

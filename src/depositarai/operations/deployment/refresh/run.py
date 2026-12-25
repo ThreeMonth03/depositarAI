@@ -46,9 +46,11 @@ from depositarai.operations.deployment.refresh.record import (
     NAMESPACE,
     SLOT,
     STATE,
+    SlotPendingError,
     candidate_spec,
     name,
     read_record,
+    require_clear_journal,
     start_on,
 )
 from depositarai.operations.deployment.release import capacity
@@ -626,12 +628,13 @@ def promote(
         cluster.verify_route(candidate, state["service_uid"])
         progress.stage = "commit"
         state.update(active=state.pop("pending"), previous=active)
-        try:
-            save()
-        except BaseException:
-            state.update(active=active, pending=candidate, previous=None)
-            raise
+        save()
     except BaseException:
+        # A failed directory sync can follow a successful journal rename.
+        # Keep the verified route. The journal either names it as active
+        # or still has both slots for explicit recovery.
+        if progress.stage == "commit":
+            raise
         failed_stage, progress.stage = progress.stage, "recover"
         cluster.deadline = deadline
         recover(
@@ -733,7 +736,7 @@ def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
         client, report = check_refresh_tls(cluster, cfg)
         progress.stage = "verify_active"
         state = _read_state(cluster, cfg, fd)
-        check("pending" not in state)
+        require_clear_journal(state)
         active = state["active"]
         cluster.verify_route(active, state["service_uid"])
         progress.stage = "verify_refresh_ca"
@@ -792,7 +795,7 @@ def run(
                 cluster, state, save, catalog_index_name(cfg["seed"]), progress
             )
             return {"status": "rolled_back"}
-        check("pending" not in state)
+        require_clear_journal(state)
         if state.get("day") == now.date().isoformat():
             return {"status": "skipped", "reason": "already_started"}
         check(window(datetime.now(timezone.utc)) == schedule)
@@ -839,7 +842,7 @@ def main(argv: Sequence[str] | None = None):
             "exception": type(error).__name__,
             **failures.known_failure_diagnostic(error),
         }
-        if isinstance(error, CatalogBuildError):
+        if isinstance(error, (CatalogBuildError, SlotPendingError)):
             result["error_code"] = str(error)
         if isinstance(error, APIStatusError):
             result["http_status"] = error.http_status

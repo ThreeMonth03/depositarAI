@@ -56,6 +56,14 @@ def next_step(result: Mapping[str, Any]):
     A night that worked can still have a problem with the files.
     """
     code = result.get("error_code") or result.get("reason")
+    if code == "k3s_refresh_slot_pending":
+        return {
+            "next_step": (
+                "Finish the interrupted refresh before trying again "
+                "(see docs/guide/operations/recovery.md"
+                "#finish-an-interrupted-refresh)"
+            )
+        }
     if code in ACCEPTABLE:
         return {"next_step": _ACCEPT}
     if code == "k3s_visibility_blocked":

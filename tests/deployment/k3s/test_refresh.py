@@ -1113,6 +1113,21 @@ class RefreshFixture(unittest.TestCase):
     def state(self):
         return json.loads((self.root / refresh.STATE).read_bytes())
 
+    def downloaded(self):
+        """Return the datasets of the file that visitors can download."""
+        path = refresh.refresh_export.offered(self.root)
+        self.assertEqual(
+            {path.name, "made-from"},
+            {row.name for row in path.parent.iterdir()},
+        )
+        self.assertFalse((self.root / "catalog.sqlite").exists())
+        with (
+            closing(sqlite3.connect(":memory:")) as file,
+            gzip.open(path) as packed,
+        ):
+            file.deserialize(packed.read())
+            return {row for (row,) in file.execute("SELECT id FROM datasets")}
+
     def assert_rolled_back(self):
         state = self.state()
         self.assertEqual("seed", state["active"]["slot"])
@@ -1385,21 +1400,6 @@ class RefreshTests(RefreshFixture):
         )
         self.assertEqual(recorded, state_path.read_bytes())
         self.assertEqual(calls, (self.patches, self.probes))
-
-    def downloaded(self):
-        """Return the datasets of the file that visitors can download."""
-        path = refresh.refresh_export.offered(self.root)
-        self.assertEqual(
-            {path.name, "made-from"},
-            {row.name for row in path.parent.iterdir()},
-        )
-        self.assertFalse((self.root / "catalog.sqlite").exists())
-        with (
-            closing(sqlite3.connect(":memory:")) as file,
-            gzip.open(path) as packed,
-        ):
-            file.deserialize(packed.read())
-            return {row for (row,) in file.execute("SELECT id FROM datasets")}
 
     def test_success_writes_the_routed_catalog_for_download(self):
         self.set_window()
@@ -1869,9 +1869,7 @@ class RefreshTests(RefreshFixture):
         candidate = self.state()["pending"]
         self.assertEqual("seed", self.routed)
         self.assertEqual([], self.patches)
-        with self.assertRaisesRegex(
-            ValueError, "^k3s_refresh_verification_failed$"
-        ):
+        with self.assertRaisesRegex(ValueError, "^k3s_refresh_slot_pending$"):
             self.run_window()
         self.assertEqual(
             {"status": "rolled_back"}, self.run_window(rollback=True)
