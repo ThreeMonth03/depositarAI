@@ -163,15 +163,15 @@ nothing. If you want to know the result earlier, run `make ci-dev`.
 
 ## If a check fails
 
-On GitHub, open the red check. The reason stands at the end of the step that failed. You can
-run the same check on your machine. It looks at your last commit, so commit all changes and
-new files first:
+On GitHub, the summary of the run shows the last lines of each failed check and the command that
+repeats it on your machine. A local run shows the same at its end. For `public-diff` and
+`secret-scan` you see only the command, because their output can hold what must not become public.
+
+The command checks your last commit, so commit all changes and new files first:
 
 ```sh
 make ci-dev LANES=web-static
 ```
-
-If the check fails, it prints the path of the log.
 
 It checks what differs from the place where your branch left `main` of your fork. After you
 have merged newer work of ours into your branch, name our `main`:

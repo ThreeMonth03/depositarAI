@@ -27,6 +27,9 @@ step=${!#}
 scratch=$(mktemp -d /tmp/ci-user.XXXXXX)
 install -d -o ci -g ci -- "$scratch/home"
 chown --no-dereference ci:ci -- "$scratch" "$GITHUB_WORKSPACE"
+if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+  chown --no-dereference ci:ci -- "$GITHUB_STEP_SUMMARY" || true
+fi
 export HOME="$scratch/home" USER=ci LOGNAME=ci TMPDIR=/tmp
 
 # The runner or root owns the checkout's Git metadata. A local clone of the

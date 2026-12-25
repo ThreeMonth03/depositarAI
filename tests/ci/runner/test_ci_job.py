@@ -22,9 +22,9 @@ def launcher(tmp_path):
     shutil.copyfile(
         Path(__file__).parents[1] / "fixtures/ci-job.toml", manifest
     )
-    for name in ("ci.sh", "runner/ci_job.py"):
-        (manifest.parent / name).parent.mkdir(exist_ok=True)
-        shutil.copyfile(ROOT / "scripts/ci" / name, manifest.parent / name)
+    source = ROOT / "scripts/ci"
+    shutil.copyfile(source / "ci.sh", manifest.parent / "ci.sh")
+    shutil.copytree(source / "runner", manifest.parent / "runner")
 
     # Say what the installer compares, and find no difference.
     installer = manifest.parent / "install/packages.sh"
@@ -43,6 +43,47 @@ def launcher(tmp_path):
         )
 
     return run
+
+
+def test_summary_appends_only_the_last_useful_lines(
+    launcher, tmp_path, monkeypatch
+):
+    summary = tmp_path / "summary"
+    summary.write_text("earlier\n")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    command = r"""seq 16
+printf '\033[31m%s\033[0m\n' 'CI_TEST_COUNTS {}' 'lint passed.'
+echo -e 'docs skipped\n  '
+printf '%0301d\n' 0 >&2
+exit 7"""
+    (tmp_path / MANIFEST).write_text(f"[jobs.lint]\ncommand = '''{command}'''")
+    result = launcher("lint")
+    assert result.returncode == 7
+    assert "\033[31m" in result.stdout
+    lines = summary.read_text().splitlines()
+    assert lines[:4] == ["earlier", "", "```", "lint"]
+    assert lines[-17:-2] == [*map(str, range(3, 17)), "0" * 300]
+    assert lines[-2:] == ['make ci-dev LANES="lint"', "```"]
+
+
+@pytest.mark.parametrize("lane", ["public-diff", "secret-scan"])
+def test_sensitive_summary_omits_output(launcher, tmp_path, monkeypatch, lane):
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    (tmp_path / MANIFEST).write_text(
+        f'[jobs.{lane}]\ncommand = "echo private; exit 7"'
+    )
+    assert launcher(lane).returncode == 7
+    expected = [lane, f'make ci-dev LANES="{lane}"']
+    assert summary.read_text().splitlines()[2:-1] == expected
+
+
+def test_summary_is_optional(launcher, tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    assert launcher("--local", "probe").returncode == 0
+    assert not (tmp_path / "summary").exists()
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path))
+    assert launcher("probe").returncode == 7
 
 
 def test_an_old_python_gets_a_reason_instead_of_a_traceback(

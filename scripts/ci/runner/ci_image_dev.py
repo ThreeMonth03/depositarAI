@@ -36,6 +36,8 @@ from scripts.ci.runner.ci_image import (
 from scripts.ci.runner.ci_image_graph import Lane, image_lane, run_graph
 from scripts.ci.runner.ci_worker_budget import worker_slots
 
+from .failure import clean, failure
+
 TEMP_ROOT = Path("/var/tmp")
 COVERAGE_LANE = "python-coverage"
 LANE_DURATIONS = Path("scripts/ci/runner/lane-durations.json")
@@ -407,6 +409,12 @@ def run_lanes(checkout, packages, scratch, identity, report, directory):
         write_receipt(directory, report)
 
     run_graph(graph, run_lane, complete)
+    for name, outcome in results.items():
+        if outcome["result"] != "fail":
+            continue
+        log = directory / outcome["log"]
+        with suppress(OSError), log.open(errors="replace") as stream:
+            print(failure(name, map(clean, stream)), end="")
     return int(any(results[name]["result"] != "pass" for name in local))
 
 

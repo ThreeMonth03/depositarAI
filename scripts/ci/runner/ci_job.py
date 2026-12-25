@@ -9,9 +9,13 @@ import os
 import re
 import subprocess
 import sys
+from collections import deque
 from collections.abc import Iterable
+from contextlib import suppress
 from pathlib import Path
 from typing import TextIO, cast
+
+from .failure import TAIL_SIZE, clean, failure
 
 try:
     import tomllib
@@ -65,7 +69,7 @@ def count_tests(
     seen = set()
     errors = []
     for line in lines:
-        if not line.startswith("CI_TEST_PROOF "):
+        if not suites or not line.startswith("CI_TEST_PROOF "):
             continue
         match = PROOF.fullmatch(line.rstrip())
         if match is None:
@@ -86,13 +90,16 @@ def count_tests(
     return totals, errors
 
 
-def output_lines(output: Iterable[str]) -> Iterable[str]:
+def output_lines(output: Iterable[str], tail: deque[str]) -> Iterable[str]:
     for line in output:
         print(line, end="", flush=True)
+        if useful := clean(line):
+            tail.append(useful)
         yield line
 
 
-def run_job(argv: list[str], suites: list[str]) -> int:
+def run_job(argv: list[str], suites: list[str], lane: str = "") -> int:
+    tail: deque[str] = deque(maxlen=TAIL_SIZE)
     with subprocess.Popen(
         argv,
         stdout=subprocess.PIPE,
@@ -101,19 +108,25 @@ def run_job(argv: list[str], suites: list[str]) -> int:
         errors="replace",
     ) as process:
         output = cast(TextIO, process.stdout)
-        totals, errors = count_tests(output_lines(output), suites)
+        totals, errors = count_tests(output_lines(output, tail), suites)
         status = process.wait()
     if suites or totals:
         print(COUNTS_PREFIX + json.dumps(totals, sort_keys=True), flush=True)
     for error in errors:
-        print(f"test execution proof: {error}", file=sys.stderr)
+        message = f"test execution proof: {error}"
+        print(message, file=sys.stderr)
+        tail.append(clean(message))
     if errors:
         print(
             "Fix: run every selected test. Give a skipped test what it needs, "
             "or delete it. Restore a missing test command.",
             file=sys.stderr,
         )
-    return status or int(bool(errors))
+    status = status or int(bool(errors))
+    if status and lane and (summary := os.environ.get("GITHUB_STEP_SUMMARY")):
+        with suppress(OSError), Path(summary).open("a") as out:
+            out.write(failure(lane, tail))
+    return status
 
 
 def run(args: argparse.Namespace) -> int:
@@ -128,8 +141,9 @@ def run(args: argparse.Namespace) -> int:
     use_packages(job)
     print(f"{args.id}: {command}", flush=True)
     argv = ["bash", "-eo", "pipefail", "-c", command]
-    if suites := job.get("suites"):
-        return run_job(argv, suites)
+    suites = job.get("suites", [])
+    if suites or os.environ.get("GITHUB_STEP_SUMMARY"):
+        return run_job(argv, suites, args.id)
     return os.execvp(argv[0], argv)
 
 
