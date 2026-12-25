@@ -168,6 +168,29 @@ class BlockedStream(StringIO):
 
 
 class AppEventTests(unittest.TestCase):
+    def test_feedback_only_names_a_previous_choice_on_replacement(self):
+        self.assertNotIn("previous_action", EVENT.fields(False))
+        changed = replace(EVENT, previous_action="not_helpful")
+        self.assertEqual(
+            changed.fields(False)["previous_action"], "not_helpful"
+        )
+
+    def test_an_off_topic_refusal_is_not_an_unsafe_turn(self):
+        with (
+            patch.object(app_events, "mark_turn_signal") as signal,
+            observe_turn(
+                None,
+                REQUEST_ID,
+                QUESTION,
+                session_id=SESSION_ID,
+                require_session=True,
+            ) as event,
+        ):
+            event.status = "rejected"
+            event.reason = "off_topic"
+            event.http_status = 200
+        signal.assert_called_once_with(QUESTION, unsafe=False)
+
     def test_session_filter_selects_summary_lines_for_deletion(self):
         output = StringIO()
         sink = AppEventSink("bff", stream=output)
@@ -500,6 +523,14 @@ class AppEventTests(unittest.TestCase):
         self.assertEqual(drop["write_failures_total"], 0)
 
     def test_disable_and_raw_switches(self):
+        with patch.dict(
+            os.environ,
+            {
+                "DEPOSITAR_APP_EVENTS": "1",
+                "DEPOSITAR_APP_EVENTS_RAW_TEXT": "1",
+            },
+        ):
+            self.assertTrue(configured_events("api").keep_raw)
         with patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS": "0"}):
             self.assertIsNone(configured_events("api"))
         with patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS_RAW_TEXT": "yes"}):

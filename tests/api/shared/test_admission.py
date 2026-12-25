@@ -112,6 +112,9 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
                 self.fail("public claim used reserved capacity")
         private = self.start("private")
         await until(lambda: len(self.queue._private) == 1)
+        with self.assertRaisesRegex(Busy, "waiting line full"):
+            async with self.queue.claim("another private"):
+                self.fail("The reserve adds no room to a full line")
         self.release.set()
         await asyncio.wait_for(asyncio.gather(public, private), 2)
 
@@ -127,6 +130,18 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
         self.release.set()
         await asyncio.wait_for(private, 2)
         self.assertEqual(["public", "private"], self.order)
+
+    async def test_a_cancelled_private_waiter_does_not_skip_the_next_one(self):
+        self.queue = FairQueue(1, waiting=4, private_reserve=1)
+        async with self.queue.claim("running"):
+            self.start("a", network="a", hold=False)
+            self.start("b", network="b", hold=False)
+            gone = self.start("gone")
+            self.start("private", hold=False)
+            await until(lambda: len(self.queue._private) == 2)
+            gone.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+        self.assertEqual(["a", "private", "b"], self.order)
 
     async def test_public_and_private_take_turns_under_continuing_load(self):
         self.queue = FairQueue(1, waiting=4, private_reserve=1)
@@ -275,6 +290,18 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
         await until(lambda: self.queue.used == 0)
         self.assertEqual(["a", "d"], self.order)
 
+    async def test_handoff_preserves_a_new_waiter_from_the_same_network(self):
+        async with self.queue.claim("running"):
+            self.start("first", network="n")
+            await self.waiting(1)
+            # The next client runs before the handed-off waiter resumes.
+            self.start("second", network="n")
+        await self.waiting(1)
+        await until(lambda: self.order == ["first"])
+        with self.assertRaisesRegex(Busy, "network already waiting"):
+            async with self.queue.claim("third", "n"):
+                self.fail("Two clients waited for one network")
+
     async def test_wait_deadline_rejects_and_leaves_the_line(self):
         self.queue.wait_seconds = 0.01
         holder = self.start("a")
@@ -345,6 +372,25 @@ class FairQueueTests(unittest.IsolatedAsyncioTestCase):
         self.release.set()
         await asyncio.wait_for(asyncio.gather(holder, client, first), 2)
         self.assertEqual(["a", "ready", "b"], self.order)
+
+    async def test_readiness_and_search_take_turns_while_both_wait(self):
+        async def probe(name):
+            async with self.queue.priority(5):
+                self.order.append(name)
+                await self.release.wait()
+
+        async with self.queue.claim("running"):
+            self.start("first", hold=False)
+            self.start("second", hold=False)
+            self.tasks.append(asyncio.create_task(probe("ready")))
+            await self.waiting(2)
+            await until(lambda: self.queue._first)
+        await until(lambda: self.order == ["ready"])
+        self.tasks.append(asyncio.create_task(probe("again")))
+        await until(lambda: self.queue._first)
+        self.release.set()
+        await asyncio.gather(*self.tasks)
+        self.assertEqual(["ready", "first", "again", "second"], self.order)
 
     async def test_priority_wait_is_bounded_and_keeps_client_order(self):
         holder = self.start("a")

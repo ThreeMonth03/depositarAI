@@ -77,7 +77,67 @@ class SharedHTTPTransportTests(unittest.TestCase):
         ) as caught:
             transport.send(self.request, timeout=1, max_bytes=64)
         self.assertTrue(caught.exception.__suppress_context__)
+        self.assertIsNone(caught.exception.__cause__)
         transport._opener.open.assert_called_once()
+
+    def test_a_timeout_keeps_its_meaning_without_disclosing_the_cause(self):
+        for wrapped in (False, True):
+            transport = self.transport(self.response())
+            error = TimeoutError("private detail")
+            transport._opener.open.side_effect = (
+                urllib.error.URLError(error) if wrapped else error
+            )
+            with self.assertRaisesRegex(TimeoutError, "deadline expired"):
+                transport.send(self.request, timeout=2, max_bytes=64)
+
+    def test_a_read_timeout_hides_the_socket_error(self):
+        response = self.response()
+        response.read1.side_effect = TimeoutError("private detail")
+        with self.assertRaisesRegex(
+            TimeoutError, "deadline expired"
+        ) as caught:
+            self.transport(response).send(
+                self.request, timeout=2, max_bytes=64
+            )
+        self.assertTrue(caught.exception.__suppress_context__)
+        response.close.assert_called_once()
+
+    def test_the_connection_and_each_read_share_one_deadline(self):
+        response = self.response()
+        transport = self.transport(response)
+        with mock.patch.object(
+            http.time, "monotonic", side_effect=[10, 11, 12, 13]
+        ):
+            transport.send(self.request, timeout=4, max_bytes=64)
+        self.assertEqual(transport._opener.open.call_args.kwargs["timeout"], 4)
+        self.assertEqual(
+            response.fp.raw._sock.settimeout.call_args_list,
+            [mock.call(3), mock.call(2)],
+        )
+
+    def test_at_the_limit_the_next_byte_decides(self):
+        for tail in (b"", b"x"):
+            response = self.response()
+            response.read1.side_effect = [b"{}", tail]
+            transport = self.transport(response)
+            if tail:
+                with self.assertRaisesRegex(OSError, "exceeded its cap"):
+                    transport.send(self.request, timeout=1, max_bytes=2)
+            else:
+                reply = transport.send(self.request, timeout=1, max_bytes=2)
+                self.assertEqual(reply.body, b"{}")
+            response.read1.assert_called_with(1)
+
+    def test_an_http_error_is_a_reply_with_its_own_metadata(self):
+        body = self.response()
+        url = "https://example.test/gone"
+        outer = urllib.error.HTTPError(url, 410, "gone", body.headers, body)
+        transport = self.transport(outer)
+        transport._opener.open.side_effect = outer
+        self.assertEqual(
+            transport.send(self.request, timeout=1, max_bytes=64),
+            http.HTTPResponse(410, tuple(body.headers.items()), b"{}", url),
+        )
 
     def test_absolute_deadline_expiration_closes_the_opened_response(self):
         response = self.response()
@@ -106,10 +166,13 @@ class SharedHTTPTransportTests(unittest.TestCase):
         response.close.assert_called_once()
 
     def test_unbounded_body_readers_are_rejected_and_closed(self):
-        for missing in ("socket", "read1"):
+        for missing in ("socket", "settimeout", "read1"):
             response = self.response()
-            if missing == "socket":
-                response.fp.raw._sock = None
+            if missing != "read1":
+                if missing == "socket":
+                    response.fp.raw._sock = None
+                else:
+                    response.fp.raw._sock.settimeout = None
                 expected = "cannot enforce Ollama transport deadline"
             else:
                 response.read1 = None

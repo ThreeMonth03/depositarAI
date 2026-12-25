@@ -40,6 +40,11 @@ ROLES = {
     ("role", "headers", "body", "hold"),
     [
         ("answer", (("Content-Length", "99"),), b'{"done":true}', 2078),
+        ("answer", (), b'{"done":true}', 0),
+        ("answer", (), b'{"done":1}', 2078),
+        ("answer", (), b"[]", 2078),
+        ("answer", (), b"{", 2078),
+        ("answer", (), b"[" * 10000 + b"]" * 10000, 2078),
         ("answer", (), b'{"done":false}', 2078),
         ("summary", (), b'{"done":false}', 2078),
         ("rerank", (), b"{}", 0),
@@ -48,8 +53,38 @@ ROLES = {
 def test_only_a_terminal_reply_releases_the_slot(
     monkeypatch, caplog, role, headers, body, hold
 ):
+    url = "https://example.test/api/chat"
+    reply = HTTPResponse(200, headers, body, url)
+    check_release(monkeypatch, caplog, role, reply, hold)
+
+
+@pytest.mark.parametrize(
+    ("role", "status", "body", "hold"),
+    [
+        ("answer", 400, b'{"error":"bad"}', 0),
+        ("answer", 500, b'{"error":"bad"}', 2078),
+        ("answer", 503, b"{}", 2078),
+        ("rerank", 500, b'{"error":"bad"}', 0),
+    ],
+)
+def test_only_a_confirmed_rejection_frees_a_model(
+    monkeypatch, caplog, role, status, body, hold
+):
+    reply = HTTPResponse(status, (), body, "https://example.test/api/chat")
+    check_release(monkeypatch, caplog, role, reply, hold)
+
+
+def test_a_reply_from_another_address_cannot_free_the_slot(
+    monkeypatch, caplog
+):
+    reply = HTTPResponse(
+        200, (), b'{"done":true}', "https://example.test/other"
+    )
+    check_release(monkeypatch, caplog, "answer", reply, 2078)
+
+
+def check_release(monkeypatch, caplog, role, reply, hold):
     request = HTTPRequest("POST", "https://example.test/api/chat", ())
-    reply = HTTPResponse(200, headers, body, request.url)
 
     def transport(*, on_connect):
         on_connect(Mock())
@@ -59,7 +94,7 @@ def test_only_a_terminal_reply_releases_the_slot(
         "depositarai.api.shared.model_slots.UrllibTransport", transport
     )
     result = ModelSlots(turns=2).exchange(
-        role, request, timeout=5, max_bytes=1024, deadline=CallDeadline(5)
+        role, request, timeout=5, max_bytes=32000, deadline=CallDeadline(5)
     )
     assert result == reply
     assert caplog.messages == (

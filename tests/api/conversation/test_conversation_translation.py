@@ -491,6 +491,25 @@ class ChineseTopicTests(unittest.TestCase):
         )
 
 
+def test_a_broken_query_checker_is_not_a_missing_translation():
+    with patch.object(translation, "checked_query", side_effect=RuntimeError):
+        with pytest.raises(RuntimeError):
+            translation.checked_translation({"topic_zh": "珊瑚礁"})
+        with pytest.raises(RuntimeError):
+            translation.checked_english({"topic_en": ["reef"]})
+
+
+def test_translation_keeps_the_budget_and_only_mutes_adapter_failures():
+    call = AsyncMock()
+    payload = {"topic": "reef"}
+    for error in (RuntimeError, OSError, Busy):
+        call.side_effect = error("unavailable")
+        expected = Busy if error is Busy else BackendFailure
+        with pytest.raises(expected):
+            asyncio.run(translation.call_adapter(call, payload, 3))
+        call.assert_awaited_with("conversation_translate", payload, 3)
+
+
 def test_topic_translation_propagates_cancellation():
     call = AsyncMock(side_effect=asyncio.CancelledError)
     turn = Mock(session=None, call=call)
@@ -525,6 +544,7 @@ class TranslationWorkerTests(unittest.TestCase):
             with self.subTest(text=text):
                 value, _ = self.generate(json.dumps({"topic_zh": text}))
                 self.assertEqual({"topic_zh": None}, value)
+        self.assertIsNone(translation.checked_translation({"topic_zh": None}))
         for length, expected in ((256, "水" * 256), (257, None)):
             with self.subTest(length=length):
                 reply = json.dumps({"topic_zh": "水" * length})
@@ -562,6 +582,8 @@ class TranslationWorkerTests(unittest.TestCase):
             (["Sun Moon Lake", "日月潭", "PM2.5"], ["Sun Moon Lake", "PM2.5"]),
             (["日月潭", "Sun Moon Lake"], []),
             (["None"], []),
+            (["a" * 128, "b" * 129], ["a" * 128]),
+            (["reef", "bad\u200btext", "sea"], ["reef", "sea"]),
         ):
             with self.subTest(output=output):
                 value, call = self.generate(
@@ -577,6 +599,8 @@ class TranslationWorkerTests(unittest.TestCase):
                 self.assertEqual({"think": "low"}, call.kwargs)
         for output in (
             '{"topic_en": "SST"}',
+            '{"topic_en": ["reef", 2]}',
+            '{"topic_en": ["reef"], "extra": 1}',
             '{"topic_en": ["a", "b", "c", "d"]}',
             '{"topic_zh": "海溫"}',
         ):

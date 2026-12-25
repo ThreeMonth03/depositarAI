@@ -1,5 +1,6 @@
 """Authenticated entrance cannot allocate or use another caller's session."""
 
+import asyncio
 import copy
 import hashlib
 import hmac
@@ -92,6 +93,18 @@ class ClientNetworkContractTests(unittest.TestCase):
                 with self.assertRaises(SessionError):
                     identity.authenticate(headers)
 
+    def test_an_interface_name_cannot_give_one_network_another_key(self):
+        for zone in ("a", "b"):
+            with self.assertRaises(ValueError):
+                client_network(
+                    [
+                        (
+                            b"x-depositar-client-network",
+                            f"fe80::%{zone}/48".encode(),
+                        )
+                    ]
+                )
+
     def test_other_networks_are_refused(self):
         for value in REFUSED:
             with (
@@ -104,6 +117,51 @@ class ClientNetworkContractTests(unittest.TestCase):
 
 
 class PrincipalTests(unittest.TestCase):
+    def test_only_one_verified_guest_and_one_network_can_open_a_session(self):
+        identity = EdgeIdentity()
+        identity.secret = KEY
+        headers = [
+            (name.lower().encode(), value.encode())
+            for name, value in public_headers().items()
+        ]
+        access = identity.authenticate(headers)
+        self.assertEqual((access.turns, access.window_seconds), (10, 86400))
+        for turns, window in ((b"1", b"60"), (b"10000", b"604800")):
+            limits = {
+                b"x-depositar-turn-limit": turns,
+                b"x-depositar-window-seconds": window,
+            }
+            access = identity.authenticate(
+                [(k, limits.get(k, v)) for k, v in headers]
+            )
+            self.assertEqual(
+                (access.turns, access.window_seconds),
+                (int(turns), int(window)),
+            )
+        for name, value in (
+            (b"x-depositar-edge-key", b"wrong"),
+            (b"x-depositar-access-mode", b"private"),
+            (b"x-depositar-turn-limit", b"0"),
+            (b"x-depositar-turn-limit", b"10001"),
+            (b"x-depositar-window-seconds", b"59"),
+            (b"x-depositar-subject", b"\xff"),
+        ):
+            broken = [(k, value if k == name else v) for k, v in headers]
+            with self.subTest(name=name), self.assertRaises(SessionError):
+                identity.authenticate(broken)
+        for pair in headers[1:]:
+            with self.subTest(name=pair[0]), self.assertRaises(SessionError):
+                identity.authenticate([*headers, pair])
+
+    def test_only_one_valid_nonce_earns_a_refund_proof(self):
+        identity = EdgeIdentity()
+        identity.secret = KEY
+        name = b"x-depositar-quota-nonce"
+        headers = [(name, NONCE.encode())]
+        self.assertEqual(identity.refund_proof(headers), PROOF)
+        for invalid in ([], headers * 2, [(name, b"invalid")]):
+            self.assertIsNone(identity.refund_proof(invalid))
+
     def test_public_kinds_cannot_collide_or_become_private(self):
         self.assertEqual(Principal("private").owner, None)
         self.assertEqual(Principal("guest", ALICE).owner, "guest:" + ALICE)
@@ -142,6 +200,53 @@ class PrincipalTests(unittest.TestCase):
 
 
 class OwnerSessionTests(unittest.TestCase):
+    def test_another_owner_cannot_clear_or_read_the_search(self):
+        store = Sessions()
+        token = store.create(ALICE)
+        withdraw = unittest.mock.Mock()
+        self.assertIsNone(asyncio.run(store.clear(token, BOB, withdraw)))
+        withdraw.assert_not_called()
+        self.assertIn(token, store.items)
+
+    def test_a_reply_disappears_at_expiry_while_the_session_lives(self):
+        store = Sessions(clock=lambda: 10)
+        session = store.get(store.create(ALICE), ALICE)
+        session.last_turn = unittest.mock.Mock()
+        session.reply_expires = 10
+        store.reap()
+        self.assertIsNone(session.last_turn)
+
+    def test_consent_belongs_only_to_the_recorded_search(self):
+        store = Sessions()
+        for capture in (True, False):
+            token = store.create(
+                ALICE,
+                capture=capture,
+                consented_at="today",
+                consent_version=NOTICE_VERSION,
+            )
+            session = store.get(token, ALICE)
+            self.assertEqual(session.capture_enabled, capture)
+            self.assertEqual(bool(session.shared_search_id), capture)
+            self.assertEqual(
+                session.consented_at, "today" if capture else None
+            )
+            self.assertEqual(
+                session.consent_version, NOTICE_VERSION if capture else None
+            )
+            self.assertEqual(
+                session.capture_status, "ready" if capture else "disabled"
+            )
+
+    def test_a_pending_deletion_keeps_its_session(self):
+        for status in ("pending", "unavailable"):
+            store = Sessions(owner_capacity=1)
+            token = store.create(ALICE)
+            store.get(token, ALICE).deletion_status = status
+            with self.assertRaises(SessionError):
+                store.create(ALICE)
+            self.assertIn(token, store.items)
+
     def test_other_owner_cannot_read_begin_or_delete(self):
         store = Sessions()
         token = store.create(ALICE)
