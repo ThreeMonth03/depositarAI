@@ -7,6 +7,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -61,7 +62,8 @@ public final class Service {
         Path folder = Path.of(System.getProperty("java.io.tmpdir"), "current-file");
         // A container that ended while it read a file has left this folder.
         delete(folder);
-        Files.createDirectory(folder);
+        Files.createDirectory(folder,
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         Path input = folder.resolve("resource." + words.get(0).toLowerCase());
         Path output = folder.resolve("report.json");
         byte[] report = NOTHING;
