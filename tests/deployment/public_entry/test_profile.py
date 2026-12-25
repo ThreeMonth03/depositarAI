@@ -12,7 +12,6 @@ from unittest.mock import patch
 from depositarai.operations.deployment import chart_assets, edge_assets, tls
 from depositarai.operations.deployment.public_entry.policy import (
     QUOTA_DEFAULTS,
-    normalize_trusted_proxies,
 )
 from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryError,
@@ -25,12 +24,11 @@ from depositarai.operations.deployment.public_entry.redis_disk import (
 from depositarai.operations.shared.paths import repository_root
 
 
-def entry(*, proxies=("fd00::5/128",), **settings):
+def entry(**settings):
     """Render the files of the entry for an ``entryPolicy``."""
     policy = chart_assets.K3sEntryPolicy(
-        chart_assets.ORIGIN,
+        "https://office.example.test",
         Path("/fixture/tls"),
-        proxies,
         **validate_entry_policy(settings),
     )
     with patch.object(tls, "certificate_serial", return_value="AA"):
@@ -38,6 +36,8 @@ def entry(*, proxies=("fd00::5/128",), **settings):
             policy,
             dns_service_ip="203.0.113.53",
             internal_cidrs=["203.0.113.0/25"],
+            office_peer="192.0.2.7",
+            client_fingerprints=["a" * 64],
         )["entrySettings"]
 
 
@@ -283,58 +283,6 @@ class PublicEntryTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(nginx["http"][name], "5s")
 
-    def test_proxy_cidrs_preserve_order_and_reject_nonlists_and_duplicates(
-        self,
-    ):
-        cidrs = ["FD00:1:2::/48", "192.168.1.0/24"]
-        nginx = entry(proxies=cidrs)["antibot-nginx.conf"]
-        self.assertLess(
-            nginx.index("set_real_ip_from fd00:1:2::/48;"),
-            nginx.index("set_real_ip_from 192.168.1.0/24;"),
-        )
-        for rejected in (
-            tuple(cidrs),
-            ["192.168.1.0/24", "192.168.1.0/24"],
-            ["FD00:1:2::/48", "fd00:1:2::/48"],
-            [f"192.168.{index}.0/24" for index in range(17)],
-        ):
-            self.rejects_proxies(rejected)
-
-    def rejects_proxies(self, cidrs, code="invalid"):
-        with (
-            self.subTest(cidrs=cidrs),
-            self.assertRaisesRegex(
-                ValueError, "^public_entry_trusted_proxy_" + code + "$"
-            ),
-        ):
-            normalize_trusted_proxies(cidrs, narrow=True)
-
-    def test_only_named_private_proxies_are_trusted(self):
-        for cidrs in (
-            ["10.253.250.49/32"],
-            ["127.0.0.1/32", "172.16.0.0/16", "192.168.1.0/24"],
-            ["fd00:1:2::/48", "::1/128"],
-        ):
-            with self.subTest(accepted=cidrs):
-                self.assertEqual(
-                    tuple(cidrs), normalize_trusted_proxies(cidrs, narrow=True)
-                )
-        # Without a proxy, every visitor shares the proxy's network.
-        self.rejects_proxies([], "required")
-        for cidr in (
-            "not-a-network",
-            "fd00::1/64",
-            # A public or wide range would let browsers name any address.
-            "0.0.0.0/0",
-            "::/0",
-            "0.0.0.0/1",
-            "192.0.2.0/24",
-            "127.0.0.0/8",
-            "fc00::/7",
-            "2001:db8::/48",
-        ):
-            self.rejects_proxies([cidr])
-
     def test_ordered_routes_and_final_assets_match_returned_configuration(
         self,
     ):
@@ -511,7 +459,7 @@ class PublicEntryTests(unittest.TestCase):
             json.loads(options.split("decode(", 1)[1].rsplit("))", 1)[0])
         )
         self.assertEqual(
-            ["fd00::5/128", "203.0.113.0/25"],
+            ["127.0.0.1/32", "203.0.113.0/25"],
             decoded["internal_networks"],
         )
 

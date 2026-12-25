@@ -1,7 +1,7 @@
 """Render private ConfigMap data for k3s ingress and sessions."""
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from ipaddress import IPv4Address, ip_network
 from pathlib import Path
 
@@ -14,12 +14,8 @@ from depositarai.operations.deployment import (
 from depositarai.operations.deployment.public_entry.antibot import (
     render_challenge_assets,
 )
-from depositarai.operations.deployment.public_entry.policy import (
-    EntryQuotas,
-    normalize_trusted_proxies,
-)
+from depositarai.operations.deployment.public_entry.policy import EntryQuotas
 
-ORIGIN = "https://depositarai.test"
 LOOPBACK = "127.0.0.1"
 OFFICE_EDGE_PORT = 9444
 
@@ -30,7 +26,6 @@ class K3sEntryPolicy:
 
     public_origin: str
     tls_directory: Path
-    trusted_proxy_cidrs: tuple[str, ...] = ()
     quotas: EntryQuotas = EntryQuotas()
     abuse_allowlist: tuple[str, ...] = ()
     observability_access: bool = False
@@ -85,11 +80,11 @@ def enable_country_observations(nginx, collector):
     )
 
 
-def _entry_settings(policy, internal_cidrs, dns, *, office):
+def _entry_settings(policy, internal_cidrs, dns):
     routes = edge_assets.render_policy_routes(
         policy.quotas,
         public_origin=policy.public_origin,
-        trusted_networks=(*policy.trusted_proxy_cidrs, *internal_cidrs),
+        trusted_networks=(f"{LOOPBACK}/32", *internal_cidrs),
         website=f"web-nginx:{edge_assets.PUBLIC_GATEWAY_PORT}",
         gateway_tls=True,
     )
@@ -105,7 +100,7 @@ def _entry_settings(policy, internal_cidrs, dns, *, office):
     assets.update(
         render_challenge_assets(
             policy.public_origin,
-            () if office else policy.trusted_proxy_cidrs,
+            (),
             abuse_allowlist=policy.abuse_allowlist,
             observability_access=policy.observability_access,
             mode_enabled=bool(policy.quotas.tightened_quotas),
@@ -113,17 +108,13 @@ def _entry_settings(policy, internal_cidrs, dns, *, office):
             dns_resolver=dns,
         )
     )
-    if office:
-        audit_peers = "".join(
-            f"        {cidr} 1;\n" for cidr in internal_cidrs
-        )
-        assets["antibot-nginx.conf"] = _replace(
-            _office_listener(assets["antibot-nginx.conf"], internal_cidrs),
-            "geo $realip_remote_addr $entry_audit_peer {\n"
-            "        default 0;\n",
-            "geo $realip_remote_addr $entry_audit_peer {\n"
-            "        default 0;\n" + audit_peers,
-        )
+    audit_peers = "".join(f"        {cidr} 1;\n" for cidr in internal_cidrs)
+    assets["antibot-nginx.conf"] = _replace(
+        _office_listener(assets["antibot-nginx.conf"], internal_cidrs),
+        "geo $realip_remote_addr $entry_audit_peer {\n        default 0;\n",
+        "geo $realip_remote_addr $entry_audit_peer {\n        default 0;\n"
+        + audit_peers,
+    )
     return assets
 
 
@@ -149,44 +140,25 @@ def render(
     *,
     dns_service_ip,
     internal_cidrs,
-    office_peer=None,
-    client_fingerprints=None,
+    office_peer,
+    client_fingerprints,
     country_collector=None,
     namespace="depositarai-shadow",
 ):
     """Render ConfigMap data using the Pod CIDRs for the office proxy hop."""
-    if (
-        (office_peer is None and policy.public_origin != ORIGIN)
-        or (office_peer is None and not policy.trusted_proxy_cidrs)
-        or (office_peer is None and client_fingerprints is not None)
-        or not internal_cidrs
-    ):
-        raise ValueError("k3s_native_shadow_profile_required")
+    if not internal_cidrs:
+        raise ValueError("k3s_pod_network_required")
     dns = str(IPv4Address(dns_service_ip))
     networks = tuple(str(ip_network(cidr)) for cidr in internal_cidrs)
-    office = {}
-    if office_peer is not None:
-        origin = edge_tls_assets.render_origin(
-            policy.public_origin,
-            office_peer,
-            client_fingerprints,
-            f"public-edge.{namespace}.svc.cluster.local",
-            OFFICE_EDGE_PORT,
-            entry_dns_resolver=dns,
-        )
-        office["officeOriginSettings"] = {
-            "nginx.conf": origin.decode("utf-8"),
-            "client-fingerprint.js": edge_tls_assets.origin_script().decode(
-                "utf-8"
-            ),
-        }
-        proxies = (f"{LOOPBACK}/32",)
-    else:
-        proxies = normalize_trusted_proxies(
-            list(policy.trusted_proxy_cidrs), narrow=True
-        )
-    policy = replace(policy, trusted_proxy_cidrs=proxies)
-    entry = _entry_settings(policy, networks, dns, office=bool(office))
+    origin = edge_tls_assets.render_origin(
+        policy.public_origin,
+        office_peer,
+        client_fingerprints,
+        f"public-edge.{namespace}.svc.cluster.local",
+        OFFICE_EDGE_PORT,
+        entry_dns_resolver=dns,
+    )
+    entry = _entry_settings(policy, networks, dns)
     if country_collector is not None:
         entry["antibot-nginx.conf"] = enable_country_observations(
             entry["antibot-nginx.conf"], country_collector
@@ -195,7 +167,12 @@ def render(
         tls.certificate_serial(policy.tls_directory / "public-entry.pem")
     )
     return {
-        **office,
+        "officeOriginSettings": {
+            "nginx.conf": origin.decode("utf-8"),
+            "client-fingerprint.js": edge_tls_assets.origin_script().decode(
+                "utf-8"
+            ),
+        },
         "entrySettings": entry,
         "gatewaySettings": {"active.conf": gateway},
         "sessionsSettings": {

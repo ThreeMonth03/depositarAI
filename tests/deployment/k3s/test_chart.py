@@ -12,7 +12,6 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from copy import deepcopy
-from dataclasses import replace
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -53,6 +52,12 @@ LISTENER = (
     "--set",
     "cutover.office.enabled=true",
 )
+ASSETS = {
+    "dns_service_ip": "203.0.113.53",
+    "internal_cidrs": ["203.0.113.0/25"],
+    "office_peer": "192.0.2.7",
+    "client_fingerprints": ["a" * 64],
+}
 KUBERNETES_VERSION = "1.36.0"
 DRAIN_ALLOWANCE_SECONDS = 130
 SERVING = {
@@ -289,11 +294,7 @@ def validate(manifests, extra_schemas=None):
 
 
 def cluster_policy():
-    return chart_assets.K3sEntryPolicy(
-        chart_assets.ORIGIN,
-        Path("/fixture/tls"),
-        ("fd00::5/128",),
-    )
+    return chart_assets.K3sEntryPolicy(ORIGIN, Path("/fixture/tls"))
 
 
 def assert_restricted(case, pod):
@@ -332,9 +333,6 @@ class AssetsTests(unittest.TestCase):
             )
 
     def test_office_origin_terminates_mtls_and_uses_edge_service(self):
-        config = replace(
-            cluster_policy(), public_origin="https://office.example.test"
-        )
         # A reverse forward can reach the Pod from a translated peer.
         for peer, other in (
             ("192.0.2.7", "198.51.100.7"),
@@ -345,7 +343,7 @@ class AssetsTests(unittest.TestCase):
                     tls, "certificate_serial", return_value="AA"
                 ):
                     assets = chart_assets.render(
-                        config,
+                        cluster_policy(),
                         dns_service_ip="203.0.113.53",
                         internal_cidrs=["203.0.113.0/25", "198.51.100.64/26"],
                         office_peer=peer,
@@ -373,15 +371,12 @@ class AssetsTests(unittest.TestCase):
                 self.assertIn("set_real_ip_from 203.0.113.0/25;", edge)
                 self.assertIn("198.51.100.64/26 1;", edge)
                 self.assertIn("set_real_ip_from 198.51.100.64/26;", edge)
-                (old_peer,) = config.trusted_proxy_cidrs
-                self.assertNotIn(f"set_real_ip_from {old_peer};", edge)
 
     def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
             assets = chart_assets.render(
                 cluster_policy(),
-                dns_service_ip="203.0.113.53",
-                internal_cidrs=["203.0.113.0/25"],
+                **ASSETS,
             )
         for settings, start in (
             ("sessionsSettings", "start.sh"),
@@ -425,14 +420,13 @@ class AssetsTests(unittest.TestCase):
         config = example_config(
             native_gateway_subnet="198.51.100.0/29",
             native_gateway_tls=Path("/fixture/tls"),
-            public_origin=chart_assets.ORIGIN,
+            public_origin=ORIGIN,
         )
         with patch.object(tls, "certificate_serial", return_value="AA"):
             started = render_public_entry(config)["apisix_routes"]
             data = chart_assets.render(
                 cluster_policy(),
-                dns_service_ip="203.0.113.53",
-                internal_cidrs=["203.0.113.0/25"],
+                **ASSETS,
             )
         edge = data["entrySettings"]
         updated = json.loads(edge["apisix.yaml"].removesuffix("#END\n"))
@@ -509,27 +503,11 @@ class AssetsTests(unittest.TestCase):
                         message, "".join(result.stderr.splitlines()[-1:])
                     )
 
-    def test_native_assets_require_private_route_inputs(self):
-        for networks, code in (
-            ((), "k3s_native_shadow_profile"),
-            (("0.0.0.0/0",), "trusted_proxy_invalid"),
-        ):
-            with (
-                self.subTest(networks=networks),
-                self.assertRaisesRegex(ValueError, code),
-            ):
-                chart_assets.render(
-                    replace(cluster_policy(), trusted_proxy_cidrs=networks),
-                    dns_service_ip="203.0.113.53",
-                    internal_cidrs=["203.0.113.0/25"],
-                )
-
     def test_country_observations_render_from_cluster_policy(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
             result = chart_assets.render(
                 cluster_policy(),
-                dns_service_ip="203.0.113.53",
-                internal_cidrs=["203.0.113.0/25"],
+                **ASSETS,
                 country_collector="fixture.metrics.svc",
             )
         self.assertIn(

@@ -9,10 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import edge_assets, tls
-from depositarai.operations.deployment.public_entry.policy import (
-    PROXY_IPV4_RANGES,
-    EntryQuotas,
-)
+from depositarai.operations.deployment.public_entry.policy import EntryQuotas
 from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from depositarai.operations.shared import redis_retention
 from depositarai.operations.shared.container_logging import logging_config
@@ -29,6 +26,9 @@ from tests.support.public_entry_antibot import (
 GATEWAY_INGRESS = "depositar-ai-gateway_ingress"
 PROJECT = "depositar-ai-public-entry"
 EDGE_LINK = "depositar-edge-tls-link"
+PRIVATE_RANGES = tuple(
+    map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -54,7 +54,7 @@ class PublicEntryConfig(EntryQuotas):
 def example_config(**settings):
     """Return settings for a test that starts no container."""
     root = Path("/fixture")
-    private = IPv4Network((PROXY_IPV4_RANGES[1].network_address, 26))
+    private = IPv4Network("10.0.0.0/26")
     names = ("website", "quota", "outbound", NETWORK)
     return PublicEntryConfig(
         **{
@@ -86,7 +86,7 @@ def publishing_subnet(config):
         if subnet is not None
     ]
     edge = IPv4Network(config.network_subnets[NETWORK])
-    private = next(pool for pool in PROXY_IPV4_RANGES if edge.subnet_of(pool))
+    private = next(pool for pool in PRIVATE_RANGES if edge.subnet_of(pool))
     start, step = int(edge.broadcast_address) + 1, 16
     addresses = chain(
         range(start, int(private.broadcast_address) + 1, step),
