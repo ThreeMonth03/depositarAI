@@ -1,7 +1,7 @@
 # Logs and events
 
-The website server and the search API write one line of JSON to stdout for everything
-that happens. This page explains how you follow one search through these lines, what
+The website server and the search API write request lines and search events as JSON.
+This page explains how you follow one search through these lines, what
 the fields mean, and which words of a visitor are kept. How long the lines are kept is
 in [Visitor data](../operations/visitor-data.md).
 
@@ -37,7 +37,7 @@ if something special happened:
 | `quota` | The conversation or its searches are used up. |
 | `cancel` | The visitor left before the reply. |
 | `redis_health` | The store of the conversations was checked or isn't reachable. |
-| `upstream_503` | The search API answered 503 before it had read the request. |
+| `upstream_503` | The website server received a 503 from the search API without an `X-Request-ID` header. |
 | `challenge` | The entry asked whether the visitor has a pass. |
 
 The programs of the entry write lines of the same kind. There, `challenge_passed`,
@@ -54,6 +54,19 @@ field with the same name means something else: which program wrote the line.
 
 If a program stops with an error, a line has `exception` with the kind of the error.
 The code is in [request_audit.py].
+
+### Why a search failed
+
+For a failed retrieval, look in the search API log for a warning with the same
+`request_id`. For example, `conversation_failed request_id=… stage=eligibility_unavailable`
+means that the API couldn't check which datasets it may show. The warning is
+plain text. The visitor gets the same general reply in all three cases.
+
+| `stage` | What failed |
+| --- | --- |
+| `eligibility_unavailable` | The API couldn't confirm which datasets it may show. Check the withdrawal list. |
+| `retrieval_unavailable` | The API couldn't get a usable list of candidates. Check the search index. |
+| `condition_filter_unavailable` | The API couldn't verify the conditions on the candidates. Check the index's condition labels. |
 
 **Who may read them.** Only the people who run the site or handle an incident. They read
 them on the machine or in the monitoring, and nowhere else.
