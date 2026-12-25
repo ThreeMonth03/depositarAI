@@ -36,6 +36,7 @@ DRAIN_SECONDS = 5
 UNCONFIRMED_OVERHEAD_SECONDS = 30
 MIN_GENERATION_TOKENS_PER_SECOND = 1
 MAX_FIXED_OUTPUT_TOKENS = 2048
+CHAT_ROLES = {"scope", "answer", "summary"}
 READINESS_WAIT_SECONDS = 4
 MAX_WAITERS = 8
 model_network: ContextVar[str | None] = ContextVar(
@@ -292,13 +293,13 @@ def _terminal(role: str, request: HTTPRequest, response: HTTPResponse):
         return "error" in value and (
             role == "rerank" or response.status in {400, 404, 503}
         )
-    if role in {"scope", "answer"}:
+    if role in CHAT_ROLES:
         return value.get("done") is True
     return True  # Buffered embedding and rerank responses are terminal.
 
 
 def _unconfirmed_hold_seconds(role: str, body: bytes | None):
-    if role not in {"scope", "answer"}:
+    if role not in CHAT_ROLES:
         return UNCONFIRMED_OVERHEAD_SECONDS
     try:
         tokens = strict_json(body or b"")["options"]["num_predict"]

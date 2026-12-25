@@ -27,6 +27,12 @@ class ModelTransportTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 service_address("scope-model", 11434)
+        with patch("socket.getaddrinfo") as resolve:
+            resolve.return_value = [
+                (2, 1, 6, "", (f"10.0.0.{n}", 11434)) for n in (1, 2)
+            ]
+            with self.assertRaises(ValueError):
+                service_address("scope-model", 11434)
 
     def test_without_a_setting_the_summary_goes_to_our_answer_model(self):
         with patch(
@@ -72,3 +78,12 @@ class ModelTransportTests(unittest.TestCase):
             self.assertEqual(
                 "http://172.20.0.2:11434/api/tags", call.call_args.args[0].url
             )
+            call.return_value = HTTPResponse(
+                200, (), b"{}", "https://example.test/api/tags"
+            )
+            with self.assertRaises(ValueError):
+                transport.send(
+                    HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ()),
+                    timeout=1,
+                    max_bytes=100,
+                )

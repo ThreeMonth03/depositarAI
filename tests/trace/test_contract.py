@@ -17,8 +17,11 @@ class OverviewProjectionTests(unittest.TestCase):
         self.assertEqual(
             raw, OverviewCandidate.model_validate(raw).model_dump()
         )
-        with self.assertRaisesRegex(ValueError, "valid citations"):
-            OverviewCandidate.model_validate({**raw, "decision": "kept"})
+        for sources in (raw["sources"], [], [1, 2, 3, 4]):
+            with self.assertRaisesRegex(ValueError, "valid citations"):
+                OverviewCandidate.model_validate(
+                    {"sources": sources, "decision": "kept"}
+                )
         with self.assertRaisesRegex(ValueError, "raw_text"):
             OverviewCandidate.model_validate({**raw, "raw_text": "資料"})
 
@@ -62,6 +65,12 @@ class EventTests(unittest.TestCase):
         self.assertEqual(value, validate_event(copy.deepcopy(value)))
         stages["discarded_catalog_fields"] = ["raw catalog value"]
         with self.assertRaises(ValueError):
+            validate_event(value)
+
+    def test_a_missing_stage_cannot_mean_it_was_skipped(self):
+        value = event()
+        value["stages"]["status"].pop("rerank")
+        with self.assertRaisesRegex(ValueError, "missing stage status"):
             validate_event(value)
 
     def test_events_with_and_without_a_ranking_are_readable(self):

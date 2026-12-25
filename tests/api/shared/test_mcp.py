@@ -131,7 +131,10 @@ def test_the_key_goes_only_to_the_server(server):
     assert "key-1" not in repr(mcp.Server(address, "key-1", 0))
 
 
-def test_a_refused_initialization_notice_stops_the_call(monkeypatch):
+@pytest.mark.parametrize(
+    "notice", [error(-32600, 403), reply("", 503), error(-32600, 200)]
+)
+def test_a_refused_initialization_notice_stops_the_call(monkeypatch, notice):
     address = "https://maps.example/mcp"
     mcp_2025.OLD.add(address)
     sent = []
@@ -144,7 +147,7 @@ def test_a_refused_initialization_notice_stops_the_call(monkeypatch):
                 **result(HELLO),
                 "headers": {"Mcp-Session-Id": "s-1"},
             },
-            "notifications/initialized": error(-32600, 403),
+            "notifications/initialized": notice,
         }.get(method, result(DONE))
         return HTTPResponse(
             answer["status"],
@@ -154,7 +157,7 @@ def test_a_refused_initialization_notice_stops_the_call(monkeypatch):
         )
 
     monkeypatch.setattr(mcp.UrllibTransport, "send", send)
-    with pytest.raises(mcp.McpError, match="Sorry"):
+    with pytest.raises(mcp.McpError):
         ask(address)
     assert sent == ["initialize", "notifications/initialized", "DELETE"]
 
@@ -175,6 +178,31 @@ def test_all_requests_together_have_one_deadline(server, monkeypatch):
     old = mcp.Server(address, "", 130)
     assert old.ask("tools/list", **FIND) == DONE
     assert limits == [30, 29, 28, 27]
+
+
+def test_discovery_can_use_up_the_budget_before_a_call(monkeypatch):
+    clock = iter([10, 11])
+    monkeypatch.setattr(mcp, "time", SimpleNamespace(monotonic=clock.__next__))
+    sent = []
+
+    def send(self, request, **limits):
+        sent.append(json.loads(request.body)["method"])
+        return HTTPResponse(200, (), b'{"result":{}}', request.url)
+
+    monkeypatch.setattr(mcp.UrllibTransport, "send", send)
+    client = mcp.Server("https://example.test/mcp", "", 11)
+    with pytest.raises(TimeoutError):
+        client.ask("tools/call", **FIND)
+    assert sent == ["server/discover"]
+
+
+def test_only_a_successful_reply_counts_as_a_result(monkeypatch):
+    def send(self, request, **limits):
+        return HTTPResponse(202, (), b'{"result":{}}', request.url)
+
+    monkeypatch.setattr(mcp.UrllibTransport, "send", send)
+    with pytest.raises(mcp.McpError, match="HTTP 202"):
+        ask("https://example.test/mcp")
 
 
 def test_a_server_that_hangs_is_given_up(server):

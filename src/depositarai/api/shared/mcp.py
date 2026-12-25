@@ -128,10 +128,13 @@ class Server:
         }
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("MCP deadline exceeded")
         try:
             response = UrllibTransport().send(
                 HTTPRequest(verb, self.address, tuple(headers.items()), body),
-                timeout=max(0.001, self.deadline - time.monotonic()),
+                timeout=remaining,
                 max_bytes=self.max_bytes,
             )
         except TimeoutError:

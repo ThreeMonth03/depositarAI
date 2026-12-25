@@ -168,11 +168,15 @@ def test_a_broken_reply_is_not_used(task, fault):
 @pytest.mark.parametrize("task", TASKS.values(), ids=TASKS)
 def test_the_time_of_a_failed_call_is_recorded(task):
     operation, payload, _body, _reply = task
-    with (
-        patch.object(AnswerModelClient, "generate", side_effect=TimeoutError),
-        capture_stages(True, metrics=True) as trace,
-        pytest.raises(TimeoutError),
-    ):
-        dispatch(operation, payload, OurModel(""))
-    calls = trace.turn_data()["model_calls"]
-    assert calls == {operation: [{"model_http_ms": ANY}]}
+    for metrics in (False, True):
+        with (
+            patch.object(
+                AnswerModelClient, "generate", side_effect=TimeoutError
+            ),
+            capture_stages(True, metrics=metrics) as trace,
+            pytest.raises(TimeoutError),
+        ):
+            dispatch(operation, payload, OurModel(""))
+        calls = trace.turn_data().get("model_calls", {})
+        expected = {operation: [{"model_http_ms": ANY}]} if metrics else {}
+        assert calls == expected

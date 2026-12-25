@@ -312,9 +312,9 @@ class SearchTrace:
             # without a reply was not judged either.
             session.trace_attempt -= 1
             return
-        if not session.capture_enabled or (
-            snapshot["epoch"] != session.trace_epoch
-        ):
+        # Only begin() can issue a snapshot. Withdrawal advances its epoch
+        # before handing control to the writer.
+        if snapshot["epoch"] != session.trace_epoch:
             return
         try:
             event = validate_event(

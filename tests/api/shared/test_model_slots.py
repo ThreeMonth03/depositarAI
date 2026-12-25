@@ -17,7 +17,6 @@ from depositarai.api.shared.backend import (
 from depositarai.api.shared.backend_contract import CallDeadline
 from depositarai.api.shared.model_slots import (
     ModelSlots,
-    _unconfirmed_hold_seconds,
     held_model,
     model_caller,
     send_model,
@@ -36,10 +35,36 @@ ROLES = {
 }
 
 
-def test_missing_body_keeps_the_conservative_hold():
-    maximum = b'{"options":{"num_predict":2048}}'
-    assert _unconfirmed_hold_seconds("answer", None) == (
-        _unconfirmed_hold_seconds("answer", maximum)
+@pytest.mark.parametrize(
+    ("role", "headers", "body", "hold"),
+    [
+        ("answer", (("Content-Length", "99"),), b'{"done":true}', 2078),
+        ("answer", (), b'{"done":false}', 2078),
+        ("summary", (), b'{"done":false}', 2078),
+        ("rerank", (), b"{}", 0),
+    ],
+)
+def test_only_a_terminal_reply_releases_the_slot(
+    monkeypatch, caplog, role, headers, body, hold
+):
+    request = HTTPRequest("POST", "https://example.test/api/chat", ())
+    reply = HTTPResponse(200, headers, body, request.url)
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        return Mock(send=Mock(return_value=reply))
+
+    monkeypatch.setattr(
+        "depositarai.api.shared.model_slots.UrllibTransport", transport
+    )
+    result = ModelSlots(turns=2).exchange(
+        role, request, timeout=5, max_bytes=1024, deadline=CallDeadline(5)
+    )
+    assert result == reply
+    assert caplog.messages == (
+        [f"model_completion_unconfirmed role={role} hold_seconds={hold}"]
+        if hold
+        else []
     )
 
 

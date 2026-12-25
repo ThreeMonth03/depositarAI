@@ -83,6 +83,8 @@ class ConversationBoundaryTests(unittest.TestCase):
             {"rerank": False},
             {"candidate_count": 20},
             {"state": {"bbox": [0, 0, 1, 1]}},
+            {"state": {"time": {"start": "2025-02-29", "end": None}}},
+            {"state": {"time": {"start": "2025", "end": "2024"}}},
             {
                 "context": {
                     "reference_time": "2026-09-17",
@@ -180,7 +182,9 @@ class ConversationBoundaryTests(unittest.TestCase):
         self.fixture.key_file.write_text("2" * 64 + "\n")
         self.assertEqual(self.fixture.turn().status_code, 401)
         self.fixture.key_file.chmod(0o644)
-        self.assertEqual(self.fixture.turn().status_code, 503)
+        refused = self.fixture.turn()
+        self.assertEqual(refused.status_code, 503)
+        self.assertEqual(refused.headers["retry-after"], "2")
         self.assertFalse(self.fixture.backend.calls)
 
     def test_invalid_scope_response_cannot_reach_planning_or_echo_model_data(

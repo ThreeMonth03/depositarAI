@@ -45,6 +45,7 @@ from depositarai.api.shared.admission import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import (
     MAX_STAGE_BYTES,
+    STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
     capture_stages,
     measure_model_call,
@@ -317,7 +318,7 @@ class LargeReplayBackend(ConversationFixture):
 
 class ReplayHTTPBridge:
     def __init__(self, api):
-        self.sent_stage_header = []
+        self.sent_stage_headers = []
         self.turn_rankings = []
         self.extra_stage = False
         self.bad_overview_citations = False
@@ -329,7 +330,12 @@ class ReplayHTTPBridge:
         response = await self.transport.handle_async_request(request)
         raw = await response.aread()
         value = response.json()
-        self.sent_stage_header.append(request.headers.get(STAGE_TRACE_HEADER))
+        self.sent_stage_headers.append(
+            (
+                request.headers.get(STAGE_TRACE_HEADER),
+                request.headers.get(STAGE_METRICS_HEADER),
+            )
+        )
         self.stage_reply = value.get("stage_trace")
         self.replay_reply = value.get(RERANK_REPLAY_FIELD)
         search = value.get("search")
@@ -1297,7 +1303,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     client, True
                 )
             self.assertIsNone(disabled)
-            self.assertEqual([None, None, "1", "1"], bridge.sent_stage_header)
+            self.assertEqual(
+                [(None, None)] * 2 + [("1", "1")] * 2,
+                bridge.sent_stage_headers,
+            )
             self.assertEqual(plain, traced)
             self.assertEqual(plain_overview, traced_overview)
             self.assertEqual(
@@ -1643,6 +1652,34 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.turn(client, headers, version=1, query="只要 PDF")
         self.assertEqual([], self.sink.events)
 
+    def test_a_private_turn_stops_an_inflight_overview_record(self):
+        found = ConversationHTTPFixture(self, ScoredFixture()).turn()
+        upstream = OverviewUpstream(TurnResponse.model_validate(found.json()))
+        client = self.start(upstream)
+        _, headers = self.session(client)
+        self.turn(client, headers).raise_for_status()
+
+        async def during_summary(*args, **kwargs):
+            upstream.result = upstream.result.model_copy(
+                update={"do_not_log": True}
+            )
+            private = await asyncio.to_thread(
+                self.turn, client, headers, version=1
+            )
+            private.raise_for_status()
+            return upstream.sentences
+
+        with (
+            patch.object(upstream, "overview", during_summary),
+            patch.object(self.sink, "enqueue_overview", create=True) as write,
+        ):
+            reply = client.post(
+                "/api/overview", json={"version": 1}, headers=headers
+            )
+        self.assertEqual(200, reply.status_code, reply.text)
+        write.assert_not_called()
+        self.assertEqual(1, len(self.sink.events))
+
     def test_clarification_and_rejection_keep_the_state(self):
         client = self.start()
         _, headers = self.session(client)
@@ -1650,6 +1687,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.turn(client, headers, query="最近水質")
         self.upstream.status = "rejected"
         self.turn(client, headers, version=1, query="無關問題")
+        self.assertEqual(2, len(self.sink.events))
         for event in self.sink.events:
             self.assertEqual(event["state_before"], event["state_after"])
             self.assertIsNone(event["pending_after"])

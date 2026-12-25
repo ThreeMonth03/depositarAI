@@ -489,6 +489,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 "Show me Coastal Habitat Atlas.",
             ),
             ("沿岸潮間帶生態圖冊", "潮間帶生態", "請找沿岸潮間帶生態圖冊"),
+            ("潮間帶魚", "潮間帶", "請找潮間帶魚"),
         ):
             for other in (short, title):
                 with self.subTest(query=query, other=other):

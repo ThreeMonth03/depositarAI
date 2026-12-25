@@ -255,7 +255,9 @@ def _wait(value: str, now: str) -> int | None:
     if until is None:
         return None
     started = _seconds(now)
-    return max(0, math.ceil(until - (started or time.time())))
+    if started is None:
+        started = time.time()
+    return max(0, math.ceil(until - started))
 
 
 def _seconds(date: str) -> float | None:

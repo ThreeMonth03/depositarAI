@@ -487,6 +487,7 @@ class SessionTests(unittest.TestCase):
         now = [0]
         store = Sessions(capacity=1, ttl=10, clock=lambda: now[0])
         token = store.create()
+        store.begin(token, 0)
         with self.assertRaises(SessionError) as caught:
             store.create()
         self.assertEqual(caught.exception.status, 429)
@@ -3211,6 +3212,10 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         saved = await self.turn(token, **{"X-Search-Turn": fresh})
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(saved.json()["version"], 1)
+        next_turn = await self.turn(
+            token, version=1, **{"X-Search-Turn": "v2:1:" + "a" * 32}
+        )
+        self.assertEqual(next_turn.status_code, 200, next_turn.text)
         stale = await self.turn(token, **{"X-Search-Turn": fresh})
         self.assertEqual(stale.status_code, 409, stale.text)
         self.assertEqual(stale.json()["error"]["code"], "session_changed")
@@ -3240,6 +3245,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             [*candidates, "0:" + "e" * 32],
             [candidates[0], "1:" + winner],
             [candidates[0], "v2:0:" + winner],
+            ["v2:" + candidates[0], candidates[1]],
             [candidates[0], ""],
         ):
             response = await lookup(invalid)
@@ -3592,7 +3598,10 @@ class WebsiteRouteTests(unittest.TestCase):
         clock.now.return_value = datetime(2030, 1, 15, 14, tzinfo=timezone.utc)
         self.assertIsNone(access())
         clock.now.return_value = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
-        project("..three", b" " * site_notice.MAX_BYTES + b"{}")
+        full = json.dumps(notice).encode().ljust(site_notice.MAX_BYTES)
+        project("..full", full)
+        self.assertEqual(notice, access())
+        project("..three", full + b"x")
         self.assertIsNone(access())
         project(
             "..four", json.dumps(notice | {"text": "<b>維護</b>"}).encode()

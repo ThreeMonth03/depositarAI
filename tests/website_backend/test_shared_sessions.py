@@ -324,12 +324,21 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
             mock.patch.object(
                 store,
                 "_call",
-                return_value=zlib.compress(json.dumps(saved).encode()),
+                side_effect=[
+                    zlib.compress(json.dumps(saved).encode()),
+                    zlib.compress(json.dumps(saved).encode()),
+                    zlib.compress(json.dumps(saved).encode()),
+                    None,
+                ],
             ),
         ):
             response = await session_status(
                 request, store, SearchTrace(SETTINGS, None), FakeUpstream()
             )
+            lost = await session_status(
+                request, store, SearchTrace(SETTINGS, None), FakeUpstream()
+            )
+        self.assertEqual({"status": "committed", "version": 1}, lost.data)
         self.assertEqual(SNAPSHOT_TTL_SECONDS, 600)
         wire = browser_turn(response.data, SETTINGS.key_file)
         self.assertEqual(wire["version"], 1)
