@@ -1345,6 +1345,7 @@ figure.resource-context,
 .tool-table :is(th, td) {
   padding: var(--space-1) var(--space-3);
   border-block-end: 1px solid var(--line);
+  overflow-wrap: break-word;
   text-align: start;
 }
 

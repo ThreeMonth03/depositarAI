@@ -18,9 +18,11 @@ This page shows both with an example that converts lengths. Its files are in the
    [let the visitor choose](#who-chooses-the-agent).
 3. The agent uses its tools, one after the other, and writes an answer.
 4. The page shows the answer, the results of the tools, and the name of the agent. One click
-   searches for datasets instead.
+   gives the message to the search instead. If the message names no subject for a search, the
+   search asks for one.
 
-If an agent or a tool fails, the site goes on as if there were no agent.
+If an agent fails, the message goes to the search, too. If only a tool fails, the model reads that
+and can still answer.
 
 ## Before you start
 
@@ -75,6 +77,9 @@ model fills in every field, also one with a default. If a field may stay empty, 
 `date | None`. To explain a field to the model, write `Field(description="...")` from Pydantic
 behind it.
 
+The page shows a table as your tool returns it. If its words should be in the language of the
+visitor, give the tool a field for that, too: `language: Literal["zh", "en"]`.
+
 The model knows the day and the time where the visitor is. If a result depends on them, as for "Is
 the library open now?", give the tool a field for them. The clock of the site itself runs in UTC.
 
@@ -118,7 +123,7 @@ agents:
 | `chooser` | [Who chooses the agent](#who-chooses-the-agent): `model` or `visitor` |
 | `tools` | A name for each tool, and its class. `seconds` changes how long it may take. |
 | `title` | The name of the agent on the Chinese and on the English page |
-| `when` | Tells the model which messages the agent gets. Write what the visitor wants, and be exact. |
+| `when` | Tells the model which messages the agent gets. Write what the visitor wants, and be exact. It has at most 500 characters. |
 | `prompt` | Tells the model of the agent what to do. The site adds how to use the tools, and that the answer is in the language of the message. |
 | `tools` of an agent | The names of the tools that it may use, or `[]`. `catalog_search` searches your catalog. It needs no entry under the first `tools`. |
 | `steps` | How many tools the agent may use for one message: 1 to 8, or 4 without this key |
@@ -240,7 +245,8 @@ message.
 
 A model can write something that no tool has returned. With a class of your own, you can check each
 answer before a visitor sees it. The method `answer` returns the words for the page. If it raises
-`ValueError`, the site goes on as if there were no agent.
+`ValueError`, the message goes to the search. For many messages, the visitor then only reads that the
+search needs a subject. So if your class can say what the tools found, return that instead.
 
 This example refuses an answer with a number that no message and no result contains. Write it into `my_agent.py`, and add `class: my_agent.Careful` to the agent:
 
@@ -270,7 +276,7 @@ class Careful(Agent):
 | `reply` | What the model wrote |
 | `previous` | The message before, if an agent answered it. Otherwise it is empty. |
 | `now` | The day and the time where the visitor is, as in `Friday 2026-12-25 14:30 (Asia/Taipei)` |
-| `steps` | Each use of a tool, with `tool`, `input`, and `result` or `error`. A `Table` is a `dict` with `columns` and `rows`, and a `List` is one with `items`. |
+| `steps` | Each use of a tool, with `tool`, `input`, and `result` or `error`. A `Table` is a `dict` with `columns` and `rows`, and a `List` is one with `items`. A tool of an MCP server often gives a text, which can contain JSON. If there is an `error`, `result` is `None`. |
 
 ## Build a flow of your own
 
@@ -417,12 +423,24 @@ is a tool like one of your own.
 - **The page shows a table** if the server returns `structuredContent` with a list of rows, and the
   rows fit into the [limits](#limits). The model alone reads everything else, such as texts and links.
   Images, sounds and files are left out.
+- **Without a table, the visitor sees only the words of the model.** So let
+  [a check](#check-an-answer) such as `Careful` compare the numbers in them with the result.
 - **If the server needs a key,** put it into a file [as above](#ask-another-service), here
   `maps_service_key`, before you start the command. The server gets it as
-  `Authorization: Bearer`. There is no other way to log in.
-- **If only the cluster reaches the server,** open a tunnel, for example with
-  `kubectl port-forward`. Then add `--at maps=http://127.0.0.1:8080/mcp` to the commands `mcp`,
-  `tool` and `ask`. The settings keep the real address.
+  `Authorization: Bearer`. There is no other way to log in. The command then also prints
+  `keySecret: maps-key`. This is the name of the Secret that
+  [you create for the site](#give-the-files-to-the-site).
+- **If only the cluster reaches the server,** open a tunnel. For the address
+  `http://maps.tools.svc/mcp`, leave this running in a second shell:
+
+    ```sh
+    export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
+    kubectl --namespace tools port-forward service/maps 8080:80
+    ```
+
+    Then add `--at maps=http://127.0.0.1:8080/mcp` to the commands `mcp`, `tool` and `ask`. The
+    settings keep the real address.
+
 - **The server has to speak MCP over HTTP** (the transport "Streamable HTTP"). The site can't start
   a server as a program.
 
@@ -470,9 +488,10 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | A message | 512 characters. An agent also knows the subject of the current search, and the message before if an agent answered it. It knows nothing older. |
 | A tool | 10 seconds. `seconds` allows up to 30. |
 | All steps of an agent | 60 seconds, and at most 8 tools. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
-| All results of a message | The model reads 8,000 characters. Each step gets the same share. |
+| All results of a message | The model reads 8,000 characters, in equal shares for the `steps` that the agent may use: 2,000 for each result with `steps: 4`, and 1,000 with `steps: 8`. It reads only the start of a longer result, but the page shows all of it. |
 | A reply of an MCP server | 256 KB |
 | An answer | 2,000 characters |
+| The texts in the settings | `title` 60 characters, `when` 500, `prompt` 8,000, and `purpose` of a tool from an MCP server 1,000 |
 | On the page | The last 4 results. A table has up to 8 columns and 50 rows, a list 20 items, and a text 2,000 characters. Control characters and marks for the direction of writing are left out. |
 
 ## Before visitors use it

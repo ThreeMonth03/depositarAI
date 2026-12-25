@@ -13,9 +13,9 @@
 1. 網站先檢查訊息，與沒有代理時相同。不安全的訊息，以及需要關懷的人所寫的訊息，都不會交給代理。
 2. 由模型決定誰來處理：你的某個代理，或是搜尋。也可以[讓訪客選擇](#who-chooses-the-agent)。
 3. 代理依序使用工具，然後寫出回答。
-4. 頁面顯示回答、工具的結果和代理的名稱。訪客按一下，就能改為搜尋資料集。
+4. 頁面顯示回答、工具的結果和代理的名稱。訪客按一下，就能將訊息改交給搜尋。若訊息沒有提到要找什麼資料，搜尋會請訪客說明。
 
-代理或工具失敗時，網站會照常處理訊息，如同沒有代理。
+代理失敗時，訊息也會交給搜尋。若只是工具失敗，模型會得知這件事，仍然可以回答。
 
 <a id="before-you-start"></a>
 ## 事前準備
@@ -68,6 +68,8 @@ class Convert(Tool):
 
 欄位的型別可以是 `str`、`int`、`float`、`bool`、`date`、`Literal[...]`、`list`，或另一個 `Form`。模型會填寫每一個欄位，有預設值的也不例外。若欄位可以留空，請寫成 `date | None`。若要向模型說明欄位的意義，請在欄位後面加上 Pydantic 的 `Field(description="...")`。
 
+工具傳回的表格會原樣顯示在頁面上。若表格的文字要配合訪客的語言，也請加入一個欄位，由模型填寫：`language: Literal["zh", "en"]`。
+
 模型知道訪客所在地的日期與時間。若結果與此有關，例如「圖書館現在有開嗎？」，請在工具中加入相應的欄位，由模型填寫。網站本身的時鐘採用 UTC。
 
 <a id="a-file-of-your-own"></a>
@@ -111,7 +113,7 @@ agents:
 | `chooser` | [由誰選擇代理](#who-chooses-the-agent)：`model`（模型）或 `visitor`（訪客） |
 | `tools` | 每個工具的名稱和類別。`seconds` 可以調整工具的時間上限。 |
 | `title` | 代理在中文頁面和英文頁面上的名稱 |
-| `when` | 告訴模型哪些訊息要交給這個代理。請明確寫出訪客想要什麼。 |
+| `when` | 告訴模型哪些訊息要交給這個代理。請明確寫出訪客想要什麼，最多 500 個字元。 |
 | `prompt` | 告訴代理的模型該做什麼。網站會補充工具的用法，並要求以訊息的語言回答。 |
 | 代理的 `tools` | 可以使用的工具名稱，沒有則寫 `[]`。`catalog_search` 會搜尋你的資料集目錄，不必另外列在上方的 `tools`。 |
 | `steps` | 代理處理一則訊息時最多可以使用幾次工具：1 到 8 次，省略時為 4 次 |
@@ -218,7 +220,7 @@ agents choose extensions.yaml messages.yaml
 <a id="check-an-answer"></a>
 ## 檢查回答
 
-模型寫出的內容，不一定來自工具的結果。你可以撰寫自己的類別，在訪客看到之前檢查每則回答。`answer` 方法會傳回頁面要顯示的文字。若它引發 `ValueError`，網站會照常處理訊息，如同沒有代理。
+模型寫出的內容，不一定來自工具的結果。你可以撰寫自己的類別，在訪客看到之前檢查每則回答。`answer` 方法會傳回頁面要顯示的文字。若它引發 `ValueError`，訊息會交給搜尋。這時訪客往往只會看到搜尋請他說明要找什麼資料。因此，若你的類別能說出工具查到的內容，請改為傳回這些內容。
 
 以下範例會拒絕含有不明數字的回答，也就是訊息和結果中都沒有的數字。請存成 `my_agent.py`，並在代理的設定中加上 `class: my_agent.Careful`：
 
@@ -248,7 +250,7 @@ class Careful(Agent):
 | `reply` | 模型寫的內容 |
 | `previous` | 前一則訊息，僅限由代理回答的訊息，否則為空字串 |
 | `now` | 訪客所在地的日期與時間，例如 `Friday 2026-12-25 14:30 (Asia/Taipei)` |
-| `steps` | 每次使用工具的紀錄，包含 `tool`、`input`，以及 `result` 或 `error`。`Table` 是含有 `columns` 和 `rows` 的 `dict`，`List` 是含有 `items` 的 `dict`。 |
+| `steps` | 每次使用工具的紀錄，包含 `tool`、`input`，以及 `result` 或 `error`。`Table` 是含有 `columns` 和 `rows` 的 `dict`，`List` 是含有 `items` 的 `dict`。MCP 伺服器的工具常傳回文字，其中可能含有 JSON。有 `error` 時，`result` 是 `None`。 |
 
 <a id="build-a-flow-of-your-own"></a>
 ## 建立自己的流程
@@ -376,8 +378,17 @@ agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": nu
 結果正確時，請將這些內容複製到 `extensions.yaml`，並在代理的 `tools` 清單中加入這個工具。若檔案已經有 `services:` 或 `tools:`，只要加入它下方的內容。之後，它就和自己寫的工具一樣。
 
 - **頁面會顯示表格，** 條件是伺服器在 `structuredContent` 中傳回一列一列的資料，而且沒有超過[限制](#limits)。其他內容，例如文字和連結，只有模型會讀取。圖片、聲音和檔案則會略過。
-- **若伺服器需要金鑰，** 請在執行指令之前，[依照上述方式](#ask-another-service)存成檔案，此例為 `maps_service_key`。金鑰會以 `Authorization: Bearer` 傳給伺服器，網站不支援其他登入方式。
-- **若只有叢集內部能連到伺服器，** 請先建立通道，例如使用 `kubectl port-forward`，再於 `mcp`、`tool` 和 `ask` 指令加上 `--at maps=http://127.0.0.1:8080/mcp`。設定中仍使用真正的位址。
+- **沒有表格時，訪客只會看到模型寫的文字。** 因此，請用 `Careful` 這類[自訂檢查](#check-an-answer)，比對文字中的數字與工具的結果。
+- **若伺服器需要金鑰，** 請在執行指令之前，[依照上述方式](#ask-another-service)存成檔案，此例為 `maps_service_key`。金鑰會以 `Authorization: Bearer` 傳給伺服器，網站不支援其他登入方式。這時指令還會列出 `keySecret: maps-key`，也就是[稍後要為網站建立](#give-the-files-to-the-site)的 Secret 名稱。
+- **若只有叢集內部能連到伺服器，** 請先建立通道。以位址 `http://maps.tools.svc/mcp` 為例，請在另一個終端機中執行以下指令，並讓它持續執行：
+
+    ```sh
+    export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
+    kubectl --namespace tools port-forward service/maps 8080:80
+    ```
+
+    接著在 `mcp`、`tool` 和 `ask` 指令加上 `--at maps=http://127.0.0.1:8080/mcp`。設定中仍使用真正的位址。
+
 - **伺服器必須透過 HTTP 提供 MCP**（傳輸方式為「Streamable HTTP」）。網站無法以啟動程式的方式執行伺服器。
 
 <a id="give-the-files-to-the-site"></a>
@@ -418,9 +429,10 @@ agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": nu
 | 訊息 | 512 個字元。代理還知道目前搜尋的主題；若前一則訊息由代理回答，也會知道那則訊息。更早的訊息則不知道。 |
 | 工具 | 10 秒，可用 `seconds` 延長到 30 秒 |
 | 代理的所有步驟 | 60 秒，最多使用 8 次工具。網站忙碌時可能較短，最少 20 秒，因為代理失敗時，還需要保留 40 秒給搜尋。 |
-| 一則訊息的所有結果 | 模型讀取 8,000 個字元，平均分配給每個步驟 |
+| 一則訊息的所有結果 | 模型讀取 8,000 個字元，依代理的 `steps` 平均分配：`steps: 4` 時每個結果 2,000 個字元，`steps: 8` 時 1,000 個。結果較長時，模型只會讀到開頭，但頁面會顯示全部內容。 |
 | MCP 伺服器的回應 | 256 KB |
 | 回答 | 2,000 個字元 |
+| 設定檔中的文字 | `title` 60 個字元，`when` 500 個，`prompt` 8,000 個，MCP 伺服器工具的 `purpose` 1,000 個 |
 | 頁面 | 最後 4 個結果。表格最多 8 欄 50 列，清單最多 20 項，文字最多 2,000 個字元。控制字元與改變文字方向的符號會自動移除。 |
 
 <a id="before-visitors-use-it"></a>
@@ -432,4 +444,4 @@ agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": nu
 - **有些程式在執行期間會讓整個網站停住**，例如很慢的正規表達式或非常大量的計算。用盡記憶體的程式也是如此。這類工作請放在獨立的程式中執行，再由工具向它查詢。
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由自訂檢查拒絕。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
-<!-- English: 0d123981284a -->
+<!-- English: eb0b4355da0e -->
