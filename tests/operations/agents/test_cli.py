@@ -192,6 +192,21 @@ def play(folder, run, replies, message="How long is pond?"):
 USE = "- {uses: [{tool: measure, input: {word: pond}}]}\n"
 
 
+def test_a_date_in_the_trial_is_the_same_text_a_model_sends(folder, run):
+    source = folder / "my_code.py"
+    source.write_text(
+        "from datetime import date\n"
+        + source.read_text()
+        .replace("word: str", "word: date")
+        .replace("len(request.word)", "request.word.day")
+    )
+    replies = "- uses: [{tool: measure, input: {word: 2026-12-04}}]\n"
+    code, shown = play(folder, run, replies + "- {answer: Day 4.}")
+    assert code == 0, shown
+    assert '"word": "2026-12-04"' in shown
+    assert "page:    4" in shown
+
+
 def test_a_whole_answer_needs_no_model(folder, run):
     code, shown = play(folder, run, USE + "- {answer: It has 4.}")
     assert code == 0

@@ -173,10 +173,10 @@ def _plain(node, definitions) -> Any:
     plain = {
         key: _plain(item, definitions)
         for key, item in node.items()
-        if key not in {"$ref", "default", "title"}
+        if key not in {"$ref", "default", "title", "properties"}
     }
     if "properties" in node:
-        # A field can have the name title.
+        # Field names can also be schema keywords such as title or $ref.
         plain["properties"] = {
             name: _plain(field, definitions)
             for name, field in node["properties"].items()

@@ -42,7 +42,11 @@ def _form(fields):
             kind = list[kind]
         if given.optional:
             kind = kind | None
-        about = Field(alias=name, description=given.description or None)
+        about = Field(
+            default=None if given.optional else ...,
+            alias=name,
+            description=given.description or None,
+        )
         # A server can use names that Python doesn't allow.
         made[f"field_{number}"] = (kind, about)
     return create_model("Input", __base__=Form, **made)

@@ -128,6 +128,21 @@ def test_the_operator_reads_why_a_server_did_nothing(server, tmp_path, capsys):
     )
 
 
+def test_a_repeated_cursor_stops_discovery(monkeypatch):
+    calls = []
+
+    def ask(self, method, **params):
+        calls.append(params)
+        if len(calls) > 2:
+            raise AssertionError("requested the same page again")
+        return {"tools": [], "nextCursor": "next"}
+
+    monkeypatch.setattr(mcp.Server, "ask", ask)
+    with pytest.raises(mcp.SettingsError, match="cursor"):
+        mcp.ask_for_tools(SERVICE["address"], "")
+    assert calls == [{}, {"cursor": "next"}]
+
+
 def test_a_server_can_send_its_tools_on_several_pages(server, capsys):
     tools = [{"name": name, "inputSchema": {}} for name in ("a", "b")]
     first = result({"tools": tools[:1], "nextCursor": "2"})
@@ -220,6 +235,18 @@ def test_the_words_beside_a_field_are_about_this_field():
     text, _ = written(form)
     for words in ("首日", "末日"):
         assert f"description: '{words}, default: \"今天\"'" in text
+
+
+def test_a_tool_with_an_undescribed_required_field_is_left_out():
+    text, tools = written(
+        {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query", "region"],
+        }
+    )
+    assert tools is None
+    assert "Without find" in text and "region" in text
 
 
 def test_a_tool_whose_input_is_no_list_of_fields_is_left_out():

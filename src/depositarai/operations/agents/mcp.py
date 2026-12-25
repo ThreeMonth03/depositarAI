@@ -49,10 +49,14 @@ def ask_for_tools(address, key):
     """:raises SettingsError: if the server gives no list."""
     server = Server(address, key, time.monotonic() + _SECONDS, _MAX_BYTES)
     tools, more = [], {}
+    seen = set()
     try:
         while more is not None:
             page = _Page.model_validate(server.ask("tools/list", **more))
             tools += page.tools
+            if page.nextCursor in seen:
+                raise SettingsError(f"{address}: it repeats a page cursor")
+            seen.add(page.nextCursor)
             more = {"cursor": page.nextCursor} if page.nextCursor else None
     except TimeoutError:
         raise SettingsError(f"{address}: it took too long") from None
@@ -127,6 +131,10 @@ def _entry(service, tool):
             continue
         if optional:
             fields[name]["optional"] = True
+    missing = set(form.get("required", [])) - fields.keys()
+    if missing:
+        names = ", ".join(sorted(missing))
+        raise _UnusableError(f"it needs {names} but doesn't describe it")
     about = _short(tool.description or tool.title or tool.name, 1000)
     entry = {"mcp": service, "tool": tool.name, "purpose": about}
     if fields:

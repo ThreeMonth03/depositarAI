@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from depositarai.api.shared import mcp, mcp_2025
+from depositarai.transport.http import HTTPResponse
 from tests.support.mcp_server import play, recorded, reply, result
 
 DONE = {"content": [{"type": "text", "text": "done"}]}
@@ -118,6 +119,34 @@ def test_the_key_goes_only_to_the_server(server):
     with pytest.raises(mcp.McpError, match="^its reply contains the key"):
         ask(address, key=key)
     assert "key-1" not in repr(mcp.Server(address, "key-1", 0))
+
+
+def test_a_refused_initialization_notice_stops_the_call(monkeypatch):
+    address = "https://maps.example/mcp"
+    mcp_2025.OLD.add(address)
+    sent = []
+
+    def send(self, request, **limits):
+        method = json.loads(request.body)["method"] if request.body else ""
+        sent.append(method or request.method)
+        answer = {
+            "initialize": {
+                **result(HELLO),
+                "headers": {"Mcp-Session-Id": "s-1"},
+            },
+            "notifications/initialized": error(-32600, 403),
+        }.get(method, result(DONE))
+        return HTTPResponse(
+            answer["status"],
+            tuple(answer["headers"].items()),
+            answer["body"].encode(),
+            request.url,
+        )
+
+    monkeypatch.setattr(mcp.UrllibTransport, "send", send)
+    with pytest.raises(mcp.McpError, match="Sorry"):
+        ask(address)
+    assert sent == ["initialize", "notifications/initialized", "DELETE"]
 
 
 def test_all_requests_together_have_one_deadline(server, monkeypatch):

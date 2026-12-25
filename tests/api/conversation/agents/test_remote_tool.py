@@ -86,6 +86,32 @@ def test_the_site_starts_without_asking_a_server(monkeypatch):
     }
 
 
+def test_an_argument_named_like_a_schema_keyword_is_still_a_field():
+    find = {**SETTINGS["tools"]["find"], "input": {"$ref": {"type": "string"}}}
+    settings = checked_settings({**SETTINGS, "tools": {"find": find}})
+    tool = load(settings).tools["find"]
+    assert tool.form["properties"] == {"$ref": {"type": "string"}}
+    given = {"$ref": "Pond"}
+    assert tool.code.Input.model_validate(given).model_dump(by_alias=True) == (
+        given
+    )
+
+
+def test_optional_fields_can_be_left_out(monkeypatch):
+    tool = load(checked_settings(SETTINGS)).tools["find"]
+    sent = []
+
+    def ask(self, method, **params):
+        sent.append(params["arguments"])
+        return {"content": []}
+
+    monkeypatch.setattr("depositarai.api.shared.mcp.Server.ask", ask)
+    given = {"the-name": "Pond"}
+    tool.code.run(tool.code.Input.model_validate(given))
+    assert sent == [given]
+    assert tool.form["required"] == ["the-name", "kinds", "limit"]
+
+
 def test_the_server_gets_only_what_the_model_fills_in(use):
     step, shown, [got] = use(result({"content": []}), kinds=["lake"])
     given = {"the-name": "Pond", "kinds": ["lake"]}

@@ -93,6 +93,12 @@ class _Loader(yaml.SafeLoader):
         return super().construct_mapping(node, deep)
 
 
+# A model sends a date as JSON text, even when YAML recognizes a timestamp.
+_Loader.add_constructor(
+    "tag:yaml.org,2002:timestamp", _Loader.construct_scalar
+)
+
+
 def _read_yaml(path, form):
     """:param form: the Python type that the file has to contain."""
     try:

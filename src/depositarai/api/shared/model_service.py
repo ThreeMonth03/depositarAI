@@ -5,11 +5,15 @@ format and its reply turns back, so no caller has to know the service.
 """
 
 import json
+import math
 import os
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import UTC
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from threading import Lock
 
 from depositarai.model_policy import MAX_REQUEST_BYTES
 from depositarai.secrets import SERVICE_KEY, read_secret
@@ -43,6 +47,7 @@ _SETTINGS = {
 # Some services count refused requests too, so we wait as long as they say.
 MAX_PAUSE_SECONDS = 3600
 _pauses: dict[tuple[str, str], tuple[float, str]] = {}
+_pause_lock = Lock()
 _REFUSALS = {
     400: "refused the model or the form of the request",
     401: "refused the key",
@@ -109,7 +114,8 @@ class ModelService:
 
     def check_pause(self):
         """Stop a request while the service has said to wait."""
-        until, reason = _pauses.get((self.address, self.model), (0, ""))
+        with _pause_lock:
+            until, reason = _pauses.get((self.address, self.model), (0, ""))
         if time.monotonic() < until:
             raise SetupError(reason)
 
@@ -169,10 +175,7 @@ class ModelService:
         if response.status != 200:
             reason, wait = _refusal(response)
             if wait:
-                _pauses[self.address, self.model] = (
-                    time.monotonic() + min(wait, MAX_PAUSE_SECONDS),
-                    reason,
-                )
+                _pause(self.address, self.model, wait, reason)
             raise SetupError(reason)
         fault = "the service doesn't reply in the OpenAI format"
         try:
@@ -219,14 +222,38 @@ def read_key(name):
         ) from None
 
 
+def _pause(address, model, wait, reason):
+    """Keep the latest deadline when several calls were already in flight."""
+    key = (address, model)
+    until = time.monotonic() + min(wait, MAX_PAUSE_SECONDS)
+    with _pause_lock:
+        if until > _pauses.get(key, (0, ""))[0]:
+            _pauses[key] = (until, reason)
+
+
 def _refusal(response):
     """Return the reason in words and the seconds that we have to wait."""
     reason = _REFUSALS.get(response.status, "failed")
     reason = f"the service {reason} (HTTP {response.status})"
     for name, value in response.headers:
-        if name.lower() == "retry-after" and re.fullmatch("[0-9]{1,7}", value):
-            return f"{reason} and says to wait {int(value)} s", int(value)
+        if name.lower() == "retry-after":
+            wait = _wait(value)
+            if wait is not None:
+                return f"{reason} and says to wait {wait} s", wait
     return reason, 0
+
+
+def _wait(value: str) -> int | None:
+    """Convert either form of Retry-After to a delay in seconds."""
+    if re.fullmatch("[0-9]{1,7}", value):
+        return int(value)
+    try:
+        until = parsedate_to_datetime(value)
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=UTC)
+        return max(0, math.ceil(until.timestamp() - time.time()))
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def _strict_form(schema):
