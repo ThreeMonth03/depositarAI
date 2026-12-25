@@ -247,6 +247,7 @@ class CatalogPresentationTests(unittest.TestCase):
         raw = _record(1, "catalog-display")
         raw["notes"] = raw["title"]
         raw["remarks"] = "逐月彙整後校正。"
+        raw["edition"] = 2
         raw["resources"].extend(
             [
                 {
@@ -266,6 +267,7 @@ class CatalogPresentationTests(unittest.TestCase):
         metadata = catalog_display_metadata(
             fixture.path, fixture.manifest_sha256
         )
+        self.assertEqual(metadata[raw["id"]]["edition"], (2,))
         presentation = card_presentation(
             document, metadata[raw["id"]], coverage
         )

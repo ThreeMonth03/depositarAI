@@ -61,6 +61,14 @@ SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 24 * 3_600_000)
 
 
 class ConditionTieTests(unittest.TestCase):
+    def test_a_match_wins_a_tie_at_the_band_boundary(self):
+        rows = [{"dataset_id": "a"}, {"dataset_id": "b"}]
+        result = {
+            "_scores": {"a": 0.30, "b": 0.0},
+            "_condition_states": {"a": "unknown", "b": "match"},
+        }
+        self.assertEqual(ordered_rows(rows, result), rows[::-1])
+
     def test_verified_conditions_break_only_close_ties(self):
         for topic in ("Tidal gauges", "潮位測站"):
             with self.subTest(topic=topic):
@@ -394,6 +402,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             ("Can you locate dataset-30?", False, IDS[0]),
             ("Can you locate x-dataset-3?", False, IDS[0]),
             ("Compare dataset-1 with dataset-3", False, IDS[0]),
+            ("Compare dataset-2 with dataset-3", False, IDS[0]),
             ("Show me «Coastal atlas».", True, IDS[0]),
         ):
             with self.subTest(query=query, duplicate=duplicate):
@@ -415,6 +424,21 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([-18.0, 2.0], search.rerank_scores)
 
     async def test_title_coverage_controls_below_cutoff_promotion(self):
+        title = "Coastal Habitat Survey Atlas"
+        for query, pinned in (
+            (f"{title} maps", True),
+            (f"{title} winter maps", False),
+        ):
+            with self.subTest(query=query):
+                self.backend.retrieval = report(query, count=2)
+                self.backend.retrieval["results"][1]["title"] = title
+                self.backend.rerank = rank_scores([3.0, -16.0])
+                reply = await self.engine.search(
+                    RetrievalRequest(query=query), "test"
+                )
+                self.assertEqual(
+                    IDS[int(pinned)], reply["cards"][0]["dataset_id"]
+                )
         for title, long_query in (
             ("Coastal Atlas", "Coastal Atlas winter habitat migration"),
             ("沿岸生態圖冊", "沿岸生態圖冊冬季候鳥遷徙"),
@@ -497,6 +521,18 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(IDS[1], result["cards"][0]["dataset_id"])
 
     async def test_count_matching_a_slug_does_not_pin_an_ordinary_result(self):
+        for slug, expected in (("r-12", IDS[0]), ("r-123", IDS[1])):
+            with self.subTest(slug=slug):
+                query = f"Find {slug} rainfall measurements"
+                self.backend.retrieval = report(query, count=2)
+                row = self.backend.retrieval["results"][1]
+                row["url"] = row["url"].replace(row["name"], slug)
+                row["name"] = slug
+                self.backend.rerank = rank_scores([2.0, -15.0])
+                value = await self.engine.search(
+                    RetrievalRequest(query=query), "test"
+                )
+                self.assertEqual(value["cards"][0]["dataset_id"], expected)
         query = "Find 76576 rainfall measurements"
         self.backend.retrieval = report(query, count=2)
         self.backend.retrieval["results"][1].update(
@@ -840,6 +876,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.mixed_scripts(
                     {query: [-1.0, -7.0], "珊瑚礁": [2.0, -8.0]}, query
                 )
+                self.backend.retrieval["results"][3]["title"] = "Reef"
                 result = await self.engine.search(
                     RetrievalRequest(query=query, query_zh="珊瑚礁"), "test"
                 )
@@ -860,6 +897,17 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(2, result["relevant_count"])
                 self.assertEqual("applied", result["rerank_status"])
                 self.assertIn("rerank", result["timing_ms"])
+
+    async def test_mixed_language_passages_rank_by_score_across_calls(self):
+        self.mixed_scripts({"coral reef": [-1.0, 1.0], "珊瑚礁": [3.0, 1.0]})
+        order, scores = await self.engine.rank_passages(
+            ["coral reef", "珊瑚礁", "coral reef", "珊瑚礁"],
+            ["one", "two", "three", "four"],
+            self.backend.call,
+            time.monotonic() + 30,
+        )
+        self.assertEqual(scores, [-1.0, 3.0, 1.0, 1.0])
+        self.assertEqual(order, [1, 2, 3, 0])
 
     async def test_english_rows_of_a_chinese_query_rank_in_english(self):
         # The first English form ranks English rows; the others never rank.
