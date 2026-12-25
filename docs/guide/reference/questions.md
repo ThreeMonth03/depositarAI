@@ -182,8 +182,8 @@ all among those of the other.
 
 ## Files to download
 
-「可以下載的」 and "that I can download" ask for datasets with
-[at least one link](results.md#files-that-you-cant-download). As with licences, a question can't
+「可以下載的」 and "that I can download" ask for datasets with a link to
+[at least one file](results.md#files-that-you-cant-download). As with licences, a question can't
 leave out such datasets. The **File access** button can, and it can also find those whose files
 aren't public.
 

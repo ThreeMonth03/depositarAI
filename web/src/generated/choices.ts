@@ -33,7 +33,7 @@ export default {
         "other": "其他授權"
       },
       "file_access": {
-        "available": "可以下載",
+        "available": "有提供檔案",
         "on_request": "未公開（可洽發布者）",
         "none": "沒有提供檔案"
       }
@@ -86,7 +86,7 @@ export default {
         "other": "Another licence"
       },
       "file_access": {
-        "available": "Available to download",
+        "available": "Files provided",
         "on_request": "Not public (ask the publisher)",
         "none": "No files provided"
       }

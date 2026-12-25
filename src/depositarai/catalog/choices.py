@@ -239,7 +239,7 @@ CHOICES = (
         # A catalog from before the step has no value.
         unknown_if_missing=True,
         value_labels={
-            "available": Text("可以下載", "Available to download"),
+            "available": Text("有提供檔案", "Files provided"),
             "on_request": Text(
                 "未公開（可洽發布者）", "Not public (ask the publisher)"
             ),

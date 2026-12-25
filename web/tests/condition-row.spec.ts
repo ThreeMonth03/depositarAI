@@ -172,11 +172,13 @@ test("datasets without a file can be left out, by button and by question", async
     { value: "on_request", count: 1 },
   ]);
   await openList(page, "取得方式");
-  await toolbar(page).getByRole("checkbox", { name: "可以下載 3 筆" }).check();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "有提供檔案 3 筆" })
+    .check();
   const { result } = await apply(page);
   expect(result.state.file_access?.include).toEqual(["available"]);
   expect(result.search?.cards).toHaveLength(3);
-  await expect(byName(page, "修改條件：取得方式 可以下載")).toBeVisible();
+  await expect(byName(page, "修改條件：取得方式 有提供檔案")).toBeVisible();
   expect(result.search?.cards.some((card) => card.notes)).toBe(false);
 
   const box = page.getByRole("textbox", { name: "搜尋或追問" });
