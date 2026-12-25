@@ -20,11 +20,13 @@ async def link_resources(
     search: RetrievalResponse,
     state: SearchState,
 ):
-    """Link each card to its files in the one format that the turn names."""
-    message = request.message
-    if not (message and search.cards and state.formats):
+    """Link files in the format in force, or the one picked from a group."""
+    if not (search.cards and state.formats and state.formats.include):
         return search
-    named = stated_formats(message) & set(state.formats.include)
+    message = request.message or state.topic
+    named = set(state.formats.include)
+    if len(named) > 1:
+        named &= stated_formats(request.message or "")
     if len(named) != 1:
         return search
     try:

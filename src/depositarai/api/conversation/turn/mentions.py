@@ -50,7 +50,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     MIN_CONDITION_YEAR,
 )
 from depositarai.api.shared.dates import Interval
-from depositarai.catalog.choices import CHOICES, CatalogField
+from depositarai.catalog.choices import CATALOG_FIELDS, CatalogField
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.query_text import checked_query
 
@@ -160,8 +160,6 @@ _BEFORE_NEAR = re.compile(
 _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
 # A distance or a coordinate, and not only 附近.
 _MEASURED = re.compile(r"\d|公[里尺]|km|met(?:er|re)|mile", re.I)
-# The conditions whose values the table names in words.
-_WORDED = {choice.name for choice in CHOICES if choice.words}
 _YEARS = range(MIN_CONDITION_YEAR, MAX_CONDITION_YEAR + 1)
 
 
@@ -747,7 +745,7 @@ def _with_directions(text: str, found: Sequence[_Found]):
     ends = [0, *(item.span[1] for item in found)]
     starts = [*(item.span[0] for item in found[1:]), None]
     for item, end, start in zip(found, ends, starts):
-        if item.field in _WORDED and item.values:
+        if item.field in CATALOG_FIELDS and item.values:
             between = text[item.span[1] : start]
             last = start is None or bool(DATE_CLAUSE.search(between))
             before = text[end : item.span[0]]

@@ -867,6 +867,16 @@ def test_reads_conditions_that_the_state_cannot_hold(query, expected):
         ("日文資料", [("日文資料", (), "")]),
         ("取消語言限制", [("取消語言限制", (), "any")]),
         ("英文能力測驗", []),
+        ("English education only", []),
+        ("answer in English only", []),
+        ("reply in English only", []),
+        ("請用英文回答", []),
+        ("English only", [("English", ("eng",), "")]),
+        ("in English only", [("English", ("eng",), "")]),
+        ("只要英文的", [("英文", ("eng",), "")]),
+        ("Chinese only", [("Chinese", ("zho",), "")]),
+        ("只要中文的", [("中文", ("zho",), "")]),
+        ("no English", [("English", ("eng",), "undecided")]),
     ],
 )
 def test_reads_the_language_of_a_dataset(query, expected):

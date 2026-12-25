@@ -21,6 +21,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.config import Settings
@@ -32,6 +33,7 @@ from tests.support.dataset_fixtures import (
     PLAN,
     REFUSAL_CALLS,
     ConversationFixture,
+    browse_bundle,
     formats,
     result,
 )
@@ -600,6 +602,93 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             "conversation_catalog_answer",
             [op for op, *_ in self.backend.calls],
         )
+
+    async def test_csv_links_survive_a_year_change_and_load_more(self):
+        self.backend.plan = {**PLAN, "topic": "河口監測"}
+        first = await self.engine.turn(
+            TurnRequest(query="河口監測 CSV"), "test"
+        )
+        self.backend.plan = {"kind": "refine"}
+        for query in ("2024 only", "只要 2024 年"):
+            with self.subTest(query):
+                reply = await self.engine.turn(
+                    TurnRequest(query=query, state=first.state), "test"
+                )
+                self.assertEqual(["CSV"], reply.state.formats.include)
+                self.assertEqual("2024", reply.state.time.start)
+                more = ConditionEditRequest(
+                    edit={"op": "repeat"},
+                    state=reply.state,
+                    retrieval_text=reply.retrieval_text,
+                    previous_message=query,
+                )
+                longer = await self.engine.turn(more, "test")
+                for page in (reply, longer):
+                    self.assertEqual(["測站點位"], self.link_names(page))
+
+    @staticmethod
+    def link_names(reply: TurnResponse):
+        assert reply.search is not None
+        return [
+            link.name
+            for card in reply.search.cards
+            for link in card.matched_resources
+        ]
+
+    async def test_filter_row_links_only_an_included_format(self):
+        for value, expected in (
+            (
+                {"group": "formats_include", "values": ["CSV"], "mode": "any"},
+                ["測站點位"],
+            ),
+            ({"group": "formats_exclude", "values": ["CSV"]}, []),
+        ):
+            with self.subTest(value):
+                request = ConditionEditRequest(
+                    edit={"op": "add", "value": value},
+                    state={"topic": "河口監測"},
+                )
+                reply = await self.engine.turn(request, "test")
+                self.assertEqual("ok", reply.status)
+                self.assertEqual(expected, self.link_names(reply))
+
+    async def test_browsing_by_format_links_the_matching_file(self):
+        bundle = browse_bundle()
+        self.metadata[IDS[2]] = {
+            "resources": [resource(3, "潮位", "CSV")],
+        }
+        request = ConditionEditRequest(
+            edit={"op": "repeat"},
+            state={"browse": True, "formats": formats(["CSV"])},
+        )
+        with (
+            patch(
+                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                return_value=bundle,
+            ),
+            patch(
+                "depositarai.api.conversation.catalog_answers.sealed_bundle",
+                return_value=bundle,
+            ),
+        ):
+            reply = await self.engine.turn(request, "test")
+        (card,) = reply.search.cards
+        self.assertEqual(
+            ["潮位"], [link.name for link in card.matched_resources]
+        )
+
+    async def test_multiple_formats_need_one_named_in_the_message(self):
+        state = {
+            "topic": "河口監測",
+            "formats": formats(["CSV", "PDF"]),
+        }
+        self.backend.plan = {"kind": "refine"}
+        for query, expected in (("2024 only", []), ("CSV", ["測站點位"])):
+            with self.subTest(query):
+                reply = await self.engine.turn(
+                    TurnRequest(query=query, state=state), "test"
+                )
+                self.assertEqual(expected, self.link_names(reply))
 
     async def test_commit_remembers_catalog_question_and_focused_record(self):
         session = Session(

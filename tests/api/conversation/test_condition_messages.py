@@ -87,6 +87,19 @@ class ConditionMessageTests(ConversationHTTPCase):
                         self.assertEqual("ok", status, value)
                         self.assertEqual(expected, value["state"])
 
+    def test_a_language_alone_keeps_the_subject_and_other_conditions(self):
+        for query in ("English only", "in English only", "只要英文的"):
+            with self.subTest(query):
+                self.backend.plan = {"kind": "new_search"}
+                status, _, value = self.outcome(query)
+                self.assertEqual("ok", status, value)
+                self.assertEqual(SEARCH["topic"], value["state"]["topic"])
+                self.assertEqual(SEARCH["formats"], value["state"]["formats"])
+                self.assertEqual(SEARCH["time"], value["state"]["time"])
+                self.assertEqual(
+                    ["eng"], value["state"]["language"]["include"]
+                )
+
     def offered_roles(self):
         """Return the choices for the first condition in each question."""
         return [

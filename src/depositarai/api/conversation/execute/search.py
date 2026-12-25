@@ -82,7 +82,7 @@ async def _browse(turn: TurnContext, committed: CommittedTurn):
     )
     if search is None:
         return turn.response("unavailable", UNAVAILABLE)
-    return _found(turn, committed, search)
+    return await _found(turn, committed, search)
 
 
 async def _rank(turn: TurnContext, committed: CommittedTurn):
@@ -123,17 +123,19 @@ async def _rank(turn: TurnContext, committed: CommittedTurn):
             turn.request_id,
         )
         return turn.response("unavailable", UNAVAILABLE)
-    search = await link_resources(turn.settings, request, search, state)
-    return _found(turn, committed, search, text, ranked.query)
+    return await _found(turn, committed, search, text, ranked.query)
 
 
-def _found(
+async def _found(
     turn: TurnContext,
     committed: CommittedTurn,
     search: RetrievalResponse,
     text: RetrievalText | None = None,
     ranking_query: str | None = None,
 ):
+    search = await link_resources(
+        turn.settings, turn.request, search, committed.state
+    )
     if ranking_query == committed.state.topic:
         ranking_query = None
     return turn.response(
