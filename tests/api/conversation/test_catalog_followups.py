@@ -8,6 +8,7 @@ from depositarai.api.conversation import engine
 from depositarai.api.conversation.catalog_answers import (
     Resource,
     filename_version,
+    render_answer,
 )
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.periods import (
@@ -19,7 +20,9 @@ from depositarai.api.conversation.wire.condition_edits import (
 )
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.config import Settings
+from depositarai.catalog.resources import resource_url
 from depositarai.website_backend.sessions import Session
 from depositarai.website_backend.turn import _commit
 from tests.support.dataset_fixtures import (
@@ -634,6 +637,51 @@ class ResourceMatchingTests(unittest.TestCase):
                         query, rows, metadata, [], *direction
                     )
                     self.assertEqual(expected, [row for row, _ in matches])
+
+    def test_latest_keeps_both_formats_and_their_requested_fields(self):
+        doc = result(1, 1.0)
+        rows = []
+        for number, (name, fmt) in enumerate(
+            [("rain_v1", "CSV"), ("rain_v2", "CSV"), ("rain_v2", "PDF")]
+        ):
+            day, tag, family = filename_version(name)
+            link = ResourceLink(
+                name=name,
+                format=fmt,
+                url=resource_url(doc["url"], IDS[number]),
+            )
+            rows.append(
+                Resource(
+                    name, fmt, link, True, "", "", "", 123, day, tag, family
+                )
+            )
+        csv, pdf = (2, ["size"]), (3, ["format"])
+        for citations in ((csv, pdf), (pdf, csv)):
+            with self.subTest(citations=citations):
+                status, text, links = render_answer(
+                    selection(*citations, order="latest"),
+                    (doc, None, None, rows, rows),
+                    "Latest files?",
+                    True,
+                )
+                self.assertEqual("answer", status)
+                self.assertCountEqual(
+                    ["CSV", "PDF"], [link.format for link in links]
+                )
+                self.assertNotIn("rain_v1", text)
+                self.assertEqual(1, text.count("Size (bytes) — 123"))
+                self.assertIn("Catalog format — PDF", text)
+
+        # Tied CSV versions must leave room for the other cited format.
+        tied = [*rows, *([rows[1]] * 7)]
+        _, _, links = render_answer(
+            selection(csv, pdf, order="latest"),
+            (doc, None, None, rows, tied),
+            "Latest files?",
+            True,
+        )
+        self.assertEqual(8, len(links))
+        self.assertIn("PDF", [link.format for link in links])
 
     def test_filename_dates_and_versions_are_distinct(self):
         for name, day, tag in (
