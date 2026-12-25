@@ -213,7 +213,10 @@ const sites: Record<string, Site> = {
     instead: outsideService,
   },
   "that has all features": { answer: { features } },
-  "without a summary": { answer: withoutSummary },
+  "without a summary": {
+    answer: withoutSummary,
+    instead: { "search-events summary-record": "" },
+  },
   "without a public entry": {
     answer: withoutEntry,
     instead: {

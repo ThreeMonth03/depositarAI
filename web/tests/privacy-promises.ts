@@ -19,7 +19,7 @@ export const promisedWords = {
     "delete-by-mail":
       "搜尋已結束或無法取回時，請將紀錄編號寄到 privacy@example.test，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。",
     "summary-record":
-      "請求、搜尋和回合的編號，讓網站能把摘要連回你的搜尋。網站會記錄摘要的結果，以及各種原因分別有幾句保留、改用資料集資訊或被捨棄。",
+      "請求、搜尋和回合的編號，用來對應摘要和搜尋；摘要的結果；保留、改用資料集資訊和捨棄的句數，以及各自的原因",
     "records-without-account":
       "我們會記錄你的提問、調整的條件、AI 摘要的處理情形、點選的資料集和回饋，用來改善搜尋品質。紀錄不包含帳號或 IP 位址。",
     "only-masked-kept":
@@ -51,7 +51,7 @@ export const promisedWords = {
     "delete-by-mail":
       "If the search has expired or is no longer on the page, email the record ID to privacy@example.test, and we will delete the record. The ID is shown in the same place, so please note it down after your first question.",
     "summary-record":
-      "The request, search and turn IDs link the summary to your search. The site records the outcome and counts, by reason, how many sentences it kept, replaced with dataset facts or dropped.",
+      "The IDs of the request, the search and the turn, which link the summary to your search; the outcome; how many sentences were kept, replaced with facts about the dataset or dropped, and why",
     "records-without-account":
       "We record your questions, the filters that you change, what happened to the AI summary, the datasets that you open and your feedback, in order to improve the search. These records contain no account and no IP address.",
     "only-masked-kept":

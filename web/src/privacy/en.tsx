@@ -41,7 +41,7 @@ const records = (facts: Facts) => ({
   heading: "Search records",
   content: (
     <>
-      {account(facts.keepsAddresses)}
+      {account(facts)}
       {maskedInShort(facts.keepsOriginals)}
       <p>
         While a search is active, the server also holds the original words of
@@ -57,9 +57,11 @@ const records = (facts: Facts) => ({
   ),
 });
 
-function account(keepsAddresses: Facts["keepsAddresses"]) {
-  const recorded =
-    "We record your questions, the filters that you change, what happened to the AI summary, the datasets that you open and your feedback, in order to improve the search.";
+function account({ keepsAddresses, features }: Facts) {
+  const summary = features.ai_summary
+    ? " what happened to the AI summary,"
+    : "";
+  const recorded = `We record your questions, the filters that you change,${summary} the datasets that you open and your feedback, in order to improve the search.`;
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -510,15 +512,16 @@ function sentRow({ services, modelsKnown }: Facts): ReactNode[] {
   ];
 }
 
-const searchEvents = ({ keepsOriginals, days }: Facts) => ({
+const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
   id: "search-events",
   heading: "Searches, clicks and feedback",
   content: (
     <>
       <p>
         The site adds a record each time you ask a question, change a filter,
-        open a result or give feedback. It also records each request for a
-        pending AI summary, even if you stop sharing your search.
+        open a result or give feedback.
+        {features.ai_summary &&
+          " It also adds one when the page asks for an AI summary."}
       </p>
       {masked(keepsOriginals)}
       <Details label="What is recorded, and where">
@@ -529,14 +532,7 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
               "You ask a question or change a filter",
               "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
             ],
-            [
-              "The page requests a pending AI summary",
-              <span data-promise="summary-record">
-                The request, search and turn IDs link the summary to your
-                search. The site records the outcome and counts, by reason, how
-                many sentences it kept, replaced with dataset facts or dropped.
-              </span>,
-            ],
+            ...(features.ai_summary ? [summaryRecord] : []),
             [
               "You open a result or give feedback",
               "The time; whether you opened a result, rated the answer as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback",
@@ -558,6 +554,15 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
     </>
   ),
 });
+
+const summaryRecord: ReactNode[] = [
+  "The page asks for an AI summary",
+  <span data-promise="summary-record">
+    The IDs of the request, the search and the turn, which link the summary to
+    your search; the outcome; how many sentences were kept, replaced with facts
+    about the dataset or dropped, and why
+  </span>,
+];
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
@@ -919,8 +924,9 @@ const metrics = ({ days, features }: Facts) => ({
           There are also counts of outcomes, refusals, requests for
           clarification, later questions, filters by place and records that
           could not be written, and the share of searches with no results or
-          only weak ones. The site counts summary requests by outcome and
-          retries of search plans by reason.
+          only weak ones. The site also counts why it planned a search again.
+          {features.ai_summary &&
+            " Requests for an AI summary are counted by their outcome."}
           {features.public_entry &&
             " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
         </p>
