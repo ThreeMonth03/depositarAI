@@ -27,7 +27,7 @@ MODULES = {
     ),
     "edge-tls": (
         "depositarai.operations.deployment.edge_tls_cli",
-        "configure the HTTPS proxy and the tunnel of the office VM",
+        "set up the HTTPS entry of the site on another machine",
     ),
     "install": (
         "depositarai.operations.deployment.install.run",
