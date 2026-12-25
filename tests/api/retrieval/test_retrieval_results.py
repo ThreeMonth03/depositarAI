@@ -18,6 +18,7 @@ from depositarai.api.retrieval.results import (
     ValidatedSearch,
 )
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
+from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.query import normalize_query
 from depositarai.operations.shared.paths import repository_root
@@ -25,6 +26,16 @@ from tests.support.dataset_fixtures import IDS, formats, report, result
 
 
 class RetrievalResultTests(unittest.TestCase):
+    def test_marks_without_words_cannot_supply_a_literal_search(self):
+        for text in ("☀️", "\u0301", "…️"):
+            with (
+                self.subTest(text=text),
+                self.assertRaises(UnsafeQueryError),
+            ):
+                normalize_query(text)
+        self.assertEqual("河川水質", normalize_query("☀️ 河川水質"))
+        self.assertEqual("कि", normalize_query("कि"))
+
     def test_an_emphasized_heading_and_an_empty_image_become_plain_text(self):
         self.assertEqual(
             "Overview Water",

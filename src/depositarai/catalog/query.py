@@ -66,9 +66,16 @@ def normalize_query(value: str) -> str:
         else " "
         for character in normalized
     )
+    # A variation selector after an emoji is a mark, but on its own
+    # it supplies no searchable word. Keep marks attached to a word.
+    words = [
+        term
+        for term in literal.split()
+        if any(char.isalnum() or char == "_" for char in term)
+    ]
     terms = [
         term.casefold() if term in _QUERY_OPERATOR_WORDS else term
-        for term in literal.split()[:MAX_QUERY_TERMS]
+        for term in words[:MAX_QUERY_TERMS]
     ]
     if not terms:
         raise UnsafeQueryError("query has no words")
