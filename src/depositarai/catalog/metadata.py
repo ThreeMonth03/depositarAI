@@ -185,6 +185,9 @@ def _extract_plain_text(
         # NFKC folds fullwidth punctuation into ASCII punctuation.
         value = join_cjk_file_text(value)
     value = unicodedata.normalize("NFKC", value)
+    # Unescaping and normalization can themselves introduce markup.
+    if "<" not in value and "&" not in value:
+        return value
     parser = _TextExtractor()
     try:
         parser.feed(value)

@@ -2551,6 +2551,15 @@ class CatalogBundleTests(unittest.TestCase):
             ],
         )
 
+        with mock.patch.object(catalog_metadata, "_TextExtractor") as parser:
+            self.assertEqual(
+                "plain text",
+                catalog_metadata._clean_text(
+                    "plain  text", "title", {}, "title"
+                ),
+            )
+            parser.assert_not_called()
+
         parser_failure = RuntimeError("synthetic parser close failure")
         counters = {}
         with (
@@ -2563,7 +2572,9 @@ class CatalogBundleTests(unittest.TestCase):
                 policy.BundleError, "title contains malformed HTML"
             ) as raised,
         ):
-            catalog_metadata._clean_text("plain", "title", counters, "title")
+            catalog_metadata._clean_text(
+                "<b>plain</b>", "title", counters, "title"
+            )
         self.assertIs(raised.exception.__cause__, parser_failure)
         self.assertEqual(counters, {})
 
