@@ -26,7 +26,8 @@ from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.http_server.app_events import AppEventSink, OverviewEvent
 from depositarai.reranker.contract import rank_scores
-from depositarai.website_backend.app import create_app, problem
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Session, Sessions
 from depositarai.website_backend.turn import admitted_overview

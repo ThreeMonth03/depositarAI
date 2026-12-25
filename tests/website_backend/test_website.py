@@ -68,7 +68,8 @@ from depositarai.http_server.application import Application
 from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
 from depositarai.website_backend import site_notice
-from depositarai.website_backend.app import WebBoundary, create_app
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.boundary import WebBoundary
 from depositarai.website_backend.identity import EdgeIdentity
 from depositarai.website_backend.origin import (
     NATIVE_PUBLIC_PREFIX,
