@@ -343,11 +343,22 @@ all of them end, and the page offers a new search.
 ## When the image of a model changes
 
 Release it without other changes, and keep some of its answers from before. Ask the model itself
-through `kubectl port-forward`, because the site doesn't show its answers. For a language model, use
-temperature 0 and a fixed seed. After the release, ask the same again.
+through `kubectl port-forward`, because the site doesn't show its answers. After the release, ask the
+same again.
 
-**Look:** are the texts identical, and does the reranker give the same order? Its scores may differ
-by 0.001, and the numbers of a vector by 0.00001. If not, [go back](#go-back).
+For a language model, use temperature 0 and a fixed seed. Its answer can still differ with the same
+image, because the program reuses its work for the request before. So choose three fixed prompts that
+have nothing to do with your questions, for example one word, a long text and a sentence in another
+language. Ask each question three times, once directly after each of these prompts, and keep all
+three answers.
+
+**Look:** is each model still the same? If not, [go back](#go-back).
+
+| Model | It is the same if |
+| --- | --- |
+| Language model | For each question, at least one of the answers from before comes again |
+| Reranker | The order is the same, and no score differs by more than 0.001 |
+| Embedding | No number of a vector differs by more than 0.00001 |
 
 ### After a change of the embedding image
 
