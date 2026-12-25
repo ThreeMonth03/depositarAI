@@ -6,14 +6,22 @@ and application-owned authentication.
 from . import application as _application  # noqa: F401
 
 # isort: split
+from collections.abc import Sequence
+
 from adrf.views import APIView as AsyncAPIView
 from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.parsers import JSONParser
 from rest_framework.renderers import JSONRenderer
+from rest_framework.request import Request
 
 
 class JSONNegotiation(DefaultContentNegotiation):
-    def select_renderer(self, request, renderers, format_suffix=None):
+    def select_renderer(
+        self,
+        request: Request,
+        renderers: Sequence[JSONRenderer],
+        format_suffix: str | None = None,
+    ):
         # These endpoints always return JSON, including browser Accept headers.
         del request, format_suffix
         renderer = renderers[0]

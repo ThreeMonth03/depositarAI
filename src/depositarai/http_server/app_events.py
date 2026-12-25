@@ -7,12 +7,13 @@ import re
 import sys
 import time
 import unicodedata
+from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from queue import Empty, Full, Queue, ShutDown
 from threading import Thread
-from typing import Literal
+from typing import Literal, Protocol, TextIO
 
 from pydantic import BaseModel
 
@@ -20,6 +21,7 @@ from depositarai.http_server.request_audit import mark_turn_signal
 
 SCHEMA_VERSION = 1
 QUEUE_CAPACITY = 256
+EventSource = Literal["api", "bff"]
 EVENT_SESSION_HEADER = "X-Depositar-Event-Session"
 EVENT_SESSION_PATTERN = re.compile(r"[0-9a-f]{64}")
 
@@ -53,7 +55,7 @@ def redact(text: str) -> str:
     return _PHONE.sub("[PHONE]", text)
 
 
-def _analysis(value):
+def _analysis(value: object):
     if isinstance(value, str):
         return redact(value)
     if isinstance(value, dict):
@@ -61,6 +63,49 @@ def _analysis(value):
     if isinstance(value, list):
         return [_analysis(item) for item in value]
     return value
+
+
+class _Plan(Protocol):
+    @property
+    def action(self) -> str: ...
+
+
+class _Card(Protocol):
+    @property
+    def dataset_id(self) -> str: ...
+
+
+class _Search(Protocol):
+    @property
+    def applied_conditions(self) -> BaseModel | None: ...
+
+    @property
+    def cards(self) -> Sequence[_Card]: ...
+
+    @property
+    def relevant_count(self) -> int | None: ...
+
+
+class _TurnReply(Protocol):
+    """The fields both servers read from a turn without importing the API."""
+
+    @property
+    def status(self) -> str: ...
+
+    @property
+    def reason(self) -> str: ...
+
+    @property
+    def log_without_question(self) -> bool: ...
+
+    @property
+    def plan(self) -> _Plan | None: ...
+
+    @property
+    def search(self) -> _Search | None: ...
+
+    @property
+    def timing_ms(self) -> dict[str, float]: ...
 
 
 @dataclass
@@ -89,7 +134,7 @@ class TurnEvent:
     timing_ms: dict[str, float] = field(default_factory=dict)
     duration_ms: float = 0
 
-    def returned(self, result):
+    def returned(self, result: _TurnReply):
         self.status, self.reason = result.status, result.reason
         self.private = result.log_without_question
         # Even without its words, a request ID leads to the other searches.
@@ -210,13 +255,13 @@ class ModelExchangeEvent:
 
 @contextmanager
 def observe_turn(
-    sink,
-    request_id,
-    question,
+    sink: "AppEventSink | None",
+    request_id: str,
+    question: str | None,
     *,
-    scope_override=False,
-    session_id=None,
-    require_session=False,
+    scope_override: bool = False,
+    session_id: str | None = None,
+    require_session: bool = False,
 ):
     """Watch a turn, tell the entry its outcome, and record it.
 
@@ -248,7 +293,12 @@ class AppEventSink:
     """Hand bounded records to one writer without waiting on stdout."""
 
     def __init__(
-        self, source, *, keep_raw=False, capacity=QUEUE_CAPACITY, stream=None
+        self,
+        source: EventSource,
+        *,
+        keep_raw: bool = False,
+        capacity: int = QUEUE_CAPACITY,
+        stream: TextIO | None = None,
     ):
         if capacity < 1:
             raise ValueError("app event capacity must be positive")
@@ -265,7 +315,7 @@ class AppEventSink:
         except (Full, ShutDown):
             self.dropped += 1
 
-    def _write(self, timestamp, fields):
+    def _write(self, timestamp: float, fields: Mapping[str, object]):
         record = {
             "schema_version": SCHEMA_VERSION,
             "source": self.source,
@@ -285,7 +335,7 @@ class AppEventSink:
         )
         self.stream.flush()
 
-    def _report_drops(self, reported):
+    def _report_drops(self, reported: tuple[int, int]):
         current = (self.dropped, self.write_failures)
         if current != reported:
             try:
@@ -342,7 +392,7 @@ class AppEventSink:
                 writer.join(timeout=0.2)
 
 
-def configured_events(source):
+def configured_events(source: EventSource):
     enabled = os.environ.get("DEPOSITAR_APP_EVENTS", "1")
     raw = os.environ.get("DEPOSITAR_APP_EVENTS_RAW_TEXT", "0")
     if enabled not in {"0", "1"} or raw not in {"0", "1"}:

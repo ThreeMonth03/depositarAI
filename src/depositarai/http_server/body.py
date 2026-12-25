@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from collections.abc import Iterable, Mapping
 
 from asgiref.typing import ASGIReceiveCallable, ASGIReceiveEvent
 
@@ -24,12 +25,12 @@ _LENGTH = re.compile(r"0|[1-9][0-9]{0,7}")
 class BodyError(ValueError):
     """A refused request body with the HTTP status that explains it."""
 
-    def __init__(self, status):
+    def __init__(self, status: int):
         super().__init__("Invalid request body")
         self.status = status
 
 
-def request_headers(raw):
+def request_headers(raw: Iterable[tuple[bytes, bytes]]):
     """Return headers by name and whether a name is ambiguous.
 
     ASGI servers send names in lower case, so any other name is refused too.
@@ -45,7 +46,7 @@ def request_headers(raw):
     return headers, ambiguous
 
 
-def _refused_status(headers, limit):
+def _refused_status(headers: Mapping[bytes, str], limit: int):
     if not limit:
         length = headers.get(b"content-length", "0")
         return (
@@ -60,7 +61,9 @@ def _refused_status(headers, limit):
     return 413 if int(length) > limit else None
 
 
-async def json_body(receive, headers, *, limit):
+async def json_body(
+    receive: ASGIReceiveCallable, headers: Mapping[bytes, str], *, limit: int
+):
     """Read a JSON body of at most `limit` bytes. Zero allows no body.
 
     Raise BodyError for the first rule that the headers or bytes break.
@@ -96,6 +99,16 @@ def replay_body(
     return replay
 
 
+def _body_chunk(message: ASGIReceiveEvent) -> tuple[bytes, bool]:
+    if not isinstance(message, dict) or message.get("type") != "http.request":
+        raise ValueError("Invalid request body stream")
+    chunk = message.get("body", b"")
+    more_body = message.get("more_body", False)
+    if not isinstance(chunk, bytes) or not isinstance(more_body, bool):
+        raise ValueError("Invalid request body stream")
+    return chunk, more_body
+
+
 async def bounded_body(
     receive: ASGIReceiveCallable, *, limit: int, timeout: float = 5
 ) -> bytes:
@@ -108,16 +121,7 @@ async def bounded_body(
     async def collect():
         body = bytearray()
         while True:
-            message = await receive()
-            if (
-                not isinstance(message, dict)
-                or message.get("type") != "http.request"
-            ):
-                raise ValueError("Invalid request body stream")
-            chunk = message.get("body", b"")
-            more_body = message.get("more_body", False)
-            if not isinstance(chunk, bytes) or not isinstance(more_body, bool):
-                raise ValueError("Invalid request body stream")
+            chunk, more_body = _body_chunk(await receive())
             if len(body) + len(chunk) > limit:
                 raise ValueError("Request body exceeds limit")
             body.extend(chunk)
