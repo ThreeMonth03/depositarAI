@@ -23,7 +23,7 @@ export const promisedWords = {
     "records-without-account":
       "我們會記錄你的提問、調整的條件、AI 摘要的處理情形、點選的資料集和回饋，用來改善搜尋品質。紀錄不包含帳號或 IP 位址。",
     "only-masked-kept":
-      "提問和條件中，符合電子郵件、電話號碼或臺灣身分證字號格式的內容會先遮蔽，網站只保存遮蔽後的版本。其他內容不會遮蔽，仍可能讓人認出你。不保存的提問列於「重點摘要」。",
+      "提問和條件中，符合電子郵件、電話號碼、臺灣身分證字號或居留證號格式的內容會先遮蔽，網站只保存遮蔽後的版本。其他內容不會遮蔽，仍可能讓人認出你。不保存的提問列於「重點摘要」。",
     "distress-left-out":
       "網站判斷你提到想傷害自己時，不會留下這次提問的搜尋紀錄。判斷可能有誤。無法判斷時，仍會留下紀錄，但不包含提問的內容。",
     "address-not-kept":
@@ -55,7 +55,7 @@ export const promisedWords = {
     "records-without-account":
       "We record your questions, the filters that you change, what happened to the AI summary, the datasets that you open and your feedback, in order to improve the search. These records contain no account and no IP address.",
     "only-masked-kept":
-      "Text in a question or filter that looks like an email address, a phone number or a Taiwan national ID number is masked first, and only the masked version is kept. Other text isn’t masked and may still identify you. “Key points” says which questions are not kept.",
+      "Text in a question or filter that looks like an email address, a phone number, or the number of a Taiwanese ID or residence permit is masked first, and only the masked version is kept. Other text isn’t masked and may still identify you. “Key points” says which questions are not kept.",
     "distress-left-out":
       "When the site recognizes that you write about hurting yourself, it keeps no search record of that message. It can miss this. If it can’t tell, it still keeps a record, but without the words of your message.",
     "address-not-kept":

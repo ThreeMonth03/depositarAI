@@ -334,6 +334,48 @@ class AppEventTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(redact(value), expected)
 
+    def test_residence_numbers_use_the_same_boundaries_as_national_ids(self):
+        for number in ("Q812345678", "z900012345", "XB12345678", "yd00012345"):
+            with self.subTest(number=number):
+                self.assertEqual(
+                    redact(f"查{number}資料"), "查[TAIWAN_ID]資料"
+                )
+                for code in (f"X{number}", f"{number}7", f"{number}a"):
+                    self.assertEqual(redact(code), code)
+        self.assertEqual(
+            redact("ｑ８１２３４５６７８、Ｘｂ１２３４５６７８"),
+            "[TAIWAN_ID]、[TAIWAN_ID]",
+        )
+        for code in (
+            "測站 Q712345678",
+            "網格 XB1234567",
+            "圖幅 XB-12345678",
+            "資料集 map-Q8123456780",
+            "Q8 12345678",
+            "X B12345678",
+            "Q-812345678",
+        ):
+            self.assertEqual(redact(code), code)
+
+    def test_residence_numbers_in_questions_and_filters(self):
+        question = "查Q812345678的資料"
+        event = TurnEvent(REQUEST_ID, SESSION_ID, question, private=False)
+        event.applied_conditions = Conditions.model_construct(
+            publisher=CatalogCondition.model_construct(include=["XB12345678"])
+        )
+        event.dataset_ids = ["XB12345678"]
+        for keep_raw in (False, True):
+            row = event.fields(keep_raw)
+            self.assertEqual(row["question_analysis"], "查[TAIWAN_ID]的資料")
+            self.assertEqual(
+                row["applied_conditions"]["publisher"]["include"],
+                ["[TAIWAN_ID]"],
+            )
+            self.assertEqual(row["dataset_ids"], ["XB12345678"])
+            self.assertEqual(
+                row.get("question_raw"), question if keep_raw else None
+            )
+
     def test_versioned_turn_schema_and_optional_raw_field(self):
         event = TurnEvent(REQUEST_ID, SESSION_ID, QUESTION)
         event.http_status = 200

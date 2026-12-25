@@ -159,8 +159,8 @@ and adds its wait. A missing measurement leaves the corresponding total
 ## Which words are kept
 
 - **Masked.** `[EMAIL]`, `[PHONE]` and `[TAIWAN_ID]` take the place of e-mail
-  addresses, telephone numbers and Taiwanese identity numbers. This finds the usual
-  ways to write them. It doesn't find names or street addresses.
+  addresses, telephone numbers, and the numbers of Taiwanese IDs and residence
+  permits. This finds the usual ways to write them. It doesn't find names or street addresses.
 - **Only after a check.** The answer model first judges whether the writer may be in
   distress. If so, neither program writes a `turn` line. If the model hasn't answered,
   for example because the site was busy, the question and the conditions are `null`.

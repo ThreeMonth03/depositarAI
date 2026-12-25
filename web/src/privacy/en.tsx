@@ -87,9 +87,9 @@ function maskedInShort(keepsOriginals: Facts["keepsOriginals"]) {
   if (keepsOriginals === false)
     return (
       <p data-promise="masked-before-saving">
-        Before we save them, we mask email addresses, phone numbers and Taiwan
-        national ID numbers in their usual forms. Nothing else is masked, so
-        please don’t enter names or street addresses.
+        Before we save them, we mask email addresses, phone numbers, and the
+        numbers of Taiwanese IDs and residence permits in their usual forms.
+        Nothing else is masked, so please don’t enter names or street addresses.
       </p>
     );
   return (
@@ -566,7 +566,7 @@ const summaryRecord: ReactNode[] = [
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
-    "Text in a question or filter that looks like an email address, a phone number or a Taiwan national ID number is masked first";
+    "Text in a question or filter that looks like an email address, a phone number, or the number of a Taiwanese ID or residence permit is masked first";
   if (keepsOriginals === false)
     return (
       <p data-promise="only-masked-kept">
