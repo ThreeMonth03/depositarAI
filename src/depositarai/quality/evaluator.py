@@ -11,6 +11,7 @@ from depositarai.api.retrieval.metadata import (
     card_coverage,
     validate_temporal_coverage,
 )
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import (
     classify_parts,
@@ -165,7 +166,13 @@ def _topic_issues(result, state, status, expected, previous_state):
     if result.get("reason") != expected.get("reason", "none"):
         issues.append("reason_mismatch")
     topic = state.get("topic")
-    if not bounded_text(topic, 256) or (status == "ok" and not topic):
+    browse = state.get("browse", False)
+    if (
+        not bounded_text(topic, MAX_QUERY_CHARS)
+        or type(browse) is not bool
+        or (browse and topic)
+        or (status == "ok" and not topic and not browse)
+    ):
         issues.append("topic_missing")
         topic = None
     previous_topic = previous_state.get("topic") if previous_state else None
@@ -174,7 +181,9 @@ def _topic_issues(result, state, status, expected, previous_state):
     ):
         issues.append("topic_not_retained")
     if expected.get("topic_changed") and (
-        not previous_topic or topic == previous_topic
+        previous_topic is None
+        or topic == previous_topic
+        or (not previous_topic and not previous_state.get("browse"))
     ):
         issues.append("topic_not_changed")
     return issues, topic
@@ -200,6 +209,7 @@ def _non_search_issues(turn, result, state, topic, previous_state):
     try:
         if (
             topic != previous["topic"]
+            or state.get("browse", False) != previous.get("browse", False)
             or normalized(state) != normalized(previous)
             or state.get("unapplied_time") != previous.get("unapplied_time")
         ):
@@ -679,6 +689,35 @@ def _relevance_summary(reports):
     }
 
 
+def _case_report(case, planned_case, bundle):
+    turns, state, revision, manifest = [], None, None, None
+    for number, turn in enumerate(case["turns"], 1):
+        report, state = check_turn(turn, number, state)
+        _evaluate_replay_and_relevance(turn, report, bundle)
+        for key, previous in (
+            ("revision", revision),
+            ("catalog_manifest_sha256", manifest),
+        ):
+            current = report.get(key)
+            if (
+                current is not None
+                and previous is not None
+                and current != previous
+            ):
+                report["issues"].append("case_identity_changed")
+        revision = revision or report.get("revision")
+        manifest = manifest or report.get("catalog_manifest_sha256")
+        report["issues"] = sorted(set(report["issues"]))
+        turns.append(report)
+    turns.extend(
+        _uncaptured_turn(number, turn["expected"])
+        for number, turn in enumerate(
+            planned_case["turns"][len(turns) :], len(turns) + 1
+        )
+    )
+    return {"id": case["id"], "turns": turns}
+
+
 def evaluate(
     capture: Any, plan: dict[str, Any] | None = None, *, bundle: Any = None
 ) -> dict[str, Any]:
@@ -692,32 +731,7 @@ def evaluate(
         case = actual_cases.get(
             planned_case["id"], {"id": planned_case["id"], "turns": []}
         )
-        turns, state, revision, manifest = [], None, None, None
-        for number, turn in enumerate(case["turns"], 1):
-            report, state = check_turn(turn, number, state)
-            _evaluate_replay_and_relevance(turn, report, bundle)
-            for key, previous in (
-                ("revision", revision),
-                ("catalog_manifest_sha256", manifest),
-            ):
-                current = report.get(key)
-                if (
-                    current is not None
-                    and previous is not None
-                    and current != previous
-                ):
-                    report["issues"].append("case_identity_changed")
-            revision = revision or report.get("revision")
-            manifest = manifest or report.get("catalog_manifest_sha256")
-            report["issues"] = sorted(set(report["issues"]))
-            turns.append(report)
-        turns.extend(
-            _uncaptured_turn(number, turn["expected"])
-            for number, turn in enumerate(
-                planned_case["turns"][len(turns) :], len(turns) + 1
-            )
-        )
-        reports.append({"id": case["id"], "turns": turns})
+        reports.append(_case_report(case, planned_case, bundle))
     turns = [turn for case in reports for turn in case["turns"]]
     total = len(turns)
     passed = sum(not turn["issues"] for turn in turns)
