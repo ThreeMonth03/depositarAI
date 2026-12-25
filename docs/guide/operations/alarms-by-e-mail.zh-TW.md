@@ -10,7 +10,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 ## 設定步驟
 
-請先將監控的命名空間和 Helm 發行名稱設為 `OBS_NAMESPACE` 和 `OBS_RELEASE`，並將監控的設定檔路徑設為 `OBS_SITE_VALUES`。
+請先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並將 `OBS_SITE_VALUES` 設為監控設定檔的路徑。
 
 1. 在 Healthchecks 開啟包含上述兩項檢查的專案，再開啟 **Settings**，並在 **API Access** 建立 **API key** 和 **ping key**。API key 可以變更所有檢查項目，只有下一步需要使用。ping key 只能用來回報狀態。
 2. 建立檢查項目。先單獨輸入下列一行，貼上 API key，再按 Enter。貼上的內容不會顯示：
@@ -104,4 +104,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 28bb0c35eb0a -->
+<!-- English: c722dc7ff243 -->

@@ -69,7 +69,7 @@ keys of your models. Otherwise somebody else uses this namespace, and you need a
 next command lets the folder take the namespace without this check:
 
 ```sh
-printf new > "$site_folder/mark"
+printf new > "$REFRESH_ROOT/mark"
 ```
 
 ## A release refuses to start

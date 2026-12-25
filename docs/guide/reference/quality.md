@@ -67,11 +67,11 @@ python3 scripts/depositarai.py search-traces quality --root "$trace_root" \
 | `manifest_sha256` | It names the catalog that the search ran on. [`export`](logs.md#read-a-record) writes the record into files, and each `turn-….json` there has it as `catalog_manifest_sha256`. |
 | `bundle_dir` | The folder of this catalog, `sha256-…`. The nightly refresh keeps its catalogs in `cache/bundles` in the [refresh root](../operations/nightly-refresh.md#the-settings). The first one of a site is the `bundle_path` in the file `catalog.json`, in the folder of the [installation](../operations/install.md). |
 
-If you have several catalogs, this prints the right one. `refresh_root` is the path of the
-refresh root:
+If you have several catalogs, this prints the right one. `REFRESH_ROOT` is one of the [names in the
+commands](../operations.md#names-in-the-commands):
 
 ```sh
-sha256sum "$refresh_root"/cache/bundles/*/bundle-manifest.json | grep "$manifest_sha256"
+sha256sum "$REFRESH_ROOT"/cache/bundles/*/bundle-manifest.json | grep "$manifest_sha256"
 ```
 
 | Exit code | Meaning |

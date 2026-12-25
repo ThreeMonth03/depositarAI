@@ -73,10 +73,10 @@ issue "$NEW_FILES/client" front.example.org clientAuth
 
 Copy `client.crt` and `client.key` to the machine in front, and `ca.pem` from `LINK_CA` too, under
 the name `origin-ca.crt`. The same `ca.pem` is `vm-ca.crt` in the Secret. This makes the Secret for
-a site from `install`. `site_folder` is [its folder](install.md#set-the-names):
+a site from `install`, with [its names](install.md#set-the-names):
 
 ```sh
-hop="$site_folder/private/hop"
+hop="$REFRESH_ROOT/private/hop"
 kubectl --namespace "$SITE_NAMESPACE" create secret generic listener-tls \
   --from-file=server.crt="$NEW_FILES/listener.crt" \
   --from-file=server.key="$NEW_FILES/listener.key" \

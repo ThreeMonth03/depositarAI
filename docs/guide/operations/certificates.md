@@ -172,13 +172,13 @@ certificate of the index has ended`. Without the refresh, `install` replaces it 
     ```sh
     cd ~/depositarAI
     new_node=$(mktemp -d)/node
-    python3 scripts/depositarai.py index-tls issue-node "$site_folder/private/index-ca" \
+    python3 scripts/depositarai.py index-tls issue-node "$REFRESH_ROOT/private/index-ca" \
       "$new_node" --dns-name opensearch-search --loopback-ip 127.0.0.1
     index_tls=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
       jq --raw-output .inputs.catalogTLS)
     kubectl --namespace "$SITE_NAMESPACE" get secret "$index_tls" --output json \
       > "$new_node/before.json"
-    jq --rawfile ca "$site_folder/private/index-ca/root-ca.pem" \
+    jq --rawfile ca "$REFRESH_ROOT/private/index-ca/root-ca.pem" \
       --rawfile node "$new_node/node.pem" --rawfile key "$new_node/node-key.pem" \
       'del(.metadata.uid, .metadata.resourceVersion) | .data += ({"root-ca.pem": $ca,
         "node.pem": $node, "node-key.pem": $key} | map_values(@base64))' \

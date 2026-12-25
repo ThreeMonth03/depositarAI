@@ -40,13 +40,16 @@ The monitoring is a release of its own, in a namespace of its own.
 4. Write your values: `storageClassName`, `grafana.credentialsSecret`, `productPodSelector`, and
    the address and port of the Kubernetes API in `apiServer`. The last two are in the
    EndpointSlice of the Service `kubernetes`, not in the Service itself.
-5. Look at the result, and then install it with the same options and `helm upgrade --install`:
+5. Set the [names in the commands](../../../docs/guide/operations.md#names-in-the-commands),
+   `KUBE_VERSION` to the version of your Kubernetes, and `OBS_SITE_VALUES` to the file with your
+   values. Look at the result, and then install it with the same options and
+   `helm upgrade --install`:
 
     ```sh
     helm template "$OBS_RELEASE" deploy/charts/observability \
       --namespace "$OBS_NAMESPACE" --kube-version "$KUBE_VERSION" \
       -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
-      --set-string "productNamespace=$PRODUCT_NAMESPACE"
+      --set-string "productNamespace=$SITE_NAMESPACE"
     ```
 
 You need the right to create one Role, one RoleBinding and one ConfigMap in the namespace of the

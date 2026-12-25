@@ -16,16 +16,15 @@ refresh root.
   Service `conversation-api` names aren't all the same.
 - The node has no room for a second Pod of this part.
 
-Set `RELEASE` and `NAMESPACE` to those of the site, and `INCUMBENT_CHART` to the path of the chart
-that is installed. This is `deploy/k3s/chart` in a checkout of the commit that runs. Set
-`DEPLOYMENT` to the part, for example `web`:
+Set `INCUMBENT_CHART` to the path of the chart that is installed. This is `deploy/k3s/chart` in a
+checkout of the commit that runs. Set `DEPLOYMENT` to the part, for example `web`:
 
 ```bash
 nonce=$(date -u +%Y%m%dT%H%M%S%NZ)
-helm upgrade "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
+helm upgrade "$HELM_RELEASE" "$INCUMBENT_CHART" --namespace "$SITE_NAMESPACE" \
   --reuse-values --set-string "restartNonce.$DEPLOYMENT=$nonce" \
   --atomic --wait --timeout 5m --history-max 10 &&
-  kubectl --namespace "$NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
+  kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
 ```
 
 When the last command says that the part is ready, [finish as after a
@@ -46,16 +45,16 @@ changes nothing yet, and it also brings the slot of the catalog up to date:
 
 ```bash
 values=$(mktemp) manifest=$(mktemp)
-slot=$(kubectl --namespace "$NAMESPACE" get service conversation-api --output json |
+slot=$(kubectl --namespace "$SITE_NAMESPACE" get service conversation-api --output json |
   jq -r '.spec.selector["depositarai-catalog-slot"] // ""')
-helm get values "$RELEASE" --namespace "$NAMESPACE" --output json |
+helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
   jq --arg slot "$slot" 'del(.cpuOnly, .inputs.fixtureCatalog)
     | .refresh.slot = $slot' >"$values"
-helm template "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
+helm template "$HELM_RELEASE" "$INCUMBENT_CHART" --namespace "$SITE_NAMESPACE" \
   --values "$values" >"$manifest"
-helm get manifest "$RELEASE" --namespace "$NAMESPACE" |
+helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" |
   diff --ignore-blank-lines - "$manifest"
-kubectl diff --namespace "$NAMESPACE" -f "$manifest"
+kubectl diff --namespace "$SITE_NAMESPACE" -f "$manifest"
 echo "kubectl diff: $?"
 ```
 
@@ -70,7 +69,7 @@ echo "kubectl diff: $?"
 Now store the remaining values:
 
 ```bash
-helm upgrade "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
+helm upgrade "$HELM_RELEASE" "$INCUMBENT_CHART" --namespace "$SITE_NAMESPACE" \
   --reset-values --values "$values" \
   --atomic --wait --timeout 5m --history-max 10
 ```

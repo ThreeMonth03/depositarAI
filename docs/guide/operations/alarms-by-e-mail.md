@@ -13,8 +13,8 @@ checks. This takes 14, and the checks from outside take 2.
 
 ## Set it up
 
-You need the names of the namespace and the Helm release of the monitoring in `OBS_NAMESPACE` and
-`OBS_RELEASE`, and its file with your settings in `OBS_SITE_VALUES`.
+Set the [names in the commands](../operations.md#names-in-the-commands), and `OBS_SITE_VALUES` to
+the file with your settings of the monitoring.
 
 1. In Healthchecks, open the project with the two checks, and then **Settings**. Under **API
    Access**, create the **API key** and the **ping key**. The API key can change every check, and

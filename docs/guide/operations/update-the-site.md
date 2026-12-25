@@ -108,7 +108,7 @@ again. Nobody can search until they have ended. [Set the names](install.md#set-t
 systemctl --user stop 'depositarai-k3s-*'
 helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
 kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
-sudo rm -rf "${site_folder:?}"/{index/*,cache,catalog.json,refresh.json}
+sudo rm -rf "${REFRESH_ROOT:?}"/{index/*,cache,catalog.json,refresh.json}
 cd ~/depositarAI
 python3 scripts/depositarai.py install ~/my-site.yaml
 ```
@@ -124,7 +124,7 @@ names](install.md#set-the-names) of the site that you want to remove.
 ### See that the names are right
 
 ```sh
-kubectl get namespace --selector "depositarai-folder=$(cat "$site_folder/mark")"
+kubectl get namespace --selector "depositarai-folder=$(cat "$REFRESH_ROOT/mark")"
 ```
 
 **Go on only if** it shows the namespace that you have set. Otherwise the folder belongs to
@@ -141,7 +141,7 @@ systemctl --user daemon-reload
 kubectl delete namespace "$SITE_NAMESPACE"
 kubectl delete persistentvolume --ignore-not-found \
   "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
-sudo rm -r "$site_folder"
+sudo rm -r "$REFRESH_ROOT"
 rm -f ~/model-key.txt
 ```
 

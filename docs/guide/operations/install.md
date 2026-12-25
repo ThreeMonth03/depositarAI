@@ -155,18 +155,24 @@ curl --max-time 5 --output /dev/null https://my-machine.example:6443
 
 ### Set the names
 
-Do this now, and again in every new shell:
+Do this now, and again in every new shell. The pages for operators use all of these names:
 
 ```sh
-export PATH=~/depositarai-tools/tools/bin:$PATH
-export KUBECONFIG=~/.kube/config
+export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
 export SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
-site_folder=/srv/depositarai
+REFRESH_ROOT=/srv/depositarai    # the folder of the site, storage.folder in your settings
+REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
+SITE_LEASE=/var/lib/depositarai-site.lock    # the lock file of the site lease
+[ -e "$SITE_LEASE" ] || sudo install -m 0644 /dev/null "$SITE_LEASE"
+as_refresh() { (cd ~/depositarAI && "$@"); }
+OBS_NAMESPACE= OBS_RELEASE=    # the monitoring, when you have installed it
 ```
 
-The last two lines name the site in Kubernetes and the folder with all its data. If your site has
-another folder or [another namespace](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site),
-write it here. The namespace can't change later.
+- If your site has another folder or [another
+  namespace](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site),
+  write it here. The namespace can't change later.
+- Only one person at a time may change the site, the one who has the [site
+  lease](release.md#show-the-maintenance-page). So everybody must use the same lock file.
 
 ## Write the settings
 
@@ -296,7 +302,7 @@ cat /var/lib/depositarai-refresh-status/last-run.json
 
 [See whether it worked](nightly-refresh.md#see-whether-it-worked) explains the other results. After
 a night that failed, the site normally goes on with the old catalog. Before you use the commands on
-that page, set the [names for the refresh](../operations.md#on-a-site-from-install).
+that page, [set the names](#set-the-names).
 
 - The refresh runs the code in `~/depositarAI`, and refuses to start if this isn't the version of
   the site. So start `install` on the same day as `git pull`.
