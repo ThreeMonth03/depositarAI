@@ -21,7 +21,11 @@ from depositarai.api.shared.stages import (
 )
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.api.conversation.test_worker import OurModel, request_body
-from tests.support.dataset_fixtures import IDS, ConversationHTTPFixture
+from tests.support.dataset_fixtures import (
+    IDS,
+    ConversationHTTPFixture,
+    condition_document,
+)
 from tests.support.overview_fixtures import (
     FakePlanner,
     conditions,
@@ -1184,6 +1188,24 @@ class GenerateTests(unittest.TestCase):
                 calls += planner.calls
         first, follow_up = calls
         self.assertEqual(first, follow_up)
+
+    def test_title_period_is_distinct_from_the_year_in_a_file_name(self):
+        facts = condition_document(
+            title=("1980", "2017"), file_years=[2021]
+        )
+        record = dataset_input(1, document(IDS[0], title="Rain"), facts)
+        for english, label in (
+            (True, "title says 1980–2017"),
+            (False, "標題標示 1980–2017 年"),
+        ):
+            shown = sentences.sentence(record, None, "rain", english=english)
+            self.assertIn(label, shown)
+            self.assertNotIn("2021", shown)
+        facts["temporal"]["start"] = "2019"
+        record = dataset_input(1, document(IDS[0]), facts)
+        shown = sentences.sentence(record, None, "rain", english=True)
+        self.assertIn("from 2019", shown)
+        self.assertNotIn("title says", shown)
 
     def test_no_known_format_and_no_file_year_is_cut(self):
         labels = [f"格式{number}" for number in range(20)]

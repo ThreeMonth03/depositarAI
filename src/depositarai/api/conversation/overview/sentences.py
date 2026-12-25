@@ -514,7 +514,10 @@ def _facts(dataset, request, english):
     if coverage_status(start, end) == "invalid":
         start = end = None
     if start or end:
-        facts.append(_period(start, end, english))
+        period = _period(start, end, english)
+        if dataset["coverage"].get("source") == "title":
+            period = ("title says " if english else "標題標示 ") + period
+        facts.append(period)
     if years := _other_file_years(dataset, start, end, request):
         if len(years) > 3:
             years = [f"{years[0]} {'to' if english else '至'} {years[-1]}"]
