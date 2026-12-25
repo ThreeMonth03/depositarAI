@@ -126,7 +126,7 @@ agents:
 | `when` | Tells the model which messages the agent gets. Write what the visitor wants, and be exact. It has at most 500 characters. |
 | `prompt` | Tells the model of the agent what to do. The site adds how to use the tools, and that the answer is in the language of the message. |
 | `tools` of an agent | The names of the tools that it may use, or `[]`. `catalog_search` searches your catalog. It needs no entry under the first `tools`. |
-| `steps` | How many tools the agent may use for one message: 1 to 8, or 4 without this key |
+| `steps` | How often the agent may use a tool for one message: 1 to 8, or 4 without this key. Give it one or two more than the largest question needs. |
 | `class` of an agent | [Your own check](#check-an-answer) of each answer |
 
 If a text has a colon or a `#`, put it in quotes.
@@ -155,11 +155,11 @@ page:    mile | 0.001
 ```
 
 The third one plays a whole answer, and you are the model. Write into `replies.yaml` what the model
-says in each step: first which tool it uses, and at the end its answer. Put an answer with a comma in
-quotes.
+replies each time: first all the tools that it uses, and at the end its answer. Put an answer with a
+comma in quotes.
 
 ```yaml
-- {tool: convert, input: {length: 3, unit: foot}}
+- uses: [{tool: convert, input: {length: 3, unit: foot}}]
 - {answer: 3 feet are 0.914 metres.}
 ```
 
@@ -280,9 +280,13 @@ class Careful(Agent):
 
 ## Build a flow of your own
 
-**If a task has several steps, write one tool that does all of them.** Our answer model, gpt-oss 20B,
-is good at using one tool: it solved 13 of 14 such tasks. It solved none of 7 tasks that needed
-several tools one after the other. A stronger model may do better, so `steps` allows more than one.
+The model can use several tools in one reply. "How many people wait at the land office and at the
+library?" becomes two uses, and the site runs them one after the other. We measured this in December
+2026 with our own answer model, gpt-oss 20B, and two agents. It solved 11 of 12 tasks with one use, all
+6 with two uses, and 1 of 2 with eight.
+
+**If one step needs the result of another, write one tool that does both.** The model may ask again
+after it has read the results, but we haven't measured how well that works.
 
 There are also no settings for a fixed order of steps, for a vote, or for a question to another model.
 A tool can do all of this, because `run` is ordinary Python. For the site, it is one step.
@@ -487,7 +491,7 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | --- | --- |
 | A message | 512 characters. An agent also knows the subject of the current search, and the message before if an agent answered it. It knows nothing older. |
 | A tool | 10 seconds. `seconds` allows up to 30. |
-| All steps of an agent | 60 seconds, and at most 8 tools. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
+| All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
 | All results of a message | The model reads 8,000 characters, in equal shares for the `steps` that the agent may use: 2,000 for each result with `steps: 4`, and 1,000 with `steps: 8`. It reads only the start of a longer result, but the page shows all of it. |
 | A reply of an MCP server | 256 KB |
 | An answer | 2,000 characters |

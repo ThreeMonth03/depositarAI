@@ -166,6 +166,8 @@ def check(settings, extensions):
         print(f"agent {name}: {given.title.zh}, {given.title.en}")
         print(f"   It gets a message when: {given.when}")
         print(f"   Its tools: {', '.join(given.tools) or 'none'}")
+        if given.tools:
+            print(f"   At most {given.steps} uses per message")
     for name, service in settings.services.items():
         runs = "you" if service.provider == OWN else service.provider
         print(f"service {name}: {service.address}, run by {runs}")

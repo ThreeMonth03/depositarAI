@@ -6,7 +6,9 @@ from http.server import BaseHTTPRequestHandler
 
 from depositarai.api.conversation.agents.ask import STEP
 from depositarai.api.conversation.worker import ConversationBackend
+from depositarai.api.shared.model_service import ModelService
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.transport.http import HTTPResponse
 from tests.support.loopback import serve_loopback
 
 from .test_answer import Site
@@ -25,7 +27,8 @@ def ollama(asked):
     if given["steps"]:
         message["content"] = json.dumps({"answer": "It says HELLO."})
     elif asked["messages"][-1]["role"] == "assistant":
-        message["content"] = json.dumps({"tool": "echo", "input": WANTED})
+        use = {"tool": "echo", "input": WANTED}
+        message["content"] = json.dumps({"uses": [use]})
     else:
         message["thinking"] = "The user wants an echo."
         call = {"index": 0, "name": "echo", "arguments": WANTED}
@@ -96,3 +99,31 @@ def test_the_prompt_has_the_fields_of_each_tool(monkeypatch):
         RealSteps().ask()
     fields = '{"word": {"type": "string"}}'
     assert fields in requests[0]["messages"][0]["content"]
+
+
+def test_a_service_wraps_the_choice_and_returns_the_whole_batch():
+    batch = {
+        "uses": [
+            {"tool": "echo", "input": WANTED},
+            {"tool": "hanging", "input": {}},
+        ]
+    }
+    site = Site({"answer": "Hello."}, steps=2)
+    site.ask("Hello?")
+    [question] = site.asked
+    asked = {"messages": [], "format": question["schema"], "model": "test"}
+    service = ModelService(model="test")
+    sent = json.loads(service.request(asked).body)
+    schema = sent["response_format"]["json_schema"]["schema"]
+    assert schema["required"] == ["reply"]
+    choice = schema["properties"]["reply"]["anyOf"][0]
+    uses = choice["properties"]["uses"]
+    assert uses["maxItems"] == 2
+    for tool in uses["items"]["anyOf"]:
+        assert tool["additionalProperties"] is False
+        assert tool["properties"]["input"]["additionalProperties"] is False
+    message = {"content": json.dumps({"reply": batch})}
+    result = {"choices": [{"message": message, "finish_reason": "stop"}]}
+    response = HTTPResponse(200, (), json.dumps(result).encode(), "")
+    reply = json.loads(service.reply(asked, response))
+    assert json.loads(reply["message"]["content"]) == batch

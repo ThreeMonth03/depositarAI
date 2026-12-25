@@ -57,7 +57,8 @@ def _model(_self, operation, payload):
         return {"agent": "units" if units else "search"}
     if question["steps"]:
         return {"answer": "3 feet are 0.914 metres."}
-    return {"tool": "convert", "input": {"length": 3, "unit": "foot"}}
+    use = {"tool": "convert", "input": {"length": 3, "unit": "foot"}}
+    return {"uses": [use]}
 
 
 class _Maps:
@@ -107,7 +108,7 @@ def test_the_own_check_of_the_guide_works(
     settings = folder / "extensions.yaml"
     settings.write_text(settings.read_text() + "    class: my_agent.Careful\n")
     replies = folder / "replies.yaml"
-    use = "- {tool: convert, input: {length: 3, unit: foot}}\n"
+    use = "- uses: [{tool: convert, input: {length: 3, unit: foot}}]\n"
     replies.write_text(f"{use}- {{answer: {answer}}}\n")
     options = ("--agent", "units", "--replies", str(replies))
     cli.main(["ask", str(settings), message, *options])

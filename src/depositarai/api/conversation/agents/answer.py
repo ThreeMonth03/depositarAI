@@ -6,7 +6,6 @@ import time
 from typing import cast
 
 from depositarai.api.conversation.context import TurnContext
-from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.agent_settings import SEARCH
 from depositarai.api.conversation.wire.turn_replies import (
     AgentAnswer,
@@ -16,6 +15,7 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.extension import Text, Turn
+from depositarai.serialization import compact_json
 
 from .ask import CHOOSE, STEP, choice_request, step_request, visitor_time
 from .load import Extensions
@@ -113,16 +113,18 @@ async def _answered(turn, extensions, name):
     agent = extensions.agents[name]
     steps, displays = [], []
     size = MAX_RESULTS_CHARS // agent.settings.steps
-    tools = [(tool, extensions.tools[tool]) for tool in agent.settings.tools]
-    # The last form offers no tool, so the model has to answer.
-    for offered in [*[tools] * agent.settings.steps, []]:
+    tools = {name: extensions.tools[name] for name in agent.settings.tools}
+    remaining = agent.settings.steps
+    seen = set()
+    while True:
         done = [_for_model(step) for step in steps]
-        request = step_request(turn.request, agent, offered, done)
+        request = step_request(turn.request, agent, tools, done, remaining)
         reply = await turn.call(STEP, request, STEP_S)
-        if type(reply) is not dict:
-            break
-        if "answer" in reply:
-            text = await _checked(turn, agent, reply["answer"], steps)
+        if type(reply) is dict and reply.keys() == {"answer"}:
+            language = request["payload"]["language"]
+            text = await _checked(
+                turn, agent, reply["answer"], steps, language
+            )
             return turn.response(
                 "ok",
                 text,
@@ -133,15 +135,16 @@ async def _answered(turn, extensions, name):
                     displays=displays[-MAX_DISPLAYS:],
                 ),
             )
-        used, given = reply.get("tool"), reply.get("input")
-        if type(given) is not dict or used not in [
-            tool for tool, _ in offered
-        ]:
-            raise NoAnswerError(_wrong_step(agent.settings, reply))
-        step, shown = await use_tool(turn, extensions, used, given, size)
-        steps.append(step)
-        displays += [shown] if shown else []
-    raise NoAnswerError("the reply of the model is no JSON object")
+        batch = _batch(reply, tools, remaining, seen)
+        for use in batch:
+            step, shown = await use_tool(
+                turn, extensions, use["tool"], use["input"], size
+            )
+            steps.append(step)
+            if shown:
+                displays.append(shown)
+        # A reply with only repeats makes no progress. Ask for the answer.
+        remaining = remaining - len(batch) if batch else 0
 
 
 def _for_model(step):
@@ -149,23 +152,48 @@ def _for_model(step):
     return {"tool": step.tool, "input": step.input, **outcome}
 
 
-def _wrong_step(settings, reply):
-    if type(reply.get("input")) is not dict or "tool" not in reply:
-        return "the model gave neither an answer nor a tool with its input"
-    if reply["tool"] in settings.tools:
-        return f"it may use only {settings.steps} tools for one message"
-    names = ", ".join(settings.tools) or "no tool"
-    return f"the model asked for {reply['tool']}, but the agent has {names}"
+def _batch(reply, tools, remaining, seen):
+    """Check the whole reply before running its first tool."""
+    wrong = "expected an answer or a nonempty list of uses"
+    if type(reply) is not dict or reply.keys() != {"uses"}:
+        raise NoAnswerError(wrong)
+    uses = reply["uses"]
+    if type(uses) is not list or not uses:
+        raise NoAnswerError(wrong)
+    if len(uses) > remaining:
+        raise NoAnswerError(f"only {remaining} uses left for this message")
+    batch = []
+    for use in uses:
+        _check_use(use, tools)
+        try:
+            key = compact_json(use)
+        except (TypeError, ValueError, RecursionError):
+            raise NoAnswerError("the input must be JSON data") from None
+        if key not in seen:
+            seen.add(key)
+            batch.append(use)
+    return batch
 
 
-async def _checked(turn, agent, reply, steps):
+def _check_use(use, tools):
+    if type(use) is not dict or use.keys() != {"tool", "input"}:
+        raise NoAnswerError("each use needs a tool and its input")
+    name = use["tool"]
+    if type(name) is not str or name not in tools:
+        names = ", ".join(tools) or "no tool"
+        raise NoAnswerError(f"the agent has {names}")
+    if type(use["input"]) is not dict:
+        raise NoAnswerError("the input of a tool must be an object")
+
+
+async def _checked(turn, agent, reply, steps, language):
     """Let the agent judge the reply of its model."""
     if type(reply) is not str:
         raise NoAnswerError("the answer of the model is no text")
     message, previous = turn.request.query, turn.request.previous_answer
     seen = Turn(
         message=message,
-        language="en" if needs_translation(message) else "zh",
+        language=language,
         reply=reply,
         steps=steps,
         previous=previous.message if previous else "",

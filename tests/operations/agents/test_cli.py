@@ -55,6 +55,7 @@ def test_check_shows_what_the_file_adds(run):
     )
     assert "The model fills in: nothing, without Input" in shown
     assert "agent counter: 計數, Counter" in shown
+    assert "At most 4 uses per message" in shown
     assert "the model chooses the agent" in shown
 
 
@@ -188,14 +189,14 @@ def play(folder, run, replies, message="How long is pond?"):
     return run("ask", message, *options)
 
 
-USE = "- {tool: measure, input: {word: pond}}\n"
+USE = "- {uses: [{tool: measure, input: {word: pond}}]}\n"
 
 
 def test_a_whole_answer_needs_no_model(folder, run):
     code, shown = play(folder, run, USE + "- {answer: It has 4.}")
     assert code == 0
     assert shown == (
-        'model: {"tool": "measure", "input": {"word": "pond"}}\n'
+        'model: {"uses": [{"tool": "measure", "input": {"word": "pond"}}]}\n'
         'tool: {"columns": ["letters"], "rows": [["4"]]}\n'
         'model: {"answer": "It has 4."}\n'
         "page: It has 4.\n"
@@ -204,15 +205,28 @@ def test_a_whole_answer_needs_no_model(folder, run):
     )
 
 
+def test_the_trial_prints_all_results_in_order(folder, run):
+    replies = """\
+- uses:
+  - {tool: measure, input: {word: pond}}
+  - {tool: measure, input: {word: lake}}
+- {answer: Both have 4.}
+"""
+    code, shown = play(folder, run, replies)
+    assert code == 0
+    assert shown.count('tool: {"columns": ["letters"]') == 2
+    assert shown.count("page:    4\n") == 2
+
+
 @pytest.mark.parametrize(
     ("replies", "why"),
     [
         (USE, "why: .*the file has no more replies"),
         ("- {answer: Long.}", "why: .*method answer: ValueError: no number"),
         ("- {answer: ''}", "why: .*method answer: ValueError"),
-        ("- {tool: weigh, input: {}}", "asked for weigh, but the agent has"),
-        ("- {answr: a}", "neither an answer nor a tool with its input"),
-        (USE * 5, "it may use only 4 tools for one message"),
+        ("- {uses: [{tool: weigh, input: {}}]}", "the agent has measure"),
+        ("- {answr: a}", "expected an answer or a nonempty list of uses"),
+        (USE * 3, "only 0 uses left for this message"),
     ],
 )
 def test_a_refused_answer_shows_the_reason_and_the_page(

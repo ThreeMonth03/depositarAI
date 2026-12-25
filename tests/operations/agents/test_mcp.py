@@ -60,8 +60,8 @@ def test_an_operator_adds_a_real_server(server, tmp_path, capsys, revision):
     assert "The model fills in: query, kind, limit" in capsys.readouterr().out
     replies = tmp_path / "replies.yaml"
     replies.write_text(
-        "- {tool: search_places, input: "
-        "{query: lake, kind: null, limit: null}}\n- {answer: Two lakes.}\n"
+        "- uses: [{tool: search_places, input: "
+        "{query: lake, kind: null, limit: null}}]\n- {answer: Two lakes.}\n"
     )
     options = ("--agent", "places", "--replies", str(replies), *at)
     assert cli.main(["ask", str(file), "Which lakes?", *options]) == 0

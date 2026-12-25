@@ -60,11 +60,14 @@ class Trial(Models):
     def __init__(self, replies=None):
         super().__init__()
         self.replies = replies
+        self.printed = 0
 
     async def call(self, operation, payload, timeout):
-        if operation == STEP and (steps := payload["payload"]["steps"]):
-            step = steps[-1]
-            print_json("tool", step.get("result", step.get("error")))
+        if operation == STEP:
+            steps = payload["payload"]["steps"]
+            for step in steps[self.printed :]:
+                print_json("tool", step.get("result", step.get("error")))
+            self.printed = len(steps)
         if operation == STEP and self.replies == []:
             raise NoAnswerError("the file has no more replies")
         reply = await super().call(operation, payload, timeout)
