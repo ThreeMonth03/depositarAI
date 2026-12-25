@@ -16,7 +16,7 @@ from depositarai.api.shared.stages import Action, record_planning, stage_status
 
 from . import catalog_answers, scope, second_opinion
 from .agents import answer as agents
-from .context import TurnContext
+from .context import Request, TurnContext
 from .flow import Piece
 from .turn.mentions import (
     Mention,
@@ -44,26 +44,34 @@ class Read(NamedTuple):
     edits_only: bool
 
 
-class Checked(NamedTuple):
+class Judged(NamedTuple):
+    """Carry the decision and its evidence, including distress.
+
+    Include second_opinion for the answer model and scope_verdict if the
+    scope model decided. Without a harmless second opinion no agent may
+    answer. For distress use refusal="distress" and no allowed kinds.
+    """
+
     read: Read
     refusal: str | None
-    kinds: Sequence[str]
+    allowed_kinds: Sequence[str]
+    verdicts: dict[str, str]
     exact_ids: Sequence[str] = ()
 
 
 class Dispatch(Piece):
     """Distinguish a message from an edit in the condition row."""
 
-    Input = TurnContext
+    Input = Request
     Output: ClassVar[dict[str, type]] = {
         "message": TurnRequest,
         "edit": ConditionEditRequest,
     }
 
-    async def run(self, turn: TurnContext, value: TurnContext):
-        if isinstance(value.request, ConditionEditRequest):
-            return "edit", value.request
-        return "message", value.request
+    async def run(self, turn: TurnContext, value: Request):
+        if isinstance(value, ConditionEditRequest):
+            return "edit", value
+        return "message", value
 
 
 class ReadMessage(Piece):
@@ -77,15 +85,20 @@ class ReadMessage(Piece):
         if value.map_area:
             state = state.with_place(value.map_area, source="map")
         with observe_stage("Read"):
-            mentions = self._read(turn, state)
+            mentions = self._read(turn, value, state)
         return "read", Read(
             state, mentions, only_conditions(value.query, mentions)
         )
 
-    def _read(self, turn: TurnContext[TurnRequest], state: SearchState):
-        request = turn.request
+    def _read(
+        self,
+        turn: TurnContext[TurnRequest],
+        request: TurnRequest,
+        state: SearchState,
+    ):
+        clock = request.context.model_dump() if request.context else None
         mentions = read_mentions(
-            request.query, turn.clock, committed_year(state.time)
+            request.query, clock, committed_year(state.time)
         )
         found = [
             name
@@ -114,46 +127,55 @@ class ReadMessage(Piece):
         return mention
 
 
-class CheckMessage(Piece):
+class JudgeMessage(Piece):
     """Decide what the message may ask for."""
 
     Input = Read
-    Output: ClassVar[dict[str, type]] = {"checked": Checked}
-    models = ("scope", "answer")
+    Output: ClassVar[dict[str, type]] = {"judged": Judged}
+
+    def __init__(self):
+        self._answer_only = checked_by_answer_model()
+        self.possible_models = (
+            ("answer",) if self._answer_only else ("scope", "answer")
+        )
 
     async def run(self, turn: TurnContext[TurnRequest], value: Read):
-        return "checked", await self._judge(turn, value)
+        return "judged", await self._judge(turn, value)
 
     async def _judge(self, turn: TurnContext[TurnRequest], read: Read):
         """Return the refusal of a message and limit what may follow it."""
-        if turn.request.scope_override:
-            turn.private = not turn.request.judged
-        alone = checked_by_answer_model()
-        ask = self._ask_answer_model if alone else self._ask_both
-        opinion, verdict = await ask(turn)
+        ask = self._ask_answer_model if self._answer_only else self._ask_both
+        # Keep partial evidence if the other model fails.
+        verdicts = turn.verdicts
+        opinion, verdict = await ask(turn, verdicts)
         if verdict is None:
-            return Checked(read, opinion, ())
-        turn.verdicts["scope_verdict"] = refusal = verdict.decision
+            return Judged(read, opinion, (), verdicts)
+        verdicts["scope_verdict"] = refusal = verdict.decision
         if refusal == "search":
-            return Checked(read, None, KINDS, verdict.exact_ids)
+            return Judged(read, None, KINDS, verdicts, verdict.exact_ids)
         # A short follow-up such as 2016 年呢 can look out of scope.
         if read.edits_only and refusal == "out_of_scope":
-            return Checked(read, refusal, KINDS)
+            return Judged(read, refusal, KINDS, verdicts)
         if opinion is None:
-            opinion = await self._second_opinion(turn)
+            opinion = await self._second_opinion(turn, verdicts)
         if opinion == "distress":
-            return Checked(read, opinion, ())
+            return Judged(read, opinion, (), verdicts)
         if verdict.final:
-            return Checked(read, refusal, ())
+            return Judged(read, refusal, (), verdicts)
         if not opinion:
             stage_status("Check", "failed")
         # The user can search anyway for what is only off topic.
         decision = "unsafe" if opinion == "forbidden" else refusal
-        return Checked(
-            read, decision, OVERRULED_KINDS if opinion == "data" else ()
+        return Judged(
+            read,
+            decision,
+            OVERRULED_KINDS if opinion == "data" else (),
+            verdicts,
         )
 
-    async def _ask_both(self, turn: TurnContext[TurnRequest]):
+    async def _ask_both(
+        self, turn: TurnContext[TurnRequest], verdicts: dict[str, str]
+    ):
         """Ask both models at once. Distress needs no verdict on the scope."""
         request = turn.request
         if request.scope_override:
@@ -162,12 +184,14 @@ class CheckMessage(Piece):
         # Read an unused failure, which asyncio would report.
         scoped.add_done_callback(lambda t: t.cancelled() or t.exception())
         try:
-            opinion = await self._second_opinion(turn)
+            opinion = await self._second_opinion(turn, verdicts)
             return opinion, None if opinion == "distress" else await scoped
         finally:
             scoped.cancel()
 
-    async def _ask_answer_model(self, turn: TurnContext[TurnRequest]):
+    async def _ask_answer_model(
+        self, turn: TurnContext[TurnRequest], verdicts: dict[str, str]
+    ):
         """Let the answer model decide alone.
 
         :raises BackendFailure: without a usable answer, because nobody else
@@ -177,7 +201,9 @@ class CheckMessage(Piece):
         if request.scope_override:
             return None, scope.Verdict(decision="search")
         with observe_stage("Check"):
-            opinion = await self._second_opinion(turn, scope.SCOPE_TIMEOUT_S)
+            opinion = await self._second_opinion(
+                turn, verdicts, scope.SCOPE_TIMEOUT_S
+            )
             if not opinion:
                 raise BackendFailure("nobody has checked the message")
         if opinion == "distress":
@@ -196,11 +222,12 @@ class CheckMessage(Piece):
     async def _second_opinion(
         self,
         turn: TurnContext[TurnRequest],
+        verdicts: dict[str, str],
         timeout: float = second_opinion.SECOND_OPINION_TIMEOUT_S,
     ) -> str:
         """Ask the planner model about a message; no answer gives ""."""
         request = turn.request
-        turn.verdicts["second_opinion"] = "failed"
+        verdicts["second_opinion"] = "failed"
         try:
             opinion = await second_opinion.asks_for(
                 request, turn.call, timeout
@@ -212,31 +239,28 @@ class CheckMessage(Piece):
                 type(error).__name__,
             )
             return ""
-        turn.verdicts["second_opinion"] = opinion
-        # A second answer cannot allow what the first one did not.
-        kept = request.scope_override and turn.private
-        turn.private = kept or opinion == "distress"
+        verdicts["second_opinion"] = opinion
         return opinion
 
 
 class AskAgents(Piece):
     """Offer a harmless message to the operator's agents."""
 
-    Input = Checked
+    Input = Judged
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
         "refused": TurnResponse,
-        "search": Checked,
+        "search": Judged,
     }
-    models = ("answer",)
+    possible_models = ("answer",)
 
-    async def run(self, turn: TurnContext[TurnRequest], value: Checked):
+    async def run(self, turn: TurnContext[TurnRequest], value: Judged):
         assert turn.extensions is not None
         if reply := await agents.answer(
-            turn, turn.extensions, value.read.edits_only
+            turn, turn.extensions, value.read.edits_only, value.verdicts
         ):
             return "answered", reply
-        if not value.kinds:
+        if not value.allowed_kinds:
             return "refused", rejected(turn, value.refusal)
         return "search", value
 

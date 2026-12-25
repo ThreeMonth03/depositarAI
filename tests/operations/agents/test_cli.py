@@ -384,3 +384,53 @@ def test_without_a_model_choose_names_the_settings(folder, run, monkeypatch):
     (folder / "messages.yaml").write_text("search: [ponds]")
     code, shown = run("choose", str(folder / "messages.yaml"))
     assert (code, "SEARCH_API_ANSWER_API" in shown) == (1, True)
+
+
+def test_ask_uses_the_flow_that_check_loaded(folder, run, monkeypatch):
+    monkeypatch.delenv("SEARCH_API_EXTENSIONS_FILE", raising=False)
+    (folder / "hours.py").write_text("""
+from depositarai.api.conversation.flow import Piece, Request, TurnResponse
+
+class Hours(Piece):
+    Input = Request
+    Output = {"answered": TurnResponse}
+
+    async def run(self, turn, value):
+        return "answered", turn.answer(
+            "Open", agent="hours", zh="營業時間", en="Hours"
+        )
+""")
+    (folder / "flow.yaml").write_text(
+        "- {id: hours, class: hours.Hours, next: {answered: end}}"
+    )
+    try:
+        assert run("check")[0] == 0
+        assert run("ask", "Opening hours?") == (0, "page: Open\n")
+    finally:
+        sys.modules.pop("hours", None)
+
+
+@pytest.mark.parametrize(
+    ("filename", "contents", "error"),
+    [
+        ("flow.yml", "[]", "use flow.yaml"),
+        ("flow.yaml", "- id: hours\n  class: x\n class: y", "line 3"),
+        ("flow.yaml", "- {id: hours, class: a, 1: wrong}", "remove [1]"),
+        (
+            "flow.yaml",
+            "- {id: hours, class: builtins.str}",
+            "no subclass of Piece",
+        ),
+        (
+            "flow.yaml",
+            "- {id: hours, class: a, class: b}",
+            "class stands twice",
+        ),
+    ],
+)
+def test_check_reports_flow_mistakes(folder, run, filename, contents, error):
+    (folder / filename).write_text(contents)
+    code, text = run("check")
+    assert code == 1
+    assert text.startswith(f"wrong: {filename}:")
+    assert error in text

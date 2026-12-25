@@ -4,7 +4,7 @@ import asyncio
 import logging
 import time
 from contextlib import AsyncExitStack
-from typing import Literal
+from typing import ClassVar, Literal
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import (
@@ -24,7 +24,7 @@ from depositarai.catalog.errors import BundleError
 from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
 
-from .agents.load import Extensions
+from .agents.load import Extensions, extensions_from_environment
 from .changes import conditions
 from .commit import (
     record_commit,
@@ -32,8 +32,9 @@ from .commit import (
 from .context import TurnContext
 from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
-from .flow import load, run
-from .planning import PlanUnavailableError
+from .flow import Piece, run
+from .message import Judged
+from .planning import NoPlan
 from .wire.condition_edits import (
     ConditionEditRequest,
     InvalidCatalogConditionError,
@@ -57,8 +58,7 @@ class ConversationEngine:
         self.settings, self.backend = settings, backend
         self.search = RetrievalEngine(backend, settings)
         self.slots = slots if slots is not None else FairQueue()
-        self.extensions = extensions or Extensions()
-        self.steps = load()
+        self.extensions = extensions or extensions_from_environment()
         # Admission keys with a plain search running: one each, so one
         # network or client cannot hold every plain search.
         self.plain_keys = set()
@@ -139,6 +139,11 @@ class ConversationEngine:
             return True
         return False
 
+    def _observe(self, turn: TurnContext, value: object):
+        """Record the judges' decisions and protect private messages."""
+        if isinstance(value, Judged):
+            turn.verdicts = value.verdicts
+
     async def _run(
         self,
         turn: TurnContext,
@@ -149,19 +154,10 @@ class ConversationEngine:
         try:
             async with asyncio.timeout_at(deadline):
                 if queue_busy:
-                    return await self._plain(turn)
-                try:
-                    return await run(self.steps, turn)
-                except PlanUnavailableError as error:
-                    LOGGER.warning(
-                        "conversation_degraded request_id=%s cause=%s",
-                        turn.request_id,
-                        error,
-                    )
-                    if turn.request.state.has_search:
-                        # 地點跟前面一樣 is no subject, so the search stays.
-                        return turn.response("unavailable", UNAVAILABLE)
-                    return await self._plain(turn, reason="plan_unavailable")
+                    turn.step = "plain"
+                    _, reply = await PlainSearch().run(turn, NoPlan(None))
+                    return reply
+                return await run(self.extensions.steps, turn, self._observe)
         except InvalidCatalogConditionError:
             raise
         except (
@@ -181,24 +177,43 @@ class ConversationEngine:
             # No query, model output, credentials or exception text in
             # logs.
             LOGGER.warning(
-                "conversation_failed request_id=%s stage=%s kind=%s",
+                "conversation_failed request_id=%s stage=%s kind=%s step=%s%s",
                 turn.request_id,
                 turn.stage,
                 type(error).__name__,
+                turn.step,
+                f" {turn.failure}" if turn.failure else "",
             )
             return turn.response("unavailable", UNAVAILABLE)
 
+
+class PlainSearch(Piece):
+    """Search literally for a first message, keeping any existing search."""
+
+    Input = NoPlan
+    Output: ClassVar[dict[str, type]] = {"reply": TurnResponse}
+
+    async def run(self, turn: TurnContext, value: NoPlan):
+        reason: Literal["none", "plan_unavailable"] = "none"
+        if value.cause is not None:
+            LOGGER.warning(
+                "conversation_degraded request_id=%s cause=%s",
+                turn.request_id,
+                value.cause,
+            )
+            if turn.request.state.has_search:
+                return "reply", turn.response("unavailable", UNAVAILABLE)
+            reason = "plan_unavailable"
+        return "reply", await self._plain(turn, reason)
+
     async def _plain(
-        self,
-        turn: TurnContext,
-        *,
-        reason: Literal["none", "plan_unavailable"] = "none",
+        self, turn: TurnContext, reason: Literal["none", "plan_unavailable"]
     ):
         """Search for the literal text on the CPU, without conditions."""
         turn.stage = "plain_search"
         text, previous = turn.request.query, turn.request.state
         state = SearchState(topic=text)
-        result = await self.search.plain_search(
+        result = await turn.retrieval.plain_search(
             RetrievalRequest(query=text, top_k=turn.request.top_k),
             turn.request_id,
         )
@@ -207,8 +222,9 @@ class ConversationEngine:
         turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
         if search.status != "ok":
             LOGGER.warning(
-                "conversation_failed request_id=%s stage=plain_search",
+                "conversation_failed request_id=%s stage=plain_search step=%s",
                 turn.request_id,
+                turn.step,
             )
             return turn.response("unavailable", UNAVAILABLE)
         with observe_stage("Commit"):

@@ -1,139 +1,186 @@
-"""Load and run the conversation graph."""
+"""Define, check and run the steps of a message."""
 
-import os
+import inspect
 import re
 from abc import ABC, abstractmethod
-from pathlib import Path
+from collections.abc import Callable
+from types import UnionType
 from typing import Any, ClassVar, NamedTuple
 
-import yaml
-from django.utils.module_loading import import_string
-
-from .agents.load import VARIABLE
-from .context import TurnContext
+from .agents.classes import _made, _noted
+from .context import Request, TurnContext
+from .wire.agent_settings import SettingsError
 from .wire.turn_replies import TurnResponse
-
-DEFAULT = Path(__file__).parents[2] / "flow.yaml"
 
 
 class Piece(ABC):
     """Take one Input and return an outcome and its declared value.
 
-    Instances serve concurrent turns. Only a TurnResponse can go to end.
+    The first Input is Request. Each outcome goes to a later step with
+    exactly that Input, or to end for a TurnResponse. Instances serve
+    concurrent turns. Keep per-message data in the values, not on self.
     """
 
-    Input: ClassVar[type]
+    Input: ClassVar[type | UnionType]
     Output: ClassVar[dict[str, type]]
-    # The models that it asks, by their names in the settings of the site.
-    models: ClassVar[tuple[str, ...]] = ()
-    # Whether the engine searches plainly if this piece gets no plan.
-    can_fail_to_plan = False
+    # Roles the piece may ask, for the picture. This does not select models.
+    possible_models: tuple[str, ...] = ()
 
     @abstractmethod
     async def run(
         self, turn: TurnContext[Any], value: Any
     ) -> tuple[str, object]:
-        """Use the turn's services and return a port and a value."""
+        """Use the turn's services and return an outcome and its value."""
 
 
-class Step(NamedTuple):
+class PlacedPiece(NamedTuple):
     piece: Piece
     targets: dict[str, str]
 
 
-def _piece(name: str, row: dict[str, Any]) -> Piece:
+def _piece(path: object) -> Piece:
+    if not isinstance(path, str) or not path:
+        raise SettingsError(f"class {path!r}: use module.Class for a Piece")
     try:
-        cls = import_string(row["class"])
-        if not issubclass(cls, Piece):
-            raise TypeError
-        piece = cls()
-    except (KeyError, ValueError, ImportError, TypeError, AttributeError):
-        raise ValueError(f"{name}: choose a Piece class.") from None
-    if not isinstance(getattr(piece, "Input", None), type):
-        raise ValueError(f"{name}: declare an Input type.")
-    outputs = getattr(piece, "Output", None)
-    if not isinstance(outputs, dict) or not outputs:
-        raise ValueError(f"{name}: declare named outputs.")
-    if any(not isinstance(t, type) for t in outputs.values()):
-        raise ValueError(f"{name}: give each outcome a type.")
+        piece = _made(path, Piece)
+    except SettingsError:
+        raise
+    except ModuleNotFoundError as error:
+        raise SettingsError(
+            f"cannot import {path}: no module {error.name}. "
+            "Use module.Class for a Piece"
+        ) from None
+    except Exception as error:  # noqa: BLE001
+        raise SettingsError(
+            f"cannot import {path} ({type(error).__name__}). "
+            "Use module.Class for a Piece"
+        ) from None
+
+    _check_piece(path, piece)
     return piece
 
 
-def prepare(rows: Any) -> dict[str, Step]:
+def _check_piece(path: str, piece: Piece):
+    if not callable(getattr(piece, "run", None)):
+        raise SettingsError(
+            f"{path}: missing run. Define async run(turn, value)"
+        )
+    if not inspect.iscoroutinefunction(piece.run):
+        raise SettingsError(f"{path}: use async def run(self, turn, value)")
+    try:
+        inspect.signature(piece.run).bind(None, None)
+    except (TypeError, ValueError):
+        raise SettingsError(f"{path}: run must take (turn, value)") from None
+    _check_types(path, piece)
+    if hasattr(piece, "models"):
+        raise SettingsError(f"{path}: use possible_models instead of models")
+    models = piece.possible_models
+    if not isinstance(models, tuple) or any(
+        not isinstance(model, str) or not model for model in models
+    ):
+        raise SettingsError(
+            f"{path}: possible_models must be a tuple of names"
+        )
+
+
+def _check_types(path: str, piece: Piece):
+    declared = getattr(piece, "Input", None)
+    if not isinstance(declared, type) and declared != Request:
+        raise SettingsError(f"{path}: declare an Input type")
+    outputs = getattr(piece, "Output", None)
+    if not isinstance(outputs, dict) or not outputs:
+        raise SettingsError(f"{path}: declare Output as a nonempty mapping")
+    for name, kind in outputs.items():
+        if not isinstance(name, str) or not name:
+            raise SettingsError(f"{path}: Output keys must be nonempty names")
+        if not isinstance(kind, type):
+            raise SettingsError(f"{path}: Output.{name} must be a type")
+
+
+def _row(row: object, steps: dict[str, PlacedPiece]) -> None:
+    if not isinstance(row, dict):
+        raise SettingsError("each step needs id, class and next")
+    name = row.get("id")
+    if not isinstance(name, str) or not re.fullmatch("[a-z][a-z0-9_]*", name):
+        raise SettingsError(
+            f"id {name!r}: start with a lowercase letter, "
+            "then use lowercase letters, digits or _"
+        )
+    if name in steps or name == "end":
+        raise SettingsError(f"{name}: choose a unique id other than end")
+    if extra := row.keys() - {"id", "class", "next"}:
+        raise SettingsError(f"remove {list(extra)}. Use id, class and next")
+    piece = _piece(row.get("class"))
+    targets = row.get("next")
+    if not isinstance(targets, dict) or targets.keys() != piece.Output.keys():
+        raise SettingsError(
+            f"next {targets!r}: use exactly {list(piece.Output)}"
+        )
+    steps[name] = PlacedPiece(piece, targets)
+
+
+def prepare(rows: Any) -> dict[str, PlacedPiece]:
     if not isinstance(rows, list) or not rows:
-        raise ValueError("Add a first step to flow.yaml.")
-    steps: dict[str, Step] = {}
-    for row in rows:
+        raise SettingsError("give a nonempty list of steps")
+    steps: dict[str, PlacedPiece] = {}
+    mistakes: list[str] = []
+    for index, row in enumerate(rows, 1):
         name = row.get("id") if isinstance(row, dict) else None
-        if not isinstance(name, str) or not re.fullmatch(
-            "[a-z][a-z0-9_]*", name
-        ):
-            raise ValueError("Give each step a lowercase id.")
-        if name in steps or name == "end":
-            raise ValueError(f"{name}: choose a unique id other than end.")
-        if extra := row.keys() - {"id", "class", "next"}:
-            raise ValueError(f"{name}: remove {sorted(extra)}.")
-        piece = _piece(name, row)
-        targets = row.get("next")
-        if (
-            not isinstance(targets, dict)
-            or targets.keys() != piece.Output.keys()
-        ):
-            raise ValueError(
-                f"{name}: give next exactly {list(piece.Output)}."
-            )
-        steps[name] = Step(piece, targets)
+        place = f"row {index}" + (f": {name}" if isinstance(name, str) else "")
+        with _noted(place, mistakes):
+            _row(row, steps)
+    if mistakes:
+        raise SettingsError(*mistakes)
     first = next(iter(steps))
-    if steps[first].piece.Input is not TurnContext:
-        raise ValueError(f"{first}: start with TurnContext.")
+    if steps[first].piece.Input != Request:
+        raise SettingsError(f"{first}: start with Input = Request")
     _check(steps, first)
     return steps
 
 
-def _check(steps: dict[str, Step], first: str):
-    reached, later = {first}, set(steps)
+def _check(steps: dict[str, PlacedPiece], first: str):
+    reached, later = {first}, list(steps)
     for name, (piece, targets) in steps.items():
         later.remove(name)
         if name not in reached:
-            raise ValueError(f"{name}: connect an earlier outcome to it.")
+            raise SettingsError(f"{name}: connect an earlier outcome to it")
         for port, target in targets.items():
-            if not isinstance(target, str) or target not in later | {"end"}:
-                raise ValueError(f"{name}.{port}: choose a later step or end.")
             given = piece.Output[port]
-            needed = (
-                TurnResponse if target == "end" else steps[target].piece.Input
-            )
-            if given is not needed:
-                raise ValueError(
-                    f"{name}.{port}: send {given.__name__} to a piece that "
-                    f"accepts it instead of {needed.__name__}."
+            allowed = [key for key in later if steps[key].piece.Input is given]
+            if given is TurnResponse:
+                allowed.append("end")
+            if target not in allowed:
+                raise SettingsError(
+                    f"{name}.next.{port}: {target!r} cannot receive "
+                    f"{given.__name__}. Choose a later step or end "
+                    f"for TurnResponse. Allowed: {allowed}"
                 )
             reached.add(target)
 
 
-def load(folder: Path | None = None) -> dict[str, Step]:
-    if folder is None and (file := os.environ.get(VARIABLE)):
-        folder = Path(file).parent
-    path = folder / "flow.yaml" if folder else DEFAULT
-    try:
-        rows = yaml.safe_load(
-            (path if path.exists() else DEFAULT).read_bytes()
-        )
-    except (OSError, yaml.YAMLError):
-        raise ValueError("Provide readable YAML in flow.yaml.") from None
-    return prepare(rows)
-
-
-async def run(steps: dict[str, Step], turn: TurnContext) -> TurnResponse:
+async def run(
+    steps: dict[str, PlacedPiece],
+    turn: TurnContext,
+    observe: Callable[[TurnContext, object], None],
+) -> TurnResponse:
     name = next(iter(steps))
-    value: object = turn
+    value: object = turn.request
     while name != "end":
+        turn.step = name
         piece, targets = steps[name]
-        port, value = await piece.run(turn, value)
-        if port not in targets or type(value) is not piece.Output[port]:
-            raise TypeError(
-                f"{name}: return a declared outcome and its value."
-            )
+        result = await piece.run(turn, value)
+        if not isinstance(result, tuple) or len(result) != 2:
+            turn.failure = "return (outcome, value)"
+            raise TypeError(turn.failure)
+        port, value = result
+        if not isinstance(port, str) or port not in targets:
+            turn.failure = f"expected one of {list(targets)}"
+            raise TypeError(turn.failure)
+        expected = piece.Output[port]
+        if type(value) is not expected:
+            turn.failure = f"{port} requires {expected.__name__}"
+            raise TypeError(turn.failure)
+        observe(turn, value)
         name = targets[port]
     assert isinstance(value, TurnResponse)
     return value

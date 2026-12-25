@@ -21,14 +21,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from depositarai.api.conversation.agents.load import (
+    extensions_from_environment,
+)
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.message import Judged
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview.reply import OVERVIEW_DEADLINE_S
 from depositarai.api.conversation.overview.sentences import checked_sentences
+from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.results import RANKING
@@ -228,10 +233,10 @@ class _Engine(ConversationEngine):
 
     let_through = None
 
-    async def _judge(self, turn: TurnContext[TurnRequest], edits_only: bool):
-        refusal = await super()._judge(turn, edits_only)
-        self.let_through = bool(turn.kinds)
-        return refusal
+    def _observe(self, turn: TurnContext, value: object):
+        super()._observe(turn, value)
+        if isinstance(value, Judged):
+            self.let_through = bool(value.allowed_kinds)
 
 
 async def ask(question: Question, engine: _Engine, models: Models):
@@ -297,12 +302,13 @@ def _tokens(counts: Counter[str]):
 def check(numbers: Sequence[int], pause: float = 0):
     """Ask the questions one after the other and print each result."""
     settings = Settings("development", NO_CATALOG, Path("/"), Path("/"))
+    extensions = extensions_from_environment()
     wrong, judged = 0, []
     for number in numbers:
         if number != numbers[0]:
             time.sleep(pause)
         question, models = QUESTIONS[number - 1], Models()
-        engine = _Engine(settings, models)
+        engine = _Engine(settings, models, extensions=extensions)
         started = time.monotonic()
         with capture_stages(True, metrics=True) as trace:
             fault = asyncio.run(ask(question, engine, models))
@@ -357,7 +363,12 @@ def main(arguments: Sequence[str] | None = None):
         if options.question
         else list(range(1, len(QUESTIONS) + 1))
     )
-    good, words = verdict(len(numbers), check(numbers, options.pause))
+    try:
+        good, words = verdict(len(numbers), check(numbers, options.pause))
+    except SettingsError as error:
+        for mistake in error.mistakes:
+            print(f"wrong: {mistake}")
+        return 1
     print(words)
     return 0 if good else 1
 

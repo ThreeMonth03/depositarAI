@@ -352,3 +352,51 @@ class CheckTests(ServiceCase):
         for question in check_models.QUESTIONS:
             if question.dataset:
                 self.assertEqual(fields.keys(), question.dataset.keys())
+
+
+def test_the_checker_counts_the_site_judge(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from tests.support.dataset_fixtures import ConversationFixture
+
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv(
+        "SEARCH_API_EXTENSIONS_FILE", str(tmp_path / "extensions.json")
+    )
+    (tmp_path / "extensions.json").write_text("{}")
+    (tmp_path / "judge.py").write_text("""
+from depositarai.api.conversation.flow import Piece
+from depositarai.api.conversation.message import Read, Judged
+
+class Refuse(Piece):
+    Input = Read
+    Output = {"judged": Judged}
+
+    async def run(self, turn, value):
+        return "judged", Judged(
+            value, "out_of_scope", (), {"second_opinion": "nothing"}
+        )
+""")
+    from depositarai.api.conversation.agents.load import DEFAULT
+
+    (tmp_path / "flow.yaml").write_text(
+        DEFAULT.read_text().replace(
+            "depositarai.api.conversation.message.JudgeMessage", "judge.Refuse"
+        )
+    )
+
+    class Models(ConversationFixture):
+        def __init__(self):
+            super().__init__()
+            self.silent = set()
+            self.asked = {}
+
+    monkeypatch.setattr(check_models, "Models", Models)
+    try:
+        check_models.check([1])
+        assert (
+            "1 of 1 messages judged, 1 refused by mistake"
+            in capsys.readouterr().out
+        )
+    finally:
+        sys.modules.pop("judge", None)

@@ -24,7 +24,7 @@ from .execute.shown_record import (
     earlier_search_notice,
 )
 from .flow import Piece
-from .message import Checked, rejected
+from .message import Judged, rejected
 from .turn.ask import (
     PlannerRequest,
     Reading,
@@ -130,9 +130,15 @@ def _left(turn: TurnContext):
     return turn.deadline - time.monotonic() - PLAIN_RESERVE_S
 
 
+class NoPlan(NamedTuple):
+    """Why planning failed, or None when the queue was full."""
+
+    cause: str | None
+
+
 class Planned(NamedTuple):
-    checked: Checked
-    reply: Reply
+    judged: Judged
+    plan: Reply
 
 
 class Question(NamedTuple):
@@ -143,16 +149,16 @@ class Question(NamedTuple):
 class PlanSearch(Piece):
     """Ask for the subject and the roles of the conditions."""
 
-    Input = Checked
+    Input = Judged
     Output: ClassVar[dict[str, type]] = {
         "refused": TurnResponse,
         "about_a_dataset": Question,
         "planned": Planned,
+        "no_plan": NoPlan,
     }
-    can_fail_to_plan = True
-    models = ("answer",)
+    possible_models = ("answer",)
 
-    async def run(self, turn: TurnContext[TurnRequest], value: Checked):
+    async def run(self, turn: TurnContext[TurnRequest], value: Judged):
         request, state = turn.request, value.read.state
         if (
             state.topic
@@ -170,10 +176,10 @@ class PlanSearch(Piece):
         )
         try:
             reply = await self._reply(turn, value, records)
-        except PlanUnavailableError:
+        except PlanUnavailableError as error:
             if value.refusal:
                 return "refused", rejected(turn, value.refusal)
-            raise
+            return "no_plan", NoPlan(str(error))
         if reply.kind == "unsafe":
             return "refused", rejected(turn, reply.kind)
         # Asking what the files say isn't a change of the search.
@@ -191,13 +197,13 @@ class PlanSearch(Piece):
     async def _reply(
         self,
         turn: TurnContext[TurnRequest],
-        checked: Checked,
+        judged: Judged,
         records: list[ShownRecord],
     ) -> Reply:
         """Ask the planner. An edit that is only conditions can do without."""
-        read = checked.read
+        read = judged.read
         try:
-            reply = await self._propose(turn, checked, records)
+            reply = await self._propose(turn, judged, records)
             record_planning("Propose", _ACTIONS[reply.kind])
         except PlanUnavailableError as error:
             if not (read.edits_only and read.state.has_search):
@@ -215,14 +221,14 @@ class PlanSearch(Piece):
     async def _propose(
         self,
         turn: TurnContext[TurnRequest],
-        checked: Checked,
+        judged: Judged,
         records: list[ShownRecord],
     ) -> Reply:
         """Ask the planner, and once more if the first reply is in doubt."""
-        state = checked.read.state
+        state = judged.read.state
         titles = {record.rank: record.title for record in records}
         begun = time.monotonic()
-        ask = partial(self._try, turn, checked, titles)
+        ask = partial(self._try, turn, judged, titles)
         first = _Try(titles)
         with planner_attempt(None):
             reply, doubt = await ask(first)
@@ -249,12 +255,12 @@ class PlanSearch(Piece):
     async def _try(
         self,
         turn: TurnContext[TurnRequest],
-        checked: Checked,
+        judged: Judged,
         titles: dict[int, str],
         asked: _Try,
     ):
         """Return a reply and why it is in doubt, if it is."""
-        state, mentions = checked.read.state, checked.read.mentions
+        state, mentions = judged.read.state, judged.read.mentions
         query = turn.request.query
         question = planner_request(
             query,
@@ -262,7 +268,7 @@ class PlanSearch(Piece):
             mentions,
             asked.shown,
             open_question=turn.request.record_question if titles else None,
-            allowed=checked.kinds,
+            allowed=judged.allowed_kinds,
         )
         output = await _ask(
             turn,
@@ -277,7 +283,9 @@ class PlanSearch(Piece):
                 mentions,
                 titles,
                 Reading(
-                    checked.kinds, asked.own_topic, question.open_question
+                    judged.allowed_kinds,
+                    asked.own_topic,
+                    question.open_question,
                 ),
             )
         except (ValueError, TypeError, KeyError):
@@ -290,7 +298,7 @@ class AnswerAboutDataset(Piece):
 
     Input = Question
     Output: ClassVar[dict[str, type]] = {"answered": TurnResponse}
-    models = ("answer",)
+    possible_models = ("answer",)
 
     async def run(self, turn: TurnContext[TurnRequest], value: Question):
         if number := await self._earlier_list(turn):

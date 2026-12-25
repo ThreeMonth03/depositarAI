@@ -5,7 +5,6 @@ import json
 import logging
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
@@ -149,7 +148,9 @@ class Site(ConversationFixture):
             "echo": {"class": f"{HERE}.Echo"},
             "hanging": {"class": f"{HERE}.Hanging"},
             "threads": {"class": f"{HERE}.Threads"},
-            "convert": {"class": "examples.agents.my_tools.Convert"},
+            "convert": {
+                "class": "tests.operations.agents.fixtures.my_tools.Convert"
+            },
         }
         self.extensions = load(
             checked_settings(
@@ -591,8 +592,7 @@ def test_a_site_without_a_scope_model_has_one_judge(
     ],
 )
 def test_every_judge_of_the_site_has_to_agree(verdicts, harmless):
-    turn = SimpleNamespace(verdicts=verdicts)
-    assert agents._is_harmless(turn) is harmless
+    assert agents._is_harmless(verdicts) is harmless
 
 
 @pytest.mark.parametrize(

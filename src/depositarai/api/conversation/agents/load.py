@@ -4,14 +4,13 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
-from django.utils.module_loading import import_string
 from pydantic import BaseModel
 
+from depositarai.api.conversation.flow import PlacedPiece, prepare
 from depositarai.api.conversation.wire.agent_settings import (
     CATALOG_SEARCH,
     MAX_TOOL_SECONDS,
@@ -22,15 +21,15 @@ from depositarai.api.conversation.wire.agent_settings import (
     read_settings,
 )
 from depositarai.api.shared.model_service import read_key
-from depositarai.api.shared.setup_errors import SetupError
 from depositarai.extension import Agent, Service, Tool
 
 from .catalog_search import CatalogSearch
+from .classes import _made, _noted
 from .foreign_code import ForeignCode
 from .remote_tool import RemoteTool
+from .yaml_settings import read_yaml
 
-_Code = TypeVar("_Code", Agent, Tool)
-
+DEFAULT = Path(__file__).parents[3] / "flow.yaml"
 VARIABLE = "SEARCH_API_EXTENSIONS_FILE"
 # The model reads them for each step, beside the prompt and the results.
 MAX_OFFER_CHARS = 16_000
@@ -58,11 +57,12 @@ def _tell_nobody(what: str, error: BaseException) -> None:
 
 @dataclass(frozen=True)
 class Extensions:
-    """What the operator has added. Without a settings file it is nothing."""
+    """The agents, tools and steps of one site."""
 
-    chooser: str = "model"
-    agents: dict[str, LoadedAgent] = field(default_factory=dict)
-    tools: dict[str, LoadedTool] = field(default_factory=dict)
+    chooser: str
+    agents: dict[str, LoadedAgent]
+    tools: dict[str, LoadedTool]
+    steps: dict[str, PlacedPiece]
     # Gets what failed, and why. Only the command of the operator prints it.
     explain: Callable[[str, BaseException], None] = _tell_nobody
 
@@ -116,31 +116,31 @@ def load(
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]
             )
+    steps: dict[str, PlacedPiece] = {}
+    try:
+        steps = _load_flow(folder)
+    except SettingsError as error:
+        mistakes.extend(error.mistakes)
     if mistakes:
         raise SettingsError(*mistakes)
-    return Extensions(settings.chooser, agents, tools)
+    return Extensions(settings.chooser, agents, tools, steps)
 
 
-@contextmanager
-def _noted(place: str, mistakes: list[str]):
-    """Go on after a mistake, so that one run finds all of them."""
+def _load_flow(folder: Path | None) -> dict[str, PlacedPiece]:
+    path = DEFAULT
+    if folder:
+        if (folder / "flow.yml").exists():
+            raise SettingsError("flow.yml: use flow.yaml")
+        candidate = folder / "flow.yaml"
+        if candidate.exists() or candidate.is_symlink():
+            path = candidate
+    rows = read_yaml(path, list)
     try:
-        yield
-    except (SettingsError, SetupError) as error:
-        mistakes.append(f"{place}: {error}")
-    except ModuleNotFoundError as error:
-        mistakes.append(f"{place}: the site has no module {error.name}")
-    except Exception as error:  # noqa: BLE001
-        # The code of an operator can raise anything.
-        mistakes.append(f"{place}: {type(error).__name__}: {error}")
-
-
-def _made(path: str, base: type[_Code]) -> _Code:
-    """Create an object of a class in the code of the operator."""
-    found = import_string(path)
-    if isinstance(found, type) and issubclass(found, base):
-        return found()
-    raise SettingsError(f"{path} is no subclass of {base.__name__}")
+        return prepare(rows)
+    except SettingsError as error:
+        raise SettingsError(
+            *(f"{path.name}: {mistake}" for mistake in error.mistakes)
+        ) from None
 
 
 def _checked(code: Tool, seconds: float | None):

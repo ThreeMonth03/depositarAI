@@ -213,9 +213,9 @@ def test_only_the_named_services_can_be_reached(
             "wrong: can't read",
         ),
         (
-            lambda f: (f / "my_words.py").write_text("import yaml"),
+            lambda f: (f / "my_words.py").write_text("import httpx"),
             "agents check found",
-            "wrong: tools.place: the site has no module yaml",
+            "wrong: tools.place: the site has no module httpx",
         ),
         (lambda f: f.chmod(0o777), "may change /", ""),
         (

@@ -13,7 +13,6 @@ together, read [Follow one search](../guide/reading-the-code.md).
 | `deploy/` | Images, Helm charts, timers, and [settings without secrets](../../deploy/README.md) |
 | `scripts/` | Programs that you start by hand or that CI starts. `scripts/depositarai.py` has the commands of the site. |
 | `dependencies/` | The versions of all Python packages |
-| `examples/` | Files to start from. `examples/agents/` has an agent with its tools. |
 | `skills/` | A skill with which coding agents search a catalog |
 | `docs/guide/` | The handbook, which is also a website. `docs/theme/` has a few templates for it. |
 | `docs/development/` | This page, [MAINTAINING](MAINTAINING.md), [HANDBOOK](HANDBOOK.md), [BUILD](BUILD.md), and [our own site](OUR_SITE.md) |

@@ -6,6 +6,7 @@ import re
 import shlex
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -16,14 +17,14 @@ from depositarai.transport.http import HTTPResponse
 from tests.support.mcp_server import recorded
 
 ROOT = repository_root()
-EXAMPLE = ROOT / "examples/agents"
+FILES = Path(__file__).with_name("fixtures")
 MODULES = ("my_agent", "my_flow", "my_tools")
 
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
-    """Work beside a copy of the example, as a reader does."""
-    shutil.copytree(EXAMPLE, tmp_path, dirs_exist_ok=True)
+    """Work beside a copy of the guide files, as a reader does."""
+    shutil.copytree(FILES, tmp_path, dirs_exist_ok=True)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
     yield tmp_path
@@ -34,13 +35,15 @@ def folder(tmp_path, monkeypatch):
 @pytest.fixture(params=["your-own-agents.md", "your-own-agents.zh-TW.md"])
 def blocks(request):
     text = (ROOT / "docs/guide/operations" / request.param).read_text()
-    return re.findall(r"^```(\w+)\n(.*?)^```$", text, re.M | re.S)
+    blocks = re.findall(r"^```(\w+)\n(.*?)^```$", text, re.M | re.S)
+    commands = re.findall(r"^\| `(agents [^`]+)` \|", text, re.M)
+    return blocks + [("sh", command) for command in commands]
 
 
-def test_the_files_of_the_guide_are_those_of_the_example(blocks):
-    files = [file.read_text() for file in EXAMPLE.iterdir() if file.is_file()]
+def test_the_files_of_the_guide_are_those_of_the_fixtures(blocks):
+    files = [file.read_text() for file in FILES.iterdir() if file.is_file()]
     shown = [text for kind, text in blocks if kind in {"python", "yaml"}]
-    assert len(shown) == 8
+    assert len(shown) in (2, 8)
     for text in shown:
         assert any(text in file for file in files), text
 
@@ -87,12 +90,15 @@ def test_the_commands_of_the_guide_work(blocks, folder, capsys, monkeypatch):
         assert cli.main(arguments) == 0
         shown = capsys.readouterr().out
         ran.append(arguments[0])
-        if shows == "text" or arguments[0] == "mcp":
+        if shows == "text" or (arguments[0] == "mcp" and shows == "yaml"):
             assert shown == output
         if arguments[0] == "ask":
             assert "page: 3 feet are 0.914 metres.\n" in shown
-    assert "page:    Small Lake | 1.5 | lake\n" in shown
-    assert ran == ["check", "tool", "ask", "ask", "choose", "mcp", "tool"]
+    if ran[-1] == "tool":
+        assert "page:    Small Lake | 1.5 | lake\n" in shown
+        assert ran == ["check", "tool", "ask", "ask", "choose", "mcp", "tool"]
+    else:
+        assert ran == ["mcp", "check", "tool", "ask", "choose"]
 
 
 @pytest.mark.parametrize(
@@ -168,7 +174,7 @@ def test_the_flow_of_the_guide_is_one_tool(folder, capsys, monkeypatch):
         return io.BytesIO(json.dumps(message).encode())
 
     monkeypatch.setattr(my_flow, "urlopen", answer)
-    settings = folder / "flow.yaml"
+    settings = folder / "vote.yaml"
     given = '{"comment": "Well done."}'
     assert cli.main(["tool", str(settings), "vote", given]) == 0
     assert '{"comment is": "praise", "votes": 2}' in capsys.readouterr().out

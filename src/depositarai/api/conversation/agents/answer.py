@@ -9,10 +9,7 @@ from typing import Any, Literal
 
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.wire.agent_settings import SEARCH
-from depositarai.api.conversation.wire.turn_replies import (
-    AgentAnswer,
-    TurnResponse,
-)
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend_contract import BackendFailure
@@ -53,6 +50,7 @@ async def answer(
     turn: TurnContext[TurnRequest],
     extensions: Extensions,
     is_edit: bool,
+    verdicts: Mapping[str, str],
 ) -> TurnResponse | None:
     """Return the reply of an agent.
 
@@ -61,7 +59,7 @@ async def answer(
 
     :param is_edit: whether the message only changes conditions.
     """
-    if not extensions.agents or not _is_harmless(turn):
+    if not extensions.agents or not _is_harmless(verdicts):
         return None
     name = SEARCH
     try:
@@ -82,14 +80,13 @@ async def answer(
         return None
 
 
-def _is_harmless(turn: TurnContext):
+def _is_harmless(verdicts: Mapping[str, str]):
     """Whether the scope check and the second opinion find nothing wrong.
 
     The second opinion alone notices a person in distress, so every site has
     it. A search in spite of a refusal has none, so no agent takes it. The
     planner judges later, and only a message for the search.
     """
-    verdicts = turn.verdicts
     return "second_opinion" in verdicts and all(
         verdict in _HARMLESS.get(judge, ())
         for judge, verdict in verdicts.items()
@@ -134,15 +131,13 @@ async def _run_agent(
             text = await _run_answer_check(
                 turn, agent, reply["answer"], steps, language
             )
-            return turn.response(
-                "ok",
+            title = agent.settings.title
+            return turn.answer(
                 text,
-                reason="agent_answer",
-                answer=AgentAnswer(
-                    agent=name,
-                    title=agent.settings.title,
-                    displays=displays[-MAX_DISPLAYS:],
-                ),
+                agent=name,
+                zh=title.zh,
+                en=title.en,
+                displays=displays[-MAX_DISPLAYS:],
             )
         batch = _batch(reply, tools, remaining, seen)
         # Leave room for later calls even if this batch fills its share.

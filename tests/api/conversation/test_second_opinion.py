@@ -490,10 +490,10 @@ class WithoutScopeModelTests(ConversationHTTPCase):
     """A site where the answer model alone checks each message."""
 
     def setUp(self):
-        super().setUp()
         self.enterContext(
             patch.dict(os.environ, SEARCH_API_SCOPE_USE="answer")
         )
+        super().setUp()
         # It would refuse every message.
         self.backend.scope = {"decision": "unsafe"}
 

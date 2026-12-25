@@ -15,7 +15,7 @@ from depositarai.catalog.errors import BundleError
 
 from . import catalog_answers
 from .commit import (
-    CommittedTurn,
+    SearchToRun,
     pack_notices,
     turn_notices,
 )
@@ -48,12 +48,12 @@ class ApplyPlan(Piece):
     Input = Planned
     Output: ClassVar[dict[str, type]] = {
         "needs_topic": TurnResponse,
-        "committed": CommittedTurn,
+        "committed": SearchToRun,
     }
 
     async def run(self, turn: TurnContext[TurnRequest], value: Planned):
-        state, mentions = value.checked.read.state, value.checked.read.mentions
-        reply = value.reply
+        state, mentions = value.judged.read.state, value.judged.read.mentions
+        reply = value.plan
         turn.stage = "state_application"
         request, previous = turn.request, turn.request.state
         with observe_stage("Commit"):
@@ -76,13 +76,13 @@ class ApplyPlan(Piece):
                 {"action": plan.action, "fields": _edited_fields(plan)},
             )
 
-        return "committed", CommittedTurn(
+        return "committed", SearchToRun(
             plan,
-            applied.state,
+            previous,
             turn_notices(request.query, previous, mentions, applied),
             omitted,
             latest_first="order" in applied.placed.values(),
-            exact_ids=value.checked.exact_ids,
+            exact_ids=value.judged.exact_ids,
         )
 
 
@@ -90,21 +90,19 @@ class EditConditions(Piece):
     """Check and apply an edit from the condition row."""
 
     Input = ConditionEditRequest
-    Output: ClassVar[dict[str, type]] = {"edited": CommittedTurn}
+    Output: ClassVar[dict[str, type]] = {"edited": SearchToRun}
 
     async def run(
         self,
         turn: TurnContext[ConditionEditRequest],
         value: ConditionEditRequest,
     ):
-        turn.private = False
         with observe_stage("Read"):
             record_planning("Read", ["condition_row"])
         with observe_stage("Check"):
             await self._check_catalog_values(turn, value.edit)
         if isinstance(value.edit, RestoreCondition):
-            state = value.edit.state
-            return "edited", CommittedTurn(value.plan(), state)
+            return "edited", SearchToRun(value.plan(), value.state)
         exact_ids: Sequence[str] = ()
         if isinstance(value.edit, RepeatCondition):
             turn.shown_ids = value.previous_dataset_ids
@@ -117,9 +115,9 @@ class EditConditions(Piece):
         if state.place != previous.place:
             topic = without_area(previous.topic, previous.place)
             state = state.updated({"topic": topic or previous.topic})
-        return "edited", CommittedTurn(
+        return "edited", SearchToRun(
             executed_plan(previous, state, "refine"),
-            state,
+            previous,
             exact_ids=exact_ids,
         )
 

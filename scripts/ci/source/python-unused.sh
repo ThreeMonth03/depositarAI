@@ -39,8 +39,8 @@ called_by_name=(
   "__getattr__"                                                                   # Python, for a missing name of a module
   "publisher_shape"                                                               # where tests of the shape rules start
   # Classes loaded by name from flow.yaml.
-  "Dispatch,ReadMessage,CheckMessage,AskAgents,PlanSearch"
-  "AnswerAboutDataset,ApplyPlan,EditConditions,Search"
+  "Dispatch,ReadMessage,JudgeMessage,AskAgents,PlanSearch"
+  "AnswerAboutDataset,ApplyPlan,EditConditions,Search,PlainSearch"
 )
 # Vulture ends with 3 if it finds anything, also what the filter drops.
 unused=$(

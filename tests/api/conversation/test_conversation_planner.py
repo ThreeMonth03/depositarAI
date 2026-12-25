@@ -674,11 +674,13 @@ class PlanningBoundaryTests(unittest.TestCase):
             ):
                 proposed = planning.PlanSearch()._propose(
                     None,
-                    planning.Checked(Read(SearchState(), (), False), None, ()),
+                    planning.Judged(
+                        Read(SearchState(), (), False), None, (), {}
+                    ),
                     [],
                 )
                 if expected is None:
-                    with self.assertRaises(engine.PlanUnavailableError):
+                    with self.assertRaises(planning.PlanUnavailableError):
                         asyncio.run(proposed)
                 else:
                     self.assertEqual(PLAN, asyncio.run(proposed))
