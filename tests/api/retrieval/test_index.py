@@ -225,9 +225,12 @@ class IndexBoundaryTests(unittest.TestCase):
                 index.condition_parts("a", row, conditions, area)
 
     def test_map_box_rejects_bad_bounds_and_crossing_the_antimeridian(self):
+        limit = "bbox:139.0000000,30.0000000,149.0000000,40.0000000"
+        self.assertEqual(validate_conditions({"place": limit})["place"], limit)
         values = (
             "179.0000000,-17.0000000,-179.0000000,-16.0000000",
             "-0.0000000,0.0000000,0.0000000,1.0000000",
+            "139.0000000,30.0000000,140.0000000,30.0000000",
             "139.0000000,30.0000000,150.0000000,31.0000000",
             "139.0000000,89.0000000,140.0000000,91.0000000",
             "179.0000000,0.0000000,181.0000000,1.0000000",
@@ -236,6 +239,8 @@ class IndexBoundaryTests(unittest.TestCase):
         for value in values:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_conditions({"place": "bbox:" + value})
+        with self.assertRaisesRegex(ValueError, "unknown administrative"):
+            validate_conditions({"place": "county:99999"})
 
     def test_geographic_hits_fail_if_known_outside_but_keep_unknown(self):
         area = {"place": "near:10002"}
@@ -273,6 +278,7 @@ class IndexBoundaryTests(unittest.TestCase):
             ("timed_out", True),
             ("terminated_early", True),
             ("_shards", {"total": 5, "successful": 4, "failed": 1}),
+            ("_shards", {"total": 5, "successful": 4, "failed": 0}),
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.check_hits({**self.response, key: value})
@@ -917,6 +923,15 @@ class WithdrawnRecallTests(unittest.TestCase):
         for branch in ("lexical", "vector"):
             with self.subTest(branch=branch):
                 self.assertEqual(self.ids[:12], self.recall(client, branch))
+        with patch.object(client, "_search", side_effect=self.search_response):
+            fused, _ = retrieve(
+                client,
+                ["降雨"],
+                {"place": "bbox:120.0000000,23.0000000,121.0000000,24.0000000"},
+                [[0.1] * 768],
+                2,
+            )
+        self.assertEqual([hit.id for hit in fused], [self.ids[0], self.ids[2]])
 
     def test_supplemental_failure_keeps_all_twenty_primary_area_hits(self):
         client = self.area_client(unknown=0, inside=20)

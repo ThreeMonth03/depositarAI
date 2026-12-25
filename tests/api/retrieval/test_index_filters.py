@@ -69,6 +69,9 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(set(projected), set(fields["properties"]))
         self.assertEqual(source, before)
         self.assertEqual(projected["schema"], index.VERSION)
+        self.assertEqual(projected["catalog"], "a" * 64)
+        for name in ("start_lo", "start_hi", "end_lo", "end_hi"):
+            self.assertEqual(fields["properties"][name], {"type": "integer"})
 
     def test_literal_extensions_are_one_exact_keyword_field(self):
         properties = index.mapping()["properties"][index.FIELD]["properties"]
@@ -472,6 +475,7 @@ class IndexFilterTests(unittest.TestCase):
             *args, branch="vector", vector=[0.1] * 768, dataset_filter=clause
         )
         nested = vector["query"]["bool"]["must"][0]["nested"]
+        self.assertEqual(nested["score_mode"], "max")
         for filt in (
             lexical["query"]["bool"]["filter"][0],
             nested["query"]["knn"][index.VECTOR_FIELD]["filter"],
@@ -680,8 +684,11 @@ class IndexFilterTests(unittest.TestCase):
 
     def test_user_text_is_not_query_dsl(self):
         query = compiler.retrieval_query(
-            "水質 OR role:admin", {}, "a" * 64, branch="lexical"
+            "水質 OR river-bank", {}, "a" * 64, branch="lexical"
         )
+        match = query["query"]["bool"]["must"][0]["multi_match"]
+        self.assertEqual(match["query"], "水質 or river bank")
+        self.assertEqual(match["operator"], "or")
         self.assertNotIn("query_string", str(query))
         self.assertEqual(query["_source"], ["dataset_id", "url", "title"])
         self.assertNotIn("script", str(query))

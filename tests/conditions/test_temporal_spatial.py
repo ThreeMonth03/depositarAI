@@ -383,18 +383,15 @@ class DateTests(unittest.TestCase):
 class ConditionTests(unittest.TestCase):
     def test_bbox_boundary_and_missing(self):
         query = {"bbox": [120, 23, 121, 24]}
-        self.assertEqual(
-            classify(
-                project(condition_document(bbox=[121, 24, 122, 25])), query
-            ),
-            "match",
-        )
-        self.assertEqual(
-            classify(
-                project(condition_document(bbox=[121.1, 24, 122, 25])), query
-            ),
-            "outside",
-        )
+        for box, expected in (
+            ([121, 24, 122, 25], "match"),
+            ([119, 22, 120, 23], "match"),
+            ([121.1, 24, 122, 25], "outside"),
+            ([119, 22, 120, 22.9], "outside"),
+        ):
+            with self.subTest(box=box):
+                meta = project(condition_document(bbox=box))
+                self.assertEqual(classify(meta, query), expected)
         self.assertEqual(
             classify(project(condition_document()), query), "unknown"
         )
@@ -427,6 +424,8 @@ class ConditionTests(unittest.TestCase):
             (formats(["PDF", "CSV"], mode="all"), ["CSV", ""], "unknown"),
             (formats(exclude=["ZIP"]), ["CSV", "PDF"], "match"),
             (formats(exclude=["ZIP"]), ["CSV", "ZIP"], "outside"),
+            (formats(exclude=["ZIP", "PDF"]), ["CSV", "ZIP"], "outside"),
+            (formats(exclude=["ZIP", "PDF"]), ["CSV", ""], "unknown"),
             (formats(exclude=["ZIP"]), ["CSV", ""], "unknown"),
             (formats(exclude=["ZIP"]), ["CSV", "URL"], "unknown"),
             (formats(exclude=["ZIP"]), ["RAR、.CSV、.PDF"], "unknown"),
@@ -512,10 +511,11 @@ class ConditionTests(unittest.TestCase):
             {"time": {"start": "2025", "end": "2020"}},
             {"time": {"start": "2020", "end": "2021", "operator": "OR"}},
             {"formats": []},
-            {"formats": ["PDF"] * 2},
-            {"formats": ["PDF", "CSV", "XLSX", "ZIP", "JSON"]},
-            {"formats": ["*"]},
-            {"formats": [True]},
+            {"formats": formats(["PDF"] * 2)},
+            {"formats": formats(["PDF", "CSV", "XLSX", "ZIP", "JSON"])},
+            {"formats": formats(["*"])},
+            {"formats": formats([True])},
+            {"formats": formats(["PDF", "CSV"], exclude=["CSV"])},
             {"formats": "PDF"},
             {"bbox": [1, 2]},
         ]
