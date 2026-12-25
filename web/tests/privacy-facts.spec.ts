@@ -27,9 +27,19 @@ const policy: TracePolicy = {
   ai_services: { answer: null, scope: null },
 };
 const locales = ["zh-TW", "en"] as const;
-const features = { ai_summary: true, catalog_file: true, public_entry: true };
+const features = {
+  ai_summary: true,
+  catalog_file: true,
+  public_entry: true,
+  sharing: true,
+};
 const withoutSummary = { features: { ...features, ai_summary: false } };
 const withoutEntry = { features: { ...features, public_entry: false } };
+const withoutSharing = {
+  features: { ...features, sharing: false },
+  available: false,
+  unavailable_reason: "unavailable" as const,
+};
 
 // Each name is a sentence that visitors can rely on, in either language. If
 // one goes or moves, this list has to say so. privacy-promises.ts has the words
@@ -201,6 +211,24 @@ const sites: Record<string, Site> = {
       "country-counts country-totals-only": "",
     },
   },
+  "where nobody can share a search": {
+    answer: withoutSharing,
+    instead: {
+      "deletion shared-record-can-go": "",
+      "test-records ordinary-record-anyway": "",
+      "test-records one-shared-search": "",
+      "test-records shared-record-deleted-when-over": "",
+      "test-records delete-while-active": "",
+      "test-records delete-by-mail": "",
+    },
+  },
+  "that can’t offer to share a search now": {
+    answer: { ...withoutSharing, features },
+    instead: {
+      "test-records ordinary-record-anyway":
+        "test-records sharing-is-off,test-records ordinary-record-anyway",
+    },
+  },
   "that doesn’t know who answers": {
     answer: { ai_services: undefined },
     instead: servicesUnknown,
@@ -258,8 +286,9 @@ for (const [site, { answer, instead = {}, unknown = 0 }] of Object.entries(
         .filter(Boolean);
       expect(shown).toEqual(expected);
       await expect(page.locator('[data-value="unknown"]')).toHaveCount(unknown);
+      const mails = expected.includes("test-records delete-by-mail") ? 3 : 2;
       await expect(page.locator('a[href^="mailto:"]')).toHaveCount(
-        expected.includes("essentials operator") ? 3 : 0,
+        expected.includes("essentials operator") ? mails : 0,
       );
       const lost = await page
         .locator('main a[href^="#"]')
@@ -340,6 +369,20 @@ for (const locale of locales) {
         answer ? [[question[0], answer, question[1]]] : [],
       );
     }
+  });
+
+  test(`a site without shared searches doesn’t speak of them in ${locale}`, async ({
+    page,
+  }) => {
+    await openPage(page, withoutSharing, locale);
+    const texts = [
+      await page.locator("main").innerText(),
+      ...(await page.locator("details").allTextContents()),
+    ].join();
+    expect(texts).toContain(locale === "en" ? "Redis" : "搜尋的編號。");
+    expect(texts).not.toMatch(
+      /Help improve search|shared? (a )?record|share (a|one) search|agree|opt in|協助改進|提供(搜尋)?紀錄|自願|同意/i,
+    );
   });
 
   test(`without a public entry, the page speaks of no check in ${locale}`, async ({

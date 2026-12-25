@@ -94,6 +94,7 @@ def read_features(environment):
         "ai_summary": switch(environment, "WEB_AI_SUMMARY", "1"),
         "catalog_file": switch(environment, "WEB_CATALOG_FILE", "1"),
         "public_entry": switch(environment, "WEB_PUBLIC_ENTRY", "1"),
+        "sharing": switch(environment, "WEB_SHARING", "1"),
     }
     return {} if all(features.values()) else {"features": features}
 

@@ -6,6 +6,7 @@ const all: Features = {
   ai_summary: true,
   catalog_file: true,
   public_entry: true,
+  sharing: true,
 };
 
 /** What this site has of the parts that a site can do without. */

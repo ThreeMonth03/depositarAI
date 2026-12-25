@@ -74,9 +74,13 @@ export function counted<T>(
   return [metrics, countries];
 }
 
-/** Leave out what only a site with the public entry has. */
-export const atEntry = <T>({ features }: Facts, part: T): T[] =>
-  features.public_entry ? [part] : [];
+/** Leave out what only a site with this feature has. */
+const onlyWith =
+  (feature: keyof Features) =>
+  <T>({ features }: Facts, part: T): T[] =>
+    features[feature] ? [part] : [];
+export const atEntry = onlyWith("public_entry");
+export const ifShared = onlyWith("sharing");
 
 /** Read the answer of the website, or null if there is none. */
 export function readFacts(policy: TracePolicy | null): Facts {

@@ -46,6 +46,7 @@ so that no sentence there becomes wrong because of a setting:
 | Whether there is an AI summary | `models.reranker.enabled` in the same values |
 | Whether visitors can download the catalog file | `inputs.catalogDownload` in the same values |
 | Whether there are a human check with its cookies, limits for each visitor and blocks | `publicEntry.enabled` in the same values |
+| Whether visitors can [share a search](#let-visitors-share-a-search) | `trace.enabled` in the same values |
 | Whether it counts countries | It does if `collectCountry` is on there, and also if `observability_access` is on. With addresses in the logs, the monitoring counts the countries from them. |
 
 If this ConfigMap is missing, the page says that it can't show the periods at the moment, or
@@ -311,7 +312,10 @@ asks for it.
 If the log of the service says `trace_prune_skipped`, a folder has something in it that isn't from
 the website, or has other rights than it should. Until you repair that, no new searches are stored.
 Look at the folder within the hour, and delete the record when its time is over or if you can't
-tell. When you turn the sharing off, leave the timer on until the folder is empty.
+tell.
+
+When you turn the sharing off, the pages don't mention it any more. Leave the timer on until the
+folder is empty, and until then delete a record if somebody asks for it.
 
 ## Set up the deletion
 

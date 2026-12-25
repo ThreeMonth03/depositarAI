@@ -398,6 +398,8 @@ class PublicFeatures(PublicModel):
     catalog_file: bool
     # The human check, the cookies and the limits for each visitor.
     public_entry: bool
+    # Visitors can agree that a search is recorded in full.
+    sharing: bool
 
 
 class PublicTracePolicy(PublicTraceMetadata):

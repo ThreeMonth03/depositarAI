@@ -327,7 +327,12 @@ test("the address of a section that this site lacks opens its group", async ({
     operator,
     records: { raw_questions: false, addresses: false, monitoring: null },
     ai_services: { answer: null, scope: null },
-    features: { ai_summary: true, catalog_file: true, public_entry: false },
+    features: {
+      ai_summary: true,
+      catalog_file: true,
+      public_entry: false,
+      sharing: false,
+    },
   };
   await page.route("**/trace-policy.json", (route) =>
     route.fulfill({ json: policy }),
@@ -346,6 +351,15 @@ test("the address of a section that this site lacks opens its group", async ({
     await expect(currentTab(page)).toHaveText("完整清單");
     await expect(page.locator("h2#all-data")).toBeVisible();
     await expect(page.locator(`h2#${section}`)).toHaveCount(0);
+  }
+  // The rules for deleting are on the first tab.
+  for (const old of ["/privacy#test-records", "/help#test-records"]) {
+    await page.goto("about:blank");
+    await page.goto(old);
+    await expect(page).toHaveURL("/privacy#test-records");
+    await expect(currentTab(page)).toHaveText("重點");
+    await expect(page.locator(".page-tabs a")).toHaveText(["重點", "完整清單"]);
+    await expect(page.locator("h2#deletion")).toBeVisible();
   }
 });
 

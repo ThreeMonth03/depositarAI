@@ -15,7 +15,7 @@ from depositarai.website_backend.visitor_data import (
     read_services,
 )
 from tests.deployment.k3s.test_chart import CHART, NAMESPACE, helm
-from tests.deployment.k3s.test_models import outside, setting
+from tests.deployment.k3s.test_models import SITE, outside, setting
 from tests.deployment.k3s.test_my_site import START
 from tests.deployment.observability.test_chart import render as monitoring
 
@@ -205,6 +205,12 @@ def test_the_website_learns_what_the_logs_keep(option, values):
     assert tuple(variables[name] for name in SWITCHES) == values
 
 
+def lacking(*options):
+    _, _, variables = website(*options)
+    found = read_features(variables).get("features", {})
+    return {name for name, present in found.items() if not present}
+
+
 @pytest.mark.parametrize(
     ("options", "lacks"),
     [
@@ -213,17 +219,22 @@ def test_the_website_learns_what_the_logs_keep(option, values):
         (("--set-string", "inputs.catalogDownload="), {"catalog_file"}),
         (("--set", "inputs.catalogDownload=null"), {"catalog_file"}),
         (
-            ("--set", "publicEntry.enabled=false,route.enabled=false"),
+            (
+                "--set",
+                "publicEntry.enabled=false,cutover.office.enabled=false",
+            ),
             {"public_entry"},
         ),
-        # The fixture names a volume with the file.
-        (START, {"ai_summary", "public_entry"}),
+        (("--set", "trace.enabled=false"), {"sharing"}),
     ],
 )
 def test_the_website_learns_what_the_site_lacks(options, lacks):
-    _, _, variables = website(*options)
-    found = read_features(variables).get("features", {})
-    assert {name for name, present in found.items() if not present} == lacks
+    assert lacking(*SITE, *options) == lacks
+
+
+def test_a_site_starts_with_few_features():
+    # The fixture names a volume with the file.
+    assert lacking(*START) == {"ai_summary", "public_entry", "sharing"}
 
 
 def test_the_website_reads_the_days_that_the_monitoring_writes(tmp_path):

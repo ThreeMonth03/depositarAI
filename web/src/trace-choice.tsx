@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef } from "react";
 
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { consentVersion } from "./api/endpoints";
+import { featuresOf } from "./features";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { besideSearch, siteHref } from "./site-chrome";
@@ -70,7 +71,10 @@ export function TraceChoice({
   if (!policy) return null;
   const canShare =
     policy.available && !!policy.notice_versions?.includes(consentVersion);
-  const unavailable = !policy.available && policy.unavailable_reason;
+  const unavailable =
+    featuresOf(policy).sharing &&
+    !policy.available &&
+    policy.unavailable_reason;
   if ((!canShare || hasSession) && !hasTrace && !error && !unavailable)
     return null;
   const showChoice = canShare || hasTrace || error;

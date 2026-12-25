@@ -1606,12 +1606,17 @@
         "public_entry": {
           "title": "Public Entry",
           "type": "boolean"
+        },
+        "sharing": {
+          "title": "Sharing",
+          "type": "boolean"
         }
       },
       "required": [
         "ai_summary",
         "catalog_file",
-        "public_entry"
+        "public_entry",
+        "sharing"
       ],
       "title": "PublicFeatures",
       "type": "object"

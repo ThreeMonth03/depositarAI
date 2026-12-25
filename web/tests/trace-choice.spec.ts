@@ -30,6 +30,7 @@ async function installAPI(page: Page) {
       noticeVersion,
     ] as TracePolicy["notice_versions"],
     unavailableReason: undefined as TracePolicy["unavailable_reason"],
+    features: undefined as TracePolicy["features"],
     operator: { name: "Example Operator", email: "privacy@example.test" },
     storeDown: "",
     expires: 1800,
@@ -59,6 +60,7 @@ async function installAPI(page: Page) {
     retention_days: 3,
     operator: state.operator,
     unavailable_reason: state.unavailableReason,
+    features: state.features,
   });
   await page.route("**/trace-policy.json", (route) =>
     route.fulfill({ json: policy() }),
@@ -276,6 +278,26 @@ test("public panel explains why capture is unavailable and searches without cons
   await expect(choice(page)).toHaveCount(0);
   await submit(page);
   await expect(completedReplies(page)).toHaveCount(1);
+  expect(state.sessionBodies).toEqual([{}]);
+});
+
+test("a site where nobody can share a search has no panel for it", async ({
+  page,
+}) => {
+  const state = await installAPI(page);
+  state.access = anonymousAccess;
+  state.available = false;
+  state.unavailableReason = "unavailable";
+  state.features = {
+    ai_summary: true,
+    catalog_file: true,
+    public_entry: true,
+    sharing: false,
+  };
+  await page.goto("/");
+  await submit(page);
+  await expect(completedReplies(page)).toHaveCount(1);
+  await expect(page.locator(".trace-choice")).toHaveCount(0);
   expect(state.sessionBodies).toEqual([{}]);
 });
 

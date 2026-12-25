@@ -4,7 +4,7 @@ import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
-import { atEntry, counted, providers } from "./facts";
+import { atEntry, counted, ifShared, providers } from "./facts";
 import { withNames } from "./names";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
@@ -114,15 +114,17 @@ const deletion = (facts: Facts) => ({
           </>
         )}
       />
-      <p data-promise="shared-record-can-go">
-        如果你同意「協助改進搜尋」，我們會另外保存該次搜尋的原文
-        {facts.sharing && (
-          <>
-            ，最長 <SharedDays days={facts.sharing.days} />
-          </>
-        )}
-        。這份紀錄可以要求刪除。
-      </p>
+      {facts.features.sharing && (
+        <p data-promise="shared-record-can-go">
+          如果你同意「協助改進搜尋」，我們會另外保存該次搜尋的原文
+          {facts.sharing && (
+            <>
+              ，最長 <SharedDays days={facts.sharing.days} />
+            </>
+          )}
+          。這份紀錄可以要求刪除。
+        </p>
+      )}
     </>
   ),
 });
@@ -398,11 +400,11 @@ function dataRows(facts: Facts): ReactNode[][] {
       "不保存在網站上",
       "取得連結的人",
     ],
-    [
+    ...ifShared(facts, [
       <a href="#test-records">自願提供的搜尋紀錄</a>,
       facts.sharing ? <SharedDays days={facts.sharing.days} /> : "目前無法顯示",
       "獲准的維護者",
-    ],
+    ]),
     ...atEntry(facts, [
       <a href="#cookies">人機驗證與 Cookie</a>,
       <>
@@ -505,7 +507,7 @@ function masked(keepsOriginals: Facts["keepsOriginals"]) {
   );
 }
 
-const activeSearch = {
+const activeSearch = ({ features }: Facts) => ({
   id: "sessions",
   heading: "進行中的搜尋",
   content: (
@@ -520,7 +522,8 @@ const activeSearch = {
       </p>
       <Details label="伺服器的存放方式">
         <p>
-          伺服器也會暫存搜尋的編號，以及你是否同意提供紀錄。這些資料存放在私有的
+          伺服器也會暫存搜尋的編號
+          {features.sharing && "，以及你是否同意提供紀錄"}。這些資料存放在私有的
           Redis 資料庫，只有你自己的瀏覽器可以取用你的搜尋。
         </p>
         <p>
@@ -530,7 +533,7 @@ const activeSearch = {
       </Details>
     </>
   ),
-};
+});
 
 const services = ({ services: known, operator: contact }: Facts) => ({
   id: "ai-services",

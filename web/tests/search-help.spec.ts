@@ -153,7 +153,12 @@ test("the help page leads to the catalog file and to its instructions", async ({
 test("help leaves out the summary and the file of a site without them", async ({
   page,
 }) => {
-  const features = { ai_summary: true, catalog_file: true, public_entry: true };
+  const features = {
+    ai_summary: true,
+    catalog_file: true,
+    public_entry: true,
+    sharing: true,
+  };
   const open = async (lacks: Partial<typeof features>) => {
     await page.route("**/api/access", (route) =>
       route.fulfill({

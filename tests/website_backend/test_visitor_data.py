@@ -73,6 +73,7 @@ def test_the_operator_reaches_the_page_and_the_consent(monkeypatch):
         ("WEB_AI_SUMMARY", "geheim"),
         ("WEB_CATALOG_FILE", "geheim"),
         ("WEB_PUBLIC_ENTRY", "geheim"),
+        ("WEB_SHARING", "geheim"),
     ],
 )
 def test_a_wrong_setting_is_named_without_its_text(monkeypatch, name, value):
@@ -148,6 +149,7 @@ def test_both_pages_learn_what_the_site_lacks(monkeypatch, path):
         "ai_summary": True,
         "catalog_file": True,
         "public_entry": True,
+        "sharing": True,
     }
     for name in everything:
         with monkeypatch.context() as patch:

@@ -39,6 +39,7 @@ export type Summary = string | null;
 export type AiSummary = boolean;
 export type CatalogFile = boolean;
 export type PublicEntry = boolean;
+export type Sharing = boolean;
 export type DeletionContact = string;
 export type UnavailableReason = "unavailable" | "deletion_contact_missing";
 export type Start = string;
@@ -454,6 +455,7 @@ export interface PublicFeatures {
   ai_summary: AiSummary;
   catalog_file: CatalogFile;
   public_entry: PublicEntry;
+  sharing: Sharing;
 }
 export interface PublicSiteNotice {
   start: Start;

@@ -4,7 +4,7 @@ import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
-import { atEntry, counted, providers } from "./facts";
+import { atEntry, counted, ifShared, providers } from "./facts";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
 import {
@@ -124,16 +124,18 @@ const deletion = (facts: Facts) => ({
           </>
         )}
       />
-      <p data-promise="shared-record-can-go">
-        If you agree to “Help improve search”, we also save the original words
-        of that search
-        {facts.sharing && (
-          <>
-            , for up to <SharedDays days={facts.sharing.days} />
-          </>
-        )}
-        . You can ask us to delete this record.
-      </p>
+      {facts.features.sharing && (
+        <p data-promise="shared-record-can-go">
+          If you agree to “Help improve search”, we also save the original words
+          of that search
+          {facts.sharing && (
+            <>
+              , for up to <SharedDays days={facts.sharing.days} />
+            </>
+          )}
+          . You can ask us to delete this record.
+        </p>
+      )}
     </>
   ),
 });
@@ -454,7 +456,7 @@ function dataRows(facts: Facts): ReactNode[][] {
       "Not kept on the site",
       "Whoever has the link",
     ],
-    [
+    ...ifShared(facts, [
       <a href="#test-records">Shared records of a search</a>,
       facts.sharing ? (
         <SharedDays days={facts.sharing.days} />
@@ -462,7 +464,7 @@ function dataRows(facts: Facts): ReactNode[][] {
         "can’t be shown at the moment"
       ),
       "Maintainers with permission",
-    ],
+    ]),
     ...atEntry(facts, [
       <a href="#cookies">Human check and cookies</a>,
       <>
@@ -574,7 +576,7 @@ function masked(keepsOriginals: Facts["keepsOriginals"]) {
   );
 }
 
-const activeSearch = {
+const activeSearch = ({ features }: Facts) => ({
   id: "sessions",
   heading: "The active search",
   content: (
@@ -592,9 +594,10 @@ const activeSearch = {
       </p>
       <Details label="How the server stores it">
         <p>
-          The server also holds the IDs of the search, and whether you agreed to
-          share a record. All of this is in a private Redis database, and only
-          your own browser can use your search.
+          The server also holds the IDs of the search
+          {features.sharing && ", and whether you agreed to share a record"}.
+          All of this is in a private Redis database, and only your own browser
+          can use your search.
         </p>
         <p>
           Redis has a second copy in a file on disk. When it works normally, it
@@ -603,7 +606,7 @@ const activeSearch = {
       </Details>
     </>
   ),
-};
+});
 
 const services = ({ services: known, operator: contact }: Facts) => ({
   id: "ai-services",

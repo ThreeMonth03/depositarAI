@@ -1,6 +1,6 @@
 import type { PageGroup, Section } from "../tabbed-page";
 import type { Facts } from "./facts";
-import { atEntry, counted } from "./facts";
+import { atEntry, counted, ifShared } from "./facts";
 
 type Text = (facts: Facts) => Section;
 
@@ -15,7 +15,7 @@ export type Texts = {
   sharing: Text;
   allData: Text;
   searchEvents: Text;
-  activeSearch: Section;
+  activeSearch: Text;
   services: Text;
   searchLinks: Section;
   cookies: Section;
@@ -40,7 +40,10 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
         texts.processing(facts),
       ],
     },
-    { label: texts.tabs.sharing, sections: [texts.sharing(facts)] },
+    ...ifShared(facts, {
+      label: texts.tabs.sharing,
+      sections: [texts.sharing(facts)],
+    }),
     {
       label: texts.tabs.allData,
       // Not every site has these sections, but old links name them.
@@ -55,7 +58,7 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
       sections: [
         texts.allData(facts),
         texts.searchEvents(facts),
-        texts.activeSearch,
+        texts.activeSearch(facts),
         ...(facts.services === null ? [] : [texts.services(facts)]),
         texts.searchLinks,
         ...atEntry(facts, texts.cookies),
