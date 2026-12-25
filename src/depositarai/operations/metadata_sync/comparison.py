@@ -43,6 +43,11 @@ def _search_conditions(bundle, identifier):
     # as isopen. Normalize the extent before comparing or approving it.
     values = dict(found)
     values["extent"] = _extent_key(found.get("extent", spatial.UNKNOWN))
+    # The digest of an approval is written as JSON, which has no dates.
+    values["dated_versions"] = tuple(
+        (day.isoformat(), *version)
+        for day, *version in found.get("dated_versions", ())
+    )
     return values
 
 

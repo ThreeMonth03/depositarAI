@@ -1469,6 +1469,12 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertFalse(report["promotion_allowed"])
 
     def test_filter_changes_without_document_changes_require_review(self):
+        dated = {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "name": "release-20241001.csv",
+            "format": "CSV",
+        }
+        self.rows[0]["resources"] = [dated]
         file = {"id": "file", "format": "PDF", "url": "https://example.org/a"}
         self.rows[1]["resources"] = [file]
         first = self.sync()
