@@ -48,6 +48,8 @@ async function stubVerification(
 }
 
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
+const retryButton = (page: Page) =>
+  page.getByRole("button", { name: "重新驗證", exact: true });
 
 async function search(page: Page, query: string) {
   await input(page).fill(query);
@@ -178,7 +180,7 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
   expect(
     await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
   ).toBeNull();
-  await page.getByRole("button", { name: "重新驗證", exact: true }).click();
+  await retryButton(page).click();
   await expect.poll(() => turns.length).toBe(3);
   await expect(page.locator(".assistant")).toHaveCount(1);
   await expect(page.locator(".assistant")).toContainText(replyMessage);
@@ -386,12 +388,73 @@ test("new search cancels an imminent verification and forgets the refused query"
   await page.getByRole("button", { name: /新搜尋/ }).click();
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("");
+  await expect(retryButton(page)).toHaveCount(0);
   await page.clock.runFor(2000);
   expect(visits).toEqual([]);
   expect(turns).toEqual(["取消的河川水質查詢"]);
   expect(
     await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
   ).toBeNull();
+});
+
+test("a new search that fails keeps the check, but no longer sends the question", async ({
+  page,
+}) => {
+  const visits = await stubVerification(page);
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 502 })
+      : session(route, "verification-test"),
+  );
+  const turns: string[] = [];
+  await page.route("**/api/turn", (route) => {
+    turns.push(route.request().postDataJSON().query);
+    return requireVerification(route);
+  });
+  await page.goto("/");
+  // A second check soon after the first one waits for a click.
+  await page.evaluate(
+    (key) => sessionStorage.setItem(key, String(Date.now())),
+    cooldownKey,
+  );
+  await search(page, "河川水質");
+  await expect(retryButton(page)).toBeVisible();
+  const refused = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  await page.getByRole("button", { name: /新搜尋/ }).click();
+  expect((await refused).status()).toBe(502);
+  expect(visits).toEqual([]);
+
+  await retryButton(page).click();
+  await expect.poll(() => visits).toEqual(["/verify"]);
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("河川水質");
+  expect(turns).toEqual(["河川水質"]);
+});
+
+test("a search by hand ends the notice about a failed verification", async ({
+  page,
+}) => {
+  await stubVerification(page, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "text/html; charset=utf-8",
+      body: '<a href="/">回到搜尋</a>',
+    }),
+  );
+  const turns = await refuseFirstSession(page);
+  await page.goto("/");
+  await search(page, "河川水質");
+  await page.getByRole("link", { name: "回到搜尋" }).click();
+  await expect(retryButton(page)).toBeVisible();
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await expect(page.locator(".assistant")).toContainText(replyMessage);
+  await expect(retryButton(page)).toHaveCount(0);
+  expect(turns).toEqual(["河川水質"]);
 });
 
 test("a new blank search can verify automatically after an interrupted conversation", async ({
@@ -422,9 +485,7 @@ test("a new blank search can verify automatically after an interrupted conversat
   await search(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   await search(page, "放棄這個追問");
-  await expect(
-    page.getByRole("button", { name: "重新驗證", exact: true }),
-  ).toBeVisible();
+  await expect(retryButton(page)).toBeVisible();
   expect(visits).toEqual([]);
   await page.getByRole("button", { name: /新搜尋/ }).click();
   await expect.poll(() => visits).toEqual(["/verify"]);
@@ -471,7 +532,7 @@ test("retrying a failed verification preserves the edited draft for manual submi
 
   await input(page).fill(edited);
   const succeeded = page.waitForResponse("**/verify");
-  await page.getByRole("button", { name: "重新驗證", exact: true }).click();
+  await retryButton(page).click();
   expect((await succeeded).status()).toBe(302);
   await expect(page).toHaveURL(/\/$/);
   await expect(input(page)).toBeEnabled();
@@ -549,9 +610,7 @@ test("returning quickly still restores a draft when the access check refuses", a
   );
   await page.goto("/");
   await search(page, "尚未通過的草稿");
-  await expect(
-    page.getByRole("button", { name: "重新驗證", exact: true }),
-  ).toBeVisible();
+  await expect(retryButton(page)).toBeVisible();
   await expect(input(page)).toHaveValue("尚未通過的草稿");
   expect(turns).toEqual([]);
   expect(visits).toEqual(["/verify"]);
@@ -585,7 +644,7 @@ for (const blocked of ["storage disabled", "query write quota"]) {
     await page.goto("/");
     await search(page, "這次查詢不能遺失");
     const warning = page.getByText("無法暫存這次的查詢，驗證後請重新輸入");
-    const retry = page.getByRole("button", { name: "重新驗證", exact: true });
+    const retry = retryButton(page);
     if (blocked === "storage disabled") await retry.click();
     await expect(warning).toBeVisible();
     expect(visits).toEqual([]);
