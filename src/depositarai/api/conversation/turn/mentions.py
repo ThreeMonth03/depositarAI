@@ -627,9 +627,12 @@ def _joined(first, between, last):
 
 
 def _envelope(dates):
-    """Return the outer endpoints: 2018 到 2012 means 2012 to 2018."""
-    first = min(dates, key=lambda item: date_bounds(item.values[0])[0])
-    last = max(dates, key=lambda item: date_bounds(item.values[1])[1])
+    """Let the last date set the end unless the chain goes back in time."""
+    starts = [date_bounds(item.values[0])[0] for item in dates]
+    first = dates[starts.index(min(starts))]
+    last = dates[-1]
+    if date_bounds(last.values[1])[1] < max(starts):
+        last = max(dates, key=lambda item: date_bounds(item.values[1])[1])
     return first.values[0], last.values[1]
 
 
