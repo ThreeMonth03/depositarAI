@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from depositarai.api.shared.config import Settings
+from depositarai.eligibility import CONTAINER_ROOT
 
 
 class SettingsTests(unittest.TestCase):
@@ -23,6 +24,14 @@ class SettingsTests(unittest.TestCase):
             (4, 1, 2),
             (settings.turn_slots, settings.scope_slots, settings.answer_slots),
         )
+
+    def test_release_defaults_and_explicit_reranking(self):
+        defaults = self.settings()
+        self.assertFalse(defaults.rerank_enabled)
+        self.assertEqual(defaults.rerank_candidates, 10)
+        self.assertEqual(defaults.eligibility_root, CONTAINER_ROOT)
+        enabled = self.settings(SEARCH_API_RERANK_ENABLED="1")
+        self.assertTrue(enabled.rerank_enabled)
 
     def test_a_wrong_variable_is_named_without_its_text(self):
         number = "expected a whole number from 1 to "
