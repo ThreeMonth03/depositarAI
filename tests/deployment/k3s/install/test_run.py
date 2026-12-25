@@ -111,7 +111,7 @@ class Machine:
         if words[0] == "openssl" and "-days" in words:
             place = words.index("-days") + 1
             words[place] = str(int(words[place]) + self.days)
-        if words[0] in {"openssl", "kubeconform"} or "template" in words:
+        if {"openssl", "kubeconform", "template", sys.executable} & {*words}:
             return self.real(words, **options)
         if words[0] == "bash":
             words = words[1:]

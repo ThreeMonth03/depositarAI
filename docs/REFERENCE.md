@@ -18,6 +18,7 @@ variables of the two programs, so you rarely set a variable yourself.
 | `site` | [Your CKAN site](guide/operations/another-ckan-site.md), as five keys or as a text in JSON. Without it, the site searches data.depositar.io. |
 | `storage.folder` | An empty folder of this machine for all data and passwords. The chart then makes the volumes in it. |
 | `models` | [Where the models run](#models) |
+| `agents.folder` | The folder with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site) |
 | `publicEntry.enabled` | `false` until you [open the site to visitors](guide/operations/open-to-visitors.md) |
 | `monitoring` | `false` as long as no monitoring collects the logs. The privacy page says so. |
 | `requests` | The CPU and memory that stay free for each part. A smaller machine needs smaller numbers. |

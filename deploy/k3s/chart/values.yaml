@@ -99,6 +99,11 @@ inputs:
   entryCredentials: ""
   entryTLS: ""
   entryMode: ""
+  agents: ""
+# Your own agents: a folder of this machine with extensions.yaml and your Python
+# files. Only the install command reads it. It fills in the rest from that file:
+# inputs.agents, and for each service the address and the Secret with the key.
+agents: {folder: "", services: {}}
 # Quotas, the protection against bots, and the way in for visitors. Without
 # them, the site answers only through kubectl port-forward on 127.0.0.1:18083.
 publicEntry:

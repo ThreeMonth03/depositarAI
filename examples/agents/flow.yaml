@@ -1,0 +1,7 @@
+services:
+  models:
+    address: https://models.example.org/v1
+    provider: Example Ltd.
+    keySecret: my-models-key
+tools:
+  vote: {class: my_flow.Vote, services: [models]}

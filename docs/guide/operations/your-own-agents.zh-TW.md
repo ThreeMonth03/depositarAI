@@ -258,24 +258,78 @@ class Vote(Tool):
         comment: str
 
     def run(self, request):
+        service = self.services["models"]
         question = f"Say only praise or complaint: {request.comment}"
-        votes = Counter(ask(model, question) for model in MODELS)
+        votes = Counter(ask(service, model, question) for model in MODELS)
         [(word, count)] = votes.most_common(1)
         if count < 2:
             raise ToolError("the three models don't agree")
         return {"comment is": word, "votes": count}
 ```
 
-`ask` 函式會向一個模型送出一次請求，內容請見 [my_flow.py](https://github.com/ThreeMonth03/depositarAI/blob/main/examples/agents/my_flow.py)。
+`ask` 函式會向一個模型送出一次請求，內容請見 [my_flow.py](https://github.com/ThreeMonth03/depositarAI/blob/main/examples/agents/my_flow.py)。位址和金鑰的設定方式，請見下一節。
+
+<a id="ask-another-service"></a>
+## 使用其他服務
+
+**工具會將資料傳送到哪些位址，都必須寫在 `extensions.yaml` 中，** 即使服務由你自己經營也一樣。網站只會為這些服務開放連線，「資料與隱私」頁面也會依此告訴訪客，誰會收到他們輸入的文字。
+
+請將 `services:` 放在檔案開頭。你的檔案已經有 `tools:`，因此只要在它的下方加入 `vote:` 這一行。代理自己的 `tools` 清單中也要加入 `vote`，才能使用這個工具：
+
+```yaml
+services:
+  models:
+    address: https://models.example.org/v1
+    provider: Example Ltd.
+    keySecret: my-models-key
+tools:
+  vote: {class: my_flow.Vote, services: [models]}
+```
+
+| 欄位 | 說明 |
+| --- | --- |
+| `address` | 必須以 `https://` 開頭。私有 IPv4 位址和叢集內的服務除外，例如 `http://ollama.models.svc:11434`。 |
+| `provider` | 服務的經營者，訪客會看到這個名稱。若由你自己經營，請寫 `own`，頁面就不會列出這項服務。 |
+| `keySecret` | Kubernetes 中存放[金鑰](#give-the-files-to-the-site)的 Secret。服務不需要金鑰時可省略。 |
+| 工具的 `services` | 這個工具使用的服務名稱。若有服務沒有任何工具使用，`agents check` 會回報錯誤。 |
+
+在工具中，`self.services["models"].address` 是位址，`self.services["models"].key` 是金鑰。沒有金鑰時，後者是空字串。
+
+在自己的電腦上試用時，請將金鑰存成檔案，檔名由服務名稱加上 `_service_key` 組成，此例為 `models_service_key`：
+
+```sh
+sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_key
+```
 
 <a id="give-the-files-to-the-site"></a>
 ## 將檔案交給網站
 
-搜尋 API 和網站伺服器會以 JSON 格式讀取設定檔，檔案路徑由 `SEARCH_API_EXTENSIONS_FILE` 和 `WEB_EXTENSIONS_FILE` 這兩個變數指定。執行搜尋 API 的環境必須能匯入你的 Python 模組。網站伺服器不會載入這些模組。
+1. 若服務需要金鑰，請存入 Secret。`SITE_NAMESPACE` 的設定方式請見[安裝網站](install.md#set-the-names)：
 
-`install` 的設定目前還沒有對應的欄位，因此只有自行啟動這兩個程式時才能使用代理。相關進度請見 [#1341](https://github.com/ThreeMonth03/depositarAI/issues/1341)。
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" create secret generic my-models-key \
+      --from-file=key="$HOME/my-key.txt"
+    ```
 
-設定檔有錯誤時，搜尋 API 不會啟動，因此請先執行 `agents check`。
+2. 在 `~/my-site.yaml` 中，指定存放 `extensions.yaml` 和 Python 檔案的資料夾：
+
+    ```yaml
+    agents: {folder: /home/me/my-agents}
+    ```
+
+3. 重新執行 `install`：
+
+    ```sh
+    cd ~/depositarAI
+    python3 scripts/depositarai.py install ~/my-site.yaml
+    ```
+
+`install` 會先執行與 `agents check` 相同的檢查，發現錯誤時不會變更任何內容。每次修改資料夾中的檔案後，請重新執行。若要移除代理，請刪除這一行再重新執行。
+
+- **網站會取得直接放在這個資料夾中的檔案，** 總計最多 500 KB。這些檔案只有你能查看，因此存放在 Kubernetes 的 Secret 中。資料夾裡不能再有其他資料夾。檔名以句點開頭的檔案會留在你的電腦上。
+- **你的程式可以匯入 Python 標準函式庫、`pydantic` 和 `depositarai.extension`。** 除此之外，網站沒有其他可以依賴的套件，`install` 也無法加裝。若工具需要其他套件，請自行執行一個裝有該套件的程式，再讓工具將它當成服務使用。`agents check` 會找出檔案開頭的錯誤 `import`。寫在方法中的 `import`，要等到工具執行時才會發現。
+
+若不使用 `install`，而是自行啟動這兩個程式，請用 `SEARCH_API_EXTENSIONS_FILE` 和 `WEB_EXTENSIONS_FILE` 指定 JSON 格式的設定檔，並將 Python 檔案放在同一個資料夾。
 
 <a id="limits"></a>
 ## 限制
@@ -292,10 +346,10 @@ class Vote(Tool):
 <a id="before-visitors-use-it"></a>
 ## 開放給訪客之前
 
-- **你的程式擁有網站的所有權限。** 它可以讀取網站的金鑰，也能連到相同的位址。請只安裝你信任的程式。
+- **你的程式擁有網站的所有權限。** 它可以讀取網站的金鑰，也能連到相同的位址。請只安裝你信任的程式。只要設定了一項網際網路上的服務，你的程式就能連到所有公開位址的同一個連接埠，因為 Kubernetes 無法依主機名稱開放連線。
 - **Python 無法中止執行中的函式。** 時間到了以後，回答會略過這個工具繼續進行，但函式仍在執行。若同一個工具有四次呼叫都沒有結束，在其中一次結束之前，網站不會再啟動它。向其他服務送出請求時，請一律設定時間上限。
 - **每個類別只有一個物件，由所有訪客共用**，而且最多可能有四則訊息同時使用。因此，請勿將單一訊息的資料存放在 `self` 中。
 - **有些程式在執行期間會讓整個網站停住**，例如很慢的正規表達式或非常大量的計算。用盡記憶體的程式也是如此。這類工作請放在獨立的程式中執行，再由工具向它查詢。
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由自訂檢查拒絕。
-- **若工具會將訪客寫的內容送到其他服務，請告知訪客。**「資料與隱私」頁面不知道你有哪些工具。
-<!-- English: 47e98032f324 -->
+- **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
+<!-- English: 3822ebdd0da4 -->

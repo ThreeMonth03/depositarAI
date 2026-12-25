@@ -185,8 +185,7 @@ def _download_embedding(file, folder):
 
 def secret(key, files):
     """Return a Secret for an input of the chart, with these files."""
-    data = {name: b64encode(files[name].read_bytes()) for name in files}
-    data = {name: data[name].decode() for name in data}
+    data = {name: b64encode(text).decode() for name, text in files.items()}
     return {**stored(key.lower(), data), "kind": "Secret"}
 
 
@@ -197,7 +196,9 @@ def objects(folder):
     rows = {"catalogSettings": stored("catalogsettings", settings)}
     for key, paths in SECRETS.items():
         files = [folder / "private" / path for path in paths]
-        rows[key] = secret(key, {file.name: file for file in files})
+        rows[key] = secret(
+            key, {file.name: file.read_bytes() for file in files}
+        )
     return rows
 
 
@@ -205,8 +206,8 @@ def reader(folder, record):
     """Return what the search API needs to read the index of this catalog."""
     work = folder / "build" / record["bundle_id"]
     binding = {BINDING_NAME: (work / BINDING_NAME).read_text()}
-    files = {"api_key": folder / "private/api_key"}
-    files["index_query_password"] = work / SECRET_NAME
+    files = {"api_key": (folder / "private/api_key").read_bytes()}
+    files["index_query_password"] = (work / SECRET_NAME).read_bytes()
     return {
         "queryBinding": stored("querybinding", binding),
         "queryCredentials": secret("queryCredentials", files),

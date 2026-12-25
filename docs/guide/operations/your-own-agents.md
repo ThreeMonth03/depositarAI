@@ -280,8 +280,9 @@ class Vote(Tool):
         comment: str
 
     def run(self, request):
+        service = self.services["models"]
         question = f"Say only praise or complaint: {request.comment}"
-        votes = Counter(ask(model, question) for model in MODELS)
+        votes = Counter(ask(service, model, question) for model in MODELS)
         [(word, count)] = votes.most_common(1)
         if count < 2:
             raise ToolError("the three models don't agree")
@@ -289,19 +290,81 @@ class Vote(Tool):
 ```
 
 The function `ask` sends one request to a model. It is in
-[my_flow.py](https://github.com/ThreeMonth03/depositarAI/blob/main/examples/agents/my_flow.py).
+[my_flow.py](https://github.com/ThreeMonth03/depositarAI/blob/main/examples/agents/my_flow.py). The
+next section says where it gets the address and the key.
+
+## Ask another service
+
+**Name each address that gets data from a tool in `extensions.yaml`,** also if you run the service
+yourself. The site opens its network only for these services, and the page **Data and privacy** tells
+your visitors who gets their words.
+
+Put `services:` at the top of the file. Your file has `tools:` already, so add only the line that
+starts with `vote:` below it. An agent can use the tool as soon as its own list has `vote`, too:
+
+```yaml
+services:
+  models:
+    address: https://models.example.org/v1
+    provider: Example Ltd.
+    keySecret: my-models-key
+tools:
+  vote: {class: my_flow.Vote, services: [models]}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `address` | It needs `https://`, unless it is a private IPv4 address or a service in the cluster, such as `http://ollama.models.svc:11434`. |
+| `provider` | Who runs the service, as your visitors see it. If you run it yourself, write `own`. Then the page doesn't name it. |
+| `keySecret` | The Secret in Kubernetes that has [the key](#give-the-files-to-the-site). Leave it out if the service needs none. |
+| `services` of a tool | The names of the services that this tool uses. `agents check` refuses a service that no tool uses. |
+
+In the tool, `self.services["models"].address` is the address, and `self.services["models"].key` is
+the key. Without a key, it is an empty text.
+
+For a trial on your machine, put the key into a file with the name of the service, here
+`models_service_key`:
+
+```sh
+sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_key
+```
 
 ## Give the files to the site
 
-The search API and the website read the settings file as JSON. The variables
-`SEARCH_API_EXTENSIONS_FILE` and `WEB_EXTENSIONS_FILE` name it. Python must find your modules where
-the search API runs. The website never loads them.
+1. If a service needs a key, store it in a Secret. `SITE_NAMESPACE` is from
+   [Install the site](install.md#set-the-names):
 
-The settings of `install` have no place for this yet, so today you can use agents only if you start
-the two programs yourself. The work on it is in
-[#1341](https://github.com/ThreeMonth03/depositarAI/issues/1341).
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" create secret generic my-models-key \
+      --from-file=key="$HOME/my-key.txt"
+    ```
 
-The search API doesn't start with a wrong settings file. So run `agents check` first.
+2. Name the folder with `extensions.yaml` and your Python files in `~/my-site.yaml`:
+
+    ```yaml
+    agents: {folder: /home/me/my-agents}
+    ```
+
+3. Start `install` again:
+
+    ```sh
+    cd ~/depositarAI
+    python3 scripts/depositarai.py install ~/my-site.yaml
+    ```
+
+`install` first does the same as `agents check`. If that finds a mistake, nothing changes. After each
+change in the folder, start it again. To take the agents out, delete the line and start it again.
+
+- **The site gets the files that lie directly in the folder,** together at most 500 KB. Only you may
+  see them, so Kubernetes keeps them in a Secret. The folder can't have another folder in it. Files
+  whose name starts with a dot stay on your machine.
+- **Your code can import Python's standard library, `pydantic` and `depositarai.extension`.** The site
+  has no other package that you can count on, and `install` can't add one. If a tool needs more, run
+  a program of your own that has it, and let the tool ask it as a service. `agents check` finds a
+  wrong `import` at the top of a file. One inside a method shows only when the tool runs.
+
+If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` and
+`WEB_EXTENSIONS_FILE` name the settings as a JSON file. Your Python files lie beside it.
 
 ## Limits
 
@@ -317,7 +380,8 @@ The search API doesn't start with a wrong settings file. So run `agents check` f
 ## Before visitors use it
 
 - **Your code can do all that the site can.** It can read the keys of the site and reach the same
-  addresses. Install only code that you trust.
+  addresses. Install only code that you trust. With one service on the internet, it can reach all
+  public addresses at the same port, because Kubernetes can't allow a host by its name.
 - **Python can't stop a running function.** After its time, the answer goes on without the tool, but
   the function still runs. When four calls of a tool hang, the site doesn't start it again until one
   of them ends. Give every request to another service a time limit.
@@ -328,5 +392,6 @@ The search API doesn't start with a wrong settings file. So run `agents check` f
   own, and let the tool ask that program.
 - **A result can contain instructions**, for example in a text from the internet. The prompt tells the
   model not to follow them, but nothing else prevents it. Let your check refuse what must not appear.
-- **Tell your visitors** if a tool sends their words to another service. The page **Data and privacy**
-  doesn't know about your tools.
+- **Read your page Data and privacy.** It names your agents, and everybody except you who gets data
+  from their tools. It knows only what stands in `extensions.yaml`. A program of your own that passes
+  the words on to somebody else is such a service too, so name that one as its `provider`.

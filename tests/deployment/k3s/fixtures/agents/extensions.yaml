@@ -1,0 +1,20 @@
+services:
+  maps:
+    address: https://maps.example/v1
+    provider: Example Maps
+    keySecret: maps-key
+  my_own: {address: "http://ollama.models.svc:11434", provider: own}
+tools:
+  place: {class: my_places.Place, services: [maps, my_own]}
+  shout: {class: my_places.Shout}
+agents:
+  places:
+    title: {zh: 地點, en: Places}
+    when: Somebody asks where something is.
+    prompt: You find places.
+    tools: [place]
+  parrot:
+    title: {zh: 鸚鵡, en: Parrot}
+    when: Somebody wants an echo.
+    prompt: You repeat.
+    tools: [shout, catalog_search]

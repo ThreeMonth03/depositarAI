@@ -18,7 +18,7 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
-from depositarai.operations.deployment.install import catalog, inputs
+from depositarai.operations.deployment.install import agents, catalog, inputs
 from depositarai.operations.deployment.refresh.record import API, SLOT
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.commands import (
@@ -29,6 +29,7 @@ from depositarai.operations.deployment.release.commands import (
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,
 )
+from depositarai.secrets import SERVICE_KEY, one_line
 from depositarai.serialization import compact_json, strict_json
 from depositarai.site import read_site
 
@@ -60,8 +61,9 @@ def install(file):
     folder, refresh = values["storage"]["folder"], values["refresh"]["root"]
     _require(folder, "storage.folder must name a folder of this machine")
     folder = Path(folder)
+    own = agents.read(values["agents"]["folder"])
     with private_io.locked_directory(folder) as lock:
-        made = _prepare(folder, values)
+        made = _prepare(folder, values, *own)
         manifest = made["identity"]["embeddingManifest"]
         if refresh:
             known = catalog.read(folder, catalog.RECORD)
@@ -125,20 +127,24 @@ def _get(kind, *name) -> Any:
     return strict_json(text) if text else None
 
 
-def _prepare(folder, values):
-    """Check the cluster, store the inputs, and return the values."""
+def _prepare(folder, values, own, services):
+    """Check the cluster, store the inputs, and return the values.
+
+    :param own: the files of the agents, which are one more input
+    """
     nodes = _get("nodes")["items"]
     here = Path("/etc/machine-id").read_text().strip()
     _require(
         [row["status"]["nodeInfo"]["machineID"] for row in nodes] == [here],
         "the cluster must be this one machine, where the files are",
     )
-    keys = {model.get("keySecret") for model in values["models"].values()}
+    others = (*values["models"].values(), *services.values())
+    keys = {other.get("keySecret") for other in others}
     for name in filter(None, keys):
-        settings.secret_key(NAMESPACE, name, "key")
+        _check_key(name)
     _claim(folder, {f"secret/{name}" for name in keys})
     inputs.make_files(folder)
-    objects = inputs.objects(folder) | inputs.lists(NAMESPACE)
+    objects = inputs.objects(folder) | inputs.lists(NAMESPACE) | own
     volumes = {"modelCache": "models", "catalogBundle": "catalog"}
     volumes["catalogDictionary"] = "dictionary"
     manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
@@ -157,8 +163,19 @@ def _prepare(folder, values):
             "nodeName": nodes[0]["metadata"]["name"],
             "refreshSlot": "seed",
         },
+        "agents": {"services": services},
         "inputs": inputs.LISTS | volumes | _store(folder, objects),
     }
+
+
+def _check_key(name):
+    """Refuse a key here that the search API can't read later."""
+    key = settings.secret_key(NAMESPACE, name, "key")
+    try:
+        one_line(key, SERVICE_KEY)
+    except ValueError:
+        words = f"the key in the Secret {name} isn't one word"
+        raise ValueError(words) from None
 
 
 def _claim(folder, keys):
