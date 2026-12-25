@@ -79,17 +79,15 @@ def install(file):
         reader.limits(refresh)
         nightly.require_prepared(folder)
     with private_io.locked_directory(folder) as lock:
-        made = _prepare(folder, values, *own)
-        manifest = made["identity"]["embeddingManifest"]
         revision = require_clean_revision(inputs.ROOT)
         # The site then has its catalog from the nightly refresh.
         refreshed = (folder / STATE).exists()
+        made, restart = _prepare(folder, values, *own, refreshed)
+        manifest = made["identity"]["embeddingManifest"]
         if refreshed:
-            _, ended = _index_certificate()
-            _require(not ended, "the certificate of the index has ended")
             record = catalog.read(folder, nightly.SETTINGS)["seed"]
         else:
-            if _take_back(folder):
+            if restart:
                 # The site runs on if the next one can't start. The names of
                 # the catalog don't matter for this.
                 names = {"queryBinding": "any", "queryCredentials": "any"}
@@ -149,10 +147,11 @@ def _get(kind, *name) -> Any:
     return strict_json(text) if text else None
 
 
-def _prepare(folder, values, own, services):
+def _prepare(folder, values, own, services, refreshed):
     """Check the cluster, store the inputs, and return the values.
 
     :param own: the files of the agents, which are one more input
+    :return: the values and whether the programs must go
     """
     nodes = _get("nodes")["items"]
     here = Path("/etc/machine-id").read_text().strip()
@@ -164,8 +163,11 @@ def _prepare(folder, values, own, services):
     keys = {other.get("keySecret") for other in others}
     keys = {name: _read_key(name) for name in filter(None, keys)}
     owner = _owner(folder, {f"secret/{name}" for name in keys})
+    last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
+    deployed = _take_back(last, refreshed)
     # The certificates can be renewed while a service has a bad day.
-    if values["models"] != _installed_models():
+    installed = _helm("get", "values", RELEASE, "--all") if deployed else {}
+    if values["models"] != installed.get("models"):
         models.check(values["models"], keys)
     _claim(folder, *owner)
     inputs.make_files(folder)
@@ -173,7 +175,7 @@ def _prepare(folder, values, own, services):
     volumes = {"modelCache": "models", "catalogBundle": "catalog"}
     volumes["catalogDictionary"] = "dictionary"
     manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
-    return {
+    made = {
         "prepared": True,
         "identity": {
             "uid": os.getuid(),
@@ -187,13 +189,10 @@ def _prepare(folder, values, own, services):
         "agents": {"services": services},
         "inputs": inputs.LISTS | volumes | _store(folder, objects),
     }
-
-
-def _installed_models():
-    """Return this part of the settings of the site that runs, or nothing."""
-    if not _helm("list", "--filter", f"^{RELEASE}$"):
-        return None
-    return _helm("get", "values", RELEASE, "--all").get("models")
+    restart = bool(last) and (
+        not deployed or _replace_programs(folder, refreshed)
+    )
+    return made, restart
 
 
 def _read_key(name):
@@ -285,25 +284,47 @@ def _helm(action, *words) -> Any:
     return strict_json(_run("helm", SCOPE, action, words, timeout=60))
 
 
-def _take_back(folder):
-    """Undo a release that broke off, and tell if the programs must go."""
+def _take_back(last, refreshed):
+    """Undo a release that broke off and say whether we have a good one."""
     api = _get("service", API)
-    moved = api and api["spec"]["selector"].get(SLOT) != "seed"
-    _require(not moved, "the nightly refresh has lost its refresh.json")
-    last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
-    if not last:
-        return False
-    done = [
-        str(row["revision"])
-        for row in _helm("history", RELEASE)
+    slot = api and api["spec"].get("selector", {}).get(SLOT)
+    if not refreshed and api:
+        _require(
+            slot == "seed", "the nightly refresh has lost its refresh.json"
+        )
+    if last and last[0]["status"] == "deployed":
+        return True
+    history = _helm("history", RELEASE) if last else []
+    good = [
+        int(row["revision"])
+        for row in history
         if row["status"] in ("deployed", "superseded")
     ]
-    if not done:
-        return True
-    if last[0]["status"] != "deployed":
-        _run("helm", SCOPE, "rollback", (RELEASE, done[-1]), timeout=300)
+    if not good:
+        _require(
+            not refreshed,
+            "no good Helm revision for the refreshed site",
+        )
+        return False
+
+    revision = str(max(good))
+    if refreshed:
+        target = _helm("get", "values", RELEASE, "--revision", revision)
+        if slot != target.get("cutover", {}).get("refreshSlot"):
+            # A release first tells Helm the slot of the last refresh. If that
+            # broke off, the next release goes on with it.
+            return True
+    _run("helm", SCOPE, "rollback", (RELEASE, revision), timeout=300)
+    return True
+
+
+def _replace_programs(folder, refreshed):
+    """Check the certificate of the index after any rollback."""
     # Kubernetes never replaces the index while nobody trusts it.
     ca, ended = _index_certificate()
+    if refreshed:
+        _require(not ended, "the certificate of the index has ended")
+        return False
     return ended or ca != (folder / "private" / inputs.INDEX_CA).read_bytes()
 
 

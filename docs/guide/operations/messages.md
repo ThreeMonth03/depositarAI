@@ -27,6 +27,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `the files of the agents have more than … bytes` | Keep large data in a program of your own, and let the tool [ask it as a service](your-own-agents.md#ask-another-service). |
 | `Kubernetes didn't store the …` | The line above it says why. For a Secret there is no such line, because the answer of Kubernetes can contain the passwords. `kubectl auth can-i create secrets --namespace "$SITE_NAMESPACE"` must say `yes`, and `kubectl get --raw /readyz` must say `ok`. Then start again. |
 | `the metadata couldn't be copied` | The word after it is a code. [The catalog](../reference/catalog.md#if-the-download-fails) says what to do. |
+| `no good Helm revision for the refreshed site` | Helm has no state of this site that worked. [Make the catalog anew](install.md#make-the-catalog-anew). |
 | `the release failed` | The lines above it say why. Look for them [in the next table](#a-release-refuses-to-start). If Helm had already begun, [How it ended](release.md#how-it-ended) explains the result. |
 | `helm … failed`, `kubectl … failed` | The line above it says why. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](install.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. If there is no line, the machine was too slow, so start again. |
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |

@@ -107,6 +107,8 @@ class Machine:
         }
         self.owners = {}  # of each label of the namespace
         self.helm = []  # the status of each revision of the release
+        self.saved = {}  # values of earlier revisions
+        self.syncs_slot = False  # a release goes on with this by itself
         self.values = {}
         self.settings = "{}"  # the file of the installed release
         self.asked = []  # the address of each model service that was asked
@@ -202,6 +204,9 @@ class Machine:
         action, *rest = words[3:]
         if action == "get":
             assert rest[:2] == ["values", "depositarai"]
+            if "--revision" in rest:
+                number = int(rest[rest.index("--revision") + 1])
+                return json.dumps(self.saved.get(number, self.values)).encode()
             if "--all" not in rest:
                 return json.dumps(self.values).encode()
             with NamedTemporaryFile("w") as file:
@@ -227,10 +232,10 @@ class Machine:
                 if kind in {"service", "deployment"}:
                     del self.objects[kind, name]
         else:
-            assert (action, self.helm[int(rest[1]) - 1]) == (
-                "rollback",
-                "deployed",
-            )
+            number = int(rest[1])
+            assert action == "rollback"
+            assert self.helm[number - 1] in {"deployed", "superseded"}
+            self.values = self.saved.get(number, self.values)
             self.helm = ["superseded"] * len(self.helm) + ["deployed"]
         return b""
 
@@ -304,7 +309,7 @@ class Machine:
         root = words[4]
         assert (Path(words[6]).parent / STATE).exists() == bool(root)
         # Helm refuses another release while one is pending.
-        assert self.helm[-1:] in ([], ["deployed"])
+        assert self.syncs_slot or self.helm[-1:] in ([], ["deployed"])
         status = "pending-upgrade" if self.helm else "pending-install"
         self.helm.append(status)
         self.before()
@@ -1368,6 +1373,72 @@ def test_only_the_file_count_can_be_zero(machine, refreshed, name):
     )
     refreshed.write_text(text)
     assert f"files.{name}: expected 1 or more" in refused(refreshed, machine)
+
+
+@pytest.mark.parametrize(
+    ("status", "good"),
+    [("pending-upgrade", "deployed"), ("failed", "superseded")],
+)
+def test_a_refreshed_site_goes_back_before_reading_its_settings(
+    machine, folder, refreshed, status, good
+):
+    installed(refreshed)
+    slot = "0123456789abcdef"
+    state = json.loads((folder / STATE).read_text())
+    state["active"]["slot"] = slot
+    inputs.write(folder / STATE, json.dumps(state))
+    service = machine.objects["service", "conversation-api"]
+    service["spec"]["selector"][SLOT] = slot
+    # The release synced the slot before starting the interrupted upgrade.
+    machine.saved[2] = copy.deepcopy(machine.values)
+    machine.saved[3] = copy.deepcopy(machine.values)
+    machine.saved[3]["cutover"]["refreshSlot"] = slot
+    machine.helm = ["superseded", "superseded", good, status]
+    machine.values["inputs"]["catalogTLS"] = "never-stored"
+    machine.programs.clear()
+    as_new(machine)
+
+    installed(refreshed)
+    assert machine.changes.count("rollback") == 1
+    assert "uninstall" not in machine.changes
+    assert len(machine.releases) == 1 and machine.timers
+    assert json.loads((folder / STATE).read_text()) == state
+    commands = [words[3:] for words in machine.programs if words[0] == "helm"]
+    rollback = commands.index(["rollback", "depositarai", "3"])
+    for words in commands[:rollback]:
+        if words[:2] == ["get", "values"]:
+            assert words[3:5] == ["--revision", "3"]
+
+
+def test_the_release_itself_goes_on_with_the_slot_of_the_refresh(
+    machine, folder, refreshed
+):
+    installed(refreshed)
+    slot = "0123456789abcdef"
+    state = json.loads((folder / STATE).read_text())
+    state["active"]["slot"] = slot
+    inputs.write(folder / STATE, json.dumps(state))
+    machine.objects["service", "conversation-api"]["spec"]["selector"] = {
+        SLOT: slot
+    }
+    # The newest good revision still names `seed`, which has no programs.
+    machine.saved[2] = copy.deepcopy(machine.values)
+    machine.helm.append("pending-upgrade")
+    machine.values["cutover"]["refreshSlot"] = slot
+    machine.syncs_slot = True
+    as_new(machine)
+
+    installed(refreshed)
+    assert "rollback" not in machine.changes and len(machine.releases) == 1
+
+
+def test_a_refreshed_site_without_a_good_revision_stops(machine, refreshed):
+    installed(refreshed)
+    machine.helm = ["failed", "pending-upgrade"]
+    as_new(machine)
+    status, _, err = invoke(refreshed)
+    assert status == 1 and "no good Helm revision" in err
+    assert not machine.changes and not machine.releases
 
 
 def test_it_never_moves_the_visitors_of_a_refreshed_site(

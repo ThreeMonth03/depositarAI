@@ -195,8 +195,9 @@ the command stops before it changes anything. It doesn't ask a model that runs i
 
 Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
 catalog, computes the vectors and starts the site. If it stops for any reason, start it again: it
-goes on where it was. The list of images also names parts that your settings turn off. They don't
-start.
+goes on where it was. If it was changing a site that ran, it first goes back to the last good state,
+and then makes the change anew. The list of images also names parts that your settings turn off. They
+don't start.
 
 If you named fields under `site`, it says after the copy how many datasets have a value in each. A
 `WARNING` means that no dataset has one. Then stop it, correct the path, and start it again.
