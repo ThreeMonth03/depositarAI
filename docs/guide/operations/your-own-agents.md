@@ -11,8 +11,10 @@ You add two things for that, and the code of the site stays as it is:
 The base classes are in
 [extension.py](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/extension.py).
 That file is all that your agents and tools may import from the site. It says what each method
-gets and returns. If you want to change the way that a message takes, such as a step before every search, read
-[The steps of a message](../reading-the-code.md) instead.
+gets and returns. If you want to change the way that every message takes, for example with a step of
+your own before the search, read
+[How the search API handles a message](../reading-the-code.md#how-the-search-api-handles-a-message)
+instead.
 
 ## What happens to a message
 
@@ -126,7 +128,7 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 
 | Command | What it does |
 | --- | --- |
-| `agents check extensions.yaml` | Checks the settings, your classes and any flow.yaml beside the settings |
+| `agents check extensions.yaml` | Checks the settings, your classes, and `flow.yaml` if the folder has one |
 | `agents tool extensions.yaml convert '{"length": 3, "unit": "foot"}'` | Uses one tool. Shows what the model reads, and after `page:` what a visitor sees. |
 | `agents ask extensions.yaml "3 feet in metres?"` | Answers a message with your model service |
 | `agents choose extensions.yaml messages.yaml` | Counts how often the model chooses the right agent. `messages.yaml` has a list of messages for each agent, and one for `search`. |

@@ -24,35 +24,95 @@
 
 搜尋 API 不會記住任何事。每個問題都附上目前的主題和條件，搜尋 API 回傳更新後的內容，再由網站伺服器保存。
 
+<a id="how-the-search-api-handles-a-message"></a>
+### 搜尋 API 如何處理一則訊息
+
+一則訊息會經過幾個步驟。[flow.yaml] 依序列出這些步驟，並寫明每個步驟由哪個類別執行，以及每種結果之後接哪個步驟。摘要是另一個請求，因此有自己的清單。
+
+[flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。
+
+若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `Piece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。
+
+以下指令會依照這些檔案畫出流程圖：
+
+```sh
+PYTHONPATH=src python -m depositarai.api.conversation.show_flow
+```
+
+```mermaid
+flowchart TD
+    queue[Queue and deadline] -->|admitted| step_dispatch
+    queue -->|full, first search, skip steps| bypass[PlainSearch]
+    queue -->|full, other request, skip steps| busy[Busy]
+    bypass --> end_reply[Reply]
+    step_dispatch[Dispatch]
+    step_dispatch -->|message · TurnRequest| step_read
+    step_dispatch -->|edit · ConditionEditRequest| step_edit
+    step_read[ReadMessage]
+    step_read -->|read · Read| step_judge
+    step_judge[JudgeMessage<br>asks scope, answer]
+    step_judge -->|judged · Judged| step_agents
+    step_agents[AskAgents<br>asks answer]
+    step_agents -->|answered · TurnResponse| end_reply
+    step_agents -->|refused · TurnResponse| end_reply
+    step_agents -->|search · Judged| step_plan
+    step_plan[PlanSearch<br>asks answer]
+    step_plan -->|refused · TurnResponse| end_reply
+    step_plan -->|about_a_dataset · Question| step_answer
+    step_plan -->|planned · Planned| step_apply
+    step_plan -->|no_plan · NoPlan| step_plain
+    step_answer[AnswerAboutDataset<br>asks answer]
+    step_answer -->|answered · TurnResponse| end_reply
+    step_apply[ApplyPlan]
+    step_apply -->|needs_topic · TurnResponse| end_reply
+    step_apply -->|committed · SearchToRun| step_search
+    step_edit[EditConditions]
+    step_edit -->|edited · SearchToRun| step_search
+    step_search[Search<br>asks answer, embedding, reranker]
+    step_search -->|reply · TurnResponse| end_reply
+    step_plain[PlainSearch]
+    step_plain -->|reply · TurnResponse| end_reply
+    overview[Overview slot and deadline] -->|admitted| summary_collect
+    overview -->|busy| busy
+    summary_reply[Overview reply]
+    summary_collect[CollectRecords]
+    summary_collect -->|records · Records| summary_write
+    summary_write[WriteDrafts<br>asks summary]
+    summary_write -->|incomplete · WorkerReply| summary_reply
+    summary_write -->|drafts · Drafts| summary_check
+    summary_check[CheckSentences]
+    summary_check -->|reply · WorkerReply| summary_reply
+```
+
 ### 從句子到條件
 
-程式先找出句子裡可以作為條件的詞句，並編上號碼：
+`ReadMessage` 找出句子裡可以作為條件的詞句，並編上號碼：
 
 ```text
 1 = 2016 年（時間）   2 = 臺南（地點）   3 = CSV（格式）
 ```
 
-接著由回答模型決定每個號碼的用途，例如 `include` 或 `remove`，並指出主題是「水質」。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
+`PlanSearch` 請回答模型決定每個號碼的用途，例如 `include` 或 `remove`，並指出主題是「水質」。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
-| 搜尋 API 檢查金鑰 | `BoundaryMiddleware` | [middleware.py] |
-| 問題排隊等候處理 | `ConversationEngine.turn` | [engine.py] |
-| 程式找出這些詞句 | `read_mentions` | [mentions.py] |
-| 兩個模型判斷這是不是在找資料 | `classify`、`asks_for` | [scope.py]、[second_opinion.py] |
-| 回答模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py] |
-| 程式依照用途更新搜尋 | `apply_roles` | [apply.py] |
+| `ReadMessage` 找出這些詞句 | `read_mentions` | [mentions.py] |
+| `JudgeMessage` 請兩個模型判斷這是不是在找資料 | `classify`、`asks_for` | [scope.py]、[second_opinion.py] |
+| `PlanSearch` 請回答模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py] |
+| `ApplyPlan` 依照用途更新搜尋 | `apply_roles` | [apply.py] |
 
-後四步由 `ConversationEngine._planned` 依序呼叫。背後的規則請見[問題如何解讀](reference/questions.md)。
+背後的規則請見[問題如何解讀](reference/questions.md)。
 
 ### 從條件到卡片
 
 搜尋 API 同時用兩種方式找資料集：一種比對相同的字詞，一種比對相近的意思。兩份結果合併後，再由重排模型把最合適的排到前面。
 
+在這個例子裡，2016 年和 CSV 是篩選條件，臺南則不是，因為問題沒有說「只要臺南」。臺南的資料集會排在前面，後面仍可能有其他地方的資料集。
+
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
-| 翻譯主題，因為有些資料集只有英文說明 | `topic_forms` | [engine.py] |
-| 開始搜尋 | `execute_search`、`RetrievalEngine.search` | [search.py]、[retrieval engine.py] |
+| 翻譯主題，因為有些資料集只有英文說明 | `topic_forms` | [search.py] |
+| 開始搜尋 | `Search.run`、`RetrievalEngine.search` | [search.py]、[retrieval engine.py] |
 | 在 OpenSearch 同時進行兩種搜尋，並用條件篩選 | `retrieve_with_embedding` | [pipeline.py] |
 | 合併兩份結果 | `_reciprocal_rank_fusion` | [pipeline.py] |
 | 重排模型為每個資料集評分 | `rerank_candidates` | [rerank.py] |
@@ -60,7 +120,7 @@
 | 如果訪客要找最新的資料、指定了地點，或載入更多結果，再將部分資料集移到前面 | `_ordered` | [answer.py] |
 | 網站伺服器把相關且符合所有條件的資料集移到最前面 | `_as_shown` | [website turn.py] |
 
-最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。細節請見[結果如何排序和摘要](reference/results.md)。
+最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。下一個問題可以直接提到卡片。「第二筆」指的是網頁上的第二張卡片，即使搜尋 API 把它排在第三。`tests/website_backend/test_website.py` 的 `test_the_second_one_is_the_second_card_of_the_page` 說明了整個過程。細節請見[結果如何排序和摘要](reference/results.md)。
 
 ### AI 摘要
 
@@ -71,9 +131,13 @@
 | 網站伺服器在送出卡片之前，先為摘要存下最多五個相關的資料集，同一個發布者最多兩個 | `_overview_request` | [website turn.py] |
 | 網頁要求摘要 | `useOverviews` | [overview.ts] |
 | 網站伺服器把這些資料集送到搜尋 API | `admitted_overview` | [website turn.py] |
-| 回答模型說明其中最多三個。如果另外設定了撰寫摘要的模型，則由該模型說明 | `generate` | [overview ask.py] |
-| 程式檢查每個句子，並補上標題、期間和格式 | `checked_sentences` | [sentences.py] |
+| 搜尋 API 執行 [flow.yaml] 中 `summary` 的各個步驟，全部必須在 30 秒內完成 | `OverviewEngine.overview` | [overview reply.py] |
+| 讀取這些資料集的紀錄，並確認沒有任何一筆已經撤下 | `CollectRecords` | [overview ask.py] |
+| 回答模型說明其中最多三個。如果另外設定了撰寫摘要的模型，則由該模型說明 | `WriteDrafts` | [overview ask.py] |
+| 程式檢查每個句子，並補上標題、期間和格式 | `CheckSentences`、`checked_sentences` | [overview ask.py]、[sentences.py] |
 | 網站伺服器把每個來源換成頁面上的卡片編號 | `_overview_sentences` | [website turn.py] |
+
+如果模型的回答不完整，或資料集在這段期間撤下，頁面不會顯示摘要（503）。如果訪客已經開始新的搜尋，這份摘要就過期了（409）。網站忙碌時（429），頁面會再試一次。
 
 ### 呼叫模型
 
@@ -95,7 +159,7 @@
 | 結果上方顯示的年份、地點或格式，和訪客寫的不同 | [mentions.py] 的 `read_mentions` | `tests/api/conversation/turn/test_mentions.py` |
 | 條件讀對了，卻取代了別的條件，或沒有套用 | [apply.py] 的 `apply_roles`，再看 [ask.py] 裡的提示詞 | `tests/api/conversation/turn` |
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
-| 正常的問題被婉拒 | [engine.py] 的 `_judge` | `tests/api/conversation/test_second_opinion.py` |
+| 正常的問題被婉拒 | [message.py] 的 `JudgeMessage` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
 | 順序不合理 | 最後一次排序是 [website turn.py] 的 `_as_shown`，之前依序是 [ranking.py] 的 `ordered_rows` 和 [answer.py] 的 `_ordered`。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
 | 出現「本輪以原文搜尋」，條件沒有套用 | [engine.py] 的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
@@ -134,7 +198,7 @@ formats CSV ('CSV',)
 
 測試會執行真正的搜尋 API，只替換模型和 OpenSearch。因此你可以在處理請求的途中暫停：
 
-1. 在 `ConversationEngine._planned` 的 `edits_only = …` 前面加上一行 `breakpoint()`。
+1. 在 [actions.py] 的 `ApplyPlan.run` 中，在 `request, previous = turn.request, turn.request.state` 後面加上一行 `breakpoint()`。
 2. 執行一個測試。測試中的訪客原本找 2022 年的資料，後來改找去年：
 
     ```sh
@@ -204,14 +268,12 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [middleware.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py
 [backend_operations.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/backend_operations.py
 [conversation_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/conversation_backend.py
+[actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
-[scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
-[second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
-[ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
-[apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
 [answer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/answer.py
+[overview reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/reply.py
 [overview ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
 [rerank.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/rerank.py
@@ -225,4 +287,10 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
-<!-- English: bfe68f5710e5 -->
+[message.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py
+[ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
+[apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
+[flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
+[flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
+
+<!-- English: 6383eb5fd613 -->

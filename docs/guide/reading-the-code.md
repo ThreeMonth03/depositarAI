@@ -32,28 +32,89 @@ far, which is the topic and the conditions in force, and passes everything on.
 The search API remembers nothing. It gets the search so far with every question and
 returns the new one, and the website server stores it.
 
+### How the search API handles a message
+
+A message goes through several steps. [flow.yaml] lists them in order. For each step, it names the
+class that does the work, and the step that follows each possible result. The summary has a list of
+its own, because it is a request of its own.
+
+[flow.py] has `Piece`, the base class of all steps. A step declares what it takes (`Input`), what it
+can return (`Output`) and which models it may ask (`possible_models`).
+
+To change the flow, change an arrow in `flow.yaml`, or write a subclass of `Piece` and name it there.
+When the API starts, it checks that each step gets the type that it takes. An operator can do the same
+without a change in this repository, with a `flow.yaml` beside their `extensions.yaml`.
+
+This command draws the picture from these files:
+
+```sh
+PYTHONPATH=src python -m depositarai.api.conversation.show_flow
+```
+
+```mermaid
+flowchart TD
+    queue[Queue and deadline] -->|admitted| step_dispatch
+    queue -->|full, first search, skip steps| bypass[PlainSearch]
+    queue -->|full, other request, skip steps| busy[Busy]
+    bypass --> end_reply[Reply]
+    step_dispatch[Dispatch]
+    step_dispatch -->|message · TurnRequest| step_read
+    step_dispatch -->|edit · ConditionEditRequest| step_edit
+    step_read[ReadMessage]
+    step_read -->|read · Read| step_judge
+    step_judge[JudgeMessage<br>asks scope, answer]
+    step_judge -->|judged · Judged| step_agents
+    step_agents[AskAgents<br>asks answer]
+    step_agents -->|answered · TurnResponse| end_reply
+    step_agents -->|refused · TurnResponse| end_reply
+    step_agents -->|search · Judged| step_plan
+    step_plan[PlanSearch<br>asks answer]
+    step_plan -->|refused · TurnResponse| end_reply
+    step_plan -->|about_a_dataset · Question| step_answer
+    step_plan -->|planned · Planned| step_apply
+    step_plan -->|no_plan · NoPlan| step_plain
+    step_answer[AnswerAboutDataset<br>asks answer]
+    step_answer -->|answered · TurnResponse| end_reply
+    step_apply[ApplyPlan]
+    step_apply -->|needs_topic · TurnResponse| end_reply
+    step_apply -->|committed · SearchToRun| step_search
+    step_edit[EditConditions]
+    step_edit -->|edited · SearchToRun| step_search
+    step_search[Search<br>asks answer, embedding, reranker]
+    step_search -->|reply · TurnResponse| end_reply
+    step_plain[PlainSearch]
+    step_plain -->|reply · TurnResponse| end_reply
+    overview[Overview slot and deadline] -->|admitted| summary_collect
+    overview -->|busy| busy
+    summary_reply[Overview reply]
+    summary_collect[CollectRecords]
+    summary_collect -->|records · Records| summary_write
+    summary_write[WriteDrafts<br>asks summary]
+    summary_write -->|incomplete · WorkerReply| summary_reply
+    summary_write -->|drafts · Drafts| summary_check
+    summary_check[CheckSentences]
+    summary_check -->|reply · WorkerReply| summary_reply
+```
+
 ### From the sentence to the conditions
 
-A program finds the phrases that can be conditions, and numbers them:
+`ReadMessage` finds the phrases that can be conditions, and numbers them:
 
 ```text
 1 = 2016 年 (time)   2 = 臺南 (place)   3 = CSV (format)
 ```
 
-The answer model then gives each number a role, such as `include` or `remove`, and
-names the topic, 水質 (water quality). It never writes a year, a place or a format, so
-it can't invent one.
+`PlanSearch` asks the answer model to give each number a role, such as `include` or `remove`,
+and to name the topic, 水質 (water quality). The model never writes a year, a place or a format,
+so it can't invent one.
 
 | What happens | Function | File |
 | --- | --- | --- |
-| The search API checks its key | `BoundaryMiddleware` | [middleware.py] |
-| The question waits for a free place | `ConversationEngine.turn` | [engine.py] |
-| A program finds these phrases | `read_mentions` | [mentions.py] |
-| Two models say whether this is a search for data | `classify`, `asks_for` | [scope.py], [second_opinion.py] |
-| The answer model gives the roles and the topic | `planner_request`, `read_reply` | [ask.py] |
-| A program applies the roles to the search | `apply_roles` | [apply.py] |
+| `ReadMessage` finds these phrases | `read_mentions` | [mentions.py] |
+| `JudgeMessage` asks two models whether this is a search for data | `classify`, `asks_for` | [scope.py], [second_opinion.py] |
+| `PlanSearch` asks the answer model for the roles and the topic | `planner_request`, `read_reply` | [ask.py] |
+| `ApplyPlan` applies the roles to the search | `apply_roles` | [apply.py] |
 
-`ConversationEngine._planned` calls the last four in this order.
 [How a question is read](reference/questions.md) explains the rules behind them.
 
 ### From the conditions to the cards
@@ -62,10 +123,13 @@ The search API looks for datasets in two ways at the same time: by the same word
 and by a similar meaning. It joins the two lists, and the reranker puts the best
 ones first.
 
+In our example, 2016 and CSV are filters. 臺南 isn't one, because the question doesn't
+say "only Tainan". Its datasets come first, and others can follow.
+
 | What happens | Function | File |
 | --- | --- | --- |
-| The topic is translated, because some datasets are described only in English | `topic_forms` | [engine.py] |
-| The search starts | `execute_search`, `RetrievalEngine.search` | [search.py], [retrieval engine.py] |
+| The topic is translated, because some datasets are described only in English | `topic_forms` | [search.py] |
+| The search starts | `Search.run`, `RetrievalEngine.search` | [search.py], [retrieval engine.py] |
 | Both searches run in OpenSearch, with the conditions as filters | `retrieve_with_embedding` | [pipeline.py] |
 | The two lists become one | `_reciprocal_rank_fusion` | [pipeline.py] |
 | The reranker scores each dataset | `rerank_candidates` | [rerank.py] |
@@ -75,6 +139,10 @@ ones first.
 
 The website server then removes all fields that the browser doesn't need
 (`browser_turn` in [public_reply.py]), and the page shows the cards.
+The next question can point to a card. "The second one" means the second card on the
+page, even if the search API returned it as the third.
+`test_the_second_one_is_the_second_card_of_the_page` in
+`tests/website_backend/test_website.py` shows how this fits together.
 [How results are ordered and summed up](reference/results.md) has the details.
 
 ### The AI summary
@@ -87,9 +155,15 @@ If at least one card is relevant, the page sends a second request,
 | Before it sends the cards, the website server stores up to five relevant datasets for the summary, at most two of the same publisher | `_overview_request` | [website turn.py] |
 | The page asks for the summary | `useOverviews` | [overview.ts] |
 | The website server sends these datasets to the search API | `admitted_overview` | [website turn.py] |
-| The answer model, or the model for the summary if there is one, describes up to three of them | `generate` | [overview ask.py] |
-| A program checks each sentence and adds title, period and formats | `checked_sentences` | [sentences.py] |
+| The search API starts the steps under `summary` in [flow.yaml], which have 30 seconds together | `OverviewEngine.overview` | [overview reply.py] |
+| It reads the records of the datasets, and makes sure that none was withdrawn | `CollectRecords` | [overview ask.py] |
+| The answer model, or the model for the summary if there is one, describes up to three of them | `WriteDrafts` | [overview ask.py] |
+| A program checks each sentence, and adds title, period and formats | `CheckSentences`, `checked_sentences` | [overview ask.py], [sentences.py] |
 | The website server gives each source the number of its card on the page | `_overview_sentences` | [website turn.py] |
+
+The page shows no summary if the answer of the model is incomplete, or if a dataset was withdrawn in
+the meantime (503). If the visitor has searched again since, the summary is out of date (409). If the
+site is busy (429), the page asks again.
 
 ### Calls to the models
 
@@ -113,7 +187,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | Above the results, another year, place or format than the visitor wrote | `read_mentions` in [mentions.py] | `tests/api/conversation/turn/test_mentions.py` |
 | The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [ask.py] | `tests/api/conversation/turn` |
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
-| A normal question was refused | `_judge` in [engine.py] | `tests/api/conversation/test_second_opinion.py` |
+| A normal question was refused | `JudgeMessage` in [message.py] | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | `_retrieve_with_embedding` in [pipeline.py], which finds the datasets, then `render_cards` in [cards.py], which cuts the list | `tests/api/retrieval` |
 | A strange order | `_as_shown` in [website turn.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
 | "I searched using your original words", without conditions | `_run` in [engine.py]. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
@@ -159,8 +233,8 @@ formats CSV ('CSV',)
 The tests run the real search API and replace only the models and OpenSearch. So
 you can stop in the middle of a request:
 
-1. Add a line `breakpoint()` in `ConversationEngine._planned`, before
-   `edits_only = …`.
+1. Add a line `breakpoint()` in `ApplyPlan.run` in [actions.py], just after
+   `request, previous = turn.request, turn.request.state`.
 2. Run a test in which somebody asks for last year instead of 2022:
 
     ```sh
@@ -239,14 +313,12 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [middleware.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py
 [backend_operations.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/backend_operations.py
 [conversation_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/conversation_backend.py
+[actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
-[scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
-[second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
-[ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
-[apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
 [answer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/answer.py
+[overview reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/reply.py
 [overview ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
 [rerank.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/rerank.py
@@ -259,3 +331,8 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [gateway_config.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/gateway_config.py
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
+[message.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py
+[ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
+[apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
+[flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
+[flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
