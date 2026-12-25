@@ -624,10 +624,10 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             )
         self.assertEqual(self.store.items, {})
 
-    def turn(self, token, version=0, headers=()):
+    def turn(self, token, version=0, headers=(), *, query="氣候"):
         return self.client.post(
             "/api/turn",
-            json={"query": "氣候", "version": version},
+            json={"query": query, "version": version},
             headers=[
                 *self.headers.items(),
                 ("Authorization", "Bearer " + token),
@@ -700,6 +700,37 @@ class PublicIdentityHTTPTests(unittest.TestCase):
                     "authentication_required",
                 )
         self.assertEqual(self.upstream.calls, [])
+
+    def test_busy_follow_ups_refund_each_attempt_and_keep_the_search(self):
+        owner = "guest:" + ALICE
+        token = self.store.create(owner)
+        first = self.turn(token)
+        self.assertEqual(first.status_code, 200)
+        state = self.store.get(token, owner).state.model_dump()
+        self.assertEqual(state["formats"]["include"], ["CSV"])
+
+        self.upstream.error = UpstreamError(429, 7)
+        for attempt in range(4):
+            headers = [
+                ("X-Depositar-Quota-Nonce", NONCE),
+                ("X-Search-Turn", f"1:{attempt:032x}"),
+            ]
+            reply = self.turn(token, 1, headers, query="只要 2024 年")
+            self.assertEqual(reply.status_code, 429)
+            self.assertEqual(reply.json()["error"]["code"], "busy")
+            self.assertEqual(reply.headers["retry-after"], "7")
+            self.assertEqual(reply.headers["x-depositar-quota-refund"], PROOF)
+            session = self.store.get(token, owner)
+            self.assertFalse(session.busy)
+            self.assertEqual(session.version, 1)
+            self.assertEqual(session.state.model_dump(), state)
+
+        self.upstream.error = None
+        retry = self.turn(token, 1, query="只要 2024 年")
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.json()["version"], 2)
+        self.assertEqual(self.upstream.calls[-1]["state"], state)
+        self.assertNotIn("x-depositar-quota-refund", retry.headers)
 
     def test_only_busy_turns_prove_the_entrance_nonce(self):
         token = self.store.create("guest:" + ALICE)

@@ -248,11 +248,11 @@ class ConversationEngine:
         *,
         capture_replay: bool = False,
     ) -> TurnResponse:
-        """Plan and search one turn, or search plainly when the line is full
-        or the planner gives no usable reply.
+        """Plan and search one turn. Without a search in force, fall back
+        to a plain search if the line is full or the planner fails.
 
-        :raises Busy: when neither the line nor a plain search has room;
-            the turn never started.
+        :raises Busy: when the line refuses the turn and a plain search
+            would replace a search in force or is otherwise unavailable.
         """
         now = time.monotonic()
         services = (self.settings, self.backend, self.search)
@@ -294,6 +294,9 @@ class ConversationEngine:
             if (
                 isinstance(request, ConditionEditRequest)
                 or request.scope_override
+                # Only the planner can distinguish a new topic from a
+                # follow-up. A plain search would replace the whole state.
+                or request.state.has_search
             ):
                 raise
             LOGGER.warning(

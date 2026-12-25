@@ -14,7 +14,7 @@ from depositarai.api.conversation.wire.condition_edits import (
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.schemas import Conditions
-from depositarai.api.shared.admission import FairQueue
+from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.backend import (
     BackendBusy,
     BackendFailure,
@@ -126,18 +126,6 @@ def sweep_cases():
         )
 
 
-PRIOR_FIELDS = (
-    "time",
-    "unapplied_time",
-    "formats",
-    "extensions",
-    "publisher",
-    "data_type",
-    "language",
-    "place",
-)
-
-
 def generated_variants():
     clauses = (
         ("keep the time range", "start fresh"),
@@ -197,10 +185,9 @@ def all_cases():
 def keeps_the_search(
     case: tuple[tuple[int | str, ...], TurnRequest | ConditionEditRequest],
 ):
-    """Whether the planner failed after an earlier search."""
+    """A typed message cannot replace a search without a plan."""
     key, request = case
-    failed = key[-1] not in {"queue-full", "filter-bar"}
-    return failed and request.state.has_search
+    return key[-1] != "filter-bar" and request.state.has_search
 
 
 async def run_case(
@@ -281,20 +268,17 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(result.followup_notice)
                     self.assertIn("這則訊息中的條件未套用", result.message)
                     self.assertIn("請使用條件列", result.message)
-                    for field in PRIOR_FIELDS:
-                        self.assertEqual(
-                            getattr(request.state, field),
-                            result.changes
-                            and getattr(result.changes.removed, field),
-                        )
+                    self.assertIsNone(result.changes)
 
-    async def test_a_failed_planner_leaves_the_earlier_search(self):
+    async def test_an_earlier_search_needs_a_plan(self):
         for key, request in filter(keeps_the_search, all_cases()):
-            with (
-                self.subTest(case=key),
-                self.assertLogs("depositarai.api.conversation.engine"),
-            ):
-                result, calls = await run_case(request, key[-1])
+            with self.subTest(case=key):
+                if key[-1] == "queue-full":
+                    with self.assertRaisesRegex(Busy, "waiting line full"):
+                        await run_case(request, key[-1])
+                    continue
+                with self.assertLogs("depositarai.api.conversation.engine"):
+                    result, calls = await run_case(request, key[-1])
                 self.assertEqual("unavailable", result.status)
                 self.assertEqual(request.state, result.state)
                 self.assertIn("本輪條件未變更", result.message)
@@ -338,11 +322,8 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(REFUSAL_CALLS, [op for op, _, _ in calls])
 
-    async def test_retrieval_failure_leaves_the_previous_state(self):
-        request = TurnRequest(
-            query="tidal creeks, only PDF",
-            state=prior_state(0),
-        )
+    async def test_retrieval_failure_does_not_start_a_search(self):
+        request = TurnRequest(query="tidal creeks, only PDF")
         with self.assertLogs("depositarai.api.conversation.engine") as logs:
             result, _ = await run_case(
                 request,
