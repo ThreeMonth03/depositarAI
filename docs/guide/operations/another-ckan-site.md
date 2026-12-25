@@ -21,7 +21,7 @@ site:
 | `title` | The name of the search itself, with at most 40 characters. Visitors read it at the top of each page and in the tab of the browser. Left out: `depositar AI` |
 | `filter` | A CKAN filter with one field and one value, for a part of the site. `""` takes everything. A larger site than 10,000 datasets [needs one](#the-size-of-your-site) |
 | `types` | Other values of the site's `type` field that count as a dataset, besides `dataset` itself. `[]` for none |
-| `fields` | Our field, and the path to the site's field with the same meaning. A path can go through objects, lists and `extras` |
+| `fields` | Our field and one or more paths to values with the same meaning. A path can go through objects, lists and `extras` |
 
 If a key is wrong, `install` stops before it changes anything. The message names the
 key and what it should be. After a change of these keys, [make the catalog
@@ -45,9 +45,9 @@ filter `organization:parks`. Write the filter into `filter` when its `count` fit
 https://ckan.example.org/data/api/3/action/package_search?rows=0&fq=organization:parks
 ```
 
-The hourly check reads the names of all public datasets of the site, also with a filter. It can read
-at most 100,000. On a larger site it fails each time, so a dataset that is no longer public stays in
-the search until the night.
+Before the first copy, `install` asks `package_list` for all public names, even with a filter.
+It warns if it can't check the list or if there are more than 100,000 names. Above this limit
+the hourly check fails, so a withdrawn dataset can stay in the search until the night.
 
 ## The fields of your site
 
@@ -93,8 +93,16 @@ site has its descriptions and its areas in `extras`, and a list `themes` directl
 dataset:
 
 ```yaml
-fields: {notes: extras.abstract, spatial: extras.spatial, keywords: themes}
+fields:
+  title: [title_translated.en, title]
+  notes: extras.abstract
+  spatial: extras.spatial
+  keywords: themes
 ```
+
+Here the search takes the English title if there is one. For a dataset with only a Chinese
+title, it takes the original `title`. Both the first copy and the nightly refresh try the paths
+in order and take the first value. Each path has one to five names separated by dots.
 
 Without such a line, the search still works, but knows less. Without `start_time` and `end_time`, it
 takes the years from the title, such as 1980–2017, and the result says so. Such a year can also be
@@ -102,12 +110,15 @@ the year of publication. Without `language`, it guesses Chinese or English from 
 some Japanese titles for Chinese. A person has to check that the meaning fits.
 Three rules apply to a named field, even if the site uses the same name:
 
-- One text counts as a list with one entry, and an empty text as no value.
+- For keywords, languages and data types, a list can also come as JSON text, such as
+  `["水", "water"]`. Other text counts as one entry. Blank text and empty lists have no value.
 - A date keeps the year, month and day.
 - The year 1 means that there is no date.
 
-`install` can't know whether a path is right. So it says after the copy how many
-datasets have a description and a value in each named field. A `WARNING` means none.
+After the copy, `install` counts the datasets with a description and with a value in each
+mapped field. It also counts how many lost a value they had before the mapping. For each
+loss it warns and gives one public dataset name. If more than half of the copied datasets
+lost their title, it stops. Check the paths and add the original field last to keep its value.
 
 A record that the catalog can't read is skipped, for example because it is larger than 1 MiB, or has
 more than 128 tags or 256 files. The [report of the
@@ -140,5 +151,5 @@ export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
   link in a chat, the page for a wrong address, and the page during maintenance.
 - Dataset IDs must be in lower case, as CKAN itself creates them. The product
   asks for a dataset by its ID in lower case, so other IDs aren't supported.
-- A named field takes the place of a field that the site itself calls the same.
-  The site's own value is then gone, also from the file at `/catalog.sqlite.gz`.
+- A mapping replaces the field of the same name, also in `/catalog.sqlite.gz`.
+  If every path is empty, the field is empty too.

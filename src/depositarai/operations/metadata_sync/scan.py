@@ -23,7 +23,9 @@ OVERSIZED = "oversized"
 PageFetch = Callable[..., dict[str, Any]]
 
 
-def _page_items(page: Mapping[str, Any], rows: int):
+def _page_items(
+    page: Mapping[str, Any], rows: int, losses: dict[str, set[str]] | None
+):
     """Validate one page before adding its records to the scan."""
     if not isinstance(page, dict):
         raise MetadataSourceError(
@@ -45,14 +47,17 @@ def _page_items(page: Mapping[str, Any], rows: int):
         raise MetadataSourceError(
             "incomplete or oversized CKAN page", code="source_incomplete"
         )
-    return count, [public_record(item) for item in items]
+    return count, [public_record(item, losses) for item in items]
 
 
 class _Pages:
     """Read pages, and smaller ones where a full page would be too large."""
 
-    def __init__(self, fetch: PageFetch, rows: int):
+    def __init__(
+        self, fetch: PageFetch, rows: int, losses: dict[str, set[str]] | None
+    ):
         self.fetch, self.rows = fetch, rows
+        self.losses = losses
         # So many of the next records don't fit into one page together.
         self.crowded = 0
 
@@ -73,11 +78,11 @@ class _Pages:
                     continue
                 self.crowded = 0
                 page = self.fetch(cursor, 1, deadline, only_id=True)
-                count, items = _page_items(page, 1)
+                count, items = _page_items(page, 1, None)
                 # The request already leaves out records that aren't public.
                 public = {"private": False, "state": "active"}
                 return count, [{**item, **public} for item in items], True
-            count, items = _page_items(page, rows)
+            count, items = _page_items(page, rows, self.losses)
             self.crowded = max(0, self.crowded - len(items))
             return count, items, False
 
@@ -175,9 +180,8 @@ def forget(checks: Sequence[Mapping[str, Any]] | None, identifier: str | None):
 
 
 def _scan(
-    fetch: PageFetch,
+    pages: _Pages,
     deadline: float,
-    rows: int,
     seen: set[str],
     skipped: dict[str, str],
 ):
@@ -185,7 +189,6 @@ def _scan(
     records: list[dict[str, Any]] = []
     cursor, expanded = "", 0
     min_total, max_total = math.inf, 0
-    pages = _Pages(fetch, rows)
     while True:
         if time.monotonic() >= deadline:
             raise MetadataSourceError(
@@ -224,6 +227,7 @@ def collect(
     *,
     rows: int = PAGE_ROWS,
     skipped: dict[str, str] | None = None,
+    losses: dict[str, set[str]] | None = None,
 ):
     if type(rows) is not int or not 1 <= rows <= PAGE_ROWS:
         raise MetadataSourceError("page size exceeds its cap")
@@ -231,7 +235,8 @@ def collect(
         skipped = {}
     seen: set[str] = set()
     try:
-        records, lowest, highest = _scan(fetch, deadline, rows, seen, skipped)
+        pages = _Pages(fetch, rows, losses)
+        records, lowest, highest = _scan(pages, deadline, seen, skipped)
     except (ValueError, OSError, http.client.HTTPException) as error:
         if skipped:
             vars(error)["count_checks"] = [_skip_report(skipped, len(seen))]

@@ -5,14 +5,17 @@ stop at any time: each finished batch is in the index, and the folder `build`
 says what is still missing.
 """
 
+import http.client
 import json
 import os
 import shutil
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
 
+from depositarai.catalog import metadata
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.build.snapshot import load_source
 from depositarai.catalog.embedding import CATALOG_MANIFEST
@@ -27,10 +30,11 @@ from depositarai.operations.catalog import (
 )
 from depositarai.operations.catalog.chunks import embedding_identity
 from depositarai.operations.catalog.transport import OpenSearchClient
+from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.metadata_sync.options import SyncPolicy
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from depositarai.operations.metadata_sync.sync import sync
-from depositarai.site import SITE
+from depositarai.site import SITE, has_value
 
 RECORD = "catalog.json"
 SERVICE = "service.json"
@@ -52,22 +56,40 @@ def download(folder: Path, revision: str, embedding_manifest: str):
     record = read(folder, RECORD)
     if record and source.items() <= record.items():
         return record
+    _check_public_names()
     print("Copying the metadata of all datasets.", flush=True)
     # A cache that a stopped run or another site left behind isn't used again.
     cache = Path(mkdtemp(dir=folder / "catalog"))
     identity = embedding_identity({CATALOG_MANIFEST: embedding_manifest})
     target = CatalogTarget(cache, RECIPE_VERSION, identity)
+    losses: dict[str, set[str]] = {}
     try:
         report = sync(
-            target, settings=SyncPolicy(force=True, retry_source=True)
+            target,
+            settings=SyncPolicy(force=True, retry_source=True),
+            field_losses=losses,
         )
     except (OSError, ValueError, CatalogError):
         _explain(cache)
         raise
-    _show_fields(load_source(report["snapshot_path"]))
+    _show_fields(load_source(report["snapshot_path"]), losses)
     record = {**build_inputs.candidate(report, revision), **source}
     build_records.write_record(folder, RECORD, record, replace=True)
     return record
+
+
+def _check_public_names():
+    """Check the whole site, because the hourly check ignores site.filter."""
+    try:
+        visibility.public_names(time.monotonic() + visibility.REQUEST_SECONDS)
+    except visibility.TooManyNamesError as error:
+        print(f"WARNING: {error}", flush=True)
+    except (OSError, ValueError, http.client.HTTPException):
+        print(
+            "WARNING: Could not check package_list. "
+            "The hourly check may fail.",
+            flush=True,
+        )
 
 
 def _explain(cache: Path):
@@ -82,16 +104,43 @@ def _explain(cache: Path):
         ) from None
 
 
-def _show_fields(records: Sequence[Mapping[str, Any]]):
+def _show_fields(
+    records: Sequence[Mapping[str, Any]], losses: Mapping[str, set[str]]
+):
     """Show whether the paths in the settings lead to something."""
     # Without descriptions, the search knows almost only the titles.
-    for field, path in {"notes": "notes", **SITE.fields}.items():
-        count = sum(bool(record.get(field)) for record in records)
+    for field, paths in {"notes": "notes", **SITE.fields}.items():
+        count = sum(has_value(row.get(field)) for row in records)
         line = f"{count:,} of {len(records):,} datasets have a value"
         if not count:
+            path = paths if isinstance(paths, str) else f"site.fields.{field}"
             print(f"WARNING: {line} at `{path}`. Is this path right?")
         else:
             print(f"{field}: {line}.")
+    _show_losses(records, losses)
+
+
+def _show_losses(
+    records: Sequence[Mapping[str, Any]], losses: Mapping[str, set[str]]
+):
+    stop = False
+    for field in SITE.fields:
+        missing = [
+            row for row in records if field in losses.get(row["id"], ())
+        ]
+        line = f"{field}: {len(missing):,} of {len(records):,} lost a value."
+        if missing:
+            _, name, _ = metadata.package_identity(missing[0], {})
+            print(f"WARNING: {line} Example: {name}")
+        else:
+            print(line)
+        if field == "title" and len(missing) > len(records) // 2:
+            stop = True
+    if stop:
+        raise ValueError(
+            "site.fields.title removed the title of more than half "
+            "the datasets."
+        )
 
 
 def build(

@@ -17,6 +17,7 @@ it goes on where it was. If it stops with the same message, look here:
 | --- | --- |
 | `values don't meet the specifications of the schema` | The lines after it name the setting that is wrong. |
 | `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
+| `site.fields.title removed the title of more than half the datasets` | Add the original title as the last path, for example `title: [title_translated.en, title]`. [Check the fields](another-ckan-site.md#the-fields-of-your-site) and start again. |
 | `storage.folder must name a folder of this machine` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
 | `the Secret … has no …` | [Store the key](install.md#store-the-key) again, with the name that stands in the settings. If the name begins with `catalogtls-`, somebody deleted a Secret of the site that runs. Then remove the programs with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`, and start again. The data stays. With the [nightly refresh](install.md#the-refresh-at-night) on, [make the catalog anew](update-the-site.md#make-the-catalog-anew) instead. |
 | `the key in the Secret … isn't one word` | [Replace the key](models.md#replace-the-key-of-a-model-service) with one line of ASCII without spaces. |

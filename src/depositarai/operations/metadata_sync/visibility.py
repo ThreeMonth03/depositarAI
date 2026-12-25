@@ -62,17 +62,31 @@ def _get(action: str, query: Mapping[str, str], deadline: float):
     return payload.get("result")
 
 
+class TooManyNamesError(MetadataSourceError):
+    """The whole site's list exceeds the hourly check's limit."""
+
+    def __init__(self, count: int):
+        super().__init__(
+            f"package_list returned {count:,} public names. "
+            f"The hourly check can read at most {MAX_NAMES:,}, "
+            "even with a filter.",
+            code="source_incomplete",
+        )
+
+
 def public_names(deadline: float):
     """Return every public dataset name, or raise; never a partial list."""
     names = _get("package_list", {}, deadline)
     if (
         type(names) is not list
-        or not 0 < len(names) <= MAX_NAMES
+        or not names
         or any(type(name) is not str for name in names)
     ):
         raise MetadataSourceError(
             "invalid public dataset list", code="source_incomplete"
         )
+    if len(names) > MAX_NAMES:
+        raise TooManyNamesError(len(names))
     return frozenset(names)
 
 
