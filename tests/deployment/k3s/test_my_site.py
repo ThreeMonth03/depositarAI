@@ -159,6 +159,18 @@ class MySiteTests(unittest.TestCase):
                 sent = environment(site["web"])["DEPOSITAR_SITE"]
                 self.assertEqual(json.loads(text), json.loads(sent))
 
+    def test_mapped_paths_reach_the_catalog_in_order(self):
+        fields = {"title": ["title_translated.en", "title"], "notes": "text"}
+        option = f"site.fields={json.dumps(fields)}"
+        site = containers(render("--set-json", option))
+        sent = environment(site["conversation-api"])["DEPOSITAR_SITE"]
+        self.assertEqual(fields, json.loads(sent)["fields"])
+        for invalid in ([], ["a", 1], ["a..b"], ["a.b.c.d.e.f"], "a b"):
+            with self.subTest(invalid=invalid):
+                option = f"site.fields.title={json.dumps(invalid)}"
+                self.assert_refused("site/fields/title", "--set-json", option)
+        self.assert_refused("private", "--set-json", 'site.fields.private="a"')
+
     def test_only_the_website_needs_a_changed_title(self):
         site = {"address": "https://example.org", "title": "First"}
         for option in ("--set-literal", "--set-json"):

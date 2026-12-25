@@ -65,12 +65,18 @@ class CollectTests(unittest.TestCase):
                 self.assertEqual([(None, 1, 10)], self.calls)
 
     def test_only_active_files_supply_mapped_fields(self):
-        site = replace(BUILT_IN, fields={"language": "resources.language"})
+        site = replace(
+            BUILT_IN,
+            fields={
+                "language": ["resources.language", "language"],
+                "title": ["title_translated.en", "title"],
+            },
+        )
         files = [
             {"language": "eng"},
             {"state": "deleted", "language": "fra"},
         ]
-        item = dataset(resources=files)
+        item = dataset(resources=files, title="水質", title_translated={})
         pages = [
             {"count": 1, "results": [item]},
             {"count": 0, "results": []},
@@ -78,6 +84,7 @@ class CollectTests(unittest.TestCase):
         with patch.object(ckan, "SITE", site):
             records, _ = self.collect(pages)
         self.assertEqual(records[0]["language"], ["eng"])
+        self.assertEqual(records[0]["title"], "水質")
         self.assertEqual(records[0]["resources"], files[:1])
 
     def test_large_catalog_names_the_setting_in_the_failure_receipt(self):
