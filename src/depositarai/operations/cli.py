@@ -8,9 +8,11 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from importlib import import_module
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 # These commands read their own options. A module loads only when it is chosen.
@@ -66,19 +68,19 @@ SITE_NAMES = {
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
 
-def _lifecycle_error_policy(_owner):
+def _lifecycle_error_policy(_owner: str):
     from depositarai.operations.metadata_sync import errors
 
     return errors.ProductLifecycleError, errors.ERROR_CODES
 
 
-def _state_error_policy(_owner):
+def _state_error_policy(_owner: str):
     from depositarai.operations.metadata_sync import receipts
 
     return receipts.ProductStateError, receipts.ERROR_CODES
 
 
-def _document_error_policy(owner):
+def _document_error_policy(owner: str):
     if owner == "depositarai.operations.documents.extractor":
         from depositarai.operations.documents import extractor
 
@@ -142,7 +144,7 @@ _ERROR_POLICIES = {
 }
 
 
-def _diagnostic_argument(error):
+def _diagnostic_argument(error: Exception):
     arguments = error.args
     if type(arguments) is not tuple or len(arguments) != 1:
         return None
@@ -150,7 +152,7 @@ def _diagnostic_argument(error):
     return candidate if type(candidate) is str else None
 
 
-def _operator_error_code(error, command):
+def _operator_error_code(error: Exception, command: str):
     error_type = type(error)
     owner = error_type.__module__
     if type(owner) is not str or owner not in _ERROR_POLICIES:
@@ -165,7 +167,7 @@ def _operator_error_code(error, command):
     return candidate if candidate in codes else None
 
 
-def _real_path(text):
+def _real_path(text: str):
     path = Path(text)
     if not path.is_absolute() or path.resolve() != path:
         raise argparse.ArgumentTypeError(
@@ -174,7 +176,7 @@ def _real_path(text):
     return path
 
 
-def _existing(text):
+def _existing(text: str):
     path = _real_path(text)
     try:
         path.stat()
@@ -185,7 +187,7 @@ def _existing(text):
     return path
 
 
-def _ttl(text):
+def _ttl(text: str):
     # Imported here to keep the start of the CLI light.
     from depositarai.environment import number_fault
     from depositarai.operations.metadata_sync.options import MAX_TTL_SECONDS
@@ -196,7 +198,7 @@ def _ttl(text):
     return value
 
 
-def _profile_selection(arguments):
+def _profile_selection(arguments: argparse.ArgumentParser):
     selection = arguments.add_mutually_exclusive_group()
     selection.add_argument(
         "--profile-file",
@@ -217,7 +219,9 @@ def _profile_selection(arguments):
     )
 
 
-def _index_tls_parser(commands):
+def _index_tls_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+):
     # Defined here so CLI startup does not import the deployment package.
     parser = commands.add_parser(
         "index-tls",
@@ -238,7 +242,9 @@ def _index_tls_parser(commands):
     expiry.add_argument("--secret-json", action="store_true")
 
 
-def _notice_parser(commands):
+def _notice_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+):
     notice = commands.add_parser(
         "notice", help="manage a website announcement"
     )
@@ -340,7 +346,7 @@ def parser():
     return result
 
 
-def _sync_report(options):
+def _sync_report(options: argparse.Namespace):
     from depositarai.operations.metadata_sync import stage_catalog
 
     baseline = (
@@ -359,7 +365,7 @@ def _sync_report(options):
     )
 
 
-def _profile_report(options):
+def _profile_report(options: argparse.Namespace):
     from depositarai.operations.documents import batches
 
     if options.profile_action == "prepare":
@@ -399,13 +405,13 @@ def _profile_report(options):
     return batches.status(options.state_root, options.expected_plan_sha256)
 
 
-def _command_report(options):
+def _command_report(options: argparse.Namespace):
     if options.command == "profile-resources":
         return _profile_report(options)
     return _sync_report(options)
 
 
-def _exit_status(options, report):
+def _exit_status(options: argparse.Namespace, report: Mapping[str, Any]):
     if options.command == "profile-resources":
         if options.profile_action in {"run", "derive"}:
             return {"checkpoint": 2, "partial": 1}.get(report["status"], 0)
@@ -413,7 +419,9 @@ def _exit_status(options, report):
     return int(report.get("status") == "blocked")
 
 
-def _validate_options(arguments, options):
+def _validate_options(
+    arguments: argparse.ArgumentParser, options: argparse.Namespace
+):
     if options.command in MODULES:
         arguments.error(f"put {options.command} before all options")
     if options.command == "notice" and not (
@@ -430,7 +438,7 @@ def _validate_options(arguments, options):
         )
 
 
-def _handled_error(error):
+def _handled_error(error: Exception):
     # Match the actual exception type, including when __class__ is forged.
     if issubclass(
         type(error),
@@ -442,7 +450,7 @@ def _handled_error(error):
     return issubclass(type(error), CatalogError)
 
 
-def _metadata_diagnostic(error, command):
+def _metadata_diagnostic(error: Exception, command: str):
     if command != "stage-catalog":
         return {}
     from depositarai.operations.metadata_sync.sync import (
@@ -452,7 +460,7 @@ def _metadata_diagnostic(error, command):
     return known_failure_diagnostic(error)
 
 
-def _operation_failed(error):
+def _operation_failed(error: Exception):
     return {
         "schema_version": 1,
         "status": "failed",
@@ -462,7 +470,7 @@ def _operation_failed(error):
     }
 
 
-def _failure_report(error, command):
+def _failure_report(error: Exception, command: str):
     report = _operation_failed(error)
     report.update(_metadata_diagnostic(error, command))
     error_code = _operator_error_code(error, command)
@@ -471,13 +479,13 @@ def _failure_report(error, command):
     return report
 
 
-def _print_report(report):
+def _print_report(report: Mapping[str, Any]):
     print(
         json.dumps(report, ensure_ascii=False, sort_keys=True, allow_nan=False)
     )
 
 
-def _run_k3s_notice(options):
+def _run_k3s_notice(options: argparse.Namespace):
     from depositarai.operations.deployment import notice
     from depositarai.website_backend import site_notice
 
@@ -496,7 +504,7 @@ def _run_k3s_notice(options):
     return 0
 
 
-def _name_site(arguments):
+def _name_site(arguments: Sequence[str]):
     """Let a command of the refresh work on the site that its settings name.
 
     The modules read these two variables when they load. No other one counts,
@@ -518,14 +526,14 @@ def _name_site(arguments):
         os.environ[name] = value
 
 
-def _run_module(command, arguments):
+def _run_module(command: str, arguments: Sequence[str]):
     if command.startswith("k3s-") or command == "withdrawals":
         _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     return import_module(MODULES[command][0]).main()
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None):
     argv = sys.argv[1:] if argv is None else argv
     # Remove after 2027-03-31: installed timers may use the old command.
     if argv and argv[0] == "k3s-visibility":

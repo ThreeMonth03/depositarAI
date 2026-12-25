@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 import yaml
@@ -45,7 +46,7 @@ class _UnusableError(ValueError):
     """Says what stands in the way."""
 
 
-def ask_for_tools(address, key):
+def ask_for_tools(address: str, key: str):
     """:raises SettingsError: if the server gives no list."""
     server = Server(address, key, time.monotonic() + _SECONDS, _MAX_BYTES)
     tools, more = [], {}
@@ -67,7 +68,7 @@ def ask_for_tools(address, key):
     return tools
 
 
-def as_settings(name, service, tools):
+def as_settings(name: str, service: Mapping[str, str], tools: Sequence[_Tool]):
     """Return the text for the settings file."""
     # Nobody should have to read a name that goes on in the next line.
     text = _START + _yaml({"services": {name: service}}, 1000) + "tools:\n"
@@ -92,12 +93,12 @@ def as_settings(name, service, tools):
     return text
 
 
-def _remark(text):
+def _remark(text: str):
     # A line break of the server would end the remark.
     return f"  # {_short(text, 300)}\n"
 
 
-def _yaml(value, width=88):
+def _yaml(value: Mapping[str, Any], width: int = 88):
     text = yaml.safe_dump(
         value,
         allow_unicode=True,
@@ -108,14 +109,14 @@ def _yaml(value, width=88):
     return cast(str, text)
 
 
-def _our_name(theirs):
+def _our_name(theirs: str):
     """Return a name that the settings accept: findPlace is find_place."""
     words = re.sub("([a-z0-9])([A-Z])", r"\1_\2", theirs).lower()
     words = re.sub("[^a-z0-9]+", "_", words).strip("_")
     return (words if words[:1].isalpha() else f"tool_{words}")[:31]
 
 
-def _entry(service, tool):
+def _entry(service: str, tool: _Tool):
     """Return the settings of a tool, and what the operator should know."""
     form, fields, notes = tool.form, {}, _hints(tool.annotations)
     if form.keys() & {"$ref", "allOf", "anyOf", "oneOf"}:
@@ -139,7 +140,11 @@ def _entry(service, tool):
         names = ", ".join(sorted(missing))
         raise _UnusableError(f"it needs {names} but doesn't describe it")
     about = _short(tool.description or tool.title or tool.name, 1000)
-    entry = {"mcp": service, "tool": tool.name, "purpose": about}
+    entry: dict[str, Any] = {
+        "mcp": service,
+        "tool": tool.name,
+        "purpose": about,
+    }
     if fields:
         entry["input"] = fields
     try:
@@ -151,7 +156,7 @@ def _entry(service, tool):
     return entry, notes
 
 
-def _hints(given):
+def _hints(given: Mapping[str, Any]):
     if given.get("readOnlyHint") is True:
         return ["The server says that this tool only reads (readOnlyHint)."]
     said = [
@@ -163,7 +168,7 @@ def _hints(given):
     ]
 
 
-def _field(form, shared):
+def _field(form: Mapping[str, Any], shared: Mapping[str, Any]):
     """Return one entry of ``input``."""
     form, nullable = _plain(form, shared)
     many = form.get("type") == "array"
@@ -197,7 +202,7 @@ def _field(form, shared):
     return field
 
 
-def _plain(form, shared):
+def _plain(form: Mapping[str, Any], shared: Mapping[str, Any]):
     """Follow references and return the non-null form and its nullability."""
     nullable = False
     for _ in range(5):
@@ -219,7 +224,7 @@ def _plain(form, shared):
     return form, nullable
 
 
-def _short(text, limit):
+def _short(text: str, limit: int):
     """Return one line, without characters that nobody sees."""
     line = " ".join(text.split())
     line = "".join(sign for sign in line if sign.isprintable())

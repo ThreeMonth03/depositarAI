@@ -9,6 +9,8 @@ would give every commit a new recipe.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from depositarai.operations import dockerfile, image_recipes
 from depositarai.operations.shared.digests import canonical_json_sha256
@@ -16,12 +18,12 @@ from depositarai.operations.shared.digests import canonical_json_sha256
 LABEL = "io.depositar.ai.recipe"
 
 
-def build_files(recipe):
+def build_files(recipe: Mapping[str, Any]):
     """Name the Dockerfile, the ignore file and the inputs of a build."""
     return {recipe["dockerfile"], recipe["ignore"], *recipe["inputs"]}
 
 
-def source_sha256(paths):
+def source_sha256(paths: Iterable[str]):
     """Hash paths, modes and contents exactly as a release source plan does."""
     source_map = {}
     for path in sorted(paths):

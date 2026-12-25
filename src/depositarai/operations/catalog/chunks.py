@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import embedding
@@ -25,7 +27,7 @@ PROFILE = {
 MAX_CHUNKS = int(PROFILE["max_chunks_per_document"])
 
 
-def embedding_identity(compose):
+def embedding_identity(compose: Mapping[str, Any]):
     """Bind the writer's model and document input parameters."""
     inputs = {
         "document_template": embedding.DOCUMENT_TEMPLATE,
@@ -38,7 +40,7 @@ def embedding_identity(compose):
     )
 
 
-def split(original_content):
+def split(original_content: str):
     """Produce ordered chunks under the pinned UTF-16 length profile."""
     if (
         type(original_content) is not str
@@ -52,7 +54,11 @@ def split(original_content):
     return values
 
 
-def validate(content_chunks, vectors, original_content):
+def validate(
+    content_chunks: list[str] | None,
+    vectors: list[dict[str, Any]],
+    original_content: str,
+):
     """Copy aligned native arrays whose text exactly reproduces the sealed
     input.
 
@@ -89,7 +95,7 @@ def validate(content_chunks, vectors, original_content):
     return {"content": list(content_chunks), "content_chunk_vector": copied}
 
 
-def digest(payload):
+def digest(payload: Mapping[str, Any]):
     """Hash a validated native payload, binding text boundaries to vector
     order."""
     return hashlib.sha256(private_io.canonical(payload)).hexdigest()

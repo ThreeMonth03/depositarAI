@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
@@ -18,19 +20,21 @@ from . import options
 from . import sync as catalog_sync
 from .errors import ProductLifecycleError
 from .receipts import (
+    StateStore,
     locked_state,
     operation,
     sync_failure_name,
 )
+from .storage import Baseline
 
 ROOT = repository_root()
 
 
-def revision(repo_root=ROOT):
+def revision(repo_root: Path = ROOT):
     return require_clean_revision(repo_root)
 
 
-def _candidate(store):
+def _candidate(store: StateStore):
     value = store.read("candidate.json")
     keys = {
         "schema_version",
@@ -70,16 +74,16 @@ def _candidate(store):
 
 
 def sync_metadata(
-    state_root,
+    state_root: str | Path,
     *,
-    cache_ttl_seconds=0,
-    snapshot=None,
-    profile_files=(),
-    profile_set=None,
-    profile_baseline_bundle=None,
-    baseline=None,
-    repo_root=ROOT,
-    fetch=None,
+    cache_ttl_seconds: int = 0,
+    snapshot: str | Path | None = None,
+    profile_files: Sequence[str | Path] = (),
+    profile_set: str | Path | None = None,
+    profile_baseline_bundle: str | Path | None = None,
+    baseline: Baseline | tuple[str | Path, str] | None = None,
+    repo_root: Path = ROOT,
+    fetch: Callable[..., dict[str, Any]] | None = None,
 ):
     """Download two matching public scans or use one bounded offline snapshot.
 
@@ -96,7 +100,7 @@ def sync_metadata(
     publishing = False
     report = None
 
-    def record_failure(operation_id, error):
+    def record_failure(operation_id: str, error: Exception):
         diagnostic = catalog_sync.failure_diagnostic(error)
         if report is not None:
             diagnostic.update(
@@ -158,7 +162,9 @@ def sync_metadata(
         }
 
 
-def _publish_candidate(store, source_revision, report):
+def _publish_candidate(
+    store: StateStore, source_revision: str, report: Mapping[str, Any]
+):
     value = {
         key: report[key]
         for key in (

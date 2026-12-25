@@ -1,18 +1,24 @@
 """What differs between two catalogs, for the approval of a new one."""
 
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 from depositarai.catalog import spatial
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.operations.shared.digests import canonical_json_sha256
 
 
-def _ring_key(ring):
+def _ring_key(ring: Sequence[tuple[float, float] | list[float]]):
     # The first vertex of a closed ring is arbitrary. Preserve its winding.
     vertices = tuple(ring[:-1])
     start = vertices.index(min(vertices))
     return vertices[start:] + vertices[:start]
 
 
-def _shape_key(shape):
+def _shape_key(shape: Mapping[str, Any]):
     kind = shape["type"]
     if kind == "GeometryCollection":
         value = tuple(_shape_key(child) for child in shape["geometries"])
@@ -28,14 +34,14 @@ def _shape_key(shape):
     return kind, value
 
 
-def _extent_key(extent):
+def _extent_key(extent: Mapping[str, Any]):
     return {
         **extent,
         "shape": _shape_key(shape) if (shape := extent.get("shape")) else None,
     }
 
 
-def _search_conditions(bundle, identifier):
+def _search_conditions(bundle: CatalogBundle, identifier: str):
     found = bundle.condition_metadata[identifier]
     # Filters also depend on values outside the indexed document, such
     # as isopen. Normalize the extent before comparing or approving it.
@@ -50,7 +56,12 @@ def _search_conditions(bundle, identifier):
     return values
 
 
-def _changed_fields(old, new, a, b):
+def _changed_fields(
+    old: Mapping[str, Any],
+    new: Mapping[str, Any],
+    a: Mapping[str, Any],
+    b: Mapping[str, Any],
+):
     fields = {
         key
         for key in a.keys() | b.keys()
@@ -65,13 +76,12 @@ def _changed_fields(old, new, a, b):
     return sorted(fields)
 
 
-def compare(before, after):
-    old = (
-        {row["dataset_id"]: row for row in before.documents} if before else {}
-    )
-    new = {row["dataset_id"]: row for row in after.documents}
-    added = sorted(new.keys() - old.keys())
-    missing = sorted(old.keys() - new.keys())
+def _changes(
+    before: CatalogBundle,
+    after: CatalogBundle,
+    old: Mapping[str, Mapping[str, Any]],
+    new: Mapping[str, Mapping[str, Any]],
+):
     changed = []
     for identifier in sorted(old.keys() & new.keys()):
         a, b = old[identifier], new[identifier]
@@ -97,6 +107,17 @@ def compare(before, after):
                     ),
                 }
             )
+    return changed
+
+
+def compare(before: CatalogBundle | None, after: CatalogBundle):
+    old = (
+        {row["dataset_id"]: row for row in before.documents} if before else {}
+    )
+    new = {row["dataset_id"]: row for row in after.documents}
+    added = sorted(new.keys() - old.keys())
+    missing = sorted(old.keys() - new.keys())
+    changed = _changes(before, after, old, new) if before else []
     reasons = []
     if missing:
         reasons.append(

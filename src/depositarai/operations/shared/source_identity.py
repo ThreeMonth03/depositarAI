@@ -2,8 +2,11 @@
 output.
 """
 
+from __future__ import annotations
+
 import re
 import subprocess
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 MAX_OUTPUT_BYTES = 64 * 1024
@@ -18,7 +21,9 @@ SOURCE_PATHS = (
 )
 
 
-def run_captured_command(argv, *, timeout) -> subprocess.CompletedProcess[str]:
+def run_captured_command(
+    argv: Sequence[str], *, timeout: float
+) -> subprocess.CompletedProcess[str]:
     """Run a command with a timeout and return its unchecked text output."""
     return subprocess.run(
         argv,
@@ -30,7 +35,9 @@ def run_captured_command(argv, *, timeout) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _output(runner, argv):
+def _output(
+    runner: Callable[..., subprocess.CompletedProcess[str]], argv: list[str]
+):
     try:
         result = runner(argv, timeout=15)
     except (OSError, subprocess.SubprocessError) as error:
@@ -44,7 +51,10 @@ def _output(runner, argv):
     return result.stdout.strip()
 
 
-def require_clean_revision(repo_root: Path, runner=None) -> str:
+def require_clean_revision(
+    repo_root: Path,
+    runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+) -> str:
     """Return one exact clean Git revision; no mutation, shell, or raw errors.
 
     runner(argv, *, timeout) returns CompletedProcess. Secrets/runtime mounts

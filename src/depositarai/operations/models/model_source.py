@@ -20,7 +20,7 @@ class ModelSourceError(ValueError):
     """A fixed, non-secret source or staging invariant failed."""
 
 
-def _ancestor_policy(info, gid):
+def _ancestor_policy(info: os.stat_result, gid: int):
     """Return whether this ancestor needs the private allocated-root policy."""
     mode = stat.S_IMODE(info.st_mode)
     if not mode & 0o022:
@@ -37,12 +37,12 @@ def _ancestor_policy(info, gid):
     raise ModelSourceError("model_source_ancestor_unsafe")
 
 
-def _source_directory_policy(info):
+def _source_directory_policy(info: os.stat_result):
     if info.st_uid not in {0, os.geteuid()} or info.st_mode & 0o022:
         raise ModelSourceError("model_source_directory_unsafe")
 
 
-def _private_directory_policy(info):
+def _private_directory_policy(info: os.stat_result):
     if not is_private_directory(info):
         raise ModelSourceError("model_destination_directory_unsafe")
 
@@ -52,11 +52,13 @@ class _PinnedRoot(PinnedDirectories):
         super().__init__(ModelSourceError("model_source_directory_changed"))
         self.select(Path("/"), self.fds[0])
 
-    def select(self, root, fd):
+    def select(self, root: Path, fd: int):
         self.root, self.fd = root, fd
         self.directory_fds = {"": fd}
 
-    def _open_relative_directory(self, parent, name, *, private, create):
+    def _open_relative_directory(
+        self, parent: int, name: str, *, private: bool, create: bool
+    ):
         """Retain an uncached child before checking its identity and policy."""
         try:
             named = os.stat(name, dir_fd=parent, follow_symlinks=False)
@@ -78,7 +80,9 @@ class _PinnedRoot(PinnedDirectories):
             _private_directory_policy(opened)
         return child
 
-    def relative_parent(self, relative, *, private=False, create=False):
+    def relative_parent(
+        self, relative: str, *, private: bool = False, create: bool = False
+    ):
         """Retain every parent FD; private creation never repairs existing
         modes.
         """
@@ -122,7 +126,7 @@ class _PinnedRoot(PinnedDirectories):
 
 
 @contextmanager
-def open_source_root(path):
+def open_source_root(path: str | Path):
     """Keep every no-follow ancestry FD pinned until the operation finishes."""
     if not isinstance(path, (str, Path)):
         raise ModelSourceError("model_source_root_path_invalid")
@@ -155,7 +159,7 @@ def open_source_root(path):
 
 
 @contextmanager
-def open_private_root(path):
+def open_private_root(path: str | Path):
     """Retain an existing operator-owned 0700 store without changing it."""
     with open_source_root(path) as root:
         _private_directory_policy(os.fstat(root.fd))
@@ -163,7 +167,7 @@ def open_private_root(path):
 
 
 @contextmanager
-def create_private_root(parent, name):
+def create_private_root(parent: str | Path, name: str):
     """Create only one new leaf through retained private-parent ancestry FDs.
 
     No existing root is adopted or overwritten. Partial roots remain on failure

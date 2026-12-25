@@ -19,6 +19,7 @@ import logging
 import sys
 import time
 from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import chdir, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -34,13 +35,14 @@ from depositarai.api.conversation.agents.answer import (
     NoAnswerError,
     choose_agent,
 )
-from depositarai.api.conversation.agents.load import load
+from depositarai.api.conversation.agents.load import Extensions, load
 from depositarai.api.conversation.agents.use_tool import use_tool
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.agent_settings import (
     OWN,
     SEARCH,
+    ExtensionSettings,
     Name,
     ServiceSettings,
     SettingsError,
@@ -56,7 +58,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.mcp import McpError
 from depositarai.api.shared.model_service import read_key
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.extension import List, Table
+from depositarai.extension import List, Table, Text
 from depositarai.operations.shared.check_models import NO_CATALOG, Models
 from depositarai.transport.http import is_address
 
@@ -82,7 +84,7 @@ _NO_MODEL = (
 class _Loader(yaml.SafeLoader):
     """Refuse a key that stands twice. YAML would drop the first one."""
 
-    def construct_mapping(self, node, deep=False):
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False):
         names = Counter(str(key.value) for key, _ in node.value)
         for key, _ in reversed(node.value):
             if names[str(key.value)] > 1:
@@ -102,10 +104,14 @@ _Replies.add_constructor(
 )
 
 
-def _read_yaml(path, form, loader=_Loader):
+def _read_yaml(
+    path: Path,
+    form: type,
+    loader: type[_Loader] = _Loader,
+):
     """:param form: the Python type that the file has to contain."""
     try:
-        value = loader(path.read_text(encoding="utf-8")).get_single_data()
+        value: Any = loader(path.read_text(encoding="utf-8")).get_single_data()
     except (OSError, UnicodeError) as error:
         raise SettingsError(f"can't read {path}: {error}") from None
     except yaml.YAMLError as error:
@@ -121,13 +127,13 @@ def _read_yaml(path, form, loader=_Loader):
     return value
 
 
-def _check_name(name, known):
+def _check_name(name: str, known: Iterable[str]):
     if name not in known:
         names = ", ".join(known) or "none"
         raise SettingsError(f"{name} is none of these: {names}")
 
 
-def _read_replies(path):
+def _read_replies(path: Path):
     """:raises SettingsError: if a comma has cut an answer into two."""
     replies = _read_yaml(path, list, _Replies)
     for number, reply in enumerate(replies, 1):
@@ -139,7 +145,7 @@ def _read_replies(path):
     return replies
 
 
-def _request(message, agent=None):
+def _request(message: str, agent: str | None = None):
     # The page sends the clock and the zone of the visitor.
     now = datetime.now(UTC).isoformat(timespec="seconds")
     context = QueryContext(reference_time=now, timezone="Asia/Taipei")
@@ -152,7 +158,7 @@ def _request(message, agent=None):
         ) from None
 
 
-def _turn(message, models=None):
+def _turn(message: str, models: Models | None = None):
     now = time.monotonic()
     return TurnContext(
         _SITE,
@@ -165,7 +171,7 @@ def _turn(message, models=None):
     )
 
 
-def check(settings, extensions):
+def check(settings: ExtensionSettings, extensions: Extensions):
     for name, tool in extensions.tools.items():
         fields = ", ".join(tool.form["properties"])
         print(f"tool {name}: {tool.code.purpose}")
@@ -185,7 +191,7 @@ def check(settings, extensions):
     return 0
 
 
-def try_tool(extensions, name, text):
+def try_tool(extensions: Extensions, name: str, text: str):
     _check_name(name, extensions.tools)
     try:
         given = json.loads(text)
@@ -204,7 +210,12 @@ def try_tool(extensions, name, text):
     return 0
 
 
-def ask(extensions, message, agent, replies):
+def ask(
+    extensions: Extensions,
+    message: str,
+    agent: str | None,
+    replies: Path | None,
+):
     if agent:
         _check_name(agent, extensions.agents)
         # As if the visitor had chosen it.
@@ -230,7 +241,7 @@ def ask(extensions, message, agent, replies):
     return 1
 
 
-def _print_page(display):
+def _print_page(display: Table | List | Text):
     if isinstance(display, Table):
         rows = [display.columns, *display.rows]
     elif isinstance(display, List):
@@ -244,7 +255,7 @@ def _print_page(display):
         print(f"page:    {' | '.join(row)}")
 
 
-def choose(extensions, path):
+def choose(extensions: Extensions, path: Path):
     wanted = _read_yaml(path, dict)
     # An operator can measure the model before it may choose on the site.
     extensions = replace(extensions, chooser="model")
@@ -272,7 +283,7 @@ def choose(extensions, path):
     return int(any(count["missed"] for count in counts.values()))
 
 
-def print_tools(name, address, provider, at):
+def print_tools(name: str, address: str, provider: str, at: Sequence[str]):
     """Print settings for each tool that an MCP server has."""
     try:
         key = read_key(f"{name}_service_key")
@@ -291,7 +302,7 @@ def print_tools(name, address, provider, at):
     return 0
 
 
-def _move(services, at):
+def _move(services: Mapping[str, ServiceSettings], at: Sequence[str]):
     """Ask services at other addresses, for example through a tunnel."""
     for each in at:
         name, _, address = each.partition("=")
@@ -303,7 +314,7 @@ def _move(services, at):
         services[name].address = address
 
 
-def _path(text):
+def _path(text: str):
     # The code of the operator runs in another folder.
     return Path(text).absolute()
 
@@ -343,12 +354,12 @@ def _parser():
     return parser
 
 
-def _explain(what, error):
+def _explain(what: str, error: BaseException):
     """Print why something failed. The log of the site has only its kind."""
     print(f"why: {what}: {_reason(error)}")
 
 
-def _reason(error):
+def _reason(error: BaseException):
     if isinstance(error, ValidationError):
         return f"{error.title}.{faults(error)[0]}"
     if isinstance(error, NoAnswerError):
@@ -389,7 +400,7 @@ def _as_on_the_site():
         sys.modules.update(before)
 
 
-def _run(options):
+def _run(options: argparse.Namespace):
     if options.command == "mcp":
         return print_tools(
             options.name, options.address, options.provider, options.at
@@ -407,7 +418,7 @@ def _run(options):
     return choose(extensions, options.messages)
 
 
-def main(arguments=None):
+def main(arguments: Sequence[str] | None = None):
     parser = _parser()
     options = parser.parse_args(arguments)
     if options.command == "ask" and options.replies and not options.agent:

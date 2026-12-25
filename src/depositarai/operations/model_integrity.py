@@ -6,6 +6,8 @@ import os
 import select
 import signal
 import threading
+from collections.abc import Callable
+from typing import Any
 
 from depositarai.serialization import canonical_json
 
@@ -16,14 +18,14 @@ class ModelIntegrityError(ValueError):
     """Model storage could not be read in time."""
 
 
-def _close_other_descriptors(keep):
+def _close_other_descriptors(keep: int):
     for name in os.listdir("/proc/self/fd"):
         fd = int(name)
         if fd > 2 and fd != keep:
             os.closerange(fd, fd + 1)
 
 
-def _worker(action, write_fd):
+def _worker(action: Callable[[], Any], write_fd: int):
     _close_other_descriptors(write_fd)
     try:
         result = (True, action())
@@ -34,7 +36,7 @@ def _worker(action, write_fd):
         os.write(write_fd, data)
 
 
-def _retire_worker(pid):
+def _retire_worker(pid: int):
     with contextlib.suppress(ProcessLookupError):
         os.kill(pid, signal.SIGKILL)
     if not os.waitpid(pid, os.WNOHANG)[0]:
@@ -43,7 +45,7 @@ def _retire_worker(pid):
         threading.Thread(target=os.waitpid, args=(pid, 0), daemon=True).start()
 
 
-def _read_worker(read_fd, timeout):
+def _read_worker(read_fd: int, timeout: float):
     poll = select.poll()
     poll.register(read_fd, select.POLLIN)
     if not poll.poll(max(0, int(timeout * 1000))):
@@ -56,7 +58,7 @@ def _read_worker(read_fd, timeout):
     raise ModelIntegrityError("product_model_tree_unreadable")
 
 
-def bounded_model_io(action, *, timeout):
+def bounded_model_io(action: Callable[[], Any], *, timeout: float):
     """Run blocking source IO without joining a stuck worker on timeout."""
     read_fd, write_fd = os.pipe()
     try:

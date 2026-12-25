@@ -6,6 +6,8 @@ filesystem; these checks do not authenticate a daemon or inspect arbitrary ACL
 policies.
 """
 
+from __future__ import annotations
+
 import os
 import stat
 from pathlib import Path
@@ -18,7 +20,7 @@ class NamespaceError(ValueError):
     """A fixed policy diagnostic without paths or private contents."""
 
 
-def _check_directory(info):
+def _check_directory(info: os.stat_result):
     if (
         not stat.S_ISDIR(info.st_mode)
         or info.st_uid not in {0, os.geteuid()}
@@ -27,7 +29,7 @@ def _check_directory(info):
         raise NamespaceError("namespace_unsafe")
 
 
-def check_directory(path, *, private=False):
+def check_directory(path: str | Path, *, private: bool = False):
     """Check each directory without following links or changing permissions.
 
     Policy refusals raise :class:`NamespaceError`; filesystem access failures

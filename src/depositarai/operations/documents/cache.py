@@ -2,10 +2,15 @@
 storage.
 """
 
+from __future__ import annotations
+
 import hashlib
 import os
 import re
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.operations.shared.digests import canonical_json_sha256
@@ -31,12 +36,17 @@ class CacheError(ValueError):
     """A resource cache invariant failed without exposing private paths."""
 
 
-def key_for(identity):
+def key_for(identity: Mapping[str, Any]):
     return canonical_json_sha256(identity)
 
 
 @contextmanager
-def locked(root, *, read_only=False, on_lock=None):
+def locked(
+    root: str | Path,
+    *,
+    read_only: bool = False,
+    on_lock: Callable[[Callable[[], None]], None] | None = None,
+):
     """Lock acquisition or read frozen cache without writes.
 
     ``on_lock`` receives a verifier bound to the actual held lock FD. It is
@@ -78,13 +88,13 @@ def locked(root, *, read_only=False, on_lock=None):
                 raise CacheError("document_cache_io_failed") from None
 
 
-def body_name(digest):
+def body_name(digest: str):
     if type(digest) is not str or DIGEST.fullmatch(digest) is None:
         raise CacheError("document_cache_record_invalid")
     return "sha256-" + digest + ".bin"
 
 
-def _record(descriptor, key, identity):
+def _record(descriptor: int, key: str, identity: Mapping[str, Any]):
     try:
         raw = private_io.read_file(
             descriptor,
@@ -135,7 +145,13 @@ def _record(descriptor, key, identity):
         return record
 
 
-def load(descriptor, key, identity, *, max_body_bytes=MAX_FILE_BYTES):
+def load(
+    descriptor: int,
+    key: str,
+    identity: Mapping[str, Any],
+    *,
+    max_body_bytes: int = MAX_FILE_BYTES,
+):
     """Return a receipt only after verifying the full cached body."""
     if (
         type(max_body_bytes) is not int
@@ -167,7 +183,14 @@ def load(descriptor, key, identity, *, max_body_bytes=MAX_FILE_BYTES):
         return record
 
 
-def store(descriptor, key, identity, body, response, acquired_at):
+def store(
+    descriptor: int,
+    key: str,
+    identity: Mapping[str, Any],
+    body: bytes,
+    response: Mapping[str, str | None],
+    acquired_at: int,
+):
     """Publish a content-addressed body before replacing its source receipt."""
     if type(body) is not bytes or not 1 <= len(body) <= MAX_FILE_BYTES:
         raise CacheError("document_cache_body_invalid")

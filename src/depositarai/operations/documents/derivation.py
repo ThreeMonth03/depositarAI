@@ -1,12 +1,15 @@
 """Derive normal profiles from authenticated frozen input, without refresh."""
 
+from __future__ import annotations
+
 import os
 import time
 import uuid
+from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from depositarai import private_io
 from depositarai.operations.documents import (
@@ -47,6 +50,9 @@ class DerivationError(batches.BatchError):
     """A closed offline refusal without resource text or private paths."""
 
 
+_Handles = list[tuple[int, Path, Callable[[], None] | None]]
+
+
 @dataclass(frozen=True)
 class _State:
     root: Path
@@ -59,7 +65,7 @@ class _State:
 
 
 class _Budget:
-    def __init__(self, max_bytes, wall_seconds):
+    def __init__(self, max_bytes: int, wall_seconds: int):
         self.remaining = max_bytes
         self.verified = 0
         self.deadline = time.monotonic() + wall_seconds
@@ -74,13 +80,13 @@ class _Budget:
             raise DerivationError("document_derivation_budget_exhausted")
         return min(self.remaining, cache.MAX_FILE_BYTES)
 
-    def verified_body(self, size):
+    def verified_body(self, size: int):
         self.remaining -= size
         self.verified += size
         self.check()
 
 
-def _options(max_resources, max_bytes, wall_seconds):
+def _options(max_resources: int, max_bytes: int, wall_seconds: int):
     limits = (
         (max_resources, controller.MAX_RESOURCES),
         (max_bytes, MAX_BYTES),
@@ -93,7 +99,12 @@ def _options(max_resources, max_bytes, wall_seconds):
         raise DerivationError("document_derivation_options_invalid")
 
 
-def _paths(source_bundle, source_state_root, bundle, state_root):
+def _paths(
+    source_bundle: str | Path,
+    source_state_root: str | Path,
+    bundle: str | Path,
+    state_root: str | Path,
+):
     paths = tuple(
         controller._external_root(value)
         for value in (source_bundle, source_state_root, bundle, state_root)
@@ -108,14 +119,16 @@ def _paths(source_bundle, source_state_root, bundle, state_root):
     return paths
 
 
-def _operator_root(source_root):
+def _operator_root(source_root: str | Path | None):
     root = batches._source_root(source_root)
     if root != repository_root():
         raise DerivationError("document_derivation_operator_changed")
     return root
 
 
-def _state(stack, bundle, root, digest, *, read_only):
+def _state(
+    stack: ExitStack, bundle: Path, root: Path, digest: str, *, read_only: bool
+):
     guards = []
     root, descriptor = stack.enter_context(
         batches._state(
@@ -166,7 +179,7 @@ def _state(stack, bundle, root, digest, *, read_only):
     )
 
 
-def _policy(origin, target, source_root):
+def _policy(origin: _State, target: _State, source_root: Path):
     if (
         origin.plan["catalog_manifest_sha256"]
         == target.plan["catalog_manifest_sha256"]
@@ -182,7 +195,12 @@ def _policy(origin, target, source_root):
         raise DerivationError("document_derivation_identity_changed")
 
 
-def _children(stack, state, names, handles):
+def _children(
+    stack: ExitStack,
+    state: _State,
+    names: Sequence[str],
+    handles: _Handles,
+):
     result = {}
     for name in names:
         descriptor = private_io.open_child_directory(state.descriptor, name)
@@ -192,14 +210,22 @@ def _children(stack, state, names, handles):
     return result
 
 
-def _verify_handles(handles):
+def _verify_handles(
+    handles: _Handles,
+):
     for descriptor, path, lock in handles:
         private_io.verify_directory(descriptor, path)
         if lock is not None:
             lock()
 
 
-def _candidates(origin, target, rows, outcomes, budget):
+def _candidates(
+    origin: _State,
+    target: _State,
+    rows: Sequence[Mapping[str, Any] | None],
+    outcomes: int,
+    budget: _Budget,
+):
     source_entries = {
         row["resource_id"]: row for row in origin.plan["resources"]
     }
@@ -229,7 +255,12 @@ def _candidates(origin, target, rows, outcomes, budget):
     return chosen, unavailable
 
 
-def _origin_profile(origin, entry, row, profiles):
+def _origin_profile(
+    origin: _State,
+    entry: Mapping[str, Any],
+    row: Mapping[str, Any],
+    profiles: int,
+):
     if origin.tool is None:
         raise DerivationError("document_derivation_state_invalid")
     batches._verify_profile(profiles, row, entry, origin.plan, origin.tool)
@@ -238,10 +269,10 @@ def _origin_profile(origin, entry, row, profiles):
     )
     if controller.digest(profile) != row["profile_sha256"]:
         raise DerivationError("document_derivation_state_invalid")
-    return profile
+    return profile, origin.tool
 
 
-def _resource_identity(origin, target, identifier):
+def _resource_identity(origin: _State, target: _State, identifier: str):
     old_dataset, old, old_signals = origin.resources[identifier]
     new_dataset, new, new_signals = target.resources[identifier]
     old_identity, new_identity = (
@@ -255,7 +286,12 @@ def _resource_identity(origin, target, identifier):
     return new_dataset, new, new_identity
 
 
-def _acquired(acquisition, identity, profile, budget):
+def _acquired(
+    acquisition: int,
+    identity: Mapping[str, Any],
+    profile: Mapping[str, Any],
+    budget: _Budget,
+):
     try:
         record = cache.load(
             acquisition,
@@ -289,11 +325,17 @@ def _acquired(acquisition, identity, profile, budget):
     }
 
 
-def _parsed(origin, resource, acquired, profile, extractions):
-    policy = origin.plan["policy"]
+def _parsed(
+    policy: Mapping[str, Any],
+    tool: Mapping[str, Any],
+    resource: Mapping[str, Any],
+    acquired: Mapping[str, Any],
+    profile: Mapping[str, Any],
+    extractions: int,
+):
     arguments = (
         acquired,
-        origin.tool,
+        tool,
         resource["format"].strip().upper(),
         policy["encoding"],
         policy["header_policy"],
@@ -327,7 +369,14 @@ def _parsed(origin, resource, acquired, profile, extractions):
 
 
 def _lineage(
-    origin, target, row, old_profile, record, parsed, profile, revision
+    origin: _State,
+    target: _State,
+    row: Mapping[str, Any],
+    old_profile: Mapping[str, Any],
+    record: Mapping[str, Any],
+    parsed: tuple[str, str],
+    profile: Mapping[str, Any],
+    revision: str,
 ):
     key, extraction_sha = parsed
     return {
@@ -356,7 +405,15 @@ def _lineage(
     }
 
 
-def _publish(target, tool, children, handles, profile, lineage, budget):
+def _publish(
+    target: _State,
+    tool: Mapping[str, Any],
+    children: Mapping[str, int],
+    handles: _Handles,
+    profile: Mapping[str, Any],
+    lineage: Mapping[str, Any],
+    budget: _Budget,
+):
     budget.check()
     _verify_handles(handles)
     controller._publish(target.descriptor, "tool.json", tool)
@@ -399,16 +456,30 @@ def _publish(target, tool, children, handles, profile, lineage, budget):
 
 
 def _derive_one(
-    origin, target, item, children, handles, acquisition, budget, revision
+    origin: _State,
+    target: _State,
+    item: tuple[int, Mapping[str, Any], Mapping[str, Any]],
+    children: Mapping[str, int],
+    handles: _Handles,
+    acquisition: int,
+    budget: _Budget,
+    revision: str,
 ):
     _, entry, row = item
-    old = _origin_profile(origin, entry, row, children["source_profiles"])
+    old, tool = _origin_profile(
+        origin, entry, row, children["source_profiles"]
+    )
     dataset, resource, identity = _resource_identity(
         origin, target, entry["resource_id"]
     )
     record, acquired = _acquired(acquisition, identity, old, budget)
     result, key, parsed_sha = _parsed(
-        origin, resource, acquired, old, children["source_extractions"]
+        origin.plan["policy"],
+        tool,
+        resource,
+        acquired,
+        old,
+        children["source_extractions"],
     )
     policy = target.plan["policy"]
     profile = controller.profile_record(
@@ -417,19 +488,26 @@ def _derive_one(
         target.plan["catalog_manifest_sha256"],
         acquired,
         result,
-        origin.tool,
+        tool,
         policy["encoding"],
         policy["header_policy"],
     )
     lineage = _lineage(
         origin, target, row, old, record, (key, parsed_sha), profile, revision
     )
-    return _publish(
-        target, origin.tool, children, handles, profile, lineage, budget
-    )
+    return _publish(target, tool, children, handles, profile, lineage, budget)
 
 
-def _execute(stack, origin, target, chosen, rows, budget, revision, handles):
+def _execute(
+    stack: ExitStack,
+    origin: _State,
+    target: _State,
+    chosen: Sequence[tuple[int, Mapping[str, Any], Mapping[str, Any]]],
+    rows: list[dict[str, Any] | None],
+    budget: _Budget,
+    revision: str,
+    handles: _Handles,
+):
     old = _children(stack, origin, ("profiles", "extractions"), handles)
     new = _children(stack, target, ("profiles", "outcomes"), handles)
     children = dict(
@@ -470,7 +548,13 @@ def _execute(stack, origin, target, chosen, rows, budget, revision, handles):
     return receipts
 
 
-def _run(paths, expected, max_resources, budget, source_root):
+def _run(
+    paths: tuple[Path, ...],
+    expected: tuple[str, str],
+    max_resources: int,
+    budget: _Budget,
+    source_root: Path,
+):
     revision = require_clean_revision(source_root)
     with ExitStack() as stack:
         origin = _state(stack, paths[0], paths[1], expected[0], read_only=True)
@@ -479,7 +563,7 @@ def _run(paths, expected, max_resources, budget, source_root):
         )
         _policy(origin, target, source_root)
         budget.check()
-        handles = [
+        handles: _Handles = [
             (
                 state.descriptor,
                 state.root,
@@ -536,17 +620,17 @@ def _run(paths, expected, max_resources, budget, source_root):
 
 
 def derive(
-    source_bundle,
-    source_state_root,
-    expected_source_plan_sha256,
-    bundle,
-    state_root,
-    expected_plan_sha256,
+    source_bundle: str | Path,
+    source_state_root: str | Path,
+    expected_source_plan_sha256: str,
+    bundle: str | Path,
+    state_root: str | Path,
+    expected_plan_sha256: str,
     *,
-    max_resources=20,
-    max_bytes=MAX_BYTES,
-    wall_seconds=MAX_WALL_SECONDS,
-    source_root=None,
+    max_resources: int = 20,
+    max_bytes: int = MAX_BYTES,
+    wall_seconds: int = MAX_WALL_SECONDS,
+    source_root: str | Path | None = None,
 ):
     """Publish bounded new wrappers from verified frozen acquisition/parser
     facts.

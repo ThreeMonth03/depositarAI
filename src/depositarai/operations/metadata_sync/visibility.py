@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 
 from depositarai.operations.metadata_sync import source
 from depositarai.site import SITE
@@ -28,7 +29,7 @@ PUBLIC, NOT_FOUND, PRIVATE, UNKNOWN = (
 )
 
 
-def _get(action, query, deadline):
+def _get(action: str, query: Mapping[str, str], deadline: float):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise source.MetadataSourceError(
@@ -57,7 +58,7 @@ def _get(action, query, deadline):
     return payload.get("result")
 
 
-def public_names(deadline):
+def public_names(deadline: float):
     """Return every public dataset name, or raise; never a partial list."""
     names = _get("package_list", {}, deadline)
     if (
@@ -71,7 +72,7 @@ def public_names(deadline):
     return frozenset(names)
 
 
-def dataset_state(dataset_id, deadline):
+def dataset_state(dataset_id: str, deadline: float):
     """Classify one dataset by ID; anything indefinite is ``UNKNOWN``."""
     try:
         value = _get("package_show", {"id": dataset_id}, deadline)

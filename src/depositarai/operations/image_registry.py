@@ -7,16 +7,20 @@ As a command, print the chart values that release the checked-out commit, or
 the digest of one image: image_registry.py NAME RECIPE
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import re
 import subprocess
 import sys
 from base64 import b64encode
+from collections.abc import Mapping
 from functools import cache
 from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -56,13 +60,13 @@ BUNDLE = "application/vnd.dev.sigstore.bundle.v0.3+json"
 class RegistryError(Exception):
     """An answer other than success, with the registry's own explanation."""
 
-    def __init__(self, status, body):
+    def __init__(self, status: int, body: str):
         super().__init__(f"{HOST} answered {status}: {body}")
         self.status = status
         self.body = body
 
 
-def fetch(path, **headers):
+def fetch(path: str, **headers: str):
     request = Request(f"https://{HOST}/{path}")
     for name, value in headers.items():
         # Blob downloads redirect to a host that must not get the token.
@@ -75,7 +79,7 @@ def fetch(path, **headers):
         raise ConnectionError(message) from error
 
 
-def read_answer(request):
+def read_answer(request: Request):
     try:
         with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
             content = response.read(MAX_BYTES + 1)
@@ -90,11 +94,11 @@ def read_answer(request):
     return content
 
 
-def package(name):
+def package(name: str):
     return f"{REPOSITORY.lower()}-{name}"
 
 
-def says_unknown(error):
+def says_unknown(error: RegistryError):
     """Accept only the registry's own statement that a tag is unknown."""
     try:
         errors = json.loads(error.body)["errors"]
@@ -107,7 +111,7 @@ def says_unknown(error):
 class Package:
     """Read one of our packages with one token."""
 
-    def __init__(self, name, login=None):
+    def __init__(self, name: str, login: str | None = None):
         headers = {}
         if login:
             basic = b64encode(login.encode()).decode()
@@ -117,14 +121,14 @@ class Package:
         query = urlencode({"service": HOST, "scope": scope})
         self.token = json.loads(fetch(f"token?{query}", **headers))["token"]
 
-    def get(self, kind, reference):
+    def get(self, kind: str, reference: str):
         return fetch(
             f"{self.path}/{kind}/{reference}",
             Authorization=f"Bearer {self.token}",
             Accept=MANIFEST_TYPES,
         )
 
-    def manifest(self, tag):
+    def manifest(self, tag: str):
         """Return the manifest under a tag, or None for an unknown tag."""
         try:
             return self.get("manifests", tag)
@@ -133,7 +137,7 @@ class Package:
                 return None
             raise
 
-    def content(self, kind, digest):
+    def content(self, kind: str, digest: str):
         """Read what another document names, and check that it is the same."""
         if not DIGEST.fullmatch(digest):
             raise ValueError("not a digest")
@@ -142,7 +146,7 @@ class Package:
             raise ValueError(f"{HOST} sent other content for {digest}")
         return content
 
-    def attestation(self, row):
+    def attestation(self, row: Mapping[str, Any]):
         """Read one entry of the list, or return None if we can't."""
         try:
             if row["artifactType"] != BUNDLE:
@@ -157,7 +161,7 @@ class Package:
                 return None
             raise
 
-    def attestations(self, manifest):
+    def attestations(self, manifest: bytes):
         """Return the statements about an image that may have a signature.
 
         An entry that we can't read is no signature, and it hides no other.
@@ -171,7 +175,7 @@ class Package:
         return filter(None, map(self.attestation, rows))
 
 
-def digest_of(manifest):
+def digest_of(manifest: bytes):
     return "sha256:" + hashlib.sha256(manifest).hexdigest()
 
 
@@ -188,7 +192,7 @@ def trusted_root():
     return result.stdout
 
 
-def built_by_main(name, manifest, attestation):
+def built_by_main(name: str, manifest: bytes, attestation: Mapping[str, Any]):
     """Check offline that main's workflow signed exactly these bytes."""
     workflow = "ci-image.yml" if name == "ci" else "container-images.yml"
     path = f"{REPOSITORY}/.github/workflows/{workflow}@{MAIN}"
@@ -216,7 +220,7 @@ def built_by_main(name, manifest, attestation):
     return result.returncode == 0
 
 
-def published(name, recipe, *, login=None):
+def published(name: str, recipe: str, *, login: str | None = None):
     """Return the digest that main published for a recipe, or None."""
     print(f"Looking up {package(name)}:{recipe}", file=sys.stderr, flush=True)
     registry = Package(name, login)
@@ -238,7 +242,7 @@ def published(name, recipe, *, login=None):
     return digest
 
 
-def reference(name, recipe, digest):
+def reference(name: str, recipe: str, digest: str):
     return f"{HOST}/{package(name)}:{recipe}@{digest}"
 
 
@@ -259,7 +263,7 @@ def release_images():
     return images
 
 
-def main(*image):
+def main(*image: str):
     if image:
         print(published(*image) or "")
     else:

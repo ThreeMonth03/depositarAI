@@ -7,7 +7,10 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
+from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog.policy import MAX_DOCUMENTS
@@ -32,7 +35,7 @@ class ProfileSetError(ValueError):
     """A frozen set failed its private-file or explicit-reference contract."""
 
 
-def validate(value):
+def validate(value: Mapping[str, Any]):
     """Validate and copy a sorted set, rejecting duplicate resource
     identities.
     """
@@ -95,7 +98,11 @@ def validate(value):
 
 
 def publish(
-    parent_fd, catalog_manifest_sha256, source_sha256, profiles, failures
+    parent_fd: int,
+    catalog_manifest_sha256: str,
+    source_sha256: str,
+    profiles: Sequence[Mapping[str, str]],
+    failures: Sequence[Mapping[str, str]],
 ):
     """Publish a content-addressed set once; identical publication is
     idempotent.
@@ -145,7 +152,7 @@ def publish(
         return {"profile_set_file": name, "profile_set_sha256": digest}
 
 
-def read(path):
+def read(path: str | Path):
     """Read a canonical private set whose filename authenticates its exact
     bytes.
     """

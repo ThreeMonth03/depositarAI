@@ -9,8 +9,10 @@ import shutil
 import tempfile
 import uuid
 from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import resources
@@ -68,11 +70,11 @@ class BatchError(ValueError):
     """A fixed private-state diagnostic without paths or source contents."""
 
 
-def _source_root(path):
+def _source_root(path: str | Path | None):
     return Path(path) if path is not None else repository_root()
 
 
-def _read(parent, name, maximum):
+def _read(parent: int, name: str, maximum: int):
     try:
         raw = private_io.read_file(parent, name, mode=0o600, max_bytes=maximum)
         value = strict_json(raw)
@@ -87,7 +89,13 @@ def _read(parent, name, maximum):
 
 
 @contextmanager
-def _state(path, *, create, read_only=False, on_lock=None):
+def _state(
+    path: str | Path,
+    *,
+    create: bool,
+    read_only: bool = False,
+    on_lock: Callable[[Callable[[], None]], None] | None = None,
+):
     path = controller._external_root(path)
     try:
         with controller._state(
@@ -109,7 +117,7 @@ def _state(path, *, create, read_only=False, on_lock=None):
         raise BatchError("document_batch_state_invalid") from None
 
 
-def _selection_file(path):
+def _selection_file(path: str | Path):
     path = Path(path)
     parent = controller._external_root(path.parent)
     descriptor = private_io.open_directory(parent)
@@ -135,7 +143,7 @@ def _selection_file(path):
     return values
 
 
-def _source_sha256(bundle_path, manifest_sha256):
+def _source_sha256(bundle_path: str | Path, manifest_sha256: str):
     changed = BatchError("document_batch_plan_changed")
     manifest = storage.bundle_manifest(
         bundle_path, manifest_sha256, changed, ValueError
@@ -143,7 +151,7 @@ def _source_sha256(bundle_path, manifest_sha256):
     return manifest["artifacts"]["source.jsonl.gz"]["sha256"]
 
 
-def _entries(selected):
+def _entries(selected: Sequence[tuple[str, Mapping[str, Any]]]):
     rows = [
         {
             "dataset_id": dataset_id,
@@ -159,7 +167,7 @@ def _entries(selected):
     return rows
 
 
-def _validate_plan(plan):
+def _validate_plan(plan: Mapping[str, Any]):
     try:
         if (
             type(plan) is not dict
@@ -222,7 +230,7 @@ def _validate_plan(plan):
     return plan
 
 
-def _plan(descriptor, expected):
+def _plan(descriptor: int, expected: str):
     if type(expected) is not str or not controller.SHA256.fullmatch(expected):
         raise BatchError("document_batch_plan_invalid")
     value = _validate_plan(_read(descriptor, "plan.json", MAX_PLAN_BYTES))
@@ -231,7 +239,7 @@ def _plan(descriptor, expected):
     return value
 
 
-def _outcome(descriptor, entry, plan_sha):
+def _outcome(descriptor: int, entry: Mapping[str, Any], plan_sha: str):
     try:
         row = _read(
             descriptor, entry["resource_id"] + ".json", MAX_OUTCOME_BYTES
@@ -291,7 +299,13 @@ def _outcome(descriptor, entry, plan_sha):
     return row
 
 
-def _verify_profile(profiles, row, entry, plan, tool):
+def _verify_profile(
+    profiles: int,
+    row: Mapping[str, Any],
+    entry: Mapping[str, Any],
+    plan: Mapping[str, Any],
+    tool: Mapping[str, Any],
+):
     from depositarai.operations.documents.enrichment import _profile_fields
 
     try:
@@ -328,7 +342,7 @@ def _verify_profile(profiles, row, entry, plan, tool):
         raise BatchError("document_batch_profile_invalid") from None
 
 
-def _tool(descriptor, plan):
+def _tool(descriptor: int, plan: Mapping[str, Any]):
     try:
         value = _read(descriptor, "tool.json", controller.MAX_RECORD_BYTES)
     except FileNotFoundError:
@@ -347,7 +361,9 @@ def _tool(descriptor, plan):
     return value
 
 
-def _snapshot(state_root, descriptor, plan, plan_sha):
+def _snapshot(
+    state_root: Path, descriptor: int, plan: Mapping[str, Any], plan_sha: str
+):
     outcomes = private_io.open_child_directory(descriptor, "outcomes")
     profiles = private_io.open_child_directory(descriptor, "profiles")
     try:
@@ -370,7 +386,7 @@ def _snapshot(state_root, descriptor, plan, plan_sha):
             os.close(outcomes)
 
 
-def _retryable(row):
+def _retryable(row: Mapping[str, Any] | None):
     return (
         row is not None
         and row["status"] == "failed"
@@ -379,7 +395,11 @@ def _retryable(row):
     )
 
 
-def _report(plan, plan_sha, rows):
+def _report(
+    plan: Mapping[str, Any],
+    plan_sha: str,
+    rows: Sequence[Mapping[str, Any] | None],
+):
     pending = sum(row is None or row["status"] == "running" for row in rows)
     failures = sum(
         row is not None and row["status"] in {"failed", "parse_error"}
@@ -406,14 +426,14 @@ def _report(plan, plan_sha, rows):
 
 
 def prepare(
-    bundle_path,
-    manifest_sha256,
-    state_root,
-    resource_id_file,
+    bundle_path: str | Path,
+    manifest_sha256: str,
+    state_root: str | Path,
+    resource_id_file: str | Path,
     *,
-    encoding="utf-8",
-    header_policy="first_record",
-    source_root=None,
+    encoding: str = "utf-8",
+    header_policy: str = "first_record",
+    source_root: str | Path | None = None,
 ):
     """Freeze explicit metadata selection and policy without downloads or
     Docker.
@@ -477,9 +497,13 @@ def prepare(
     return report
 
 
-def _export_record(plan, rows):
+def _export_record(
+    plan: Mapping[str, Any], rows: Sequence[Mapping[str, Any] | None]
+):
     profiles, failures = [], []
     for row in rows:
+        if row is None:
+            raise BatchError("document_batch_outcome_invalid")
         fields = {key: row[key] for key in ("dataset_id", "resource_id")}
         if row["status"] == "failed":
             failures.append({**fields, "code": row["code"]})
@@ -498,7 +522,11 @@ def _export_record(plan, rows):
     )
 
 
-def _export(descriptor, plan, rows):
+def _export(
+    descriptor: int,
+    plan: Mapping[str, Any],
+    rows: Sequence[Mapping[str, Any] | None],
+):
     value = _export_record(plan, rows)
     return sets.publish(
         descriptor,
@@ -509,7 +537,7 @@ def _export(descriptor, plan, rows):
     )
 
 
-def _resource_failure_code(error):
+def _resource_failure_code(error: Exception):
     # Unknown runtime/cache errors must retain the running recovery intent.
     if (
         type(error) is source.SourceError
@@ -522,15 +550,15 @@ def _resource_failure_code(error):
 
 
 def _attempt_resource(
-    state_root,
-    descriptor,
-    plan,
-    plan_sha,
-    image,
-    entry,
-    prior,
-    selected,
-    children,
+    state_root: Path,
+    descriptor: int,
+    plan: Mapping[str, Any],
+    plan_sha: str,
+    image: Mapping[str, Any],
+    entry: Mapping[str, Any],
+    prior: Mapping[str, Any] | None,
+    selected: tuple[str, Mapping[str, Any]],
+    children: tuple[int, int, int],
 ):
     """Persist one running intent and commit only a trustworthy result."""
     extractions, profiles, outcomes = children
@@ -588,7 +616,13 @@ def _attempt_resource(
 
 
 def _prepare_execution(
-    state_root, descriptor, plan, work, rows, tool, source_root
+    state_root: Path,
+    descriptor: int,
+    plan: Mapping[str, Any],
+    work: Sequence[int],
+    rows: Sequence[Mapping[str, Any] | None],
+    tool: Mapping[str, Any] | None,
+    source_root: str | Path | None,
 ):
     """Validate space and unfinished helpers before publishing the tool."""
     required = (
@@ -622,13 +656,13 @@ def _prepare_execution(
 
 
 def run(
-    bundle_path,
-    state_root,
-    expected_plan_sha256,
+    bundle_path: str | Path,
+    state_root: str | Path,
+    expected_plan_sha256: str,
     *,
-    max_resources=20,
-    retry_failed=False,
-    source_root=None,
+    max_resources: int = 20,
+    retry_failed: bool = False,
+    source_root: str | Path | None = None,
 ):
     """Process one bounded sequential pass, persisting each result before the
     next.
@@ -714,7 +748,7 @@ def run(
         return report
 
 
-def status(state_root, expected_plan_sha256):
+def status(state_root: str | Path, expected_plan_sha256: str):
     """Read verified progress; never build, download, repair, or publish a
     receipt.
     """

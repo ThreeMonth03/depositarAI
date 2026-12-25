@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import socket
 import threading
+from collections.abc import Callable, Iterable
 from http.client import HTTPConnection
 
 
@@ -30,7 +31,21 @@ class AbortableConnection(HTTPConnection):
             self.abort()
             raise TimeoutError("operator_connection_aborted")
 
-    def _connect_first(self, addresses, timeout):
+    def _connect_first(
+        self,
+        addresses: Iterable[
+            tuple[
+                int,
+                int,
+                int,
+                str,
+                tuple[str, int]
+                | tuple[str, int, int, int]
+                | tuple[int, bytes],
+            ]
+        ],
+        timeout: Callable[[], float],
+    ):
         """Connect to the first address that accepts, within `timeout()`."""
         error = OSError("no usable address")
         for family, kind, protocol, _, address in addresses:

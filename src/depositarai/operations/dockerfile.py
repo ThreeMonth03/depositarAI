@@ -6,6 +6,7 @@ import csv
 import json
 import re
 import shlex
+from collections.abc import Collection, Iterator, Set
 from typing import NamedTuple
 
 from depositarai.operations.shared.paths import repository_root
@@ -53,7 +54,7 @@ def instructions(source: str):
         yield Instruction(number, command, argument, lengths)
 
 
-def _join_continuations(line, lines):
+def _join_continuations(line: str, lines: Iterator[tuple[int, str]]):
     parts = []
     while match := _CONTINUATION.search(line):
         parts.append(line[: match.start()])
@@ -69,7 +70,7 @@ def _join_continuations(line, lines):
     return "".join(parts)
 
 
-def _heredoc_delimiters(arguments):
+def _heredoc_delimiters(arguments: str):
     for word in _SHELL_WORD.finditer(arguments):
         match = _HEREDOC.fullmatch(word[0])
         if match is None or not match[2]:
@@ -83,7 +84,7 @@ def _heredoc_delimiters(arguments):
             yield strip_tabs, end
 
 
-def _heredoc_lengths(lines, arguments):
+def _heredoc_lengths(lines: Iterator[tuple[int, str]], arguments: str):
     lengths = []
     for strip_tabs, end in _heredoc_delimiters(arguments):
         for count, (_, row) in enumerate(lines):
@@ -166,14 +167,14 @@ _RUN_FLAG = re.compile(
 _FLAG_PART = re.compile(_FLAG_QUOTED_OR_ESCAPED)
 
 
-def _unquote_flag_part(match):
+def _unquote_flag_part(match: re.Match[str]):
     part = match[0]
     if part.startswith("\\"):
         return part[1:]
     return re.sub(r"\\(.)", r"\1", part[1:-1])
 
 
-def _run_flags(arguments):
+def _run_flags(arguments: str):
     # Builder flags precede the command and use Dockerfile quoting.
     while arguments.startswith("--"):
         match = _RUN_FLAG.match(arguments)
@@ -186,7 +187,7 @@ def _run_flags(arguments):
         arguments = arguments[match.end() :].lstrip(" \t\r\n\v\f")
 
 
-def _run_mount_sources(arguments):
+def _run_mount_sources(arguments: str):
     for flag in _run_flags(arguments):
         if not flag.startswith("--mount="):
             continue
@@ -216,7 +217,7 @@ _COPY_FLAG = re.compile(r"--([a-z-]+)=([^\s]+)\s+")
 _LOCAL_PATH = re.compile(r"[.a-zA-Z0-9_/-]+")
 
 
-def _copy_sources(arguments, stages):
+def _copy_sources(arguments: str, stages: Set[str]):
     flags = {}
     while match := _COPY_FLAG.match(arguments):
         name, value = match.groups()
@@ -240,7 +241,7 @@ def _copy_sources(arguments, stages):
     return () if "from" in flags else parts[:-1]
 
 
-def _declared(source, inputs):
+def _declared(source: str, inputs: Collection[str]):
     # The declared inventory already restricts the context. Directory copies
     # select its descendants, and COPY . selects that complete inventory.
     path = source.removeprefix("./").strip("/")
@@ -253,7 +254,7 @@ def _declared(source, inputs):
     )
 
 
-def check_copy_sources(source: str, inputs) -> None:
+def check_copy_sources(source: str, inputs: Collection[str]) -> None:
     """Require context COPY and ADD sources to resolve within the inventory."""
     stages = {stage.alias for stage in from_stages(source) if stage.alias}
     for row in instructions(source):
