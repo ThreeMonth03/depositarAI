@@ -198,7 +198,8 @@ class TraceOutput(StrictModel):
     reason: str = Field(max_length=128)
     message: str = Field(max_length=4096)
     state: SearchState
-    notices: list[str] = Field(max_length=4)
+    # The website prepends the separate follow-up to four packed notices.
+    notices: list[str] = Field(max_length=5)
     search: TraceSearch | None
 
 

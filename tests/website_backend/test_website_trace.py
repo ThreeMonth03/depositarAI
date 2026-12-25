@@ -27,6 +27,7 @@ from depositarai.api.conversation.wire.planner_models import (
     CatalogTurnPlan,
     TurnPlan,
 )
+from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import (
     AgentAnswer,
     TurnResponse,
@@ -69,6 +70,7 @@ from depositarai.website_backend.sessions import (
     SessionError,
     Sessions,
 )
+from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
@@ -90,6 +92,7 @@ from tests.support.dataset_fixtures import (
 from tests.support.overview_fixtures import conditions, document, draft
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 from tests.trace.fixtures import NOTICE_VERSION
+from tests.trace.fixtures import event as trace_event
 from tests.website_backend.test_website_identity import BOB, public_headers
 from tests.website_backend.test_website_overview import (
     OverviewUpstream,
@@ -590,6 +593,38 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         self.assertEqual(self.sessions.items, {})
         self.assertEqual(self.sink.events, [])
+
+    def test_capture_keeps_four_notices_and_the_followup(self):
+        recorded = trace_event()
+        trace = SearchTrace(self.settings, self.sink)
+        token = self.sessions.create(
+            capture=True,
+            consented_at=recorded["timestamp"],
+            notice_version=NOTICE_VERSION,
+        )
+        session = self.sessions.get(token)
+        snapshot = trace.begin(
+            session, {**recorded["input"], "context": recorded["context"]}
+        )
+        notices = ["A", "B", "C", "D"]
+        followup = MESSAGES["recency_order"]
+        reply = TurnResponse(
+            status="ok",
+            message="one dataset",
+            state=SearchState.model_validate(recorded["state_after"]),
+            plan=TurnPlan.model_validate(recorded["execution"]["plan"]),
+            revision="b" * 40,
+            notices=notices,
+            followup_notice=followup,
+        )
+        session.state = reply.state
+        session.advance_turn()
+        trace.finish(session, snapshot, reply, time.monotonic())
+        self.assertEqual([], self.sink.gaps)
+        self.assertEqual(1, len(self.sink.events))
+        self.assertEqual(
+            [followup, *notices], self.sink.events[-1]["output"]["notices"]
+        )
 
     def test_two_turns_replay_from_their_executed_plans(self):
         client = self.start(EngineUpstream())
