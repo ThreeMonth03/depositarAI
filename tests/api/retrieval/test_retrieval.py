@@ -1437,18 +1437,31 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval = report("氣候", count=1)
         self.backend.rerank = rank_scores([2.0])
         await self.search()
-        expires = ScoreSession("a" * 64, int(time.time() * 1000) + 500)
+        expires = ScoreSession("a" * 64, SESSION.expires_at_ms - 1000)
         request = RetrievalRequest(query="氣候")
-        await self.engine.search(request, "test", expires)
-        self.assertEqual(
-            {SESSION.key, expires.key},
-            {key[0] for key in self.engine.session_cache.kinds["score"]},
-        )
-        await asyncio.sleep(max(0, expires.seconds_left()) + 0.05)
-        self.assertEqual(
-            {SESSION.key},
-            {key[0] for key in self.engine.session_cache.kinds["score"]},
-        )
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        cache = self.engine.session_cache.kinds["score"]
+        with (
+            patch("depositarai.api.shared.admission.time") as wall,
+            patch.object(loop, "time", return_value=now) as clock,
+        ):
+            wall.time.return_value = expires.expires_at_ms / 1000 - 0.5
+            await self.engine.search(request, "test", expires)
+            self.assertEqual(
+                {SESSION.key, expires.key}, {key[0] for key in cache}
+            )
+            clock.return_value = now + 0.5
+            wall.time.return_value += 0.5
+            # The loop queues the due timer behind the first continuation.
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            self.assertEqual({SESSION.key}, {key[0] for key in cache})
+            # A late worker must not put the expired score back.
+            self.engine.session_cache.put(
+                "score", expires, {(expires.key, 1): 2}
+            )
+            self.assertEqual({SESSION.key}, {key[0] for key in cache})
 
     async def test_an_ended_session_reuses_no_score(self):
         self.backend.retrieval = report("氣候", count=1)
