@@ -38,6 +38,7 @@ from depositarai.operations.deployment.install import (
     run,
 )
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
+from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release import settings, units
 from depositarai.operations.metadata_sync import cache
 from depositarai.secrets import read_secret
@@ -276,6 +277,14 @@ class Machine:
 
     def get(self, words):
         what, output = words[: words.index("--ignore-not-found")], words[-1]
+        if output == "jsonpath={.items[*].spec.podCIDRs[*]}":
+            networks = [b"198.51.100.0/24", b"203.0.113.0/24"]
+            if len(self.releases) > 2:
+                networks.reverse()
+            return b" ".join(networks)
+        if output == "jsonpath={.spec.clusterIP}":
+            assert what == ["service", "kube-dns"]
+            return b"192.0.2.1"
         if what == ["nodes"]:
             return json.dumps({"items": self.nodes}).encode()
         if output == "name" and len(what) == 1:
@@ -526,6 +535,69 @@ def test_visitors_need_only_the_settings_of_their_page(
     assert {"name": "WEB_NATIVE_PUBLIC_ORIGIN", "value": origin} in web["env"]
     # Until visitors may come in, no port of the machine is open.
     assert ("hostPort" in text) == (step == "Let visitors in")
+
+
+def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
+    visitors = commands_under(
+        "open-to-visitors.md", "Turn on the entry", "yaml"
+    )
+    values = yaml.safe_load(file.read_text()) | yaml.safe_load(visitors)
+    values["entry"]["proxy"].update(
+        clientFingerprints=["a" * 64], tls="office-tls"
+    )
+    values["images"]["office-origin"] = RELEASE["images"]["office-origin"]
+    file.write_text(yaml.safe_dump(values))
+    runner = release.Release("depositarai", "depositarai", "")
+    work = tmp_path / "release"
+    work.mkdir()
+    (work / "installed.json").write_text("{}")
+    images = work / "images.json"
+    images.write_text(json.dumps({"images": RELEASE["images"]}))
+
+    def render_release():
+        installed(file)
+        options = (
+            "--set-string",
+            f"sourceRevision={REVISION}",
+            "-f",
+            file.parent / "site/values.json",
+            "-f",
+            file,
+            "-f",
+            images,
+        )
+        settings.main("depositarai", str(work), *map(str, options))
+        files = ("-f", work / "normalized.json", "-f", work / "settings.json")
+        args = ("depositarai", str(CHART), *map(str, files))
+        rows = release.release_workloads(
+            runner.helm("template", *args), runner.namespace
+        )
+        pins = runner.pin_input_checksums(release._deployments(rows))
+        final = runner.helm("template", *args, *pins)
+        return {
+            row["metadata"]["name"]: row["spec"]["template"]
+            for row in release.release_workloads(final, runner.namespace)
+            if row["kind"] in {"Deployment", "StatefulSet", "Job"}
+        }
+
+    def lookup(action, kind, name, *args, **kwargs):
+        assert action == "get" and args[0] == "-o"
+        row = machine.objects.get((kind, name), {})
+        # A server-side apply can change metadata even on immutable objects.
+        version = len(machine.changes) if row.get("immutable") else 1
+        identity = f"{name} {version}"
+        if ".immutable" in args[1] and row.get("immutable"):
+            identity += " true"
+        return identity.encode()
+
+    with patch.object(runner, "kube", side_effect=lookup):
+        before = render_release()
+        assert {
+            "office-origin",
+            "public-edge",
+            "conversation-api",
+        } <= before.keys()
+        assert render_release() == before
 
 
 def test_the_chart_takes_what_the_command_makes(

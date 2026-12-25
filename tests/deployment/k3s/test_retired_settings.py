@@ -3,6 +3,61 @@ import pytest
 from depositarai.operations.deployment.release.retired_settings import migrate
 
 
+@pytest.mark.parametrize(
+    ("old", "new", "value"),
+    [
+        ("monitoring", "monitoringKeepsLogs", False),
+        ("sourceLogExpiryReady", "logCleanupConfirmed", True),
+        ("cutover.publicOrigin", "entry.origin", "https://example.org"),
+        ("cutover.nodeName", "placement.nodeName", "node"),
+        ("cutover.refreshSlot", "refresh.slot", "seed"),
+        ("cutover.office.precheck", "entry.proxy.precheck", True),
+        ("cutover.office.enabled", "entry.proxy.enabled", False),
+        ("cutover.office.bindAddress", "entry.proxy.bindAddress", "192.0.2.1"),
+        ("cutover.office.bindPort", "entry.proxy.bindPort", 9443),
+        ("cutover.office.vmCIDR", "entry.proxy.vmCIDR", "192.0.2.2/32"),
+        (
+            "cutover.office.clientFingerprints",
+            "entry.proxy.clientFingerprints",
+            ["a" * 64],
+        ),
+        ("cutover.office.settings", "entry.proxy.settings", "settings"),
+        ("cutover.office.tls", "entry.proxy.tls", "tls"),
+        ("entryPolicy.session_limit", "entryPolicy.session_per_guest", 7),
+        (
+            "entryPolicy.quota_individual_window_seconds",
+            "entryPolicy.quota_guest_window_seconds",
+            7200,
+        ),
+        (
+            "entryPolicy.tightened_quotas.session_limit",
+            "entryPolicy.tightened_quotas.session_per_guest",
+            4,
+        ),
+    ],
+)
+def test_each_old_name_moves_its_value_and_names_a_conflict(old, new, value):
+    def setting(path, value, base=None):
+        root = {} if base is None else base
+        target = root
+        *parts, name = path.split(".")
+        for part in parts:
+            target = target.setdefault(part, {})
+        target[name] = value
+        return root
+
+    given = setting(old, value)
+    expected = setting(new, value)
+    assert migrate(given) == expected
+    assert given == setting(old, value)
+    installed = setting(new, "previous")
+    combined = setting(old, value, setting(new, "previous"))
+    assert migrate(combined, installed) == expected
+    with pytest.raises(ValueError) as error:
+        migrate(combined)
+    assert str(error.value) == f"{old} and {new} disagree"
+
+
 def test_partial_proxy_and_equal_values():
     old = {"enabled": False, "bindAddress": "192.0.2.7"}
     new = {"enabled": False, "bindPort": 9443}
@@ -13,8 +68,11 @@ def test_partial_proxy_and_equal_values():
 
 
 @pytest.mark.parametrize("key", ["enabled", "gpuEnabled", "redisEnabled"])
-@pytest.mark.parametrize("value", [False, 1, "true", None])
+@pytest.mark.parametrize("value", [True, False, 1, "true", None])
 def test_retired_flags_require_true(key, value):
+    if value is True:
+        assert migrate({"cutover": {key: value}}) == {}
+        return
     with pytest.raises(ValueError, match=rf"cutover\.{key} must be true"):
         migrate({"cutover": {key: value}})
 
@@ -25,12 +83,6 @@ def test_unknown_keys(old):
         migrate({"cutover": old})
 
 
-def test_conflict_names_both_paths_without_values():
-    given = {"cutover": {"nodeName": "one"}, "placement": {"nodeName": "two"}}
-    with pytest.raises(ValueError) as error:
-        migrate(given)
-    assert str(error.value) == (
-        "cutover.nodeName and placement.nodeName disagree"
-    )
+def test_equal_values_of_different_types_disagree():
     with pytest.raises(ValueError, match="disagree"):
         migrate({"monitoring": True, "monitoringKeepsLogs": 1})

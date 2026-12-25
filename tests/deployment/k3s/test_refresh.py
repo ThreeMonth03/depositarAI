@@ -188,7 +188,7 @@ class ClusterCallTests(unittest.TestCase):
 
     def test_expired_deadline_stops_before_kubectl(self):
         self.cluster.deadline = time.monotonic()
-        with patch.object(refresh.subprocess, "run") as run:
+        with patch.object(refresh_cluster.subprocess, "run") as run:
             with self.assertRaisesRegex(
                 TimeoutError, "^k3s_refresh_deadline$"
             ):
@@ -1021,12 +1021,49 @@ class RefreshTests(RefreshFixture):
         code, report = self.run_cli("--preflight")
         self.assertEqual(0, code)
         self.assertEqual("ready", report["status"])
+        self.assertEqual(
+            report["live"],
+            {
+                "slot": "seed",
+                "revision": REVISION,
+                "catalog_day": None,
+                "index": self.seed.index,
+            },
+        )
+        self.assertIsNone(report["last_refresh"])
         self.assertFalse((self.root / refresh.STATE).exists())
         self.assertEqual([], self.patches)
         self.tls_check.assert_called_once_with(self.cluster, self.cfg)
         self.preflight_client.request.assert_called_once_with(
             "GET", f"/{self.seed.index}/_mapping"
         )
+
+    def test_preflight_reports_the_catalog_after_an_unchanged_night(self):
+        with patch(
+            "depositarai.operations.metadata_sync.scan_pair.operator_time",
+            return_value=STARTED.timestamp(),
+        ):
+            self.assertEqual("refreshed", self.run_window()["status"])
+        active = self.state()["active"]
+        self.assertEqual(active["catalog_day"], STARTED.date().isoformat())
+        self.set_window(day=16)
+        self.assertEqual(
+            "unchanged", self.run_cli("--record-scheduled-result")[1]["status"]
+        )
+        last = json.loads((self.root / "last-run.json").read_bytes())
+        code, report = self.run_cli("--preflight")
+        self.assertEqual(0, code)
+        self.assertEqual(report["last_refresh"], last)
+        self.assertEqual(
+            report["live"],
+            {
+                "slot": self.routed,
+                "revision": REVISION,
+                "catalog_day": active["catalog_day"],
+                "index": refresh.catalog_index_name(active),
+            },
+        )
+        self.assertNotEqual(report["live"]["catalog_day"], self.state()["day"])
 
     def test_scheduled_refresh_refuses_before_writing_a_journal(self):
         self.set_window()

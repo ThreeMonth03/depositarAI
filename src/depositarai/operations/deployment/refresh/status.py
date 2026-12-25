@@ -129,6 +129,25 @@ def record(result: Mapping[str, Any]):
     return result
 
 
+def last_refresh():
+    """Read the last scheduled result without copying free text into output."""
+    record = _previous()
+    try:
+        outcome = record["status"]
+        if outcome not in SUCCEEDED | QUIET | {"failed", "paused"}:
+            return None
+        ended = datetime.fromisoformat(record["ended_at"])
+        if ended.tzinfo is None:
+            return None
+        return {
+            "status": outcome,
+            "ended_at": ended.isoformat(),
+            "last_success_at": _last_success(record),
+        }
+    except _INVALID:
+        return None
+
+
 def check():
     """Return ``ok``, or a fixed code when the refresh needs attention."""
     now = datetime.now(timezone.utc)

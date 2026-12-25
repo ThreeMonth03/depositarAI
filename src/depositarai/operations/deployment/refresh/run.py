@@ -9,7 +9,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -737,11 +737,22 @@ def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
         active = state["active"]
         cluster.verify_route(active, state["service_uid"])
         progress.stage = "verify_refresh_ca"
-        status, _ = client.request(
-            "GET", f"/{catalog_index_name(active)}/_mapping"
-        )
+        index = catalog_index_name(active)
+        status, _ = client.request("GET", f"/{index}/_mapping")
         check(status == 200)
-        return report
+        day = active.get("catalog_day")
+        return {
+            **report,
+            "live": {
+                "slot": active["slot"],
+                "revision": active["revision"],
+                "catalog_day": date.fromisoformat(day).isoformat()
+                if day
+                else None,
+                "index": index,
+            },
+            "last_refresh": refresh_status.last_refresh(),
+        }
 
 
 def run(

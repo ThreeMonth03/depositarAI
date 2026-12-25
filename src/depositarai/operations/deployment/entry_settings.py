@@ -152,7 +152,7 @@ def render(
     if not internal_cidrs:
         raise ValueError("k3s_pod_network_required")
     dns = str(IPv4Address(dns_service_ip))
-    networks = tuple(str(ip_network(cidr)) for cidr in internal_cidrs)
+    networks = tuple(sorted(str(ip_network(cidr)) for cidr in internal_cidrs))
     origin = proxy_tls_config.render_origin(
         policy.public_origin,
         office_peer,

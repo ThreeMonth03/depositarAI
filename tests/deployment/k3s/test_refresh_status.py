@@ -156,6 +156,16 @@ def test_unreadable_record_alerts(site):
     assert site.check() == "refresh_unavailable"
 
 
+def test_preflight_reads_only_the_scheduled_status_and_times(site):
+    site.refresh({"status": "refreshed"})
+    record = json.loads(site.status_file.read_bytes())
+    site.status_file.write_text(json.dumps({**record, "reason": "private"}))
+    assert refresh_status.last_refresh() == record
+    for field in ("ended_at", "status"):
+        site.status_file.write_text(json.dumps({**record, field: "private"}))
+        assert refresh_status.last_refresh() is None
+
+
 def test_unknown_status_counts_as_a_failure(site):
     site.refresh({"status": "something_new"})
     assert site.check() == "refresh_failed"

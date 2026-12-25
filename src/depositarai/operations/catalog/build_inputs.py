@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,11 @@ def candidate(report: Mapping[str, Any], revision: str):
     )
     return {
         "bundle_id": bundle.bundle_id,
+        "catalog_day": datetime.fromtimestamp(
+            report["fetched_at"], timezone.utc
+        )
+        .date()
+        .isoformat(),
         "manifest": bundle.manifest_sha256,
         "bundle_path": report["bundle_path"],
         "revision": revision,

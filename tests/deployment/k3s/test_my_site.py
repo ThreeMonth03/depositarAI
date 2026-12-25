@@ -128,6 +128,17 @@ class MySiteTests(unittest.TestCase):
             with self.subTest(option=option):
                 self.assert_refused("values", "--set", option)
 
+    def test_retired_values_leave_the_site_unchanged(self):
+        for option in (
+            "storage.className=",
+            "route.enabled=false",
+            "route.tlsSecret=old",
+            "route.traefikNamespace=old",
+            "route.traefikPodLabel=old",
+        ):
+            with self.subTest(option=option):
+                self.assertEqual(self.site, render("--set", option))
+
     def test_a_retired_name_takes_no_other_value(self):
         for name, value in (
             ("storage.className", "local-path"),
@@ -147,6 +158,22 @@ class MySiteTests(unittest.TestCase):
                 site = containers(render(option, f"site={text}"))
                 sent = environment(site["web"])["DEPOSITAR_SITE"]
                 self.assertEqual(json.loads(text), json.loads(sent))
+
+    def test_only_the_website_needs_a_changed_title(self):
+        site = {"address": "https://example.org", "title": "First"}
+        for option in ("--set-literal", "--set-json"):
+            with self.subTest(option=option):
+                first = containers(render(option, f"site={json.dumps(site)}"))
+                changed = json.dumps({**site, "title": "Second"})
+                second = containers(render(option, f"site={changed}"))
+                self.assertEqual(
+                    {"web"},
+                    {name for name in first if first[name] != second[name]},
+                )
+                self.assertEqual(
+                    json.loads(environment(second["web"])["DEPOSITAR_SITE"]),
+                    json.loads(changed),
+                )
 
     def test_it_reserves_less_and_keeps_the_limits(self):
         site = containers(self.site)

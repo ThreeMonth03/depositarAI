@@ -1459,6 +1459,21 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotEqual(checksum(1, 1), checksum(2, 1))
         self.assertEqual(checksum(1, 1), checksum(1, 2))
 
+    def test_replacing_an_immutable_input_still_restarts_the_edge(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        edge = deployment("public-edge", OLD, annotations={})
+        with patch.object(
+            transaction, "kube", return_value=b"uid 1 true"
+        ) as lookup:
+            rows = {"public-edge": edge}
+            original = transaction.pin_input_checksums(rows)
+            lookup.return_value = b"uid 2 true"
+            self.assertEqual(original, transaction.pin_input_checksums(rows))
+            lookup.return_value = b"another 2 true"
+            self.assertNotEqual(
+                original, transaction.pin_input_checksums(rows)
+            )
+
     def test_an_unchanged_routed_api_needs_no_patch(self):
         def unchanged(fake):
             fake.live[ROUTED]["spec"] = deepcopy(fake.applied["spec"])

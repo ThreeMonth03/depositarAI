@@ -2367,6 +2367,7 @@ class SiteChartTests(unittest.TestCase):
         original = deepcopy(base)
         metadata_output = (
             'jsonpath={.metadata.uid}{" "}{.metadata.resourceVersion}'
+            '{" "}{.immutable}'
         )
         with patch.object(
             runner,
