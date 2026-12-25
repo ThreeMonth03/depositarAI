@@ -96,4 +96,12 @@ def as_data(result, size):
     text = json.dumps(result, ensure_ascii=False, allow_nan=False)
     if len(text) <= size:
         return json.loads(text)
-    return {"start": text[:size], "note": "the rest is too long"}
+    preview = {"start": "", "note": "the rest is too long"}
+    left = size - len(json.dumps(preview))
+    # The JSON text becomes a string, so quotes and backslashes cost two.
+    for index, char in enumerate(text):
+        left -= 2 if char in '"\\' else 1
+        if left < 0:
+            preview["start"] = text[:index]
+            break
+    return preview

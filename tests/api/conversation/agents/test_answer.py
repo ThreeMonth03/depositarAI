@@ -1,6 +1,7 @@
 """Check who may answer a message, and that no agent stops the search."""
 
 import asyncio
+import json
 import logging
 import threading
 from pathlib import Path
@@ -45,8 +46,10 @@ class Echo(Tool):
             "exit": exit,
             "link": lambda: List(items=[Item(text="a", url="www.test")]),
             "long": lambda: "x" * 5000,
+            "huge": lambda: "x" * 9000,
             "zero": lambda: 0,
             "table": lambda: Table(columns=["a", "b"], rows=[[1, 2.5]]),
+            "wide": lambda: Table(columns=["a"], rows=[["x" * 200]] * 10),
             "later": self.later,
         }.get(request.word, lambda: Text(text=request.word))()
 
@@ -332,12 +335,74 @@ def test_a_wrong_input_goes_back_to_the_model():
     assert site.last_steps()[0]["error"].startswith("wrong input: word:")
 
 
-def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
-    site = Site(use("zero", "long"), DONE)
+def test_one_table_can_use_more_than_one_eighth_of_the_room():
+    site = Site(use("wide"), DONE, steps=8)
+    answer = site.ask().answer
+    assert answer
+    [table] = answer.displays
+    assert isinstance(table, Table)
+    [step] = site.last_steps()
+    assert step["result"] == {"columns": ["a"], "rows": table.rows}
+    assert table.rows == [["x" * 200]] * 10
+
+
+def test_a_short_result_leaves_room_for_the_next_in_the_batch():
+    site = Site(use("zero", "long"), DONE, steps=2)
     site.ask()
     zero, long = site.last_steps()
     assert zero["result"] == 0
-    assert len(long["result"]["start"]) == agents.MAX_RESULTS_CHARS // 4
+    assert long["result"] == "x" * 5000
+
+
+def test_later_steps_still_get_room_after_a_long_result():
+    site = Site(use("long"), use("wide"), use("last"), DONE, steps=3)
+    answer = site.ask().answer
+    assert answer
+    [table, text] = answer.displays
+    assert isinstance(table, Table)
+    assert isinstance(text, Text)
+    first, second, last = site.last_steps()
+    assert first["result"] == "x" * 5000
+    assert second["result"]["rows"] == table.rows
+    assert last["result"] == {"text": text.text} == {"text": "last"}
+
+
+def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
+    site = Site(use("zero", "huge"), DONE)
+    site.ask()
+    zero, long = site.last_steps()
+    assert zero["result"] == 0
+    start = long["result"]["start"]
+    assert start == '"' + "x" * (len(start) - 1)
+    assert len(start) > agents.MAX_RESULTS_CHARS // 4
+    assert long["result"]["note"] == "the rest is too long"
+
+
+def test_the_whole_message_fits_even_with_escaped_previews():
+    site = Site(use("huge"), use("wide", "long"), use("last"), DONE, steps=4)
+    answer = site.ask().answer
+    assert answer
+    [table, last] = answer.displays
+    assert isinstance(table, Table)
+    assert isinstance(last, Text)
+    assert last.text == "last"
+    results = [step["result"] for step in site.last_steps()]
+    assert results[1]["start"].startswith('{"columns":')
+    assert results[2]["start"].startswith('"xxx')
+    assert results[3] == {"text": "last"}
+    assert table.rows == [["x" * 200]] * 10
+    used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
+    assert used <= agents.MAX_RESULTS_CHARS
+
+
+def test_even_the_eighth_long_result_has_a_start():
+    words = ["huge", "long", "wide", *(letter * 2000 for letter in "abcde")]
+    site = Site(*(use(word) for word in words), DONE, steps=8)
+    site.ask()
+    results = [step["result"] for step in site.last_steps()]
+    assert all(result["start"] for result in results)
+    used = sum(len(json.dumps(r, ensure_ascii=False)) for r in results)
+    assert used <= agents.MAX_RESULTS_CHARS
 
 
 def test_a_tool_that_hangs_stops_no_search():
