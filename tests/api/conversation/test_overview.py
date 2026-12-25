@@ -1151,6 +1151,7 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(overview.prompt(english=False), prompt)
         self.assertEqual("找 2024 年水質資料", query["request"])
         first, second = query["datasets"]
+        self.assertEqual([first["number"], second["number"]], [1, 2])
         self.assertEqual("珊瑚礁魚類", first["title"])
         self.assertEqual("綠島溪流水質", second["title"])
         self.assertTrue(

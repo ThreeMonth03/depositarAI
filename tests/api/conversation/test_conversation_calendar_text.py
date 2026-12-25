@@ -293,6 +293,7 @@ class CalendarTextTests(unittest.TestCase):
 
     def test_invalid_japanese_era_years_and_civil_days(self):
         invalid = (
+            "民國一百百年",
             "明治四十六年",
             "大正16年",
             "昭和六十五年",
