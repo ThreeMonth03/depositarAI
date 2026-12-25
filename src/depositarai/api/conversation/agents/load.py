@@ -5,12 +5,14 @@ import os
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
 
 from depositarai.api.conversation.flow import PlacedPiece, prepare
+from depositarai.api.conversation.overview.reply import WorkerReply
 from depositarai.api.conversation.wire.agent_settings import (
     CATALOG_SEARCH,
     MAX_TOOL_SECONDS,
@@ -20,6 +22,7 @@ from depositarai.api.conversation.wire.agent_settings import (
     SettingsError,
     read_settings,
 )
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.model_service import read_key
 from depositarai.extension import Agent, Service, Tool
 
@@ -63,6 +66,7 @@ class Extensions:
     agents: dict[str, LoadedAgent]
     tools: dict[str, LoadedTool]
     steps: dict[str, PlacedPiece]
+    summary: dict[str, PlacedPiece]
     # Gets what failed, and why. Only the command of the operator prints it.
     explain: Callable[[str, BaseException], None] = _tell_nobody
 
@@ -116,17 +120,17 @@ def load(
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]
             )
-    steps: dict[str, PlacedPiece] = {}
+    steps, summary = {}, {}
     try:
-        steps = _load_flow(folder)
+        steps, summary = _load_flow(folder)
     except SettingsError as error:
         mistakes.extend(error.mistakes)
     if mistakes:
         raise SettingsError(*mistakes)
-    return Extensions(settings.chooser, agents, tools, steps)
+    return Extensions(settings.chooser, agents, tools, steps, summary)
 
 
-def _load_flow(folder: Path | None) -> dict[str, PlacedPiece]:
+def _load_flow(folder: Path | None):
     path = DEFAULT
     if folder:
         if (folder / "flow.yml").exists():
@@ -134,12 +138,32 @@ def _load_flow(folder: Path | None) -> dict[str, PlacedPiece]:
         candidate = folder / "flow.yaml"
         if candidate.exists() or candidate.is_symlink():
             path = candidate
-    rows = read_yaml(path, list)
+    plan = read_yaml(path, None)
+    if isinstance(plan, list) and path != DEFAULT:
+        # Existing sites supplied only the message steps.
+        return _prepare(path, "message", plan), default_summary()
+    if not isinstance(plan, dict) or plan.keys() != {"message", "summary"}:
+        raise SettingsError(f"{path.name}: use message and summary lists")
+    return (
+        _prepare(path, "message", plan["message"]),
+        _prepare(path, "summary", plan["summary"]),
+    )
+
+
+@cache
+def default_summary():
+    """Use the installed steps for standalone worker calls."""
+    return _load_flow(None)[1]
+
+
+def _prepare(path: Path, name: str, rows: Any):
     try:
+        if name == "summary":
+            return prepare(rows, OverviewRequest, WorkerReply)
         return prepare(rows)
     except SettingsError as error:
         raise SettingsError(
-            *(f"{path.name}: {mistake}" for mistake in error.mistakes)
+            *(f"{path.name}: {name}: {mistake}" for mistake in error.mistakes)
         ) from None
 
 

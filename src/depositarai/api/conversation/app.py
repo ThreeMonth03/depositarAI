@@ -614,6 +614,8 @@ def create_app(
         slots=slots,
         extensions=extensions_from_environment(),
     )
+    if isinstance(backend, ConversationBackend):
+        backend.summary = engine.extensions.summary
     # Keep legacy readiness placement at one turn. With pipelining, readiness
     # has its own request slot and priority at the contended embedding runner.
     overviews = OverviewEngine(settings, backend, slots=Slots(1), turns=slots)

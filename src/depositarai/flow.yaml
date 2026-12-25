@@ -1,51 +1,73 @@
 # What happens to a message, step by step. The first step gets each message.
 # "next" says for each outcome of a step which step comes after it, and "end"
 # sends the reply. api/conversation/flow.py has the base class of all steps.
-- id: dispatch
-  class: depositarai.api.conversation.message.Dispatch
-  next:
-    message: read
-    edit: edit
-- id: read
-  class: depositarai.api.conversation.message.ReadMessage
-  next:
-    read: judge
-# judge detects distress too. No scope model? Set SEARCH_API_SCOPE_USE=answer.
-- id: judge
-  class: depositarai.api.conversation.message.JudgeMessage
-  next:
-    judged: agents
-- id: agents
-  class: depositarai.api.conversation.message.AskAgents
-  next:
-    answered: end
-    refused: end
-    search: plan
-- id: plan
-  class: depositarai.api.conversation.planning.PlanSearch
-  next:
-    refused: end
-    about_a_dataset: answer
-    planned: apply
-    no_plan: plain
-- id: answer
-  class: depositarai.api.conversation.planning.AnswerAboutDataset
-  next:
-    answered: end
-- id: apply
-  class: depositarai.api.conversation.actions.ApplyPlan
-  next:
-    needs_topic: end
-    committed: search
-- id: edit
-  class: depositarai.api.conversation.actions.EditConditions
-  next:
-    edited: search
-- id: search
-  class: depositarai.api.conversation.execute.search.Search
-  next:
-    reply: end
-- id: plain
-  class: depositarai.api.conversation.engine.PlainSearch
-  next:
-    reply: end
+message:
+  - id: dispatch
+    class: depositarai.api.conversation.message.Dispatch
+    next:
+      message: read
+      edit: edit
+  - id: read
+    class: depositarai.api.conversation.message.ReadMessage
+    next:
+      read: judge
+  # judge detects distress. No scope model? Set SEARCH_API_SCOPE_USE=answer.
+  - id: judge
+    class: depositarai.api.conversation.message.JudgeMessage
+    next:
+      judged: agents
+  - id: agents
+    class: depositarai.api.conversation.message.AskAgents
+    next:
+      answered: end
+      refused: end
+      search: plan
+  - id: plan
+    class: depositarai.api.conversation.planning.PlanSearch
+    next:
+      refused: end
+      about_a_dataset: answer
+      planned: apply
+      no_plan: plain
+  - id: answer
+    class: depositarai.api.conversation.planning.AnswerAboutDataset
+    next:
+      answered: end
+  - id: apply
+    class: depositarai.api.conversation.actions.ApplyPlan
+    next:
+      needs_topic: end
+      committed: search
+  - id: edit
+    class: depositarai.api.conversation.actions.EditConditions
+    next:
+      edited: search
+  - id: search
+    class: depositarai.api.conversation.execute.search.Search
+    next:
+      reply: end
+  - id: plain
+    class: depositarai.api.conversation.engine.PlainSearch
+    next:
+      reply: end
+
+# POST /api/overview sends the saved question and cards to /v1/overview.
+# After admission, these steps share one 30-second conversation_overview
+# call. The API validates the reply and checks eligibility again before
+# the website maps sources to card ranks. Worker failures give unavailable.
+summary:
+  # Check the catalog and withdrawals before the model sees any record.
+  - id: collect
+    class: depositarai.api.conversation.overview.ask.CollectRecords
+    next:
+      records: write
+  - id: write
+    class: depositarai.api.conversation.overview.ask.WriteDrafts
+    next:
+      incomplete: end
+      drafts: check
+  # Check each draft against its record and recheck withdrawals.
+  - id: check
+    class: depositarai.api.conversation.overview.ask.CheckSentences
+    next:
+      reply: end

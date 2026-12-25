@@ -13,15 +13,28 @@ class Loader(yaml.SafeLoader):
     """Refuse a key that stands twice. YAML would drop the first one."""
 
     def construct_document(self, node: yaml.Node):
-        self.rows = node.value if isinstance(node, yaml.SequenceNode) else []
+        self.rows = []
+        if isinstance(node, yaml.SequenceNode):
+            self.rows.extend(
+                ("", n, row) for n, row in enumerate(node.value, 1)
+            )
+        elif isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                if key.value in ("message", "summary") and isinstance(
+                    value, yaml.SequenceNode
+                ):
+                    self.rows.extend(
+                        (f"{key.value}: ", n, row)
+                        for n, row in enumerate(value.value, 1)
+                    )
         return super().construct_document(node)
 
     def _place(self, line: int):
         place = ""
-        for number, row in enumerate(self.rows, 1):
+        for section, number, row in self.rows:
             if row.start_mark.line > line:
                 break
-            place = f"row {number}: "
+            place = f"{section}row {number}: "
             if isinstance(row, yaml.MappingNode):
                 for key, value in row.value:
                     if key.value == "id" and isinstance(
@@ -45,7 +58,7 @@ class Loader(yaml.SafeLoader):
 
 def read_yaml(
     path: Path,
-    form: type,
+    form: type | None,
     loader: type[Loader] = Loader,
 ):
     """:param form: the Python type that the file has to contain."""
@@ -70,7 +83,7 @@ def read_yaml(
             f"{path.name}: use ordinary YAML keys and values "
             f"({type(error).__name__})"
         ) from None
-    if type(value) is not form:
+    if form is not None and type(value) is not form:
         expected = "a list" if form is list else "names, each with a colon"
         raise SettingsError(f"{path.name}: expected {expected}")
     return value

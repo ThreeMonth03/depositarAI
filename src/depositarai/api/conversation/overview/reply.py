@@ -105,15 +105,22 @@ def _worker_payload(request: OverviewRequest):
     return payload
 
 
-def worker_reply(
-    status: Literal["ok", "none", "unavailable"],
-    timing: Mapping[str, float],
-    sentences: Sequence[Mapping[str, Any]] = (),
-    model_ms: float = 0.0,
-):
-    return {
-        "status": status,
-        "timing_ms": timing,
-        "sentences": list(sentences),
-        "model_ms": round(model_ms, 3),
-    }
+class WorkerReply(dict[str, Any]):
+    """The JSON fields returned to OverviewEngine."""
+
+    def __init__(
+        self,
+        status: Literal["ok", "none", "unavailable"],
+        timing: Mapping[str, float],
+        sentences: Sequence[Mapping[str, Any]] = (),
+        model_ms: float = 0.0,
+        counts: Mapping[str, int] | None = None,
+    ):
+        super().__init__(
+            status=status,
+            timing_ms=timing,
+            sentences=list(sentences),
+            model_ms=round(model_ms, 3),
+        )
+        if counts is not None:
+            self["sentence_counts"] = counts

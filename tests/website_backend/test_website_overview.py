@@ -109,7 +109,9 @@ class LandUseFixture(ScoredFixture):
     async def call(self, operation, payload, timeout):
         if operation == "conversation_overview":
             self.calls.append((operation, payload, timeout))
-            return overview.generate(payload, self.planner, self.settings)
+            return await asyncio.to_thread(
+                overview.generate, payload, self.planner, self.settings
+            )
         if operation == "rerank" and len(payload["passages"]) != 5:
             scores = (5.0, 4.0)
             return rank_scores(

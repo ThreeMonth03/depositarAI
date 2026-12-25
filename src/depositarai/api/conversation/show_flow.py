@@ -4,7 +4,9 @@ from .agents.load import extensions_from_environment
 from .flow import PlacedPiece
 
 
-def picture(steps: dict[str, PlacedPiece]) -> str:
+def picture(
+    steps: dict[str, PlacedPiece], summary: dict[str, PlacedPiece]
+) -> str:
     first = next(iter(steps))
     lines = [
         "flowchart TD",
@@ -13,20 +15,35 @@ def picture(steps: dict[str, PlacedPiece]) -> str:
         "    queue -->|full, other request, skip steps| busy[Busy]",
         "    bypass --> end_reply[Reply]",
     ]
+    lines.extend(_edges(steps, "step", "end_reply"))
+    first = next(iter(summary))
+    lines.extend(
+        [
+            "    overview[Overview slot and deadline]"
+            f" -->|admitted| summary_{first}",
+            "    overview -->|busy| busy",
+            "    summary_reply[Overview reply]",
+        ]
+    )
+    lines.extend(_edges(summary, "summary", "summary_reply"))
+    return "\n".join(lines)
+
+
+def _edges(steps: dict[str, PlacedPiece], prefix: str, end: str):
     for name, step in steps.items():
-        node, piece = f"step_{name}", step.piece
+        node, piece = f"{prefix}_{name}", step.piece
         asks = (
             f"<br>asks {', '.join(piece.possible_models)}"
             if piece.possible_models
             else ""
         )
-        lines.append(f"    {node}[{type(piece).__name__}{asks}]")
+        yield f"    {node}[{type(piece).__name__}{asks}]"
         for port, target in step.targets.items():
-            dest = "end_reply" if target == "end" else f"step_{target}"
+            dest = end if target == "end" else f"{prefix}_{target}"
             kind = piece.Output[port].__name__
-            lines.append(f"    {node} -->|{port} · {kind}| {dest}")
-    return "\n".join(lines)
+            yield f"    {node} -->|{port} · {kind}| {dest}"
 
 
 if __name__ == "__main__":
-    print(picture(extensions_from_environment().steps))
+    site = extensions_from_environment()
+    print(picture(site.steps, site.summary))

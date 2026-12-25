@@ -157,7 +157,9 @@ class ConversationEngine:
                     turn.step = "plain"
                     _, reply = await PlainSearch().run(turn, NoPlan(None))
                     return reply
-                return await run(self.extensions.steps, turn, self._observe)
+                reply = await run(self.extensions.steps, turn, self._observe)
+                assert isinstance(reply, TurnResponse)
+                return reply
         except InvalidCatalogConditionError:
             raise
         except (

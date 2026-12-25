@@ -41,6 +41,7 @@ called_by_name=(
   # Classes loaded by name from flow.yaml.
   "Dispatch,ReadMessage,JudgeMessage,AskAgents,PlanSearch"
   "AnswerAboutDataset,ApplyPlan,EditConditions,Search,PlainSearch"
+  "CollectRecords,WriteDrafts,CheckSentences"
 )
 # Vulture ends with 3 if it finds anything, also what the filter drops.
 unused=$(

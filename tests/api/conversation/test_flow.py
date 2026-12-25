@@ -15,9 +15,13 @@ from depositarai.api.conversation.agents.load import (
     extensions_from_environment,
 )
 from depositarai.api.conversation.commit import SearchToRun
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.flow import Piece, prepare
 from depositarai.api.conversation.message import Judged, Read
+from depositarai.api.conversation.overview.ask import WriteDrafts
 from depositarai.api.conversation.planning import Planned
 from depositarai.api.conversation.show_flow import picture
 from depositarai.api.conversation.turn.ask import Reply
@@ -36,11 +40,15 @@ from depositarai.api.conversation.wire.types import (
 from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
-from tests.support.dataset_fixtures import IDS, ConversationFixture
+from tests.support.dataset_fixtures import (
+    IDS,
+    ConversationFixture,
+    ConversationHTTPFixture,
+)
 
 
 def rows():
-    return yaml.safe_load(DEFAULT.read_bytes())
+    return yaml.safe_load(DEFAULT.read_bytes())["message"]
 
 
 @pytest.mark.parametrize(
@@ -77,11 +85,12 @@ def test_every_step_must_be_reachable():
 
 def test_the_handbook_shows_the_running_flow(monkeypatch):
     monkeypatch.delenv(VARIABLE, raising=False)
+    site = extensions_from_environment()
     for suffix in ("", ".zh-TW"):
         page = Path(f"docs/guide/reading-the-code{suffix}.md").read_text()
         assert (
             page.split("```mermaid\n")[1].split("```")[0]
-            == picture(extensions_from_environment().steps) + "\n"
+            == picture(site.steps, site.summary) + "\n"
         )
 
 
@@ -300,7 +309,9 @@ def test_picture_and_judge_use_the_same_setting(monkeypatch):
     monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
-    assert "scope" not in picture(engine.extensions.steps)
+    assert "scope" not in picture(
+        engine.extensions.steps, engine.extensions.summary
+    )
     asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
     assert not any(op == "scope" for op, *_ in backend.calls)
 
@@ -377,9 +388,13 @@ def test_duplicate_keys_fail_at_start(tmp_path, monkeypatch, name):
     file = tmp_path / "extensions.json"
     file.write_text("{}")
     monkeypatch.setenv(VARIABLE, str(file))
-    line = "  class: missing.Bad" if name == "class" else "    judged: nowhere"
+    line = (
+        "    class: missing.Bad"
+        if name == "class"
+        else "      judged: nowhere"
+    )
     source = DEFAULT.read_text().replace(
-        "    judged: agents", line + "\n    judged: agents"
+        "      judged: agents", line + "\n      judged: agents"
     )
     if name == "class":
         source = DEFAULT.read_text().replace(
@@ -460,3 +475,110 @@ def test_read_uses_the_message_it_receives():
     asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
     assert received[0].edits_only
     assert received[0].mentions[0].field == "formats"
+
+
+@pytest.mark.parametrize(
+    ("index", "change", "error"),
+    [
+        (
+            0,
+            {
+                "class": f"{WriteDrafts.__module__}.WriteDrafts",
+                "next": {"incomplete": "end", "drafts": "check"},
+            },
+            "start with Input = OverviewRequest",
+        ),
+        (0, {"next": {"records": "end"}}, "Records.*write"),
+        (1, {"next": {"drafts": "check"}}, "use exactly.*incomplete"),
+        (1, {"next": {"incomplete": "end", "drafts": "end"}}, "Drafts.*check"),
+        (2, {"class": "missing.Check"}, "cannot import"),
+    ],
+)
+def test_summary_errors_name_the_row_and_repair(
+    tmp_path, monkeypatch, index, change, error
+):
+    file = tmp_path / "extensions.json"
+    file.write_text("{}")
+    monkeypatch.setenv(VARIABLE, str(file))
+    plan = yaml.safe_load(DEFAULT.read_bytes())
+    row = plan["summary"][index]
+    row.update(change)
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan))
+    with pytest.raises(
+        SettingsError,
+        match=f"flow.yaml: summary: row {index + 1}: {row['id']}.*{error}",
+    ):
+        extensions_from_environment()
+
+
+def test_duplicate_summary_key_names_its_row(tmp_path, monkeypatch):
+    file = tmp_path / "extensions.json"
+    file.write_text("{}")
+    monkeypatch.setenv(VARIABLE, str(file))
+    line = "      drafts: check"
+    (tmp_path / "flow.yaml").write_text(
+        DEFAULT.read_text().replace(line, f"{line}\n{line}")
+    )
+    with pytest.raises(
+        SettingsError, match="flow.yaml: summary: row 2: write: line .*drafts"
+    ):
+        extensions_from_environment()
+
+
+def test_the_api_uses_the_sites_writer_and_translator(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    file = tmp_path / "extensions.json"
+    file.write_text("{}")
+    monkeypatch.setenv(VARIABLE, str(file))
+    (tmp_path / "site_summary.py").write_text("""
+from depositarai.api.conversation.flow import Piece
+from depositarai.api.conversation.overview.ask import Records, Drafts
+
+class Writer(Piece):
+    Input = Records
+    Output = {"written": Drafts}
+
+    async def run(self, turn, value):
+        return "written", Drafts(value, {"model_http_ms": 0})
+
+class Translate(Piece):
+    Input = Drafts
+    Output = {"translated": Drafts}
+
+    async def run(self, turn, value):
+        output = ('{"datasets":[{"source":1,"contains":"收錄水溫",'
+                  '"match":"yes"}]}')
+        result = {**value.result, "visible_output": output}
+        return "translated", Drafts(value.records, result)
+""")
+    plan = yaml.safe_load(DEFAULT.read_bytes())
+    plan["summary"][1:2] = [
+        {
+            "id": "write",
+            "class": "site_summary.Writer",
+            "next": {"written": "translate"},
+        },
+        {
+            "id": "translate",
+            "class": "site_summary.Translate",
+            "next": {"translated": "check"},
+        },
+    ]
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan))
+    case = overview.GenerateTests()
+    case.setUp()
+    try:
+        monkeypatch.setattr(
+            overview.overview.Settings,
+            "from_environment",
+            lambda: case.settings,
+        )
+        api = ConversationHTTPFixture(
+            case, ConversationBackend(), eligibility_root=case.root
+        )
+        response = api.overview(query="找水質資料")
+        assert response.status_code == 200
+        assert "收錄水溫" in response.json()["sentences"][0]["text"]
+    finally:
+        case.doCleanups()
+        sys.modules.pop("site_summary", None)

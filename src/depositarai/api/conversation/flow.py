@@ -1,4 +1,4 @@
-"""Define, check and run the steps of a message."""
+"""Define, check and run the steps of a message or summary."""
 
 import inspect
 import re
@@ -16,9 +16,9 @@ from .wire.turn_replies import TurnResponse
 class Piece(ABC):
     """Take one Input and return an outcome and its declared value.
 
-    The first Input is Request. Each outcome goes to a later step with
-    exactly that Input, or to end for a TurnResponse. Instances serve
-    concurrent turns. Keep per-message data in the values, not on self.
+    Each outcome goes to a later step with exactly that Input, or to end
+    with the reply type of the flow. Instances serve concurrent requests.
+    Keep request data in the context and values, not on self.
     """
 
     Input: ClassVar[type | UnionType]
@@ -27,9 +27,7 @@ class Piece(ABC):
     possible_models: tuple[str, ...] = ()
 
     @abstractmethod
-    async def run(
-        self, turn: TurnContext[Any], value: Any
-    ) -> tuple[str, object]:
+    async def run(self, turn: Any, value: Any) -> tuple[str, object]:
         """Use the turn's services and return an outcome and its value."""
 
 
@@ -119,7 +117,9 @@ def _row(row: object, steps: dict[str, PlacedPiece]) -> None:
     steps[name] = PlacedPiece(piece, targets)
 
 
-def prepare(rows: Any) -> dict[str, PlacedPiece]:
+def prepare(
+    rows: Any, start: type | UnionType = Request, finish: type = TurnResponse
+) -> dict[str, PlacedPiece]:
     if not isinstance(rows, list) or not rows:
         raise SettingsError("give a nonempty list of steps")
     steps: dict[str, PlacedPiece] = {}
@@ -132,37 +132,39 @@ def prepare(rows: Any) -> dict[str, PlacedPiece]:
     if mistakes:
         raise SettingsError(*mistakes)
     first = next(iter(steps))
-    if steps[first].piece.Input != Request:
-        raise SettingsError(f"{first}: start with Input = Request")
-    _check(steps, first)
+    if steps[first].piece.Input != start:
+        expected = start.__name__ if isinstance(start, type) else "Request"
+        raise SettingsError(f"row 1: {first}: start with Input = {expected}")
+    _check(steps, first, finish)
     return steps
 
 
-def _check(steps: dict[str, PlacedPiece], first: str):
+def _check(steps: dict[str, PlacedPiece], first: str, finish: type):
     reached, later = {first}, list(steps)
-    for name, (piece, targets) in steps.items():
+    for index, (name, (piece, targets)) in enumerate(steps.items(), 1):
+        place = f"row {index}: {name}"
         later.remove(name)
         if name not in reached:
-            raise SettingsError(f"{name}: connect an earlier outcome to it")
+            raise SettingsError(f"{place}: connect an earlier outcome to it")
         for port, target in targets.items():
             given = piece.Output[port]
             allowed = [key for key in later if steps[key].piece.Input is given]
-            if given is TurnResponse:
+            if given is finish:
                 allowed.append("end")
             if target not in allowed:
                 raise SettingsError(
-                    f"{name}.next.{port}: {target!r} cannot receive "
+                    f"{place}.next.{port}: {target!r} cannot receive "
                     f"{given.__name__}. Choose a later step or end "
-                    f"for TurnResponse. Allowed: {allowed}"
+                    f"for {finish.__name__}. Allowed: {allowed}"
                 )
             reached.add(target)
 
 
 async def run(
     steps: dict[str, PlacedPiece],
-    turn: TurnContext,
-    observe: Callable[[TurnContext, object], None],
-) -> TurnResponse:
+    turn: Any,
+    observe: Callable[[TurnContext, object], None] | None = None,
+) -> object:
     name = next(iter(steps))
     value: object = turn.request
     while name != "end":
@@ -180,7 +182,7 @@ async def run(
         if type(value) is not expected:
             turn.failure = f"{port} requires {expected.__name__}"
             raise TypeError(turn.failure)
-        observe(turn, value)
+        if observe is not None:
+            observe(turn, value)
         name = targets[port]
-    assert isinstance(value, TurnResponse)
     return value
