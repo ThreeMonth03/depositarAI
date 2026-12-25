@@ -17,6 +17,9 @@ from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import OpenSearchClient
 
 MIN_BUILD_SECONDS = 2400
+# A night has time for so many datasets with new vectors, also without a GPU. A
+# small catalog may need them for more than 5 % of its datasets.
+ALWAYS_ALLOWED = 50
 COMPLETION = "catalog-build.json"
 
 
@@ -158,7 +161,7 @@ def _admit(bundle, donor, service):
         donor(row["dataset_id"], chunks.split(row["content"])) is None
         for row in bundle.documents
     )
-    if misses * 20 > len(bundle.documents):
+    if misses > max(ALWAYS_ALLOWED, len(bundle.documents) // 20):
         raise CatalogBuildError("catalog_shadow_cache_miss_limit")
     return misses
 
