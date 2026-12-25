@@ -8,7 +8,8 @@ import os
 import shutil
 import tempfile
 import unittest
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -131,6 +132,29 @@ class ResourceEnrichmentTests(unittest.TestCase):
             self.base["manifest_sha256"],
             self.base["snapshot_path"],
         )
+
+    @contextmanager
+    def reads_and_checks(self) -> Generator[list[str]]:
+        """List each read of a profile and each check of its result."""
+        events = []
+        original_read = enrichment._read_profile
+        original_validate = enrichment.extractor.validate_report
+
+        def read(profile_path: str | Path):
+            events.append("read")
+            return original_read(profile_path)
+
+        def consume(*args: Any, **kwargs: Any):
+            events.append("consume")
+            return original_validate(*args, **kwargs)
+
+        with (
+            patch.object(enrichment, "_read_profile", side_effect=read),
+            patch.object(
+                enrichment.extractor, "validate_report", side_effect=consume
+            ),
+        ):
+            yield events
 
     def carry(self, baseline: Mapping[str, Any]):
         return self.sync(
@@ -478,24 +502,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
 
     def test_explicit_files_are_authenticated_twice_before_consumption(self):
         path = self.publish()
-        events = []
-        original_read = enrichment._read_profile
-        original_validate = enrichment.extractor.validate_report
-
-        def read(profile_path: str | Path):
-            events.append("read")
-            return original_read(profile_path)
-
-        def consume(*args: Any, **kwargs: Any):
-            events.append("consume")
-            return original_validate(*args, **kwargs)
-
-        with (
-            patch.object(enrichment, "_read_profile", side_effect=read),
-            patch.object(
-                enrichment.extractor, "validate_report", side_effect=consume
-            ),
-        ):
+        with self.reads_and_checks() as events:
             _, report = self.load([path])
         self.assertEqual(["read", "read", "consume"], events)
         self.assertEqual(1, report["included_count"])
@@ -1090,24 +1097,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
     def test_each_profile_is_consumed_before_reading_the_next_one(self):
         references = self.many_profiles(21)
         path = self.publish_set(references)
-        events = []
-        original_read = enrichment._read_profile
-        original_validate = enrichment.extractor.validate_report
-
-        def read(profile_path: str | Path):
-            events.append("read")
-            return original_read(profile_path)
-
-        def consume(*args: Any, **kwargs: Any):
-            events.append("consume")
-            return original_validate(*args, **kwargs)
-
-        with (
-            patch.object(enrichment, "_read_profile", side_effect=read),
-            patch.object(
-                enrichment.extractor, "validate_report", side_effect=consume
-            ),
-        ):
+        with self.reads_and_checks() as events:
             _, report = self.load_set(path)
         self.assertEqual(21, report["included_count"])
         self.assertEqual(["read", "consume"] * 21, events)
