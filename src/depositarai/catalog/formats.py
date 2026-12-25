@@ -205,7 +205,8 @@ def literal_extension(value):
 
 def _web_url(url):
     """Split a well-formed http(s) URL without credentials, or return None."""
-    if not isinstance(url, str) or re.search(r"[\s\x00-\x1f\x7f\\]", url):
+    # Publishers do write a space in a path, and a browser opens such a link.
+    if not isinstance(url, str) or re.search(r"[^\S ]|[\x00-\x1f\x7f\\]", url):
         return None
     try:
         parts = urlsplit(url)
@@ -216,6 +217,7 @@ def _web_url(url):
     if (
         parts.scheme not in ("http", "https")
         or not parts.hostname
+        or " " in parts.netloc
         or parts.username is not None
         or parts.password is not None
     ):
@@ -311,7 +313,7 @@ def file_url(url):
     value = url.strip()
     parts = _web_url(value)
     if parts is not None and _page_kind(parts) is None:
-        return value
+        return value.replace(" ", "%20")
     return None
 
 

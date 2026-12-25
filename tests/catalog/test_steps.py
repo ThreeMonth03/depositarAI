@@ -135,6 +135,7 @@ CLOSED = {"description": "未公開，意者請洽惡地協作"}
         ([{"original_url": LINKED["url"]}], "available"),
         ([{"url": "https://", "ckan_url": LINKED["url"]}], "available"),
         ([{"cache_url": LINKED["url"]}], "available"),
+        ([{"url": "https://example.org/Old Map 1783.jpg"}], "available"),
         ([{"url": "a.csv"}], "none"),
         ([{"url": "https://"}], "none"),
         ([{"url": "https://www.youtube.com/watch?v=clip"}], "none"),
