@@ -714,8 +714,9 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   // The note is plain text: it adds no control and takes no focus.
   await expect(notice.locator("a, button, input, [tabindex]")).toHaveCount(0);
   await expect(announcement).toHaveText("「最近」指多久？ 新條件尚未套用。");
-  // One polite region only; the existing progress status is not running now.
-  await expect(page.locator("[aria-live], [role='status']")).toHaveCount(1);
+  // The copy button has its own empty region beside the turn announcement.
+  await expect(page.locator("[aria-live], [role='status']")).toHaveCount(2);
+  await expect(page.locator(".copy-link [aria-live]")).toBeEmpty();
   await expect(page.getByRole("status")).toHaveCount(0);
 
   await expect(
