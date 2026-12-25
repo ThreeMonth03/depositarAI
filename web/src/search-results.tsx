@@ -229,6 +229,7 @@ export function Results({
   onRetryOverview,
   showOverviewNote = false,
   showMore = false,
+  canRestore = false,
   isSettled = false,
   conditionEditor,
   onRelax,
@@ -243,6 +244,7 @@ export function Results({
   onRetryOverview?: () => void;
   showOverviewNote?: boolean;
   showMore?: boolean;
+  canRestore?: boolean;
   isSettled?: boolean;
   onRelax?: () => void;
   disabled?: boolean;
@@ -379,7 +381,11 @@ export function Results({
           />
         )}
       </div>
-      <ResultNotices result={result} unconfirmed={unconfirmed} />
+      <ResultNotices
+        result={result}
+        unconfirmed={unconfirmed}
+        canRestore={canRestore}
+      />
       <ConditionChanges result={result} className="result-context" />
       {!conditionEditor && chips.length > 0 && (
         <div className="conditions" role="group" aria-label={m.appliedFilters}>

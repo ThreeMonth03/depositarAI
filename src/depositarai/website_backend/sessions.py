@@ -5,14 +5,17 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from depositarai.api.conversation.wire.condition_edits import (
     removable_conditions,
 )
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.conversation.wire.types import (
+    MAX_SAVED_SEARCHES,
+    MAX_SAVED_TOPIC_CHARS,
     DatasetId,
     PreviousAnswer,
     SearchState,
@@ -20,14 +23,17 @@ from depositarai.api.conversation.wire.types import (
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from depositarai.api.shared.schemas import (
+    OMITTED,
     Feedback,
     FeedbackAction,
     StrictModel,
 )
+from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.limits import LIMITS
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
     MAX_QUESTIONS,
+    MAX_SESSION_STATE_BYTES,
     MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
     SNAPSHOT_TTL_SECONDS,
@@ -78,6 +84,18 @@ class CommittedTurn(StrictModel):
         return ids
 
 
+class SavedSearch(StrictModel):
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
+    state: SearchState
+    retrieval_text: RetrievalText | None
+
+    @model_validator(mode="after")
+    def has_search(self):
+        if not self.state.has_search:
+            raise ValueError("missing saved search")
+        return self
+
+
 @dataclass
 class Session:
     expires: float
@@ -85,6 +103,7 @@ class Session:
     owner: str | None = None
     state: SearchState = field(default_factory=SearchState)
     retrieval_text: RetrievalText | None = None
+    history: tuple[SavedSearch, ...] = ()
     has_previous_results: bool = False
     previous_dataset_ids: tuple[str, ...] = ()
     focused_dataset_id: str | None = None
@@ -123,10 +142,46 @@ class Session:
     expires_at_ms: int = 0
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
 
+    def remember_search(self):
+        """Keep the committed search, including its translations only."""
+        if self.deletion_status != "none" or not self.state.has_search:
+            return
+        saved = SavedSearch(
+            version=self.version,
+            state=self.state,
+            retrieval_text=self.retrieval_text,
+        )
+        # A newer list of the same search replaces the older one.
+        others = (old for old in self.history if old.state != self.state)
+        self.history = (*others, saved)[-MAX_SAVED_SEARCHES:]
+
+    def saved_search(self, version: int) -> SavedSearch:
+        for saved in self.history:
+            if saved.version == version:
+                return saved
+        raise SessionError(422, "earlier_search_unavailable")
+
+    def earlier_searches(self):
+        """Return the last search of each other topic, newest first.
+
+        A question can only be told apart by its topic, so other filters
+        for the present one are no choice.
+        """
+        latest = {}
+        for saved in reversed(self.history):
+            topic = saved.state.topic
+            if topic and topic != self.state.topic:
+                latest.setdefault(topic, saved)
+        return list(latest.values())
+
     def previous_turn(self):
         """Return what a new message can go on with."""
         found = self.has_previous_results
         return {
+            "earlier_topics": [
+                saved.state.topic[:MAX_SAVED_TOPIC_CHARS]
+                for saved in self.earlier_searches()
+            ],
             "previous_answer": self.previous_answer,
             "previous_search": self.retrieval_text if found else None,
             "previous_dataset_ids": list(self.previous_dataset_ids),
@@ -168,6 +223,73 @@ class Session:
         if self.version == version + 1 and self.last_attempt in attempts:
             return "committed"
         raise SessionError(409, "session_changed")
+
+
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+TurnId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+
+class RecordIdentity(StrictModel):
+    owner: Digest | None
+    network: Digest | None
+
+
+class SessionRecord(StrictModel):
+    """The bounded state shared by the two stores and Redis workers."""
+
+    # In memory the owner includes its kind. Redis stores a digest instead.
+    owner: str | None
+    network: Digest | None
+    # Raise this number if a field gets another meaning.
+    schema_version: Literal[5] = 5
+    state: SearchState
+    retrieval_text: RetrievalText | None
+    version: int = Field(ge=0, le=MAX_QUESTIONS)
+    history: tuple[SavedSearch, ...] = Field(
+        default=(),
+        max_length=MAX_SAVED_SEARCHES,
+        exclude_if=lambda value: not value,
+    )
+    has_previous_results: bool
+    previous_dataset_ids: tuple[DatasetId, ...] = Field(max_length=MAX_TOP_K)
+    focused_dataset_id: DatasetId | None
+    record_question: str | None = Field(max_length=MAX_QUERY_CHARS)
+    message: str | None = Field(max_length=MAX_QUERY_CHARS)
+    previous_answer: PreviousAnswer | None = OMITTED
+    overview: OverviewRequest | None
+    overview_version: int | None
+    client: TurnId
+    last_attempt: TurnId | None
+    snapshot_id: TurnId | None
+
+    @model_validator(mode="after")
+    def ordered_history(self):
+        versions = [search.version for search in self.history]
+        if versions != sorted(set(versions)) or (
+            versions and versions[-1] > self.version
+        ):
+            raise ValueError("invalid saved versions")
+        return self
+
+
+class RedisRecord(RecordIdentity, SessionRecord):
+    """Only digests may be written to the shared store."""
+
+
+SESSION_FIELDS = SessionRecord.model_fields.keys() - {"schema_version"}
+
+
+def encode_session(session: Session, *, shared: bool = False) -> bytes:
+    fields = {name: getattr(session, name) for name in SESSION_FIELDS}
+    record = (RedisRecord if shared else SessionRecord)(**fields)
+    while True:
+        value = record.model_dump_json().encode()
+        if len(value) <= MAX_SESSION_STATE_BYTES:
+            session.history = record.history
+            return value
+        if not record.history:
+            raise ValueError("session state exceeds its reserved size")
+        record.history = record.history[1:]
 
 
 class Sessions:

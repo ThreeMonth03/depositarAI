@@ -152,8 +152,20 @@ class PreviousAnswer(StrictModel):
     agent: Name
 
 
+MAX_SAVED_SEARCHES = 5
+MAX_SAVED_TOPIC_CHARS = 128
+SavedTopic = Annotated[
+    str, Field(min_length=1, max_length=MAX_SAVED_TOPIC_CHARS)
+]
+
+
 class TurnRequest(StrictModel):
     query: str
+    earlier_topics: list[SavedTopic] = Field(
+        default_factory=list,
+        max_length=MAX_SAVED_SEARCHES,
+        exclude_if=lambda value: not value,
+    )
     map_area: MapArea | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -186,6 +198,8 @@ class TurnRequest(StrictModel):
 
     @model_validator(mode="after")
     def override_requires_initial_search(self):
+        if self.earlier_topics and not self.state.has_search:
+            raise ValueError("earlier topics require a current search")
         if self.scope_override and self.state.topic:
             raise ValueError("scope override requires an initial search")
         return self

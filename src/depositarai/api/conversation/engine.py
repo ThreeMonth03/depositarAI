@@ -30,7 +30,6 @@ from .agents.load import Extensions
 from .changes import conditions
 from .commit import (
     CommittedTurn,
-    executed_plan,
     pack_notices,
     record_commit,
     turn_notices,
@@ -39,10 +38,21 @@ from .context import TurnContext
 from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
 from .execute.search import execute_search
-from .execute.shown_record import answer_record_question
+from .execute.shown_record import (
+    ANSWER_TIMEOUT_S,
+    answer_record_question,
+    earlier_search_notice,
+)
 from .translation import TranslationReplyError, call_adapter, checked_forms
 from .turn.apply import Applied, apply_roles, without_area
-from .turn.ask import Reading, Reply, planner_request, read_reply
+from .turn.ask import (
+    Reading,
+    Reply,
+    list_request,
+    planner_request,
+    read_list,
+    read_reply,
+)
 from .turn.mentions import (
     MAX_MENTIONS,
     committed_year,
@@ -60,9 +70,11 @@ from .wire.condition_edits import (
     ConditionEditRequest,
     InvalidCatalogConditionError,
     RepeatCondition,
+    RestoreCondition,
     SetCatalogCondition,
     SetCondition,
 )
+from .wire.planner_models import executed_plan
 from .wire.public_replies import MESSAGES, UNAVAILABLE
 from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState
@@ -70,6 +82,7 @@ from .wire.types import SearchState
 LOGGER = logging.getLogger(__name__)
 # One planner generation; well under the turn deadline.
 PLAN_TIMEOUT_S = 60
+LIST_TIMEOUT_S = 15
 # Kept back from a second try, so that a plain search still fits after it.
 PLAIN_RESERVE_S = 10
 MIN_RETRY_S = 5
@@ -364,6 +377,9 @@ class ConversationEngine:
             record_planning("Read", ["condition_row"])
         with observe_stage("Check"):
             await self._check_catalog_values(request.edit)
+        if isinstance(request.edit, RestoreCondition):
+            state = request.edit.state
+            return CommittedTurn(request.plan(), state)
         if isinstance(request.edit, RepeatCondition):
             turn.shown_ids = request.previous_dataset_ids
             # The ID that the visitor typed can be all that finds a card.
@@ -434,6 +450,8 @@ class ConversationEngine:
             and cues.asks_file_contents(request.query)
         )
         if reply.kind == "record_question" or about_files:
+            if number := await self._earlier_list(turn):
+                return earlier_search_notice(turn, request, number)
             # The planner may take another card than the one in 第二筆.
             rank = cues.stated_rank(request.query) or reply.record
             return await answer_record_question(turn, request, records, rank)
@@ -637,6 +655,26 @@ class ConversationEngine:
         except (ValueError, TypeError, KeyError):
             return None, _UNREADABLE
         return reply, _doubt(reply, asked, query, state, mentions)
+
+    async def _earlier_list(self, turn):
+        """Return which earlier list a question about a dataset means, or 0.
+
+        After "Which dataset do you mean?", it is the list on the page. So it
+        is if the model gives no usable answer, or if the time is needed for
+        the answer about the dataset.
+        """
+        request, spare = turn.request, _left(turn) - ANSWER_TIMEOUT_S
+        topics = request.earlier_topics
+        if not topics or request.record_question or spare < MIN_RETRY_S:
+            return 0
+        given = request.query, request.state.topic, topics
+        try:
+            output = await self._ask(
+                turn, list_request(*given), min(LIST_TIMEOUT_S, spare)
+            )
+            return read_list(output["reply"], *given)
+        except (PlanUnavailableError, ValueError, TypeError, KeyError):
+            return 0
 
     async def _ask(self, turn, question, timeout):
         try:

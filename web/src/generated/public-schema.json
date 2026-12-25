@@ -1624,6 +1624,7 @@
             "origin_denied",
             "overview_unavailable",
             "public_entry_contract_changed",
+            "earlier_search_unavailable",
             "session_busy",
             "session_capacity",
             "session_changed",
@@ -2073,6 +2074,65 @@
       "title": "PublicResourceLink",
       "type": "object"
     },
+    "PublicResume": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "expires_in": {
+          "exclusiveMinimum": 0,
+          "title": "Expires In",
+          "type": "number"
+        },
+        "max_turns": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Max Turns",
+          "type": "integer"
+        },
+        "searches": {
+          "items": {
+            "$ref": "#/$defs/PublicSavedSearch"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Searches",
+          "type": "array"
+        }
+      },
+      "required": [
+        "version",
+        "expires_in",
+        "max_turns",
+        "searches"
+      ],
+      "title": "PublicResume",
+      "type": "object"
+    },
+    "PublicSavedSearch": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/PublicState"
+        }
+      },
+      "required": [
+        "version",
+        "state"
+      ],
+      "title": "PublicSavedSearch",
+      "type": "object"
+    },
     "PublicSearch": {
       "additionalProperties": false,
       "properties": {
@@ -2234,6 +2294,9 @@
     "PublicSessionStatus": {
       "additionalProperties": false,
       "properties": {
+        "resume": {
+          "$ref": "#/$defs/PublicResume"
+        },
         "status": {
           "enum": [
             "failed",
@@ -2661,6 +2724,17 @@
         },
         "condition_tools": {
           "$ref": "#/$defs/PublicConditionTools"
+        },
+        "search_versions": {
+          "items": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Search Versions",
+          "type": "array"
         }
       },
       "required": [
@@ -2817,6 +2891,12 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Search Anyway",
           "type": "string"
+        },
+        "earlier_search_version": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Earlier Search Version",
+          "type": "integer"
         }
       },
       "required": [

@@ -13,7 +13,7 @@ from depositarai.query_text import checked_query
 
 from .catalog_edits import GROUP_EDITS, CatalogValues
 from .file_edits import FormatValues, IncludeEdit
-from .planner_models import ConditionGroup, PlaceEdit, TurnPlan
+from .planner_models import ConditionGroup, PlaceEdit, TurnPlan, executed_plan
 from .types import DatasetId, MapArea, SearchState
 
 
@@ -118,8 +118,15 @@ class RepeatCondition(StrictModel):
     op: Literal["repeat"]
 
 
+class RestoreCondition(StrictModel):
+    """The website has resolved the version within the visitor's session."""
+
+    op: Literal["restore"]
+    state: SearchState
+
+
 ConditionEdit = Annotated[
-    RemoveCondition | SetCondition | RepeatCondition,
+    RemoveCondition | SetCondition | RepeatCondition | RestoreCondition,
     Field(discriminator="op"),
 ]
 
@@ -186,6 +193,8 @@ class ConditionEditRequest(StrictModel):
 
     @property
     def query(self):
+        if isinstance(self.edit, RestoreCondition):
+            return self.edit.state.topic
         return self.state.topic
 
     @property
@@ -201,6 +210,12 @@ class ConditionEditRequest(StrictModel):
     @model_validator(mode="after")
     def applicable_edit(self):
         edit = self.edit
+        if isinstance(edit, RestoreCondition):
+            if not self.state.has_search or not edit.state.has_search:
+                raise ValueError("restore requires two searches")
+            if self.previous_message or self.previous_dataset_ids:
+                raise ValueError("restore needs only the saved search")
+            return self
         if isinstance(edit, RepeatCondition):
             self.plan().apply(self.state)
             return self
@@ -219,6 +234,8 @@ class ConditionEditRequest(StrictModel):
 
     def plan(self) -> TurnPlan:
         edit = self.edit
+        if isinstance(edit, RestoreCondition):
+            return executed_plan(self.state, edit.state, "new_search")
         patch: dict[str, Any] = {
             "time_op": "keep",
             "time": None,

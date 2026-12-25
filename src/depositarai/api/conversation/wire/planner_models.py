@@ -15,7 +15,7 @@ from depositarai.catalog.query import MAX_TOP_K
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.query_text import checked_query
 
-from .catalog_edits import CatalogEdit
+from .catalog_edits import GROUP_EDITS, CatalogEdit
 from .file_edits import (
     ExtensionEdit,
     FormatEdit,
@@ -23,6 +23,7 @@ from .file_edits import (
     canonical_format_edit,
 )
 from .types import (
+    MAX_SAVED_SEARCHES,
     PLACE_FIELDS,
     LunarTime,
     PlaceAnchor,
@@ -43,13 +44,32 @@ ConditionGroup = Literal[
 
 
 class CatalogTurnPlan(StrictModel):
-    """A question about one of the displayed cards, which changes nothing."""
+    """A question about a dataset, which changes nothing."""
 
-    action: Literal["ask_about_identified_record", "needs_file_contents"]
+    action: Literal[
+        "ask_about_identified_record",
+        "needs_file_contents",
+        "ask_about_earlier_search",
+    ]
+    earlier_search: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_SAVED_SEARCHES,
+        exclude_if=lambda value: value is None,
+    )
     record_rank: int | None = Field(ge=1, le=MAX_TOP_K)
     continue_record_question: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
+
+    @model_validator(mode="after")
+    def one_list(self):
+        earlier = self.earlier_search is not None
+        if earlier != (self.action == "ask_about_earlier_search"):
+            raise ValueError("earlier search requires its own action")
+        if earlier and self.record_rank is not None:
+            raise ValueError("earlier search cannot name a displayed card")
+        return self
 
 
 class PlaceEdit(StrictModel):
@@ -124,3 +144,61 @@ class TurnPlan(StrictModel):
 
 
 CommittedPlan = TurnPlan | CatalogTurnPlan
+
+
+def executed_plan(
+    previous: SearchState, state: SearchState, action: SearchAction
+) -> TurnPlan:
+    """Return the edits that turn the previous search into this one."""
+    base = SearchState() if action == "new_search" else previous
+    subject = (state.topic, state.browse) != (base.topic, base.browse)
+    edits = {
+        name: _group_edit(getattr(base, name), getattr(state, name), *kinds)
+        for name, kinds in GROUP_EDITS.items()
+    }
+    place = PlaceEdit(**{name: getattr(state, name) for name in PLACE_FIELDS})
+    moved = any(
+        getattr(state, name) != getattr(base, name) for name in PLACE_FIELDS
+    )
+    return TurnPlan.model_validate(
+        {
+            "action": action,
+            "topic": state.topic if subject and state.topic else None,
+            "browse": subject and state.browse,
+            "place": place if moved else None,
+            **_time_edit(base, state),
+            **{
+                name: edit
+                for name, edit in edits.items()
+                if name in {"formats", "extensions"} or edit != "keep"
+            },
+        }
+    )
+
+
+def _time_edit(base, state):
+    operation = "clear"
+    if (base.time, base.unapplied_time) == (state.time, state.unapplied_time):
+        return {"time_op": "keep", "time": None}
+    if state.time:
+        operation = "set"
+    elif state.unapplied_time:
+        operation = "lunar"
+    return {
+        "time_op": operation,
+        "time": state.time,
+        "lunar_time": state.unapplied_time,
+    }
+
+
+def _group_edit(base, group, edit, include):
+    if base == group:
+        return "keep"
+    if group is None:
+        return edit(include="clear", exclude="clear")
+    return edit(
+        include=include(mode=group.mode, values=group.include)
+        if group.include
+        else "clear",
+        exclude=list(group.exclude) or "clear",
+    )

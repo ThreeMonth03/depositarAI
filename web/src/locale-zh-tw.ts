@@ -421,6 +421,17 @@ const zhTW = (site: string, siteTitle: string) => ({
   turnFound: (label: string) => `找到 ${label}。`,
   turnConditionsUnapplied: (text: string) => `${text} 新條件尚未套用。`,
   searchAnyway: (query: string) => `仍要搜尋「${query}」`,
+  earlierSearchQuestion: (topic: string) =>
+    `這個問題看起來是指先前的搜尋「${topic}」。請先回到那次搜尋，再問一次。如果你指的是目前的清單，請在問題中加上「這一頁的」。`,
+  restoreSearch: "回到這次搜尋",
+  restoreSearchLabel: (version: number, description: string) =>
+    `回到這次搜尋（第 ${String(version)} 次）：${description}`,
+  restoredSearch: (description: string) => `回到先前的搜尋：${description}`,
+  earlierSearch: "先前的搜尋",
+  resumedSearch: "頁面已重新整理。你可以接著提問，或回到先前的搜尋。",
+  earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
+  unchangedWithHistory:
+    "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
   previousResults: (label: string) => `查看這次的結果（${label}）`,
   fillExample: (label: string) => `${label}：填入搜尋範例`,
   searchExamples: [

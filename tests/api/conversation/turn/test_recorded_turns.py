@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from depositarai.api.conversation.commit import executed_plan
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import (
     committed_year,
@@ -13,6 +12,7 @@ from depositarai.api.conversation.turn.mentions import (
     read_mentions,
 )
 from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.wire.planner_models import executed_plan
 from depositarai.api.conversation.wire.types import SearchState
 
 TURNS = [

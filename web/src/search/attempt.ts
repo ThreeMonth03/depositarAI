@@ -134,7 +134,11 @@ export function traceOf(error: unknown): TraceStatus | undefined {
 export function isRefusedAsWritten(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    (["invalid_condition_edit", "invalid_search_anyway"].includes(error.code) ||
+    ([
+      "invalid_condition_edit",
+      "invalid_search_anyway",
+      "earlier_search_unavailable",
+    ].includes(error.code) ||
       (error.status === 422 && error.code === "invalid_request"))
   );
 }

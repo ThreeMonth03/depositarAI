@@ -14,6 +14,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AgentChoice, useAgentTitle } from "./agents";
 import { inDistress } from "./api/turn";
 import { CopyLink } from "./copy-link";
+import { EarlierResults, RestoreSearch } from "./earlier-results";
 import {
   bringsHelp,
   HelpLines,
@@ -27,6 +28,7 @@ import { conditionChanges } from "./result-conditions";
 import { TurnNotice } from "./result-notices";
 import { DEFAULT_RESULT_LIMIT } from "./search/attempt";
 import { takeLinkedQuestion } from "./search/link";
+import type { SearchMessage } from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
   MAX_QUERY_LENGTH,
@@ -145,6 +147,22 @@ function shortQuery(text: string): string {
   return characters.length > 24 ? `${characters.slice(0, 24).join("")}…` : text;
 }
 
+function topicOf(message?: SearchMessage) {
+  return (message?.savedSearch ?? message?.result)?.state.topic;
+}
+
+function turnText(
+  source: SearchMessage,
+  earlier: SearchMessage | undefined,
+  m: ReturnType<typeof useMessages>,
+) {
+  const topic = topicOf(earlier);
+  if (topic) return m.earlierSearchQuestion(topic);
+  if (source.result?.search) return resultSummary(source.result.search);
+  if (source.result) return renderNotice(source.result.message, m.notices);
+  return localize(source.localizedText ?? source.text, m);
+}
+
 function TurnHeading({ label, current }: { label: string; current: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -168,6 +186,7 @@ function SearchApp() {
   const composer = useRef<Composer>(null);
   const {
     messages,
+    versions,
     canExportSnapshot,
     isRunning,
     stopWaiting,
@@ -234,6 +253,8 @@ function SearchApp() {
   const latestResultId = newestFirst.find(
     (message) => message.result?.search,
   )?.id;
+  const goesBack = ({ id, searchVersion = 0 }: SearchMessage) =>
+    id !== latestResultId && versions.includes(searchVersion);
   const latestOverviewId = newestFirst.find(
     (message) =>
       message.overview?.state === "ready" &&
@@ -264,6 +285,14 @@ function SearchApp() {
   const conditionTurn = newestFirst.find(
     (message) => message.role === "assistant",
   );
+  function toggleResults(id: string, open: boolean) {
+    setOpenResults((openIds) => {
+      const next = new Set(openIds);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
   function fillQuery(query: string) {
     composer.current?.setText(query);
     composer.current?.focus();
@@ -434,11 +463,11 @@ function SearchApp() {
                 {messages.map((source, position) => {
                   const previous = messages[position - 1];
                   const search = source.result?.search;
-                  const displayText = search
-                    ? resultSummary(search)
-                    : source.result
-                      ? renderNotice(source.result.message, m.notices)
-                      : localize(source.localizedText ?? source.text, m);
+                  const version = source.result?.earlier_search_version;
+                  const earlier = version
+                    ? messages.find((item) => item.searchVersion === version)
+                    : undefined;
+                  const displayText = turnText(source, earlier, m);
                   const override =
                     source === latest && previous?.role === "user"
                       ? source.result?.search_anyway
@@ -455,6 +484,7 @@ function SearchApp() {
                     .find(({ result }) => result?.search);
                   const needsInput =
                     source.result?.status === "clarification_required";
+                  const available = goesBack(source);
                   const count = search
                     ? resultCount(
                         search,
@@ -476,11 +506,13 @@ function SearchApp() {
                           <TurnHeading
                             current={source === latest}
                             label={
-                              count
-                                ? m.turnResults
-                                : needsInput
-                                  ? m.turnClarification
-                                  : m.turnReply
+                              source.savedSearch
+                                ? m.earlierSearch
+                                : count
+                                  ? m.turnResults
+                                  : needsInput
+                                    ? m.turnClarification
+                                    : m.turnReply
                             }
                           />
                         ) : source.text ? (
@@ -489,6 +521,13 @@ function SearchApp() {
                         {source === help?.reply && <HelpNote />}
                         {displayText && (
                           <p className="message-text">{displayText}</p>
+                        )}
+                        {earlier && goesBack(earlier) && (
+                          <RestoreSearch
+                            source={earlier}
+                            disabled={composerDisabled}
+                            onEdit={editConditions}
+                          />
                         )}
                         {position === 0 &&
                           source.role === "user" &&
@@ -553,34 +592,32 @@ function SearchApp() {
                           </div>
                         )}
                         <FeedbackProvider report={source.reportInteraction}>
-                          {source.result?.search &&
+                          {(search || source.savedSearch) &&
                           source.id !== latestResultId &&
-                          !nextResult?.expandedResults ? (
-                            <details
-                              className="previous-results"
-                              onToggle={(event) => {
-                                const { open } = event.currentTarget;
-                                setOpenResults((openIds) => {
-                                  const next = new Set(openIds);
-                                  if (open) next.add(source.id);
-                                  else next.delete(source.id);
-                                  return next;
-                                });
+                          (available || !nextResult?.expandedResults) ? (
+                            <EarlierResults
+                              source={source}
+                              count={count?.label}
+                              available={available}
+                              disabled={composerDisabled}
+                              onEdit={editConditions}
+                              onToggle={(open) => {
+                                toggleResults(source.id, open);
                               }}
                             >
-                              <summary>
-                                {m.previousResults(count?.label ?? "")}
-                              </summary>
-                              <Results
-                                result={source.result}
-                                report={source.reportInteraction}
-                                anchor={source.id}
-                                overview={source.overview}
-                                showOverviewNote={
-                                  source.id === latestOverviewId
-                                }
-                              />
-                            </details>
+                              {source.result &&
+                                !nextResult?.expandedResults && (
+                                  <Results
+                                    result={source.result}
+                                    report={source.reportInteraction}
+                                    anchor={source.id}
+                                    overview={source.overview}
+                                    showOverviewNote={
+                                      source.id === latestOverviewId
+                                    }
+                                  />
+                                )}
+                            </EarlierResults>
                           ) : source.result && source.id === latestResultId ? (
                             <Results
                               result={source.result}
@@ -591,6 +628,7 @@ function SearchApp() {
                               overview={source.overview}
                               showOverviewNote={source.id === latestOverviewId}
                               disabled={composerDisabled}
+                              canRestore={messages.some(goesBack)}
                               onRelax={() =>
                                 fillQuery(source.result!.state.topic)
                               }

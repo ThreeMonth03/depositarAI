@@ -8,14 +8,18 @@ import pytest
 
 from depositarai.api.conversation.turn.ask import (
     DOUBTED,
+    EVERY_DATASET,
     OPEN_QUESTION,
     PROMPT,
     REPLACE,
     SECOND_TRY,
+    WHICH_LIST,
     Reading,
     Reply,
     generate,
+    list_request,
     planner_request,
+    read_list,
     read_reply,
     reply_schema,
     turn_message,
@@ -617,6 +621,67 @@ def test_a_second_try_says_what_was_wrong(wrong):
     ((prompt, message, _), _) = planner.generate.call_args
     assert prompt == PROMPT + SECOND_TRY[wrong]
     assert message == request.message
+
+
+def test_the_question_about_the_list_names_each_subject():
+    planner = Mock(spec_set=LocalPlanner)
+    generate(planner, list_request("水質的第二筆？", "公車", ["水質"]))
+    ((prompt, message, schema), _) = planner.generate.call_args
+    assert prompt == WHICH_LIST
+    assert json.loads(message) == {
+        "page": "公車",
+        "before": ["水質"],
+        "question": "水質的第二筆？",
+    }
+    assert schema["properties"]["list"]["enum"] == ["公車", "水質"]
+    # A search that only browses has no subject.
+    browse = list_request("第二筆？", None, ["水質"]).reply_schema
+    assert browse["properties"]["list"]["enum"][1:] == ["水質"]
+    assert planner.generate.call_args.kwargs["max_tokens"] < 1000
+
+
+@pytest.mark.parametrize(
+    ("words", "subject", "number"),
+    [
+        ("風力的", "風力", 2),
+        ("風力的", "石牆", 1),
+        ("風力的", "青蛙", 0),
+        # Without words of the question, it is the list on the page.
+        (None, "風力", 0),
+        ("風的", "風力", 0),
+        (" ", "風力", 0),
+    ],
+)
+def test_only_words_of_the_question_lead_to_an_earlier_list(
+    words, subject, number
+):
+    reply = json.dumps({"words": words, "list": subject})
+    given = "風力的第三筆 呢", "青蛙", ["石牆", "風力"]
+    assert read_list(reply, *given) == number
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"words": "風力的", "list": "海岸"},
+        {"words": 3, "list": "風力"},
+        {"words": "", "list": "風力"},
+        {"words": "風力的", "list": 2},
+        {"list": "風力"},
+        {"words": "風力的", "list": "風力", "rank": 3},
+    ],
+)
+def test_a_list_reply_in_another_form_is_refused(reply):
+    with pytest.raises(ValueError):
+        read_list(json.dumps(reply), "風力的第三筆呢", "青蛙", ["風力"])
+
+
+def test_an_earlier_subject_like_the_present_one_is_the_page():
+    given = "所有資料的第一筆", None, [EVERY_DATASET, "風力"]
+    schema = list_request(*given).reply_schema
+    assert schema["properties"]["list"]["enum"] == [EVERY_DATASET, "風力"]
+    reply = json.dumps({"words": "所有資料", "list": EVERY_DATASET})
+    assert read_list(reply, *given) == 0
 
 
 @pytest.mark.parametrize("allowed", [KINDS, OVERRULED_KINDS])

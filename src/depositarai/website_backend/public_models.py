@@ -13,6 +13,7 @@ from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
 from depositarai.api.conversation.wire.turn_replies import AgentAnswer
+from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
 from depositarai.api.retrieval.schemas import CatalogLabel
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.choices import CatalogField
@@ -71,6 +72,7 @@ ErrorCode = Literal[
     "origin_denied",
     "overview_unavailable",
     "public_entry_contract_changed",
+    "earlier_search_unavailable",
     "session_busy",
     "session_capacity",
     "session_changed",
@@ -349,6 +351,9 @@ class PublicTurnResult(PublicModel):
         Annotated[int, Field(ge=1, le=MAX_TOP_K)] | MISSING
     ) = MISSING
     search_anyway: Hex64 | MISSING = MISSING
+    earlier_search_version: (
+        Annotated[int, Field(ge=1, le=MAX_QUESTIONS)] | MISSING
+    ) = MISSING
 
 
 class PublicTraceMetadata(PublicModel):
@@ -465,6 +470,13 @@ class PublicTurnReply(PublicModel):
     context_used: PublicContext
     trace: PublicTraceStatus | MISSING = MISSING
     condition_tools: PublicConditionTools | MISSING = MISSING
+    search_versions: (
+        Annotated[
+            list[Annotated[int, Field(ge=1, le=MAX_QUESTIONS)]],
+            Field(min_length=1, max_length=MAX_SAVED_SEARCHES),
+        ]
+        | MISSING
+    ) = MISSING
 
 
 class PublicOverviewSentence(PublicModel):
@@ -527,7 +539,22 @@ class PublicSession(PublicModel):
     trace: PublicTraceStatus | MISSING = MISSING
 
 
+class PublicSavedSearch(PublicModel):
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
+    state: PublicState
+
+
+class PublicResume(PublicModel):
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
+    expires_in: float = Field(gt=0)
+    max_turns: int = Field(ge=1, le=MAX_QUESTIONS)
+    searches: list[PublicSavedSearch] = Field(
+        min_length=1, max_length=MAX_SAVED_SEARCHES
+    )
+
+
 class PublicSessionStatus(PublicModel):
+    resume: PublicResume | MISSING = MISSING
     status: Literal["failed", "cleared"] | MISSING = MISSING
     trace: PublicTraceStatus | None
 

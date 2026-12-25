@@ -159,7 +159,7 @@ const searchLimits = (allowance: HelpFacts["allowance"]) => ({
       <p>
         每次搜尋從第一個問題起保留 <Limit name="searchMinutes" />
         ，最多可以提問 <Limit name="searchQuestions" />{" "}
-        次，調整條件也計入次數。重新整理頁面後，結果不會保留，如有需要請先下載清單。
+        次，調整條件也計入次數。重新整理頁面後，可以按「回到這次搜尋」重新取得結果，這也算一次提問。要留存結果，請下載清單。
       </p>
       {allowance && (
         <p>

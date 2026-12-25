@@ -32,7 +32,11 @@ from depositarai.api.conversation.wire.turn_replies import (
     AgentAnswer,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import (
+    SearchState,
+    ShownRecord,
+    TurnRequest,
+)
 from depositarai.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.shared.admission import (
     MAX_REPLAY_BYTES,
@@ -80,7 +84,9 @@ from depositarai.website_backend.upstream import (
 from depositarai.website_backend.visitor_data import Operator
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
+    IDS,
     KEY,
+    SHOWN_RECORDS,
     ConversationFixture,
     ConversationHTTPFixture,
     formats,
@@ -710,6 +716,43 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(plan.model_dump(), recorded["execution"]["plan"])
         self.assertEqual(recorded["state_before"], recorded["state_after"])
 
+    def test_earlier_question_is_recorded_without_a_new_search(self):
+        upstream = EngineUpstream()
+        client = self.start(upstream)
+        _, headers = self.session(client)
+        plans = {
+            "氣候": {"kind": "new_search", "topic": "氣候"},
+            "公車": {"kind": "new_search", "topic": "公車"},
+            "氣候的第一筆是什麼？": {
+                "kind": "record_question",
+                "words": "氣候的",
+                "list": "氣候",
+            },
+        }
+        call = upstream.backend.call
+
+        async def choose(operation, payload, timeout):
+            if operation == "conversation_plan":
+                upstream.backend.plan = plans[query]
+            return await call(operation, payload, timeout)
+
+        shown = [ShownRecord(rank=1, dataset_id=IDS[0], title="公車")]
+        with (
+            patch(SHOWN_RECORDS, return_value=shown),
+            patch.object(upstream.backend, "call", choose),
+        ):
+            for version, query in enumerate(plans):
+                reply = self.turn(
+                    client, headers, version=version, query=query
+                )
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual([], self.sink.gaps)
+        recorded = validate_event(self.sink.events[2])
+        self.assertEqual("earlier_search", recorded["output"]["reason"])
+        self.assertIsNone(recorded["output"]["search"])
+        self.assertEqual(recorded["state_before"], recorded["state_after"])
+        self.assertEqual(1, recorded["execution"]["plan"]["earlier_search"])
+
     def test_the_answer_of_an_agent_leaves_the_search_in_force(self):
         client = self.start()
         _, headers = self.session(client)
@@ -1027,8 +1070,16 @@ class ConsentedWebsiteTests(unittest.TestCase):
                         "edit": {"op": "remove", "id": condition_id},
                     },
                 )
+                restored = client.post(
+                    "/api/turn",
+                    headers=headers,
+                    json={
+                        "version": 2,
+                        "edit": {"op": "restore", "version": 1},
+                    },
+                )
         self.assertEqual(200, edit.status_code, edit.text)
-        event = validate_event(self.sink.events[-1])
+        event = validate_event(self.sink.events[-2])
         self.assertEqual(
             event["state_before"]["topic"], event["input"]["query"]
         )
@@ -1037,6 +1088,19 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotIn(condition_id, str(event))
         self.assertNotEqual("executed", event["stages"]["status"]["Propose"])
         self.assertIsNotNone(event["output"]["search"]["rerank_replay"])
+
+        self.assertEqual(200, restored.status_code, restored.text)
+        event = validate_event(self.sink.events[-1])
+        self.assertIsNone(event["state_before"]["time"])
+        self.assertEqual(
+            first.json()["result"]["state"]["time"]["start"],
+            event["state_after"]["time"]["start"],
+        )
+        self.assertEqual("new_search", event["execution"]["plan"]["action"])
+        self.assertEqual(
+            event["state_after"]["topic"], event["input"]["query"]
+        )
+        self.assertNotIn("history", event)
 
     def _check_replay_response_sizes(self, client, source, bridge):
         _, headers = self.session(client, capture=False)
@@ -1608,6 +1672,29 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(self.sessions.get(value["token"]).version, 2)
         self.assertEqual(self.sink.gaps[-1][-1], "projection_invalid")
         self.assertNotIn("private sentinel", reply.text)
+
+    def test_withdraw_deletes_the_saved_searches(self):
+        client = self.start(EngineUpstream())
+        value, headers = self.session(client)
+        self.turn(client, headers)
+        session = self.sessions.get(value["token"])
+        self.assertEqual(1, len(session.history))
+        reply = client.request(
+            "PATCH", "/api/session", json={"capture": False}, headers=headers
+        )
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual((), session.history)
+        self.assertNotIn(
+            "resume", client.get("/api/session", headers=headers).json()
+        )
+        response = client.post(
+            "/api/turn",
+            headers=headers,
+            json={"version": 1, "edit": {"op": "restore", "version": 1}},
+        )
+        self.assertEqual(
+            "earlier_search_unavailable", response.json()["error"]["code"]
+        )
 
     def test_withdraw_fences_inflight_upstream_without_waiting(self):
         upstream = GatedUpstream()

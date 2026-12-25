@@ -174,6 +174,8 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     expect(JSON.stringify([one, two])).not.toContain(session.token);
   }
 
+  const restore = page.getByRole("button", { name: /回到這次搜尋/ });
+  await expect(restore).toHaveCount(1);
   const withdrawal = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/session") &&
@@ -191,6 +193,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     .poll(async () => (await readStatus()).trace.deletion_status)
     .toBe("complete");
   await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
+  await expect(restore).toHaveCount(0);
   expect(statuses.some((value) => value.deletion_status === "complete")).toBe(
     true,
   );

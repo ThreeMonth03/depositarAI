@@ -79,6 +79,9 @@ You can ask about a dataset in the list, for example: "Does number 2 record wate
 and how was it measured?" The page then shows what the catalog says about it, and quotes up to
 three passages from its files, word for word, with links to the files.
 
+The page can only describe the datasets of the current list. If you ask about one of an earlier
+search, it says so and shows **Go back to this search**. Select it, then ask again.
+
 We have read only the beginning of some PDF files and the names of the columns in some CSV
 files. If nothing fits, the page says so, but the answer can still be in the file. To look
 up, calculate or compare values, open the file yourself.
@@ -96,8 +99,9 @@ river, but not how warm it was yesterday.
 ## Keep and share your results
 
 **You can go on with a search for 30 minutes from its first question.** You can ask up to 20
-questions in it, and each changed filter counts as one. When you load the page again, the
-results are gone. So save what you need:
+questions in it, and each changed filter counts as one. In this time,
+**Go back to this search** brings earlier results back, also after you load the page again. It counts
+as a question too, and searches the catalog as it is now. Save what you want to keep:
 
 - **Download** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Copy link** makes a link with your first question. Whoever opens it finds the question in

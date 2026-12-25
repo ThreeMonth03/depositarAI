@@ -44,6 +44,7 @@ import type { ResultExportSnapshot } from "./export";
 import { createResultExport } from "./export";
 import type { SearchMessage } from "./messages";
 import { useOverviews } from "./overview";
+import { rememberForReload, resumeSearch, takeReloadToken } from "./reload";
 import { withShownChanges } from "./summary";
 import { useTrace } from "./trace";
 import { canReplay } from "./verification";
@@ -76,6 +77,7 @@ function isPast(time: number) {
 export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
+  const [versions, setVersions] = useState<number[]>([]);
   const [waiting, setWaiting] = useState<TurnWait | null>(null);
   const [notice, setNotice] = useState<SearchNotice | null>(null);
   const [mustReset, setMustReset] = useState(false);
@@ -148,6 +150,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     boxText,
     agent,
     hasConversation: messages.length > 0,
+    onReady: resume,
     endSearch(error) {
       clearSession();
       setMustReset(false);
@@ -172,11 +175,58 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     check.end();
     setDraft("");
     setMessages([]);
+    setVersions([]);
+    rememberForReload(null, 0);
     setClock("");
     setRetryQuery(null);
     maintenanceDraft.current = null;
     setEpoch((e) => e + 1);
   }
+
+  function resume(signal: AbortSignal) {
+    const token = takeReloadToken();
+    if (!token) return;
+    busy.current = true;
+    setRunning(true);
+    void resumeSearch(token, signal)
+      .then(({ session: opened, searches, started }) => {
+        if (signal.aborted) return;
+        session.current = opened;
+        expiresAt.current = started + opened.expires_in * 1000;
+        setHasSession(true);
+        recording.restore(opened.trace);
+        setVersions(searches.map(({ version }) => version));
+        setMessages(
+          searches.map((savedSearch) => ({
+            id: String(++nextMessageId.current),
+            role: "assistant",
+            text: "",
+            savedSearch,
+            searchVersion: savedSearch.version,
+          })),
+        );
+        setNotice({ message: (m) => m.resumedSearch, tone: "info" });
+        checkTurnLimit(opened);
+      })
+      .catch(() => {
+        if (!signal.aborted) setError((m) => m.earlierSearchUnavailable);
+      })
+      .finally(() => {
+        busy.current = false;
+        setRunning(false);
+      });
+  }
+
+  useEffect(() => {
+    const save = () => {
+      const available = versions.length > 0 && !mustReset && !trace.isBlocked;
+      rememberForReload(available ? session.current : null, expiresAt.current);
+    };
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+    };
+  }, [versions, mustReset, trace.isBlocked]);
 
   function isBusy() {
     return busy.current || recording.isBusy() || resetting.current;
@@ -471,6 +521,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       if (sent.committedVersion > current.max_turns)
         throw new Error("invalid_committed_version");
       current.version = sent.committedVersion;
+      setVersions([]);
       activeExport.current = null;
       const id = String(++nextMessageId.current);
       setMessages((prev) => [
@@ -495,6 +546,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     );
     activeExport.current = exportSnapshot;
     current.version = reply.version;
+    setVersions(reply.search_versions ?? []);
     recording.update(current, reply.trace, attempt.traceGeneration);
     setClock(reply.context_used.reference_date);
     const id = String(++nextMessageId.current);
@@ -508,6 +560,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         text: reply.result.search ? "" : (reply.result.message.text ?? ""),
         result: withShownChanges(reply.result, prev, edit),
         reportInteraction: interactionReport(current, reply),
+        searchVersion: reply.result.search ? reply.version : undefined,
         expandedResults: edit?.op === "repeat" && reply.result.status === "ok",
         requestedTopK: attempt.topK,
         conditionTools: reply.condition_tools,
@@ -546,6 +599,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       holdForVerification(attempt);
       return false;
     }
+    forgetUnavailable(attempt, err);
     const { recovery, message } = classifySearchError(err, access.info);
     offerRecovery(attempt, err, recovery);
     const declined = !current && isRecordingDeclined(err);
@@ -557,6 +611,17 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       tone: isPublicEntryMaintenance(err) ? "info" : "error",
     });
     return undefined;
+  }
+
+  function forgetUnavailable(attempt: Attempt, err: unknown) {
+    if (
+      err instanceof ApiError &&
+      err.code === "earlier_search_unavailable" &&
+      attempt.edit?.op === "restore"
+    ) {
+      const missing = attempt.edit.version;
+      setVersions((prev) => prev.filter((version) => version !== missing));
+    }
   }
 
   function offerRecovery(
@@ -601,6 +666,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   return {
     messages,
+    versions,
     retryOverview: overviews.retry,
     canExportSnapshot: (snapshot: ResultExportSnapshot) =>
       session.current !== null && activeExport.current === snapshot,
@@ -612,8 +678,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     trace,
     hasSession,
     withdrawTrace: () => {
-      if (session.current && !resetting.current)
+      if (session.current && !resetting.current) {
+        setVersions([]);
+        rememberForReload(null, 0);
         void recording.withdraw(session.current);
+      }
     },
     notice,
     mustReset,

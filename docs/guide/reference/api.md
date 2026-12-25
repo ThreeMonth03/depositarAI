@@ -105,6 +105,7 @@ whose data covers 2020 to 2025.
 | --- | --- |
 | `query` | What somebody typed, up to 512 characters. Always needed. The search looks for the first 64 words of the subject. |
 | `state` | The `state` of the last reply, for a [follow-up](#ask-a-follow-up) |
+| `earlier_topics` | The subjects of up to five earlier searches, newest first, each up to 128 characters. Only together with `state`. With them, the search notices a question about an earlier list. |
 | `top_k` | How many cards you want, from 1 to 20. Without it, you get 5. |
 | `context` | The time and place of the asker, for words such as "last year": `{"reference_time": "2026-10-16T08:00:00+00:00", "timezone": "Asia/Taipei"}` |
 
@@ -181,6 +182,11 @@ Look at `status` first:
 | `rejected` | This is no search for data, or the files of a dataset don't have the answer. `reason` says why. | Show `message`. With the reason `distress`, somebody may want to die or to hurt themselves, so show where to get help. |
 | `degraded` | Only a [plain search](limits.md#when-many-people-search) ran. | Show the cards, and say that the conditions weren't used. |
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
+
+If `reason` is `earlier_search`, the question was about a dataset of an earlier search, and
+nothing was searched. Show `message`, and keep the current list. `plan.earlier_search` says
+which of the `earlier_topics` it was, counted from one. The website turns it into
+`result.earlier_search_version` for its page, which then offers **Go back to this search**.
 
 Show each entry of `notices` above the results. They name what the program understood
 but couldn't use, for example a date that doesn't exist.

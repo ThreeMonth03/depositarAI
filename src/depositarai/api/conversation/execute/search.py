@@ -6,13 +6,15 @@ from dataclasses import replace
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation import notices as condition_notices
-from depositarai.api.conversation.commit import CommittedTurn, executed_plan
+from depositarai.api.conversation.commit import CommittedTurn
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.turn.apply import without_area
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
+    RestoreCondition,
 )
+from depositarai.api.conversation.wire.planner_models import executed_plan
 from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
@@ -139,6 +141,9 @@ async def _subject_text(request, committed) -> RetrievalText:
     if isinstance(request, ConditionEditRequest):
         # A condition edit keeps the subject, so its translation stands.
         saved = request.retrieval_text or RetrievalText(query=state.topic)
+        if isinstance(request.edit, RestoreCondition):
+            # These forms already belong to the restored area and lunar date.
+            return saved
         forms = [saved.query_zh or "", *saved.query_en]
         if (area := request.state.place) != state.place:
             forms = [without_area(form, area) for form in forms]

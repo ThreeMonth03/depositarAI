@@ -18,6 +18,8 @@ from depositarai.transport.http import HTTPRequest, UrllibTransport
 from . import mcp_2025
 
 REVISION = "2026-07-28"
+# The addresses that have given a result in this revision.
+KNOWN: set[str] = set()
 CLIENT = {"name": "depositarAI", "version": "1"}
 _META = {
     "io.modelcontextprotocol/protocolVersion": REVISION,
@@ -65,12 +67,16 @@ class Server:
         :raises McpError: if there is none.
         :raises TimeoutError: at the deadline.
         """
-        old = None
+        call, old = method == "tools/call", None
+        if call and self.address not in KNOWN | mcp_2025.OLD:
+            self._find_revision()
         if self.address in mcp_2025.OLD:
             old = mcp_2025.ask(self, CLIENT, method, params)
         answer = old or self._ask(method, params)
-        if mcp_2025.is_needed(answer) and not old:
-            answer = mcp_2025.ask(self, CLIENT, method, params) or answer
+        if mcp_2025.is_needed(answer, method) and not old:
+            KNOWN.discard(self.address)
+            if not call:
+                answer = mcp_2025.ask(self, CLIENT, method, params) or answer
         result = answer.reply.result
         if result is None:
             raise McpError(_reason(answer))
@@ -78,11 +84,24 @@ class Server:
             raise McpError("it asks a question back, which nobody can answer")
         return result
 
+    def _find_revision(self):
+        """Ask for something harmless before the first call.
+
+        A server can do the work of a call and still answer with an error. If
+        we then sent the call again in the older way, it would do it twice.
+        """
+        answer = self._ask("server/discover", {})
+        if mcp_2025.is_needed(answer, "server/discover"):
+            mcp_2025.ask(self, CLIENT, "ping", {})
+
     def _ask(self, method, params):
         headers = {"MCP-Protocol-Version": REVISION, "Mcp-Method": method}
         if "name" in params:
             headers["Mcp-Name"] = params["name"]
-        return self.post(headers, method, {**params, "_meta": _META})
+        answer = self.post(headers, method, {**params, "_meta": _META})
+        if answer.reply.result is not None:
+            KNOWN.add(self.address)
+        return answer
 
     def post(self, headers, method, params=None, number=1) -> Answer:
         """Send a message. One without params is a notice."""

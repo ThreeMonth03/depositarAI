@@ -91,13 +91,20 @@ def _commit(session, result, turn):
         _commit_catalog_turn(session, result, query)
         return
     session.record_question = None
-    if result.status == "ok" or (
+    committed = result.status == "ok" or (
         result.status == "degraded" and result.retrieval_text is not None
-    ):
+    )
+    if committed:
         session.state = result.state
         session.retrieval_text = result.retrieval_text
         session.message = turn.message
     session.advance_turn()
+    if committed and result.search is not None:
+        session.remember_search()
+    _commit_results(session, result, query)
+
+
+def _commit_results(session, result, query):
     search = result.search
     if result.status in {"ok", "degraded"}:
         session.focused_dataset_id = None
@@ -235,6 +242,11 @@ async def admitted_turn(
             if not (_is_catalog_turn(result) or result.private):
                 _link_overview(session, snapshot)
             projected = result.model_dump(exclude=TRACE_ONLY)
+            if isinstance(result.plan, CatalogTurnPlan) and (
+                number := result.plan.earlier_search
+            ):
+                saved = session.earlier_searches()[number - 1]
+                projected["earlier_search_version"] = saved.version
             if not result.notice_details and (
                 details := notice_details(result)
             ):

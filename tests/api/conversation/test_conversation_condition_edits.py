@@ -1,16 +1,19 @@
 """Apply and validate typed edits to saved search conditions."""
 
 import unittest
+from unittest.mock import patch
 
 from depositarai.api.conversation.wire.file_edits import FormatConflict
 from depositarai.api.conversation.wire.planner_models import TurnPlan
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.eligibility import Withdrawals
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     REFUSAL_CALLS,
     ConversationHTTPFixture,
+    report,
 )
 from tests.support.dataset_fixtures import formats as format_state
 
@@ -611,6 +614,62 @@ class ConditionEditHTTPTests(unittest.TestCase):
         self.assertEqual(3, len(rest))
         self.assertEqual([IDS[2], IDS[1], *rest], listed(more, **shown))
         self.assertEqual(listed(remove), listed(remove, **shown))
+
+    def test_restoring_runs_the_saved_subject_once_with_current_data(self):
+        target = SearchState(
+            topic="rivers", formats={"include": ["CSV"]}
+        ).model_dump()
+        edit = {"op": "restore", "state": target}
+        backend = self.api.backend
+
+        def current_catalog(payload):
+            found = report(
+                payload["query"], count=2, conditions=payload["conditions"]
+            )
+            found["results"].pop(0)
+            return found
+
+        backend.retrieve = current_catalog
+        withdrawn = Withdrawals(1, {IDS[0]: {}}, "a" * 64)
+        with patch(
+            "depositarai.api.retrieval.engine.withdrawals",
+            return_value=withdrawn,
+        ):
+            reply = self.edit(
+                edit, retrieval_text={"query": "rivers", "query_zh": "河川"}
+            )
+        self.assertEqual(200, reply.status_code, reply.text)
+        value = reply.json()
+        self.assertEqual(target, value["state"])
+        self.assertEqual("new_search", value["plan"]["action"])
+        self.assertEqual(
+            [IDS[1]], [card["dataset_id"] for card in value["search"]["cards"]]
+        )
+        self.assertEqual([], backend.opinion_calls)
+        operations = [call[0] for call in backend.calls]
+        self.assertEqual(1, operations.count("retrieve"))
+        self.assertFalse(
+            {"scope", "conversation_plan", "conversation_translate"}
+            & set(operations)
+        )
+        retrieve = next(
+            call[1] for call in backend.calls if call[0] == "retrieve"
+        )
+        self.assertEqual("rivers", retrieve["query"])
+        self.assertEqual(["河川"], retrieve["alternates"])
+        self.assertEqual([IDS[0]], retrieve["withdrawn"])
+
+    def test_restore_needs_a_search_and_no_old_message_or_cards(self):
+        edit = {"op": "restore", "state": self.state}
+        for fields in (
+            {"previous_message": "rivers"},
+            {"previous_dataset_ids": [IDS[0]]},
+        ):
+            self.assertEqual(422, self.edit(edit, **fields).status_code)
+        self.assertEqual(
+            422, self.edit({"op": "restore", "state": {}}).status_code
+        )
+        self.assertEqual([], self.api.backend.calls)
 
     def test_retrieval_failure_keeps_previous_state(self):
         self.api.backend.fail = "retrieve"

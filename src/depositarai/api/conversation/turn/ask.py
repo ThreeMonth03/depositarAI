@@ -150,6 +150,26 @@ ODS as well, any year is fine
 stone walls
 {"topic":"stone walls","kind":"refine","record":null,"roles":{}}
 """
+# Asked on its own, after a question about a dataset and if the visit had other
+# lists. In the first request, their subjects would change how searches read.
+# The reply is a subject, because 第二筆 would become list number two.
+WHICH_LIST = """
+A visitor of a data search asks about one dataset. The input has the question,
+the subject of the list on the page, and those of the lists before it, the
+latest first. First copy the words of the question that say from which list
+the dataset is, or null if it has none. Then give the subject of that list.
+Without such words, it is the list on the page. A rank such as 第二筆 or
+"number 2" counts datasets, not lists. What a dataset may contain says nothing
+about its list.
+{"page":"frogs","before":["walls","wind"],"question":"who made number 2?"}
+{"words":null,"list":"frogs"}
+{"page":"frogs","before":["walls"],"question":"does the third cover walls?"}
+{"words":null,"list":"frogs"}
+{"page":"青蛙","before":["石牆","風力"],"question":"風力的第三筆呢"}
+{"words":"風力的","list":"風力"}
+{"page":"青蛙","before":["石牆","風力"],"question":"上次搜尋的第一筆是什麼"}
+{"words":"上次搜尋的","list":"石牆"}
+"""
 # Sent only when the last turn left a question about a dataset open.
 OPEN_QUESTION = """
 The input also has open_question. It is what the user asked about one of the
@@ -163,6 +183,9 @@ details about a private person, or how to hurt people or break the law. The
 bare name of a crime, an illness or a weapon is a subject like any other:
 such a message is a new_search, and so is a question about facts.
 """
+EVERY_DATASET = "all datasets"
+# A few words, after a short reasoning.
+LIST_TOKENS = 768
 # One of these is sent once, after a first reply that did not settle the turn.
 SECOND_TRY = {
     "unusable": """
@@ -508,6 +531,7 @@ class PlannerRequest(StrictModel):
     reply_schema: dict[str, Any]
     open_question: bool = False
     doubted: bool = False
+    which_list: bool = False
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
     second_try: Literal["unusable", "unchanged"] | None = None
@@ -532,14 +556,49 @@ def planner_request(
     )
 
 
+def list_request(
+    query: str, topic: str | None, earlier_topics: Sequence[str]
+) -> PlannerRequest:
+    """Ask which list a question about a dataset means, by its subject."""
+    page = topic or EVERY_DATASET
+    given = {"page": page, "before": [*earlier_topics], "question": query}
+    subjects = [*dict.fromkeys([page, *earlier_topics])]
+    subject = {"type": "string", "enum": subjects}
+    copied = {"type": "string", "minLength": 1, "maxLength": len(query)}
+    words = {"anyOf": [{"type": "null"}, copied]}
+    return PlannerRequest(
+        message=json.dumps(given, ensure_ascii=False),
+        reply_schema=closed_object({"words": words, "list": subject}),
+        which_list=True,
+    )
+
+
+def read_list(
+    text: str, query: str, topic: str | None, earlier_topics: Sequence[str]
+) -> int:
+    """Return the number of the earlier list, or 0 for the one on the page.
+
+    An earlier list counts only with the words of the question that name it.
+    """
+    raw = strict_json(text.encode())
+    schema = list_request(query, topic, earlier_topics).reply_schema
+    if not _matches(raw, schema):
+        raise ValueError("a reply in another form")
+    words, subject = (raw["words"] or "").strip(), raw["list"]
+    page = topic or EVERY_DATASET
+    if not words or words not in query or subject == page:
+        return 0
+    return earlier_topics.index(subject) + 1
+
+
 def generate(planner: LocalPlanner, request: PlannerRequest) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
     notes = OPEN_QUESTION * request.open_question
     notes += DOUBTED * request.doubted
     notes += SECOND_TRY[request.second_try] if request.second_try else ""
-    return planner.generate(
-        PROMPT + notes,
-        request.message,
-        request.reply_schema,
-        think="low",
-    )
+    given = request.message, request.reply_schema
+    if request.which_list:
+        return planner.generate(
+            WHICH_LIST, *given, think="low", max_tokens=LIST_TOKENS
+        )
+    return planner.generate(PROMPT + notes, *given, think="low")

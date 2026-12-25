@@ -271,7 +271,7 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 
 const forQuestions = {
   gets: "the original words of your question, the subject and the filters of your search",
-  sent: "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files",
+  sent: "The original words of your question; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files",
 };
 const outside = {
   search: "The search runs on servers that we manage. ",
@@ -371,14 +371,14 @@ function sharing(facts: Facts) {
         </p>
         {facts.operator ? (
           <p data-promise="delete-by-mail">
-            If the search has expired or you have reloaded the page, email the
+            If the search has expired or is no longer on the page, email the
             record ID to <Mail address={facts.operator.email} />, and we will
             delete the record. The ID is shown in the same place, so please note
             it down after your first question.
           </p>
         ) : (
           <p data-promise="delete-without-address">
-            If the search has expired or you have reloaded the page, give the
+            If the search has expired or is no longer on the page, give the
             record ID to whoever runs this site and ask them to delete the
             record. The ID is shown in the same place, so please note it down
             after your first question.
@@ -583,6 +583,12 @@ const activeSearch = ({ features }: Facts) => ({
         and get your results back after a lost connection. If you ask about one
         dataset, it may hold that question too.
       </p>
+      <p>
+        So that you can return to earlier results, it also holds the topics,
+        filters and translations of your last searches, at most five. “New
+        search” clears them
+        {features.sharing && ", and so does deleting a shared record"}.
+      </p>
       <p data-promise="search-expires">
         It holds them for <Limit name="searchMinutes" /> from your first
         question. A finished reply is held for up to{" "}
@@ -701,8 +707,8 @@ const cookies = {
             "Until you clear it",
           ],
           [
-            "Dismissed notices, and the time of the last check and automatic reload",
-            "So that a notice doesn’t come back and the page doesn’t leave again and again",
+            "The key to your current search and when it ends, dismissed notices, and the time of the last check and automatic reload",
+            "So that you can go on after a reload, a notice doesn’t come back and the page doesn’t leave again and again",
             "Until you close the tab",
           ],
           [

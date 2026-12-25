@@ -4,6 +4,7 @@ import type {
   ReportInteraction,
   TurnResult,
 } from "../api/endpoints";
+import type { PublicSavedSearch } from "../generated/public-types";
 import type { LocalizedText } from "../locale";
 import type { ResultExportSnapshot } from "./export";
 
@@ -18,6 +19,8 @@ export type SearchMessage = {
   text: string;
   localizedText?: LocalizedText;
   result?: TurnResult;
+  searchVersion?: number;
+  savedSearch?: PublicSavedSearch;
   expandedResults?: boolean;
   requestedTopK?: number;
   conditionTools?: ConditionTools | null;
