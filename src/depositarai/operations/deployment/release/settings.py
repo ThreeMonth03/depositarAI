@@ -87,19 +87,23 @@ def secret_key(namespace, name, key):
     return b64decode(value)
 
 
-def merged_values(namespace, options, *files):
+def merged_values(namespace, options, *files, check=""):
     """Let Helm merge the options, with a chart that prints its values.
 
-    :param files: the values and the schema of a chart, to use them too
+    :param files: the values, the schema and templates of a chart, to use them
+    :param check: the name of a template that refuses wrong values
     """
     with TemporaryDirectory() as folder:
-        for file in files:
-            shutil.copy(file, folder)
-        chart = {"apiVersion": "v2", "name": "options", "version": "0.0.0"}
-        Path(folder, "Chart.yaml").write_text(json.dumps(chart))
         template = Path(folder, "templates/values.yaml")
         template.parent.mkdir()
-        template.write_text("{{ toJson .Values }}")
+        for file in files:
+            shutil.copy(
+                file, template.parent if file.suffix == ".tpl" else folder
+            )
+        chart = {"apiVersion": "v2", "name": "options", "version": "0.0.0"}
+        Path(folder, "Chart.yaml").write_text(json.dumps(chart))
+        refuse = f'{{{{ include "{check}" . }}}}\n' if check else ""
+        template.write_text(refuse + "{{ toJson .Values }}")
         scope, arguments = ("--namespace", namespace), ("options", folder)
         text = _run(
             "helm", scope, "template", (*arguments, *options), timeout=60
