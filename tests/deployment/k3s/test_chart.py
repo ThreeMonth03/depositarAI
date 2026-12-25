@@ -799,6 +799,11 @@ class HelmTests(unittest.TestCase):
         }
         policy = rendered["NetworkPolicy", "conversation-api-metrics"]["spec"]
         (rule,) = policy["ingress"]
+        service = rendered["Service", "conversation-api"]["spec"]
+        (api,) = service["ports"]
+        self.assertEqual(
+            [{"port": api["port"], "protocol": "TCP"}], rule["ports"]
+        )
         (peer,) = rule["from"]
         self.assertEqual(
             {"kubernetes.io/metadata.name": "fixture-observability"},
