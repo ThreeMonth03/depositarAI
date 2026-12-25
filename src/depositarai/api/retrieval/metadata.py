@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import CHOICES, Text
+from depositarai.catalog.coverage import file_years, title_coverage
 from depositarai.catalog.display import edition_labels, file_urls
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from depositarai.catalog.query import MAX_TOP_K
@@ -307,9 +308,6 @@ def _filenames(resources, urls=()):
 
 
 def _filename_years(names, modified):
-    # The website uses this module's validators without a bundle reader.
-    from depositarai.catalog.coverage import file_years, title_coverage
-
     modified = modified or "2098"
     years = set(file_years(names, modified))
     for name in names:

@@ -12,8 +12,7 @@ from depositarai.catalog.presentation import (
 )
 from depositarai.catalog.presentation import public_key as _key
 
-MAX_PUBLIC_KEYS = 3
-
+from .catalog_limits import MAX_PUBLIC_KEYS
 
 # Match whole tokens, including filename and path separators. CJK text can
 # directly adjoin an ASCII key. A DOI suffix can also include parentheses.

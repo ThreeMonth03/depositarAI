@@ -19,8 +19,10 @@ from depositarai.api.shared.catalog import (
     catalog_display_metadata,
     sealed_bundle,
 )
-from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
-from depositarai.api.shared.identifiers import MAX_PUBLIC_KEYS
+from depositarai.api.shared.catalog_limits import (
+    MAX_PUBLIC_KEYS,
+    MAX_RETRIEVED,
+)
 from depositarai.api.shared.model_slots import send_model
 from depositarai.api.shared.peers import service_address
 from depositarai.api.shared.setup_faults import SetupError

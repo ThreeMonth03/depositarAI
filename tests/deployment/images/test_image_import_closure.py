@@ -19,10 +19,6 @@ ROOT = repository_root()
 # The website never calls the functions that import these modules.
 UNUSED_IMPORTS = {
     "web": {
-        (
-            "src/depositarai/api/retrieval/metadata.py",
-            "depositarai.catalog.bundle",
-        ),
         ("src/depositarai/catalog/spatial.py", "depositarai.catalog.regions"),
     }
 }

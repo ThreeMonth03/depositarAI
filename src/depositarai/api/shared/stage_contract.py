@@ -13,8 +13,7 @@ from depositarai.catalog.query import (
 from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.reranker.contract import MAX_BATCH_METRICS
 
-from .catalog_limits import MAX_RETRIEVED
-from .identifiers import MAX_PUBLIC_KEYS
+from .catalog_limits import MAX_PUBLIC_KEYS, MAX_RETRIEVED
 from .schemas import StrictModel
 from .stages import (
     MAX_DRAFT_SOURCES,
@@ -30,9 +29,7 @@ from .stages import (
 )
 
 Status = Literal["executed", "failed", "skipped", "unmeasured"]
-DatasetID = Annotated[
-    str, Field(pattern=rf"^{UUID_PATTERN}$")
-]
+DatasetID = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 Score = Annotated[float, Field(allow_inf_nan=False)]
 ConditionState = Literal["match", "outside", "unknown", "not_checked"]
 PlanningField = Literal["time", "formats", "extensions", "place", CatalogField]
