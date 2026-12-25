@@ -41,6 +41,11 @@ def read(query, context=CLOCK):
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
+        ("2016 年前後", ("2016 年", (), "")),
+        ("before and after 2016", ("2016", (), "")),
+        ("2023 年", ("2023 年", ("2023", "2023"), "")),
+        ("2023 年第一季", ("2023 年第一季", ("2023-01", "2023-03"), "")),
+        ("2020 到 2022 年", ("2020 到 2022 年", ("2020", "2022"), "")),
         ("2004到2009年的蛙類", ("2004到2009年", ("2004", "2009"), "")),
         (
             "2021年4月到6月的花期",
@@ -181,6 +186,12 @@ def test_reads_civil_periods(query, expected):
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
+        ("近三年", ("近三年", ("2022-06-18", "2025-06-18"), "")),
+        ("找上一 年度的河川水質資料", ("上一 年度", ("2024", "2024"), "")),
+        ("找下一年度的河川水質資料", ("下一年度", ("2026", "2026"), "")),
+        ("上一年度第一季", ("上一年度第一季", ("2024-01", "2024-03"), "")),
+        ("上一年度 Q1", ("上一年度 Q1", ("2024-01", "2024-03"), "")),
+        ("本年度第一季", ("本年度第一季", ("2025-01", "2025-03"), "")),
         ("去年的蜂箱", ("去年", ("2024", "2024"), "")),
         ("去年10月的蜂箱", ("去年10月", ("2024-10", "2024-10"), "")),
         ("前年到去年的蜂箱", ("前年到去年", ("2023", "2024"), "")),
@@ -231,6 +242,31 @@ def test_reads_civil_periods(query, expected):
 def test_resolves_relative_periods_from_the_callers_clock(query, expected):
     text, values, cue = expected
     assert read(query) == [("time", text, values, cue)]
+
+
+@pytest.mark.parametrize(
+    ("period", "values"),
+    [
+        ("2023 年 3 月到 5 月", ("2023-03", "2023-05")),
+        ("2023 年第一季", ("2023-01", "2023-03")),
+        ("2024 年 2 月 29 日", ("2024-02-29", "2024-02-29")),
+        ("2022 年到 2023 年", ("2022", "2023")),
+        ("前一週", ("2025-06-09", "2025-06-15")),
+        ("上一年度第一季", ("2024-01", "2024-03")),
+        ("上一年度（第一季）", ("2024-01", "2024-03")),
+    ],
+)
+def test_a_period_beside_a_subject_keeps_both_ends(period, values):
+    ((field, _, actual, cue),) = read(f"找{period}的河川水質資料")
+    assert (field, actual, cue) == ("time", values, "")
+
+
+@pytest.mark.parametrize("period", ["{}起至 {}止", "從{} 到 {}", "自{} 至 {}"])
+def test_written_day_ranges_keep_both_ends(period):
+    start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
+    query = f"找{period.format(start, end)}的河川水質資料"
+    ((field, _, values, cue),) = read(query)
+    assert (field, values, cue) == ("time", ("2022-01-01", "2023-12-31"), "")
 
 
 ROLLING = ("最近", "近期", "過去", "近")
@@ -480,6 +516,8 @@ def test_a_period_to_compare_with_is_no_restriction(period, sentence):
 @pytest.mark.parametrize(
     "query",
     [
+        "找第一個流域監測站的紀錄",
+        "找第一個流域監測站的紀錄就好",
         "年報",
         "同年級學生的身高",
         "年齡結構",

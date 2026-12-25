@@ -2156,26 +2156,28 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual("2017", reply.state.time.end)
         self.assertEqual(["CSV"], reply.state.formats.include)
 
+    def assert_retrieval_dates(
+        self, backend: ConversationFixture, start: str, end: str
+    ):
+        sent = [
+            payload["conditions"]["time"]
+            for op, payload, _ in backend.calls
+            if op == "retrieve"
+        ]
+        self.assertEqual([{"start": start, "end": end}], sent)
+
     def test_previous_fiscal_year_searches_the_complete_calendar_year(self):
         backend = self.use_conversation_engine()
         backend.plan = {**PLAN, "topic": "河川水質"}
         reply = self.reference_turn("找上一年度的河川水質資料", 0)
 
-        expected = {"start": "2025-01-01", "end": "2025-12-31"}
         self.assertEqual(reply.reason, "none")
         self.assertIsNotNone(reply.search)
         self.assertEqual(
             reply.state.time.model_dump(), {"start": "2025", "end": "2025"}
         )
         self.assertEqual(self.store.get(self.token).state, reply.state)
-        self.assertEqual(
-            [
-                payload["conditions"]["time"]
-                for op, payload, _ in backend.calls
-                if op == "retrieve"
-            ],
-            [expected],
-        )
+        self.assert_retrieval_dates(backend, "2025-01-01", "2025-12-31")
 
     def test_fiscal_year_retrieval_respects_title_and_quote_delimiters(self):
         backend = self.use_conversation_engine()
@@ -2195,20 +2197,14 @@ class WebHTTPTests(unittest.TestCase):
 
                 reply = self.reference_turn(query, 1)
 
-                expected = {"start": f"{year}-01-01", "end": f"{year}-12-31"}
                 self.assertIsNotNone(reply.search)
                 self.assertEqual(
                     reply.state.time.model_dump(),
                     {"start": year, "end": year},
                 )
                 self.assertEqual(self.store.get(self.token).state, reply.state)
-                self.assertEqual(
-                    [
-                        payload["conditions"]["time"]
-                        for op, payload, _ in backend.calls
-                        if op == "retrieve"
-                    ],
-                    [expected],
+                self.assert_retrieval_dates(
+                    backend, f"{year}-01-01", f"{year}-12-31"
                 )
 
     def test_followups_after_a_dropped_disjoint_period(self):
@@ -2311,106 +2307,40 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual(reply.state, session.state)
 
     def test_time_queries_use_expected_retrieval_dates(self):
-        previous_year = ("2025-01-01", "2025-12-31")
-        last_quarter = ("2025-01-01", "2025-03-31")
-        previous_week = ("2026-09-07", "2026-09-13")
-        full_range = ("2022-01-01", "2023-12-31")
-        start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
-
-        # The dates are inclusive retrieval dates with the fixed BFF clock.
-        # None stands for periods that contradict each other.
         cases = (
-            ("2023 年 3 月到 5 月", ("2023-03-01", "2023-05-31")),
-            ("去年", previous_year),
-            ("近三年", ("2023-09-18", "2026-09-18")),
-            ("2020、2021 年", ("2020-01-01", "2021-12-31")),
-            ("2019、2021 年", None),
-            ("第一季", ("2021-01-01", "2021-03-31")),
-            ("2023 年", ("2023-01-01", "2023-12-31")),
-            ("2023 年第一季", ("2023-01-01", "2023-03-31")),
-            ("找 2023 年第一季的河川水質資料", ("2023-01-01", "2023-03-31")),
-            ("2024 年 2 月 29 日", ("2024-02-29", "2024-02-29")),
-            ("2020 到 2022 年", ("2020-01-01", "2022-12-31")),
-            ("上一年度", previous_year),
-            ("找上一 年度的河川水質資料", previous_year),
-            ("找上一年度的河川水質資料", previous_year),
-            ("找下一年度的河川水質資料", ("2027-01-01", "2027-12-31")),
-            ("前一週", previous_week),
-            ("找前一週的河川水質資料", previous_week),
-            ("2024 年 8 月 1 日前一週", None),
-            ("找 2024 年 8 月 1 日前一週的河川水質資料", None),
-            ("上一年度第一季", last_quarter),
-            ("上一年度（第一季）", last_quarter),
-            ("上一年度 Q1", last_quarter),
-            ("上一年度與 2024 年第一季", None),
-            ("本年度第一季", ("2026-01-01", "2026-03-31")),
+            (
+                "river quality between 2022-01-01 and 2023-12-31",
+                "river quality",
+                "2022-01-01",
+                "2023-12-31",
+            ),
+            ("第一季", None, "2021-01-01", "2021-03-31"),
             (
                 "找 2024 年「本年度績效」計畫的資料",
-                ("2024-01-01", "2024-12-31"),
+                "計畫",
+                "2024-01-01",
+                "2024-12-31",
             ),
-            ("找上一年度第一季的河川水質資料", last_quarter),
-            ("找 2022 年到 2023 年的河川水質資料", full_range),
-            ("river quality between 2022-01-01 and 2023-12-31", full_range),
-            ("找第一個流域監測站的紀錄", (None, None)),
-            ("找第一個流域監測站的紀錄就好", (None, None)),
-            (
-                "找 2024 年 8 月 1 日前一週和上一年度第一季的河川水質資料",
-                None,
-            ),
-            ("8 月 1 日前一週和上一年度第一季", None),
-            (
-                "找 2024 年 8 月 1 日前一週和上週的河川水質資料",
-                None,
-            ),
-            ("找前一週和 2024-08-01 前一週的河川水質資料", None),
-            (
-                "找 2024-08-01 前一週和民國 113 年 9 月 1 日前一週的河川水質",
-                None,
-            ),
-            ("找 2022 年到 2023 年和 2025 年的河川水質資料", None),
-            (
-                f"找 {start}起，至 {end}止，以及 2025 年的河川水質資料",
-                None,
-            ),
-            ("找 2022 年、2023 年的河川水質資料", full_range),
-            (f"找 {start}起至 {end}止的河川水質資料", full_range),
-            (f"找從 {start} 到 {end}的河川水質資料", full_range),
-            (f"找自 {start} 至 {end}的河川水質資料", full_range),
+            # Neither disjoint year replaces the 2021 filter in force.
+            ("2019、2021 年", None, "2021-01-01", "2021-12-31"),
         )
-        topics = "河川水質", "計畫", "river quality", "流域監測站"
         backend = self.use_conversation_engine()
-        for query, expected in cases:
+        for query, topic, start, end in cases:
             with self.subTest(query=query):
-                self.start_reference_session(backend, "CSV")
+                previous = self.start_reference_session(backend, "CSV")
                 backend.calls.clear()
-                named = next((t for t in topics if t in query), None)
                 backend.plan = {
-                    "kind": "new_search" if named else "refine",
-                    "topic": named,
+                    "kind": "new_search" if topic else "refine",
+                    "topic": topic,
                 }
-                clarifies = expected is None
                 reply = self.reference_turn(query, 1)
-                sent = [
-                    payload["conditions"].get("time")
-                    for op, payload, _ in backend.calls
-                    if op == "retrieve"
-                ]
-                if clarifies:
-                    self.assertEqual("none", reply.reason)
-                    self.assertIsNotNone(reply.search)
-                    self.assertEqual(1, len(sent))
-                    self.assertEqual(
-                        self.store.get(self.token).state, reply.state
-                    )
+                self.assertEqual("none", reply.reason)
+                self.assertIsNotNone(reply.search)
+                self.assertEqual(self.store.get(self.token).state, reply.state)
+                self.assert_retrieval_dates(backend, start, end)
+                if query == "2019、2021 年":
+                    self.assertEqual(previous, reply.state)
                     self.assertTrue(reply.notices)
-                else:
-                    self.assertEqual(reply.reason, "none")
-                    self.assertIsNotNone(reply.search)
-                    first, last = expected
-                    interval_sent = (
-                        {"start": first, "end": last} if first else None
-                    )
-                    self.assertEqual(sent, [interval_sent])
 
     def test_a_range_in_two_phrases_searches_both_ends(self):
         backend = self.use_conversation_engine()

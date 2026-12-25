@@ -1565,6 +1565,34 @@ def test_a_topic_can_name_several_features(topic, left):
 
 
 @pytest.mark.parametrize(
+    ("query", "count", "period"),
+    [
+        ("2024 年 8 月 1 日前一週", 1, "2004/2009"),
+        ("8 月 1 日前一週和上一年度第一季", 3, "2024-01/2024-03"),
+        ("找 2024 年 8 月 1 日前一週", 1, None),
+        ("找 2024 年 8 月 1 日前一週和上一年度第一季", 2, "2024-01/2024-03"),
+        ("找 2024 年 8 月 1 日前一週和上週", 2, "2025-06-09/2025-06-15"),
+        ("找前一週和 2024-08-01 前一週", 2, "2025-06-09/2025-06-15"),
+        ("找 2024-08-01 前一週和民國 113 年 9 月 1 日前一週", 2, None),
+        ("找 2022 年到 2023 年和 2025 年", 2, None),
+        (
+            "找 2022 年 1 月 1 日起，至 2023 年 12 月 31 日止，以及 2025 年",
+            3,
+            None,
+        ),
+    ],
+)
+def test_only_usable_periods_reach_the_search(query, count, period):
+    topic = "河川水質" if query.startswith("找") else None
+    kind = "new_search" if topic else "refine"
+    if topic:
+        query += "的河川水質資料"
+    applied = run(query, ["include"] * count, topic, kind, IBIS)
+    assert conditions(applied.state).get("time") == period
+    assert applied.notices
+
+
+@pytest.mark.parametrize(
     ("query", "roles", "years"),
     [
         ("再加上 2010 年", ["include"], "2004/2010"),
@@ -1578,6 +1606,9 @@ def test_a_topic_can_name_several_features(topic, left):
             ["include", "only"] * 2,
             "2019/2020",
         ),
+        ("2020、2021 年", ["include"] * 2, "2020/2021"),
+        ("找 2022 年、2023 年的河川水質資料", ["include"] * 2, "2022/2023"),
+        ("上一年度與 2024 年第一季", ["include"] * 2, None),
         ("2018、2019 和 2020 年", ["include"] * 3, "2018/2020"),
         ("2020 or 2019", ["include"] * 2, "2019/2020"),
         ("2020 年 12 月或 2021 年", ["include"] * 2, "2020-12/2021"),
