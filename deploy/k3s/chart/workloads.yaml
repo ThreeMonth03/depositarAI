@@ -329,6 +329,10 @@ resource-extractor:
   http: /healthz
   tmp: 128Mi
   command:
+    # Both programs need about 50 threads. The limit counts all threads of this user
+    # on the node, and only this Pod has the user.
+    - /usr/bin/prlimit
+    - --nproc=128
     - /opt/java/openjdk/bin/java
     - -Xmx64m
     - -cp

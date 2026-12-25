@@ -5,7 +5,9 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +20,8 @@ import java.util.stream.Stream;
  * Read files for the nightly refresh, one at a time.
  *
  * <p>POST a file to /read/PDF/utf-8/absent to get the report of Main. Main runs in a new process
- * for each file, so a file that breaks it doesn't stop the next one.
+ * for each file, so a file that breaks it doesn't stop the next one. The Service must be the only
+ * program in its container: if a file leaves a process behind, the container ends.
  */
 public final class Service {
     private static final int PORT = 8002;
@@ -56,7 +59,11 @@ public final class Service {
 
     private static synchronized void read(HttpExchange exchange, List<String> words)
             throws IOException {
-        Path folder = Files.createTempDirectory("file-");
+        Path folder = Path.of(System.getProperty("java.io.tmpdir"), "current-file");
+        // A container that ended while it read a file has left this folder.
+        delete(folder);
+        Files.createDirectory(folder,
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         Path input = folder.resolve("resource." + words.get(0).toLowerCase());
         Path output = folder.resolve("report.json");
         byte[] report = NOTHING;
@@ -89,12 +96,28 @@ public final class Service {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
         } finally {
+            endIfNotAlone();
             delete(folder);
         }
         answer(exchange, status, report);
     }
 
+    /**
+     * End the container if a process of the last file is still there. It could change the reports
+     * of the next files.
+     *
+     * <p>The request gets no answer. With one, the next request could still reach this container.
+     */
+    private static void endIfNotAlone() {
+        long self = ProcessHandle.current().pid();
+        if (ProcessHandle.allProcesses().anyMatch(process -> process.pid() != self)) {
+            System.err.println("The last file has left a process behind.");
+            Runtime.getRuntime().halt(1);
+        }
+    }
+
     private static void delete(Path folder) throws IOException {
+        if (Files.notExists(folder, LinkOption.NOFOLLOW_LINKS)) return;
         List<Path> paths;
         try (Stream<Path> found = Files.walk(folder)) {
             paths = found.sorted(Comparator.reverseOrder()).toList();

@@ -1,0 +1,405 @@
+"""Read files that have no text in the catalog yet, a few each night.
+
+The refresh does this between the download of the records and the build of the
+catalog. So a dataset is found by the contents of its files on the night after
+its publication.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import time
+import urllib.robotparser
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from http.client import HTTPException
+from urllib.parse import urljoin
+
+from depositarai import private_io
+from depositarai.catalog import resources
+from depositarai.catalog.build import normalize
+from depositarai.catalog.errors import CatalogError
+from depositarai.operations.documents import enrichment, extractor
+from depositarai.operations.metadata_sync import source
+from depositarai.operations.shared.digests import canonical_json_sha256
+from depositarai.serialization import strict_json
+from depositarai.site import SITE
+
+# A file that failed gets its next tries after so many days. Then it waits
+# until its entry changes at the source.
+NEXT_TRIES = (1, 7)
+NO_MORE_TRIES = len(NEXT_TRIES) + 1
+FAILURES_IN_A_ROW = 3
+# The reader gets 65 seconds to start, and kubectl 35 to find its address.
+START_SECONDS = 100
+# The reader stops after 25 seconds, and the answer has to come back.
+READ_SECONDS = 30
+CORPUS = "corpus.v2.jsonl.gz"
+MEMORY = "files.json"
+MAX_MEMORY_BYTES = 64 * 1024**2
+_ERRORS = (OSError, ValueError, HTTPException, CatalogError)
+_DAMAGED = (*_ERRORS, TypeError, LookupError, AttributeError, RecursionError)
+
+
+@dataclass(frozen=True)
+class Limits:
+    """What one night may do. The refresh settings can change each of them."""
+
+    # They take about seven minutes, and give the index about 200 new vectors.
+    per_night: int = 30
+    # The records take about 7 of their 25 minutes, so this fits into the rest.
+    minutes: int = 10
+    # Twice as much as 30 files usually have, against a night of huge files.
+    mebibytes: int = 200
+    # The source asks for this pause in its robots.txt.
+    pause_seconds: int = 10
+
+    def __post_init__(self):
+        for name, value in vars(self).items():
+            least = 0 if name == "per_night" else 1
+            if type(value) is not int or value < least:
+                raise ValueError(f"files.{name}: expected {least} or more")
+
+
+class StoppedError(Exception):
+    """The reading ends early. The message is the reason for the result."""
+
+
+def _fingerprint(resource):
+    """Name this version of a file, or None if it can't be in the catalog."""
+    identity = enrichment.carry_identity(resource)
+    if (
+        identity is None
+        or not 0 < identity[0]["declared_size"] <= extractor.MAX_INPUT_BYTES
+    ):
+        return None
+    return canonical_json_sha256(identity)
+
+
+def _is_due(entry, fingerprint, today):
+    if entry is None or entry["fingerprint"] != fingerprint:
+        return True
+    if entry["tries"] >= NO_MORE_TRIES:
+        return False
+    pause = timedelta(days=NEXT_TRIES[entry["tries"] - 1])
+    return today >= date.fromisoformat(entry["day"]) + pause
+
+
+def _changed_at(resource):
+    """Return the last change of a file or of its name, as text."""
+    renamed = resource.get("metadata_modified")
+    changed = resource["last_modified"]
+    return max(changed, renamed) if isinstance(renamed, str) else changed
+
+
+def waiting(files, texts, tried, today):
+    """List the files that could be read tonight, the latest change first.
+
+    :param files: The entries of the files at the source, by dataset.
+    :param texts: The texts that the catalog has already, by dataset.
+    """
+    found = []
+    for dataset_id, entries in files.items():
+        known = {
+            item["context"]["resource_id"]
+            for item in texts.get(dataset_id, [])
+        }
+        due = [
+            (_changed_at(resource), dataset_id, resource, fingerprint)
+            for identifier, resource in entries.items()
+            if identifier not in known
+            and (fingerprint := _fingerprint(resource))
+            and _is_due(tried.get(identifier), fingerprint, today)
+        ]
+        due.sort(key=lambda item: item[0], reverse=True)
+        found += due[: resources.MAX_RESOURCES - len(known)]
+    found.sort(key=lambda item: item[0], reverse=True)
+    return [item[1:] for item in found]
+
+
+class _Site:
+    """Ask the source for one file at a time, as its robots.txt allows."""
+
+    def __init__(self, limits, deadline):
+        self.deadline = deadline
+        self.bytes_left = limits.mebibytes * 1024**2
+        self.pace = source.Pace(limits.pause_seconds)
+        # The last request was for the records.
+        self.pace.wait_from_now()
+        self.rules = urllib.robotparser.RobotFileParser()
+        rules = self.get(urljoin(SITE.address, "/robots.txt"))
+        self.rules.parse(rules.decode("utf-8").splitlines())
+        asked = int(self.rules.crawl_delay(source.USER_AGENT) or 0)
+        self.pace.seconds = max(limits.pause_seconds, asked)
+        self.pace.wait_from_now()
+
+    def allows(self, url):
+        return self.rules.can_fetch(source.USER_AGENT, url)
+
+    def get(self, url):
+        raw = self.pace.fetch(
+            source.fetch_file,
+            url,
+            deadline=self.deadline,
+            limit=extractor.MAX_INPUT_BYTES,
+        )
+        self.bytes_left -= len(raw)
+        return raw
+
+    def has_time(self):
+        needed = self.pace.seconds + source.FILE_TIMEOUT_SECONDS + READ_SECONDS
+        return time.monotonic() + needed < self.deadline
+
+
+def _encoding(raw, file_format):
+    """Tell the encodings apart that CSV files from Taiwan have."""
+    if file_format == "CSV":
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            return "utf-16"
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return "cp950"
+    return "utf-8"
+
+
+def _entry(reader, raw, resource, dataset_url, manifest_sha256):
+    """Return what came out of a file, and its entry for the catalog."""
+    file_format = resource["format"].strip().upper()
+    report = extractor.validate_report(
+        reader.read(raw, file_format, _encoding(raw, file_format)),
+        expected_format=file_format,
+        header_policy="first_record",
+    )
+    digest = hashlib.sha256(raw).hexdigest()
+    if report["input_sha256"] != digest:
+        raise extractor.ExtractorError("document_extractor_input_changed")
+    if report["status"] in {"unsupported_format", "parse_error"}:
+        return "unreadable", None
+    text = normalize.resource_profile_content(
+        file_format,
+        name=resource.get("name") or "",
+        columns=report["columns"],
+        text=report["text"],
+        counters={},
+    )
+    if not text["index_text"]:
+        return "empty", None
+    return "read", {
+        "context": {
+            "resource_id": resource["id"],
+            "name": text["name"],
+            "format": file_format,
+            "url": resources.resource_url(dataset_url, resource["id"]),
+            "columns": text["columns"],
+            "excerpt": text["excerpt"],
+        },
+        "index_text": text["index_text"],
+        "source_manifest_sha256": manifest_sha256,
+        "content_sha256": digest,
+        "extractor_image_id": reader.image,
+        # In the texts from November, these are the digests of a larger report
+        # and of the reader's source. No program compares them.
+        "profile_sha256": canonical_json_sha256(report),
+        "extractor_source_sha256": reader.image.removeprefix("sha256:"),
+        "acquired_at": int(time.time()),
+        "truncated": report["text_truncated"] or text["truncated"],
+    }
+
+
+def _load(fd):
+    """Read files.json. The list starts again if the file is damaged."""
+    try:
+        raw = private_io.read_file(
+            fd, MEMORY, mode=0o600, max_bytes=MAX_MEMORY_BYTES
+        )
+        memory = strict_json(raw)
+        for entry in memory["tried"].values():
+            # This raises an error for an entry of another shape.
+            _is_due(entry, entry["fingerprint"], date.max)
+    except FileNotFoundError:
+        return {"tried": {}}
+    except _DAMAGED as error:
+        detail = type(error).__name__
+        print(f"k3s_refresh_files_list_damaged {detail}", file=sys.stderr)
+        os.replace(MEMORY, MEMORY + ".damaged", src_dir_fd=fd, dst_dir_fd=fd)
+        return {"tried": {}}
+    return memory
+
+
+@contextmanager
+def _memory(root):
+    """Give what earlier nights have tried. The refresh has the lock."""
+    fd = private_io.open_directory(root)
+
+    def save():
+        private_io.write_json(
+            fd, MEMORY, memory, replace=True, max_bytes=MAX_MEMORY_BYTES
+        )
+
+    try:
+        memory = _load(fd)
+        try:
+            yield memory, save
+        finally:
+            save()
+    finally:
+        os.close(fd)
+
+
+class NewFiles:
+    """The step for ``sync``. Whatever goes wrong here, the refresh goes on."""
+
+    def __init__(self, reader, limits, root, manifest_sha256):
+        self.reader = reader
+        self.limits = limits
+        self.root = root
+        # The catalog that the site uses at the start of the night.
+        self.manifest_sha256 = manifest_sha256
+        self.today = datetime.now(timezone.utc).date()
+        # What came out, for the result of the refresh.
+        self.counts = dict.fromkeys(
+            ("read", "empty", "unreadable", "failed", "waiting"), 0
+        )
+
+    def __call__(self, routed_bundle, built, texts, deadline):
+        """Add the texts of some files to ``texts``, which has them by dataset.
+
+        :param routed_bundle: The path and the catalog that the site uses.
+        :param built: The new catalog, with all records but without texts.
+        """
+        started = time.monotonic()
+        deadline = min(deadline, started + self.limits.minutes * 60)
+        stopped_by = {}
+        try:
+            with _memory(self.root) as (self.memory, self.save):
+                try:
+                    self._read(routed_bundle, built, texts, deadline)
+                finally:
+                    if not self.counts["read"]:
+                        self.memory.pop("catalog", None)
+        except StoppedError as reason:
+            stopped_by["stopped_by"] = str(reason)
+        except Exception as error:  # noqa: BLE001
+            # The catalog of this night is worth more than its new texts.
+            detail = type(error).__name__
+            print(f"k3s_refresh_files_failed {detail}", file=sys.stderr)
+            stopped_by["stopped_by"] = "step_failed"
+        seconds = round(time.monotonic() - started)
+        return {**self.counts, "seconds": seconds, **stopped_by}
+
+    def _read(self, routed_bundle, built, texts, deadline):
+        # The last night read files, but its catalog didn't get to the site.
+        # Tonight goes without, in case the files were the reason.
+        if self.memory.pop("catalog", None) == self.manifest_sha256:
+            raise StoppedError("last_night_unused")
+        path, bundle = routed_bundle
+        new = built["bundle_path"], built["manifest_sha256"]
+        files = enrichment.snapshot_resources(*new)
+        self._forget(files, texts)
+        due = waiting(files, texts, self.memory["tried"], self.today)
+        self.counts["waiting"] = len(due)
+        if not due:
+            return
+        before = enrichment.catalog_lines(path, bundle.manifest_sha256, CORPUS)
+        after = enrichment.catalog_lines(*new, CORPUS)
+        corpus = {row["dataset_id"]: row for row in map(json.loads, after)}
+        changed = {
+            json.loads(line)["dataset_id"] for line in set(after) - set(before)
+        }
+        # A file with another hash has lost its text already, but the corpus
+        # doesn't have the hash.
+        for row in bundle.documents:
+            known = texts.get(row["dataset_id"], [])
+            if len(known) < len(row["resource_context"]):
+                changed.add(row["dataset_id"])
+        # A dataset with a new text gets all its vectors again. The refresh
+        # gives up at 5 % of the datasets or 200 changes, so stay below that.
+        room = min(len(after) // 25, 160) - len(changed)
+        if room <= 0:
+            raise StoppedError("many_changes")
+        if time.monotonic() + START_SECONDS > deadline:
+            raise StoppedError("time_up")
+        self.reader.wait()
+        try:
+            site = _Site(self.limits, deadline)
+        except _ERRORS:
+            raise StoppedError("source_refused") from None
+        due = [item for item in due if site.allows(item[1]["url"])]
+        self.counts["waiting"] = len(due)
+        if not due:
+            raise StoppedError("source_refused")
+        most = min(self.limits.per_night, room)
+        self._read_all(due[:most], site, texts, corpus, new[1])
+
+    def _forget(self, files, texts):
+        """Keep only files that still need a text, also if one was read.
+
+        So a text that breaks the build doesn't get a try every other night.
+        """
+        waits = {name for entries in files.values() for name in entries}
+        for known in texts.values():
+            waits -= {text["context"]["resource_id"] for text in known}
+        tried = self.memory["tried"]
+        self.memory["tried"] = {key: tried[key] for key in waits & {*tried}}
+
+    def _read_all(self, files, site, texts, corpus, manifest_sha256):
+        failures = 0
+        for dataset_id, resource, fingerprint in files:
+            if resource["size"] > site.bytes_left:
+                continue
+            # The last file can have ended the service, which then comes back.
+            while not self.reader.answers():
+                if not site.has_time():
+                    raise StoppedError("reader_failed")
+                time.sleep(2)
+            if not site.has_time():
+                raise StoppedError("time_up")
+            self._write_down(resource["id"], fingerprint)
+            self.counts["waiting"] -= 1
+            reason = "source_refused"
+            try:
+                raw = site.get(resource["url"])
+                reason = "reader_failed"
+                dataset = corpus[dataset_id]
+                self._add(raw, resource, dataset, texts, manifest_sha256)
+            except _ERRORS:
+                self.counts["failed"] += 1
+                failures += 1
+            else:
+                failures = 0
+            if failures == FAILURES_IN_A_ROW:
+                raise StoppedError(reason)
+
+    def _write_down(self, identifier, fingerprint):
+        """Count a try before it starts, in case it ends this program."""
+        before = self.memory["tried"].get(identifier, {})
+        again = before.get("fingerprint") == fingerprint
+        self.memory["tried"][identifier] = {
+            "fingerprint": fingerprint,
+            "status": "failed",
+            "tries": before["tries"] + 1 if again else 1,
+            "day": self.today.isoformat(),
+        }
+        self.memory["catalog"] = self.manifest_sha256
+        self.save()
+
+    def _add(self, raw, resource, dataset, texts, manifest_sha256):
+        """Add a text, or raise the error that would stop the whole build."""
+        status, text = _entry(
+            self.reader, raw, resource, dataset["url"], manifest_sha256
+        )
+        entry = self.memory["tried"][resource["id"]]
+        if text:
+            known = [*texts.get(dataset["dataset_id"], []), text]
+            known.sort(key=lambda item: item["context"]["resource_id"])
+            normalize.resource_enrichment(dataset, known, {}, sealed=True)
+            texts[dataset["dataset_id"]] = known
+        else:
+            entry["tries"] = NO_MORE_TRIES
+        entry["status"] = status
+        self.counts[status] += 1

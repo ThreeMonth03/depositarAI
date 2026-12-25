@@ -27,8 +27,10 @@ ENDPOINT = SITE.address + "/api/3/action/package_search"
 MAX_PAGE_BYTES = 8 * 1024**2
 PAGE_ROWS = 500
 REQUEST_TIMEOUT_SECONDS = 60
+FILE_TIMEOUT_SECONDS = 25
 # The Crawl-delay in the robots.txt of the site.
 REQUEST_INTERVAL_SECONDS = 10
+USER_AGENT = "depositar-public-metadata-sync/1"
 MAX_DISPUTED_IDS = 10
 OVERSIZED = "oversized"
 PROFILE_SOURCE_FIELDS = (
@@ -91,7 +93,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         )
 
 
-def _response_body(response, deadline):
+def _response_body(response, deadline, kind, limit):
     """Read one bounded response before its owning context closes."""
     if response.status != 200:
         raise MetadataSourceError(
@@ -100,7 +102,7 @@ def _response_body(response, deadline):
             http_status=response.status,
         )
     if (
-        response.headers.get_content_type() != "application/json"
+        kind not in (None, response.headers.get_content_type())
         or response.headers.get("Content-Encoding", "identity") != "identity"
     ):
         raise MetadataSourceError(
@@ -108,7 +110,7 @@ def _response_body(response, deadline):
         )
     declared = response.headers.get("Content-Length")
     if declared is not None and (
-        not declared.isdecimal() or int(declared) > MAX_PAGE_BYTES
+        not declared.isdecimal() or int(declared) > limit
     ):
         raise MetadataSourceError(
             "CKAN page exceeds its byte limit", code="source_page_limit"
@@ -119,11 +121,11 @@ def _response_body(response, deadline):
             raise MetadataSourceError(
                 "refresh deadline exceeded", code="timeout"
             )
-        chunk = response.read1(min(65536, MAX_PAGE_BYTES + 1 - len(raw)))
+        chunk = response.read1(min(65536, limit + 1 - len(raw)))
         if not chunk:
             break
         raw.extend(chunk)
-        if len(raw) > MAX_PAGE_BYTES:
+        if len(raw) > limit:
             raise MetadataSourceError(
                 "CKAN page exceeds its byte limit", code="source_page_limit"
             )
@@ -181,9 +183,14 @@ class _PageConnection(AbortableConnection, http.client.HTTPConnection):
                 channel.do_handshake()
 
 
-def _request_body(connection, request, deadline):
+def _request_body(
+    connection, request, deadline, kind="application/json", limit=None
+):
     connection.request(
-        "GET", request.selector, headers=dict(request.header_items())
+        request.get_method(),
+        request.selector,
+        body=request.data,
+        headers=dict(request.header_items()),
     )
     with connection.getresponse() as response:
         if 500 <= response.status <= 599:
@@ -192,10 +199,12 @@ def _request_body(connection, request, deadline):
                 code="source_http_5xx",
                 http_status=response.status,
             )
-        return _response_body(response, deadline)
+        return _response_body(
+            response, deadline, kind, limit or MAX_PAGE_BYTES
+        )
 
 
-def _read_page(request, deadline):
+def _read_page(request, deadline, **expected):
     connection = _PageConnection(
         urllib.parse.urlsplit(request.full_url), deadline
     )
@@ -204,7 +213,7 @@ def _read_page(request, deadline):
     def read():
         try:
             try:
-                body = _request_body(connection, request, deadline)
+                body = _request_body(connection, request, deadline, **expected)
             finally:
                 connection.finish()
         except Exception as error:  # noqa: BLE001
@@ -252,15 +261,32 @@ def _page_request(after_id, rows, *, only_id=False):
 
 def _action_request(endpoint, params):
     query = urllib.parse.urlencode(params)
+    return _request(endpoint + "?" + query, "application/json")
+
+
+def _request(url, accept, body=None):
     return urllib.request.Request(
-        endpoint + "?" + query,
+        url,
+        body,
         headers={
-            "Accept": "application/json",
+            "Accept": accept,
             "Accept-Encoding": "identity",
             "Connection": "close",
-            "User-Agent": "depositar-public-metadata-sync/1",
+            "User-Agent": USER_AGENT,
         },
     )
+
+
+def fetch_bytes(url, deadline, *, limit, body=None):
+    """Return an answer of any type, or give up exactly at the deadline."""
+    request = _request(url, "*/*", body)
+    return bytes(_read_page(request, deadline, kind=None, limit=limit))
+
+
+def fetch_file(url, deadline, *, limit):
+    """Return the bytes of one file from the site."""
+    deadline = min(deadline, time.monotonic() + FILE_TIMEOUT_SECONDS)
+    return fetch_bytes(url, deadline, limit=limit)
 
 
 def fetch_page(after_id, rows, deadline, **options):
@@ -305,13 +331,19 @@ def _decode_page(raw):
     return result
 
 
-def _paced_fetches():
-    next_request = -math.inf
+class Pace:
+    """Leave a pause between the end of a request and the next start."""
 
-    def fetch(request, *args, deadline, **options):
-        nonlocal next_request
-        wait = next_request - time.monotonic()
-        if next_request >= deadline:
+    def __init__(self, seconds=REQUEST_INTERVAL_SECONDS):
+        self.seconds = seconds
+        self.next_request = -math.inf
+
+    def wait_from_now(self):
+        self.next_request = time.monotonic() + self.seconds
+
+    def fetch(self, request, *args, deadline, **options):
+        wait = self.next_request - time.monotonic()
+        if self.next_request >= deadline:
             raise MetadataSourceError(
                 "refresh deadline exceeded", code="timeout"
             )
@@ -320,8 +352,11 @@ def _paced_fetches():
         try:
             return request(*args, deadline, **options)
         finally:
-            next_request = time.monotonic() + REQUEST_INTERVAL_SECONDS
+            self.wait_from_now()
 
+
+def _paced_fetches():
+    fetch = Pace().fetch
     return (
         lambda after_id, rows, deadline, **options: fetch(
             fetch_page, after_id, rows, deadline=deadline, **options

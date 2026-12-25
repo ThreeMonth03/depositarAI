@@ -39,7 +39,7 @@ print(data_version(manifest_sha256, read_secret(Path(service_key_file))))
 | --- | --- |
 | A new dataset, or another title, description or file | After the next nightly refresh |
 | A dataset is deleted or made private | After the next hourly check |
-| The columns of a CSV file, or the text of a PDF file | Not by itself. See [below](#contents-of-csv-and-pdf-files). |
+| The columns of a CSV file, or the text of a PDF file | Some nights later, because each night reads only [some of the files](#contents-of-csv-and-pdf-files). |
 
 Datasets are told apart by their ID. A new name or address is only a change of the same
 dataset.
@@ -77,11 +77,13 @@ and the card shows a part of them. A question about a dataset can be
 [answered with quotes](questions.md#a-question-about-a-dataset) from them. The values in a
 table are never stored.
 
-This works only by hand, and the result stays on your disk. The nightly refresh only
-takes over the contents that the catalog of the site already has, as long as the entry
-of the file doesn't change.
+The nightly refresh reads [some new files each
+night](../operations/nightly-refresh.md#files-of-new-datasets). It keeps the contents that
+the catalog of the site already has, as long as the entry of the file doesn't change.
 
-You need [the tools](../operations/install.md#get-the-code-and-the-tools), Docker, and the bundle from
+For a catalog that you build yourself, you do this by hand. The result stays on your
+disk, because no command brings it into a site. You need [the
+tools](../operations/install.md#get-the-code-and-the-tools), Docker, and the bundle from
 [the next section](#build-one-yourself). `$private_dir` is a folder that belongs only
 to you.
 

@@ -17,6 +17,9 @@ from depositarai.operations.catalog.transport import MAX_REQUEST_BYTES
 from depositarai.transport.http import UrllibTransport
 
 PAGE = 8
+# A visitor's search can wait for one request of a build, so each stays short.
+# That also keeps a request within its 180 seconds on a machine with few cores.
+INPUTS_PER_REQUEST = 8
 DOCUMENT_FIELDS = (
     "dataset_id",
     "url",
@@ -287,12 +290,11 @@ def slot_embedding(context, deadline):
         )
 
     manifest = embedding.catalog_manifest(context["compose"])
+    cores = embedding.DEFAULT_NUM_THREADS
     if service["active"] is None:
-        # The first build has every vector to compute. So small requests end
-        # within their 180 seconds, also on a machine with few cores.
-        cores = min(embedding.DEFAULT_NUM_THREADS, os.cpu_count() or 1)
-        return SlotEmbedding(request, manifest, num_thread=cores, max_inputs=8)
-    return SlotEmbedding(request, manifest)
+        # A new site can have a machine with few cores.
+        cores = min(cores, os.cpu_count() or 1)
+    return SlotEmbedding(request, manifest, num_thread=cores)
 
 
 class SlotEmbedding:
@@ -302,15 +304,13 @@ class SlotEmbedding:
         expected=None,
         *,
         num_thread=embedding.DEFAULT_NUM_THREADS,
-        max_inputs=embedding.MAX_EMBED_INPUTS,
     ):
         self.request = request
         self.num_thread = num_thread
-        self.max_inputs = max_inputs
         embedding.verify_model(self.request("/api/tags", None), expected)
 
     def __call__(self, inputs):
-        for group in _batched(inputs, self.max_inputs):
+        for group in _batched(inputs, INPUTS_PER_REQUEST):
             yield from embedding.decode(
                 self.request(
                     "/api/embed",

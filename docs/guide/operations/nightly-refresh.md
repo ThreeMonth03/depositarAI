@@ -35,7 +35,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | `status` | What it means | What to do |
 | --- | --- | --- |
-| `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing |
+| `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless `reason` starts with `files_`. Then it couldn't read [the files of new datasets](#files-of-new-datasets). |
 | `skipped` | It had started already that day, and was cut off early. It starts only once a day. | Nothing, if `last_success_at` is less than 50 hours old |
 | `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. |
 | `paused` | The source looks wrong, and the refresh waits for you. | Look up `reason` [below](#it-has-paused). |
@@ -48,13 +48,14 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | `catalog_shadow_cache_miss_limit` | More than 5 % of the datasets need new vectors, and one night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
 | Anything else, and the record has a `pending` slot | [Finish the refresh](recovery.md#finish-an-interrupted-refresh). |
 
-`stage` in the log says how far it came. These are the steps in the order of the night:
+`stage` in the log says how far it came, and `seconds` how long each step took. These are the steps
+in the order of the night:
 
 | `stage` | What the refresh did there | If it has failed there, look at |
 | --- | --- | --- |
 | `config`, `initialize`, `certificates` | It read its settings and checked its certificates. | The settings file, and [the certificates](certificates.md#see-what-expires) |
 | `verify_active` | It compared the site with its own record. | [What is running](recovery.md#see-what-is-running) |
-| `sync_source` | It read the source. | Whether the source answers. The next night does it again. |
+| `sync_source` | It read the source, and some files of new datasets. | Whether the source answers. The next night does it again. |
 | `scheduler_capacity` | It looked for room for the new slot. | `reason` |
 | `prepare_candidate`, `retire_previous`, `stage_candidate` | It wrote the new catalog, deleted the slot before last, and built the new index. | The Pods `opensearch-search` and `filtered-embedding`, and the room on the disk |
 | `deploy_candidate`, `candidate_readiness` | It started the new search API. | `kubectl describe pod` of the newest `conversation-api` |
@@ -103,6 +104,74 @@ the source about each missing dataset before it takes it out.
 
 If the log says `differences_unreadable`, delete `differences.json`. The next run that stops at a
 limit writes it again.
+
+## Files of new datasets
+
+The search also finds words that are only in a file: the column names of a CSV file, and the
+beginning of a PDF file. So each night, the refresh downloads up to 30 files whose text isn't in the
+catalog yet. The files that changed last come first. A site that you [installed](install.md)
+yourself has none of these texts until you turn the refresh on. For 5,000 files, it then needs about
+half a year.
+
+A problem with one file doesn't change the rest of the night. If the new catalog can't be built with
+the new texts, that night is lost, and the next one goes without files. The same file gets three
+tries at most. `files` in the log says what came out:
+
+| In `files` | What it counts |
+| --- | --- |
+| `read` | Files whose text is in the new catalog |
+| `empty` | PDF files without text, such as scans. The refresh asks for them again only when their entry at the source changes. |
+| `unreadable` | Files that aren't what their format says. The same holds for them. |
+| `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
+| `waiting` | Files for later nights |
+
+If it ended early, `stopped_by` says why. The last four also stand as `reason` in `last-run.json`,
+with `files_` before them:
+
+| `stopped_by` | What it means | What to do |
+| --- | --- | --- |
+| `time_up` | The minutes for the files were over. | Nothing. The rest comes in the next nights. |
+| `many_changes` | So many datasets have changed at the source that there was no room for files. | Nothing |
+| `last_night_unused` | The night before read files, but its catalog didn't get to the site. This night goes without files, in case they were the reason. | Find out why that night failed. |
+| `reader_not_started` | The Pod that reads the files wasn't ready within a minute. | Look at `kubectl --namespace "$SITE_NAMESPACE" describe deployment resource-extractor` and at the newest events. The Pod needs its image and 512 MiB of free memory. |
+| `reader_failed` | Three files in a row broke the reader, or it didn't come back after one. | Nothing in the first two nights, because the same files get a second try. If it stays, the reader is broken, so open an Issue. |
+| `source_refused` | Three downloads in a row failed. Or the `robots.txt` of the source forbids files, or can't be read. | Open its `robots.txt` and one of the new files in a browser. If the source doesn't want this, [turn it off](#how-much-a-night-may-read). |
+| `step_failed` | The program made a mistake. The log says `k3s_refresh_files_failed` and the kind of error. | If it stays, open an Issue. |
+
+`files.json` in the refresh root is the list of files without a text. To ask for all of them again,
+for example after three nights that failed for another reason, delete it. If the refresh can't read
+it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
+`files.json.damaged` and starts a new list.
+
+`k3s_refresh_reader_failed` in the log means that the refresh couldn't start or stop the Pod
+`resource-extractor`. If it still runs in the morning, the next night stops it, unless you turn the
+reading off. Then stop it yourself with
+`kubectl --namespace "$SITE_NAMESPACE" scale deployment resource-extractor --replicas=0`.
+
+### How much a night may read
+
+These limits are the part `files` of [the settings](#the-settings). You need to write only what you
+change, for example `"files": {"per_night": 0}` to turn it off:
+
+| Limit | Default | Why |
+| --- | --- | --- |
+| `per_night` | 30 | So many files take about 7 minutes, and give the index about 200 new vectors. |
+| `minutes` | 10 | The refresh has 25 minutes for reading the source, and the metadata takes about 7 of them. |
+| `mebibytes` | 200 | This is twice what 30 files usually have. It keeps a night with huge files short. |
+| `pause_seconds` | 10 | depositar asks for this pause between two requests. If the `robots.txt` of the source asks for a longer one, the refresh keeps to that. |
+
+### If a file is harmful
+
+Anybody who can publish a dataset can publish a harmful file. So the refresh doesn't open the files
+itself. It sends them to `resource-extractor`, a Pod that runs only during these minutes, with no
+way into the network, no secrets and a user of its own. In it, each file gets a new process, which
+ends after 25 seconds at the latest. If a file leaves another process behind, the whole container
+ends and starts again.
+
+One risk stays. A file that takes over its process can falsify its own text. If it also takes over
+the service beside it, it can change the texts of the files that are read after it in the same
+night. The refresh cleans all texts in the same way as the metadata, so the harm ends at wrong words
+in the search.
 
 ## Withdraw a dataset
 
@@ -392,6 +461,7 @@ paths in it are absolute:
 | `kubeconfig` | The file in `REFRESH_KUBECONFIG` |
 | `api_key`, `admin_password`, `ca` | The three copies |
 | `embedding`, `seed` | How the vectors were computed, and what the first catalog is. The next command prints both. |
+| `files` | Only if you want to change [how much a night may read](#how-much-a-night-may-read) |
 
 #### Read what the installation wrote down
 
