@@ -101,7 +101,7 @@ def _condition_tools(session, sessions):
 
 def _turn_metadata(response, session, sessions, revision, *, operator):
     response[BFF_REVISION] = revision
-    if len(session.history) > 1:
+    if session.history:
         response.data["search_versions"] = [
             saved.version for saved in session.history
         ]
@@ -648,7 +648,7 @@ async def _session_status(request, sessions, trace, upstream):
         session = await sessions.read(token, owner)
         data = {"trace": trace.status(session)}
         remaining = session.expires_at_ms / 1000 - time.time()
-        if len(session.history) > 1 and remaining > 0:
+        if session.history and remaining > 0:
             data["resume"] = {
                 "version": session.version,
                 "expires_in": remaining,

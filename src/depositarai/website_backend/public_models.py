@@ -472,7 +472,7 @@ class PublicTurnReply(PublicModel):
     search_versions: (
         Annotated[
             list[Annotated[int, Field(ge=1, le=MAX_QUESTIONS)]],
-            Field(min_length=2, max_length=MAX_SAVED_SEARCHES),
+            Field(min_length=1, max_length=MAX_SAVED_SEARCHES),
         ]
         | MISSING
     ) = MISSING
@@ -548,7 +548,7 @@ class PublicResume(PublicModel):
     expires_in: float = Field(gt=0)
     max_turns: int = Field(ge=1, le=MAX_QUESTIONS)
     searches: list[PublicSavedSearch] = Field(
-        min_length=2, max_length=MAX_SAVED_SEARCHES
+        min_length=1, max_length=MAX_SAVED_SEARCHES
     )
 
 

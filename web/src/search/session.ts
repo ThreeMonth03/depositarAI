@@ -205,6 +205,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
             searchVersion: savedSearch.version,
           })),
         );
+        setNotice({ message: (m) => m.resumedSearch, tone: "info" });
         checkTurnLimit(opened);
       })
       .catch(() => {
@@ -218,7 +219,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   useEffect(() => {
     const save = () => {
-      const available = versions.length > 1 && !mustReset && !trace.isBlocked;
+      const available = versions.length > 0 && !mustReset && !trace.isBlocked;
       rememberForReload(available ? session.current : null, expiresAt.current);
     };
     window.addEventListener("pagehide", save);

@@ -371,17 +371,17 @@ function sharing(facts: Facts) {
         </p>
         {facts.operator ? (
           <p data-promise="delete-by-mail">
-            If the search has expired or you can’t recover it after a reload,
-            email the record ID to <Mail address={facts.operator.email} />, and
-            we will delete the record. The ID is shown in the same place, so
-            please note it down after your first question.
+            If the search has expired or is no longer on the page, email the
+            record ID to <Mail address={facts.operator.email} />, and we will
+            delete the record. The ID is shown in the same place, so please note
+            it down after your first question.
           </p>
         ) : (
           <p data-promise="delete-without-address">
-            If the search has expired or you can’t recover it after a reload,
-            give the record ID to whoever runs this site and ask them to delete
-            the record. The ID is shown in the same place, so please note it
-            down after your first question.
+            If the search has expired or is no longer on the page, give the
+            record ID to whoever runs this site and ask them to delete the
+            record. The ID is shown in the same place, so please note it down
+            after your first question.
           </p>
         )}
         <h3>What the record includes</h3>
@@ -581,10 +581,12 @@ const activeSearch = ({ features }: Facts) => ({
         The server holds your current filters, the results, its latest reply and
         the original words of your latest search, so that you can go on asking
         and get your results back after a lost connection. If you ask about one
-        dataset, it may hold that question too. To search again, it keeps the
-        topics, filters and translations of up to five searches, including the
-        current one. It drops the oldest first if space runs out. New search or
-        deleting a shared record clears them.
+        dataset, it may hold that question too.
+      </p>
+      <p>
+        So that you can return to earlier results, it also holds the topics,
+        filters and translations of your last searches, at most five. “New
+        search” clears them, and so does deleting a shared record.
       </p>
       <p data-promise="search-expires">
         It holds them for <Limit name="searchMinutes" /> from your first
@@ -704,8 +706,8 @@ const cookies = {
             "Until you clear it",
           ],
           [
-            "Search token and expiry, dismissed notices, and the time of the last check and reload",
-            "To recover earlier searches after a reload and avoid repeated notices and reloads",
+            "The key to your current search and when it ends, dismissed notices, and the time of the last check and automatic reload",
+            "So that you can go on after a reload, a notice doesn’t come back and the page doesn’t leave again and again",
             "Until you close the tab",
           ],
           [

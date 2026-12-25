@@ -2099,7 +2099,7 @@
             "$ref": "#/$defs/PublicSavedSearch"
           },
           "maxItems": 5,
-          "minItems": 2,
+          "minItems": 1,
           "title": "Searches",
           "type": "array"
         }
@@ -2732,7 +2732,7 @@
             "type": "integer"
           },
           "maxItems": 5,
-          "minItems": 2,
+          "minItems": 1,
           "title": "Search Versions",
           "type": "array"
         }

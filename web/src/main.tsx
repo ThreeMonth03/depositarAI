@@ -14,7 +14,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AgentChoice, useAgentTitle } from "./agents";
 import { inDistress } from "./api/turn";
 import { CopyLink } from "./copy-link";
-import { EarlierResults, ResumedSearch } from "./earlier-results";
+import { EarlierResults } from "./earlier-results";
 import {
   bringsHelp,
   HelpLines,
@@ -28,6 +28,7 @@ import { conditionChanges } from "./result-conditions";
 import { TurnNotice } from "./result-notices";
 import { DEFAULT_RESULT_LIMIT } from "./search/attempt";
 import { takeLinkedQuestion } from "./search/link";
+import type { SearchMessage } from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
   MAX_QUERY_LENGTH,
@@ -234,9 +235,10 @@ function SearchApp() {
 
   const newestFirst = [...messages].reverse();
   const latestResultId = newestFirst.find(
-    (message) => message.result?.search || message.savedSearch,
+    (message) => message.result?.search,
   )?.id;
-  const earlier = new Set(versions.slice(0, -1));
+  const goesBack = ({ id, searchVersion = 0 }: SearchMessage) =>
+    id !== latestResultId && versions.includes(searchVersion);
   const latestOverviewId = newestFirst.find(
     (message) =>
       message.overview?.state === "ready" &&
@@ -466,7 +468,7 @@ function SearchApp() {
                     .find(({ result }) => result?.search);
                   const needsInput =
                     source.result?.status === "clarification_required";
-                  const available = earlier.has(source.searchVersion ?? 0);
+                  const available = goesBack(source);
                   const count = search
                     ? resultCount(
                         search,
@@ -489,9 +491,7 @@ function SearchApp() {
                             current={source === latest}
                             label={
                               source.savedSearch
-                                ? source.id === latestResultId
-                                  ? m.currentSearch
-                                  : m.earlierSearch
+                                ? m.earlierSearch
                                 : count
                                   ? m.turnResults
                                   : needsInput
@@ -569,12 +569,9 @@ function SearchApp() {
                           </div>
                         )}
                         <FeedbackProvider report={source.reportInteraction}>
-                          {source.savedSearch &&
-                          source.id === latestResultId ? (
-                            <ResumedSearch state={source.savedSearch.state} />
-                          ) : (search || source.savedSearch) &&
-                            source.id !== latestResultId &&
-                            (available || !nextResult?.expandedResults) ? (
+                          {(search || source.savedSearch) &&
+                          source.id !== latestResultId &&
+                          (available || !nextResult?.expandedResults) ? (
                             <EarlierResults
                               source={source}
                               count={count?.label}
@@ -608,7 +605,7 @@ function SearchApp() {
                               overview={source.overview}
                               showOverviewNote={source.id === latestOverviewId}
                               disabled={composerDisabled}
-                              canRestore={earlier.size > 0}
+                              canRestore={messages.some(goesBack)}
                               onRelax={() =>
                                 fillQuery(source.result!.state.topic)
                               }

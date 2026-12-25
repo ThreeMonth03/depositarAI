@@ -116,7 +116,7 @@ def upstream_turn(payload, session, sessions, context):
             **fields,
         )
     if isinstance(payload.edit, RestoreByVersion):
-        saved = session.earlier_search(payload.edit.version)
+        saved = session.saved_search(payload.edit.version)
         return ConditionEditRequest(
             edit=RestoreCondition(op="restore", state=saved.state),
             retrieval_text=saved.retrieval_text,

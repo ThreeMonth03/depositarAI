@@ -150,10 +150,13 @@ class Session:
             state=self.state,
             retrieval_text=self.retrieval_text,
         )
-        self.history = (*self.history, saved)[-MAX_SAVED_SEARCHES:]
+        earlier = self.history
+        if earlier and earlier[-1].state == self.state:
+            earlier = earlier[:-1]  # The new list replaces the same search.
+        self.history = (*earlier, saved)[-MAX_SAVED_SEARCHES:]
 
-    def earlier_search(self, version: int) -> SavedSearch:
-        for saved in self.history[:-1]:
+    def saved_search(self, version: int) -> SavedSearch:
+        for saved in self.history:
             if saved.version == version:
                 return saved
         raise SessionError(422, "earlier_search_unavailable")

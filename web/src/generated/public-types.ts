@@ -137,7 +137,7 @@ export type Calendar = "lunar";
 export type Text1 = string;
 export type Topic = string;
 /**
- * @minItems 2
+ * @minItems 1
  * @maxItems 5
  */
 export type Searches = PublicSavedSearch[];
@@ -389,7 +389,7 @@ export type MaxCatalogValues = 4;
 export type MinYear = number;
 export type MaxYear = number;
 /**
- * @minItems 2
+ * @minItems 1
  * @maxItems 5
  */
 export type SearchVersions = number[];

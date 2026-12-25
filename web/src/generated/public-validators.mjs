@@ -5957,13 +5957,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													message: "must NOT have more than 5 items"
 												}];
 												return false;
-											} else if (data3.length < 2) {
+											} else if (data3.length < 1) {
 												validate43.errors = [{
 													instancePath: instancePath + "/searches",
 													schemaPath: "#/properties/searches/minItems",
 													keyword: "minItems",
-													params: { limit: 2 },
-													message: "must NOT have fewer than 2 items"
+													params: { limit: 1 },
+													message: "must NOT have fewer than 1 items"
 												}];
 												return false;
 											} else {
@@ -23383,13 +23383,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																message: "must NOT have more than 5 items"
 															}];
 															return false;
-														} else if (data19.length < 2) {
+														} else if (data19.length < 1) {
 															validate61.errors = [{
 																instancePath: instancePath + "/search_versions",
 																schemaPath: "#/properties/search_versions/minItems",
 																keyword: "minItems",
-																params: { limit: 2 },
-																message: "must NOT have fewer than 2 items"
+																params: { limit: 1 },
+																message: "must NOT have fewer than 1 items"
 															}];
 															return false;
 														} else {

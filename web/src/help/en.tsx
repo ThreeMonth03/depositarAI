@@ -186,8 +186,9 @@ const searchLimits = (allowance: HelpFacts["allowance"]) => ({
       <p>
         A search is kept for <Limit name="searchMinutes" /> from its first
         question. It can have up to <Limit name="searchQuestions" /> questions,
-        and each changed filter counts as one. Reloading the page removes the
-        results, so download the list first if you need it.
+        and each changed filter counts as one. After a reload, “Go back to this
+        search” brings the results back, and counts as a question too. Download
+        the list if you want to keep it.
       </p>
       {allowance && (
         <p>

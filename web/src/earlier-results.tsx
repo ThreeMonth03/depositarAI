@@ -78,12 +78,3 @@ export function EarlierResults({
     </>
   );
 }
-
-export function ResumedSearch({ state }: { state: SearchState }) {
-  const m = useMessages();
-  return (
-    <p className="message-text">
-      {m.resumedSearch} {describe(state)}
-    </p>
-  );
-}

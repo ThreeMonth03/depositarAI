@@ -96,8 +96,9 @@ river, but not how warm it was yesterday.
 ## Keep and share your results
 
 **You can go on with a search for 30 minutes from its first question.** You can ask up to 20
-questions in it, and each changed filter counts as one. When you load the page again, the
-results are gone. So save what you need:
+questions in it, and each changed filter counts as one. In this time,
+**Go back to this search** brings earlier results back, also after you load the page again. It counts
+as a question too, and searches the catalog as it is now. Save what you want to keep:
 
 - **Download** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Copy link** makes a link with your first question. Whoever opens it finds the question in

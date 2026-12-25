@@ -4,7 +4,9 @@ import { expect, test } from "@playwright/test";
 import { fixture, results, sampleCards, search } from "./english-fixture";
 
 const action = (page: Page, version: number) =>
-  page.getByRole("button", { name: `Search again (search ${version})` });
+  page.getByRole("button", {
+    name: `Go back to this search (number ${version})`,
+  });
 
 async function earlier(page: Page) {
   const first = results();
@@ -66,9 +68,9 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await earlier(page);
   await expect(action(page, 1)).toHaveAccessibleName(/River water quality/);
   await expect(action(page, 2)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Search again/ })).toHaveCount(
-    1,
-  );
+  await expect(
+    page.getByRole("button", { name: /Go back to this search/ }),
+  ).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
@@ -106,9 +108,9 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(page.locator(".results").last()).toContainText("Birds");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(action(page, 6)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Search again/ })).toHaveCount(
-    4,
-  );
+  await expect(
+    page.getByRole("button", { name: /Go back to this search/ }),
+  ).toHaveCount(4);
 });
 
 test("reload uses the server’s searches and a reset clears them", async ({
@@ -117,7 +119,7 @@ test("reload uses the server’s searches and a reset clears them", async ({
   await earlier(page);
   await page.reload();
   await expect(
-    page.getByText(/You can keep asking about this search/),
+    page.getByText(/You can go on from your last search/),
   ).toContainText("Birds");
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect(action(page, 1)).toBeVisible();
@@ -145,7 +147,7 @@ test("a dropped search loses its button without offering a retry", async ({
     }),
   );
   await action(page, 1).click();
-  await expect(page.getByRole("alert")).toContainText("no longer available");
+  await expect(page.getByRole("alert")).toContainText("no longer kept");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
   await expect(page.getByRole("textbox")).toBeEnabled();
