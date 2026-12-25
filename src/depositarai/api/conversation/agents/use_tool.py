@@ -9,7 +9,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from depositarai.api.conversation.context import TurnContext
-from depositarai.api.conversation.wire.agent_settings import faults
+from depositarai.api.conversation.wire.agent_settings import field_faults
 from depositarai.extension import (
     Form,
     List,
@@ -102,7 +102,12 @@ def _input(form: type[_Input], given: dict[str, Any]) -> _Input:
     except ValidationError as error:
         # Let the model correct several fields in one use. A long list
         # of errors in one field can otherwise fill the whole message.
-        details = "\n".join(faults(error)[:5])
+        first = {}
+        for field, line in field_faults(error):
+            first.setdefault(field, line)
+            if len(first) == 5:
+                break
+        details = "\n".join(first.values())
         raise ToolError(f"wrong input: {details}") from None
 
 

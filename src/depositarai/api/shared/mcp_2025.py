@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 REVISION = "2025-11-25"
 _UNSUPPORTED = -32022
 _NO_SUCH_METHOD = -32601
-# With one of these, a newer server says that our request was wrong.
-_NEWER = {-32020, -32021}
+# Only a server of 2026 answers with one of these.
+_NEWER = {-32020, -32021, _UNSUPPORTED}
 # Their addresses. Each request of 2026 could leave a session behind there.
 OLD: set[str] = set()
 
@@ -32,10 +32,20 @@ def is_needed(answer: Answer, method: str):
         return method == "server/discover"
     if not 400 <= status < 500 or status in {401, 403, 429}:
         return False
-    if error and error.code == _UNSUPPORTED and isinstance(error.data, dict):
-        known = error.data.get("supported") or []
-        return any(str(revision) <= REVISION for revision in known)
-    return not error or error.code not in _NEWER
+    if error is None or error.code not in _NEWER:
+        return True
+    return any(revision <= REVISION for revision in _supported(answer))
+
+
+def _supported(answer: Answer) -> list[str]:
+    """Read the revisions that a server names when it refuses ours."""
+    error = answer.reply.error
+    if not error or error.code != _UNSUPPORTED:
+        return []
+    known = error.data.get("supported") if type(error.data) is dict else None
+    if type(known) is not list:
+        return []
+    return [revision for revision in known if type(revision) is str]
 
 
 def ask(
@@ -44,7 +54,7 @@ def ask(
     method: str,
     params: Mapping[str, Any],
 ):
-    """Return the answer, or nothing if this is no such server either.
+    """Return the answer, or nothing if a known server has moved to 2026.
 
     Each call has a session of its own. So no visitor gets what the server
     keeps for another one, and the server can't have forgotten it.
@@ -56,15 +66,15 @@ def ask(
     }
     # No number may come twice in a session, and the call has the 1.
     answer = server.post({}, "initialize", hello, 0)
-    if answer.reply.result is None:
+    result = answer.reply.result
+    if result is None or not answer.complete:
+        known = server.address in OLD
         OLD.discard(server.address)
-        # A successful HTTP exchange without a matching handshake cannot
-        # authorize a call in either revision.
-        if answer.status == 200:
-            return answer
-        return None
-    OLD.add(server.address)
-    revision = answer.reply.result.get("protocolVersion", REVISION)
+        # It named a revision after ours, so it can take the call itself.
+        if known and any(each > REVISION for each in _supported(answer)):
+            return None
+        return answer
+    revision = result.get("protocolVersion", REVISION)
     headers = {"MCP-Protocol-Version": str(revision)}
     if session := answer.headers.get("mcp-session-id"):
         headers["Mcp-Session-Id"] = session
@@ -73,7 +83,10 @@ def ask(
         if not 200 <= notice.status < 300 or notice.reply.error:
             notice.reply.result = None
             return notice
-        return server.post(headers, method, params)
+        answer = server.post(headers, method, params)
+        if answer.complete:
+            OLD.add(server.address)
+        return answer
     finally:
         if session:
             # Some servers would keep it for ever.

@@ -132,6 +132,11 @@ class FairQueue:
         self._networks = {}
         self._average = None
 
+    @property
+    def has_searches(self) -> bool:
+        """Whether a search is running or waiting, including behind a probe."""
+        return bool(self._clients)
+
     def retry_after(self):
         """Estimate whole seconds until a place frees: one average claim."""
         low, high = RETRY_AFTER_SECONDS

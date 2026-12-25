@@ -13,7 +13,9 @@ import httpx
 
 from depositarai.api.conversation import app as conversation_app
 from depositarai.api.conversation.app import create_app
-from depositarai.api.shared.admission import FairQueue
+from depositarai.api.conversation.overview.reply import OverviewEngine
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.middleware import BoundaryMiddleware
 from depositarai.api.shared.readiness import BackendReadiness
@@ -756,6 +758,41 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+
+
+class SharedSummaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shared_summary_yields_only_to_searches(self):
+        line = FairQueue(1)
+        backend = ConversationFixture()
+        settings = Settings("a" * 40, "b" * 64, Path("/"), Path("/"))
+        engine = OverviewEngine(settings, backend, turns=line)
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+
+        async def search():
+            async with line.claim("search"):
+                self.fail("the probe still holds the slot")
+
+        async with line.priority(4):
+            reply = await engine.overview(request, "test")
+            self.assertEqual("ok", reply.status)
+            self.assertEqual(1, len(backend.calls))
+            waiting = asyncio.create_task(search())
+            await asyncio.sleep(0)
+            try:
+                with self.assertRaises(Busy):
+                    await engine.overview(request, "test")
+                self.assertEqual(1, len(backend.calls))
+            finally:
+                waiting.cancel()
+                with suppress(asyncio.CancelledError):
+                    await waiting
+            reply = await engine.overview(request, "test")
+            self.assertEqual("ok", reply.status)
+            self.assertEqual(2, len(backend.calls))
 
 
 class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):

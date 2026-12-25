@@ -50,7 +50,7 @@ class OverviewEngine:
     async def overview(self, request: OverviewRequest, request_id: str):
         # A turn can own the slot before its first model call. Decline
         # before starting work so the website can keep the summary request.
-        if self.turns is not None and self.turns.used:
+        if self.turns is not None and self.turns.has_searches:
             raise Busy("search in progress", self.turns.retry_after())
         async with self.slots.claim():
             start = time.monotonic()
