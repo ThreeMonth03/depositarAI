@@ -90,6 +90,7 @@ export function AnswerFeedback() {
           }
           onClick={() => void feedback.submit({ action })}
         >
+          {state?.action === action && <span aria-hidden="true">✓ </span>}
           {action === "helpful"
             ? messages.feedbackHelpful
             : messages.feedbackNotHelpful}

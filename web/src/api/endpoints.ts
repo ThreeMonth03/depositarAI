@@ -107,7 +107,6 @@ export async function requestAccess(): Promise<Access> {
   if (!isPublicAccess(access) || !validAccessIdentity(access)) {
     throw new Error("invalid_access_response");
   }
-  setSite(access.site);
   const { site_notice, ...identity } = access;
   return site_notice &&
     Date.parse(site_notice.start) < Date.parse(site_notice.end)

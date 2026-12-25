@@ -31,7 +31,7 @@ uv run --project dependencies --only-group checkout npm --prefix web run dev
 
 The last command prints `Listening on` and an address. Open the address with `?lang=en` at
 its end, and search for `coastal erosion data for 2024, CSV only`. Under each dataset
-stands the button "Mark not relevant". It sends us a report, but its text doesn't say so.
+stands the button "Report as not relevant". It sends us a report, but its text doesn't say so.
 The Chinese button does: 「回報不相關」 means "report as not relevant".
 
 ## Change the text of a button
@@ -50,13 +50,13 @@ the words on the screen to the name, and from the name to the two files.
 2. Search for the words that you saw:
 
     ```sh
-    git grep "Mark not relevant" web
+    git grep "Report as not relevant" web
     ```
 
     ```text
-    web/src/locale-en.ts:  feedbackIrrelevant: "Mark not relevant",
-    web/tests/english-ui.spec.ts:          first.getByRole("button", { name: "Mark not relevant" }),
-    web/tests/english-ui.spec.ts:        ).toHaveText("Mark not relevant");
+    web/src/locale-en.ts:  feedbackIrrelevant: "Report as not relevant",
+    web/tests/english-ui.spec.ts:          first.getByRole("button", { name: "Report as not relevant" }),
+    web/tests/english-ui.spec.ts:        ).toHaveText("Report as not relevant");
     ```
 
     The first line has the name of the text, `feedbackIrrelevant`. The others are a test
@@ -70,7 +70,7 @@ the words on the screen to the name, and from the name to the two files.
     ```
 
     ```text
-    web/src/locale-en.ts:  feedbackIrrelevant: "Mark not relevant",
+    web/src/locale-en.ts:  feedbackIrrelevant: "Report as not relevant",
     web/src/locale-zh-tw.ts:  feedbackIrrelevant: "回報不相關",
     web/src/search-feedback.tsx:        {sent ? messages.feedbackReported : messages.feedbackIrrelevant}
     ```
@@ -143,7 +143,7 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
     Related to #123
 
     ## Motivation
-    I didn't know that "Mark not relevant" sends a report.
+    I didn't know that "Report as not relevant" sends a report.
 
     ## Method
     The English button now says "Report as not relevant", like the Chinese one.

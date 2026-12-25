@@ -355,6 +355,17 @@
           "const": "",
           "title": "Excerpt",
           "type": "string"
+        },
+        "matching_columns": {
+          "items": {
+            "maximum": 31,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Matching Columns",
+          "type": "array"
         }
       },
       "required": [
@@ -871,6 +882,24 @@
         },
         "condition_parts": {
           "$ref": "#/$defs/PublicConditionParts"
+        },
+        "file_access": {
+          "enum": [
+            "available",
+            "on_request",
+            "none"
+          ],
+          "title": "File Access",
+          "type": "string"
+        },
+        "time_relation": {
+          "enum": [
+            "covers",
+            "inside",
+            "partial"
+          ],
+          "title": "Time Relation",
+          "type": "string"
         }
       },
       "required": [
@@ -949,6 +978,12 @@
         "duplicate_key": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Duplicate Key",
+          "type": "string"
+        },
+        "process_step": {
+          "maxLength": 320,
+          "minLength": 1,
+          "title": "Process Step",
           "type": "string"
         }
       },

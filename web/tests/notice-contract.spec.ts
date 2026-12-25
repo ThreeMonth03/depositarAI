@@ -21,9 +21,9 @@ const copy = {
     "“1999”, “Japan” were only searched as text, not used as filters.",
   range_corrected: "Changed the date range to 2020–2024.",
   calendar_converted: "Converted “109” to the Gregorian date 2020.",
-  ambiguous_place: "Choose an area from the location menu.",
-  degraded: "Search is busy. I searched using your original words",
-  plan_unavailable: "I searched using your original words",
+  ambiguous_place: "Choose one from the Area menu.",
+  degraded: "Search is busy. This time, only the words you typed were compared",
+  plan_unavailable: "This time, only the words you typed were compared",
   file_contents_unavailable: "I can’t read or calculate values from the files.",
   preference_unapplied: "Preferences weren’t applied as filters.",
   no_preferred_area_match:

@@ -92,7 +92,9 @@ test("private mode: a busy search waits and retries with a fresh attempt", async
   });
   await page.goto("/");
   await submit(page, "氣候");
-  await expect(page.getByRole("status")).toContainText("搜尋服務忙碌");
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "搜尋服務忙碌",
+  );
   await expect(page.locator(".progress-hint")).toContainText(
     "約 2 秒後自動重試（第 1／3 次），不需要重新送出。",
   );
@@ -103,7 +105,9 @@ test("private mode: a busy search waits and retries with a fresh attempt", async
     path: "test-results/busy-waiting.png",
     fullPage: true,
   });
-  await expect(page.getByRole("status")).toContainText("正在處理你的搜尋");
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "正在處理你的搜尋",
+  );
   release();
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -128,7 +132,9 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     });
     await page.goto("/");
     await submit(page, "氣候");
-    await expect(page.getByRole("status")).toContainText("搜尋服務忙碌");
+    await expect(page.locator(".turn-announcement")).toContainText(
+      "搜尋服務忙碌",
+    );
     await expect(page.locator(".progress-hint")).toContainText(
       "約 2 秒後自動重試（第 1／3 次），不需要重新送出。",
     );
@@ -209,7 +215,9 @@ test("jitter preserves a busy retry that fits the remaining budget", async ({
   });
   await page.goto("/");
   await submit(page, "氣候");
-  await expect(page.getByRole("status")).toContainText("搜尋服務忙碌");
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "搜尋服務忙碌",
+  );
   await page.clock.runFor(1_149);
   await expect(page.locator(".results")).toHaveCount(1);
   expect(posts).toBe(2);

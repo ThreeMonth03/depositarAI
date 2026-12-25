@@ -98,10 +98,11 @@ export function counted<T>(
 /** Leave out what only a site with this feature has. */
 const onlyWith =
   (feature: keyof Features) =>
-  <T>({ features }: Facts, part: T): T[] =>
+  <T>({ features }: Pick<Facts, "features">, part: T): T[] =>
     features[feature] ? [part] : [];
 export const atEntry = onlyWith("public_entry");
 export const ifShared = onlyWith("sharing");
+export const ifSummarized = onlyWith("ai_summary");
 
 /** Read the answer of the website, or null if there is none. */
 export function readFacts(policy: TracePolicy | null): Facts {

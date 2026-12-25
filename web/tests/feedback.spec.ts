@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { fixture, reply, results, search } from "./english-fixture";
+
 async function ask(page: Page, query: string) {
   const turn = page.waitForResponse("**/api/turn");
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
@@ -47,7 +49,7 @@ for (const [size, viewport] of Object.entries({
 
     await page.setViewportSize(viewport);
     await page.goto("/");
-    const reply = await ask(page, "颱風路徑");
+    const response = await ask(page, "颱風路徑");
     const answer = page.locator(".message.assistant").last();
     const card = answer.locator(".result-card").first();
     const overview = answer.getByRole("region", { name: "AI 摘要" });
@@ -89,6 +91,7 @@ for (const [size, viewport] of Object.entries({
     await expect(selected).toBeFocused();
     await expect(selected).toHaveCSS("outline-width", "2px");
     await expect(selected).toHaveAttribute("aria-pressed", "true");
+    await expect(selected.locator('[aria-hidden="true"]')).toHaveText("✓");
     await expect(feedback.getByRole("status")).toHaveText("謝謝回饋");
     await expect(selected).toBeDisabled();
     await selected.press("Space");
@@ -103,6 +106,8 @@ for (const [size, viewport] of Object.entries({
     });
     await expect(other).toHaveAttribute("aria-pressed", "true");
     await expect(selected).toHaveAttribute("aria-pressed", "false");
+    await expect(other.locator('[aria-hidden="true"]')).toHaveText("✓");
+    await expect(selected.locator('[aria-hidden="true"]')).toHaveCount(0);
     await other.press("Space");
 
     const flag = interaction();
@@ -111,7 +116,7 @@ for (const [size, viewport] of Object.entries({
     expect((await flag).request().postDataJSON()).toMatchObject({
       version: 1,
       action: "not_relevant",
-      dataset_id: reply.result.search.cards[0].dataset_id,
+      dataset_id: response.result.search.cards[0].dataset_id,
       rank: 1,
     });
     const reported = card.getByRole("button", { name: "已回報" });
@@ -119,6 +124,8 @@ for (const [size, viewport] of Object.entries({
     await expect(reported).toBeFocused();
     await expect(reported).toHaveCSS("outline-width", "2px");
     await reported.press("Space");
+    await page.keyboard.press("Shift+Tab");
+    await expect(card.locator(".compare-choice input")).toBeFocused();
     await expectNoClipping(page);
     await answer.screenshot({
       path: `test-results/ui-preview/feedback-${size}-submitted.png`,
@@ -130,7 +137,7 @@ for (const [size, viewport] of Object.entries({
     expect((await click).request().postDataJSON()).toMatchObject({
       version: 1,
       action: "result_click",
-      dataset_id: reply.result.search.cards[0].dataset_id,
+      dataset_id: response.result.search.cards[0].dataset_id,
       rank: 1,
     });
     expect(actions).toEqual([
@@ -157,13 +164,70 @@ test("places answer feedback after the results when there is no overview", async
 }) => {
   await page.goto("/");
   await ask(page, "火星探測影像");
-  const results = page.locator(".message.assistant .results");
-  await results
+  const panel = page.locator(".message.assistant .results");
+  await panel
     .getByRole("button", { name: "查看其他 5 筆可能相關的結果" })
     .press("Enter");
-  await expect(results.locator(".result-card").first()).toBeVisible();
-  await expect(results.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
+  await expect(panel.locator(".result-card").first()).toBeVisible();
+  await expect(panel.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
   await expect(
-    results.locator(".more-results .answer-feedback"),
+    panel.locator(".more-results ~ .answer-feedback"),
   ).toHaveAttribute("aria-label", "這次結果有幫助嗎？");
+});
+
+test("empty lists each accept their own vote", async ({ page }) => {
+  await fixture(page, (route) =>
+    reply(route, results({ cards: [], relevant_count: 0 })),
+  );
+  await page.goto("/?lang=en");
+  const answers = page.locator(".message.assistant");
+  for (const version of [1, 2]) {
+    await search(page);
+    await expect(answers).toHaveCount(version);
+    const answer = answers.last();
+    await expect(answer.locator(".result-card")).toHaveCount(0);
+    await expect(answer.locator(".answer-feedback")).toHaveCount(1);
+    const feedback = answer.getByRole("group", {
+      name: "Were these results helpful?",
+    });
+    await expect(feedback).toBeVisible();
+    const vote = page.waitForRequest("**/api/interactions");
+    await feedback.getByRole("button", { name: "No" }).press("Enter");
+    expect((await vote).postDataJSON()).toMatchObject({
+      version,
+      action: "not_helpful",
+    });
+    await expect(feedback.getByRole("status")).toHaveText(
+      "Thank you for your feedback",
+    );
+  }
+  await answers.first().locator(".previous-results > summary").press("Enter");
+  await expect(page.locator(".answer-feedback:visible")).toHaveCount(2);
+});
+
+test("a late summary keeps the vote and its keyboard focus", async ({
+  page,
+}) => {
+  const pending = Promise.withResolvers<void>();
+  await fixture(page, (route) => reply(route));
+  await page.route("**/api/overview", async (route) => {
+    await pending.promise;
+    await route.fallback();
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const answer = page.locator(".message.assistant");
+  const feedback = answer.locator(".answer-feedback");
+  const yes = feedback.getByRole("button", { name: "Yes" });
+  try {
+    await expect(answer.locator(".overview-status")).toBeVisible();
+    await yes.press("Enter");
+    await expect(yes).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    pending.resolve();
+  }
+  await expect(answer.locator(".overview-text")).toBeVisible();
+  await expect(feedback).toHaveCount(1);
+  await expect(yes).toBeFocused();
+  await expect(yes).toHaveAttribute("aria-pressed", "true");
 });

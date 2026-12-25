@@ -1,206 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import type { TracePolicy, TraceStatus } from "../src/api/endpoints";
-import type {
-  PublicSession,
-  PublicTurnReply,
-} from "../src/generated/public-types";
-import { anonymousAccess, privateAccess } from "./access-fixture";
+import { anonymousAccess } from "./access-fixture";
+import { results } from "./english-fixture";
+import { observeLateReply } from "./late-reply";
+import { installTrace, noticeVersion, status } from "./trace-fixture";
 
-const noticeVersion = "search-trace-v4";
-
-function status(enabled = false): TraceStatus {
-  return {
-    enabled,
-    shared_search_id: enabled ? "a".repeat(32) : null,
-    consent_version: noticeVersion,
-    retention_days: 3,
-    capture_status: enabled ? "queued" : "disabled",
-    deletion_status: "none",
-  };
-}
-
-async function installAPI(page: Page) {
-  const state = {
-    access: privateAccess,
-    available: true,
-    versions: [
-      "search-trace-v3",
-      noticeVersion,
-    ] as TracePolicy["consent_versions"],
-    unavailableReason: undefined as TracePolicy["unavailable_reason"],
-    features: undefined as TracePolicy["features"],
+function installAPI(page: Page) {
+  const fixture = {
     operator: { name: "Example Operator", email: "privacy@example.test" },
-    storeDown: "",
-    expires: 1800,
-    trace: status(),
-    deletion: "complete" as TraceStatus["deletion_status"],
-    failDelete: false,
-    failWithdraw: false,
-    sessionLost: false,
-    oldServer: false,
-    failTurn: false,
-    limitCapture: false,
-    ignoreChoice: false,
-    holdTurn: null as Promise<void> | null,
-    holdDelete: null as Promise<void> | null,
-    holdGet: null as Promise<void> | null,
-    getStatuses: [] as string[],
-    failGet: false,
-    gets: [] as string[],
-    sessionBodies: [] as Record<string, unknown>[],
-    turns: [] as { query: string; version: number }[],
-    patches: [] as { body: unknown; authorization: string }[],
-    deletes: 0,
   };
-  const policy = (): TracePolicy => ({
-    available: state.available,
-    consent_version: "search-trace-v3",
-    consent_versions: state.versions,
-    retention_days: 3,
-    operator: state.operator,
-    unavailable_reason: state.unavailableReason,
-    features: state.features,
-  });
-  await page.route("**/trace-policy.json", (route) =>
-    route.fulfill({ json: policy() }),
-  );
-  await page.route("**/api/**", async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === "/api/access")
-      return route.fulfill({
-        json: {
-          ...state.access,
-          trace_policy: policy(),
-        },
-      });
-    if (path === "/api/session" && request.method() === "POST") {
-      const body = request.postDataJSON();
-      state.sessionBodies.push(body);
-      if (state.oldServer && body.capture)
-        return route.fulfill({
-          status: 422,
-          json: { error: { code: "invalid_request" } },
-        });
-      if (state.storeDown)
-        return route.fulfill({
-          status: 503,
-          json: {
-            error: { code: state.storeDown },
-            ...(body.capture && {
-              trace: { ...status(), capture_status: "unavailable" },
-            }),
-          },
-        });
-      state.sessionLost = false;
-      const isChosen = body.capture === true && !state.limitCapture;
-      state.trace = status(isChosen !== state.ignoreChoice);
-      return route.fulfill({
-        json: {
-          token: `synthetic-session-${state.sessionBodies.length}`,
-          version: 0,
-          expires_in: state.expires,
-          max_turns: 20,
-          trace:
-            body.capture === true && state.limitCapture
-              ? { ...state.trace, capture_status: "network_limit" }
-              : state.trace,
-        } satisfies PublicSession,
-      });
-    }
-    if (path === "/api/session" && request.method() === "GET") {
-      state.gets.push(request.headers().authorization);
-      const trace = {
-        ...state.trace,
-        capture_status: state.getStatuses.shift() ?? state.trace.capture_status,
-      };
-      const hold = state.holdGet;
-      state.holdGet = null;
-      if (hold) await hold;
-      if (state.failGet)
-        return route.fulfill({
-          status: 503,
-          json: { error: { code: "unavailable" } },
-        });
-      return route.fulfill({ json: { trace } });
-    }
-    if (path === "/api/session" && request.method() === "PATCH") {
-      state.patches.push({
-        body: request.postDataJSON(),
-        authorization: request.headers().authorization,
-      });
-      if (state.sessionLost)
-        return route.fulfill({
-          status: 410,
-          json: { error: { code: "session_expired" } },
-        });
-      if (state.failWithdraw)
-        return route.fulfill({
-          status: 503,
-          json: { error: { code: "unavailable" } },
-        });
-      state.trace = {
-        ...state.trace,
-        enabled: false,
-        capture_status: "revoked",
-        deletion_status: state.deletion,
-      };
-      return route.fulfill({ json: { trace: state.trace } });
-    }
-    if (path === "/api/session" && request.method() === "DELETE") {
-      state.deletes++;
-      if (state.holdDelete) await state.holdDelete;
-      if (state.sessionLost)
-        return route.fulfill({ json: { status: "cleared", trace: null } });
-      if (state.failDelete)
-        return route.fulfill({
-          status: 503,
-          json: { error: { code: "unavailable" } },
-        });
-      state.trace = {
-        ...state.trace,
-        enabled: false,
-        capture_status: "revoked",
-        deletion_status: state.deletion,
-      };
-      return route.fulfill({
-        json: { status: "cleared", trace: state.trace },
-      });
-    }
-    if (path !== "/api/turn")
-      throw new Error(`Unexpected synthetic route ${request.method()} ${path}`);
-    const { query, version } = request.postDataJSON();
-    state.turns.push({ query, version });
-    const trace = { ...state.trace };
-    const hold = state.holdTurn;
-    state.holdTurn = null;
-    if (hold) await hold;
-    if (state.failTurn)
-      return route.fulfill({
-        status: 503,
-        json: { error: { code: "upstream_unavailable" }, trace },
-      });
-    return route.fulfill({
-      json: {
-        version: version + 1,
-        context_used: {
-          reference_date: "2026-11-12",
-          timezone: "Asia/Taipei",
-        },
-        result: {
-          status: "rejected",
-          message: { text: "合成搜尋回覆" },
-          state: { topic: "", time: null, formats: null },
-          timing_ms: {},
-          search: null,
-        },
-        trace,
-      } satisfies PublicTurnReply,
-    });
-  });
-  return state;
+  return installTrace(page, fixture.operator);
 }
 
 async function submit(page: Page, text = "氣候資料") {
@@ -352,6 +162,7 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   await expect(choice(page)).toBeHidden();
   await traceDisclosure(page).focus();
   await page.keyboard.press("Enter");
+  await expect(traceDisclosure(page)).toBeFocused();
   await expect(choice(page)).not.toBeChecked();
   const panel = page.locator(".trace-choice .header-panel");
   await expect(panel.locator("p").first()).toContainText("用來改進搜尋");
@@ -387,6 +198,52 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   expect(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
   ).toEqual([0, 0]);
+});
+
+test("a search that removes the sharing panel leaves focus on Help", async ({
+  page,
+}) => {
+  await installAPI(page);
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/session", async (route) => {
+    await pending.promise;
+    await route.fallback();
+  });
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  await input.fill("氣候資料");
+  await input.press("Enter");
+  try {
+    const trigger = traceDisclosure(page);
+    await trigger.press("Enter");
+    await expect(trigger).toBeFocused();
+    await expect(choice(page)).toBeDisabled();
+  } finally {
+    pending.resolve();
+  }
+  await expect(traceDisclosure(page)).toHaveCount(0);
+  await expect(completedReplies(page)).toHaveCount(1);
+  await expect(page.locator(".help-link")).toBeFocused();
+});
+
+test("Tab out of the sharing panel uncovers the next control", async ({
+  page,
+}) => {
+  await installAPI(page);
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.goto("/");
+  const trigger = traceDisclosure(page);
+  const panel = page.locator(".header-panel");
+  await trigger.press("Enter");
+  await panel.getByRole("link").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".help-link")).toBeFocused();
+  await expect(panel).toBeHidden();
+
+  await trigger.press("Enter");
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.locator(".wordmark")).toBeFocused();
+  await expect(panel).toBeHidden();
 });
 
 test("the panel leads to the address of the operator", async ({ page }) => {
@@ -459,8 +316,11 @@ test("consent uses the agreed version and withdrawal distinguishes pending from 
   expect(api.sessionBodies).toEqual([
     { capture: true, consent_version: noticeVersion },
   ]);
-  await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+  await page.getByRole("button", { name: "撤回並刪除紀錄" }).press("Enter");
   await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
+  await expect(
+    page.getByRole("button", { name: "查看刪除進度" }),
+  ).toBeFocused();
   await expect(page.locator(".trace-state")).not.toContainText("已刪除");
   await expect(choice(page)).not.toBeChecked();
   expect(api.patches).toEqual([
@@ -470,8 +330,11 @@ test("consent uses the agreed version and withdrawal distinguishes pending from 
     },
   ]);
   api.deletion = "complete";
-  await page.getByRole("button", { name: "查看刪除進度" }).click();
+  await page.getByRole("button", { name: "查看刪除進度" }).press("Enter");
   await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
+  await expect(page.locator(".trace-state")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".trace-details-link")).toBeFocused();
   await traceDisclosure(page).click();
   await submit(page, "只要 CSV");
   await expect(completedReplies(page)).toHaveCount(3);
@@ -516,6 +379,106 @@ for (const [deletion, text] of [
       release();
     }
   });
+
+test("withdrawing during a turn keeps its result but drops restore actions", async ({
+  page,
+}) => {
+  const api = await installAPI(page);
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/turn", async (route) => {
+    const version = route.request().postDataJSON().version + 1;
+    const trace = api.trace;
+    if (version === 2) await hold;
+    return route.fulfill({
+      json: {
+        version,
+        trace,
+        search_versions: version === 1 ? [1] : [1, 2],
+        context_used: { reference_date: "2026-12-04", timezone: "UTC" },
+        result: results({ relevant_count: null }),
+      },
+    });
+  });
+  try {
+    await page.goto("/");
+    await openTrace(page);
+    await choice(page).check();
+    await submit(page);
+    await expect(page.locator(".results")).toHaveCount(1);
+    const second = page.waitForRequest("**/api/turn");
+    await submit(page, "只要 CSV");
+    await second;
+    await openTrace(page);
+    await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+    await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
+    release();
+    await expect(page.locator(".message.assistant")).toHaveCount(2);
+    await expect(page.locator(".previous-results")).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: /回到這次搜尋/ }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("textbox")).toBeEnabled();
+  } finally {
+    release();
+  }
+});
+
+test("a late withdrawal cannot unlock a newer withdrawal", async ({ page }) => {
+  const api = await installAPI(page);
+  const processed = await observeLateReply(page, "PATCH", "/api/session");
+  const pending: (() => void)[] = [];
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    await new Promise<void>((resolve) => {
+      pending.push(resolve);
+    });
+    return route.fulfill({
+      json: {
+        trace: {
+          ...status(true),
+          enabled: false,
+          capture_status: "revoked",
+          deletion_status: "complete",
+        },
+      },
+    });
+  });
+  const withdraw = async () => {
+    await openTrace(page);
+    await choice(page).check();
+    await submit(page);
+    await expect(completedReplies(page)).toHaveCount(1);
+    await openTrace(page);
+    await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+  };
+  try {
+    await page.goto("/");
+    await withdraw();
+    await expect.poll(() => pending.length).toBe(1);
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await expect(page.getByRole("textbox")).toBeEnabled();
+    await withdraw();
+    await expect.poll(() => pending.length).toBe(2);
+    pending[0]();
+    await processed();
+    await expect(page.locator(".trace-withdraw")).toBeDisabled();
+    await expect(page.getByRole("textbox")).toBeDisabled();
+    pending[1]();
+    await expect(page.getByRole("textbox")).toBeEnabled();
+    expect(api.turns).toHaveLength(2);
+  } finally {
+    pending.forEach((release) => {
+      release();
+    });
+  }
+});
 
 test("failed withdrawal pauses new turns until a successful retry", async ({
   page,

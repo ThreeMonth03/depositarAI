@@ -2,13 +2,14 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { fixture, results, sampleCards, search } from "./english-fixture";
+import { observeLateReply } from "./late-reply";
 
 const action = (page: Page, version: number) =>
   page.getByRole("button", {
     name: `Go back to this search (number ${version})`,
   });
 
-async function earlier(page: Page) {
+async function earlier(page: Page, beforeResume?: () => Promise<void>) {
   const first = results();
   const fresh = results({ cards: sampleCards(5).slice(1) });
   const second = results({ applied_conditions: null });
@@ -47,6 +48,7 @@ async function earlier(page: Page) {
   });
   await page.route("**/api/session", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
+    await beforeResume?.();
     expect(route.request().headers().authorization).toBe(
       "Bearer english-fixture",
     );
@@ -126,6 +128,58 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   ).toHaveCount(4);
 });
 
+test("focus follows a restore until the visitor moves away", async ({
+  page,
+}) => {
+  await earlier(page);
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/turn", async (route) => {
+    await pending.promise;
+    await route.fallback();
+  });
+  const stop = page.getByRole("button", { name: "Stop waiting" });
+  const help = page.locator(".help-link");
+  try {
+    await action(page, 1).press("Enter");
+    await expect(stop).toBeFocused();
+    await expect(action(page, 1)).toBeDisabled();
+    await help.focus();
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.locator(".turn-heading")).toHaveCount(3);
+  await expect(stop).toHaveCount(0);
+  await expect(help).toBeFocused();
+});
+
+test("a removed restore button leaves focus on its own heading", async ({
+  page,
+}) => {
+  await earlier(page);
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/turn", async (route) => {
+    await pending.promise;
+    await route.fulfill({
+      json: {
+        version: 3,
+        search_versions: [2, 3],
+        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+        result: results(),
+      },
+    });
+  });
+  try {
+    await search(page, "More stations");
+    await expect(action(page, 1)).toBeDisabled();
+    await action(page, 1).focus();
+    await expect(action(page, 1)).toBeFocused();
+  } finally {
+    pending.resolve();
+  }
+  await expect(action(page, 1)).toHaveCount(0);
+  await expect(page.locator(".turn-heading").first()).toBeFocused();
+});
+
 test("a question about an earlier list offers its own restore button", async ({
   page,
 }) => {
@@ -184,7 +238,7 @@ test("reload uses the server’s searches and a reset clears them", async ({
   await earlier(page);
   await page.reload();
   await expect(page.locator(".state-notice")).toHaveText(
-    "After the reload, you can go on asking or return to one of your searches.",
+    "The page was reloaded. You can go on asking, or go back to an earlier search.",
   );
   await expect(page.locator(".previous-results").last()).toContainText("Birds");
   await expect(page.locator(".result-card")).toHaveCount(0);
@@ -213,9 +267,46 @@ test("a dropped search loses its button without offering a retry", async ({
       json: { error: { code: "earlier_search_unavailable" } },
     }),
   );
-  await action(page, 1).click();
+  await action(page, 1).press("Enter");
   await expect(page.getByRole("alert")).toContainText("no longer kept");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
   await expect(page.getByRole("textbox")).toBeEnabled();
+  await expect(page.getByRole("textbox")).toBeFocused();
 });
+
+for (const reason of ["stop", "restore"] as const)
+  test(`a late reload cannot bring back searches after ${reason}`, async ({
+    page,
+  }) => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await earlier(page, () => hold);
+    const processed = await observeLateReply(page, "GET", "/api/session");
+    try {
+      await page.reload();
+      const stop = page.getByRole("button", { name: "Stop waiting" });
+      await expect(stop).toBeVisible();
+      if (reason === "stop") {
+        await stop.press("Enter");
+        await expect(page.getByRole("textbox")).toBeFocused();
+      } else {
+        await page.evaluate(() => {
+          window.dispatchEvent(
+            new PageTransitionEvent("pageshow", { persisted: true }),
+          );
+        });
+      }
+      await expect(page.getByRole("textbox")).toBeEnabled();
+      release();
+      await processed();
+      await search(page, "Fresh search");
+      await expect(page.locator(".result-card").first()).toBeVisible();
+      await expect(page.locator(".previous-results")).toHaveCount(0);
+      await expect(page.locator(".message")).toHaveCount(2);
+    } finally {
+      release();
+    }
+  });

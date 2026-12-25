@@ -51,6 +51,19 @@
   fill: var(--map-selection);
 }
 
+@media (forced-colors: active) {
+  .map-canvas .map-land {
+    fill: Canvas;
+  }
+
+  .map-canvas .map-selection {
+    fill: none;
+    stroke: Highlight;
+    stroke-width: 3;
+    stroke-dasharray: 6 3;
+  }
+}
+
 /* Leaflet's styles load after this file. With one class more, our rules win,
    also while a zoom button has the focus. */
 .map-viewport .map-canvas .leaflet-bar {

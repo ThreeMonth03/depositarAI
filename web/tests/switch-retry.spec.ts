@@ -138,7 +138,9 @@ test("repeated gateway failures back off with jitter and stop within the recover
   });
   await input(page).fill("氣候資料");
   await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("status")).toContainText("正在重新連線");
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "正在重新連線",
+  );
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText("這次搜尋沒有完成", {
     timeout: 12_000,
@@ -192,7 +194,9 @@ for (const reply of ["delivered", "lost again"] as const) {
     await submit(page);
     try {
       await expect.poll(() => posts.length).toBe(2);
-      await expect(page.getByRole("status")).toContainText("正在處理你的搜尋");
+      await expect(page.locator(".turn-announcement")).toContainText(
+        "正在處理你的搜尋",
+      );
       await new Promise((resolve) => setTimeout(resolve, 10_200));
       await expect(page.getByRole("alert")).toHaveCount(0);
       expect(lookups).toEqual([posts[0]]);
@@ -472,10 +476,15 @@ test("a stalled first lookup times out without authorizing another POST", async 
   });
   await submit(page);
   try {
-    await expect(page.getByRole("status")).toContainText("正在重新連線");
-    await expect(page.getByRole("alert")).toContainText("無法確認本輪狀態", {
-      timeout: 12_000,
-    });
+    await expect(page.locator(".turn-announcement")).toContainText(
+      "正在重新連線",
+    );
+    await expect(page.getByRole("alert")).toContainText(
+      "無法確認這次搜尋是否完成",
+      {
+        timeout: 12_000,
+      },
+    );
   } finally {
     resume();
   }
@@ -691,7 +700,7 @@ for (const failure of ["connection", "entry"] as const)
       lookup: (route) =>
         ++lookups < 3 ? route.abort("internetdisconnected") : route.continue(),
     });
-    await expect(page.getByRole("status")).toContainText("連線中斷");
+    await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(input(page)).toBeEnabled();
@@ -714,9 +723,9 @@ test("a guest who is away for nine minutes still gets the reply", async ({
     lookup: (route) =>
       isAway ? route.abort("internetdisconnected") : route.continue(),
   });
-  await expect(page.getByRole("status")).toContainText("連線中斷");
+  await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
   for (let minute = 0; minute < 9; minute++) await page.clock.runFor(60_000);
-  await expect(page.getByRole("status")).toContainText("連線中斷");
+  await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
   isAway = false;
   await page.clock.runFor(10_000);
   await expect(page.locator(".results")).toHaveCount(1);
@@ -731,7 +740,7 @@ test("a guest who stays away gets the question back in a new search", async ({
     reply: loseReply,
     lookup: (route) => route.abort("internetdisconnected"),
   });
-  await expect(page.getByRole("status")).toContainText("連線中斷");
+  await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
   for (let minute = 0; minute < 11; minute++) await page.clock.runFor(60_000);
   await expect(page.getByRole("alert")).toContainText("連線中斷");
   await expect(input(page)).toBeDisabled();
@@ -748,7 +757,7 @@ test("a guest whose reply is gone gets the question back", async ({ page }) => {
     lookup: (route) =>
       route.fulfill({ json: { status: "committed", version: 1 } }),
   });
-  await expect(page.locator(".assistant")).toContainText("原結果已無法取回");
+  await expect(page.locator(".assistant")).toContainText("結果已無法取回");
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("氣候資料");
   expect(exchanges).toHaveLength(2);

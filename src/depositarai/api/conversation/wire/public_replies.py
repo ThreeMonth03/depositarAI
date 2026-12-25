@@ -121,25 +121,25 @@ class OverviewResponse(StrictModel):
         return self
 
 
-UNAVAILABLE = "搜尋暫時無法完成。請稍後重試，本輪條件未變更。"
+UNAVAILABLE = "搜尋暫時無法完成。請稍後再試，搜尋條件沒有改變。"
 
 
 _MESSAGE_TEXT = {
     "degraded": (
-        "目前搜尋人數較多，本輪以原文搜尋。"
-        "這則訊息中的條件未套用，也未產生 AI 摘要。"
-        "如需套用條件，請使用條件列。"
+        "目前搜尋人數較多，這次只比對了你輸入的詞，"
+        "沒有套用訊息中的條件，也沒有 AI 摘要。"
+        "如需篩選，請使用條件列。"
     ),
     "plan_unavailable": (
-        "本輪以原文搜尋。這則訊息中的條件未套用，也未產生 AI 摘要。"
-        "如需套用條件，請使用條件列。"
+        "這次只比對了你輸入的詞，沒有套用訊息中的條件，也沒有 AI 摘要。"
+        "如需篩選，請使用條件列。"
     ),
     "lunar_time_unapplied": (
-        "未套用農曆日期篩選。若要限定期間，請輸入國曆日期或起訖範圍。"
+        "沒有依農曆日期篩選。若要限定期間，請輸入國曆日期或起訖範圍。"
     ),
     "missing_topic": "想找哪一類資料集？例如河川水質或氣候觀測。",
-    "place_exclusion_unapplied": "目前不支援排除地點，結果可能包含這些地點。",
-    "preference_unapplied": "偏好未作為篩選條件，可在資料集頁面確認。",
+    "place_exclusion_unapplied": "目前無法排除地區，結果可能包含這些地區。",
+    "preference_unapplied": "你的偏好沒有當成篩選條件，請在資料集頁面確認。",
     "no_preferred_area_match": "沒有結果可確認涵蓋優先指定的地區。",
     "search_unchanged": (
         "這次輸入沒有改變搜尋，主題和條件都和剛才一樣。"

@@ -11,10 +11,12 @@ import {
   atEntry,
   counted,
   ifShared,
+  ifSummarized,
   mixed,
   onlyForAgents,
   providers,
 } from "./facts";
+import { chinese as searchLinks } from "./links";
 import { withNames } from "./names";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
@@ -65,8 +67,7 @@ const records = (facts: Facts) => ({
 });
 
 function account({ keepsAddresses, features }: Facts) {
-  const summary = features.ai_summary ? "AI 摘要的處理情形、" : "";
-  const recorded = `我們會記錄你的提問、調整的條件、${summary}點選的資料集和回饋，用來改善搜尋品質。`;
+  const recorded = `我們會記錄你的提問、調整的條件、${features.ai_summary ? "AI 摘要的處理情形、" : ""}點選的資料集和回饋，用來改善搜尋品質。`;
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -463,8 +464,9 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
   content: (
     <>
       <p>
-        你提問、調整條件、點選結果或給予回饋時，網站會各新增一筆紀錄。
-        {features.ai_summary && "頁面向網站要求 AI 摘要時，也會新增一筆紀錄。"}
+        你提問、調整條件、點選結果或給予回饋
+        {features.ai_summary && "，以及頁面要求產生 AI 摘要"}
+        時，網站會各新增一筆紀錄，用來分析搜尋品質。
       </p>
       {masked(keepsOriginals)}
       <Details label="記錄的欄位和存放方式">
@@ -473,9 +475,12 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
           rows={[
             [
               "提問或調整條件",
-              "時間；輸入的是文字還是條件；遮蔽後的提問和套用的條件；提問是否在服務範圍內，以及你是否選擇仍要搜尋；網站的處理方式和原因；列出的資料集、順序和相關結果的筆數；各步驟和整次處理的時間；呼叫各模型的次數、等待時間，以及重新請模型規劃搜尋的原因；結果狀態、原因和 HTTP 狀態碼；請求、搜尋和回合的編號",
+              "時間；輸入的是文字還是條件；遮蔽後的提問和套用的條件；提問是否在服務範圍內，以及你是否選擇仍要搜尋；網站的處理方式和原因；列出的資料集、順序和相關結果的筆數；各步驟和整次處理的時間；呼叫各模型的次數、等待時間，以及再次請模型規劃搜尋的原因；結果狀態、原因和 HTTP 狀態碼；請求、搜尋和回合的編號",
             ],
-            ...(features.ai_summary ? [summaryRecord] : []),
+            ...ifSummarized({ features }, [
+              "頁面要求產生 AI 摘要",
+              "時間；請求、搜尋和回合的編號；是否顯示了摘要，以及沒有顯示的原因；摘要中保留、改用目錄資訊和刪去的句數，以及各自的原因",
+            ]),
             [
               "點選結果或給予回饋",
               "時間；點選結果、評價回答是否有幫助，或標示結果不相關；請求、搜尋和回合的編號；資料集和排名；變更回饋時，原本的選項",
@@ -496,13 +501,6 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
     </>
   ),
 });
-
-const summaryRecord: ReactNode[] = [
-  "頁面要求 AI 摘要",
-  <span data-promise="summary-record">
-    請求、搜尋和回合的編號，用來對應摘要和搜尋；摘要的結果；保留、改用資料集資訊和捨棄的句數，以及各自的原因
-  </span>,
-];
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
@@ -584,21 +582,6 @@ const services = ({ services: known, ...facts }: Facts) => ({
     <p data-promise="outside-service-unknown">{unknownService(facts)}</p>
   ),
 });
-
-const searchLinks = {
-  id: "search-links",
-  heading: "分享搜尋的連結",
-  content: (
-    <>
-      <p>
-        按「複製連結」時，瀏覽器會將你的第一個問題以原文放入連結，不包含後續的提問、條件和結果。取得連結的人，以及你用來傳送連結的服務，都可能讀到這個問題。
-      </p>
-      <p data-promise="link-leaves-no-record">
-        問題位於網址的「#」之後，瀏覽器不會將這個部分傳送給網站，因此製作或開啟連結都不會在網站留下紀錄。對方送出問題後，才會和其他搜尋一樣留下紀錄。連結開啟後，問題會從網址列移除，但仍可能留在瀏覽器的瀏覽紀錄中。
-      </p>
-    </>
-  ),
-};
 
 const cookies = {
   id: "cookies",
@@ -808,8 +791,8 @@ const metrics = ({ days, features }: Facts) => ({
       <Details label="統計項目和保存期限">
         <p>
           統計項目還有結果狀態、各類拒絕、請你補充說明的次數、沒有結果或只有較不相關結果的比例、後續提問、套用的地理條件，以及未能寫入的紀錄。
-          網站也會依原因統計重新規劃搜尋的次數。
-          {features.ai_summary && "要求 AI 摘要的次數則依結果統計。"}
+          {features.ai_summary && "AI 摘要的次數會依結果統計。"}
+          再次詢問語言模型的次數會依原因統計。
           {features.public_entry &&
             "人機驗證、入口拒絕、暫時封鎖、錯誤和異常流量，也各有請求和事件的總數。"}
         </p>

@@ -24,6 +24,7 @@ from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.catalog import file_texts
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.search_terms import search_terms
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
 from depositarai.reranker.contract import MAX_CANDIDATES
@@ -115,7 +116,7 @@ def passages(
     Each comes with its place in the texts of the shown datasets.
     """
     files = file_texts(settings.bundle_path, settings.manifest_sha256)
-    asked = catalog_answers.search_terms(question)
+    asked = search_terms(question)
     found = []
     for record in records:
         for context, text in files.get(record.dataset_id, ()):
@@ -130,7 +131,7 @@ def passages(
                 label += _COLUMN_WORDS
                 parts = ["、".join(public_value(columns))]
             for place, part in enumerate(parts):
-                words = asked & catalog_answers.search_terms(label + part)
+                words = asked & search_terms(label + part)
                 quote = FileQuote(
                     dataset_id=record.dataset_id,
                     dataset_title=record.title,

@@ -13,7 +13,12 @@ import {
   isPublicSessionStatus,
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
-import { catalogFields, consentVersion, type Session } from "./endpoints";
+import {
+  catalogFields,
+  consentVersion,
+  type ResourceContext,
+  type Session,
+} from "./endpoints";
 import { ApiError, isAttemptCapacity, isRecord } from "./errors";
 import { fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
 
@@ -657,6 +662,15 @@ function validResult(result: TurnResult): boolean {
   );
 }
 
+function validColumnMatches(resource: ResourceContext) {
+  if (resource.format !== "CSV" || !resource.matching_columns) return true;
+  return resource.matching_columns.every(
+    (index, position, indices) =>
+      index < resource.columns.length &&
+      (position === 0 || indices[position - 1] < index),
+  );
+}
+
 function validCardMetadata(
   card: NonNullable<TurnResult["search"]>["cards"][number],
 ): boolean {
@@ -673,9 +687,10 @@ function validCardMetadata(
     (!years ||
       years.every((year, index) => index === 0 || year > years[index - 1])) &&
     card.resource_context.every(
-      ({ resource_id, columns }, index, all) =>
-        (index === 0 || all[index - 1].resource_id < resource_id) &&
-        columns.reduce(
+      (resource, index, all) =>
+        validColumnMatches(resource) &&
+        (index === 0 || all[index - 1].resource_id < resource.resource_id) &&
+        resource.columns.reduce(
           (length, column) => length + Array.from(column).length,
           0,
         ) <= limits.columnCharacters,

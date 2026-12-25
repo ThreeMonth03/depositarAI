@@ -167,6 +167,7 @@ export default function MapSearch({
 }) {
   const m = useMessages();
   const [area, setArea] = useState(current);
+  const county = useRef<HTMLSelectElement>(null);
   const township =
     isMapArea(current) && current.startsWith("county:") ? current.slice(7) : "";
   const [view, setView] = useState<{ area: "world" | "taiwan" }>();
@@ -235,6 +236,7 @@ export default function MapSearch({
           <label>
             {m.chooseCounty}
             <select
+              ref={county}
               value={area?.startsWith("county:") ? area.slice(7) : ""}
               onChange={(event) => {
                 if (event.target.value) select(`county:${event.target.value}`);
@@ -256,7 +258,12 @@ export default function MapSearch({
           <button
             type="button"
             className="condition-action"
-            onClick={() => select()}
+            onClick={(event) => {
+              // Clearing the selection disables this button.
+              if (document.activeElement === event.currentTarget)
+                county.current?.focus();
+              select();
+            }}
             disabled={disabled || !area}
           >
             {m.selectMapAreaClear}
@@ -274,6 +281,18 @@ export default function MapSearch({
         {(area || mode === "draw") && (
           <div className="map-feedback">
             {area && m.mapSelected(areaLabel(area) ?? "")}
+            {area?.startsWith("bbox:") && (
+              <span className="sr-only">
+                {area
+                  .slice(5)
+                  .split(",")
+                  .map((value, index) => {
+                    const label = m.mapCoordinates[coordinates[index]];
+                    return `${label} ${String(Number(value))}`;
+                  })
+                  .join(" · ")}
+              </span>
+            )}
             {mode === "draw" && <> {m.mapDrawHint}</>}
           </div>
         )}

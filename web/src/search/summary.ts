@@ -3,6 +3,7 @@ import { catalogFields } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
 import { getMessages } from "../locale";
 import { isAreaPreference, isMapArea } from "../map-area";
+import type { SearchMessage } from "./messages";
 
 type Search = NonNullable<TurnResult["search"]>;
 
@@ -12,10 +13,10 @@ function filtersByArea(search: Search) {
 }
 
 // Whether this search applied any committed condition.
-export function conditionsApplied(search: Search): boolean {
+function conditionsApplied(search: Search, areaFilter: boolean): boolean {
   const applied = search.applied_conditions;
   return Boolean(
-    filtersByArea(search) ||
+    areaFilter ||
     applied?.time ||
     applied?.formats ||
     applied?.extensions ||
@@ -27,7 +28,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const { cards, relevant_count: relevant } = search;
   const mapArea = isMapArea(search.applied_conditions?.place);
   const areaFilter = filtersByArea(search);
-  const conditioned = conditionsApplied(search);
+  const conditioned = conditionsApplied(search, areaFilter);
   const visibleCount = Math.max(
     relevant ?? cards.length,
     comparisonVisibleCount,
@@ -72,29 +73,71 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
         ? m.resultCountConfirmed(shown.length)
         : m.resultCountGeneral(shown.length);
   return {
+    conditioned,
+    emptyMessage: emptyMessage(search, conditioned),
     primary: shown,
     weaker: representatives(weaker),
     pending: representatives(pending),
     noLocation: representatives(noLocation),
     duplicates,
     label,
+    countLabel: `${shown.length} ${label}`,
     mapArea,
     unknownLocationCount,
     relevant,
   };
 }
 
-export function resultCount(search: Search, comparisonVisibleCount?: number) {
-  const { primary, label } = resultSections(search, comparisonVisibleCount);
-  return { count: primary.length, label: `${primary.length} ${label}` };
+export type ResultSections = ReturnType<typeof resultSections>;
+
+export function selectTurns(messages: SearchMessage[]) {
+  const sections = new Map<string, ResultSections>();
+  // Load more replaces the preceding list, even if it was open.
+  const replaced = new Set<string>();
+  let latestResult: SearchMessage | undefined;
+  let conditionTurn: SearchMessage | undefined;
+  let expanded = false;
+  const newestFirst = [...messages].reverse();
+  for (const message of newestFirst) {
+    const { id, result } = message;
+    if (message.role === "assistant") conditionTurn ??= message;
+    if (!result?.search) continue;
+    latestResult ??= message;
+    if (expanded) replaced.add(id);
+    expanded = !!message.expandedResults;
+    sections.set(
+      id,
+      resultSections(result.search, result.comparison_visible_count),
+    );
+  }
+
+  function visibleOverview(openResults: ReadonlySet<string>) {
+    return newestFirst.find(
+      (message) =>
+        message.overview?.state === "ready" &&
+        sections.has(message.id) &&
+        !replaced.has(message.id) &&
+        (message === latestResult || openResults.has(message.id)),
+    );
+  }
+
+  return {
+    messages,
+    latest: messages.at(-1),
+    latestResult,
+    conditionTurn,
+    sections,
+    replaced,
+    visibleOverview,
+  };
 }
 
-export function resultSummary(search: Search): string {
+function emptyMessage(search: Search, conditioned: boolean): string {
   if (search.cards.length === 0) {
     const m = getMessages();
     if (search.warnings.includes("file_browse_verification_unavailable"))
       return m.fileBrowseVerificationUnavailable;
-    return conditionsApplied(search) ? m.noFilteredResults : m.noResults;
+    return conditioned ? m.noFilteredResults : m.noResults;
   }
   return "";
 }
@@ -102,7 +145,7 @@ export function resultSummary(search: Search): string {
 /** Preserve the source indexes used by citations and result feedback. */
 function groupDuplicates(
   cards: readonly Pick<Card, "presentation">[],
-  order: readonly number[] = cards.map((_, index) => index),
+  order: readonly number[],
 ) {
   const byKey = new Map<string, number[]>();
   const groups = new Map<number, number[]>();

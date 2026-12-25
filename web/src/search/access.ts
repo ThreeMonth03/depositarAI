@@ -14,6 +14,7 @@ import {
   maintenanceMessage,
 } from "../api/errors";
 import type { LocalizedText } from "../locale";
+import { setSite } from "../locale";
 import type { PendingQuery } from "./verification";
 import {
   canAutomaticallyVerify,
@@ -54,7 +55,7 @@ export function useAccess({
   agent?: string;
   hasConversation: boolean;
   endSearch: (error?: LocalizedText) => void;
-  onReady: (signal: AbortSignal) => void;
+  onReady: () => void;
   fillBox: (query: string, agent?: string) => void;
   resend: (pending: PendingQuery) => void;
 }) {
@@ -64,14 +65,16 @@ export function useAccess({
   const mode = info?.mode;
   const [verification, setVerification] = useState<Verification | null>(null);
   const [requests, setRequests] = useState(0);
+  const latestRequest = useRef(0);
   const previous = useRef<Access | null>(null);
   const timer = useRef<number | null>(null);
   // Goes up with each newer search, so that no older question is sent after it.
   const newerSearches = useRef(0);
 
   const recheck = useCallback(() => {
+    newerSearches.current++;
     setStatus("checking");
-    setRequests((value) => value + 1);
+    setRequests(++latestRequest.current);
   }, []);
   const endCurrentSearch = useEffectEvent(endSearch);
   const firstAccess = useEffectEvent(onReady);
@@ -94,10 +97,11 @@ export function useAccess({
 
   useEffect(() => {
     let active = true;
-    const controller = new AbortController();
+    const isCurrent = () => active && requests === latestRequest.current;
     requestAccess()
       .then((value) => {
-        if (!active) return;
+        if (!isCurrent()) return;
+        setSite(value.site);
         const before = previous.current;
         if (
           before &&
@@ -106,13 +110,13 @@ export function useAccess({
             before.principal.id !== value.principal.id)
         )
           endCurrentSearch((m) => m.identityChanged);
-        if (!before) firstAccess(controller.signal);
+        if (!before) firstAccess();
         previous.current = value;
         setInfo(value);
         setStatus("ready");
       })
       .catch((err: unknown) => {
-        if (!active) return;
+        if (!isCurrent()) return;
         if (
           isVerificationRequired(err) &&
           previous.current?.mode !== "private"
@@ -127,7 +131,6 @@ export function useAccess({
       });
     return () => {
       active = false;
-      controller.abort();
     };
   }, [requests]);
 
@@ -155,8 +158,9 @@ export function useAccess({
     return cancelTimer;
   }, [showHelp, verification]);
 
+  const canRestore = !showHelp && status !== "checking";
   useEffect(() => {
-    if (showHelp || status === "checking") return;
+    if (!canRestore || requests !== latestRequest.current) return;
     const pending = takeVerificationText();
     if (!pending || mode === "private") return;
     const redirected = returnedFromVerification();
@@ -190,7 +194,7 @@ export function useAccess({
         resendQuery(pending);
       } else restoreDraft(pending.query, pending.agent);
     });
-  }, [status, mode, showHelp]);
+  }, [status, mode, canRestore, requests]);
 
   function leaveForCheck(
     attempt: Verification,
@@ -257,6 +261,7 @@ export function useAccess({
 
   /** The check stays due, but no longer sends the question. */
   function forgetQuestion() {
+    newerSearches.current++;
     cancelTimer();
     clearVerificationText();
     if (verification)

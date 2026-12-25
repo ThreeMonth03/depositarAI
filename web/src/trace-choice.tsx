@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useId, useRef } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { consentVersion } from "./api/endpoints";
@@ -67,6 +67,20 @@ export function TraceChoice({
 }) {
   const m = useMessages();
   const locale = useLocale();
+  const canWithdraw =
+    hasSession &&
+    !!trace?.shared_search_id &&
+    (trace.enabled ||
+      error ||
+      ["pending", "unavailable"].includes(trace.deletion_status));
+  const status = useRef<HTMLDivElement>(null);
+  const withdrawingFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!canWithdraw && withdrawingFocus.current) {
+      withdrawingFocus.current = false;
+      status.current?.focus();
+    }
+  }, [canWithdraw]);
   const hasTrace = !!trace?.shared_search_id;
   if (!policy) return null;
   const canShare =
@@ -78,12 +92,6 @@ export function TraceChoice({
   if ((!canShare || hasSession) && !hasTrace && !error && !unavailable)
     return null;
   const showChoice = canShare || hasTrace || error;
-  const canWithdraw =
-    hasSession &&
-    !!trace?.shared_search_id &&
-    (trace.enabled ||
-      error ||
-      ["pending", "unavailable"].includes(trace.deletion_status));
   const label = error
     ? m.traceNeedsAttention
     : trace?.enabled
@@ -128,7 +136,12 @@ export function TraceChoice({
         </>
       )}
       {trace?.shared_search_id && (
-        <div className="trace-state" aria-live="polite">
+        <div
+          className="trace-state"
+          aria-live="polite"
+          ref={status}
+          tabIndex={-1}
+        >
           <p>{deletionMessage(trace, hasSession, m)}</p>
           <p className="trace-id">{m.traceId(trace.shared_search_id)}</p>
         </div>
@@ -141,8 +154,16 @@ export function TraceChoice({
       {canWithdraw && (
         <button
           className="trace-withdraw"
-          onClick={withdraw}
-          disabled={withdrawing}
+          onFocus={() => {
+            withdrawingFocus.current = true;
+          }}
+          onBlur={() => {
+            withdrawingFocus.current = false;
+          }}
+          onClick={() => {
+            if (!withdrawing) withdraw();
+          }}
+          aria-disabled={withdrawing}
         >
           {withdrawing
             ? m.traceDeleting
@@ -179,6 +200,18 @@ function TraceDisclosure({
   const trigger = useRef<HTMLElement>(null);
   const headingId = useId();
 
+  useLayoutEffect(() => {
+    const details = disclosure.current;
+    return () => {
+      // An ordinary search removes the offer to share its record.
+      if (details?.contains(document.activeElement)) {
+        details.parentElement
+          ?.querySelector<HTMLElement>(".help-link")
+          ?.focus();
+      }
+    };
+  }, []);
+
   const close = useCallback(() => {
     if (disclosure.current) disclosure.current.open = false;
     trigger.current?.focus({ preventScroll: true });
@@ -214,7 +247,15 @@ function TraceDisclosure({
   }, [close]);
 
   return (
-    <details className="trace-choice header-disclosure" ref={disclosure}>
+    <details
+      className="trace-choice header-disclosure"
+      ref={disclosure}
+      // The open panel would cover what the Tab key reaches next.
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (relatedTarget && !currentTarget.contains(relatedTarget))
+          currentTarget.open = false;
+      }}
+    >
       <summary
         ref={trigger}
         onClick={(event) => {

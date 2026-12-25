@@ -266,8 +266,8 @@ export function conditionChips(
   return [...chips, ...catalogChips(conditions)];
 }
 
-// Chip values need the same order in every locale.
-function byCodeUnit(values: readonly string[]): string[] {
+// Chip values and comparisons need the same order in every locale.
+export function byCodeUnit(values: readonly string[]): string[] {
   return [...values].sort((a, b) => Number(a > b) - Number(a < b));
 }
 

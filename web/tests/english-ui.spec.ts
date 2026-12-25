@@ -37,6 +37,35 @@ const overviewText =
   "The datasets track water quality and publish station observations.";
 const longitudeError = /West longitude must be less than east longitude/;
 
+test("the result count clears Download with spaced text at 320px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  await search(page);
+  const count = latest(page).locator(".result-total");
+  await expect(count).toContainText("2 strong matches");
+  await page.addStyleTag({
+    content: `
+      * {
+        line-height: 1.5 !important;
+        letter-spacing: .12em !important;
+        word-spacing: .16em !important;
+      }
+      p { margin-bottom: 2em !important; }
+    `,
+  });
+  const download = latest(page).locator(".result-export > summary");
+  await expect(download).toBeVisible();
+  const label = (await count.boundingBox())!;
+  const menu = (await download.boundingBox())!;
+  expect(label.x + label.width).toBeLessThanOrEqual(menu.x);
+  expect(
+    await count.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+});
+
 async function showFilters(page: Page) {
   for (const name of [/^More filters/, /^More$/]) {
     const toggle = toolbar(page).getByRole("button", { name });
@@ -168,8 +197,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const first = latest(page).locator(".result-card").first();
         await expect(first).toBeVisible();
         await expect(
-          first.getByRole("button", { name: "Mark not relevant" }),
-        ).toHaveText("Mark not relevant");
+          first.getByRole("button", { name: "Report as not relevant" }),
+        ).toHaveText("Report as not relevant");
         await expect(
           latest(page).getByRole("region", { name: "AI summary" }),
         ).toContainText("The datasets track");
@@ -333,9 +362,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(advance(page)).toBeEnabled();
         try {
           await search(page, "Simulate connection loss");
-          await expect(
-            page.getByText("Connection lost. Reconnecting…"),
-          ).toBeVisible();
+          await expect(page.locator(".turn-announcement")).toHaveText(
+            "Connection lost. Reconnecting…",
+          );
           await capture("reconnecting");
         } finally {
           lookup.resolve();
@@ -376,7 +405,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           .click();
         await expect(
           latest(page).getByText(
-            "Used keyword search. Some results may be missing.",
+            "Only the words you typed were compared. Some results may be missing.",
           ),
         ).toBeVisible();
         await capture("keyword-fallback");
@@ -732,7 +761,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
                 })
                 .press("Space");
             await expect(editor.getByRole("status")).toContainText(
-              "3,500-byte limit",
+              "too many filters",
             );
             await expect(
               editor.getByRole("button", { name: "Apply" }),

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
@@ -571,7 +571,7 @@ test("a clarification and a rejected reply keep the earlier result and its condi
   await submit(page, "今天天氣如何");
   await expect(page.locator(".message")).toHaveCount(6);
   const rejected = page.locator(".turn-notice").last();
-  await expect(rejected).toHaveText("本輪未套用新條件。");
+  await expect(rejected).toHaveText("這次沒有套用新條件。");
   await expect(page.locator(".message.assistant").last()).toContainText(
     "這個問題不在資料集搜尋範圍。",
   );
@@ -684,7 +684,7 @@ test("a clarification is answered from the same input at 320 CSS px without a po
     Object.assign(window, { spoken });
     new MutationObserver(() => {
       const text = region.textContent?.trim();
-      if (text) spoken.push(text);
+      if (text && text !== "正在處理你的搜尋") spoken.push(text);
     }).observe(region, {
       childList: true,
       characterData: true,
@@ -758,11 +758,9 @@ for (const cause of [
     let storeUnavailable = cause === "Redis outage";
     const turns: { token: string; version: number; query: string }[] = [];
 
-    await page.route("**/api/**", async (route) => {
+    function sessionResponse(route: Route) {
       const request = route.request();
-      const path = new URL(request.url()).pathname;
-      if (path === "/api/access") return route.fulfill({ json: privateAccess });
-      if (path === "/api/session" && request.method() === "POST")
+      if (request.method() === "POST")
         return route.fulfill({
           json: {
             token: `cutover-fixture-${++sessions}`,
@@ -771,7 +769,7 @@ for (const cause of [
             max_turns: 20,
           } satisfies PublicSession,
         });
-      if (path === "/api/session" && request.method() === "DELETE") {
+      if (request.method() === "DELETE") {
         deletes++;
         return storeUnavailable
           ? route.fulfill({
@@ -780,13 +778,21 @@ for (const cause of [
             })
           : route.fulfill({ json: { status: "cleared", trace: null } });
       }
-      if (path === "/api/session" && request.method() === "GET") {
+      if (request.method() === "GET") {
         expect(storeUnavailable).toBe(true);
         return route.fulfill({
           status: 503,
           json: { error: { code: "session_store_unavailable" } },
         });
       }
+      return route.abort();
+    }
+
+    await page.route("**/api/**", async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/access") return route.fulfill({ json: privateAccess });
+      if (path === "/api/session") return sessionResponse(route);
       if (path !== "/api/turn") throw new Error(`unexpected request: ${path}`);
       const { query, version } = request.postDataJSON();
       turns.push({ token: request.headers().authorization, version, query });
@@ -874,12 +880,10 @@ for (const failure of [
     const csvReply = appliedReply(2, { start: "2020", end: "2025" }, "CSV");
     csvReply.result.search!.cards[0].title = "本輪 CSV 搜尋結果";
 
-    await page.route("**/api/**", async (route) => {
+    function sessionResponse(route: Route) {
       const request = route.request();
-      const path = new URL(request.url()).pathname;
       const headers = request.headers();
-      if (path === "/api/access") return route.fulfill({ json: privateAccess });
-      if (path === "/api/session" && request.method() === "POST") {
+      if (request.method() === "POST") {
         sessions++;
         return route.fulfill({
           json: {
@@ -890,7 +894,7 @@ for (const failure of [
           } satisfies PublicSession,
         });
       }
-      if (path === "/api/session" && request.method() === "GET") {
+      if (request.method() === "GET") {
         lookups.push({
           authorization: headers.authorization,
           attempt: headers["x-search-turn"],
@@ -908,6 +912,15 @@ for (const failure of [
           json: csvReply,
         });
       }
+      return route.abort();
+    }
+
+    await page.route("**/api/**", async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const headers = request.headers();
+      if (path === "/api/access") return route.fulfill({ json: privateAccess });
+      if (path === "/api/session") return sessionResponse(route);
       if (path !== "/api/turn") throw new Error(`unexpected request: ${path}`);
       const body = request.postDataJSON();
       expect(headers.authorization).toBe(token);
@@ -944,7 +957,7 @@ for (const failure of [
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
     } else if (failure === "after snapshot expiry") {
       await expect(page.locator(".message").last()).toContainText(
-        "本輪已完成，但原結果已無法取回",
+        "這次搜尋已完成，但結果已無法取回",
       );
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
       await expect(retry).toHaveCount(0);

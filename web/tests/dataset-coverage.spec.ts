@@ -358,22 +358,20 @@ test("applied conditions are separate from dataset coverage and unknown status",
   await expect(page.locator(".message.user")).toContainText(`你的搜尋${query}`);
   const applied = conditions(page);
   await expect(applied).toBeVisible();
-  await expect(applied).not.toContainText("本輪已套用");
   await expect(applied.locator(".applied-item")).toHaveText([
     "資料涵蓋與 2024 年重疊",
     "至少列有 CSV",
   ]);
-  await expect(applied).not.toContainText("本輪條件");
   await expect(applied).not.toContainText("套用狀態未知");
 
   const [monthly, sampling] = await page.locator(".result-card").all();
   await expect(
     monthly.getByLabel("資料集資訊").locator(".dataset-chip"),
-  ).toHaveText(["2020～2025 年", "地點待確認", "CSV", "PDF"]);
+  ).toHaveText(["2020～2025 年", "地區待確認", "CSV", "PDF"]);
   await expect(monthly).not.toContainText("部分條件待確認");
   await expect(
     sampling.getByLabel("資料集資訊").locator(".dataset-chip"),
-  ).toHaveText(["地點待確認", "CSV"]);
+  ).toHaveText(["地區待確認", "CSV"]);
   await expect(sampling).toBeHidden();
   await page.locator(".more-results-toggle").click();
   await expect(sampling.getByText("部分條件待確認")).toBeVisible();
@@ -427,7 +425,7 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   await page.goto("/");
   await ask(page, query);
   await expect(
-    page.getByText("本輪使用關鍵字搜尋，結果可能較不完整。"),
+    page.getByText("這次只比對了你輸入的詞，結果可能不完整。"),
   ).toBeVisible();
   const cards = page.locator(".result-card");
   await expect(cards.filter({ visible: true })).toHaveCount(2);
@@ -439,11 +437,11 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
     first.getByLabel(/^資料涵蓋時間：/).filter({ visible: true }),
   ).toHaveCount(0);
   await first
-    .getByLabel("資料涵蓋地區：地點待確認")
+    .getByLabel("資料涵蓋地區：地區待確認")
     .filter({ visible: true })
     .click();
   await expect(
-    first.getByText("資料缺少可確認的地理範圍。").filter({ visible: true }),
+    first.getByText("資料沒有標示可確認的地區。").filter({ visible: true }),
   ).toBeVisible();
   await expect(first.getByText("檔名年份：2019、2021")).toBeVisible();
   await first.getByText("此目錄未提供檔案連結").click();
@@ -662,7 +660,7 @@ test("omitted, null and lunar applied conditions render differently", async ({
   const latest = page.locator(".results").last();
   const caption = latest.locator(".condition-caption");
   const about = latest.getByText("關於這次結果", { exact: true });
-  await expect(caption).toContainText("本輪條件套用狀態未確認");
+  await expect(caption).toContainText("無法確認這次套用了哪些條件");
   await about.click();
   await expect(latest.locator(".result-details")).toContainText(
     "目前保留：河川水質 · CSV",

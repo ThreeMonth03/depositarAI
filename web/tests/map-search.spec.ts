@@ -171,6 +171,11 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(selection).toHaveCSS("stroke", "rgb(22, 100, 77)");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(selection).toHaveCSS("stroke", "rgb(160, 223, 191)");
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(selection).toHaveCSS("fill", "none");
+  await expect(selection).toHaveCSS("stroke-width", "3px");
+  await expect(selection).not.toHaveCSS("stroke-dasharray", "none");
+  await page.emulateMedia({ forcedColors: "none" });
   await expect(area(page).locator(".disclosure-caret")).not.toHaveCSS(
     "transform",
     "none",
@@ -267,6 +272,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   ).toBeVisible();
   await showFilters(page);
   await area(page).press("Enter");
+  await expect(panel(page)).toBeFocused();
   const requests: unknown[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/turn")
@@ -297,10 +303,16 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   await expect(panel(page).getByRole("status")).toContainText(
     "已選取範圍：地圖框選",
   );
+  const selected = panel(page).getByRole("status");
+  await expect(selected).toContainText("西界經度 139.5");
+  await expect(selected).toContainText("南界緯度 35.5");
+  await expect(selected).toContainText("東界經度 140");
+  await expect(selected).toContainText("北界緯度 36");
   await expect(apply(page)).toBeEnabled();
   await west.fill("139.6");
   await expect(apply(page)).toBeDisabled();
   await preview.press("Enter");
+  await expect(selected).toContainText("西界經度 139.6");
   await expect(apply(page)).toBeEnabled();
   await panel(page)
     .getByRole("button", { name: "取消", exact: true })
@@ -334,12 +346,16 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   await expect(apply(page)).toBeDisabled();
   await panel(page).getByRole("button", { name: "清除地區" }).press("Enter");
   await expect(
+    panel(page).getByRole("combobox", { name: "選擇縣市" }),
+  ).toBeFocused();
+  await expect(
     latest(page).getByRole("button", { name: "移除條件：臺北市" }),
   ).toBeVisible();
   await apply(page).press("Enter");
   await expect(
     latest(page).getByRole("link", { name: "東京土壤樣本" }),
   ).toBeVisible();
+  await expect(latest(page).locator(".turn-heading")).toBeFocused();
   expect(requests[1]).toMatchObject({
     edit: { op: "remove", id: expect.any(String) },
   });

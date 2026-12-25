@@ -281,7 +281,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     result, calls = await run_case(request, key[-1])
                 self.assertEqual("unavailable", result.status)
                 self.assertEqual(request.state, result.state)
-                self.assertIn("本輪條件未變更", result.message)
+                self.assertIn("搜尋條件沒有改變", result.message)
                 self.assertNotIn("retrieve", [op for op, _, _ in calls])
 
     async def test_typed_edit_does_not_parse_the_saved_plain_query(self):

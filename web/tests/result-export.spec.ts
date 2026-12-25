@@ -267,17 +267,18 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
   expect(json.items).toEqual([]);
   expect(json.metadata.result_count).toBe(0);
   expect(csv).toHaveLength(2);
-  expect(csv[0]).toHaveLength(19);
-  expect(csv[1]).toHaveLength(19);
+  expect(csv[0]).toHaveLength(20);
+  expect(csv[1]).toHaveLength(20);
   expect(csv[0][12]).toBe("condition_parts_json");
   expect(csv[0][14]).toBe("relevance");
   expect(csv[0].slice(15)).toEqual([
     "coverage_source",
     "licence_id",
     "licence_text",
-    "file_count",
+    "resource_count",
+    "file_access",
   ]);
-  expect(json.metadata.schema_version).toBe(7);
+  expect(json.metadata.schema_version).toBe(8);
   expect(csv[1][0]).toBe("metadata");
   expect(JSON.parse(csv[1][1])).toEqual(json.metadata);
 });
@@ -333,18 +334,26 @@ test("a title's period keeps its source in both formats", () => {
   expect(csv[2][15]).toBe("title");
 });
 
-test("both formats keep the licence and the number of files", () => {
+test("both formats keep the licence, resource count and access", () => {
   const input = reply(5);
   const facts = [
-    { licence: { id: "cc-by" }, file_count: 3 },
-    { licence: null, file_count: 0 },
-    { licence: { text: "=Terms of the station" }, file_count: 1 },
-    { licence: { text: "cc-by" }, file_count: 1 },
+    { licence: { id: "cc-by" }, resource_count: 3, file_access: "on_request" },
+    { licence: null, resource_count: 0, file_access: "none" },
+    { licence: { text: "=Terms of the station" }, resource_count: 1 },
+    {
+      licence: { text: "cc-by" },
+      resource_count: 1,
+      file_access: "available",
+    },
     // A reply stored by an older site has neither.
     {},
   ];
   for (const [index, card] of input.result.search!.cards.entries())
-    Object.assign(card, facts[index]);
+    Object.assign(card, {
+      licence: facts[index].licence,
+      file_count: facts[index].resource_count,
+      file_access: facts[index].file_access,
+    });
   const saved = snapshot(input);
   const json = JSON.parse(
     serializeResultExport(saved, "json", EXPORTED).content,
@@ -354,11 +363,11 @@ test("both formats keep the licence and the number of files", () => {
     if (Object.keys(card).length) expect(json.items[index]).toMatchObject(card);
     else expect(json.items[index]).not.toHaveProperty("licence");
   expect(csv.slice(2).map((row) => row.slice(16))).toEqual([
-    ["cc-by", "", "3"],
-    ["", "", "0"],
-    ["", "'=Terms of the station", "1"],
-    ["", "cc-by", "1"],
-    ["", "", ""],
+    ["cc-by", "", "3", "on_request"],
+    ["", "", "0", "none"],
+    ["", "'=Terms of the station", "1", ""],
+    ["", "cc-by", "1", "available"],
+    ["", "", "", ""],
   ]);
 });
 
@@ -702,10 +711,10 @@ test("zero-result browser files retain metadata and malformed export fields only
   await expect(exportOption(page, "JSON")).toBeDisabled();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await expect(page.locator(".results").last()).toContainText("0 筆確認符合");
-  const unavailable = page.getByText("本輪清單暫時無法下載。");
+  const unavailable = page.getByText("目前無法下載這份清單。");
   await expect(unavailable).toHaveCount(0);
   await exportMenu(page).click();
-  await expect(page.getByRole("alert")).toHaveText("本輪清單暫時無法下載。");
+  await expect(page.getByRole("alert")).toHaveText("目前無法下載這份清單。");
   await exportMenu(page).press("Escape");
   await expect(unavailable).toBeHidden();
 });
@@ -759,7 +768,7 @@ test("a failed download reports the error only after choosing a format", async (
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: "下載清單 JSON" }).press("Enter");
   await expect(page.getByRole("alert")).toHaveText(
-    "無法下載此輪清單，請稍後重試。",
+    "無法下載這份清單，請稍後再試。",
   );
   await exportMenu(page).press("Escape");
   await expect(page.getByRole("alert")).toHaveCount(0);

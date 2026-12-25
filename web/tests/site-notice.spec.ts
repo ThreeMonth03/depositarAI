@@ -55,7 +55,7 @@ async function capture(page: Page, name: string) {
 
 for (const [locale, labels] of Object.entries({
   "zh-TW": {
-    banner: "站台公告",
+    banner: "網站公告",
     kind: "預定維護",
     more: "更多",
     less: "收合",
@@ -65,7 +65,7 @@ for (const [locale, labels] of Object.entries({
   },
   en: {
     banner: "Site announcement",
-    kind: "Reduced service",
+    kind: "Some features are off",
     more: "More",
     less: "Less",
     dismiss: "Dismiss announcement",
@@ -237,7 +237,7 @@ test("dismissal survives reload only in the same tab and for the same notice", a
     route.fulfill({ json: { ...anonymousAccess, site_notice: current } }),
   );
   await page.goto("/");
-  const banner = page.getByRole("complementary", { name: "站台公告" });
+  const banner = page.getByRole("complementary", { name: "網站公告" });
   await banner.getByRole("button", { name: "關閉公告" }).click();
   await expect(banner).toHaveCount(0);
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
@@ -249,13 +249,13 @@ test("dismissal survives reload only in the same tab and for the same notice", a
   const other = await context.newPage();
   await other.goto("/");
   await expect(
-    other.getByRole("complementary", { name: "站台公告" }),
+    other.getByRole("complementary", { name: "網站公告" }),
   ).toBeVisible();
   await other.close();
 
   current = { ...future, kind: "degraded" };
   await page.reload();
-  await expect(banner).toContainText("服務降級");
+  await expect(banner).toContainText("部分功能暫停");
 });
 
 test("expiry removes the banner from an open search page", async ({ page }) => {
@@ -264,7 +264,7 @@ test("expiry removes the banner from an open search page", async ({ page }) => {
     route.fulfill({ json: { ...anonymousAccess, site_notice: notice } }),
   );
   await page.goto("/");
-  const banner = page.getByRole("complementary", { name: "站台公告" });
+  const banner = page.getByRole("complementary", { name: "網站公告" });
   await expect(banner).toBeVisible();
   await page.clock.fastForward(2 * 60 * 60 * 1000);
   await expect(banner).toHaveCount(0);

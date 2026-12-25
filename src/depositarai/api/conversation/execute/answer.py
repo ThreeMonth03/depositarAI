@@ -68,7 +68,7 @@ async def _ordered(
     if query := request.message:
         if cues.version_exclusion(query):
             followup = coded(
-                "version_excluded", "已排除可從目錄辨識的指定版本。"
+                "version_excluded", "已排除目錄中能辨識的這個版本。"
             )
         if (
             MESSAGES["value_not_answered"] in notices

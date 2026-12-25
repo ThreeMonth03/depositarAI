@@ -21,7 +21,7 @@ export type RetryQuery = {
   freshSession?: boolean;
 };
 
-export type NewAttempt = Omit<RetryQuery, "freshSession"> & {
+export type NewAttempt = Omit<RetryQuery, "freshSession" | "submission"> & {
   recoveryAttempts: readonly string[];
   searchAnyway?: string;
   retry?: RetryQuery;
@@ -35,10 +35,9 @@ export type AttemptOptions = Pick<
 
 /** What a message carries from the click to its reply. */
 export type Attempt = NewAttempt & {
+  submission?: TurnSubmission;
   // The message that it added to the page.
   id: string | null;
-  signal: AbortSignal;
-  generation: number;
   traceGeneration: number;
   session: Session | null;
 };
@@ -69,7 +68,6 @@ export function newAttempt(
     agent: retry ? retry.agent : replay ? replay.agent : agent,
     edit,
     searchAnyway,
-    submission: retry?.submission,
     recoveryAttempts: retry?.recoveryAttempts ?? [],
     retry,
     replay,
@@ -77,12 +75,12 @@ export function newAttempt(
 }
 
 export function newSubmission(
-  { text, edit, searchAnyway, agent, topK, submission }: Attempt,
+  { text, edit, searchAnyway, agent, topK, retry }: Attempt,
   version: number,
   timezone: string,
 ): TurnSubmission {
   return {
-    ...(submission ?? {
+    ...(retry?.submission ?? {
       ...(edit
         ? { edit }
         : { query: text, search_anyway: searchAnyway, agent }),

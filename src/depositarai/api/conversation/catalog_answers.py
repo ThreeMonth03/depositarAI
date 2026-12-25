@@ -39,6 +39,7 @@ from depositarai.api.shared.catalog import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.search_terms import search_terms
 from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.errors import BundleError
@@ -76,8 +77,6 @@ _TAG = re.compile(
     r"(?P<tag>\d{1,3}(?:\.\d{1,4}){0,3}[a-z]?)(?![a-z0-9])",
     re.I,
 )
-_WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
-_HAN = re.compile(r"[\u3400-\u9fff]+")
 _LEADING_LABEL = re.compile(r"^(?:\[([^]\n]+)\]|\(([^)\n]+)\)|【([^】\n]+)】)")
 
 FieldName = Literal[
@@ -222,17 +221,6 @@ async def looked_up(
 
 def _compact(value: object, limit: int):
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
-
-
-def search_terms(text: str):
-    """Return the words of a text, and each pair of Chinese characters."""
-    words = _WORD.findall(unicodedata.normalize("NFKC", text).casefold())
-    return set(words).union(
-        pair
-        for word in words
-        if _HAN.fullmatch(word)
-        for pair in (word[i : i + 2] for i in range(len(word) - 1))
-    )
 
 
 def _valid_date(match: re.Match[str]):

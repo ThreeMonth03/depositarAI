@@ -23,7 +23,7 @@ test("summarizes relevant results with citations to their cards", async ({
   await ask(page, "颱風路徑");
   const panel = overview(page);
   await expect(panel).toContainText("兩筆資料都整理了颱風路徑的觀測紀錄。");
-  await expect(panel).toContainText("詳情請看原始資料");
+  await expect(panel).toContainText("可能有誤");
   const cards = page.locator(".results").last().locator(".result-card");
   const titles = await cards.locator("h3").allInnerTexts();
   const citations = panel.locator("a.overview-cite");
@@ -84,7 +84,7 @@ for (const [device, viewport] of Object.entries({
           : "請用目前的主題幫我想一個咖啡店名",
       );
       const notice = page.locator(".turn-notice");
-      await expect(notice).toHaveText("本輪未套用新條件。");
+      await expect(notice).toHaveText("這次沒有套用新條件。");
       await expect(page.getByText("請描述你想找的公開資料集。")).toBeVisible();
       await expect(page.locator(".results")).toHaveCount(1);
       await expect(cards.locator("h3")).toHaveText(titles);
@@ -306,6 +306,79 @@ test("a source link shows its card under the other possible matches", async ({
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await citation.click();
   await expect(card).toBeInViewport();
+});
+
+for (const order of ["before", "after"] as const)
+  test(`a failed summary ${order} a follow-up offers no retry for an old version`, async ({
+    page,
+  }) => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/overview", async (route) => {
+      if (order === "after") await hold;
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "public_entry_maintenance" } },
+      });
+    });
+    try {
+      await page.goto("/");
+      const request = page.waitForRequest("**/api/overview");
+      await ask(page, "颱風路徑");
+      await request;
+      const retry = overview(page).getByRole("button", { name: "再試一次" });
+      if (order === "before") await expect(retry).toBeVisible();
+      await ask(page, "請用目前的主題幫我想一個咖啡店名");
+      await expect(page.locator(".turn-notice")).toBeVisible();
+      release();
+      await expect(overview(page)).toContainText("這次沒有 AI 摘要。");
+      await expect(retry).toHaveCount(0);
+    } finally {
+      release();
+    }
+  });
+
+test("two clicks in one task start only one overview retry", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    let calls = 0;
+    window.fetch = (input, init) => {
+      if (input === "/api/overview")
+        document.documentElement.dataset.overviews = String(++calls);
+      return original(input, init);
+    };
+  });
+  let calls = 0;
+  await page.route("**/api/overview", (route) =>
+    ++calls === 1
+      ? route.fulfill({
+          status: 503,
+          json: { error: { code: "public_entry_maintenance" } },
+        })
+      : route.fulfill({
+          json: {
+            version: 1,
+            overview: {
+              status: "ok",
+              sentences: [{ text: "颱風路徑", sources: [1] }],
+            },
+          },
+        }),
+  );
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const retry = overview(page).getByRole("button", { name: "再試一次" });
+  await expect(retry).toBeVisible();
+  await retry.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(overview(page).locator(".overview-cite")).toHaveCount(1);
+  await expect(page.locator("html")).toHaveAttribute("data-overviews", "2");
 });
 
 test("a public overview that stays busy can be retried by hand", async ({

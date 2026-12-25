@@ -128,6 +128,20 @@ test("direct help navigation serves the app while unknown and hidden routes stay
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
+test("the narrow conditions table keeps its column headings", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.goto("/help?lang=en#conditions");
+  const table = page.getByRole("table").first();
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Condition",
+    "Examples",
+  ]);
+  await expect(table.getByRole("rowheader", { name: "Period" })).toBeVisible();
+  await expect(table.locator("thead")).toHaveCSS("height", "1px");
+});
+
 test("Help qualifies filters and downloads in both languages", async ({
   page,
 }) => {

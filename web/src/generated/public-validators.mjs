@@ -13832,7 +13832,25 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"title": "Condition Status",
 				"type": "string"
 			},
-			"condition_parts": { "$ref": "#/$defs/PublicConditionParts" }
+			"condition_parts": { "$ref": "#/$defs/PublicConditionParts" },
+			"file_access": {
+				"enum": [
+					"available",
+					"on_request",
+					"none"
+				],
+				"title": "File Access",
+				"type": "string"
+			},
+			"time_relation": {
+				"enum": [
+					"covers",
+					"inside",
+					"partial"
+				],
+				"title": "Time Relation",
+				"type": "string"
+			}
 		},
 		"required": [
 			"dataset_id",
@@ -14206,6 +14224,42 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							}
 							var valid0 = true;
 						} else var valid0 = true;
+						if (valid0) {
+							if (data.process_step !== void 0) {
+								let data8 = data.process_step;
+								if (typeof data8 === "string") {
+									if (func1(data8) > 320) {
+										validate87.errors = [{
+											instancePath: instancePath + "/process_step",
+											schemaPath: "#/properties/process_step/maxLength",
+											keyword: "maxLength",
+											params: { limit: 320 },
+											message: "must NOT have more than 320 characters"
+										}];
+										return false;
+									} else if (func1(data8) < 1) {
+										validate87.errors = [{
+											instancePath: instancePath + "/process_step",
+											schemaPath: "#/properties/process_step/minLength",
+											keyword: "minLength",
+											params: { limit: 1 },
+											message: "must NOT have fewer than 1 characters"
+										}];
+										return false;
+									}
+								} else {
+									validate87.errors = [{
+										instancePath: instancePath + "/process_step",
+										schemaPath: "#/properties/process_step/type",
+										keyword: "type",
+										params: { type: "string" },
+										message: "must be string"
+									}];
+									return false;
+								}
+								var valid0 = true;
+							} else var valid0 = true;
+						}
 					}
 				}
 			}
@@ -14227,7 +14281,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"summary": true,
 			"filename_years": true,
 			"missing_links": true,
-			"duplicate_key": true
+			"duplicate_key": true,
+			"process_step": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false
@@ -15632,6 +15687,103 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																					}
 																																					var valid22 = _errs108 === errors;
 																																				} else var valid22 = true;
+																																				if (valid22) {
+																																					if (data36.matching_columns !== void 0) {
+																																						let data44 = data36.matching_columns;
+																																						const _errs110 = errors;
+																																						if (errors === _errs110) {
+																																							if (Array.isArray(data44)) {
+																																								if (data44.length > 3) {
+																																									const err39 = {
+																																										instancePath: instancePath + "/resource_context/" + i5 + "/matching_columns",
+																																										schemaPath: "#/$defs/CsvResourceContext/properties/matching_columns/maxItems",
+																																										keyword: "maxItems",
+																																										params: { limit: 3 },
+																																										message: "must NOT have more than 3 items"
+																																									};
+																																									if (vErrors === null) vErrors = [err39];
+																																									else vErrors.push(err39);
+																																									errors++;
+																																								} else if (data44.length < 1) {
+																																									const err40 = {
+																																										instancePath: instancePath + "/resource_context/" + i5 + "/matching_columns",
+																																										schemaPath: "#/$defs/CsvResourceContext/properties/matching_columns/minItems",
+																																										keyword: "minItems",
+																																										params: { limit: 1 },
+																																										message: "must NOT have fewer than 1 items"
+																																									};
+																																									if (vErrors === null) vErrors = [err40];
+																																									else vErrors.push(err40);
+																																									errors++;
+																																								} else {
+																																									const len7 = data44.length;
+																																									for (let i7 = 0; i7 < len7; i7++) {
+																																										let data45 = data44[i7];
+																																										const _errs112 = errors;
+																																										if (!(typeof data45 == "number" && !(data45 % 1) && !isNaN(data45) && isFinite(data45))) {
+																																											const err41 = {
+																																												instancePath: instancePath + "/resource_context/" + i5 + "/matching_columns/" + i7,
+																																												schemaPath: "#/$defs/CsvResourceContext/properties/matching_columns/items/type",
+																																												keyword: "type",
+																																												params: { type: "integer" },
+																																												message: "must be integer"
+																																											};
+																																											if (vErrors === null) vErrors = [err41];
+																																											else vErrors.push(err41);
+																																											errors++;
+																																										}
+																																										if (errors === _errs112) {
+																																											if (typeof data45 == "number" && isFinite(data45)) {
+																																												if (data45 > 31 || isNaN(data45)) {
+																																													const err42 = {
+																																														instancePath: instancePath + "/resource_context/" + i5 + "/matching_columns/" + i7,
+																																														schemaPath: "#/$defs/CsvResourceContext/properties/matching_columns/items/maximum",
+																																														keyword: "maximum",
+																																														params: {
+																																															comparison: "<=",
+																																															limit: 31
+																																														},
+																																														message: "must be <= 31"
+																																													};
+																																													if (vErrors === null) vErrors = [err42];
+																																													else vErrors.push(err42);
+																																													errors++;
+																																												} else if (data45 < 0 || isNaN(data45)) {
+																																													const err43 = {
+																																														instancePath: instancePath + "/resource_context/" + i5 + "/matching_columns/" + i7,
+																																														schemaPath: "#/$defs/CsvResourceContext/properties/matching_columns/items/minimum",
+																																														keyword: "minimum",
+																																														params: {
+																																															comparison: ">=",
+																																															limit: 0
+																																														},
+																																														message: "must be >= 0"
+																																													};
+																																													if (vErrors === null) vErrors = [err43];
+																																													else vErrors.push(err43);
+																																													errors++;
+																																												}
+																																											}
+																																										}
+																																										if (!(_errs112 === errors)) break;
+																																									}
+																																								}
+																																							} else {
+																																								const err44 = {
+																																									instancePath: instancePath + "/resource_context/" + i5 + "/matching_columns",
+																																									schemaPath: "#/$defs/CsvResourceContext/properties/matching_columns/type",
+																																									keyword: "type",
+																																									params: { type: "array" },
+																																									message: "must be array"
+																																								};
+																																								if (vErrors === null) vErrors = [err44];
+																																								else vErrors.push(err44);
+																																								errors++;
+																																							}
+																																						}
+																																						var valid22 = _errs110 === errors;
+																																					} else var valid22 = true;
+																																				}
 																																			}
 																																		}
 																																	}
@@ -15639,15 +15791,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																															}
 																														}
 																													} else {
-																														const err39 = {
+																														const err45 = {
 																															instancePath: instancePath + "/resource_context/" + i5,
 																															schemaPath: "#/$defs/CsvResourceContext/type",
 																															keyword: "type",
 																															params: { type: "object" },
 																															message: "must be object"
 																														};
-																														if (vErrors === null) vErrors = [err39];
-																														else vErrors.push(err39);
+																														if (vErrors === null) vErrors = [err45];
+																														else vErrors.push(err45);
 																														errors++;
 																													}
 																												}
@@ -15661,246 +15813,247 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																													props1.resource_id = true;
 																													props1.columns = true;
 																													props1.excerpt = true;
+																													props1.matching_columns = true;
 																												}
-																												const _errs110 = errors;
+																												const _errs114 = errors;
 																												if (errors === errors) {
 																													if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
 																														let missing7;
 																														if (data36.name === void 0 && (missing7 = "name") || data36.format === void 0 && (missing7 = "format") || data36.url === void 0 && (missing7 = "url") || data36.resource_id === void 0 && (missing7 = "resource_id") || data36.columns === void 0 && (missing7 = "columns") || data36.excerpt === void 0 && (missing7 = "excerpt")) {
-																															const err40 = {
+																															const err46 = {
 																																instancePath: instancePath + "/resource_context/" + i5,
 																																schemaPath: "#/$defs/PdfResourceContext/required",
 																																keyword: "required",
 																																params: { missingProperty: missing7 },
 																																message: "must have required property '" + missing7 + "'"
 																															};
-																															if (vErrors === null) vErrors = [err40];
-																															else vErrors.push(err40);
+																															if (vErrors === null) vErrors = [err46];
+																															else vErrors.push(err46);
 																															errors++;
 																														} else {
 																															if (data36.name !== void 0) {
-																																let data44 = data36.name;
-																																const _errs113 = errors;
-																																if (errors === _errs113) {
-																																	if (typeof data44 === "string") {
-																																		if (func1(data44) > 160) {
-																																			const err41 = {
+																																let data46 = data36.name;
+																																const _errs117 = errors;
+																																if (errors === _errs117) {
+																																	if (typeof data46 === "string") {
+																																		if (func1(data46) > 160) {
+																																			const err47 = {
 																																				instancePath: instancePath + "/resource_context/" + i5 + "/name",
 																																				schemaPath: "#/$defs/PdfResourceContext/properties/name/maxLength",
 																																				keyword: "maxLength",
 																																				params: { limit: 160 },
 																																				message: "must NOT have more than 160 characters"
 																																			};
-																																			if (vErrors === null) vErrors = [err41];
-																																			else vErrors.push(err41);
+																																			if (vErrors === null) vErrors = [err47];
+																																			else vErrors.push(err47);
 																																			errors++;
 																																		}
 																																	} else {
-																																		const err42 = {
+																																		const err48 = {
 																																			instancePath: instancePath + "/resource_context/" + i5 + "/name",
 																																			schemaPath: "#/$defs/PdfResourceContext/properties/name/type",
 																																			keyword: "type",
 																																			params: { type: "string" },
 																																			message: "must be string"
 																																		};
-																																		if (vErrors === null) vErrors = [err42];
-																																		else vErrors.push(err42);
+																																		if (vErrors === null) vErrors = [err48];
+																																		else vErrors.push(err48);
 																																		errors++;
 																																	}
 																																}
-																																var valid25 = _errs113 === errors;
-																															} else var valid25 = true;
-																															if (valid25) {
+																																var valid26 = _errs117 === errors;
+																															} else var valid26 = true;
+																															if (valid26) {
 																																if (data36.format !== void 0) {
-																																	let data45 = data36.format;
-																																	const _errs115 = errors;
-																																	if (typeof data45 !== "string") {
-																																		const err43 = {
+																																	let data47 = data36.format;
+																																	const _errs119 = errors;
+																																	if (typeof data47 !== "string") {
+																																		const err49 = {
 																																			instancePath: instancePath + "/resource_context/" + i5 + "/format",
 																																			schemaPath: "#/$defs/PdfResourceContext/properties/format/type",
 																																			keyword: "type",
 																																			params: { type: "string" },
 																																			message: "must be string"
 																																		};
-																																		if (vErrors === null) vErrors = [err43];
-																																		else vErrors.push(err43);
+																																		if (vErrors === null) vErrors = [err49];
+																																		else vErrors.push(err49);
 																																		errors++;
 																																	}
-																																	if ("PDF" !== data45) {
-																																		const err44 = {
+																																	if ("PDF" !== data47) {
+																																		const err50 = {
 																																			instancePath: instancePath + "/resource_context/" + i5 + "/format",
 																																			schemaPath: "#/$defs/PdfResourceContext/properties/format/const",
 																																			keyword: "const",
 																																			params: { allowedValue: "PDF" },
 																																			message: "must be equal to constant"
 																																		};
-																																		if (vErrors === null) vErrors = [err44];
-																																		else vErrors.push(err44);
+																																		if (vErrors === null) vErrors = [err50];
+																																		else vErrors.push(err50);
 																																		errors++;
 																																	}
-																																	var valid25 = _errs115 === errors;
-																																} else var valid25 = true;
-																																if (valid25) {
+																																	var valid26 = _errs119 === errors;
+																																} else var valid26 = true;
+																																if (valid26) {
 																																	if (data36.url !== void 0) {
-																																		let data46 = data36.url;
-																																		const _errs117 = errors;
-																																		if (errors === _errs117) {
-																																			if (typeof data46 === "string") {
-																																				if (func1(data46) > 2048) {
-																																					const err45 = {
+																																		let data48 = data36.url;
+																																		const _errs121 = errors;
+																																		if (errors === _errs121) {
+																																			if (typeof data48 === "string") {
+																																				if (func1(data48) > 2048) {
+																																					const err51 = {
 																																						instancePath: instancePath + "/resource_context/" + i5 + "/url",
 																																						schemaPath: "#/$defs/PdfResourceContext/properties/url/maxLength",
 																																						keyword: "maxLength",
 																																						params: { limit: 2048 },
 																																						message: "must NOT have more than 2048 characters"
 																																					};
-																																					if (vErrors === null) vErrors = [err45];
-																																					else vErrors.push(err45);
+																																					if (vErrors === null) vErrors = [err51];
+																																					else vErrors.push(err51);
 																																					errors++;
 																																				}
 																																			} else {
-																																				const err46 = {
+																																				const err52 = {
 																																					instancePath: instancePath + "/resource_context/" + i5 + "/url",
 																																					schemaPath: "#/$defs/PdfResourceContext/properties/url/type",
 																																					keyword: "type",
 																																					params: { type: "string" },
 																																					message: "must be string"
 																																				};
-																																				if (vErrors === null) vErrors = [err46];
-																																				else vErrors.push(err46);
+																																				if (vErrors === null) vErrors = [err52];
+																																				else vErrors.push(err52);
 																																				errors++;
 																																			}
 																																		}
-																																		var valid25 = _errs117 === errors;
-																																	} else var valid25 = true;
-																																	if (valid25) {
+																																		var valid26 = _errs121 === errors;
+																																	} else var valid26 = true;
+																																	if (valid26) {
 																																		if (data36.resource_id !== void 0) {
-																																			let data47 = data36.resource_id;
-																																			const _errs119 = errors;
-																																			if (errors === _errs119) {
-																																				if (typeof data47 === "string") {
-																																					if (!pattern20.test(data47)) {
-																																						const err47 = {
+																																			let data49 = data36.resource_id;
+																																			const _errs123 = errors;
+																																			if (errors === _errs123) {
+																																				if (typeof data49 === "string") {
+																																					if (!pattern20.test(data49)) {
+																																						const err53 = {
 																																							instancePath: instancePath + "/resource_context/" + i5 + "/resource_id",
 																																							schemaPath: "#/$defs/PdfResourceContext/properties/resource_id/pattern",
 																																							keyword: "pattern",
 																																							params: { pattern: "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$" },
 																																							message: "must match pattern \"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$\""
 																																						};
-																																						if (vErrors === null) vErrors = [err47];
-																																						else vErrors.push(err47);
+																																						if (vErrors === null) vErrors = [err53];
+																																						else vErrors.push(err53);
 																																						errors++;
 																																					}
 																																				} else {
-																																					const err48 = {
+																																					const err54 = {
 																																						instancePath: instancePath + "/resource_context/" + i5 + "/resource_id",
 																																						schemaPath: "#/$defs/PdfResourceContext/properties/resource_id/type",
 																																						keyword: "type",
 																																						params: { type: "string" },
 																																						message: "must be string"
 																																					};
-																																					if (vErrors === null) vErrors = [err48];
-																																					else vErrors.push(err48);
+																																					if (vErrors === null) vErrors = [err54];
+																																					else vErrors.push(err54);
 																																					errors++;
 																																				}
 																																			}
-																																			var valid25 = _errs119 === errors;
-																																		} else var valid25 = true;
-																																		if (valid25) {
+																																			var valid26 = _errs123 === errors;
+																																		} else var valid26 = true;
+																																		if (valid26) {
 																																			if (data36.columns !== void 0) {
-																																				let data48 = data36.columns;
-																																				const _errs121 = errors;
-																																				if (errors === _errs121) {
-																																					if (Array.isArray(data48)) {
-																																						if (data48.length > 0) {
-																																							const err49 = {
+																																				let data50 = data36.columns;
+																																				const _errs125 = errors;
+																																				if (errors === _errs125) {
+																																					if (Array.isArray(data50)) {
+																																						if (data50.length > 0) {
+																																							const err55 = {
 																																								instancePath: instancePath + "/resource_context/" + i5 + "/columns",
 																																								schemaPath: "#/$defs/PdfResourceContext/properties/columns/maxItems",
 																																								keyword: "maxItems",
 																																								params: { limit: 0 },
 																																								message: "must NOT have more than 0 items"
 																																							};
-																																							if (vErrors === null) vErrors = [err49];
-																																							else vErrors.push(err49);
+																																							if (vErrors === null) vErrors = [err55];
+																																							else vErrors.push(err55);
 																																							errors++;
 																																						} else {
-																																							const len7 = data48.length;
-																																							for (let i7 = 0; i7 < len7; i7++) {
-																																								const _errs123 = errors;
-																																								if (typeof data48[i7] !== "string") {
-																																									const err50 = {
-																																										instancePath: instancePath + "/resource_context/" + i5 + "/columns/" + i7,
+																																							const len8 = data50.length;
+																																							for (let i8 = 0; i8 < len8; i8++) {
+																																								const _errs127 = errors;
+																																								if (typeof data50[i8] !== "string") {
+																																									const err56 = {
+																																										instancePath: instancePath + "/resource_context/" + i5 + "/columns/" + i8,
 																																										schemaPath: "#/$defs/PdfResourceContext/properties/columns/items/type",
 																																										keyword: "type",
 																																										params: { type: "string" },
 																																										message: "must be string"
 																																									};
-																																									if (vErrors === null) vErrors = [err50];
-																																									else vErrors.push(err50);
+																																									if (vErrors === null) vErrors = [err56];
+																																									else vErrors.push(err56);
 																																									errors++;
 																																								}
-																																								if (!(_errs123 === errors)) break;
+																																								if (!(_errs127 === errors)) break;
 																																							}
 																																						}
 																																					} else {
-																																						const err51 = {
+																																						const err57 = {
 																																							instancePath: instancePath + "/resource_context/" + i5 + "/columns",
 																																							schemaPath: "#/$defs/PdfResourceContext/properties/columns/type",
 																																							keyword: "type",
 																																							params: { type: "array" },
 																																							message: "must be array"
 																																						};
-																																						if (vErrors === null) vErrors = [err51];
-																																						else vErrors.push(err51);
+																																						if (vErrors === null) vErrors = [err57];
+																																						else vErrors.push(err57);
 																																						errors++;
 																																					}
 																																				}
-																																				var valid25 = _errs121 === errors;
-																																			} else var valid25 = true;
-																																			if (valid25) {
+																																				var valid26 = _errs125 === errors;
+																																			} else var valid26 = true;
+																																			if (valid26) {
 																																				if (data36.excerpt !== void 0) {
-																																					let data50 = data36.excerpt;
-																																					const _errs125 = errors;
-																																					if (errors === _errs125) {
-																																						if (typeof data50 === "string") {
-																																							if (func1(data50) > 320) {
-																																								const err52 = {
+																																					let data52 = data36.excerpt;
+																																					const _errs129 = errors;
+																																					if (errors === _errs129) {
+																																						if (typeof data52 === "string") {
+																																							if (func1(data52) > 320) {
+																																								const err58 = {
 																																									instancePath: instancePath + "/resource_context/" + i5 + "/excerpt",
 																																									schemaPath: "#/$defs/PdfResourceContext/properties/excerpt/maxLength",
 																																									keyword: "maxLength",
 																																									params: { limit: 320 },
 																																									message: "must NOT have more than 320 characters"
 																																								};
-																																								if (vErrors === null) vErrors = [err52];
-																																								else vErrors.push(err52);
+																																								if (vErrors === null) vErrors = [err58];
+																																								else vErrors.push(err58);
 																																								errors++;
-																																							} else if (!pattern6.test(data50)) {
-																																								const err53 = {
+																																							} else if (!pattern6.test(data52)) {
+																																								const err59 = {
 																																									instancePath: instancePath + "/resource_context/" + i5 + "/excerpt",
 																																									schemaPath: "#/$defs/PdfResourceContext/properties/excerpt/pattern",
 																																									keyword: "pattern",
 																																									params: { pattern: "\\S" },
 																																									message: "must match pattern \"\\S\""
 																																								};
-																																								if (vErrors === null) vErrors = [err53];
-																																								else vErrors.push(err53);
+																																								if (vErrors === null) vErrors = [err59];
+																																								else vErrors.push(err59);
 																																								errors++;
 																																							}
 																																						} else {
-																																							const err54 = {
+																																							const err60 = {
 																																								instancePath: instancePath + "/resource_context/" + i5 + "/excerpt",
 																																								schemaPath: "#/$defs/PdfResourceContext/properties/excerpt/type",
 																																								keyword: "type",
 																																								params: { type: "string" },
 																																								message: "must be string"
 																																							};
-																																							if (vErrors === null) vErrors = [err54];
-																																							else vErrors.push(err54);
+																																							if (vErrors === null) vErrors = [err60];
+																																							else vErrors.push(err60);
 																																							errors++;
 																																						}
 																																					}
-																																					var valid25 = _errs125 === errors;
-																																				} else var valid25 = true;
+																																					var valid26 = _errs129 === errors;
+																																				} else var valid26 = true;
 																																			}
 																																		}
 																																	}
@@ -15908,19 +16061,19 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																															}
 																														}
 																													} else {
-																														const err55 = {
+																														const err61 = {
 																															instancePath: instancePath + "/resource_context/" + i5,
 																															schemaPath: "#/$defs/PdfResourceContext/type",
 																															keyword: "type",
 																															params: { type: "object" },
 																															message: "must be object"
 																														};
-																														if (vErrors === null) vErrors = [err55];
-																														else vErrors.push(err55);
+																														if (vErrors === null) vErrors = [err61];
+																														else vErrors.push(err61);
 																														errors++;
 																													}
 																												}
-																												var _valid3 = _errs110 === errors;
+																												var _valid3 = _errs114 === errors;
 																												valid20 = valid20 || _valid3;
 																												if (_valid3) {
 																													if (props1 !== true) {
@@ -15934,15 +16087,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																													}
 																												}
 																												if (!valid20) {
-																													const err56 = {
+																													const err62 = {
 																														instancePath: instancePath + "/resource_context/" + i5,
 																														schemaPath: "#/properties/resource_context/items/anyOf",
 																														keyword: "anyOf",
 																														params: {},
 																														message: "must match a schema in anyOf"
 																													};
-																													if (vErrors === null) vErrors = [err56];
-																													else vErrors.push(err56);
+																													if (vErrors === null) vErrors = [err62];
+																													else vErrors.push(err62);
 																													errors++;
 																													validate86.errors = vErrors;
 																													return false;
@@ -15971,9 +16124,9 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																							} else var valid0 = true;
 																							if (valid0) {
 																								if (data.condition_status !== void 0) {
-																									let data51 = data.condition_status;
-																									const _errs127 = errors;
-																									if (typeof data51 !== "string") {
+																									let data53 = data.condition_status;
+																									const _errs131 = errors;
+																									if (typeof data53 !== "string") {
 																										validate86.errors = [{
 																											instancePath: instancePath + "/condition_status",
 																											schemaPath: "#/properties/condition_status/type",
@@ -15983,7 +16136,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																										}];
 																										return false;
 																									}
-																									if (!(data51 === "match" || data51 === "unknown" || data51 === "not_checked")) {
+																									if (!(data53 === "match" || data53 === "unknown" || data53 === "not_checked")) {
 																										validate86.errors = [{
 																											instancePath: instancePath + "/condition_status",
 																											schemaPath: "#/properties/condition_status/enum",
@@ -15993,18 +16146,18 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																										}];
 																										return false;
 																									}
-																									var valid0 = _errs127 === errors;
+																									var valid0 = _errs131 === errors;
 																								} else var valid0 = true;
 																								if (valid0) {
 																									if (data.condition_parts !== void 0) {
-																										let data52 = data.condition_parts;
-																										const _errs129 = errors;
+																										let data54 = data.condition_parts;
+																										const _errs133 = errors;
 																										if (errors === errors) {
-																											if (data52 && typeof data52 == "object" && !Array.isArray(data52)) {
-																												if (data52.place !== void 0) {
-																													let data53 = data52.place;
-																													const _errs132 = errors;
-																													if (typeof data53 !== "string") {
+																											if (data54 && typeof data54 == "object" && !Array.isArray(data54)) {
+																												if (data54.place !== void 0) {
+																													let data55 = data54.place;
+																													const _errs136 = errors;
+																													if (typeof data55 !== "string") {
 																														validate86.errors = [{
 																															instancePath: instancePath + "/condition_parts/place",
 																															schemaPath: "#/$defs/PublicConditionParts/properties/place/type",
@@ -16014,7 +16167,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																														}];
 																														return false;
 																													}
-																													if (!(data53 === "match" || data53 === "unknown")) {
+																													if (!(data55 === "match" || data55 === "unknown")) {
 																														validate86.errors = [{
 																															instancePath: instancePath + "/condition_parts/place",
 																															schemaPath: "#/$defs/PublicConditionParts/properties/place/enum",
@@ -16024,13 +16177,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																														}];
 																														return false;
 																													}
-																													var valid28 = _errs132 === errors;
-																												} else var valid28 = true;
-																												if (valid28) {
-																													if (data52.time !== void 0) {
-																														let data54 = data52.time;
-																														const _errs134 = errors;
-																														if (typeof data54 !== "string") {
+																													var valid29 = _errs136 === errors;
+																												} else var valid29 = true;
+																												if (valid29) {
+																													if (data54.time !== void 0) {
+																														let data56 = data54.time;
+																														const _errs138 = errors;
+																														if (typeof data56 !== "string") {
 																															validate86.errors = [{
 																																instancePath: instancePath + "/condition_parts/time",
 																																schemaPath: "#/$defs/PublicConditionParts/properties/time/type",
@@ -16040,7 +16193,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																															}];
 																															return false;
 																														}
-																														if (!(data54 === "match" || data54 === "unknown")) {
+																														if (!(data56 === "match" || data56 === "unknown")) {
 																															validate86.errors = [{
 																																instancePath: instancePath + "/condition_parts/time",
 																																schemaPath: "#/$defs/PublicConditionParts/properties/time/enum",
@@ -16050,13 +16203,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																															}];
 																															return false;
 																														}
-																														var valid28 = _errs134 === errors;
-																													} else var valid28 = true;
-																													if (valid28) {
-																														if (data52.formats !== void 0) {
-																															let data55 = data52.formats;
-																															const _errs136 = errors;
-																															if (typeof data55 !== "string") {
+																														var valid29 = _errs138 === errors;
+																													} else var valid29 = true;
+																													if (valid29) {
+																														if (data54.formats !== void 0) {
+																															let data57 = data54.formats;
+																															const _errs140 = errors;
+																															if (typeof data57 !== "string") {
 																																validate86.errors = [{
 																																	instancePath: instancePath + "/condition_parts/formats",
 																																	schemaPath: "#/$defs/PublicConditionParts/properties/formats/type",
@@ -16066,7 +16219,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																}];
 																																return false;
 																															}
-																															if (!(data55 === "match" || data55 === "unknown")) {
+																															if (!(data57 === "match" || data57 === "unknown")) {
 																																validate86.errors = [{
 																																	instancePath: instancePath + "/condition_parts/formats",
 																																	schemaPath: "#/$defs/PublicConditionParts/properties/formats/enum",
@@ -16076,13 +16229,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																}];
 																																return false;
 																															}
-																															var valid28 = _errs136 === errors;
-																														} else var valid28 = true;
-																														if (valid28) {
-																															if (data52.extensions !== void 0) {
-																																let data56 = data52.extensions;
-																																const _errs138 = errors;
-																																if (typeof data56 !== "string") {
+																															var valid29 = _errs140 === errors;
+																														} else var valid29 = true;
+																														if (valid29) {
+																															if (data54.extensions !== void 0) {
+																																let data58 = data54.extensions;
+																																const _errs142 = errors;
+																																if (typeof data58 !== "string") {
 																																	validate86.errors = [{
 																																		instancePath: instancePath + "/condition_parts/extensions",
 																																		schemaPath: "#/$defs/PublicConditionParts/properties/extensions/type",
@@ -16092,7 +16245,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																	}];
 																																	return false;
 																																}
-																																if (!(data56 === "match" || data56 === "unknown")) {
+																																if (!(data58 === "match" || data58 === "unknown")) {
 																																	validate86.errors = [{
 																																		instancePath: instancePath + "/condition_parts/extensions",
 																																		schemaPath: "#/$defs/PublicConditionParts/properties/extensions/enum",
@@ -16102,13 +16255,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																	}];
 																																	return false;
 																																}
-																																var valid28 = _errs138 === errors;
-																															} else var valid28 = true;
-																															if (valid28) {
-																																if (data52.publisher !== void 0) {
-																																	let data57 = data52.publisher;
-																																	const _errs140 = errors;
-																																	if (typeof data57 !== "string") {
+																																var valid29 = _errs142 === errors;
+																															} else var valid29 = true;
+																															if (valid29) {
+																																if (data54.publisher !== void 0) {
+																																	let data59 = data54.publisher;
+																																	const _errs144 = errors;
+																																	if (typeof data59 !== "string") {
 																																		validate86.errors = [{
 																																			instancePath: instancePath + "/condition_parts/publisher",
 																																			schemaPath: "#/$defs/PublicConditionParts/properties/publisher/type",
@@ -16118,7 +16271,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																		}];
 																																		return false;
 																																	}
-																																	if (!(data57 === "match" || data57 === "unknown")) {
+																																	if (!(data59 === "match" || data59 === "unknown")) {
 																																		validate86.errors = [{
 																																			instancePath: instancePath + "/condition_parts/publisher",
 																																			schemaPath: "#/$defs/PublicConditionParts/properties/publisher/enum",
@@ -16128,13 +16281,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																		}];
 																																		return false;
 																																	}
-																																	var valid28 = _errs140 === errors;
-																																} else var valid28 = true;
-																																if (valid28) {
-																																	if (data52.data_type !== void 0) {
-																																		let data58 = data52.data_type;
-																																		const _errs142 = errors;
-																																		if (typeof data58 !== "string") {
+																																	var valid29 = _errs144 === errors;
+																																} else var valid29 = true;
+																																if (valid29) {
+																																	if (data54.data_type !== void 0) {
+																																		let data60 = data54.data_type;
+																																		const _errs146 = errors;
+																																		if (typeof data60 !== "string") {
 																																			validate86.errors = [{
 																																				instancePath: instancePath + "/condition_parts/data_type",
 																																				schemaPath: "#/$defs/PublicConditionParts/properties/data_type/type",
@@ -16144,7 +16297,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																			}];
 																																			return false;
 																																		}
-																																		if (!(data58 === "match" || data58 === "unknown")) {
+																																		if (!(data60 === "match" || data60 === "unknown")) {
 																																			validate86.errors = [{
 																																				instancePath: instancePath + "/condition_parts/data_type",
 																																				schemaPath: "#/$defs/PublicConditionParts/properties/data_type/enum",
@@ -16154,13 +16307,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																			}];
 																																			return false;
 																																		}
-																																		var valid28 = _errs142 === errors;
-																																	} else var valid28 = true;
-																																	if (valid28) {
-																																		if (data52.language !== void 0) {
-																																			let data59 = data52.language;
-																																			const _errs144 = errors;
-																																			if (typeof data59 !== "string") {
+																																		var valid29 = _errs146 === errors;
+																																	} else var valid29 = true;
+																																	if (valid29) {
+																																		if (data54.language !== void 0) {
+																																			let data61 = data54.language;
+																																			const _errs148 = errors;
+																																			if (typeof data61 !== "string") {
 																																				validate86.errors = [{
 																																					instancePath: instancePath + "/condition_parts/language",
 																																					schemaPath: "#/$defs/PublicConditionParts/properties/language/type",
@@ -16170,7 +16323,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																				}];
 																																				return false;
 																																			}
-																																			if (!(data59 === "match" || data59 === "unknown")) {
+																																			if (!(data61 === "match" || data61 === "unknown")) {
 																																				validate86.errors = [{
 																																					instancePath: instancePath + "/condition_parts/language",
 																																					schemaPath: "#/$defs/PublicConditionParts/properties/language/enum",
@@ -16180,13 +16333,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																				}];
 																																				return false;
 																																			}
-																																			var valid28 = _errs144 === errors;
-																																		} else var valid28 = true;
-																																		if (valid28) {
-																																			if (data52.licence !== void 0) {
-																																				let data60 = data52.licence;
-																																				const _errs146 = errors;
-																																				if (typeof data60 !== "string") {
+																																			var valid29 = _errs148 === errors;
+																																		} else var valid29 = true;
+																																		if (valid29) {
+																																			if (data54.licence !== void 0) {
+																																				let data62 = data54.licence;
+																																				const _errs150 = errors;
+																																				if (typeof data62 !== "string") {
 																																					validate86.errors = [{
 																																						instancePath: instancePath + "/condition_parts/licence",
 																																						schemaPath: "#/$defs/PublicConditionParts/properties/licence/type",
@@ -16196,7 +16349,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																					}];
 																																					return false;
 																																				}
-																																				if (!(data60 === "match" || data60 === "unknown")) {
+																																				if (!(data62 === "match" || data62 === "unknown")) {
 																																					validate86.errors = [{
 																																						instancePath: instancePath + "/condition_parts/licence",
 																																						schemaPath: "#/$defs/PublicConditionParts/properties/licence/enum",
@@ -16206,13 +16359,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																					}];
 																																					return false;
 																																				}
-																																				var valid28 = _errs146 === errors;
-																																			} else var valid28 = true;
-																																			if (valid28) {
-																																				if (data52.file_access !== void 0) {
-																																					let data61 = data52.file_access;
-																																					const _errs148 = errors;
-																																					if (typeof data61 !== "string") {
+																																				var valid29 = _errs150 === errors;
+																																			} else var valid29 = true;
+																																			if (valid29) {
+																																				if (data54.file_access !== void 0) {
+																																					let data63 = data54.file_access;
+																																					const _errs152 = errors;
+																																					if (typeof data63 !== "string") {
 																																						validate86.errors = [{
 																																							instancePath: instancePath + "/condition_parts/file_access",
 																																							schemaPath: "#/$defs/PublicConditionParts/properties/file_access/type",
@@ -16222,7 +16375,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																						}];
 																																						return false;
 																																					}
-																																					if (!(data61 === "match" || data61 === "unknown")) {
+																																					if (!(data63 === "match" || data63 === "unknown")) {
 																																						validate86.errors = [{
 																																							instancePath: instancePath + "/condition_parts/file_access",
 																																							schemaPath: "#/$defs/PublicConditionParts/properties/file_access/enum",
@@ -16232,8 +16385,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																						}];
 																																						return false;
 																																					}
-																																					var valid28 = _errs148 === errors;
-																																				} else var valid28 = true;
+																																					var valid29 = _errs152 === errors;
+																																				} else var valid29 = true;
 																																			}
 																																		}
 																																	}
@@ -16253,8 +16406,62 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																												return false;
 																											}
 																										}
-																										var valid0 = _errs129 === errors;
+																										var valid0 = _errs133 === errors;
 																									} else var valid0 = true;
+																									if (valid0) {
+																										if (data.file_access !== void 0) {
+																											let data64 = data.file_access;
+																											const _errs154 = errors;
+																											if (typeof data64 !== "string") {
+																												validate86.errors = [{
+																													instancePath: instancePath + "/file_access",
+																													schemaPath: "#/properties/file_access/type",
+																													keyword: "type",
+																													params: { type: "string" },
+																													message: "must be string"
+																												}];
+																												return false;
+																											}
+																											if (!(data64 === "available" || data64 === "on_request" || data64 === "none")) {
+																												validate86.errors = [{
+																													instancePath: instancePath + "/file_access",
+																													schemaPath: "#/properties/file_access/enum",
+																													keyword: "enum",
+																													params: { allowedValues: schema125.properties.file_access.enum },
+																													message: "must be equal to one of the allowed values"
+																												}];
+																												return false;
+																											}
+																											var valid0 = _errs154 === errors;
+																										} else var valid0 = true;
+																										if (valid0) {
+																											if (data.time_relation !== void 0) {
+																												let data65 = data.time_relation;
+																												const _errs156 = errors;
+																												if (typeof data65 !== "string") {
+																													validate86.errors = [{
+																														instancePath: instancePath + "/time_relation",
+																														schemaPath: "#/properties/time_relation/type",
+																														keyword: "type",
+																														params: { type: "string" },
+																														message: "must be string"
+																													}];
+																													return false;
+																												}
+																												if (!(data65 === "covers" || data65 === "inside" || data65 === "partial")) {
+																													validate86.errors = [{
+																														instancePath: instancePath + "/time_relation",
+																														schemaPath: "#/properties/time_relation/enum",
+																														keyword: "enum",
+																														params: { allowedValues: schema125.properties.time_relation.enum },
+																														message: "must be equal to one of the allowed values"
+																													}];
+																													return false;
+																												}
+																												var valid0 = _errs156 === errors;
+																											} else var valid0 = true;
+																										}
+																									}
 																								}
 																							}
 																						}
@@ -16312,7 +16519,9 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"matched_resources": true,
 			"resource_context": true,
 			"condition_status": true,
-			"condition_parts": true
+			"condition_parts": true,
+			"file_access": true,
+			"time_relation": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false

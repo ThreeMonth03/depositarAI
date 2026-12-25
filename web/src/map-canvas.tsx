@@ -21,7 +21,8 @@ const panOffsets: Record<string, [number, number]> = {
 const highlight = {
   className: "map-selection",
   weight: 2,
-  fillOpacity: 0.24,
+  // Keep the zoom border and the underlying boundaries legible over water.
+  fillOpacity: 0.08,
 };
 type GeometryGroup = FeatureCollection<Geometry, { name: string }>;
 

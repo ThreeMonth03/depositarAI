@@ -3999,6 +3999,7 @@ class TransportTests(unittest.TestCase):
                 "url": dataset_url
                 + "/resource/11111111-1111-4111-8111-111111111111",
                 "columns": ["觀測日期", "氣溫"],
+                "matching_columns": [1],
                 "excerpt": "",
             },
             {

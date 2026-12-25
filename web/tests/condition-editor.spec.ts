@@ -287,7 +287,7 @@ for (const { name, width, height } of languageViewports) {
     expect(unknown).not.toHaveProperty("language");
     expect(unknown).not.toHaveProperty("inferred_language");
     await expect(tags("Station 42").locator(".dataset-chip")).toHaveText([
-      "地點待確認",
+      "地區待確認",
       ...unknown!.resource_formats,
     ]);
     await page.screenshot({
@@ -661,7 +661,7 @@ test("the toolbar combines flat format groups with one ordered time interval", a
   const result = await apply(page);
   expectTime(result, "2024");
   expectFormats(result, ["CSV", "JSON"], []);
-  const applied = page.getByRole("group", { name: "本輪搜尋條件" }).last();
+  const applied = page.getByRole("group", { name: "這次的搜尋條件" }).last();
   await expect(applied.getByText("且", { exact: true })).toBeVisible();
   await expect(byName(page, "修改條件：CSV 或 JSON")).toBeVisible();
   await byName(page, "時間").click();
@@ -1111,6 +1111,15 @@ for (const [device, viewport] of Object.entries({
       `${publisher} 1 筆`,
     );
     await capture(page, `${device}-long-publisher`, toolbar(page));
+    await longRow.getByRole("checkbox").focus();
+    const label = longRow.locator("span").first();
+    await expect(label).toHaveCSS("overflow", "visible");
+    expect(
+      await label.evaluate((text) => text.scrollHeight <= text.clientHeight),
+    ).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(rows.nth(1).getByRole("checkbox")).toBeFocused();
+    await expect(label).toHaveCSS("overflow", "hidden");
   });
 
   for (const colorScheme of ["light", "dark"] as const) {
@@ -1123,7 +1132,7 @@ for (const [device, viewport] of Object.entries({
       await openList(page, "發布者");
       const editor = toolbar(page).getByRole("form");
       const status = editor.getByRole("status");
-      const message = "目錄條件合計超過 3,500 位元組，請減少選取的標籤。";
+      const message = "選取的條件太多，請移除幾項。";
       await expect(status).toHaveText("");
       await expect(status).toHaveAttribute("aria-atomic", "true");
       const mountedStatus = await status.elementHandle();

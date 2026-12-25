@@ -58,11 +58,11 @@ const notices: NoticeCatalog = {
   calendar_converted: ({ value, date }) =>
     `Converted “${value}” to the Gregorian date ${date}.`,
   ambiguous_place: ({ value, options }) =>
-    `“${value || "This area"}” can mean ${options.join(", ")}. Choose an area from the location menu.`,
+    `“${value || "This area"}” can mean ${options.join(", ")}. Choose one from the Area menu.`,
   degraded: () =>
-    "Search is busy. I searched using your original words without new filters or an AI summary. Use the filter bar to apply filters.",
+    "Search is busy. This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
   plan_unavailable: () =>
-    "I searched using your original words without new filters or an AI summary. Use the filter bar to apply filters.",
+    "This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
   file_contents_unavailable: () =>
     "I can’t read or calculate values from the files. Open the dataset to view the original files.",
   preference_unapplied: () =>
@@ -101,14 +101,28 @@ const en = (site: string, siteTitle: string): Messages => ({
     `${String(count)}\u00a0${count === 1 ? "file" : "files"}`,
   resultFiles: "Dataset files",
   datasetInfo: "Dataset information",
+  comparison: {
+    select: "Compare",
+    choose: (title) => `Compare ${title}`,
+    count: (count) => `${String(count)} of 3 selected`,
+    more: "Select at least one more",
+    view: (count) => `View comparison (${String(count)})`,
+    title: "Compare datasets",
+    back: "Back to results",
+    unknown: "Unknown",
+    period: "Time coverage",
+    updated: "Record updated",
+    scroll: "Scroll sideways to see all three datasets.",
+  },
   aboutResults: "About these results",
-  generalOrdering: "These results use the default search order.",
+  generalOrdering:
+    "No model sorted these results, so a better match may be further down.",
   newFiltersPending: "New filters haven’t been applied.",
   noNewFilters: "No new filters were applied.",
   csvExcerpt: "CSV field preview",
   fileExcerpt: "File excerpt",
   overviewLoading: "Summarizing relevant datasets…",
-  overviewNote: "Written by AI. See the sources for details.",
+  overviewNote: "Written by AI. Check the sources.",
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRetry: "Try again",
@@ -152,7 +166,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   },
   locationExcluded: (label: string) => `exclude ${label}`,
   exclusionUnsupported:
-    "Location exclusions aren’t supported. Results may include these places.",
+    "Areas can’t be excluded yet. Results may include them.",
   filtersOmitted: (label: string) => `Not applied: ${label}`,
   dismissOmission: (label: string) => `Dismiss notice: ${label}`,
   keptConditions: (label: string) => `Still applied: ${label}`,
@@ -183,12 +197,14 @@ const en = (site: string, siteTitle: string): Messages => ({
   areaNotConfirmed: "Not clear whether they cover this area",
   weakerReason: "These datasets are a looser match for your search.",
   exportUnavailable: "These results aren’t available for download.",
-  exportTooLarge: "These results are too large to download.",
+  exportTooLarge:
+    "This list is too large to download. Add a filter to make it shorter.",
   exportFailed: "The download failed. Try again in a moment.",
   downloadFormat: (format: string) => `Download results as ${format}`,
   duplicates: (count: number) =>
     `${count} duplicate ${count === 1 ? "dataset" : "datasets"}`,
-  keywordSearchNotice: "Used keyword search. Some results may be missing.",
+  keywordSearchNotice:
+    "Only the words you typed were compared. Some results may be missing.",
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} not clear`,
@@ -204,15 +220,20 @@ const en = (site: string, siteTitle: string): Messages => ({
   untitledDataset: "Untitled dataset",
   collapseDescription: "Show less",
   expandDescription: "Show full description",
+  timeRelation: {
+    covers: "Covers your period",
+    inside: "Within your period",
+    partial: "Partial overlap",
+  },
   coverageTime: (label: string) => `Time coverage: ${label}`,
   coverageArea: (label: string) => `Area coverage: ${label}`,
   cardFormat: (label: string) => `Format: ${label}`,
   areaMore: (label: string, count: number) => `${label} +${count} more`,
   mappedArea: "Mapped area",
-  unknownArea: "Location unconfirmed",
+  unknownArea: "Area not confirmed",
   areaSource: {
-    files: "The location comes from coordinates in the files.",
-    text: "The location comes from the title, the description or the tags.",
+    files: "The area comes from coordinates in the files.",
+    text: "The area comes from the title, the description or the tags.",
   },
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
@@ -259,7 +280,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   excludeCatalog: (name: string) => `Exclude ${name.toLowerCase()}`,
   conditionNames: {
     time: "time",
-    place: "location",
+    place: "area",
     formats: "format",
     extensions: "file extension",
   },
@@ -273,7 +294,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     `Unconfirmed: ${names.map((name) => name.toLowerCase()).join(", ")}`,
   someConditionsUnknown: "Some filters couldn’t be confirmed",
   timeTitleImprecise: "The title’s year is too broad",
-  placeMissing: "No confirmed location is listed",
+  placeMissing: "No area is listed that could be confirmed",
   someFormatsMissing: "Some file formats are unknown",
   someExtensionsMissing: "Some file extensions are unknown",
   conditionMissing: (name: string) => `No ${name.toLowerCase()} is listed`,
@@ -292,7 +313,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   anyFormat: "Any format",
   allFormats: "All formats",
   searchOptions: (name: string) => `Search ${name.toLowerCase()} options`,
-  selectionLimit: "Selection limit reached.",
+  selectionLimit: "You’ve reached the limit. Remove one first.",
   moreFilters: "More filters",
   moreConditions: "More",
   timeFilter: "Time",
@@ -324,8 +345,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   removeRelaxedCondition: (label: string) => `Remove ${label}`,
   noFacetOptions: "No matching options.",
   allFormatsSelected: "All available formats are selected.",
-  filterBudget:
-    "These filters exceed the 3,500-byte limit. Remove some selections.",
+  filterBudget: "You’ve selected too many filters. Remove some of them.",
   anyYear: "Any year",
   resultCountGeneral: (count: number) => (count === 1 ? "result" : "results"),
   resultCountRelevant: (count: number) =>
@@ -336,7 +356,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
   noResults: "No results found. Try a different search.",
-  identityChanged: "Your access changed. Start a new search.",
+  identityChanged: "Your browser’s access was renewed. Start a new search.",
   resetUnconfirmed:
     "We couldn’t confirm the new search. Try again. You can still see this conversation for now.",
   traceResetUnconfirmed:
@@ -365,7 +385,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "The limit for new searches has been reached." +
     (retryHint(seconds) || " Try again later.") +
     ` You can still explore public data on ${site}.`,
-  searchCapacity: "Search is at capacity. Try again in a moment.",
+  searchCapacity: "Too many people are searching. Try again in a moment.",
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
   rateLimit: (seconds?: number) =>
@@ -374,7 +394,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchBusy:
     "Search is busy. Your filters are still in place. Try again in a moment.",
   searchAnywayExpired:
-    "This search-anyway option expired. Enter your query again.",
+    "“Search anyway” has expired. Enter your question again.",
   conditionExpired: "Your filters changed or expired. Start a new search.",
   invalidCondition:
     "This filter couldn’t be applied. Check what you changed, and try again.",
@@ -396,9 +416,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   siteQuota: "The site has reached its shared search limit.",
   retryLaterSuffix: " Try again later.",
   retryHint,
+  processStep: "How it was made",
   summarySources: {
     remarks: "From dataset notes:",
-    process_step: "From processing steps:",
     resource_description: "From the resource description:",
     archived_extract: "From file contents:",
   },
@@ -427,7 +447,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Sharing stopped. We couldn’t confirm deletion. Contact the maintainers.",
   traceNeedsAttention: "Record needs attention",
   traceSharingOn: "Sharing is on",
-  traceSharingSelected: "Sharing selected",
+  traceSharingSelected: "Sharing is selected",
   traceStatus: "Record status",
   helpImprove: "Help improve search",
   traceSummary: (operator?: string) =>
@@ -490,7 +510,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     `Back to the earlier search: ${description}`,
   earlierSearch: "Earlier search",
   resumedSearch:
-    "After the reload, you can go on asking or return to one of your searches.",
+    "The page was reloaded. You can go on asking, or go back to an earlier search.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:
@@ -581,7 +601,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   verificationRetry: "Verify again",
   siteNotice: "Site announcement",
   noticeScheduled: "Scheduled maintenance",
-  noticeDegraded: "Reduced service",
+  noticeDegraded: "Some features are off",
   noticeMore: "More",
   noticeLess: "Less",
   noticeDismiss: "Dismiss announcement",
@@ -602,7 +622,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   feedbackQuestion: "Were these results helpful?",
   feedbackThanks: "Thank you for your feedback",
   feedbackReported: "Reported",
-  feedbackIrrelevant: "Mark not relevant",
+  feedbackIrrelevant: "Report as not relevant",
   mapBox: "Map selection",
   mapBoxLongitudeRange:
     "West and east longitudes must be between −180° and 180°.",

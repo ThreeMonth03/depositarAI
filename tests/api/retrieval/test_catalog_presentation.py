@@ -126,6 +126,31 @@ class CatalogPresentationTests(unittest.TestCase):
         self.document["notes"] = "發布者描述的測站資料"
         self.assertNotIn("summary", self.presentation())
 
+    def test_processing_steps_with_a_description_or_a_fallback(self):
+        self.document["notes"] = "河口測站的逐月觀測資料"
+        self.assertNotIn("process_step", self.presentation())
+        self.metadata["process_step"] = "逐月彙整。 https://example.test/"
+        self.assertEqual("逐月彙整。", self.presentation()["process_step"])
+        self.document["notes"] = ""
+        fallback = self.presentation()
+        self.assertEqual(
+            {"source": "process_step", "text": "逐月彙整。"},
+            fallback["summary"],
+        )
+        self.assertNotIn("process_step", fallback)
+        self.metadata["remarks"] = "每期經校正。"
+        self.assertEqual("逐月彙整。", self.presentation()["process_step"])
+        self.metadata["process_step"] = "未提供"
+        self.assertNotIn("process_step", self.presentation())
+
+    def test_repeated_steps_do_not_repeat_the_description_or_remarks(self):
+        self.metadata["process_step"] = "逐月彙整。"
+        self.document["notes"] = "逐月彙整"
+        self.assertNotIn("process_step", self.presentation())
+        self.document["notes"] = ""
+        self.metadata["remarks"] = "逐月彙整。"
+        self.assertNotIn("process_step", self.presentation())
+
     def test_display_redaction_preserves_surrounding_text(self):
         for raw, expected in (
             ("說明 https://example.test/file 文本", "說明 文本"),
@@ -334,6 +359,12 @@ class CatalogPresentationTests(unittest.TestCase):
                 )
                 self.assertEqual("missing_links" in card, access == "none")
                 self.assertEqual(row["inferred_file_access"], access)
+                result = catalog_card(fixture.bundle.documents[0], row, 1)
+                self.assertEqual(result["file_access"], access)
+                row = dict(row)
+                del row["inferred_file_access"]
+                old = catalog_card(fixture.bundle.documents[0], row, 1)
+                self.assertNotIn("file_access", old)
 
     def test_verified_bundle_bounds_raw_display_fields(self):
         raw = _record(1, "catalog-display")

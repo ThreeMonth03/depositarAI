@@ -42,9 +42,9 @@ test("shows a zero relevance count and folds all weaker candidates", async ({
   await expect(rephrase.getByRole("button")).toHaveText(["調整搜尋文字"]);
   const feedback = results(page).getByRole("group", {
     name: "這次結果有幫助嗎？",
-    includeHidden: true,
   });
-  await expect(feedback).toBeHidden();
+  await expect(feedback).toBeVisible();
+  await expect(results(page).locator(".answer-feedback")).toHaveCount(1);
   await lastAnswer(page).screenshot({
     path: "test-results/ui-preview/weaker-matches.png",
   });

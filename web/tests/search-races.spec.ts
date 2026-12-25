@@ -1,0 +1,317 @@
+import { readFile } from "node:fs/promises";
+
+import type { Page, Route } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import {
+  advance,
+  conditions,
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
+
+function hold() {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  return { wait: promise, release: resolve };
+}
+
+const help = (page: Page) =>
+  page.getByRole("banner").getByRole("link", { name: "Help" });
+
+async function openHelpAt(page: Page, rank: number) {
+  const card = page.locator(".result-card").nth(rank - 1);
+  await card.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  const offset = await card.evaluate(
+    (element) => element.getBoundingClientRect().top,
+  );
+  await help(page).evaluate((link) => link.focus({ preventScroll: true }));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/help\?/);
+  return async () => {
+    await expect(card).toBeInViewport();
+    await expect
+      .poll(() =>
+        card.evaluate((element) => element.getBoundingClientRect().top),
+      )
+      .toBeCloseTo(offset, 0);
+  };
+}
+
+function summary(route: Route, text: string, sources: number[]) {
+  return route.fulfill({
+    json: {
+      version: route.request().postDataJSON().version,
+      overview: { status: "ok", sentences: [{ text, sources }] },
+    },
+  });
+}
+
+test("a late summary belongs only to its own open results", async ({
+  page,
+}) => {
+  const first = hold();
+  await fixture(page, (route) => {
+    const a = route.request().postDataJSON().version === 0;
+    const cards = sampleCards(a ? 2 : 3).map((card, index) => ({
+      ...card,
+      title: (a ? "River" : "Lake") + " " + (index + 1),
+    }));
+    return reply(route, results({ cards, relevant_count: cards.length }));
+  });
+  await page.route("**/api/overview", async (route) => {
+    if (route.request().postDataJSON().version === 1) {
+      await first.wait;
+      return summary(route, "Rivers.", [2]);
+    }
+    return summary(route, "Lakes.", [1]);
+  });
+  await page.goto("/?lang=en");
+  const requested = page.waitForRequest("**/api/overview");
+  await search(page, "Rivers");
+  await requested;
+  await search(page, "Lakes");
+  const current = page.locator(".message.assistant").last();
+  const note = current.locator(".overview-note");
+  await expect(note).toBeVisible();
+  await page.locator(".previous-results > summary").click();
+  const focus = current.locator(".overview-cite");
+  await focus.focus();
+  const announcement = page.locator(".turn-announcement");
+  await expect(announcement).toHaveText("Found 3 strong matches.");
+  const live = page.locator(".overview [aria-live]");
+  await expect(current.locator(".overview [aria-live]")).toHaveText(
+    "AI summary is ready.",
+  );
+  first.release();
+  const earlier = page.locator(".previous-results");
+  await expect(earlier.locator(".overview-text")).toContainText("Rivers.");
+  await expect(earlier.locator(".overview [aria-live]")).toBeEmpty();
+  await expect(current.locator(".overview-text")).toContainText("Lakes.");
+  await expect(page.locator(".overview-note")).toHaveCount(1);
+  await expect(note).toBeVisible();
+  await expect(focus).toBeFocused();
+  await expect(announcement).toHaveText("Found 3 strong matches.");
+  const ready = live.filter({ hasText: "AI summary is ready." });
+  await expect(ready).toHaveCount(1);
+  const citation = earlier.locator(".overview-cite");
+  await expect(citation).toHaveAccessibleName("Source 2: River 2");
+  await citation.click();
+  await expect(earlier.locator(".result-card").nth(1)).toBeInViewport();
+  const target = await citation.getAttribute("href");
+  await expect(earlier.locator(".result-card").nth(1)).toHaveAttribute(
+    "id",
+    target!.slice(1),
+  );
+});
+
+test("load more rebinds every source and download to the new order", async ({
+  page,
+}) => {
+  const cards = sampleCards(20).map((card, index) => ({
+    ...card,
+    title: "Station " + (index + 1),
+    metadata_modified: "2025-01-01T00:00:00Z",
+    presentation: index < 2 ? { duplicate_key: "a".repeat(64) } : undefined,
+  }));
+  // The first station now lacks coverage, so its twin leads the group.
+  const reordered = [
+    cards[1],
+    {
+      ...cards[0],
+      condition_status: "unknown" as const,
+      condition_parts: { time: "unknown" as const, formats: "match" as const },
+      temporal_coverage: { start: null, end: null, status: "absent" as const },
+    },
+    ...cards.slice(2),
+  ];
+  await fixture(page, async (route) => {
+    const expanded = route.request().postDataJSON().version === 1;
+    if (expanded)
+      expect(route.request().postDataJSON()).toMatchObject({
+        edit: { op: "repeat" },
+        top_k: 20,
+      });
+    const ordered = expanded ? reordered : cards.slice(0, 10);
+    return reply(
+      route,
+      results({
+        cards: ordered.map((card, index) => ({ ...card, rank: index + 1 })),
+        relevant_count: ordered.length,
+        parsed_conditions: conditions,
+      }),
+    );
+  });
+  await page.route("**/api/overview", (route) =>
+    summary(route, "Stations.", [1, 2, 3]),
+  );
+  await page.goto("/?lang=en");
+  await search(page);
+  const links = page.locator(".overview-cite");
+  await expect(links.first()).toHaveAccessibleName("Source 1: Station 1");
+  const copy = page.locator(".result-card details .result-card");
+  await expect(copy).toContainText("Station 2");
+  await page.getByRole("button", { name: "Load more results" }).click();
+  await expect(links.first()).toHaveAccessibleName("Source 1: Station 2");
+  await expect(links).toHaveCount(3);
+  const list = page.locator(".results");
+  await expect(list.locator(".result-card")).toHaveCount(20);
+  await expect(list.locator(".result-card:visible")).toHaveCount(19);
+  for (const rank of [1, 2, 3]) {
+    const link = links.nth(rank - 1);
+    const title = reordered[rank - 1].title;
+    await expect(link).toHaveAccessibleName("Source " + rank + ": " + title);
+    const target = page.locator((await link.getAttribute("href"))!);
+    // A card that leads a group also holds the card of its twin.
+    await expect(target.locator(".card-title").first()).toContainText(title);
+    await link.click();
+    await expect(target).toBeInViewport();
+  }
+  await expect(copy).toContainText("Station 1");
+  await page.locator(".result-export > summary").click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download results as JSON" }).click();
+  const saved = JSON.parse(
+    await readFile(await (await download).path(), "utf8"),
+  );
+  expect(saved.metadata).toMatchObject({
+    turn_version: 2,
+    requested_top_k: 20,
+  });
+  expect(saved.items).toMatchObject(
+    reordered.map(({ dataset_id, title }, index) => ({
+      dataset_id,
+      title,
+      rank: index + 1,
+    })),
+  );
+});
+
+for (const sent of [false, true]) {
+  test(
+    "stop waiting " + (sent ? "after" : "before") + " the turn POST",
+    async ({ page }) => {
+      const gate = hold();
+      const posts: string[] = [];
+      const question = "Find lake measurements";
+      const held = sent ? "/api/turn" : "/api/session";
+      const first = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" && request.url().endsWith(held),
+      );
+      await fixture(page, (route) => reply(route));
+      await page.route("**/api/**", async (route) => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.fallback();
+        const path = new URL(request.url()).pathname;
+        const holdFirst = path === held && !posts.includes(path);
+        posts.push(path);
+        if (!holdFirst) return route.fallback();
+        await gate.wait;
+        return route.abort().catch(() => {});
+      });
+      await page.goto("/?lang=en");
+      await search(page, question);
+      await first;
+      const stop = page.getByRole("button", { name: "Stop waiting" });
+      await stop.press("Enter");
+      await expect(stop).toHaveCount(0);
+      gate.release();
+      const box = advance(page);
+      await expect(box).toHaveValue(question);
+      const restart = page.getByRole("button", {
+        name: "Start a new search and keep your question",
+      });
+      expect(posts).toEqual(
+        sent ? ["/api/session", "/api/turn"] : ["/api/session"],
+      );
+      if (sent) {
+        await expect(box).toBeDisabled();
+        await expect(restart).toBeFocused();
+        await restart.press("Enter");
+      } else {
+        await expect(restart).toHaveCount(0);
+      }
+      await expect(box).toBeFocused();
+      await expect(box).toHaveValue(question);
+      const next = page.waitForRequest("**/api/turn");
+      await box.press("Enter");
+      expect((await next).postDataJSON()).toMatchObject({
+        query: question,
+        version: 0,
+      });
+      await expect(page.locator(".result-card")).toHaveCount(5);
+      expect(posts.filter((path) => path === "/api/turn")).toHaveLength(
+        sent ? 2 : 1,
+      );
+    },
+  );
+}
+
+test("two Help visits keep their own card across a summary", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 560 });
+  const gate = hold();
+  await fixture(page, (route) =>
+    reply(route, results({ cards: sampleCards(8), relevant_count: 8 })),
+  );
+  await page.route("**/api/overview", async (route) => {
+    await gate.wait;
+    await summary(route, "River observations.", [1]);
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  await expect(page.locator(".overview-status")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const first = await openHelpAt(page, 2);
+  gate.release();
+  await expect(page.locator(".overview-cite")).toHaveCount(1);
+  // The ready summary normally reserves its space. Reflow the list too,
+  // so returning to the old pixel offset cannot satisfy the test.
+  await page.setViewportSize({ width: 390, height: 680 });
+  await page.getByRole("link", { name: "Back to search" }).click();
+  await first();
+  await page.locator(".overview-cite").click();
+  await expect(page).toHaveURL(/#result-/);
+  const second = await openHelpAt(page, 5);
+  await page.goBack();
+  await expect(page).toHaveURL(/#result-/);
+  await second();
+  await page.goBack();
+  await expect(page).toHaveURL(/\?lang=en$/);
+  await first();
+});
+
+test("a click in the box as a filter closes gets the next key", async ({
+  page,
+}) => {
+  const gate = hold();
+  await fixture(page, async (route) => {
+    if (route.request().postDataJSON().edit) await gate.wait;
+    await reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const tools = page.locator(".condition-tools");
+  const filters = tools.locator(".filter-disclosure");
+  if (await filters.isVisible()) await filters.click();
+  await tools.getByRole("button", { name: "Format", exact: true }).click();
+  await tools.getByRole("checkbox", { name: "PDF" }).check();
+  const sent = page.waitForRequest("**/api/turn");
+  await tools.getByRole("button", { name: "Apply" }).click();
+  await sent;
+  await tools.getByRole("button", { name: "Cancel" }).click();
+  await expect(tools.locator(".condition-editor")).toHaveCount(0);
+  const box = advance(page);
+  await expect(box).toBeDisabled();
+  const { x, y, width, height } = (await box.boundingBox())!;
+  await page.mouse.click(x + width / 2, y + height / 2);
+  gate.release();
+  await expect(box).toBeEnabled();
+  await page.keyboard.type("a");
+  await expect(box).toHaveValue("a");
+  await expect(box).toBeFocused();
+});

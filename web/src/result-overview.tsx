@@ -18,31 +18,16 @@ function unfold(id: string) {
   }
 }
 
-// Model text is rendered as text; citations come only from checked sources.
-// This function is older than the limit. Its ceiling in web/eslint.config.js
-// keeps it from growing.
-// eslint-disable-next-line complexity
-export function OverviewPanel({
-  overview,
-  cards,
-  anchor,
-  onRetry,
-  showNote,
-}: {
-  overview: OverviewView;
-  cards: Card[];
-  anchor: string;
-  onRetry?: () => void;
-  showNote: boolean;
-}) {
-  const m = useMessages();
-  const bodyId = useId();
+function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
+  if (overview.state === "ready") return m.overviewReady;
+  if (overview.state === "failed") return localize(overview.message, m);
+  return "";
+}
+
+function useOverviewPreview(ready: boolean) {
   const summary = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
-  const ready = overview.state === "ready";
-  const absent = overview.state === "failed" && !overview.retry;
-
   useEffect(() => {
     const shown = summary.current;
     if (!ready || expanded || !shown) return undefined;
@@ -55,13 +40,79 @@ export function OverviewPanel({
     };
   }, [expanded, ready]);
 
+  return {
+    summary,
+    expanded,
+    setExpanded,
+    canExpand: ready && (expanded || overflowing),
+  };
+}
+
+function OverviewFooter({
+  overview,
+  onRetry,
+  showNote,
+}: {
+  overview: OverviewView;
+  onRetry?: () => void;
+  showNote: boolean;
+}) {
+  const m = useMessages();
+  if (overview.state !== "failed")
+    return (
+      <div className="overview-footer">
+        {overview.state === "ready" && showNote && (
+          <p className="overview-note">{m.overviewNote}</p>
+        )}
+        <AnswerFeedback />
+      </div>
+    );
+  return (
+    <p className="overview-status">
+      {localize(overview.message, m)}
+      {overview.retry && onRetry && (
+        <>
+          {" "}
+          <button className="overview-retry" type="button" onClick={onRetry}>
+            {m.overviewRetry}
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
+// Model text is rendered as text; citations come only from checked sources.
+export function OverviewPanel({
+  overview,
+  cards,
+  anchor,
+  onRetry,
+  announce,
+  showNote,
+}: {
+  overview: OverviewView;
+  cards: Card[];
+  anchor: string;
+  onRetry?: () => void;
+  announce: boolean;
+  showNote: boolean;
+}) {
+  const m = useMessages();
+  const bodyId = useId();
+  const ready = overview.state === "ready";
+  const absent = overview.state === "failed" && !overview.retry;
+
+  const { summary, expanded, setExpanded, canExpand } =
+    useOverviewPreview(ready);
+
   return (
     <section className="overview" aria-label={m.overview}>
       <div className="overview-header">
         <h3 className="overview-title">
           <span aria-hidden="true">✦</span> {m.overview}
         </h3>
-        {ready && (expanded || overflowing) && (
+        {canExpand && (
           <button
             type="button"
             className="text-button overview-toggle"
@@ -76,11 +127,7 @@ export function OverviewPanel({
         )}
       </div>
       <p className="sr-only" aria-live="polite" aria-atomic="true">
-        {overview.state === "ready"
-          ? m.overviewReady
-          : overview.state === "failed"
-            ? localize(overview.message, m)
-            : ""}
+        {announce && statusText(overview, m)}
       </p>
       <div
         id={bodyId}
@@ -136,29 +183,13 @@ export function OverviewPanel({
                 );
               })}
             </p>
-            <div className="overview-footer">
-              {showNote && <p className="overview-note">{m.overviewNote}</p>}
-              <AnswerFeedback />
-            </div>
           </>
         )}
-        {overview.state === "failed" && (
-          <p className="overview-status">
-            {localize(overview.message, m)}
-            {overview.retry && onRetry && (
-              <>
-                {" "}
-                <button
-                  className="overview-retry"
-                  type="button"
-                  onClick={onRetry}
-                >
-                  {m.overviewRetry}
-                </button>
-              </>
-            )}
-          </p>
-        )}
+        <OverviewFooter
+          overview={overview}
+          onRetry={onRetry}
+          showNote={showNote}
+        />
       </div>
     </section>
   );

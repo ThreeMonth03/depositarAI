@@ -230,6 +230,18 @@ class ChoiceSearchTests(ConversationHTTPCase):
                 "empty": {"resources": []},
             }
         )
+        self.assertEqual(
+            {
+                "linked": "available",
+                "closed": "on_request",
+                "no-publisher": "on_request",
+                "empty": "none",
+            },
+            {
+                card["url"].rsplit("/", 1)[-1]: card["file_access"]
+                for card in self.cards("找水質資料")
+            },
+        )
         asked = {"condition": "file_access", "value": "on_request"}
         self.assertEqual(
             {
