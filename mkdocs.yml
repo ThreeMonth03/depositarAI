@@ -92,7 +92,11 @@ theme:
 markdown_extensions:
   # Without these two, a command inside a list isn't shown as a block, and steps
   # right after a list with points continue that list.
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - sane_lists
   # A Chinese heading gets an address with its words, the same as on GitHub.
   - toc:
