@@ -432,6 +432,8 @@ agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": nu
 
 `install` 會先執行與 `agents check` 相同的檢查，發現錯誤時不會變更任何內容。每次修改資料夾中的檔案後，請重新執行。若要移除代理，請刪除這一行再重新執行。
 
+要[更換工具的金鑰](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#replace-the-key-of-a-model-service)時，請用 `extensions.yaml` 中的名稱。`install` 只會向模型提問，所以你要自己試用工具。
+
 - **網站會取得直接放在這個資料夾中的檔案，** 總計最多 500 KB。這些檔案只有你能查看，因此存放在 Kubernetes 的 Secret 中。資料夾裡不能再有其他資料夾。檔名以句點開頭的檔案會留在你的電腦上。
 - **你的程式可以匯入 Python 標準函式庫、`pydantic` 和 `depositarai.extension`。** 除此之外，網站沒有其他可以依賴的套件，`install` 也無法加裝。若工具需要其他套件，請自行執行一個裝有該套件的程式，再讓工具將它當成服務使用。`agents check` 會找出檔案開頭的錯誤 `import`。寫在方法中的 `import`，要等到工具執行時才會發現。
 

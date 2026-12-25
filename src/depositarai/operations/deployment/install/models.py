@@ -27,9 +27,7 @@ QUESTION = {
 }
 
 
-def check(
-    models: Mapping[str, Mapping[str, Any]], keys: Mapping[str | None, str]
-):
+def check(models: Mapping[str, Mapping[str, Any]], keys: Mapping[str, str]):
     """Stop if the service of a role can't do what the search needs.
 
     :param models: the part `models` of the settings
@@ -45,7 +43,7 @@ def check(
             model["address"].rstrip("/"),
             model["model"],
             model.get("effort", ""),
-            keys.get(model.get("keySecret"), ""),
+            keys.get(model.get("keySecret", ""), ""),
         )
         # Only Kubernetes knows the names in the cluster.
         host = urlsplit(service.address).hostname or ""
@@ -57,6 +55,8 @@ def check(
             print(f"Each question of a visitor will go to {host}.")
         print(f"Asking the model of {role} a question.", flush=True)
         if fault := _fault(service):
+            if name := model.get("keySecret"):
+                fault += f" (Secret {name})"
             raise ValueError(f"the test of models.{role} failed: {fault}")
 
 

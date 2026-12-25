@@ -73,13 +73,15 @@ def site(monkeypatch, folder):
     objects = {"entry-old": {"abuse.js": "old line\n"}}
     reads, stored, empty = [], [], {}
 
-    def kubectl(tool, scope, action, arguments, *, timeout):
+    def kubectl(tool, scope, action, arguments, *, timeout, log_stderr=True):
         if action == "apply":
             assert (tool, arguments[0]) == ("kubectl", "--server-side")
             stored.append(json.loads(arguments[-1].read_text()))
             return b"applied\n"
         assert (tool, action) == ("kubectl", "get")
         kind, *name, _, _, output = arguments
+        if kind == "secret":
+            assert not log_stderr
         reads.append((kind, *name, output))
         if output == empty.get("output"):
             return b""

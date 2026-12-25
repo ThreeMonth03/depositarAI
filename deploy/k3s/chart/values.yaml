@@ -108,6 +108,8 @@ inputs:
   entryTLS: ""
   entryMode: ""
   agents: ""
+  # install maps each keySecret to an immutable copy of the key it read.
+  serviceKeys: {}
 # Your own agents: a folder of this machine with extensions.yaml and your Python
 # files. Only the install command reads it. It fills in the rest from that file:
 # inputs.agents, and for each service the address and the Secret with the key.

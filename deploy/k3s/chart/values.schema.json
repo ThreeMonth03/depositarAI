@@ -157,7 +157,12 @@
         "entryCredentials": {"x-owner": "install"},
         "entryTLS": {"x-owner": "install"},
         "entryMode": {"x-owner": "install"},
-        "agents": {"x-owner": "install"}
+        "agents": {"x-owner": "install"},
+        "serviceKeys": {
+          "x-owner": "install",
+          "type": "object",
+          "additionalProperties": {"type": "string", "pattern": "^servicekey-[0-9a-f]{64}$"}
+        }
       }
     },
     "agents": {

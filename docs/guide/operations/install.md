@@ -196,6 +196,8 @@ One file has all settings of your site:
 
 ### Store the key
 
+For a site that runs already, [replace the key](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#replace-the-key-of-a-model-service).
+
 ```sh
 kubectl create namespace "$SITE_NAMESPACE"
 kubectl --namespace "$SITE_NAMESPACE" create secret generic model-key \

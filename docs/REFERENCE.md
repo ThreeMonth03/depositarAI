@@ -125,7 +125,7 @@ question, the subject of the search and public information about datasets, but n
      --from-file=key="$HOME/model-key.txt"
    ```
 
-2. Give the settings to the site, as in [Change a setting](guide/operations/release.md#change-a-setting).
+2. Run `python3 scripts/depositarai.py install ~/my-site.yaml`.
 3. [Test the models](#test-the-models).
 
 | Setting | Meaning |
@@ -141,6 +141,24 @@ The network rules let the search reach a private IPv4 address only at its port. 
 cluster, they open its whole namespace, so give the models a namespace of their own. For a name on
 the internet, they open its port to all public addresses, because Kubernetes can't allow a host by
 its name. The embedding always stays in the site.
+
+### Replace the key of a model service
+
+Write the new key into `~/model-key.txt`, as in [Write the settings](guide/operations/install.md#write-the-settings).
+These commands replace the Secret `model-key`. If your `keySecret` has another name, use that one:
+
+```sh
+kubectl -n "$SITE_NAMESPACE" create secret generic model-key \
+  --from-file=key="$HOME/model-key.txt" --dry-run=client -o yaml |
+  kubectl -n "$SITE_NAMESPACE" replace -f -
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+`install` first asks the service one question with the new key. If the service refuses the key,
+nothing changes on the site, and the message names the Secret. Otherwise only the search API
+restarts. A service inside the cluster gets no question, so try a search yourself.
+
+The site keeps copies of earlier keys in Secrets of its namespace. Revoke the old key at the service.
 
 ### Let the answer model do the subject check
 
@@ -315,7 +333,7 @@ key (HTTP 401)`. The test shows it after `Why:`.
 
 | What you see | What to do |
 |---|---|
-| `refused the key` | Compare the Secret with the key of the service. After a change, [restart the search API](guide/operations/release.md#restart-one-part). |
+| `refused the key` | [Replace the key of the model service](#replace-the-key-of-a-model-service). |
 | `refused the model or the form of the request` | Look up the name of the model, and whether it can reply in a JSON schema. |
 | `has no quota left` | Raise the limit at the service. Until then, visitors get a plain search. If the model that does the subject check is the one without quota, they get no results, only a message that the search doesn't work at the moment. If it is the model for the summary, they get the results without a summary. |
 | `has no such address or model`, `doesn't reply in the OpenAI format` | Look up the address and the name of the model. For most services, the address ends in `/v1`. |

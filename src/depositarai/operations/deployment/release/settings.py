@@ -12,6 +12,7 @@ An object is named after a hash of its content. So settings that stay the same
 keep their name, and each Helm revision names the settings that it ran with.
 """
 
+import hmac
 import json
 import shutil
 import sys
@@ -83,7 +84,14 @@ def get(namespace: str, *what: str, output: str):
     """Return an object as kubectl prints it, or nothing if it is missing."""
     arguments = (*what, "--ignore-not-found", "-o", output)
     scope = ("--namespace", namespace)
-    return _run("kubectl", scope, "get", arguments, timeout=20)
+    return _run(
+        "kubectl",
+        scope,
+        "get",
+        arguments,
+        timeout=20,
+        log_stderr=what[0] != "secret",
+    )
 
 
 def secret_key(namespace: str, name: str, key: str):
@@ -318,9 +326,14 @@ def show_changes(
             print(line)
 
 
-def stored(name: str, data: Mapping[str, str]):
+def stored(name: str, data: Mapping[str, str], *, salt: bytes | None = None):
     """Return an object that never changes, named after its content."""
-    digest = sha256(canonical_json(data)).hexdigest()[:16]
+    content = canonical_json(data)
+    if salt is None:
+        digest = sha256(content).hexdigest()[:16]
+    else:
+        # A reader of Pod templates must not be able to test guesses.
+        digest = hmac.digest(salt, content, "sha256").hex()
     return {
         "apiVersion": "v1",
         "kind": "ConfigMap",
