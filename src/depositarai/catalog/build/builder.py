@@ -72,7 +72,7 @@ def _normalize_records(
     seen_urls = set()
     geometry_fallback_ids = []
     for raw_record in raw_records:
-        dataset_id, dataset_url, corpus = metadata.normalize_package(
+        dataset_id, dataset_url, corpus = metadata.clean_package(
             raw_record, counters, geometry_fallback_ids=geometry_fallback_ids
         )
         if dataset_id in seen_ids:
@@ -86,6 +86,12 @@ def _normalize_records(
             selected_context.pop(dataset_id, []),
             counters,
             sealed=resource_context_is_sealed,
+        )
+        metadata.fill_gaps(
+            raw_record,
+            corpus,
+            counters,
+            files=[entry["index_text"] for entry in enrichment],
         )
         fess = normalize.fess_document(
             corpus, counters, resource_context=enrichment

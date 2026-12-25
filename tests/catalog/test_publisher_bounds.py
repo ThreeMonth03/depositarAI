@@ -65,7 +65,7 @@ def test_publisher_position_budget_precedes_topology(monkeypatch):
         "y_max": 1,
     }
 
-    extent, issues = spatial.catalog_extent(source, (), shape_codes=())
+    extent, issues = spatial.catalog_extent(source, shape_codes=())
 
     assert extent["provenance"] == "bbox_derived"
     assert issues == ["invalid_geometry"]

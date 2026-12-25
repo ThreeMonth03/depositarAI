@@ -240,6 +240,7 @@ _NORMALIZATION_COUNTERS = frozenset(
         "bbox_complete",
         "extent_geometry",
         "extent_bbox_derived",
+        "extent_file_coordinates",
         "extent_inferred_region",
         "extent_unknown",
         "extent_invalid_geometry",
@@ -617,7 +618,7 @@ def _manifest_counters_valid(manifest: Mapping[str, Any]) -> bool:
     counters = manifest.get("normalization_counters")
     return (
         isinstance(counters, Mapping)
-        and set(counters).issubset(_NORMALIZATION_COUNTERS)
+        and set(counters).issubset(_NORMALIZATION_COUNTERS | steps.reasons())
         and all(
             isinstance(key, str) and _exact_int(value, minimum=0)
             for key, value in counters.items()
@@ -641,7 +642,10 @@ def _manifest_counters_valid(manifest: Mapping[str, Any]) -> bool:
 def _extent_totals_valid(counters, count):
     totals = [
         counters.get("extent_" + key, 0)
-        for key in ("geometry", "inferred_region", "unknown", "bbox_derived")
+        for key in (
+            *("geometry", "inferred_region", "unknown", "bbox_derived"),
+            "file_coordinates",
+        )
     ]
     return sum(totals) in (0, count) and (
         counters.get("extent_invalid_geometry", 0) <= totals[2] + totals[3]
@@ -873,10 +877,10 @@ def _validate_region_projection(corpus, document):
 
 
 def _validate_extent(source, corpus, verify_membership):
+    """Check what the publisher says about the location, and return it."""
     if "extent" not in corpus and "spatial_issues" not in corpus:
         return None
-    extent, issues = corpus.get("extent"), None
-    regions = corpus.get("inferred_regions", ())
+    extent = corpus.get("extent")
     # Only retained publisher geometry can reuse authenticated memberships.
     try:
         codes = (
@@ -888,28 +892,36 @@ def _validate_extent(source, corpus, verify_membership):
         )
         if "spatial_issues" in corpus:
             expected, issues = spatial.catalog_extent(
-                source, regions, shape_codes=codes
+                source, shape_codes=codes
             )
-            if not _exact_json_equal(corpus["spatial_issues"], issues):
-                raise ValueError("invalid catalog spatial issues")
+            # Without a shape or a box, the steps say what belongs here.
+            if _exact_json_equal(corpus["spatial_issues"], issues) and (
+                expected == spatial.UNKNOWN
+                or _exact_json_equal(extent, expected)
+            ):
+                return expected, issues
         else:
             expected, _ = spatial.dataset_extent(
-                source.get("spatial"), regions, publisher_codes=codes
+                source.get("spatial"),
+                corpus.get("inferred_regions", ()),
+                publisher_codes=codes,
             )
-        if _exact_json_equal(extent, expected):
-            return (expected, issues) if "spatial_issues" in corpus else None
+            if _exact_json_equal(extent, expected):
+                return None
     except (KeyError, TypeError, ValueError):
         pass
     raise BundleError("catalog extent disagrees with the sealed source")
 
 
-def _validate_steps(source, corpus, verified, recipe_version):
+def _validate_steps(source, corpus, files, verified, recipe_version):
     """Run the steps again on the source, and compare what they add."""
-    # A catalog without a version may be older than the steps.
+    # A catalog without a version may be older than the steps. The oldest have
+    # another rule for the extent, which _validate_extent() has checked.
     fields = [
         step.field
         for step in steps.STEPS
-        if step.field in corpus or step.since <= (recipe_version or 0)
+        if step.since <= (recipe_version or 0)
+        or (step.field in corpus and (verified or step.field != "extent"))
     ]
     if not fields:
         return
@@ -919,6 +931,7 @@ def _validate_steps(source, corpus, verified, recipe_version):
             {},
             shape_codes=(),
             verified_spatial=verified,
+            files=files,
             recipe_version=recipe_version or 1,
         )
     except MetadataError as exc:
@@ -948,16 +961,15 @@ def _bound_row(
     )
     source_id, source_resources = _validate_source_and_corpus(source, corpus)
     _validate_dataset_identity(source_id, corpus, document)
-    verified_spatial = _validate_extent(source, corpus, verify_membership)
-    _validate_steps(source, corpus, verified_spatial, recipe_version)
-    _validate_region_projection(corpus, document)
     enrichment, contexts = _validated_enrichment(context_row, document)
+    files = [entry["index_text"] for entry in enrichment]
+    verified_spatial = _validate_extent(source, corpus, verify_membership)
+    _validate_steps(source, corpus, files, verified_spatial, recipe_version)
+    _validate_region_projection(corpus, document)
     _validate_context_resources(
         document["url"], contexts, corpus, source_resources
     )
-    if any(
-        entry["index_text"] not in document["content"] for entry in enrichment
-    ):
+    if any(text not in document["content"] for text in files):
         raise BundleError("catalog indexed content omits resource enrichment")
     return document, contexts, corpus, source
 

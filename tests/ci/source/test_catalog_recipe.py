@@ -306,7 +306,8 @@ def test_bumped_recipe_rejects_stale_fingerprint(recipe_repo, monkeypatch):
     "rollback_base", [ROLLBACK_BASE, VERSIONED_ROLLBACK_BASE]
 )
 def test_previous_release_reader_loads_written_bundle(tmp_path, rollback_base):
-    built = build_sample(tmp_path)
+    # It refuses a location from a file. release.md says how to go back then.
+    built = build_sample(tmp_path, located=False)
     manifest = built["manifest"]
     legacy_tree = tmp_path / "legacy"
     legacy_tree.mkdir()

@@ -97,7 +97,31 @@ def _geometry_samples():
     ]
 
 
-def sample():
+def _located_samples():
+    """Return datasets whose location is only in the text of a file."""
+    texts = {
+        13: ("Bridge repair", "座標 TWD97 X:305000 Y:2770000"),
+        14: ("Harbour survey", "位置 (22.59855, 120.29971)"),
+        15: ("Stream works", "起點 24°26'42.7\"N 118°18'52.3\"E"),
+        # The place in the file isn't in the county of the title.
+        16: ("花蓮縣河川工程", "座標 TWD97 X:305000 Y:2770000"),
+    }
+    rows = {
+        number: _dataset(number, _PDF, title=title, notes="")
+        for number, (title, _) in texts.items()
+    }
+    return list(rows.values()), {
+        row["id"]: [_profile(row, "PDF", texts[number][1])]
+        for number, row in rows.items()
+    }
+
+
+def sample(*, located=True):
+    """Return the records and the texts of their files.
+
+    :param located: Releases before version 3 can't read a location that
+        comes from a file.
+    """
     csv = _dataset(
         1,
         _CSV,
@@ -173,4 +197,8 @@ def sample():
         _aggregate_text(8, tail + "Runoff station summary " * 12),
         *_geometry_samples(),
     ]
+    if located:
+        more, texts = _located_samples()
+        rows += more
+        profiles |= texts
     return rows, profiles

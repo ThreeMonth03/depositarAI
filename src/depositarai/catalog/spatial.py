@@ -647,10 +647,8 @@ def _shape_bounds(shape):
     )
 
 
-def catalog_extent(
-    source, regions, *, shape_codes=None, on_budget_fallback=None
-):
-    """Use valid publisher geometry first, with a derived bbox fallback."""
+def catalog_extent(source, *, shape_codes=None, on_budget_fallback=None):
+    """Return the shape of the publisher, or the box if there is no shape."""
     raw = source.get("spatial")
     work = _Work()
     extent = (
@@ -678,7 +676,7 @@ def catalog_extent(
     if box is not None:
         extent = _shaped_extent("bbox_derived", _bbox_shape(box), shape_codes)
         return extent, issues
-    return places_extent(issues, regions), issues
+    return UNKNOWN, issues
 
 
 def places_extent(issues, regions):
@@ -686,6 +684,31 @@ def places_extent(issues, regions):
     if "invalid_geometry" not in issues and (codes := region_codes(regions)):
         return {"provenance": "inferred_region", "codes": codes}
     return UNKNOWN
+
+
+def point_townships(point, counties):
+    """Return the towns at a point, if they are in one of the counties."""
+    shape = {"type": "Point", "coordinates": [*point]}
+    return [
+        code
+        for code in intersecting_townships(shape)
+        if not counties or code[:5] in counties
+    ]
+
+
+def points_extent(points, named):
+    """Use points from the files, and keep the towns that the text names.
+
+    :param points: The towns at each point.
+    """
+    places = [[*point] for point in sorted(points)]
+    shape = (
+        {"type": "MultiPoint", "coordinates": places}
+        if len(places) > 1
+        else {"type": "Point", "coordinates": places[0]}
+    )
+    codes = sorted({*named, *chain.from_iterable(points.values())})
+    return _shaped_extent("file_coordinates", shape, codes)
 
 
 @lru_cache(maxsize=1)

@@ -510,8 +510,48 @@ def normalize_package(
     *,
     shape_codes=None,
     verified_spatial=None,
-    geometry_fallback_ids=None,
+    files=(),
     recipe_version=None,
+) -> tuple[str, str, dict[str, Any]]:
+    """Clean a record, and fill what the publisher left out."""
+    dataset_id, dataset_url, corpus = clean_package(
+        package,
+        counters,
+        shape_codes=shape_codes,
+        verified_spatial=verified_spatial,
+    )
+    fill_gaps(
+        package, corpus, counters, files=files, recipe_version=recipe_version
+    )
+    return dataset_id, dataset_url, corpus
+
+
+def fill_gaps(package, corpus, counters, *, files=(), recipe_version=None):
+    """Run the steps.
+
+    :param files: The texts of the files, as the catalog stores them.
+    :param recipe_version: Leave out the steps that came after this version.
+    """
+    remarks = _resource_remarks(package.get("resources") or ())
+    record = steps.Record(corpus, tuple(remarks), tuple(files))
+    for step in steps.STEPS:
+        if recipe_version is None or step.since <= recipe_version:
+            step.add(record)
+    for reason in record.refused:
+        _increment(counters, reason)
+    _increment(counters, INFERRED_CONDITION_ROWS)
+    _increment(counters, "extent_" + corpus["extent"]["provenance"])
+    if "invalid_geometry" in corpus["spatial_issues"]:
+        _increment(counters, "extent_invalid_geometry")
+
+
+def clean_package(
+    package: Any,
+    counters: MutableMapping[str, Any],
+    *,
+    shape_codes=None,
+    verified_spatial=None,
+    geometry_fallback_ids=None,
 ) -> tuple[str, str, dict[str, Any]]:
     dataset_id, slug, dataset_url = package_identity(package, counters)
 
@@ -637,27 +677,16 @@ def normalize_package(
     _add_extent(
         package, corpus, shape_codes, verified_spatial, geometry_fallback_ids
     )
-    record = steps.Record(corpus, tuple(_resource_remarks(resources_raw)))
-    for step in steps.STEPS:
-        if recipe_version is None or step.since <= recipe_version:
-            step.add(record)
-    _increment(counters, INFERRED_CONDITION_ROWS)
-    _increment(counters, "extent_" + corpus["extent"]["provenance"])
-    if "invalid_geometry" in corpus["spatial_issues"]:
-        _increment(counters, "extent_invalid_geometry")
     return dataset_id, dataset_url, corpus
 
 
 def _add_extent(
     package, corpus, shape_codes, verified_spatial, geometry_fallback_ids
 ):
-    if not package.get("spatial"):
-        verified_spatial = None
     corpus["extent"], corpus["spatial_issues"] = (
         verified_spatial
         or catalog_extent(
             package,
-            (),
             shape_codes=shape_codes,
             on_budget_fallback=(
                 None

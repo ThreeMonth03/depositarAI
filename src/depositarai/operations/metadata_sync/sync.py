@@ -229,7 +229,7 @@ def _changed_fields(before, after, identifier, a, b):
     )
     fields.update(
         field
-        for field in (step.field for step in steps.STEPS)
+        for field in {step.field for step in steps.STEPS} - {"extent"}
         if old.get(field) != new.get(field)
     )
     old_extent = old.get("extent", spatial.UNKNOWN)

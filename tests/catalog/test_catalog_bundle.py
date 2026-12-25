@@ -248,13 +248,13 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertIn("10004120", extent["codes"])
 
         package["spatial"] = {"type": "Point", "coordinates": [139, 35]}
-        extent, issues = spatial.catalog_extent(package, ())
+        extent, issues = spatial.catalog_extent(package)
         self.assertEqual("geometry", extent["provenance"])
         self.assertEqual(["disjoint_bbox"], issues)
 
         package.pop("spatial")
         package.update(x_min=-180, x_max=180, y_min=-90, y_max=90)
-        extent, issues = spatial.catalog_extent(package, ())
+        extent, issues = spatial.catalog_extent(package)
         self.assertEqual(spatial.UNKNOWN, extent)
         self.assertEqual(["invalid_bbox"], issues)
 
@@ -331,15 +331,14 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual("geometry", corpus["extent"]["provenance"])
 
     def assert_bundle_rejects_condition_change(self, package, change, error):
-        normalize_package = catalog_metadata.normalize_package
+        fill_gaps = catalog_metadata.fill_gaps
 
-        def normalize_record(record, counters, **options):
-            result = normalize_package(record, counters, **options)
-            change(result[2], counters)
-            return result
+        def fill(record, corpus, counters, **options):
+            fill_gaps(record, corpus, counters, **options)
+            change(corpus, counters)
 
         with mock.patch.object(
-            catalog_metadata, "normalize_package", side_effect=normalize_record
+            catalog_metadata, "fill_gaps", side_effect=fill
         ):
             result = builder.build_bundle(
                 self.write_jsonl([package]), self.output
@@ -775,21 +774,23 @@ class CatalogBundleTests(unittest.TestCase):
             with self.subTest(value=value):
                 # A malformed or empty optional field must reach the bundle
                 # reader so it can reject even a correctly hashed artifact.
-                original = catalog_metadata.normalize_package
+                original = catalog_metadata.fill_gaps
 
-                def package(
-                    raw, counters, _original=original, _value=value, **options
+                def fill(
+                    raw,
+                    corpus,
+                    counters,
+                    _original=original,
+                    _value=value,
+                    **options,
                 ):
-                    result = _original(raw, counters, **options)
+                    _original(raw, corpus, counters, **options)
                     if _value is not None:
-                        result[2]["inferred_regions"] = _value
-                    return result
+                        corpus["inferred_regions"] = _value
 
                 with (
                     mock.patch.object(
-                        catalog_metadata,
-                        "normalize_package",
-                        side_effect=package,
+                        catalog_metadata, "fill_gaps", side_effect=fill
                     ),
                     mock.patch.object(
                         normalize, "inferred_region_text", return_value=""
@@ -2245,7 +2246,7 @@ class CatalogBundleTests(unittest.TestCase):
         selected = {UUID_1: []}
         events, retained = [], []
         open_root, open_lock = storage._open_output_root, storage._open_lock
-        normalize_package = catalog_metadata.normalize_package
+        clean_package = catalog_metadata.clean_package
 
         class Selection(Mapping):
             def __iter__(self):
@@ -2267,7 +2268,7 @@ class CatalogBundleTests(unittest.TestCase):
 
         def normalize_record(row, counters, **options):
             events.append("normalize")
-            return normalize_package(row, counters, **options)
+            return clean_package(row, counters, **options)
 
         def root_descriptor(path):
             descriptor = open_root(path)
@@ -2291,7 +2292,7 @@ class CatalogBundleTests(unittest.TestCase):
             ),
             mock.patch.object(
                 catalog_metadata,
-                "normalize_package",
+                "clean_package",
                 side_effect=normalize_record,
             ),
             mock.patch.object(storage, "_make_staging_directory") as staged,
@@ -2327,12 +2328,12 @@ class CatalogBundleTests(unittest.TestCase):
         selected = {UUID_1: [], RESOURCE_UUID: []}
         events, retained = [], []
         failure = ValueError("synthetic enrichment failure")
-        normalize_package = catalog_metadata.normalize_package
+        clean_package = catalog_metadata.clean_package
         open_root, open_lock = storage._open_output_root, storage._open_lock
 
         def normalize_record(row, counters, **options):
             events.append("normalize")
-            return normalize_package(row, counters, **options)
+            return clean_package(row, counters, **options)
 
         def enrich(corpus, context, counters, *, sealed):
             events.append("enrich")
@@ -2359,7 +2360,7 @@ class CatalogBundleTests(unittest.TestCase):
             ),
             mock.patch.object(
                 catalog_metadata,
-                "normalize_package",
+                "clean_package",
                 side_effect=normalize_record,
             ),
             mock.patch.object(
