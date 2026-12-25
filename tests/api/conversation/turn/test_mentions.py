@@ -884,6 +884,22 @@ def test_reads_the_language_of_a_dataset(query, expected):
 
 
 @pytest.mark.parametrize(
+    ("query", "language"),
+    [
+        ("English only, CSV", "English"),
+        ("In English, CSV", "English"),
+        ("只要英文的，CSV", "英文"),
+        ("English spelling, CSV", None),
+        ("英文拼字，CSV", None),
+        ("reply in English only, CSV", None),
+    ],
+)
+def test_language_beside_a_format(query, language):
+    expected = [("language", language, ("eng",), "")] if language else []
+    assert read(query) == [*expected, ("formats", "CSV", ("CSV",), "")]
+
+
+@pytest.mark.parametrize(
     ("query", "phrase", "values"),
     [
         ("可以商用的蛙類照片", "可以商用", ("open",)),

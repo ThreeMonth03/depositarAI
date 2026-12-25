@@ -26,7 +26,7 @@ from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
 from .file_polarity import may_refuse
-from .mentions import MAX_MENTIONS, Mention, numbered, own_words
+from .mentions import MAX_MENTIONS, Mention, numbered, own_words, words_beside
 from .roles import (
     KINDS,
     OVERRULED_KINDS,
@@ -406,9 +406,11 @@ def read_reply(
         topic = _own_topic(raw["roles"], query, mentions)
     if kind == "refine":
         topic = _joined(state.topic, topic)
-    elif kind == REPLACE and topic and _switches(topic, state.topic, query):
-        kind = "new_search"
-    kind = "refine" if kind == REPLACE else kind
+    elif kind == REPLACE:
+        switches = topic and _switches(
+            topic, state.topic, query, mentions, raw["roles"]
+        )
+        kind = "new_search" if switches else "refine"
     return Reply(kind, topic, raw["roles"], raw.get("record"), foreign)
 
 
@@ -430,9 +432,8 @@ def _own_topic(
     roles: Mapping[str, str], query: str, mentions: Sequence[Mention]
 ):
     """Write the topic without the planner, and so without a shown title."""
-    slots = numbered(mentions)
-    aside = [slots[key] for key in slots if roles.get(key) != "topic"]
-    return own_words(query, aside)[:MAX_TOPIC_CHARS] or None
+    keep = {key for key, role in roles.items() if role == "topic"}
+    return own_words(query, mentions, keep=keep)[:MAX_TOPIC_CHARS] or None
 
 
 def _is_foreign(topic: str | None, query: str, subject: str, shown: Titles):
@@ -462,12 +463,26 @@ def _has(words: Sequence[str], part: Sequence[str]):
     return any(all(map(_same_word, part, words[at:])) for at in starts)
 
 
-def _switches(topic: str, subject: str, query: str):
+def _switches(
+    topic: str,
+    subject: str,
+    query: str,
+    mentions: Sequence[Mention],
+    roles: Mapping[str, str],
+):
     """Override replace only for a request for another subject alone.
 
     改找石虎 ends the search for 水質. In 我說的是石虎 the words beside
     the subject matter even when the old subject is missing.
     """
+    keep = {
+        key
+        for key, item in numbered(mentions).items()
+        if roles.get(key) in (None, "topic", "unsure")
+        or item.field == "other"
+        or (not item.values and item.cue != "any")
+    }
+    query = " ".join(words_beside(query, mentions, keep=keep))
     proposed, current = _words(topic), _words(subject)
     if _related(proposed, current) or _related(current, _words(query)):
         return False

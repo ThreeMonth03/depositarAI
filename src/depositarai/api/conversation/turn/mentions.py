@@ -6,7 +6,7 @@ something that the committed state cannot hold.
 
 import dataclasses
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import batched, pairwise
 from typing import Literal, NamedTuple, TypeVar
@@ -212,19 +212,27 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
     return not is_connecting(own_words(query, mentions).replace(subject, ""))
 
 
-def words_beside(query: str, conditions: Sequence[Mention]) -> list[str]:
-    """Return the parts of the message between these conditions."""
-    parts, start = [], 0
-    for mention in conditions:
-        if (at := query.find(mention.text, start)) >= 0:
+def words_beside(
+    query: str, conditions: Sequence[Mention], *, keep: Collection[str] = ()
+) -> list[str]:
+    """Keep numbered phrases in place, even when a later one repeats them."""
+    parts, start, cursor = [], 0, 0
+    for key, mention in numbered(conditions).items():
+        at = query.find(mention.text, cursor)
+        if at < 0:
+            continue
+        cursor = at + len(mention.text)
+        if key not in keep:
             parts.append(query[start:at])
-            start = at + len(mention.text)
+            start = cursor
     return [*parts, query[start:]]
 
 
-def own_words(query: str, conditions: Sequence[Mention]) -> str:
+def own_words(
+    query: str, conditions: Sequence[Mention], *, keep: Collection[str] = ()
+) -> str:
     """Return the message without these conditions and what connects them."""
-    parts = words_beside(query, conditions)
+    parts = words_beside(query, conditions, keep=keep)
     # Without PDF, the clause 只要 of 改找沙丘，只要 PDF says nothing.
     clauses = [re.split(r"(?<=[,，;；])", part) for part in parts]
     kept = ("".join(c for c in p if not is_connecting(c)) for p in clauses)
@@ -321,7 +329,10 @@ def _found(text: str, context: dict[str, str] | None):
     # 沿用原本的年份 names the period in force, and no year.
     found = [*times, *_files(text, files, refused)]
     found = [item for item in found if item.values or _unread([item], kept)]
-    found += _unread([*chosen, *_other_conditions(unquoted)], found)
+    conditions = [*found, *chosen, *places_named, *kept]
+    found += _unread(
+        [*chosen, *_other_conditions(unquoted, conditions)], found
+    )
     named = _unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += named
@@ -365,10 +376,16 @@ def _without_owned_doubt(text: str, item: _Found, found: Sequence[_Found]):
     return item._replace(cue="") if owned else item
 
 
-def _other_conditions(text: str):
+def _other_conditions(text: str, conditions: Sequence[_Found]):
     for span in latest_words(text):
         yield _Found(span, "other", cue="latest")
-    for span, codes in language_values(text):
+    # "In English" can also look like a place with no catalog value.
+    spans = (
+        item.span
+        for item in conditions
+        if item.cue != "topic" and (item.values or item.cue == "keep")
+    )
+    for span, codes in language_values(text, spans):
         yield _Found(span, "language", codes)
     for span in publishers(text):
         yield _Found(span, "other")

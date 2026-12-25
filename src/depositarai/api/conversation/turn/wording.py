@@ -30,6 +30,7 @@ from depositarai.api.conversation.format_wording import (
     _PREVIOUS_GROUP,
     _TIME_SCOPE,
     FORMAT_WORD,
+    _mask_spans,
     omitted_file_formats,
 )
 from depositarai.api.conversation.places.matching import _ADJACENT
@@ -535,7 +536,7 @@ def _named_fields(text: str) -> list[LimitField]:
     return named
 
 
-def language_values(query: str):
+def language_values(query: str, conditions: Iterable[tuple[int, int]]):
     """Yield each dataset language with the code that the catalog uses."""
     prefix = _DATASET_LANGUAGE_PREFIX.match(query)
     spans = [prefix.span(2)] if prefix else []
@@ -543,6 +544,7 @@ def language_values(query: str):
     if not spans:
         # As with "CSV only", the name can stand alone among connecting
         # words. A subject or a request about the reply has words of its own.
+        query = _mask_spans(query, conditions)
         for code, name in _LANGUAGE_CODES.items():
             if (match := name.search(query)) and all(
                 is_connecting(part)

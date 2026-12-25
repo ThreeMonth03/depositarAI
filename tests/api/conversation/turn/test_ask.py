@@ -557,6 +557,34 @@ def test_another_subject_starts_a_new_search(query, topic, kind):
 
 
 @pytest.mark.parametrize(
+    ("query", "topic", "roles", "kind"),
+    [
+        ("search for otters instead", "otters", [], "new_search"),
+        (
+            "search for otters instead, PDF only",
+            "otters",
+            ["only"],
+            "new_search",
+        ),
+        ("I meant otters, PDF only", "otters", ["only"], "refine"),
+        ("改找水獺，只要 PDF", "水獺", ["only"], "new_search"),
+        ("我說的是水獺，只要 PDF", "水獺", ["only"], "refine"),
+        ("CSV imports, PDF only", "imports", ["topic", "only"], "refine"),
+        (
+            "PDF readers, PDF only",
+            "PDF readers",
+            ["topic", "only"],
+            "new_search",
+        ),
+    ],
+)
+def test_a_filter_beside_a_switch_or_correction(query, topic, roles, kind):
+    state = SearchState(topic="bus stops")
+    reply = replied(query, state, {}, kind=REPLACE, roles=roles, topic=topic)
+    assert reply.kind == kind
+
+
+@pytest.mark.parametrize(
     ("old", "query", "kind", "topic", "expected"),
     [
         (
