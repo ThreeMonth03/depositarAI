@@ -28,9 +28,9 @@ from depositarai.website_backend.session_limits import (
 from depositarai.website_backend.sessions import (
     SESSION_FIELDS,
     TRACE_VISITOR_WINDOW,
-    CommittedTurn,
     RecordIdentity,
     RedisRecord,
+    SavedReply,
     Session,
     SessionError,
     Sessions,
@@ -493,12 +493,12 @@ class RedisSessions(Sessions):
                 or len(data) > MAX_SNAPSHOT_JSON_BYTES
             ):
                 return None
-            return CommittedTurn.model_validate(strict_json(data))
+            return SavedReply.model_validate(strict_json(data))
         except (SessionError, ValueError, RecursionError, zlib.error):
             return None
 
     async def _save_snapshot(
-        self, key: str, reply: CommittedTurn | None, claim: str
+        self, key: str, reply: SavedReply | None, claim: str
     ):
         if reply is None:
             return
@@ -658,10 +658,10 @@ class RedisSessions(Sessions):
         try:
             yield session
             if session.version != version:
-                session.snapshot_id = claim if session.last_turn else None
+                session.snapshot_id = claim if session.saved_reply else None
                 await self._commit(key, owner, version, session, claim)
                 committed = True
-                await self._save_snapshot(key, session.last_turn, claim)
+                await self._save_snapshot(key, session.saved_reply, claim)
         finally:
             try:
                 await self._script(

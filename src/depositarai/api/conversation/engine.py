@@ -1,4 +1,4 @@
-"""Run one conversation turn: read it, plan it, commit it once and search."""
+"""Run one conversation turn: read it, plan the search and run it."""
 
 import asyncio
 import logging

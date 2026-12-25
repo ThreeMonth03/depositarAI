@@ -67,7 +67,7 @@ from .session_status import (
     session_token,
 )
 from .sessions import (
-    CommittedTurn,
+    SavedReply,
     Session,
     SessionError,
     Sessions,
@@ -182,8 +182,8 @@ def _record_turn(
         return  # Nothing was committed, so there is no turn to rate.
     response.data["interaction"] = interaction_proofs(session, result)
     session.last_attempt = attempt[1] if attempt is not None else None
-    session.last_turn = (
-        CommittedTurn(
+    session.saved_reply = (
+        SavedReply(
             revision=revision,
             result=result,
             context_used=response.data["context_used"],

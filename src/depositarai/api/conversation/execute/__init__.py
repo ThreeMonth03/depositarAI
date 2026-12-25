@@ -1,1 +1,1 @@
-"""Execute committed searches and resolve shown-record follow-ups."""
+"""Execute planned searches and resolve shown-record follow-ups."""

@@ -17,7 +17,7 @@ from depositarai.api.conversation.agents.load import (
     VARIABLE,
     extensions_from_environment,
 )
-from depositarai.api.conversation.commit import SearchToRun
+from depositarai.api.conversation.commit import PlannedSearch
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
@@ -239,7 +239,7 @@ async def _substitute(name, turn, value):
         plan = executed_plan(
             request.state, SearchState(topic="氣候"), "new_search"
         )
-        return ("edited" if name == "edit" else "committed"), SearchToRun(
+        return ("edited" if name == "edit" else "committed"), PlannedSearch(
             plan, request.state
         )
     port = "answered" if name == "answer" else "reply"
@@ -279,8 +279,8 @@ def test_search_words_do_not_change_the_topic_or_plan():
     step = engine.extensions.steps["apply"]
 
     class Synonyms(Piece):
-        Input = SearchToRun
-        Output: ClassVar = {"expanded": SearchToRun}
+        Input = PlannedSearch
+        Output: ClassVar = {"expanded": PlannedSearch}
 
         async def run(self, turn, value):
             return "expanded", replace(value, search_words="氣象")

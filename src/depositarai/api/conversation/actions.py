@@ -1,4 +1,4 @@
-"""Commit a change of conditions and search for matching datasets."""
+"""Plan a search from a message or a change of conditions."""
 
 import asyncio
 from collections.abc import Sequence
@@ -15,7 +15,7 @@ from depositarai.catalog.errors import BundleError
 
 from . import catalog_answers
 from .commit import (
-    SearchToRun,
+    PlannedSearch,
     pack_notices,
     turn_notices,
 )
@@ -48,7 +48,7 @@ class ApplyPlan(Piece):
     Input = Planned
     Output: ClassVar[dict[str, type]] = {
         "needs_topic": TurnResponse,
-        "committed": SearchToRun,
+        "committed": PlannedSearch,
     }
 
     async def run(self, turn: TurnContext[TurnRequest], value: Planned):
@@ -76,7 +76,7 @@ class ApplyPlan(Piece):
                 {"action": plan.action, "fields": _edited_fields(plan)},
             )
 
-        return "committed", SearchToRun(
+        return "committed", PlannedSearch(
             plan,
             previous,
             turn_notices(request.query, previous, mentions, applied),
@@ -90,7 +90,7 @@ class EditConditions(Piece):
     """Check and apply an edit from the condition row."""
 
     Input = ConditionEditRequest
-    Output: ClassVar[dict[str, type]] = {"edited": SearchToRun}
+    Output: ClassVar[dict[str, type]] = {"edited": PlannedSearch}
 
     async def run(
         self,
@@ -102,7 +102,7 @@ class EditConditions(Piece):
         with observe_stage("Check"):
             await self._check_catalog_values(turn, value.edit)
         if isinstance(value.edit, RestoreCondition):
-            return "edited", SearchToRun(value.plan(), value.state)
+            return "edited", PlannedSearch(value.plan(), value.state)
         exact_ids: Sequence[str] = ()
         if isinstance(value.edit, RepeatCondition):
             turn.shown_ids = value.previous_dataset_ids
@@ -115,7 +115,7 @@ class EditConditions(Piece):
         if state.place != previous.place:
             topic = without_area(previous.topic, previous.place)
             state = state.updated({"topic": topic or previous.topic})
-        return "edited", SearchToRun(
+        return "edited", PlannedSearch(
             executed_plan(previous, state, "refine"),
             previous,
             exact_ids=exact_ids,

@@ -71,9 +71,9 @@ flowchart TD
     step_answer -->|answered · TurnResponse| end_reply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
-    step_apply -->|committed · SearchToRun| step_search
+    step_apply -->|committed · PlannedSearch| step_search
     step_edit[EditConditions]
-    step_edit -->|edited · SearchToRun| step_search
+    step_edit -->|edited · PlannedSearch| step_search
     step_search[Search<br>may ask answer, embedding, reranker]
     step_search -->|reply · TurnResponse| end_reply
     step_plain[PlainSearch<br>may ask embedding]
@@ -301,4 +301,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 2e53b24894e6 -->
+<!-- English: 2f6912ef4515 -->

@@ -536,7 +536,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         now[0] = 700
         after = self.client.get("/api/session", headers=headers)
         self.assertEqual({"status": "committed", "version": 1}, after.json())
-        self.assertIsNone(self.store.items[token].last_turn)
+        self.assertIsNone(self.store.items[token].saved_reply)
         self.assertEqual(200, self.turn(token, version=1).status_code)
 
     def test_a_kept_reply_is_only_for_its_own_session(self):

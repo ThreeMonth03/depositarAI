@@ -1,4 +1,4 @@
-"""Describe one committed search: its edits, its notices and its trace."""
+"""Prepare a search and record the conditions it applied."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -30,7 +30,7 @@ _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
 
 
 @dataclass(frozen=True)
-class SearchToRun:
+class PlannedSearch:
     """The plan and its starting state determine the search.
 
     Append search_words only to the retrieval text. The topic and the

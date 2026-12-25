@@ -59,7 +59,7 @@ from depositarai.website_backend.session_limits import (
 )
 from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import (
-    CommittedTurn,
+    SavedReply,
     Session,
     SessionError,
 )
@@ -1641,7 +1641,7 @@ return held
     async def test_an_ended_session_takes_its_kept_reply_along(self):
         store, attempt = self.store_a, "a" * 32
         body = (await self.turn(self.a, await self.start(self.a), 0)).json()
-        last_turn = CommittedTurn(
+        saved_reply = SavedReply(
             revision="a" * 40,
             result=body["result"],
             context_used=body["context_used"],
@@ -1654,7 +1654,7 @@ return held
                 ) as session:
                     session.version = 1
                     session.last_attempt = attempt
-                    session.last_turn = last_turn
+                    session.saved_reply = saved_reply
                 kept = store._snapshot_key(
                     store._key(token), session.snapshot_id
                 )
@@ -1662,7 +1662,7 @@ return held
                     token, "owner:a", 0, [attempt]
                 )
                 self.assertEqual("committed", status)
-                self.assertEqual(last_turn, reply)
+                self.assertEqual(saved_reply, reply)
                 if ends == "cleared":
                     await store.clear(token, "owner:a", bool)
                 else:

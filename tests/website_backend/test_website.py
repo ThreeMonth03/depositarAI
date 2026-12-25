@@ -249,7 +249,7 @@ class PublicReplyTests(unittest.TestCase):
     def test_live_and_legacy_recovery_use_the_same_projection(self):
         live = self.assert_public_turn(self.post_turn())
         session = self.store.get(self.token)
-        stored = session.last_turn
+        stored = session.saved_reply
         self.assertIn("revision", stored.result)
         stored.result["state"]["formats"]["worker_name"] = "internal"
         stored.context_used["internal_clock"] = "internal"
@@ -265,7 +265,7 @@ class PublicReplyTests(unittest.TestCase):
 
     def test_recovered_legacy_warning_and_missing_catalog_identity(self):
         self.post_turn().raise_for_status()
-        search = self.store.get(self.token).last_turn.result["search"]
+        search = self.store.get(self.token).saved_reply.result["search"]
         search.pop("catalog_manifest_sha256")
         search["data_version"] = "data-" + "c" * 24
         search["warnings"] = ["rerank_timeout"]
@@ -280,7 +280,7 @@ class PublicReplyTests(unittest.TestCase):
         tools = live.json()["condition_editor"]
         self.assertEqual(4, tools["max_catalog_values"])
         self.assertEqual((1600, 2100), (tools["min_year"], tools["max_year"]))
-        stored = self.store.get(self.token).last_turn.result
+        stored = self.store.get(self.token).saved_reply.result
         group = formats(["英文"])
         stored["state"]["language"] = {**group, "internal": "omit"}
         search = stored["search"]
@@ -342,7 +342,7 @@ class PublicReplyTests(unittest.TestCase):
 
     def test_the_changes_of_a_follow_up_reach_the_browser(self):
         self.assert_public_turn(self.post_turn())
-        stored = self.store.get(self.token).last_turn.result
+        stored = self.store.get(self.token).saved_reply.result
         self.assertNotIn("changes", stored)
         before = {"topic": "氣候", "formats": formats(["PDF"])}
         after = {"topic": "氣候", "formats": formats(["CSV"])}

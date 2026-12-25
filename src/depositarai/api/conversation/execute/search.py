@@ -1,4 +1,4 @@
-"""Run the search that a turn committed."""
+"""Run a planned search and record a successful change."""
 
 import asyncio
 import logging
@@ -8,7 +8,7 @@ from typing import ClassVar
 from depositarai.api.conversation import cues
 from depositarai.api.conversation import notices as condition_notices
 from depositarai.api.conversation.agents.catalog_search import SEARCH_MODELS
-from depositarai.api.conversation.commit import SearchToRun, record_commit
+from depositarai.api.conversation.commit import PlannedSearch, record_commit
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.flow import Piece
 from depositarai.api.conversation.translation import (
@@ -51,11 +51,11 @@ TRANSLATION_DEADLINE_S = 15
 class Search(Piece):
     """Search the catalog and record a successful change."""
 
-    Input = SearchToRun
+    Input = PlannedSearch
     Output: ClassVar[dict[str, type]] = {"reply": TurnResponse}
     possible_models = ("answer", *SEARCH_MODELS)
 
-    async def run(self, turn: TurnContext, value: SearchToRun):
+    async def run(self, turn: TurnContext, value: PlannedSearch):
         if turn.request.state.place != value.state.place and (
             value.state.has_map_area
             and not turn.retrieval.facets.supports_place
@@ -75,62 +75,62 @@ class Search(Piece):
         return "reply", reply
 
 
-async def _search(turn: TurnContext, committed: SearchToRun) -> TurnResponse:
+async def _search(turn: TurnContext, planned: PlannedSearch) -> TurnResponse:
     """List the newest matches without a subject, or rank by the subject."""
-    if committed.state.browse:
+    if planned.state.browse:
         try:
-            return await _browse(turn, committed)
+            return await _browse(turn, planned)
         except BrowseAreaUnavailableError:
-            state = committed.state
+            state = planned.state
             if state.has_map_area or not isinstance(turn.request, TurnRequest):
                 return turn.response("unavailable", UNAVAILABLE)
-        committed = _without_area(turn, committed)
-        turn.plan = committed.plan
-        if committed.state.browse:
-            return await _browse(turn, committed)
-    return await _rank(turn, committed)
+        planned = _without_area(turn, planned)
+        turn.plan = planned.plan
+        if planned.state.browse:
+            return await _browse(turn, planned)
+    return await _rank(turn, planned)
 
 
-def _without_area(turn: TurnContext, committed: SearchToRun):
+def _without_area(turn: TurnContext, planned: PlannedSearch):
     """Drop an area that cannot be checked, and say so."""
-    state = committed.state.with_place(None)
+    state = planned.state.with_place(None)
     if state == SearchState(browse=True):
         # The name of the area is then the only subject.
         state = SearchState(topic=turn.request.query)
     return replace(
-        committed,
-        plan=executed_plan(committed.previous, state, committed.plan.action),
+        planned,
+        plan=executed_plan(planned.previous, state, planned.plan.action),
         notices=[
             condition_notices.omitted_notice(["地區"]),
-            *committed.notices,
+            *planned.notices,
         ],
-        omitted=[*committed.omitted, "place"],
+        omitted=[*planned.omitted, "place"],
     )
 
 
-async def _browse(turn: TurnContext, committed: SearchToRun):
+async def _browse(turn: TurnContext, planned: PlannedSearch):
     search = await asyncio.to_thread(
         browse_search,
         turn.settings,
         turn.request,
-        committed.state,
+        planned.state,
         turn.request_id,
         normalize_context(turn.clock),
     )
     if search is None:
         return turn.response("unavailable", UNAVAILABLE)
-    return await _found(turn, committed, search)
+    return await _found(turn, planned, search)
 
 
-async def _rank(turn: TurnContext, committed: SearchToRun):
-    request, state = turn.request, committed.state
+async def _rank(turn: TurnContext, planned: PlannedSearch):
+    request, state = turn.request, planned.state
     message = request.message
     text = await _subject_text(turn, state)
-    if committed.search_words:
+    if planned.search_words:
         text = RetrievalText.model_validate(
             {
                 **text.model_dump(),
-                "query": f"{text.query} {committed.search_words}",
+                "query": f"{text.query} {planned.search_words}",
             }
         )
     ranked = with_preferred_area(text, state.place)
@@ -148,7 +148,7 @@ async def _rank(turn: TurnContext, committed: SearchToRun):
         request_deadline=turn.deadline,
         hints=SearchHints(
             literal_query=message or request.query,
-            exact_ids=committed.exact_ids,
+            exact_ids=planned.exact_ids,
             exclude_version=cues.version_exclusion(message)
             if message
             else None,
@@ -163,7 +163,7 @@ async def _rank(turn: TurnContext, committed: SearchToRun):
     turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
     if search.status != "ok":
         return retrieval_failure(turn, search)
-    return await _found(turn, committed, search, text, ranked.query)
+    return await _found(turn, planned, search, text, ranked.query)
 
 
 def retrieval_failure(turn: TurnContext, search: RetrievalResponse):
@@ -180,15 +180,15 @@ def retrieval_failure(turn: TurnContext, search: RetrievalResponse):
 
 async def _found(
     turn: TurnContext,
-    committed: SearchToRun,
+    planned: PlannedSearch,
     search: RetrievalResponse,
     text: RetrievalText | None = None,
     ranking_query: str | None = None,
 ):
     search = await link_resources(
-        turn.settings, turn.request, search, committed.state
+        turn.settings, turn.request, search, planned.state
     )
-    if ranking_query == committed.state.topic:
+    if ranking_query == planned.state.topic:
         ranking_query = None
     if not withdrawals(turn.settings).ids.isdisjoint(
         card.dataset_id for card in search.cards
@@ -197,9 +197,9 @@ async def _found(
     return turn.response(
         "ok",
         f"找到 {len(search.cards)} 筆資料集。",
-        state=committed.state,
+        state=planned.state,
         search=search,
-        notices=list(committed.notices),
+        notices=list(planned.notices),
         retrieval_text=text,
         ranking_query=ranking_query,
     )
