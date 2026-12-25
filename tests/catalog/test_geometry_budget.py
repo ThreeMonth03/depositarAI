@@ -6,7 +6,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from depositarai.catalog import geometry_budget, geometry_limits, spatial
+from depositarai.catalog import (
+    geometry,
+    geometry_budget,
+    geometry_limits,
+    spatial,
+)
 
 
 class GeometryBudgetTests(unittest.TestCase):
@@ -24,7 +29,7 @@ class GeometryBudgetTests(unittest.TestCase):
             ],
         }
         units, exhausted = spatial.publisher_work(ordinary)
-        invalid_units = 12 * spatial.VALIDITY_WORK_WEIGHT
+        invalid_units = 12 * geometry.VALIDITY_WORK_WEIGHT
         self.assertFalse(exhausted)
         self.assertGreater(units, invalid_units)
         records = [
@@ -51,7 +56,7 @@ class GeometryBudgetTests(unittest.TestCase):
                 encoding="utf-8",
             )
             report = geometry_budget.check_geometry_budget(str(snapshot))
-            with patch.object(spatial, "GEOMETRY_WORK_BUDGET", 0):
+            with patch.object(geometry, "GEOMETRY_WORK_BUDGET", 0):
                 capped = geometry_budget.check_geometry_budget(str(snapshot))
                 uncapped = geometry_budget.check_geometry_budget(
                     str(snapshot), uncapped=True
@@ -75,7 +80,7 @@ class GeometryBudgetTests(unittest.TestCase):
             uncapped["weighted_work"],
         )
         self.assertLess(capped["weighted_work"]["max"], units)
-        budget = spatial.GEOMETRY_WORK_BUDGET
+        budget = geometry.GEOMETRY_WORK_BUDGET
         self.assertEqual(
             {
                 "max_parts": count,

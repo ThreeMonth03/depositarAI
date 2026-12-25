@@ -30,6 +30,7 @@
 !src/depositarai/catalog/policy.py
 !src/depositarai/catalog/query.py
 !src/depositarai/catalog/geometry_limits.py
+!src/depositarai/catalog/geometry.py
 !src/depositarai/catalog/spatial.py
 !src/depositarai/catalog/geo_data/areas.json
 !src/depositarai/api/__init__.py

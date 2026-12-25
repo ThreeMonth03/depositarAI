@@ -9,7 +9,7 @@ from copy import deepcopy
 from datetime import date
 from unittest.mock import patch
 
-from depositarai.catalog import geometry_limits, spatial
+from depositarai.catalog import geometry, geometry_limits, spatial
 from depositarai.conditions.predicates import (
     checked_bbox,
     date_bounds,
@@ -78,8 +78,8 @@ class SpatialBudgetTests(unittest.TestCase):
             ),
         ):
             with self.subTest(kind=shape["type"]):
-                self.assertEqual(count, spatial.publisher_complexity(shape))
-                self.assertEqual(shape, spatial.publisher_shape(shape))
+                self.assertEqual(count, geometry.publisher_complexity(shape))
+                self.assertEqual(shape, geometry.publisher_shape(shape))
 
     def test_validity_work_limit_uses_publisher_box(self):
         package = {
@@ -91,13 +91,13 @@ class SpatialBudgetTests(unittest.TestCase):
         expected, _ = spatial.catalog_extent(package)
         ring = [[0, 0], [2, 0], [2, 1], [0, 1], [0, 0]]
         shape = {"type": "Polygon", "coordinates": [ring]}
-        work = spatial._Work()
-        self.assertEqual(shape, spatial._publisher_shape(shape, work))
+        work = geometry.Work()
+        self.assertEqual(shape, geometry.checked_shape(shape, work))
         validity, exhausted = work.units, work.exhausted
         self.assertFalse(exhausted)
-        with patch.object(spatial, "GEOMETRY_WORK_BUDGET", validity):
-            self.assertEqual(shape, spatial.publisher_shape(shape))
-        with patch.object(spatial, "GEOMETRY_WORK_BUDGET", validity - 1):
+        with patch.object(geometry, "GEOMETRY_WORK_BUDGET", validity):
+            self.assertEqual(shape, geometry.publisher_shape(shape))
+        with patch.object(geometry, "GEOMETRY_WORK_BUDGET", validity - 1):
             extent, issues = spatial.catalog_extent(
                 {**package, "spatial": shape}
             )
@@ -107,9 +107,9 @@ class SpatialBudgetTests(unittest.TestCase):
 
     def test_validity_and_membership_share_the_budget(self):
         shape = spatial.boundaries()["10004120"]
-        validity = spatial._Work()
-        parsed = spatial._publisher_shape(shape, validity)
-        membership = spatial._Work()
+        validity = geometry.Work()
+        parsed = geometry.checked_shape(shape, validity)
+        membership = geometry.Work()
         spatial._intersecting_townships(
             parsed, spatial.MEMBERSHIP_TOLERANCE, membership
         )
@@ -117,12 +117,12 @@ class SpatialBudgetTests(unittest.TestCase):
         self.assertGreater(membership.units, 0)
         total = validity.units + membership.units
         package = {"spatial": shape}
-        with patch.object(spatial, "GEOMETRY_WORK_BUDGET", total):
+        with patch.object(geometry, "GEOMETRY_WORK_BUDGET", total):
             extent, issues = spatial.catalog_extent(package)
             self.assertEqual([], issues)
             self.assertEqual("geometry", extent["provenance"])
-        with patch.object(spatial, "GEOMETRY_WORK_BUDGET", total - 1):
-            self.assertIsNotNone(spatial.publisher_shape(shape))
+        with patch.object(geometry, "GEOMETRY_WORK_BUDGET", total - 1):
+            self.assertIsNotNone(geometry.publisher_shape(shape))
             extent, issues = spatial.catalog_extent(package)
             self.assertEqual(["invalid_geometry"], issues)
             self.assertEqual(spatial.UNKNOWN, extent)
@@ -132,9 +132,9 @@ class SpatialBudgetTests(unittest.TestCase):
         self.assertEqual(368, len(towns))
         for code, shape in towns.items():
             with self.subTest(code=code):
-                self.assertIsNotNone(spatial.publisher_shape(shape))
+                self.assertIsNotNone(geometry.publisher_shape(shape))
         verdicts = bytes(
-            spatial.publisher_shape(shape) is not None
+            geometry.publisher_shape(shape) is not None
             for shape in _merged_townships(towns)
         )
         # Verdicts from origin/main for these 496 ordered pairs.
@@ -194,7 +194,8 @@ class SpatialBudgetTests(unittest.TestCase):
                     "coordinates": [outer, [part]],
                 }
                 self.assertEqual(
-                    shape if accepted else None, spatial.publisher_shape(shape)
+                    shape if accepted else None,
+                    geometry.publisher_shape(shape),
                 )
 
     def test_collection_checks_holes_and_total_positions_before_rings(self):
@@ -216,9 +217,9 @@ class SpatialBudgetTests(unittest.TestCase):
                     "geometries": [polygon, extra],
                 }
                 with patch.object(
-                    spatial, "_ring", side_effect=AssertionError
+                    geometry, "_ring", side_effect=AssertionError
                 ):
-                    self.assertIsNone(spatial.publisher_shape(shape))
+                    self.assertIsNone(geometry.publisher_shape(shape))
 
 
 class DateTests(unittest.TestCase):

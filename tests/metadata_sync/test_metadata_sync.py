@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import URLError
 
-from depositarai.catalog import export, spatial
+from depositarai.catalog import export, geometry
 from depositarai.catalog.build import builder
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build.policy import BundleError
@@ -196,7 +196,7 @@ class CatalogSyncTests(unittest.TestCase):
         self.rows = [dataset(number, spatial=shape) for number in range(1, 23)]
         self.rows.append(dataset(23, spatial="invalid"))
         with patch.object(
-            spatial, "GEOMETRY_WORK_BUDGET", spatial.VALIDITY_WORK_WEIGHT
+            geometry, "GEOMETRY_WORK_BUDGET", geometry.VALIDITY_WORK_WEIGHT
         ):
             report = self.sync(retry_source=False)
         receipt = json.loads(Path(report["receipt_path"]).read_bytes())
