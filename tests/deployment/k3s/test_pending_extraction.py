@@ -264,7 +264,11 @@ class GoodNightTests(PendingExtractionFixture):
         self.assertEqual([], self.requests)
         self.assertEqual(texts, self.texts())
         # The catalog of the site has both now.
-        self.assertEqual({}, self.tried())
+        for entry in self.tried().values():
+            self.assertEqual(
+                pending_extraction.READER_VERSION, entry["reader_version"]
+            )
+        self.assertEqual("cp950", self.tried()[table["id"]]["encoding"])
 
     def test_the_source_gets_its_pause_and_one_request_at_a_time(self):
         self.add_files(file_entry(1), file_entry(2))

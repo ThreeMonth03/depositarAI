@@ -36,6 +36,9 @@ from depositarai.site import SITE
 # A file that failed gets its next tries after so many days. Then it waits
 # until its entry changes at the source.
 NEXT_TRIES = (1, 7)
+# The catalog binds each text to the exact image. Only a change in what
+# the reader can recover should reopen old results, even across image builds.
+READER_VERSION = 2
 NO_MORE_TRIES = len(NEXT_TRIES) + 1
 FAILURES_IN_A_ROW = 3
 # A small catalog may always have new vectors for 50 datasets in one night.
@@ -206,11 +209,12 @@ def _entry(
     resource: Mapping[str, Any],
     dataset_url: str,
     manifest_sha256: str,
+    encoding: str,
 ):
     """Return what came out of a file, and its entry for the catalog."""
     file_format = resource["format"].strip().upper()
     report = extractor.validate_report(
-        reader.read(raw, file_format, _encoding(raw, file_format)),
+        reader.read(raw, file_format, encoding),
         expected_format=file_format,
         header_policy="first_record",
     )
@@ -260,6 +264,9 @@ def _load(fd: int) -> dict[str, Any]:
         for entry in memory["tried"].values():
             # This raises an error for an entry of another shape.
             _is_due(entry, entry["fingerprint"], date.max)
+            version = entry.get("reader_version", 1)
+            if type(version) is not int or version < 1:
+                raise ValueError
     except FileNotFoundError:
         return {"tried": {}}
     except _DAMAGED as error:
@@ -357,7 +364,7 @@ class PendingExtraction:
         path, bundle = routed_bundle
         new = built["bundle_path"], built["manifest_sha256"]
         files = enrichment.snapshot_resources(*new)
-        self._forget(files, texts)
+        self._forget(files)
         due = waiting(
             files,
             texts,
@@ -402,17 +409,16 @@ class PendingExtraction:
     def _forget(
         self,
         files: Mapping[str, Mapping[str, Mapping[str, Any]]],
-        texts: dict[str, list[dict[str, Any]]],
     ):
-        """Keep only files that still need a text, also if one was read.
-
-        So a text that breaks the build doesn't get a try every other night.
-        """
-        waits = {name for entries in files.values() for name in entries}
-        for known in texts.values():
-            waits -= {text["context"]["resource_id"] for text in known}
+        """Keep the reader version even after its text reaches the site."""
         tried = self.memory["tried"]
-        self.memory["tried"] = {key: tried[key] for key in waits & {*tried}}
+        self.memory["tried"] = {
+            key: tried[key]
+            for entries in files.values()
+            for key, resource in entries.items()
+            if key in tried
+            and tried[key]["fingerprint"] == _fingerprint(resource)
+        }
 
     def _wait_for_reader(self, site: _Site):
         # The last file can have ended the service, which then comes back.
@@ -462,6 +468,7 @@ class PendingExtraction:
         again = before.get("fingerprint") == fingerprint
         self.memory["tried"][identifier] = {
             "fingerprint": fingerprint,
+            "reader_version": READER_VERSION,
             "status": "failed",
             "tries": before["tries"] + 1 if again else 1,
             "day": self.today.isoformat(),
@@ -478,11 +485,19 @@ class PendingExtraction:
         manifest_sha256: str,
     ):
         """Add a text, or raise the error that would stop the whole build."""
-        status, text = _entry(
-            self.reader, raw, resource, dataset["url"], manifest_sha256
-        )
         entry = self.memory["tried"][resource["id"]]
+        encoding = _encoding(raw, resource["format"].strip().upper())
+        entry["encoding"] = encoding
+        status, text = _entry(
+            self.reader,
+            raw,
+            resource,
+            dataset["url"],
+            manifest_sha256,
+            encoding,
+        )
         if text:
+            entry["profile_sha256"] = text["profile_sha256"]
             known = [*texts.get(dataset["dataset_id"], []), text]
             known.sort(key=lambda item: item["context"]["resource_id"])
             normalize.resource_enrichment(dataset, known, {}, sealed=True)
