@@ -46,7 +46,7 @@ export const chinese = {
     inShort: (provider: string, agents: Title[]) =>
       withNames`${chineseNames(agents)}可能會使用 ${provider} 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，以及你當地的日期、時間和時區，即使你最後沒有得到回答也一樣。`,
     purpose: (agents: Title[]) => `由${chineseNames(agents)}回答`,
-    sent: "可能包括這則訊息、前一則訊息和目前搜尋的主題的全部或部分文字；你當地的日期、時間和時區；為同一次回答先查到的內容。沒有得到回答時，也可能已經傳送",
+    sent: "可能包括這則訊息、前一則訊息和目前搜尋的主題的全部或部分文字；你當地的日期、時間和時區；為同一次回答先查詢的內容和結果。沒有得到回答時，也可能已經傳送",
   },
 };
 
@@ -69,6 +69,6 @@ export const english = {
     inShort: (provider: string, agents: Title[]) =>
       `${englishNames(agents)} can use the service of ${provider}, which can get your message, the message before it and the subject of your search, or parts of them, and also the day, the time and the time zone where you are, even if you get no answer.`,
     purpose: (agents: Title[]) => `Answering with ${englishNames(agents)}`,
-    sent: "Possibly your message, the message before it and the subject of your search so far, or parts of them; the day, the time and the time zone where you are; what was found before for the same answer. Also if you get no answer",
+    sent: "Possibly your message, the message before it and the subject of your search so far, or parts of them; the day, the time and the time zone where you are; what was looked up before for the same answer, and the results. Also if you get no answer",
   },
 };

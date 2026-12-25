@@ -70,9 +70,17 @@ class PauseTests(unittest.TestCase):
             clock.monotonic.return_value = 1060
             service.check_pause()
 
-    def test_retry_after_can_be_an_http_date(self):
+    def test_a_date_to_retry_after_counts_from_the_clock_of_the_service(self):
         service = ModelService("https://models.example/v1", MODEL)
-        headers = (("Retry-After", "Thu, 01 Jan 1970 00:02:00 GMT"),)
+        headers = (
+            ("Retry-After", "Thu, 01 Jan 1970 00:02:00 GMT"),
+            ("Date", "Thu, 01 Jan 1970 00:01:15 GMT"),
+        )
+        for sent, wait in ((headers, 45), (headers[:1], 30)):
+            with self.subTest(sent=sent):
+                self.check_pause(service, sent, wait)
+
+    def check_pause(self, service, headers, wait):
         refusal = HTTPResponse(429, headers, b"", service.address)
         with (
             patch.dict(model_service._pauses, clear=True),
@@ -82,10 +90,10 @@ class PauseTests(unittest.TestCase):
             clock.monotonic.return_value = 1000
             with self.assertRaises(setup_faults.SetupError):
                 service.reply({}, refusal)
-            clock.monotonic.return_value = 1029.5
+            clock.monotonic.return_value = 999.5 + wait
             with self.assertRaises(setup_faults.SetupError):
                 service.request({"messages": [], "format": {}})
-            clock.monotonic.return_value = 1030
+            clock.monotonic.return_value = 1000 + wait
             service.check_pause()
 
 

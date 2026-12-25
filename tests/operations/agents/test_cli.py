@@ -207,6 +207,16 @@ def test_a_date_in_the_trial_is_the_same_text_a_model_sends(folder, run):
     assert "page:    4" in shown
 
 
+def test_a_date_in_the_settings_needs_quotes_as_on_the_site(folder, run):
+    file = folder / "extensions.yaml"
+    text, changed = re.subn("when: .*", "when: 2026-12-25", file.read_text())
+    assert changed == 1
+    file.write_text(text)
+    code, shown = run("check")
+    assert code == 1
+    assert "when" in shown
+
+
 def test_a_whole_answer_needs_no_model(folder, run):
     code, shown = play(folder, run, USE + "- {answer: It has 4.}")
     assert code == 0
@@ -224,13 +234,13 @@ def test_the_trial_prints_all_results_in_order(folder, run):
     replies = """\
 - uses:
   - {tool: measure, input: {word: pond}}
-  - {tool: measure, input: {word: lake}}
-- {answer: Both have 4.}
+  - {tool: measure, input: {word: puddle}}
+- {answer: They have 4 and 6.}
 """
     code, shown = play(folder, run, replies)
     assert code == 0
-    assert shown.count('tool: {"columns": ["letters"]') == 2
-    assert shown.count("page:    4\n") == 2
+    assert re.findall(r'^tool: .*"rows": \[\["(.)"', shown, re.M) == ["4", "6"]
+    assert re.findall(r"^page:    (\d)$", shown, re.M) == ["4", "6"]
 
 
 @pytest.mark.parametrize(

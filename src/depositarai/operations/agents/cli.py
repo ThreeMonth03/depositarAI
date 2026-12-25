@@ -93,16 +93,19 @@ class _Loader(yaml.SafeLoader):
         return super().construct_mapping(node, deep)
 
 
-# A model sends a date as JSON text, even when YAML recognizes a timestamp.
-_Loader.add_constructor(
-    "tag:yaml.org,2002:timestamp", _Loader.construct_scalar
+class _Replies(_Loader):
+    """Read a date as the text that a model would send."""
+
+
+_Replies.add_constructor(
+    "tag:yaml.org,2002:timestamp", _Replies.construct_scalar
 )
 
 
-def _read_yaml(path, form):
+def _read_yaml(path, form, loader=_Loader):
     """:param form: the Python type that the file has to contain."""
     try:
-        value = _Loader(path.read_text(encoding="utf-8")).get_single_data()
+        value = loader(path.read_text(encoding="utf-8")).get_single_data()
     except (OSError, UnicodeError) as error:
         raise SettingsError(f"can't read {path}: {error}") from None
     except yaml.YAMLError as error:
@@ -126,7 +129,7 @@ def _check_name(name, known):
 
 def _read_replies(path):
     """:raises SettingsError: if a comma has cut an answer into two."""
-    replies = _read_yaml(path, list)
+    replies = _read_yaml(path, list, _Replies)
     for number, reply in enumerate(replies, 1):
         if type(reply) is dict and "answer" in reply and len(reply) > 1:
             raise SettingsError(

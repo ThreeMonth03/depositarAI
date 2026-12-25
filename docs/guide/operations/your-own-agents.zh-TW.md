@@ -235,7 +235,7 @@ NUMBER = r"\d+(?:\.\d+)?"
 class Careful(Agent):
     def answer(self, turn):
         results = [step.result for step in turn.steps]
-        found = f"{turn.message} {turn.previous} {results}"
+        found = f"{turn.message} {turn.previous} {turn.now} {results}"
         for number in re.findall(NUMBER, turn.reply):
             if number not in re.findall(NUMBER, found):
                 raise ValueError(f"no tool returned {number}")
@@ -433,9 +433,10 @@ agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": nu
 | 代理的所有步驟 | 60 秒，最多使用 8 次工具。網站忙碌時可能較短，最少 20 秒，因為代理失敗時，還需要保留 40 秒給搜尋。 |
 | 一則訊息的所有結果 | 模型讀取 8,000 個字元，依代理的 `steps` 平均分配：`steps: 4` 時每個結果 2,000 個字元，`steps: 8` 時 1,000 個。結果較長時，模型只會讀到開頭，但頁面會顯示全部內容。 |
 | MCP 伺服器的回應 | 256 KB |
+| 一個代理的所有工具 | `purpose` 與欄位合計 16,000 個字元 |
 | 回答 | 2,000 個字元 |
 | 設定檔中的文字 | `title` 60 個字元，`when` 500 個，`prompt` 8,000 個，MCP 伺服器工具的 `purpose` 1,000 個 |
-| 頁面 | 最後 4 個結果。表格最多 8 欄 50 列，清單最多 20 項，文字最多 2,000 個字元。控制字元與改變文字方向的符號會自動移除。 |
+| 頁面 | 最後 4 個結果。表格最多 8 欄 50 列，每格最多 200 個字元，清單最多 20 項，文字最多 2,000 個字元。控制字元與改變文字方向的符號會自動移除。 |
 
 <a id="before-visitors-use-it"></a>
 ## 開放給訪客之前
@@ -446,4 +447,4 @@ agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": nu
 - **有些程式在執行期間會讓整個網站停住**，例如很慢的正規表達式或非常大量的計算。用盡記憶體的程式也是如此。這類工作請放在獨立的程式中執行，再由工具向它查詢。
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由自訂檢查拒絕。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
-<!-- English: 2446b0d398c7 -->
+<!-- English: a465d0794a0e -->

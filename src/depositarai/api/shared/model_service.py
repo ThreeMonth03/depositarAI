@@ -235,23 +235,33 @@ def _refusal(response):
     """Return the reason in words and the seconds that we have to wait."""
     reason = _REFUSALS.get(response.status, "failed")
     reason = f"the service {reason} (HTTP {response.status})"
-    for name, value in response.headers:
-        if name.lower() == "retry-after":
-            wait = _wait(value)
-            if wait is not None:
-                return f"{reason} and says to wait {wait} s", wait
-    return reason, 0
+    headers = {name.lower(): value for name, value in response.headers}
+    wait = _wait(headers.get("retry-after", ""), headers.get("date", ""))
+    if wait is None:
+        return reason, 0
+    return f"{reason} and says to wait {wait} s", wait
 
 
-def _wait(value: str) -> int | None:
-    """Convert either form of Retry-After to a delay in seconds."""
+def _wait(value: str, now: str) -> int | None:
+    """Convert either form of Retry-After to a delay in seconds.
+
+    :param now: the time of the service, because our clock can be wrong.
+    """
     if re.fullmatch("[0-9]{1,7}", value):
         return int(value)
+    until = _seconds(value)
+    if until is None:
+        return None
+    started = _seconds(now)
+    return max(0, math.ceil(until - (started or time.time())))
+
+
+def _seconds(date: str) -> float | None:
     try:
-        until = parsedate_to_datetime(value)
-        if until.tzinfo is None:
-            until = until.replace(tzinfo=UTC)
-        return max(0, math.ceil(until.timestamp() - time.time()))
+        found = parsedate_to_datetime(date)
+        if found.tzinfo is None:
+            found = found.replace(tzinfo=UTC)
+        return found.timestamp()
     except (ValueError, OverflowError, OSError):
         return None
 

@@ -261,7 +261,7 @@ NUMBER = r"\d+(?:\.\d+)?"
 class Careful(Agent):
     def answer(self, turn):
         results = [step.result for step in turn.steps]
-        found = f"{turn.message} {turn.previous} {results}"
+        found = f"{turn.message} {turn.previous} {turn.now} {results}"
         for number in re.findall(NUMBER, turn.reply):
             if number not in re.findall(NUMBER, found):
                 raise ValueError(f"no tool returned {number}")
@@ -494,9 +494,10 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
 | All results of a message | The model reads 8,000 characters, in equal shares for the `steps` that the agent may use: 2,000 for each result with `steps: 4`, and 1,000 with `steps: 8`. It reads only the start of a longer result, but the page shows all of it. |
 | A reply of an MCP server | 256 KB |
+| The tools of an agent | Their `purpose` and their fields have 16,000 characters together. |
 | An answer | 2,000 characters |
 | The texts in the settings | `title` 60 characters, `when` 500, `prompt` 8,000, and `purpose` of a tool from an MCP server 1,000 |
-| On the page | The last 4 results. A table has up to 8 columns and 50 rows, a list 20 items, and a text 2,000 characters. Control characters and marks for the direction of writing are left out. |
+| On the page | The last 4 results. A table has up to 8 columns and 50 rows, with 200 characters in a cell, a list 20 items, and a text 2,000 characters. Control characters and marks for the direction of writing are left out. |
 
 ## Before visitors use it
 

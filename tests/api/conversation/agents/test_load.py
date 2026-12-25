@@ -232,3 +232,12 @@ def test_an_unknown_tool_is_refused_with_the_known_ones():
     words = "agents.a: tools: shout is none of these: catalog_search, loud"
     with pytest.raises(SettingsError, match=words):
         loaded(agents={"a": AGENT}, tools={"loud": {"class": f"{HERE}.Shout"}})
+
+
+def test_an_agent_with_more_than_the_model_can_read_is_refused():
+    class Long(Shout):
+        purpose = "Shout. " * 1500
+
+    with pytest.raises(SettingsError, match="Give the agent fewer tools"):
+        load._check_offer([load._checked(Long(), 1)] * 2)
+    load._check_offer([load._checked(Long(), 1)])

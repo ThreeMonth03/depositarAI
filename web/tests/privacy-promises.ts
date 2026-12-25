@@ -375,8 +375,8 @@ export const wordsWithService = {
 
 const sentByAgents = {
   "zh-TW":
-    "可能包括這則訊息、前一則訊息和目前搜尋的主題的全部或部分文字；你當地的日期、時間和時區；為同一次回答先查到的內容。沒有得到回答時，也可能已經傳送",
-  en: "Possibly your message, the message before it and the subject of your search so far, or parts of them; the day, the time and the time zone where you are; what was found before for the same answer. Also if you get no answer",
+    "可能包括這則訊息、前一則訊息和目前搜尋的主題的全部或部分文字；你當地的日期、時間和時區；為同一次回答先查詢的內容和結果。沒有得到回答時，也可能已經傳送",
+  en: "Possibly your message, the message before it and the subject of your search so far, or parts of them; the day, the time and the time zone where you are; what was looked up before for the same answer, and the results. Also if you get no answer",
 };
 
 /**
