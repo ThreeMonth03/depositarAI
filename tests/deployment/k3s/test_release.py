@@ -752,6 +752,23 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.show_overrides = {units.SERVICE: {"ActiveState": "failed"}}
         self.assertEqual(0, self.run_units("--check-refresh-units")[0])
 
+    def test_the_image_check_uses_the_namespace_of_the_refresh(self):
+        self.settings["environment"] = {
+            "SITE_NAMESPACE": "library",
+            "DEPOSITAR_SITE": "",
+        }
+        self.config.write_text(json.dumps(self.settings))
+        code, _, err, ctl = self.run_units()
+        self.assertEqual(0, code, err)
+        [scope] = [
+            call.args[1]
+            for call in ctl.call_args_list
+            if call.args[0] == "kubectl"
+        ]
+        self.assertEqual(
+            scope, ("--kubeconfig", "/own", "--namespace", "library")
+        )
+
     def test_a_new_embedding_image_needs_a_comparison_result(self):
         result = self.root / "comparison.txt"
         self.embedding = NEW_EMBEDDING
