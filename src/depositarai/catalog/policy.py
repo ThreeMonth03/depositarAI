@@ -93,6 +93,7 @@ def catalog_label(value):
 
 
 MAX_DOCUMENTS = 10_000
+MAX_DOCUMENT_LINE_BYTES = 2 * 1024 * 1024
 
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")

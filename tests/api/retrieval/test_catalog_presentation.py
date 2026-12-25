@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from depositarai.api.retrieval import metadata as presentation_metadata
 from depositarai.api.retrieval.metadata import (
+    DISPLAY_STRING_LIMITS,
     _display_text,
     card_coverage,
     card_licence,
@@ -12,7 +13,6 @@ from depositarai.api.retrieval.metadata import (
 )
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
-from depositarai.api.shared.schemas import DISPLAY_STRING_LIMITS
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts

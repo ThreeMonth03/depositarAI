@@ -20,6 +20,7 @@ from depositarai.api.shared.backend import (
     LocalBackend,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.catalog.resources import canonical_dataset_url, resource_url
 from tests.support.dataset_fixtures import report
 
 
@@ -137,7 +138,41 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
         # Four-byte characters exercise the full wire budget.
         labels = [f"{n:03d}" + "𠀀" * 1021 for n in range(256)]
         for row in reply["results"]:
+            row["name"] = row["dataset_id"] + "a" * 65 + "𠀀" * 155
+            row["url"] = canonical_dataset_url(row["name"])
+            for field in (
+                "title",
+                "organization_id",
+                "organization_name",
+                "organization_title",
+                "license_id",
+                "license_title",
+            ):
+                row[field] = "𠀀" * 512
             row["notes"] = "𠀀" * 32_768
+            row["metadata_created"] = row["metadata_modified"] = "𠀀" * 128
+            row["language"] = [label[:512] for label in labels[:32]]
+            row["licence"] = {"text": "𠀀" * 512}
+            row["presentation"] = {
+                "summary": {"source": "remarks", "text": "𠀀" * 320},
+                "filename_years": list(range(1950, 2100)),
+                "missing_links": ["𠀀" * 80] * 20,
+                "duplicate_key": "a" * 64,
+            }
+            row["resource_count"] = 3
+            row["resource_context"] = [
+                {
+                    "resource_id": key,
+                    "name": "𠀀" * 160,
+                    "format": "CSV",
+                    "url": resource_url(row["url"], key),
+                    "columns": ["𠀀" * 64] * 32,
+                    "excerpt": "",
+                }
+                for key in (
+                    f"00000000-0000-0000-0000-{n:012d}" for n in range(3)
+                )
+            ]
             row["tags"] = labels[:128]
             row["groups"] = labels[:64]
             row["resource_formats"] = labels.copy()

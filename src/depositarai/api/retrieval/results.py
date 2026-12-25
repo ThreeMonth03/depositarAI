@@ -10,11 +10,6 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from depositarai.api.shared.catalog_limits import (
-    MAX_RESULT_ITEM_CHARS,
-    RESULT_ARRAY_LIMITS,
-    RESULT_TEXT_LIMITS,
-)
-from depositarai.api.shared.catalog_limits import (
     MAX_RETRIEVED as MAX_RETRIEVED,
 )
 from depositarai.catalog import spatial
@@ -38,6 +33,22 @@ from .metadata import (
 )
 
 TOP_K = 5
+RESULT_TEXT_LIMITS = {
+    "dataset_id": 36,
+    "name": 256,
+    "title": 512,
+    "url": 4_096,
+    "notes": 32_768,
+    "organization_id": 512,
+    "organization_name": 512,
+    "organization_title": 512,
+    "license_id": 512,
+    "license_title": 512,
+    "metadata_created": 128,
+    "metadata_modified": 128,
+}
+RESULT_ARRAY_LIMITS = {"tags": 128, "groups": 64, "resource_formats": 256}
+MAX_RESULT_ITEM_CHARS = 1_024
 # Keep the published ranking value for existing API and trace consumers.
 RANKING = "opensearch-haystack-rrf"
 SEARCHERS = {
@@ -58,8 +69,6 @@ _MARKDOWN_EMPHASIS = re.compile(
 
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
 
 
 METADATA_FIELDS = (

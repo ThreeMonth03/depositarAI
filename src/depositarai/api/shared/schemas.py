@@ -7,8 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from depositarai.catalog.choices import CATALOG_FIELDS
 
-from .catalog_limits import DISPLAY_STRING_LIMITS as DISPLAY_STRING_LIMITS
-
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)

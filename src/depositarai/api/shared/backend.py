@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from contextvars import copy_context as _copy_context
 from typing import Protocol, TypeVar
 
+from depositarai.catalog.policy import MAX_DOCUMENT_LINE_BYTES
 from depositarai.serialization import strict_json
 
 from .admission import Busy
@@ -25,11 +26,13 @@ from .backend_contract import (
     CallDeadline,
     rerank_deadline,
 )
-from .catalog_limits import MAX_RETRIEVAL_REPLY_BYTES
+from .catalog_limits import MAX_RETRIEVED
 from .stages import stage_status
 
 # Requests and other replies are capped independently of HTTP input.
 MAX_WORKER_BYTES = 4 * 1024 * 1024
+# Each candidate can fill a catalog line, plus card data and JSON framing.
+MAX_RETRIEVAL_REPLY_BYTES = MAX_RETRIEVED * (MAX_DOCUMENT_LINE_BYTES + 65536)
 # Admission slots bound concurrent turns, retrieval and reranking; this pool
 # also absorbs calls that outlived their deadline. Container PID limits count
 # threads, so keep it small and fixed.
