@@ -15,7 +15,7 @@
 3. 代理依序使用工具，然後寫出回答。
 4. 頁面顯示回答、工具的結果和代理的名稱。訪客按一下，就能將訊息改交給搜尋。
 
-代理失敗時，訊息會交給搜尋。若只是工具失敗，模型會讀到原因，仍然可以回答。
+代理失敗時，網站會照沒有代理的方式繼續處理：進行搜尋，或婉拒與資料無關的訊息。若只是工具失敗，模型會讀到原因，仍然可以回答。
 
 <a id="the-settings"></a>
 ## 設定
@@ -33,6 +33,8 @@ agents:
     prompt: You convert lengths. Use convert for every number.
     tools: [convert]
 ```
+
+`my_tools.Convert` 是 `my_tools.py` 檔案中的 `Convert` 類別。若要試用本頁的指令，請下載 [my_tools.py](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/operations/agents/fixtures/my_tools.py)、[messages.yaml](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/operations/agents/fixtures/messages.yaml) 和 [replies.yaml](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/operations/agents/fixtures/replies.yaml)。
 
 | 欄位 | 說明 |
 | --- | --- |
@@ -79,7 +81,7 @@ services:
 <a id="tools-of-an-mcp-server"></a>
 ## MCP 伺服器的工具
 
-許多服務透過 MCP（Model Context Protocol）提供工具。使用這類工具不需要撰寫 Python。`agents mcp` 會向伺服器查詢，並列出每個工具的設定，供你複製到 `extensions.yaml`：
+許多服務透過 MCP（Model Context Protocol）提供工具。使用這類工具不需要撰寫 Python。`agents mcp` 會向伺服器查詢，並列出每個工具的設定，供你複製到 `extensions.yaml`。第一次使用前，請先依照[試用](#try-it)一節定義 `agents` 指令：
 
 ```sh
 agents mcp maps https://maps.example.org/mcp "Example Maps"
@@ -89,7 +91,8 @@ agents mcp maps https://maps.example.org/mcp "Example Maps"
 
 **開放給大眾的網站，請只使用讀取資料的工具。** 任何訪客都能讓代理使用它的工具，包括會寫入、寄送或刪除資料的工具。每個工具的上方都有伺服器對此的說明，但這只是伺服器自己的說法。
 
-- 若伺服器在 `structuredContent` 中傳回一列一列的資料，頁面會顯示為表格。其他內容只有模型會讀取。
+- 若伺服器在 `structuredContent` 中傳回一列一列的資料，而且不超過[頁面的上限](#limits)，頁面會顯示為表格。其他內容只有模型會讀取，包括超過 50 列的資料。
+- 若網站無法提供某個工具所需的輸入，就會略過這個工具，並在列出的設定中說明原因。
 - 伺服器必須透過 HTTP 提供 MCP（傳輸方式為「Streamable HTTP」）。金鑰會以 `Authorization: Bearer` 傳給伺服器，網站不支援其他登入方式。
 - 若只有叢集內部能連到伺服器，請以 `kubectl port-forward` 建立通道，並在指令後面加上 `--at maps=http://127.0.0.1:8080/mcp`。
 
@@ -169,14 +172,14 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 | 項目 | 上限 |
 | --- | --- |
 | 訊息 | 512 個字元。代理還知道目前搜尋的主題；若前一則訊息由代理回答，也會知道那則訊息。更早的訊息則不知道。 |
-| 工具 | 10 秒，可用 `seconds` 延長到 30 秒 |
-| 代理的所有步驟 | 60 秒，最多使用 8 次工具。網站忙碌時可能較短，最少 20 秒，因為代理失敗時，還需要保留 40 秒給搜尋。 |
-| 一則訊息的所有結果 | 模型最多讀取 8,000 個字元。同時使用多個工具時，各工具共用這些字元。結果較長時，模型只會讀到開頭，但頁面會顯示全部內容。 |
-| MCP 伺服器的回應 | 256 KB |
+| 工具 | 10 秒，可用 `seconds` 延長到 30 秒。`catalog_search` 為 25 秒。 |
+| 代理的所有步驟 | 60 秒，最多使用 8 次工具。網站忙碌時可能較短，約 20 秒，因為代理失敗時，還需要保留 40 秒給搜尋。 |
+| 一則訊息的所有結果 | 模型最多讀取 8,000 個字元。同時使用多個工具時，各工具共用這些字元。結果較長時，模型只會讀到開頭，頁面則會顯示較多內容，上限請見最後一列。 |
+| MCP 伺服器的回應 | 256 KB。工具清單則為 4 MB。 |
 | 一個代理的所有工具 | `purpose` 與欄位合計 16,000 個字元 |
 | 回答 | 2,000 個字元 |
 | 設定檔中的文字 | `title` 60 個字元，`when` 500 個，`prompt` 8,000 個，MCP 伺服器工具的 `purpose` 1,000 個 |
-| 頁面 | 最後 4 個結果。表格最多 8 欄 50 列，每格最多 200 個字元，清單最多 20 項，文字最多 2,000 個字元。 |
+| 頁面 | 頁面能夠顯示的最後 4 個結果。表格最多 8 欄 50 列，每格最多 200 個字元，清單最多 20 項，文字最多 2,000 個字元。 |
 
 <a id="before-visitors-use-it"></a>
 ## 開放給訪客之前
@@ -188,4 +191,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由你的 `Agent` 子類別拒絕：若它的 `answer` 引發 `ValueError`，訊息會交給搜尋。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
 
-<!-- English: 9417afcf4693 -->
+<!-- English: d73609a29ffd -->

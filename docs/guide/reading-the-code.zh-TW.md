@@ -33,15 +33,17 @@
 
 若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `Piece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
 
-網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。
+網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。
 
 **並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。適用於所有訊息的規則，應寫在網站伺服器的 `admitted_turn`。
 
-以下指令會依照這些檔案畫出流程圖：
+以下指令會依照本專案的檔案畫出流程圖：
 
 ```sh
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```
+
+若要畫出自己的 `flow.yaml`，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。
 
 ```mermaid
 flowchart TD
@@ -90,13 +92,13 @@ flowchart TD
 
 ### 從句子到條件
 
-`ReadMessage` 找出句子裡可以作為條件的詞句，並編上號碼：
+`ReadMessage` 找出句子裡可以作為條件的詞句，`PlanSearch` 再編上號碼：
 
 ```text
 1 = 2016 年（時間）   2 = 臺南（地點）   3 = CSV（格式）
 ```
 
-`PlanSearch` 請回答模型決定每個號碼的用途，例如 `include` 或 `remove`，並指出主題是「水質」。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
+接著，它請回答模型決定每個號碼的用途，在這個例子裡都是 `include`，並指出主題是「水質」。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
@@ -111,7 +113,7 @@ flowchart TD
 
 搜尋 API 同時用兩種方式找資料集：一種比對相同的字詞，一種比對相近的意思。兩份結果合併後，再由重排模型把最合適的排到前面。
 
-在這個例子裡，2016 年和 CSV 是篩選條件，臺南則不是，因為問題沒有說「只要臺南」。臺南的資料集會排在前面，後面仍可能有其他地方的資料集。
+在這個例子裡，2016 年和 CSV 是篩選條件，臺南則不是，因為問題沒有說「只要臺南」。標明臺南的資料集會排在前面，後面仍可能有其他地方的資料集。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
@@ -135,13 +137,13 @@ flowchart TD
 | 網站伺服器在送出卡片之前，先為摘要存下最多五個相關的資料集，同一個發布者最多兩個 | `_overview_request` | [website turn.py] |
 | 網頁要求摘要 | `useOverviews` | [overview.ts] |
 | 網站伺服器把這些資料集送到搜尋 API | `admitted_overview` | [website turn.py] |
-| 搜尋 API 執行 [flow.yaml] 中 `summary` 的各個步驟，全部必須在 30 秒內完成 | `OverviewEngine.overview` | [overview reply.py] |
+| 搜尋 API 執行 [flow.yaml] 中 `summary` 的各個步驟，總共最多等待 30 秒 | `OverviewEngine.overview` | [overview reply.py] |
 | 讀取這些資料集的紀錄，並確認沒有任何一筆已經撤下 | `CollectRecords` | [overview ask.py] |
 | 回答模型說明其中最多三個。如果另外設定了撰寫摘要的模型，則由該模型說明 | `WriteDrafts` | [overview ask.py] |
 | 程式檢查每個句子，並補上標題、期間和格式 | `CheckSentences`、`checked_sentences` | [overview ask.py]、[sentences.py] |
 | 網站伺服器把每個來源換成頁面上的卡片編號 | `_overview_sentences` | [website turn.py] |
 
-如果模型的回答不完整，或資料集在這段期間撤下，頁面不會顯示摘要（503）。如果訪客已經開始新的搜尋，這份摘要就過期了（409）。網站忙碌時（429），頁面會再試一次。
+如果模型的回答不完整，或資料集在這段期間撤下（503），頁面不會顯示摘要。如果網頁要求摘要時，訪客已經開始新的搜尋，這份摘要就過期了（409）。網站忙碌時（429），頁面會再試一次。
 
 ### 呼叫模型
 
@@ -165,14 +167,14 @@ flowchart TD
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | [message.py] 的 `JudgeMessage` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
-| 順序不合理 | 最後一次排序是 [website turn.py] 的 `_as_shown`，之前依序是 [ranking.py] 的 `ordered_rows` 和 [answer.py] 的 `_ordered`。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
-| 出現「這次只比對了你輸入的詞」，條件沒有套用 | [engine.py] 的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
+| 順序不合理 | 請由後往前查：先看最後排序的 `_as_shown`（[website turn.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
+| 出現「這次只比對了你輸入的詞」，條件沒有套用 | 回答模型無法解讀問題時，看 [engine.py] 的 `PlainSearch.run`。排隊名額已滿時，看同一個檔案的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 `overview` 紀錄中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
 **是取代，還是沒有套用？** 每次追問之後，網頁會列出這次的變動，例如「新增：CSV。移除：PDF。」搜尋 API 的回覆也在 `changes` 中以 `added`、`removed` 和 `kept` 列出相同的內容。如果條件被取代，原來的條件會列在 `removed`，新的條件會列在 `added`。沒有套用的條件不在這三項之中，而是由網頁上的提示說明，例如「未套用的條件：…」。
 
-如果訪客同意提供那次搜尋的紀錄，裡面會有每一步收到和回傳的內容。閱讀方式請見[訪客提供的搜尋](reference/logs.md#shared-searches)。
+如果訪客同意提供那次搜尋的紀錄，裡面會有主要步驟的依據：之前和之後的條件、兩種搜尋找到的資料集，以及重排後的順序。閱讀方式請見[訪客提供的搜尋](reference/logs.md#shared-searches)。
 
 ## 自己試試看
 
@@ -292,9 +294,11 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
 [message.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py
+[scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
+[second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: d171fee9274a -->
+<!-- English: 12b8f624245a -->

@@ -26,8 +26,8 @@ instead.
 4. The page shows the answer, the results of the tools, and the name of the agent. One click
    gives the message to the search instead.
 
-If an agent fails, the message goes to the search. If only a tool fails, the model reads why and can
-still answer.
+If an agent fails, the site goes on as if it had no agents: it searches, or it refuses a message that
+isn't about data. If only a tool fails, the model reads why and can still answer.
 
 ## The settings
 
@@ -44,6 +44,11 @@ agents:
     prompt: You convert lengths. Use convert for every number.
     tools: [convert]
 ```
+
+`my_tools.Convert` is the class `Convert` in the file `my_tools.py`. If you want to try the commands of
+this page, take [my_tools.py](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/operations/agents/fixtures/my_tools.py),
+[messages.yaml](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/operations/agents/fixtures/messages.yaml)
+and [replies.yaml](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/operations/agents/fixtures/replies.yaml).
 
 | Key | Meaning |
 | --- | --- |
@@ -95,7 +100,7 @@ A tool finds both in `self.services["models"]`, as `address` and `key`.
 
 Many services offer their tools over MCP, the Model Context Protocol. For these you write no Python.
 `agents mcp` asks the server and prints the settings of each tool, for you to copy into
-`extensions.yaml`:
+`extensions.yaml`. Before the first time, define the command `agents` as in [Try it](#try-it):
 
 ```sh
 agents mcp maps https://maps.example.org/mcp "Example Maps"
@@ -109,8 +114,9 @@ nobody can change a text later.
 also one that writes, sends or deletes. Above each tool stands what the server says about that. This is
 only its word.
 
-- The page shows a table if the server returns `structuredContent` with a list of rows. The model alone
-  reads everything else.
+- The page shows a table if the server returns `structuredContent` with a list of rows that fits [the
+  page](#limits). The model alone reads everything else, also a list with more than 50 rows.
+- A tool with an input that the site can't offer is left out. The printed settings say why.
 - The server has to speak MCP over HTTP (the transport "Streamable HTTP"). It gets the key as
   `Authorization: Bearer`. There is no other way to log in.
 - If only the cluster reaches the server, open a tunnel with `kubectl port-forward`, and add
@@ -205,14 +211,14 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | What | Limit |
 | --- | --- |
 | A message | 512 characters. An agent also knows the subject of the current search, and the message before if an agent answered it. It knows nothing older. |
-| A tool | 10 seconds. `seconds` allows up to 30. |
-| All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
-| All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them. It reads only the start of a longer result, but the page shows all of it. |
-| A reply of an MCP server | 256 KB |
+| A tool | 10 seconds. `seconds` allows up to 30. `catalog_search` has 25. |
+| All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, about 20 seconds, because the search needs 40 seconds if the agent fails. |
+| All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them. It reads only the start of a longer result, but the page shows more of it, as the last row says. |
+| A reply of an MCP server | 256 KB, or 4 MB for the list of its tools |
 | The tools of an agent | Their `purpose` and their fields have 16,000 characters together. |
 | An answer | 2,000 characters |
 | The texts in the settings | `title` 60 characters, `when` 500, `prompt` 8,000, and `purpose` of a tool from an MCP server 1,000 |
-| On the page | The last 4 results. A table has up to 8 columns and 50 rows, with 200 characters in a cell, a list 20 items, and a text 2,000 characters. |
+| On the page | The last 4 results that the page can show. A table has up to 8 columns and 50 rows, with 200 characters in a cell, a list 20 items, and a text 2,000 characters. |
 
 ## Before visitors use it
 
