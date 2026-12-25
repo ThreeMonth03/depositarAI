@@ -174,14 +174,9 @@ function SearchApp() {
     canRestartStoppedTurn,
     waiting,
     isResetting,
-    captureChoice,
-    setCaptureChoice,
     trace,
-    traceError,
-    isTraceBusy,
-    captureBlocked,
     hasSession,
-    withdrawCapture,
+    withdrawTrace,
     notice,
     mustReset,
     clock,
@@ -247,7 +242,7 @@ function SearchApp() {
   const composerDisabled =
     isRunning ||
     isResetting ||
-    captureBlocked ||
+    trace.isBlocked ||
     mustReset ||
     verification?.phase === "leaving" ||
     access.status !== "ready";
@@ -260,7 +255,7 @@ function SearchApp() {
         setAgent(undefined);
         void reset();
       }}
-      disabled={isRunning || isTraceBusy || isResetting}
+      disabled={isRunning || trace.isWithdrawing || isResetting}
     >
       {m.newSearch}
     </button>
@@ -376,14 +371,14 @@ function SearchApp() {
             <TraceChoice
               key={epoch}
               policy={accessInfo?.trace_policy}
-              selected={captureChoice}
-              setSelected={setCaptureChoice}
-              trace={trace}
-              error={traceError ? m[traceError] : ""}
+              selected={trace.isChosen}
+              setSelected={trace.setChosen}
+              trace={trace.status}
+              error={trace.error ? m[trace.error] : ""}
               hasSession={hasSession}
               locked={isRunning || isResetting || mustReset}
-              withdrawing={isTraceBusy}
-              withdraw={withdrawCapture}
+              withdrawing={trace.isWithdrawing}
+              withdraw={withdrawTrace}
             />
           )}
           <a
@@ -541,7 +536,9 @@ function SearchApp() {
                               <button
                                 type="button"
                                 className="search-anyway"
-                                disabled={composerDisabled || isTraceBusy}
+                                disabled={
+                                  composerDisabled || trace.isWithdrawing
+                                }
                                 onClick={() =>
                                   void searchAnyway(previous.text, override)
                                 }
@@ -675,7 +672,7 @@ function SearchApp() {
                         disabled={
                           isRunning ||
                           isResetting ||
-                          captureBlocked ||
+                          trace.isBlocked ||
                           access.status !== "ready"
                         }
                       >

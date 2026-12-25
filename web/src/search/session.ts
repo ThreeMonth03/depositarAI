@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { ReportInteraction, Session, TraceStatus } from "../api/endpoints";
+import type {
+  CaptureStatus,
+  ReportInteraction,
+  Session,
+  TraceStatus,
+} from "../api/endpoints";
 import { reportInteraction } from "../api/endpoints";
 import {
   ApiError,
@@ -67,6 +72,155 @@ function isPast(time: number) {
   return Date.now() >= time;
 }
 
+const refusals: Partial<Record<CaptureStatus, LocalizedText>> = {
+  visitor_limit: (m) => m.traceVisitorLimit,
+  session_limit: (m) => m.traceNotStarted,
+  unavailable: (m) => m.traceNotStarted,
+};
+
+/** The record of a test search: the visitor's choice, and what became of it. */
+function useTrace(isOpen: (session: Session) => boolean) {
+  const [isChosen, setChosen] = useState(false);
+  const [status, setStatus] = useState<TraceStatus | null>(null);
+  const [error, setError] = useState<
+    "" | "traceResetUnconfirmed" | "traceWithdrawalUnconfirmed"
+  >("");
+  const [isWithdrawing, setWithdrawing] = useState(false);
+  // No search starts while a record may exist that the visitor doesn't want.
+  const [isBlocked, setBlocked] = useState(false);
+  const busy = useRef(false);
+  // A newer turn or choice makes the earlier answers about the record too old.
+  const generation = useRef(0);
+
+  /** Start a turn or a reset. What was asked before it no longer counts. */
+  function begin() {
+    return ++generation.current;
+  }
+
+  function clear(last: TraceStatus | null) {
+    begin();
+    setChosen(false);
+    setStatus(last);
+    setError("");
+    setBlocked(false);
+  }
+
+  function poll(current: Session, turn: number) {
+    const identifier = current.trace?.test_session_id;
+    if (!identifier) return;
+    const isCurrent = () =>
+      generation.current === turn &&
+      isOpen(current) &&
+      current.trace?.test_session_id === identifier;
+    void (async () => {
+      for (const delay of [100, 500, 1500]) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (!isCurrent()) return;
+        let next: TraceStatus;
+        try {
+          next = decodeTraceReply(
+            await request<unknown>(
+              "/api/session",
+              undefined,
+              current.token,
+              "GET",
+              10_000,
+            ),
+          );
+        } catch {
+          // Status checks never alter search state or recovery actions.
+          return;
+        }
+        if (!isCurrent() || next.test_session_id !== identifier) return;
+        current.trace = next;
+        setStatus(next);
+        if (
+          next.capture_status !== "queued" &&
+          next.deletion_status !== "pending"
+        )
+          return;
+      }
+    })();
+  }
+
+  function update(
+    current: Session,
+    next: TraceStatus | undefined,
+    turn: number,
+  ) {
+    if (!next || turn !== generation.current) return;
+    current.trace = next;
+    setStatus(next);
+    if (next.capture_status === "queued") poll(current, turn);
+  }
+
+  /** Compare a new session with the choice. Return why nothing is recorded. */
+  function confirm(opened: TraceStatus | undefined) {
+    setStatus(opened ?? null);
+    const isRecording = !!opened?.enabled;
+    if (isRecording === isChosen) return undefined;
+    if (isRecording) throw new Error("unexpected_capture");
+    const refusal = opened && refusals[opened.capture_status];
+    if (!refusal) throw new Error("capture_not_confirmed");
+    setChosen(false);
+    return refusal;
+  }
+
+  async function withdraw(current: Session) {
+    if (!current.trace?.test_session_id || busy.current) return;
+    // A late turn response must not restore a choice the user has withdrawn.
+    begin();
+    busy.current = true;
+    setWithdrawing(true);
+    setBlocked(true);
+    setError("");
+    try {
+      const response = decodeTraceReply(
+        await request<unknown>(
+          "/api/session",
+          { capture: false },
+          current.token,
+          "PATCH",
+          10_000,
+        ),
+      );
+      if (!isOpen(current)) return;
+      if (response.enabled) throw new Error("trace_not_stopped");
+      current.trace = response;
+      setStatus(response);
+      setChosen(false);
+      setBlocked(false);
+      if (response.deletion_status === "pending")
+        poll(current, generation.current);
+    } catch {
+      if (!isOpen(current)) return;
+      setError("traceWithdrawalUnconfirmed");
+    } finally {
+      busy.current = false;
+      setWithdrawing(false);
+    }
+  }
+
+  return {
+    // What the page shows, and the visitor's choice.
+    trace: { isChosen, setChosen, status, error, isWithdrawing, isBlocked },
+    // What a search and a reset do to the record.
+    recording: {
+      begin,
+      clear,
+      update,
+      confirm,
+      withdraw,
+      isBusy: () => busy.current,
+      // The website didn't confirm that it deleted the record.
+      blockAfterReset: () => {
+        setError("traceResetUnconfirmed");
+        setBlocked(true);
+      },
+    },
+  };
+}
+
 export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
@@ -75,13 +229,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [mustReset, setMustReset] = useState(false);
   const [clock, setClock] = useState("");
   const [epoch, setEpoch] = useState(0);
-  const [captureChoice, setCaptureChoice] = useState(false);
-  const [trace, setTrace] = useState<TraceStatus | null>(null);
-  const [traceError, setTraceError] = useState<
-    "" | "traceResetUnconfirmed" | "traceWithdrawalUnconfirmed"
-  >("");
-  const [isTraceBusy, setTraceBusy] = useState(false);
-  const [captureBlocked, setCaptureBlocked] = useState(false);
   const [hasSession, setHasSession] = useState(false);
   const [isResetting, setResetting] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -104,9 +251,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   } | null>(null);
   const stoppedDraft = useRef<StoppedDraft | null>(null);
   const [canRestart, setCanRestart] = useState(false);
-  const traceBusy = useRef(false);
   const resetting = useRef(false);
-  const traceGeneration = useRef(0);
   const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expiresAt = useRef(Infinity);
   const timezone =
@@ -117,7 +262,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       if (expiry.current) clearTimeout(expiry.current);
       pendingTurn.current?.controller.abort();
       generation.current++;
-      traceGeneration.current++;
       activeExport.current = null;
       session.current = null;
     },
@@ -133,6 +277,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setNotice({ message, tone: "error" });
   }
 
+  const { trace, recording } = useTrace(isOpen);
   const overviews = useOverviews(isOpen, (id, overview) => {
     setMessages((prev) =>
       prev.map((message) =>
@@ -168,12 +313,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   function clearSession(traceStatus: TraceStatus | null = null) {
     generation.current++;
     keepStopped(null);
-    traceGeneration.current++;
     setHasSession(false);
-    setCaptureChoice(false);
-    setTrace(traceStatus);
-    setTraceError("");
-    setCaptureBlocked(false);
+    recording.clear(traceStatus);
     session.current = null;
     activeExport.current = null;
     overviews.forget();
@@ -189,62 +330,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setEpoch((e) => e + 1);
   }
 
-  function pollTraceStatus(current: Session, traceFence: number) {
-    const ownerGeneration = generation.current;
-    const identifier = current.trace?.test_session_id;
-    if (!identifier) return;
-    const isCurrent = () =>
-      generation.current === ownerGeneration &&
-      traceGeneration.current === traceFence &&
-      session.current === current &&
-      current.trace?.test_session_id === identifier;
-    void (async () => {
-      for (const delay of [100, 500, 1500]) {
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        if (!isCurrent()) return;
-        let next: TraceStatus;
-        try {
-          next = decodeTraceReply(
-            await request<unknown>(
-              "/api/session",
-              undefined,
-              current.token,
-              "GET",
-              10_000,
-            ),
-          );
-        } catch {
-          // Status checks never alter search state or recovery actions.
-          return;
-        }
-        if (!isCurrent() || next.test_session_id !== identifier) return;
-        current.trace = next;
-        setTrace(next);
-        if (
-          next.capture_status !== "queued" &&
-          next.deletion_status !== "pending"
-        )
-          return;
-      }
-    })();
-  }
-
-  function applyTurnTrace(
-    current: Session,
-    next: TraceStatus | undefined,
-    traceFence: number,
-  ) {
-    if (!next || traceFence !== traceGeneration.current) return;
-    current.trace = next;
-    setTrace(next);
-    if (next.capture_status === "queued") pollTraceStatus(current, traceFence);
-  }
-
   async function reset() {
-    if (busy.current || traceBusy.current || resetting.current) return;
+    if (busy.current || recording.isBusy() || resetting.current) return;
     resetting.current = true;
     check.forgetQuestion();
-    traceGeneration.current++;
+    recording.begin();
     setResetting(true);
     const current = session.current;
     const ownerGeneration = generation.current;
@@ -279,54 +369,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         return;
       }
       setError((m) => m.resetUnconfirmed);
-      if (current?.trace?.test_session_id) {
-        setTraceError("traceResetUnconfirmed");
-        setCaptureBlocked(true);
-      }
+      if (current?.trace?.test_session_id) recording.blockAfterReset();
     } finally {
       resetting.current = false;
       setResetting(false);
-    }
-  }
-
-  async function withdrawCapture() {
-    const current = session.current;
-    if (
-      !current?.trace?.test_session_id ||
-      traceBusy.current ||
-      resetting.current
-    )
-      return;
-    // A late turn response must not restore a choice the user has withdrawn.
-    traceGeneration.current++;
-    traceBusy.current = true;
-    setTraceBusy(true);
-    setCaptureBlocked(true);
-    setTraceError("");
-    try {
-      const response = decodeTraceReply(
-        await request<unknown>(
-          "/api/session",
-          { capture: false },
-          current.token,
-          "PATCH",
-          10_000,
-        ),
-      );
-      if (session.current !== current) return;
-      if (response.enabled) throw new Error("trace_not_stopped");
-      current.trace = response;
-      setTrace(response);
-      setCaptureChoice(false);
-      setCaptureBlocked(false);
-      if (response.deletion_status === "pending")
-        pollTraceStatus(current, traceGeneration.current);
-    } catch {
-      if (session.current !== current) return;
-      setTraceError("traceWithdrawalUnconfirmed");
-    } finally {
-      traceBusy.current = false;
-      setTraceBusy(false);
     }
   }
 
@@ -364,8 +410,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return !(
       !text ||
       (needsSession && session.current === null) ||
-      [busy, resetting, traceBusy].some((ref) => ref.current) ||
-      captureBlocked ||
+      busy.current ||
+      resetting.current ||
+      recording.isBusy() ||
+      trace.isBlocked ||
       mustReset ||
       access.verification?.phase === "leaving" ||
       access.status !== "ready"
@@ -409,7 +457,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   async function deliver(attempt: Attempt) {
     let current = attempt.session;
     if (!current) {
-      current = await openSession(captureChoice, attempt.signal);
+      current = await openSession(trace.isChosen, attempt.signal);
       if (isStale(attempt)) return;
       startSession(attempt, current);
     }
@@ -457,7 +505,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       signal: controller.signal,
       generation: generation.current,
       // A newer attempt invalidates status responses from an earlier turn.
-      traceGeneration: ++traceGeneration.current,
+      traceGeneration: recording.begin(),
       session: session.current,
     };
   }
@@ -475,8 +523,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     attempt.session = opened;
     session.current = opened;
     setHasSession(true);
-    setTrace(opened.trace ?? null);
-    checkCapture(opened.trace);
+    const refusal = recording.confirm(opened.trace);
+    if (refusal) setNotice({ message: refusal, tone: "info" });
     const lifetime = opened.expires_in * 1000;
     expiresAt.current = timeIn(lifetime);
     expiry.current = setTimeout(expireSession, lifetime);
@@ -489,21 +537,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     if (question) stoppedDraft.current ??= { text: question };
     expireSession();
     return true;
-  }
-
-  function checkCapture(status: TraceStatus | undefined) {
-    const enabled = !!status?.enabled;
-    if (enabled && !captureChoice) throw new Error("unexpected_capture");
-    if (enabled || !captureChoice) return;
-    const refusal = status?.capture_status;
-    if (refusal === "visitor_limit") {
-      setNotice({ message: (m) => m.traceVisitorLimit, tone: "info" });
-    } else if (refusal === "session_limit" || refusal === "unavailable") {
-      setNotice({ message: (m) => m.traceNotStarted, tone: "info" });
-    } else {
-      throw new Error("capture_not_confirmed");
-    }
-    setCaptureChoice(false);
   }
 
   /** The new page has an empty box. What was typed goes before what was sent. */
@@ -556,7 +589,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     // Without a reply, the visitor gets the question back.
     if (!("reply" in sent) && !attempt.edit) setDraft(attempt.text);
     if ("uncommitted" in sent) {
-      applyTurnTrace(current, sent.trace, attempt.traceGeneration);
+      recording.update(current, sent.trace, attempt.traceGeneration);
       setRetryQuery(retryOf(attempt, sent.recoveryAttempt));
       setRetryAt(null);
       setError((m) => m.turnUnavailable);
@@ -590,7 +623,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     );
     activeExport.current = exportSnapshot;
     current.version = reply.version;
-    applyTurnTrace(current, reply.trace, attempt.traceGeneration);
+    recording.update(current, reply.trace, attempt.traceGeneration);
     setClock(reply.context_used.reference_date);
     const id = String(++nextMessageId.current);
     const cited =
@@ -635,7 +668,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     // Expiry invalidates failed replies as well as successful ones.
     if (isStale(attempt)) return undefined;
     const current = attempt.session;
-    if (current) applyTurnTrace(current, traceOf(err), attempt.traceGeneration);
+    if (current)
+      recording.update(current, traceOf(err), attempt.traceGeneration);
     if (isVerificationRequired(err) && access.info?.mode === "anonymous") {
       holdForVerification(attempt);
       return false;
@@ -643,7 +677,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const { recovery, message } = classifySearchError(err, access.info);
     offerRecovery(attempt, err, recovery);
     const declined = !current && isRecordingDeclined(err);
-    if (declined) setCaptureChoice(false);
+    if (declined) trace.setChosen(false);
     setNotice({
       message: declined
         ? (m) => `${localize(message, m)} ${m.traceDidNotStart}`
@@ -702,14 +736,12 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     canRestartStoppedTurn: canRestart,
     waiting,
     isResetting,
-    captureChoice,
-    setCaptureChoice,
     trace,
-    traceError,
-    isTraceBusy,
-    captureBlocked,
     hasSession,
-    withdrawCapture,
+    withdrawTrace: () => {
+      if (session.current && !resetting.current)
+        void recording.withdraw(session.current);
+    },
     notice,
     mustReset,
     clock,
