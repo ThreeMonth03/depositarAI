@@ -1190,9 +1190,7 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(first, follow_up)
 
     def test_title_period_is_distinct_from_the_year_in_a_file_name(self):
-        facts = condition_document(
-            title=("1980", "2017"), file_years=[2021]
-        )
+        facts = condition_document(title=("1980", "2017"), file_years=[2021])
         record = dataset_input(1, document(IDS[0], title="Rain"), facts)
         for english, label in (
             (True, "title says 1980–2017"),
