@@ -396,7 +396,16 @@ class PendingExtraction:
         self.today = datetime.now(timezone.utc).date()
         # What came out, for the result of the refresh.
         self.counts = dict.fromkeys(
-            ("read", "empty", "unreadable", "failed", "waiting", "reread"), 0
+            (
+                "read",
+                "partial",
+                "empty",
+                "unreadable",
+                "failed",
+                "waiting",
+                "reread",
+            ),
+            0,
         )
 
     def __call__(
@@ -604,6 +613,8 @@ class PendingExtraction:
             normalize.resource_enrichment(dataset, known, {}, sealed=True)
             texts[dataset["dataset_id"]] = known
             entry["profile_sha256"] = text["profile_sha256"]
+            if entry.get("may_require_ocr"):
+                self.counts["partial"] += 1
         else:
             entry["tries"] = NO_MORE_TRIES
         entry["status"] = status

@@ -137,10 +137,8 @@ catalog yet. Each dataset gets one file before any gets its second, and the file
 come first. A file that is too large for the rest of the night waits, and a smaller one goes first. A new site has none of these texts on its first day, and needs about half a year for
 5,000 files.
 
-If a new reader can do better, the refresh uses spare places for old files. It looks for a
-single CSV column, signs of a guessed encoding, and PDFs with little or no text. It keeps
-the old text if the new read fails or gives no text. A result gets one more read per reader
-version.
+Each new reader can revisit single-column CSVs, guessed encodings and sparse PDFs once.
+New files come first. Failed or empty reads keep the old text.
 
 It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
 the time of their last change. A file at another address stays unread.
@@ -152,9 +150,10 @@ tries at most. `files` in the log says what came out:
 | In `files` | What it counts |
 | --- | --- |
 | `read` | Files whose text is in the new catalog |
-| `reread` | Old files sent to the reader, also counted in the rows above or below |
+| `partial` | PDFs in `read` with pages without text |
+| `reread` | Old files sent to the reader |
 | `empty` | Files without usable text, such as scans |
-| `unreadable` | Files the reader couldn’t open |
+| `unreadable` | Files the reader could not open |
 | `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
 | `waiting` | Files for later nights |
 
@@ -171,8 +170,8 @@ with `files_` before them:
 | `source_refused` | Three downloads in a row failed. Or the `robots.txt` of the source forbids files, or can't be read. | Open its `robots.txt` and one of the new files in a browser. If the source doesn't want this, [turn it off](#how-much-a-night-may-read). |
 | `step_failed` | The program made a mistake. The log says `k3s_refresh_files_failed` and the kind of error. | If it stays, open an Issue. |
 
-`files.json` in the refresh root records attempts and reader versions. If you delete it, the
-refresh can try the same files again. If the refresh can't read
+`files.json` in the refresh root records attempts and reader versions. Deleting it allows repeats.
+If the refresh can't read
 it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
 `files.json.damaged` and starts a new list.
 
@@ -189,7 +188,7 @@ change, for example `refresh: {enabled: true, files: {per_night: 0}}` to turn th
 | Limit | Default | Why |
 | --- | --- | --- |
 | `per_night` | 30 | So many files take about 7 minutes, and give the index about 200 new vectors. |
-| `reread_per_night` | 3 | At most this many of the `per_night` places go to old files. Set it to 0 to skip them. |
+| `reread_per_night` | 3 | At most this many of the `per_night` places go to old files. Set 0 to skip them. |
 | `minutes` | 10 | The refresh has 25 minutes for reading the source, and the metadata takes about 7 of them. |
 | `mebibytes` | 200 | This is twice what 30 files usually have. It keeps a night with huge files short. |
 | `pause_seconds` | 10 | depositar asks for this pause between two requests. If the `robots.txt` of the source asks for a longer one, the refresh keeps to that. |

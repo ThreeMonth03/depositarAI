@@ -241,6 +241,7 @@ class GoodNightTests(PendingExtractionFixture):
             {
                 "read": 2,
                 "reread": 0,
+                "partial": 0,
                 "empty": 0,
                 "unreadable": 0,
                 "failed": 0,
@@ -330,7 +331,8 @@ class RereadTests(PendingExtractionFixture):
             pages_with_text=1,
             may_require_ocr=True,
         )
-        self.night()
+        result, _ = self.night()
+        self.assertEqual(1, result["files"]["partial"])
         self.assertEqual("Cover only", self.texts()[pdf["id"]])
         self.assertEqual(2, self.tried()[pdf["id"]]["page_count"])
         self.assertTrue(self.tried()[pdf["id"]]["may_require_ocr"])
