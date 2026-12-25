@@ -996,7 +996,10 @@ class ReleaseTests(unittest.TestCase):
         )
         if self.change:
             self.change(fake)
-        clock = release.time.monotonic
+
+        def advance(seconds):
+            fake.clock_offset += seconds
+
         if mode == "slow-endpoint":
             fake.live[ROUTED]["spec"]["template"]["spec"][
                 "terminationGracePeriodSeconds"
@@ -1057,8 +1060,9 @@ class ReleaseTests(unittest.TestCase):
                 patch.object(
                     release.time,
                     "monotonic",
-                    side_effect=lambda: clock() + fake.clock_offset,
+                    side_effect=lambda: fake.clock_offset,
                 ),
+                patch.object(release.time, "sleep", side_effect=advance),
                 patch.dict(
                     os.environ,
                     {
