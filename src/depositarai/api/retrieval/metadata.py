@@ -7,7 +7,13 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from depositarai.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
+from depositarai.api.shared.catalog_limits import (
+    DISPLAY_STRING_LIMITS,
+    MAX_CARD_PRESENTATION_BYTES,
+)
+from depositarai.api.shared.catalog_limits import (
+    MAX_CARD_LANGUAGES as MAX_CARD_LANGUAGES,
+)
 from depositarai.catalog.choices import CHOICES, Text
 from depositarai.catalog.display import edition_labels, file_urls
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
@@ -22,14 +28,12 @@ from depositarai.serialization import canonical_json
 
 COVERAGE_KEYS = frozenset({"start", "end", "status"})
 COVERAGE_SOURCES = ("metadata", "title")
-MAX_CARD_LANGUAGES = 32
 MAX_SUMMARY_CHARS = 320
 # A sealed dataset can carry 256 resource rows.
 MAX_MISSING_LINKS = 256
 MAX_MISSING_NAME_CHARS = 80
 MAX_FILENAME_YEARS = 150
 MAX_MISSING_NAMES_CHARS = 1600
-MAX_CARD_PRESENTATION_BYTES = 10 * 1024
 MAX_TURN_PRESENTATION_BYTES = MAX_TOP_K * MAX_CARD_PRESENTATION_BYTES
 MISSING_LINK = "此目錄未提供檔案連結"
 SUMMARY_LABELS = {

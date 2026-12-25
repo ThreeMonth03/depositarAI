@@ -10,6 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from depositarai.api.retrieval.results import MAX_RETRIEVED, ValidatedSearch
 from depositarai.api.shared import backend as backend_module
 from depositarai.api.shared import catalog
 from depositarai.api.shared.backend import (
@@ -19,6 +20,7 @@ from depositarai.api.shared.backend import (
     LocalBackend,
 )
 from depositarai.api.shared.config import Settings
+from tests.support.dataset_fixtures import report
 
 
 class StubBackend(LocalBackend):
@@ -27,6 +29,9 @@ class StubBackend(LocalBackend):
 
     def dispatch(self, operation, payload):
         return self.adapter(operation, payload)
+
+    def exchange(self, operation):
+        return self._exchange(operation, b"{}")
 
 
 class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
@@ -57,8 +62,11 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_oversized_or_invalid_request_never_reaches_adapter(self):
         adapter = Mock()
         with patch.object(backend_module, "MAX_WORKER_BYTES", 16):
-            with self.assertRaises(BackendFailure):
-                await StubBackend(adapter).call("scope", {"q": "x" * 32}, 1)
+            for operation in ("scope", "retrieve"):
+                with self.assertRaises(BackendFailure):
+                    await StubBackend(adapter).call(
+                        operation, {"q": "x" * 32}, 1
+                    )
         for payload in ({"x": float("nan")}, {"x": object()}):
             with self.subTest(payload=payload):
                 with self.assertRaises(BackendFailure):
@@ -123,6 +131,31 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
         finally:
             release.set()
         self.assertEqual(5, ticks)
+
+    def test_retrieval_can_return_the_full_candidate_pool(self):
+        reply = report("rain", count=MAX_RETRIEVED)
+        # Four-byte characters exercise the full wire budget.
+        labels = [f"{n:03d}" + "𠀀" * 1021 for n in range(256)]
+        for row in reply["results"]:
+            row["notes"] = "𠀀" * 32_768
+            row["tags"] = labels[:128]
+            row["groups"] = labels[:64]
+            row["resource_formats"] = labels.copy()
+        ValidatedSearch.from_report(
+            "rain",
+            reply,
+            conditions={},
+            manifest_sha256="b" * 64,
+            maximum=MAX_RETRIEVED,
+        )
+        worker = StubBackend(lambda *_: reply)
+        self.assertEqual(reply, worker.exchange("retrieve"))
+        with self.assertRaises(BackendFailure):
+            worker.exchange("scope")
+        with patch.object(backend_module, "MAX_RETRIEVAL_REPLY_BYTES", 32):
+            small = StubBackend(lambda *_: {"t": "雨" * 10})
+            with self.assertRaises(BackendFailure):
+                small.exchange("retrieve")
 
     def test_limit_is_unchanged(self):
         self.assertEqual(4 * 1024 * 1024, MAX_WORKER_BYTES)

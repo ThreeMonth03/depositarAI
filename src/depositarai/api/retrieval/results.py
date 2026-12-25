@@ -9,10 +9,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from depositarai.api.shared.catalog_limits import (
+    MAX_RESULT_ITEM_CHARS,
+    RESULT_ARRAY_LIMITS,
+    RESULT_TEXT_LIMITS,
+)
+from depositarai.api.shared.catalog_limits import (
+    MAX_RETRIEVED as MAX_RETRIEVED,
+)
 from depositarai.catalog import spatial
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.policy import INFERRED_LANGUAGES
-from depositarai.catalog.query import MAX_TOP_K, normalize_query
+from depositarai.catalog.query import normalize_query
 from depositarai.catalog.resources import (
     is_dataset_url,
     validate_resource_context,
@@ -36,11 +44,6 @@ SEARCHERS = {
     "vector": "opensearch-knn",
     "exact": "opensearch-exact",
 }
-# The most candidates one search retrieves for ranking: twice the cards it
-# can return, so the hits of both index branches can reach the reranker.
-MAX_RETRIEVED = 2 * MAX_TOP_K
-
-
 MAX_SNIPPET_CHARS = 2_000
 _MAX_SNIPPET_SOURCE_CHARS = 4 * MAX_SNIPPET_CHARS
 
@@ -100,25 +103,6 @@ _RETRIEVAL_FIELDS = frozenset(
         "results",
     }
 )
-
-
-_RESULT_TEXT_LIMITS = {
-    "dataset_id": 36,
-    "name": 256,
-    "title": 512,
-    "url": 4_096,
-    "notes": 32_768,
-    "organization_id": 512,
-    "organization_name": 512,
-    "organization_title": 512,
-    "license_id": 512,
-    "license_title": 512,
-    "metadata_created": 128,
-    "metadata_modified": 128,
-}
-
-
-_RESULT_ARRAY_LIMITS = {"tags": 128, "groups": 64, "resource_formats": 256}
 
 
 class ResultError(ValueError):
@@ -190,11 +174,13 @@ def validate_result(row: Any) -> dict[str, Any]:
 
     for field in ("tags", "groups", "resource_formats", "searchers"):
         items = row.get(field)
-        maximum_items = _RESULT_ARRAY_LIMITS.get(field, len(SEARCHERS))
+        maximum_items = RESULT_ARRAY_LIMITS.get(field, len(SEARCHERS))
         if (
             type(items) is not list
             or len(items) > maximum_items
-            or not all(bounded_text(item, 1_024) for item in items)
+            or not all(
+                bounded_text(item, MAX_RESULT_ITEM_CHARS) for item in items
+            )
             or len(items) != len(set(items))
         ):
             raise ResultError("invalid retrieval result array")
@@ -206,7 +192,7 @@ def validate_result(row: Any) -> dict[str, Any]:
 
     if not all(
         bounded_text(row.get(field), maximum)
-        for field, maximum in _RESULT_TEXT_LIMITS.items()
+        for field, maximum in RESULT_TEXT_LIMITS.items()
     ):
         raise ResultError("invalid retrieval text")
 
