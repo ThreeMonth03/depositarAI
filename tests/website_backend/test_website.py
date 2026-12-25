@@ -2492,14 +2492,13 @@ class WebHTTPTests(unittest.TestCase):
         self.assertFalse(self.upstream.calls)
 
     def test_missing_expired_and_stale_tokens(self):
-        self.assertEqual(
-            self.client.post(
-                "/api/turn",
-                json={"query": "氣候", "version": 0},
-                headers={"Origin": ORIGIN},
-            ).status_code,
-            401,
+        response = self.client.post(
+            "/api/turn",
+            json={"query": "氣候", "version": 0},
+            headers={"Origin": ORIGIN},
         )
+        self.assertEqual(401, response.status_code)
+        self.assertEqual("Bearer", response.headers["WWW-Authenticate"])
         self.assertEqual(self.turn(version=1).status_code, 409)
         self.store.delete(self.token)
         self.assertEqual(self.turn().status_code, 410)
@@ -2532,15 +2531,17 @@ class WebHTTPTests(unittest.TestCase):
         response = self.client.get("/healthz", headers={"Accept": "text/html"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
-        for method, path in (
-            ("HEAD", "/healthz"),
-            ("OPTIONS", "/api/turn"),
+        for method, path, allowed in (
+            ("HEAD", "/healthz", "GET"),
+            ("OPTIONS", "/api/turn", "POST"),
+            ("PUT", "/api/session", "GET, POST, PATCH, DELETE"),
         ):
             with self.subTest(method=method, path=path):
                 response = self.client.request(
                     method, path, headers=self.headers
                 )
                 self.assertEqual(response.status_code, 405)
+                self.assertEqual(allowed, response.headers["Allow"])
 
     def test_non_post_bodies_are_rejected_before_views(self):
         for method, path in (
@@ -2691,6 +2692,7 @@ class NativePublicBoundaryTests(unittest.TestCase):
                 json={},
             )
             self.assertEqual(401, denied.status_code)
+            self.assertEqual("Depositar", denied.headers["WWW-Authenticate"])
         self.assertFalse(self.store.items)
         response = self.client.post(path, headers=self.headers, json={})
         self.assertEqual(200, response.status_code, response.text)
@@ -2756,7 +2758,7 @@ class NativePublicBoundaryTests(unittest.TestCase):
     def test_mixed_public_route_version_is_an_explicit_rejection(self):
         path = NATIVE_PUBLIC_PREFIX.replace("/v1", "/v2") + "/api/access"
         response = self.client.get(path, headers=self.headers)
-        self.assertEqual(426, response.status_code)
+        self.assertEqual(409, response.status_code)
         self.assertEqual(
             {"error": {"code": "public_entry_contract_changed"}},
             response.json(),

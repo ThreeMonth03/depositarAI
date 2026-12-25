@@ -58,6 +58,10 @@ def ask(
     answer = server.post({}, "initialize", hello, 0)
     if answer.reply.result is None:
         OLD.discard(server.address)
+        # A successful HTTP exchange without a matching handshake cannot
+        # authorize a call in either revision.
+        if answer.status == 200:
+            return answer
         return None
     OLD.add(server.address)
     revision = answer.reply.result.get("protocolVersion", REVISION)

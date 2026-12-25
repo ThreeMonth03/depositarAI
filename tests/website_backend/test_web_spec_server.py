@@ -20,12 +20,19 @@ def test_the_site_has_the_headers_of_the_nginx_configuration(
             path: client.get(path)
             for path in ("/privacy", "/assets/a.js", "/v1/turn", "/healthz")
         }
-        assert client.post("/privacy").status_code == 405
+        refused = client.post("/privacy")
+        assert refused.status_code == 405
+        assert refused.headers["Allow"] == "GET, HEAD"
     nginx = web_spec_server.NGINX.read_text()
     names = re.findall(r"^add_header (\S+)", nginx, re.M)
     assert "Content-Security-Policy" in names
-    for reply in replies.values():
-        assert set(map(str.lower, names)) <= set(reply.headers)
+    assert "Allow" in names
+    always = set(map(str.lower, names)) - {"allow"}
+    for path, reply in replies.items():
+        if path != "/healthz":
+            assert "allow" not in reply.headers
+        assert always <= set(reply.headers)
+    assert replies["/healthz"].headers["Allow"] == "GET"
     assert [reply.status_code for reply in replies.values()] == [
         200,
         200,

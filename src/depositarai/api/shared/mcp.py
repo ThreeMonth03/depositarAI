@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StrictInt
 
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest, UrllibTransport
@@ -43,6 +43,7 @@ class _Error(BaseModel):
 
 
 class _Reply(BaseModel):
+    id: StrictInt | None = Field(default=None, exclude=True)
     result: dict[str, Any] | None = None
     error: _Error | None = None
 
@@ -116,10 +117,16 @@ class Server:
         if params is not None:
             message |= {"id": number, "params": params}
         body = json.dumps(message, allow_nan=False).encode()
-        return self.send("POST", headers, body)
+        expected = number if params is not None else None
+        return self.send("POST", headers, body, expected_id=expected)
 
     def send(
-        self, verb: str, headers: Mapping[str, str], body: bytes | None = None
+        self,
+        verb: str,
+        headers: Mapping[str, str],
+        body: bytes | None = None,
+        *,
+        expected_id: int | None = None,
     ) -> Answer:
         headers = {
             "Accept": "application/json, text/event-stream",
@@ -143,7 +150,7 @@ class Server:
             raise McpError(
                 f"no answer, or one with more than {self.max_bytes // 1024} KB"
             ) from None
-        reply = _find_reply(response.body)
+        reply = _find_reply(response.body, expected_id)
         # JSON writes some characters of a key in another way.
         key = json.dumps(self.key)[1:-1]
         if key and key in json.dumps(reply.model_dump()):
@@ -154,7 +161,7 @@ class Server:
         return Answer(response.status, names, reply)
 
 
-def _find_reply(body: bytes):
+def _find_reply(body: bytes, expected_id: int | None):
     """Return the reply. In a stream of events, others can stand before it."""
     lines = body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     events = [
@@ -170,7 +177,14 @@ def _find_reply(body: bytes):
             reply = _Reply.model_validate(strict_json(text))
         except (ValueError, RecursionError):
             continue
-        if reply.result is not None or reply.error:
+        if expected_id is None:
+            # A notice can be refused, but never receives a result.
+            if reply.error:
+                reply.result = None
+                return reply
+        elif reply.id == expected_id and (
+            reply.result is not None or reply.error
+        ):
             return reply
     return _Reply()
 

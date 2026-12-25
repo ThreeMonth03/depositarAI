@@ -107,6 +107,12 @@ http {
         "429:" 5;
     }
 
+    # Only the local method refusals need a header. Keep upstream Allow.
+    map "$status:$uri:$upstream_status" $entry_allow {
+        default "";
+        ~^405:/api/(?:turn|overview|interactions):$ POST;
+        ~^405:/(?:verify|\.within\.website/.*):$ GET;
+    }
     map "$request_method:$uri" $entry_route {
         default @gateway;
         ~^[^:]+:/catalog\.sqlite\.gz$ @catalog;
@@ -203,6 +209,7 @@ http {
         limit_conn_status 429;
         default_type application/json;
         add_header Cache-Control $entry_cache_control always;
+        add_header Allow $entry_allow always;
         add_header Retry-After $entry_retry_after always;
         add_header X-Content-Type-Options nosniff always;
         add_header Referrer-Policy no-referrer always;

@@ -4,7 +4,7 @@ import asyncio
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from rest_framework.response import Response
@@ -350,6 +350,15 @@ def _restore_overview(
         session.overview = request
 
 
+def _overview_options(capture: bool, client: str | None, network: str | None):
+    options: dict[str, Any] = {"capture_stages": True} if capture else {}
+    if client is not None:
+        options["client"] = client
+    if network is not None:
+        options["network"] = network
+    return options
+
+
 async def admitted_overview(
     session: Session,
     version: int,
@@ -357,6 +366,7 @@ async def admitted_overview(
     line: FairQueue,
     problem: Callable[..., WebsiteResponse],
     *,
+    latest: Callable[[], Awaitable[Session]] | None = None,
     trace: SearchTrace | None = None,
     locale: OverviewLanguage | None = None,
     client: str | None = None,
@@ -366,6 +376,8 @@ async def admitted_overview(
 
     :param line: the website's fair overview line, claimed with the
         session's admission ``client`` and source ``network`` keys.
+    :param latest: read the committed session after waiting. A direct
+        caller holding the live session can use that object instead.
     """
     if not session.can_overview(version) or session.overview is None:
         return problem(409, "overview_unavailable")
@@ -376,15 +388,14 @@ async def admitted_overview(
     link = _overview_link(trace, session)
     try:
         async with line.claim(client, network):
-            options: dict[str, Any] = (
-                {"capture_stages": True}
-                if link is not None and session.capture_enabled
-                else {}
+            # The one-use request is gone, but a newer turn can commit
+            # while we wait. Redis gave us a detached copy of the session.
+            current = await latest() if latest is not None else session
+            if current.version != version:
+                return problem(409, "overview_unavailable")
+            options = _overview_options(
+                link is not None and session.capture_enabled, client, network
             )
-            if client is not None:
-                options["client"] = client
-            if network is not None:
-                options["network"] = network
             result = await upstream.overview(request.model_dump(), **options)
     except Busy as busy:
         _restore_overview(session, version, saved)

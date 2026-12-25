@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, nullcontext
+from functools import partial
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
@@ -161,12 +162,21 @@ _RESPONSE_HEADERS = (
 )
 
 
+def _problem_headers(code: ErrorCode, retry_after: int):
+    headers = {"Cache-Control": "no-store", "Retry-After": str(retry_after)}
+    if code == "session_required":
+        headers["WWW-Authenticate"] = "Bearer"
+    elif code == "authentication_required":
+        headers["WWW-Authenticate"] = "Depositar"
+    return headers
+
+
 def problem(status: int, code: ErrorCode, retry_after: int = 2):
     mark_event(_PROBLEM_EVENTS.get(code))
     return WebsiteResponse(
         public_reply("error", {"error": {"code": code}}),
         status=status,
-        headers={"Cache-Control": "no-store", "Retry-After": str(retry_after)},
+        headers=_problem_headers(code, retry_after),
     )
 
 
@@ -174,7 +184,7 @@ def _boundary_problem(status: int, code: ErrorCode):
     return JsonResponse(
         public_reply("error", {"error": {"code": code}}),
         status=status,
-        headers={"Cache-Control": "no-store", "Retry-After": "2"},
+        headers=_problem_headers(code, 2),
     )
 
 
@@ -278,7 +288,7 @@ class WebBoundary:
         if self.public_origin is None or not scope["path"].startswith(
             NATIVE_PUBLIC_PREFIX + "/"
         ):
-            response = _boundary_error(426, "public_entry_contract_changed")
+            response = _boundary_error(409, "public_entry_contract_changed")
         elif duplicate or scope.get("query_string"):
             response = _boundary_error(400, "invalid_request")
         elif headers.get(b"host") != urlsplit(self.public_origin).netloc:
@@ -898,10 +908,10 @@ def create_app(
         async def post(self, request: Request):
             payload = UserOverview.model_validate(request.data)
             store = backend(request)
+            token = session_token(request)
+            owner = request.scope["state"]["owner"]
             async with store.overview(
-                session_token(request),
-                request.scope["state"]["owner"],
-                payload.version,
+                token, owner, payload.version
             ) as session:
                 return await admitted_overview(
                     session,
@@ -909,6 +919,7 @@ def create_app(
                     upstream,
                     overview_line,
                     problem,
+                    latest=partial(store.read, token, owner),
                     trace=trace,
                     locale=payload.locale,
                     **_admission_keys(request, session, sessions),

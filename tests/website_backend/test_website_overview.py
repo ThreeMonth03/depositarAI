@@ -23,6 +23,7 @@ from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.reranker.contract import rank_scores
 from depositarai.website_backend.app import create_app, problem
+from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Session, Sessions
 from depositarai.website_backend.turn import admitted_overview
 from depositarai.website_backend.upstream import Upstream, UpstreamError
@@ -653,6 +654,80 @@ class WebOverviewTests(unittest.TestCase):
 
 
 class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_new_turn_while_waiting_stops_the_old_summary(self):
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                await self.check_new_turn_while_waiting(shared)
+
+    async def check_new_turn_while_waiting(self, shared):
+        request = OverviewRequest(
+            query="Coastal surveys",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        session = self.pending(request)
+        upstream = OverviewUpstream(None)
+        store = (
+            RedisSessions("example.test", "fixture") if shared else Sessions()
+        )
+        self.addAsyncCleanup(store.close)
+        token = "a" * 43
+        latest = replace(session, overview=None)
+        if shared:
+            self.enterContext(
+                patch.object(store, "_load", return_value=(b"old", session))
+            )
+            self.enterContext(
+                patch.object(store, "_update", return_value=True)
+            )
+            self.enterContext(
+                patch.object(
+                    store,
+                    "_load_turn",
+                    return_value=(b"new", latest, None, None),
+                )
+            )
+        else:
+            session.expires = store.clock() + 60
+            store.items[token] = session
+            latest = session
+
+        app = create_app(SETTINGS, upstream, store)
+        transport = httpx.ASGITransport(app=app)
+        headers = {"Origin": ORIGIN, "Authorization": "Bearer " + token}
+        line = FairQueue(1)
+        waiting = asyncio.Event()
+        acquire = line._acquire
+
+        async def queued(*args):
+            waiting.set()
+            await acquire(*args)
+
+        with (
+            patch.object(FairQueue, "claim", line.claim),
+            patch.object(line, "_acquire", queued),
+        ):
+            async with httpx.AsyncClient(
+                transport=transport, base_url=ORIGIN, headers=headers
+            ) as client:
+                async with line.claim("other"):
+                    waiting.clear()
+                    pending = asyncio.create_task(
+                        client.post("/api/overview", json={"version": 1})
+                    )
+                    await asyncio.wait_for(waiting.wait(), 3)
+                    self.assertIsNone(session.overview)
+                    latest.advance_turn()
+                    latest.overview_version = 2
+                    latest.overview = request
+                response = await pending
+        self.assertEqual(409, response.status_code)
+        self.assertEqual(
+            "overview_unavailable", response.json()["error"]["code"]
+        )
+        self.assertEqual([], upstream.overviews)
+        self.assertIs(request, latest.overview)
+
     def pending(self, request, card_ids=None):
         return Session(
             0,

@@ -23,6 +23,17 @@ function civilRange(start: string, end: string) {
     : civilDate(start) + "～" + civilDate(end);
 }
 
+function retryHint(value?: number) {
+  if (value === undefined) return "";
+  const duration =
+    value < 60
+      ? `${Math.ceil(value)} 秒`
+      : value < 3600
+        ? `${Math.ceil(value / 60)} 分鐘`
+        : `${Math.ceil(value / 3600)} 小時`;
+  return `請約 ${duration}後再試。`;
+}
+
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
   return civilRange(start, end);
@@ -318,10 +329,15 @@ const zhTW = (site: string, siteTitle: string) => ({
   retryTrackingExhausted: "本輪的自動重試紀錄已滿。你可以手動重試這次搜尋。",
   verificationRetryLater: "無法完成瀏覽器驗證，請稍後再試。",
   searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",
-  newSearchQuota: `新搜尋的次數已達上限，請稍後再試。你仍可探索 ${site} 的公開資料。`,
+  newSearchQuota: (seconds?: number) =>
+    "新搜尋的次數已達上限，" +
+    (retryHint(seconds) || "請稍後再試。") +
+    `你仍可探索 ${site} 的公開資料。`,
   searchCapacity: "目前搜尋連線已滿，請稍後再試。",
   searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
-  rateLimit: "送出搜尋的頻率較高，請稍候再試。",
+  rateLimit: (seconds?: number) =>
+    "送出搜尋的頻率較高" +
+    (seconds === undefined ? "，請稍候再試。" : "。" + retryHint(seconds)),
   searchBusy: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
   searchAnywayExpired: "這次的「仍要搜尋」已失效，請重新輸入搜尋。",
   conditionExpired: "條件已變更或失效，請開始新搜尋。",
@@ -340,10 +356,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     "你所在網路共用的搜尋次數已用完，同一網路（例如同一學校或公司）的訪客共用這個額度。",
   siteQuota: "目前全站的搜尋次數已用完，所有訪客共用這個上限。",
   retryLaterSuffix: "請稍後再試。",
-  retryHint: (value?: number) =>
-    value === undefined
-      ? ""
-      : `請約 ${value < 60 ? `${Math.ceil(value)} 秒` : value < 3600 ? `${Math.ceil(value / 60)} 分鐘` : `${Math.ceil(value / 3600)} 小時`}後再試。`,
+  retryHint,
   summarySources: {
     remarks: "摘自資料集備註：",
     process_step: "摘自處理步驟：",

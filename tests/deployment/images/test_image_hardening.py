@@ -8,6 +8,20 @@ ROOT = repository_root()
 
 
 class SearchImageHardeningTests(unittest.TestCase):
+    def test_public_route_conflict_needs_no_http_upgrade(self):
+        config = ROOT / "deploy/config/web-nginx/public-website.conf"
+        public = config.read_text()
+        self.assertIn("404|409|426", public)
+        self.assertIn('return 409 "Public entry protocol mismatch.', public)
+
+    def test_only_local_static_refusals_add_the_static_methods(self):
+        config = ROOT / "deploy/config/web-nginx"
+        http = (config / "http.conf").read_text()
+        server = (config / "website-server.conf").read_text()
+        self.assertIn('map "$status:$upstream_status" $static_allow', http)
+        self.assertIn('405: "GET, HEAD";', http)
+        self.assertIn("add_header Allow $static_allow always;", server)
+
     def test_opensearch_context_allows_only_its_healthcheck_and_recipe(self):
         path = ROOT / "deploy/docker/opensearch/.dockerignore"
         lines = {

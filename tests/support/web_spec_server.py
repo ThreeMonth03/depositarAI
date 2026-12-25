@@ -23,7 +23,7 @@ BACKEND_PATHS = ("/api/", "/healthz", "/trace-policy.json")
 
 
 def nginx_headers():
-    """Read the headers that nginx adds to every reply."""
+    """Read the fixed headers that nginx adds to every reply."""
     lines = re.findall(
         r'^add_header (\S+) "(.+)" always;$', NGINX.read_text(), re.M
     )
@@ -73,10 +73,13 @@ def site(backend):
             return
         status, file = static_reply(files, scope["method"], path)
         kind = mimetypes.guess_type(file)[0] or "application/octet-stream"
+        headers = [(b"content-type", kind.encode())]
+        if status == 405:
+            headers.append((b"allow", b"GET, HEAD"))
         start = {
             "type": "http.response.start",
             "status": status,
-            "headers": [(b"content-type", kind.encode())],
+            "headers": headers,
         }
         await send(start)
         await send({"type": "http.response.body", "body": file.read_bytes()})

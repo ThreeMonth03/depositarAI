@@ -1,10 +1,14 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { ApiError, classifySearchError } from "../src/api/errors";
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
+import { localize } from "../src/locale";
+import en from "../src/locale-en";
+import zhTW from "../src/locale-zh-tw";
 import { anonymousAccess } from "./access-fixture";
 
 const session = {
@@ -68,7 +72,7 @@ for (const [code, retryAfter, message] of [
     "本小時的搜尋次數已用完，請約 2 分鐘後再試。",
   ],
   ["guest_quota_exceeded", null, "本小時的搜尋次數已用完，請稍後再試。"],
-  ["rate_limited", "5", "送出搜尋的頻率較高，請稍候再試。請約 5 秒後再試。"],
+  ["rate_limited", "5", "送出搜尋的頻率較高。請約 5 秒後再試。"],
   [
     "network_quota_exceeded",
     "120",
@@ -107,6 +111,27 @@ for (const [code, retryAfter, message] of [
     ).toBeVisible();
     expect(turns).toBe(1);
   });
+
+test("the search limit gives one retry instruction in each language", () => {
+  for (const code of ["rate_limited", "quota_exceeded"] as const) {
+    for (const seconds of [2, undefined]) {
+      const error = new ApiError(429, code, seconds);
+      const { message } = classifySearchError(error);
+      const english = localize(message, en("Example", "Example"), "en");
+      const chinese = localize(message, zhTW("Example", "Example"), "zh-TW");
+      expect(english.match(/Try again/g)).toHaveLength(1);
+      expect(chinese.match(/再試/g)).toHaveLength(1);
+      if (seconds) {
+        expect(english).toContain("about 2 seconds");
+        expect(chinese).toContain("約 2 秒");
+      }
+      if (code === "quota_exceeded") {
+        expect(english).toContain("Example");
+        expect(chinese).toContain("Example");
+      }
+    }
+  }
+});
 
 test("an anonymous identity refusal starts over instead of asking for login", async ({
   page,
