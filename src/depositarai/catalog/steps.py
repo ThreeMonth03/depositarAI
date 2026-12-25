@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import coordinates, language, regions, spatial
+from .formats import file_urls
 
 MAX_POINTS = 20
 
@@ -26,6 +27,8 @@ class Record:
     remarks: tuple[str, ...] = ()
     # The texts of its CSV and PDF files, as far as the site has read them.
     files: tuple[str, ...] = ()
+    # Alternate links are only in the source, outside the cleaned record.
+    has_alternate_link: bool = False
     # Why a step left out what it had found. The manifest counts them.
     refused: set[str] = field(default_factory=set)
 
@@ -161,7 +164,52 @@ class Coordinates(Step):
         return found and spatial.points_extent(found, named)
 
 
-STEPS: tuple[Step, ...] = (Places(), Language(), County(), Coordinates())
+# The publisher explicitly invites readers to ask for the files.
+_NOT_PUBLIC = "未公開,意者請洽"
+
+
+class FileAccess(Step):
+    """How a visitor gets the files. CKAN has no field for it."""
+
+    field = "inferred_file_access"
+    since = 4
+
+    def given(self, catalog):
+        return False
+
+    def find(self, record):
+        files = record.catalog["resources"]
+        if record.has_alternate_link or any(map(file_urls, files)):
+            return "available"
+        if files and all(
+            file["description"].startswith(_NOT_PUBLIC) for file in files
+        ):
+            return "on_request"
+        return "none"
+
+
+STEPS: tuple[Step, ...] = (
+    Places(),
+    Language(),
+    County(),
+    Coordinates(),
+    FileAccess(),
+)
+
+
+def version_shown(record):
+    """Tell which steps have run, for a catalog that names no version.
+
+    The extent says nothing, because it is older than the steps.
+    """
+    return max(
+        (
+            step.since
+            for step in STEPS
+            if step.field in record and step.field != "extent"
+        ),
+        default=1,
+    )
 
 
 def reasons():

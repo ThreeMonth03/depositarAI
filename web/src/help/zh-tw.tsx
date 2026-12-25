@@ -2,7 +2,7 @@ import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
 import type { HelpFacts, HelpPage } from "./facts";
-import { catalogAddress, choiceNames, skillAddress, wholeUnits } from "./facts";
+import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
 
 const example = "找 2024 年臺北市的河川水質監測資料，只要 CSV";
 
@@ -41,7 +41,7 @@ const usage = () => ({
         網站會辨識句子中的條件，並同時搜尋以中文和英文撰寫的資料集。看到結果後，可以繼續輸入條件，例如「只看
         2022 年」，也可以使用結果上方的條件列。需要更換主題時，請按「新搜尋」。
       </p>
-      <p>點選資料集的標題，即可前往原始資料頁下載檔案。</p>
+      <p>點選資料集的標題，即可前往原始資料頁，並下載其中提供的檔案。</p>
     </>
   ),
 });
@@ -57,7 +57,7 @@ const conditions = (clock?: string) => ({
           ["時間", "2010 到 2015 年、民國 111 年、去年"],
           ["地點", "宜蘭縣、花蓮縣附近、北部"],
           ["格式", "只要 CSV、CSV 或 JSON、不要 PDF"],
-          ["授權", "可以商用、CC BY"],
+          ...choiceTexts.zh.examples,
         ]}
       />
       <p>
@@ -79,8 +79,8 @@ const conditions = (clock?: string) => ({
         寫成「可以商用」時，網站會尋找採用開放授權的資料集。許多資料集沒有標示授權，使用前請在原始資料頁確認授權條款。
       </p>
       <p>
-        條件列也可以依{choiceNames.zh}
-        篩選，或在地圖上框選地區。目前無法排除某個地點，也無法指定與某地的距離，例如「淡水區五公里內」。
+        條件列也可以依{choiceTexts.zh.names}
+        篩選，或在地圖上框選地區。資料目錄沒有的項目，不會顯示對應的按鈕。目前無法排除某個地點，也無法指定與某地的距離，例如「淡水區五公里內」。
       </p>
     </>
   ),

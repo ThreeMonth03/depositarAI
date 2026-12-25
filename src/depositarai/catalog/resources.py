@@ -20,6 +20,8 @@ MAX_INDEX_TEXT_CHARS = 8192
 MAX_URL_CHARS = 2048
 MAX_SLUG_CHARS = 256
 DATASET_URL_PREFIX = SITE.address + "/dataset/"
+PUBLISHER_URL_PREFIX = SITE.address + "/organization/"
+PUBLISHER_SLUG = re.compile(r"[a-z0-9_-]{2,100}")
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _CONTEXT_FIELDS = {
@@ -75,11 +77,15 @@ def _sha256(value):
     return value
 
 
+def _page(prefix, slug):
+    if _text(slug, MAX_SLUG_CHARS, required=True) in {".", ".."}:
+        raise ValueError("invalid name in a link")
+    return prefix + quote(slug, safe="")
+
+
 def canonical_dataset_url(slug):
     """Return the only public link that a dataset with this name has."""
-    if _text(slug, MAX_SLUG_CHARS, required=True) in {".", ".."}:
-        raise ValueError("invalid dataset name")
-    return DATASET_URL_PREFIX + quote(slug, safe="")
+    return _page(DATASET_URL_PREFIX, slug)
 
 
 def is_dataset_url(value, slug):
@@ -88,6 +94,19 @@ def is_dataset_url(value, slug):
         return type(value) is str and value == canonical_dataset_url(slug)
     except ValueError:
         return False
+
+
+def publisher_url(slug):
+    """Return the page of a publisher, or None without a usable name."""
+    if not isinstance(slug, str) or not PUBLISHER_SLUG.fullmatch(slug):
+        return None
+    return PUBLISHER_URL_PREFIX + slug
+
+
+def is_publisher_url(value):
+    """Tell whether a link is exactly the one of a publisher."""
+    slug = value.removeprefix(PUBLISHER_URL_PREFIX)
+    return value == publisher_url(slug)
 
 
 def resource_url(dataset_url, resource_id):
@@ -203,3 +222,13 @@ def validate_enrichment_resources(value):
             copied[name] = _sha256(item[name])
         output.append(copied)
     return output
+
+
+def edition_labels(values):
+    return sorted(
+        {
+            unicodedata.normalize("NFKC", str(value)).casefold().strip()
+            for value in values
+            if type(value) in (str, int) and str(value).strip()
+        }
+    )

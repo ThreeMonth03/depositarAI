@@ -128,6 +128,28 @@ test("direct help navigation serves the app while unknown and hidden routes stay
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
+test("Help qualifies filters and downloads in both languages", async ({
+  page,
+}) => {
+  for (const [lang, filters, files] of [
+    [
+      "en",
+      "has no data for a filter, its button is missing",
+      "If it has files",
+    ],
+    ["zh-TW", "資料目錄沒有的項目，不會顯示對應的按鈕", "下載其中提供的檔案"],
+  ]) {
+    await page.goto(`/help?lang=${lang}#conditions`);
+    await expect(
+      page.locator('section[aria-labelledby="conditions"]'),
+    ).toContainText(filters);
+    await page.goto(`/help?lang=${lang}#usage`);
+    await expect(
+      page.locator('section[aria-labelledby="usage"]'),
+    ).toContainText(files);
+  }
+});
+
 test("the help page leads to the catalog file and to its instructions", async ({
   page,
 }) => {

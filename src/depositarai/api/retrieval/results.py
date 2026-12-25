@@ -11,11 +11,13 @@ from typing import Any, Optional
 
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.catalog import spatial
+from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.policy import INFERRED_LANGUAGES
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.resources import (
     is_dataset_url,
+    publisher_url,
     validate_resource_context,
 )
 from depositarai.ckan_ids import CKAN_UUID
@@ -311,7 +313,14 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
 _AREA_SOURCES = {"file_coordinates": "files", "inferred_region": "text"}
 
 
-def add_card_area(card, metadata):
+def add_card_facts(card, row, metadata):
+    """Add what the catalog has found out about the dataset of this row."""
+    _add_area(card, metadata)
+    if notes := _notes(metadata, row["organization_name"]):
+        card["notes"] = notes
+
+
+def _add_area(card, metadata):
     """Expose county identifiers from the verified catalog extent."""
     extent = metadata.get("extent", spatial.UNKNOWN)
     if extent["provenance"] != "unknown":
@@ -323,6 +332,24 @@ def add_card_area(card, metadata):
     elif county := metadata.get("inferred_county"):
         card["coverage_counties"] = [county]
         card["coverage_source"] = "text"
+
+
+def _notes(metadata, publisher):
+    """Name the values about which the table of choices has a text.
+
+    :param publisher: The name of the publisher in its address on the source
+        site, or an empty text.
+    """
+    notes = []
+    for choice in CHOICES:
+        for value in choice.values(metadata):
+            if value in choice.on_card:
+                note = {"condition": choice.name, "value": value}
+                asks = value in choice.ask_publisher
+                if asks and (url := publisher_url(publisher)):
+                    note["url"] = url
+                notes.append(note)
+    return notes
 
 
 def catalog_card(document, metadata, rank):
@@ -337,7 +364,7 @@ def catalog_card(document, metadata, rank):
     if inferred := metadata.get("inferred_language"):
         row["inferred_language"] = inferred
     card = _card(row, rank)
-    add_card_area(card, metadata)
+    add_card_facts(card, row, metadata)
     return card
 
 

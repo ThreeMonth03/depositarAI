@@ -492,6 +492,7 @@ test("a long new field doesn't use up the budget of the filters", async ({
   await question.press("Enter");
   const filters = page.locator(".results").last();
   for (const [index, field] of ["發布者", "語言"].entries()) {
+    await filters.getByRole("button", { name: "更多", exact: true }).click();
     await filters.getByRole("button", { name: field, exact: true }).click();
     const editor = filters.getByRole("form");
     await editor.getByRole("checkbox").first().check();

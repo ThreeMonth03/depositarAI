@@ -2,7 +2,7 @@ import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
 import type { HelpFacts, HelpPage } from "./facts";
-import { catalogAddress, choiceNames, skillAddress, wholeUnits } from "./facts";
+import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
 
 const example =
   "Find Taipei City river water quality monitoring data for 2024, CSV only.";
@@ -47,8 +47,8 @@ const usage = () => ({
         select “New search”.
       </p>
       <p>
-        Select the title of a dataset to open its source page, where you can
-        download the files.
+        Select the title of a dataset to open its source page. If it has files,
+        you can download them there.
       </p>
     </>
   ),
@@ -65,7 +65,7 @@ const conditions = (clock?: string) => ({
           ["Period", "2010 to 2015, since 2020, last year"],
           ["Place", "Yilan County, near Hualien, northern Taiwan"],
           ["Format", "CSV only, CSV or JSON, no PDF"],
-          ["Licence", "for commercial use, CC BY"],
+          ...choiceTexts.en.examples,
         ]}
       />
       <p>
@@ -87,9 +87,10 @@ const conditions = (clock?: string) => ({
         data.
       </p>
       <p>
-        In the filter bar, you can also filter by {choiceNames.en}, or draw an
-        area on the map. The site can’t leave out a place, and it can’t measure
-        a distance from one, as in “within 5 km of Hualien”.
+        In the filter bar, you can also filter by {choiceTexts.en.names}, or
+        draw an area on the map. If the catalog has no data for a filter, its
+        button is missing. The site can’t leave out a place, and it can’t
+        measure a distance from one, as in “within 5 km of Hualien”.
       </p>
     </>
   ),

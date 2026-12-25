@@ -778,10 +778,21 @@ def _with_directions(text, found):
         if item.field in _WORDED and item.values:
             between = text[item.span[1] : start]
             last = start is None or bool(DATE_CLAUSE.search(between))
-            cue = _direction(text, item, end, ends=last)
+            before = text[end : item.span[0]]
+            after = between if last else ""
+            cue = _choice_refusal(before, after) or _direction(
+                text, item, end, ends=last
+            )
             yield item._replace(cue=cue)
         else:
             yield item
+
+
+def _choice_refusal(before, after):
+    # The planner still decides whether to exclude, lift a limit or
+    # keep the phrase in the topic. A refusal rules out a request.
+    cue = "undecided" if refusal(before, after) else ""
+    return _kept_or(cue, before, after)
 
 
 def _without_refused(text, others, spans):

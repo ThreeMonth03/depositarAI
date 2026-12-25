@@ -935,6 +935,34 @@ def test_reads_no_licence_in_a_subject(query):
     assert read(query) == []
 
 
+@pytest.mark.parametrize(
+    ("query", "phrase"),
+    [
+        ("可以下載的蛙類照片", "可以下載"),
+        ("能直接下载的蛙类照片", "直接下载"),
+        ("蛙類照片，要能下載", "能下載"),
+        ("frog photos that I can download", "can download"),
+        ("downloadable frog photos", "downloadable"),
+        ("frog photos available for download", "available for download"),
+    ],
+)
+def test_reads_that_files_must_be_there(query, phrase):
+    assert read(query) == [("file_access", phrase, ("available",), "")]
+
+
+def test_reads_that_files_cannot_be_downloaded():
+    assert read("不能下載的蛙類照片") == [
+        ("file_access", "能下載", ("available",), "undecided")
+    ]
+
+
+@pytest.mark.parametrize(
+    "query", ["檔案下載量統計", "any files about frogs", "app download counts"]
+)
+def test_reads_no_file_access_in_a_subject(query):
+    assert "file_access" not in {item[0] for item in read(query)}
+
+
 @pytest.mark.parametrize("query", ["最新的蛙類", "最新蛙類資料"])
 def test_reads_a_wish_for_the_newest_data_as_an_order(query):
     assert read(query) == [("other", "最新", (), "latest")]

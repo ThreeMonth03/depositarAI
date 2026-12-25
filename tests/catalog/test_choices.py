@@ -14,8 +14,15 @@ from depositarai.api.retrieval.engine import result_facets
 from depositarai.catalog.choices import (
     CATALOG_FIELDS,
     CHOICES,
+    CKAN_CHOICES,
     CatalogField,
     CatalogGroup,
+    empty_choices,
+)
+from depositarai.catalog.resources import (
+    PUBLISHER_URL_PREFIX,
+    is_publisher_url,
+    publisher_url,
 )
 from depositarai.conditions import index_filters
 from depositarai.conditions.predicates import project
@@ -49,6 +56,8 @@ def invented():
             unknown_if_missing=True,
             gaps=("no sensor",),
             groups={"active": "emits"},
+            on_card={"sonar": table.Text("聲納。", "By sound.")},
+            ask_publisher=("sonar",),
             aliases=("instrument",),
             words={
                 "雷達": ("radar",),
@@ -62,6 +71,7 @@ def invented():
             table,
             CHOICES=(*CHOICES, sensor),
             CATALOG_FIELDS=(*CATALOG_FIELDS, "sensor"),
+            CKAN_CHOICES=(*CKAN_CHOICES, sensor),
         ):
             yield importlib.import_module
 
@@ -92,6 +102,40 @@ def test_one_more_choice_filters_without_a_new_index(invented):
 
     assert left_out(include=["radar"]) == {"other"}
     assert left_out(exclude=["radar"]) == {"declared", "derived"}
+
+
+def test_a_publisher_link_must_name_one_organization():
+    assert is_publisher_url(PUBLISHER_URL_PREFIX + "lab")
+    assert not is_publisher_url(PUBLISHER_URL_PREFIX + "lab%2Fother")
+    assert not is_publisher_url(PUBLISHER_URL_PREFIX + "lab%252Fother")
+
+
+@pytest.mark.parametrize(
+    ("publisher", "link"),
+    [
+        ("harbour", {"url": publisher_url("harbour")}),
+        ("lab-2_a", {"url": publisher_url("lab-2_a")}),
+        ("", {}),
+        ("..", {}),
+        ("lab/other", {}),
+        ("lab%2Fother", {}),
+        ("lab\\other", {}),
+        ("a lab", {}),
+    ],
+)
+def test_a_card_says_what_the_table_says(invented, publisher, link):
+    results = invented("depositarai.api.retrieval.results")
+    row = {"organization_name": publisher}
+    for metadata, notes in (
+        ({"sensor": ("radar",)}, None),
+        ({}, None),
+        ({"sensor": ("radar", "sonar")}, [{"value": "sonar"} | link]),
+        ({"guessed_sensor": "sonar"}, [{"value": "sonar"} | link]),
+    ):
+        card = {}
+        results.add_card_facts(card, row, metadata)
+        expected = notes and [{"condition": "sensor", **n} for n in notes]
+        assert card.get("notes") == expected
 
 
 @pytest.mark.parametrize(
@@ -267,8 +311,15 @@ def test_a_narrower_phrase_wins_over_its_group(
 def test_the_refusal_of_a_phrase_is_none_of_a_format(invented, message, cue):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     cues = {item.field: item.cue for item in read(message)}
-    # Only the planner reads what the message says about the sensor.
-    assert cues == {"sensor": "", "formats": cue}
+    assert cues == {"sensor": "undecided", "formats": cue}
+    rules = invented("depositarai.api.conversation.turn.roles")
+    wire = invented("depositarai.api.conversation.wire.types")
+    (sensor,) = (item for item in read(message) if item.field == "sensor")
+    assert set(rules.allowed_roles(sensor, wire.SearchState())) == {
+        "unsure",
+        "topic",
+        "exclude",
+    }
 
 
 @pytest.mark.parametrize(
@@ -343,6 +394,19 @@ def test_the_open_licences_are_those_that_the_site_marks():
         "new-licence": 1,
         "other": 1,
     }
+
+
+@pytest.mark.parametrize("choice", CHOICES, ids=lambda choice: choice.name)
+def test_a_choice_without_any_value_is_not_offered(choice):
+    """One dataset with a value is enough, also if no result has it."""
+    records = {"a": {}, "b": {choice.name: ()}}
+    assert empty_choices(records) == {*CATALOG_FIELDS}
+    records["c"] = (
+        {choice.derived: "x"} if choice.derived else {choice.name: ("x",)}
+    )
+    empty = empty_choices(records)
+    assert empty == {*CATALOG_FIELDS} - {choice.name}
+    assert result_facets([{}, {}], {}, empty) == {choice.name: []}
 
 
 @pytest.mark.parametrize(

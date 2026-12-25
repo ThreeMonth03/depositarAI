@@ -569,15 +569,17 @@ class ConversationEngine:
             if present
         ]
         record_planning("Read", found)
-        if self.search.supports_place:
-            return mentions
-        # Without coverage data in the catalog, no area can apply.
-        return tuple(
-            _without_area(mention)
-            if mention.field == "place" and mention.cue != "any"
-            else mention
-            for mention in mentions
-        )
+        return tuple(map(self._applicable, mentions))
+
+    def _applicable(self, mention):
+        """Keep only the words if the catalog has no data for the condition."""
+        if mention.cue in {"any", "keep"}:
+            return mention
+        if mention.field == "place" and not self.search.supports_place:
+            return _without_area(mention)
+        if mention.field in self.search.empty_choices:
+            return replace(mention, field="other", values=())
+        return mention
 
     async def _propose(self, turn, state, mentions, records) -> Reply:
         """Ask the planner, and once more if the first reply is in doubt."""

@@ -17,7 +17,6 @@ from depositarai.api.retrieval.metadata import (
     SUMMARY_LABELS,
     catalog_comparison_key,
     derived_summary,
-    file_urls,
     licence_line,
 )
 from depositarai.api.retrieval.ranking import score_bands
@@ -33,6 +32,7 @@ from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.errors import BundleError
+from depositarai.catalog.formats import file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from depositarai.conditions.predicates import date_bounds
 from depositarai.eligibility import EligibilityError

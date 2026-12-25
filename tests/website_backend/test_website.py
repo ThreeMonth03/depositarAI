@@ -53,6 +53,7 @@ from depositarai.api.retrieval.metadata import (
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from depositarai.api.shared.config import Settings
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
 from depositarai.website_backend import site_notice
@@ -3805,10 +3806,7 @@ class TransportTests(unittest.TestCase):
         rows = backend.retrieval["results"]
         template = rows.pop()
         metadata = {}
-        counts = {
-            field: Counter()
-            for field in ("publisher", "data_type", "language", "licence")
-        }
+        counts = {field: Counter() for field in CATALOG_FIELDS}
         for i in range(20):
             row = self.extreme_facet_row(template, i)
             row["resource_formats"] = row["resource_formats"][:format_limit]
@@ -4136,6 +4134,8 @@ class TransportTests(unittest.TestCase):
             )
         }
         values["data_type"][0] = "潮位"
+        # Only a step of the catalog writes these values.
+        values["file_access"] = ["available"]
         contexts = []
         for j in range(3):
             identifier = f"{i:08x}-1111-4111-8111-{j:012x}"

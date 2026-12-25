@@ -9,6 +9,7 @@ import pytest
 
 from depositarai.api.conversation.places.matching import resolve_area
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.catalog.choices import CHOICES
 from tests.support.handbook import commands_under
 
 HELP = Path(__file__).parents[4] / "web/src/help"
@@ -22,29 +23,35 @@ ROWS = {
             "時間": "time",
             "地點": "place",
             "格式": "formats",
-            "授權": "licence",
         },
         "、",
+        "zh",
     ),
     "en.tsx": (
         {
             "Period": "time",
             "Place": "place",
             "Format": "formats",
-            "Licence": "licence",
         },
         ", ",
+        "en",
     ),
 }
 
 
 def _examples():
-    for file, (names, comma) in ROWS.items():
+    for file, (names, comma, language) in ROWS.items():
         page = (HELP / file).read_text(encoding="utf-8")
         rows = dict(re.findall(r'\["([^"]+)", "([^"]+)"\]', page))
         for name, field in names.items():
             for example in rows[name].split(comma):
                 yield file, field, example
+        # The page takes the others from the table.
+        for choice in CHOICES:
+            if choice.examples:
+                text = getattr(choice.examples, language)
+                for example in text.split(comma):
+                    yield file, choice.name, example
 
 
 @pytest.mark.parametrize(("file", "field", "example"), list(_examples()))

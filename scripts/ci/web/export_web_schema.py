@@ -6,7 +6,10 @@ from pydantic import BaseModel
 from pydantic.json_schema import JsonSchemaMode, models_json_schema
 
 from depositarai.catalog.choices import CHOICES, Text
-from depositarai.catalog.resources import MAX_COLUMN_TOTAL_CHARS
+from depositarai.catalog.resources import (
+    MAX_COLUMN_TOTAL_CHARS,
+    PUBLISHER_SLUG,
+)
 from depositarai.catalog.spatial import areas, regions
 from depositarai.conditions.query import MAX_BOX_DEGREES
 from depositarai.limits import LIMITS
@@ -45,15 +48,31 @@ def choice_texts(locale):
             }
             for choice in CHOICES
         },
+        "examples": {
+            choice.name: getattr(choice.examples, locale)
+            for choice in CHOICES
+            if choice.examples
+        },
+        "cardNotes": {
+            choice.name: {
+                value: getattr(text, locale)
+                for value, text in choice.on_card.items()
+            }
+            for choice in CHOICES
+        },
     }
 
 
 if __name__ == "__main__":
     contract = {
         "schema": browser_schema(),
-        "choices": {locale: choice_texts(locale) for locale in Text._fields},
+        "choices": {
+            **{locale: choice_texts(locale) for locale in Text._fields},
+            "common": [choice.name for choice in CHOICES if choice.common],
+        },
         "site": {
             "address": BUILT_IN.address,
+            "publisherSlug": PUBLISHER_SLUG.pattern,
             "name": BUILT_IN.name,
             "title": BUILT_IN.title,
         },

@@ -44,6 +44,7 @@ _CUE_ROLES = {
     # Lifting a limit on PDF would let in the PDF files that the user rejects.
     # If the planner may lift it, it does so for 不要 PDF as well.
     "exclude": {"exclude"},
+    "undecided": {"exclude", "remove", "topic"},
     "remove": {"remove"},
     "topic": {"topic"},
     "optional": {"topic"},

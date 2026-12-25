@@ -827,6 +827,7 @@ class CatalogBundleTests(unittest.TestCase):
                 "data_type": {"CSV"},
                 "language": {"en", "zh_TW"},
                 "licence": {"cc-by"},
+                "file_access": {"available"},
             },
             bundle.condition_values,
         )

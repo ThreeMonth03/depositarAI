@@ -33,6 +33,7 @@ from depositarai.catalog.resources import (
     MAX_RESOURCE_NAME_CHARS,
     MAX_RESOURCES,
     MAX_URL_CHARS,
+    is_publisher_url,
     resource_url,
     validate_resource_context,
 )
@@ -377,6 +378,26 @@ class OwnLicence(StrictModel):
     text: CatalogLabel
 
 
+class CardNote(StrictModel):
+    """What CHOICES says on a card about one of its values."""
+
+    condition: CatalogField
+    value: CatalogLabel
+    # The page of the publisher, if the visitor can ask there.
+    url: str | None = Field(
+        default=None,
+        max_length=MAX_URL_CHARS,
+        exclude_if=lambda value: value is None,
+    )
+
+    @field_validator("url")
+    @classmethod
+    def page_of_a_publisher(cls, value):
+        if value is not None and not is_publisher_url(value):
+            raise ValueError("invalid publisher URL")
+        return value
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -404,6 +425,9 @@ class Card(StrictModel):
     # Where we read the location, if the publisher didn't give it.
     coverage_source: Literal["files", "text"] | None = Field(
         default=None, exclude_if=lambda value: value is None
+    )
+    notes: list[CardNote] = Field(
+        default_factory=list, exclude_if=lambda value: not value
     )
     presentation: dict | None = Field(
         default=None, exclude_if=lambda value: value is None

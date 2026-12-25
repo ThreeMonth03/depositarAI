@@ -30,14 +30,27 @@ export const helpFor = (
     }))
     .filter(({ sections }) => sections.length);
 
-/** Name the choices of the filter bar, so that a new one appears by itself. */
-export const choiceNames = {
-  zh: new Intl.ListFormat("zh-TW", { type: "conjunction" }).format(
-    Object.values(choices.zh.catalogNames),
-  ),
-  en: new Intl.ListFormat("en-GB", { type: "disjunction" }).format(
-    Object.values(choices.en.catalogNames).map((name) => name.toLowerCase()),
-  ),
+type Texts = Record<
+  "catalogNames" | "examples",
+  Partial<Record<string, string>>
+>;
+const examplesIn = ({ catalogNames, examples }: Texts) =>
+  Object.entries(examples).map(([field, text]) => [catalogNames[field], text]);
+
+/** The choices of the filter bar, so that Help knows a new one by itself. */
+export const choiceTexts = {
+  zh: {
+    examples: examplesIn(choices.zh),
+    names: new Intl.ListFormat("zh-TW", { type: "conjunction" }).format(
+      Object.values(choices.zh.catalogNames),
+    ),
+  },
+  en: {
+    examples: examplesIn(choices.en),
+    names: new Intl.ListFormat("en-GB", { type: "disjunction" }).format(
+      Object.values(choices.en.catalogNames).map((name) => name.toLowerCase()),
+    ),
+  },
 };
 
 /** Split a period into its largest whole unit, such as 7200 into 2 hours. */

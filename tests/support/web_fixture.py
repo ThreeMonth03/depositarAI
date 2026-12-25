@@ -195,6 +195,13 @@ CATALOG_LICENCES = (
     ["open", "twogd"],
     ["cc-zero", "open"],
 )
+CATALOG_FILE_ACCESS = (
+    "available",
+    "available",
+    "available",
+    "on_request",
+    "none",
+)
 CATALOG_BUDGET_ROWS = tuple(
     (f"{index}" + "研" * 287 + suffix, ["文件"], ["英文"], "CSV", "2024")
     for index, suffix in enumerate(("", "", "", "x", '"'), 1)
@@ -225,8 +232,11 @@ CATALOG_METADATA = {
         year,
     ) in CATALOG_ROWS_BY_ID.items()
 }
-for _key, _licences in zip(CATALOG_IDS, CATALOG_LICENCES):
+for _key, _licences, _access in zip(
+    CATALOG_IDS, CATALOG_LICENCES, CATALOG_FILE_ACCESS
+):
     CATALOG_METADATA[_key]["licence"] = _licences
+    CATALOG_METADATA[_key]["inferred_file_access"] = _access
 
 
 def _catalog_parts(ids, conditions, metadata=CATALOG_METADATA):
@@ -256,6 +266,10 @@ def _catalog_report(payload, ids):
                 "status": "complete",
             },
         )
+        access = CATALOG_METADATA[key].get("inferred_file_access")
+        if access in {"on_request", "none"}:
+            names = [f"測試檔案 {number}" for number in range(1, i + 1)]
+            row["presentation"] = {"missing_links": names}
         rows.append(row)
     envelope = report(payload["query"], 0, conditions=conditions)
     envelope["results"] = rows[: payload["top_k"]]

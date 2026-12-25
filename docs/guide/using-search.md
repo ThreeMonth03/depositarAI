@@ -19,7 +19,8 @@ question](#what-happens-to-your-question) says more.
 ## Narrow the results
 
 Write a follow-up below the results, or use the buttons above them, such as **Time**, **Area**
-and **Format**. The rest of your search stays as it is.
+and **Format**. **More** shows the rest of the buttons. The other conditions of your search stay
+as they are.
 
 | You want | Write |
 | --- | --- |
@@ -35,7 +36,7 @@ datasets come first, and others follow. To see nothing else, write "only":
 | "soil data in Taipei" | Datasets from Taipei first, then those from other places |
 | "soil data, only in Taipei" | Only datasets from Taipei. Those that name no place are behind a button at the end of the list. |
 
-## Years, places, formats and licences
+## What you can filter by
 
 | Filter | What you can write | Good to know |
 | --- | --- | --- |
@@ -43,6 +44,7 @@ datasets come first, and others follow. To see nothing else, write "only":
 | Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties. For a district, write its Chinese name, as in "near 淡水區". For a place in another country, draw a box on the map under **Area**. |
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
 | Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
+| Files | "that I can download" | Some datasets have a description, but no file. Their results say so, and this filter leaves them out. |
 
 The page shows the filters above the results, so you can check whether it understood you.
 

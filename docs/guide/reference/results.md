@@ -79,6 +79,25 @@ allows any use. A search for commercial use asks only for `isopen`.
 Almost two thirds of our datasets name no licence, or only the ID `notspecified`. For
 them it can't be known.
 
+### Files that you can't download
+
+Some records only describe a dataset, and none of its files has a link. The catalog sorts all
+datasets into three groups:
+
+| The record | What the result says | In the filter **File access** |
+| --- | --- | --- |
+| At least one file has a link | Nothing | Files provided |
+| No file has a link, and the description of each one begins with 「未公開，意者請洽」 (not public, please contact) | "Files not public. Ask the publisher.", with a link to the page of the publisher | Not public (ask the publisher) |
+| Any other record without a link, also one that lists no file | "No files provided." | No files provided |
+
+So the site sends visitors to the publisher only if the publisher invites them. It doesn't look for
+other words with this meaning, because "No files provided" is true for them too. A link to a known
+kind of page, such as a video or a map, doesn't count as a file. The site doesn't test whether a
+link still works.
+
+A result without a file doesn't show how many files it lists, because the number would look
+like an offer.
+
 ### Places
 
 The search takes the location of a dataset from the first of these that has one:

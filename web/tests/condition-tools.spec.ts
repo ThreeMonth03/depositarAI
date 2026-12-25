@@ -6,58 +6,20 @@ import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
-import choices from "../src/generated/choices";
 import { anonymousAccess } from "./access-fixture";
+import {
+  apply,
+  byName,
+  filterToggle,
+  firstSearch,
+  openList,
+  revealFilters,
+  toolbar,
+  turn,
+} from "./condition-fixture";
 
-const toolbar = (page: Page) =>
-  page.getByRole("group", { name: "調整搜尋條件" });
 const relax = (page: Page) => page.getByRole("group", { name: "放寬條件" });
-const byName = (page: Page, name: string) =>
-  toolbar(page).getByRole("button", { name, exact: true });
-const filterToggle = (page: Page) =>
-  toolbar(page).getByRole("button", { name: /^更多篩選/ });
 const output = "test-results/ui-preview";
-
-async function revealFilters(page: Page) {
-  if (await filterToggle(page).isVisible()) await filterToggle(page).click();
-}
-
-async function turn(page: Page, action: () => Promise<void>): Promise<Reply> {
-  const pending = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/turn" &&
-      response.request().method() === "POST",
-  );
-  await action();
-  const response = await pending;
-  expect(response.status()).toBe(200);
-  const sent = response.request().postDataJSON();
-  const reply: Reply = await response.json();
-  expect(await response.headerValue("X-Search-Condition-Tools")).toBeNull();
-  if (sent.edit) {
-    expect(sent).not.toHaveProperty("query");
-    expect(sent).not.toHaveProperty("state");
-    expect(reply.result.timing_ms).not.toHaveProperty("scope");
-    expect(reply.result.timing_ms).not.toHaveProperty("conversation_plan");
-  }
-  return reply;
-}
-
-async function firstSearch(page: Page, query = "氣候") {
-  await page.goto("/");
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  const reply = await turn(page, () =>
-    page.getByRole("button", { name: "送出搜尋" }).click(),
-  );
-  await expect(toolbar(page)).toBeVisible();
-  return reply;
-}
-
-async function apply(page: Page) {
-  const submit = byName(page, "套用");
-  await expect(submit).toBeEnabled();
-  return turn(page, () => submit.press("Enter"));
-}
 
 async function setYears(page: Page, first: string, last = first) {
   const start = toolbar(page).getByLabel("起始年份");
@@ -218,7 +180,7 @@ test("language exclusion names a different inferred language", async ({
   page,
 }) => {
   await firstSearch(page, "水質資料");
-  await byName(page, "語言").click();
+  await openList(page, "語言");
   await toolbar(page)
     .getByRole("combobox", { name: "語言條件" })
     .selectOption("exclude");
@@ -280,7 +242,7 @@ test("catalog languages use the same labels on cards and facet options", async (
     card.getByText(Object.values(labels).join("、"), { exact: true }),
   ).toBeVisible();
 
-  await byName(page, "語言").click();
+  await openList(page, "語言");
   const menu = toolbar(page).getByRole("group", { name: "要包含的語言" });
   for (const label of Object.values(labels)) {
     await expect(
@@ -888,7 +850,7 @@ test("catalog filters show exact counts and combine with time and format", async
 }) => {
   await firstSearch(page, "樣本觀測");
 
-  await byName(page, "發布者").press("Enter");
+  await openList(page, "發布者");
   await expect(toolbar(page).getByRole("checkbox")).toHaveCount(3);
   await toolbar(page)
     .getByRole("checkbox", { name: "測試氣候中心 2 筆" })
@@ -910,7 +872,7 @@ test("catalog filters show exact counts and combine with time and format", async
   await byName(page, "時間").click();
   expectTime(await setYears(page, "2024"), "2024");
 
-  await byName(page, "資料類型").click();
+  await openList(page, "資料類型");
   await toolbar(page)
     .getByRole("combobox", { name: "資料類型條件" })
     .selectOption("exclude");
@@ -922,7 +884,7 @@ test("catalog filters show exact counts and combine with time and format", async
     { value: "科學資料", count: 0 },
   ]);
 
-  await byName(page, "語言").click();
+  await openList(page, "語言");
   await toolbar(page).getByRole("checkbox", { name: "英文 1 筆" }).check();
   const english = await apply(page);
   expectTime(english, "2024");
@@ -987,7 +949,7 @@ test("the BFF rejects a catalog value absent from the sealed vocabulary without 
     const committed = await route.fetch();
     await route.fulfill({ response: committed });
   });
-  await byName(page, "發布者").click();
+  await openList(page, "發布者");
   await toolbar(page)
     .getByRole("checkbox", { name: "測試氣候中心 2 筆" })
     .check();
@@ -1009,7 +971,7 @@ for (const [field, label, value, count, operator] of [
     const first = await firstSearch(page, "樣本觀測");
     const total = first.result.search?.cards.length ?? 0;
     expect(total).toBe(5);
-    await byName(page, label).click();
+    await openList(page, label);
     await toolbar(page)
       .getByRole("combobox", { name: `${label}條件` })
       .selectOption(operator);
@@ -1089,68 +1051,6 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
   });
 }
 
-test("the page needs no line of its own for a condition of the table", async ({
-  page,
-}) => {
-  // No condition is special: only the length of a list decides about its box.
-  const lists = { publisher: 6, data_type: 7, language: 6, licence: 7 };
-  expect(Object.keys(lists)).toEqual(Object.keys(choices.zh.catalogNames));
-  await page.route("**/api/turn", async (route) => {
-    const response = await route.fetch();
-    const reply: Reply = await response.json();
-    reply.result.search!.facets = Object.fromEntries(
-      Object.entries(lists).map(([field, length]) => [
-        field,
-        Array.from({ length }, (_, index) => ({
-          value: `測試值 ${index + 1}`,
-          count: 1,
-        })),
-      ]),
-    );
-    await route.fulfill({ response, json: reply });
-  });
-  await firstSearch(page, "樣本觀測");
-  for (const [field, length] of Object.entries(lists)) {
-    const name = choices.zh.catalogNames[field as keyof typeof lists];
-    await revealFilters(page);
-    await byName(page, name).click();
-    const list = toolbar(page).getByRole("group", { name: `要包含的${name}` });
-    await expect(list.getByRole("checkbox")).toHaveCount(length);
-    // The box comes as soon as a list is too long to be seen as a whole.
-    const long = length > 6;
-    expect(
-      await list.evaluate((node) => node.scrollHeight > node.clientHeight),
-    ).toBe(long);
-    const box = toolbar(page).getByRole("searchbox");
-    await expect(box).toHaveCount(long ? 1 : 0);
-    if (!long) continue;
-    await expect(box).toHaveAccessibleName(`搜尋${name}`);
-    await expect(box).toBeFocused();
-    await box.fill("值 3");
-    await expect(list.getByRole("checkbox")).toHaveCount(1);
-    await expect(box).toBeVisible();
-    // A checked value counts, so another word may not hide it.
-    await list.getByRole("checkbox").check();
-    await box.fill("值 5");
-    await expect(list.getByRole("checkbox")).toHaveCount(2);
-    await expect(list.getByRole("checkbox", { checked: true })).toHaveCount(1);
-  }
-
-  const zh = Object.values(choices.zh.catalogNames);
-  const en = Object.values(choices.en.catalogNames).map((name) =>
-    name.toLowerCase(),
-  );
-  for (const [locale, names] of [
-    ["zh-TW", `${zh.slice(0, -1).join("、")}和${zh.at(-1)}`],
-    ["en", `${en.slice(0, -1).join(", ")} or ${en.at(-1)}`],
-  ]) {
-    await page.goto(`/help?lang=${locale}#conditions`);
-    await expect(
-      page.locator('section[aria-labelledby="conditions"]'),
-    ).toContainText(names);
-  }
-});
-
 for (const [device, viewport] of Object.entries({
   desktop: { width: 1280, height: 900 },
   mobile: { width: 360, height: 800 },
@@ -1175,8 +1075,7 @@ for (const [device, viewport] of Object.entries({
       await route.fulfill({ response, json: reply });
     });
     await firstSearch(page, "樣本觀測");
-    await revealFilters(page);
-    await byName(page, "發布者").click();
+    await openList(page, "發布者");
     const menu = toolbar(page).getByRole("group", { name: "要包含的發布者" });
     const rows = menu.locator("label");
     await expect(rows).toHaveCount(options.length);
@@ -1221,8 +1120,7 @@ for (const [device, viewport] of Object.entries({
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme });
       await firstSearch(page, "長標籤樣本");
-      await revealFilters(page);
-      await byName(page, "發布者").press("Enter");
+      await openList(page, "發布者");
       const editor = toolbar(page).getByRole("form");
       const status = editor.getByRole("status");
       const message = "目錄條件合計超過 3,500 位元組，請減少選取的標籤。";
@@ -1263,8 +1161,7 @@ for (const [device, viewport] of Object.entries({
         label(4, "x"),
       ]);
 
-      await revealFilters(page);
-      await byName(page, "語言").click();
+      await openList(page, "語言");
       await expect(status).toHaveText("");
       await editor.getByRole("checkbox", { name: "英文 4 筆" }).check();
       await expect(status).toHaveText(message);

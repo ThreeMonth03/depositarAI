@@ -409,7 +409,7 @@ export function Results({
         <ConditionToolbar
           {...conditionEditor}
           chips={chips}
-          facets={result.status === "ok" ? result.search.facets : undefined}
+          facets={result.search.facets}
           topic={topic}
           appliedCount={appliedChips.length}
         />

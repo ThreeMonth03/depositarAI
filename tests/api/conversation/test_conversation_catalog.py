@@ -94,6 +94,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             data_type=format_state(exclude=["文件"]),
             language=format_state(["zho"]),
             licence=format_state(["open"]),
+            file_access=format_state(["available"]),
         ).model_dump()
         self.backend.plan = {"kind": "replace", "topic": "河口鳥類"}
         result = self.catalog_text_snapshot("河口鳥類", state=state)
@@ -107,6 +108,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 "subject": "河口觀測",
                 "dataset language": "zho",
                 "dataset licence": "open",
+                "dataset file access": "available",
             },
             message["search"],
         )

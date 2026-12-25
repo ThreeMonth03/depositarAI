@@ -49,10 +49,12 @@ function CoordinateForm({
   bounds,
   disabled,
   onDraw,
+  onInvalidate,
 }: {
   bounds?: Bounds;
   disabled: boolean;
   onDraw: (bounds: Bounds) => void;
+  onInvalidate: () => void;
 }) {
   const m = useMessages();
   const [editing, setEditing] = useState(false);
@@ -77,7 +79,10 @@ function CoordinateForm({
     <fieldset
       className="condition-fields map-coordinates"
       disabled={disabled}
-      onChange={() => setIssue(undefined)}
+      onChange={() => {
+        setIssue(undefined);
+        onInvalidate();
+      }}
       onFocus={() => setEditing(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -153,10 +158,12 @@ export default function MapSearch({
   current,
   disabled,
   onSelect,
+  onInvalidate,
 }: {
   current?: string;
   disabled: boolean;
   onSelect: (area: string | undefined) => void;
+  onInvalidate: () => void;
 }) {
   const m = useMessages();
   const [area, setArea] = useState(current);
@@ -259,6 +266,7 @@ export default function MapSearch({
           bounds={fittedBounds}
           disabled={disabled}
           onDraw={draw}
+          onInvalidate={onInvalidate}
         />
       </div>
       <div role="status">
