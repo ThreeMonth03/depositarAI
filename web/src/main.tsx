@@ -318,7 +318,9 @@ function SearchApp() {
       const summary = resultSummary(search);
       announcement = summary ? m.turnComplete(summary) : m.turnFound(label);
     } else if (latest.result?.status === "clarification_required") {
-      announcement = m.turnConditionsUnapplied(latest.text);
+      announcement = m.turnConditionsUnapplied(
+        renderNotice(latest.result.message, m.notices),
+      );
     } else if (inDistress(latest.result)) {
       announcement = helpText(m);
     } else {

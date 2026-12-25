@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
+import { fixture } from "./english-fixture";
 
 const EAST_ASIAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -99,6 +100,41 @@ for (const [code, expected] of Object.entries(copy)) {
     }
   });
 }
+
+test("the English announcement uses the visible clarification", async ({
+  page,
+}) => {
+  await fixture(page, (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        context_used: { reference_date: "2026-10-16", timezone: "Asia/Taipei" },
+        result: {
+          status: "clarification_required",
+          message: {
+            code: "missing_topic",
+            params: {},
+            text: "想找哪一類資料集？",
+          },
+          state: { topic: "", time: null, formats: null },
+          timing_ms: {},
+          search: null,
+        },
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await submit(page, "CSV");
+  const question =
+    "What kind of dataset are you looking for? " +
+    "For example, river water quality or climate observations.";
+  await expect(page.locator(".clarification .message-text")).toHaveText(
+    question,
+  );
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    `${question} New filters haven’t been applied.`,
+  );
+});
 
 test("no preferred area match is visible in Traditional Chinese", async ({
   page,
