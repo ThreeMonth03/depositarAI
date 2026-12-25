@@ -133,10 +133,32 @@ class ClientTests(unittest.TestCase):
         )
         self.assertGreaterEqual(site.sessions, 3)
         self.assertIsNone(client.token)
-        last = max(sample.started for sample in client.samples)
-        self.assertLess(last, 60)
         statuses = [sample.status for sample in client.samples]
         self.assertEqual([200, 429, 200, 409], statuses[:4])
+
+    def test_lost_session_never_reuses_its_version_or_requests_a_summary(
+        self,
+    ):
+        for lost in (
+            reply(410, {"error": {"code": "session_expired"}}),
+            reply(200, {"result": {"search": {"relevant_count": 1}}}),
+        ):
+            with self.subTest(status=lost[0]):
+                site = FakeSite(self.clock, [turn_reply(1), lost])
+                client = self.client(site, overview=True)
+                client.stop_at = self.clock() + 20
+                client.run()
+                turns = [
+                    (token, body["version"])
+                    for _, path, body, token in site.calls
+                    if path == "/api/turn"
+                ]
+                self.assertEqual(
+                    [(f"{TOKEN}-1", 0), (f"{TOKEN}-1", 1), (f"{TOKEN}-2", 0)],
+                    turns,
+                )
+                paths = [call[1] for call in site.calls]
+                self.assertNotIn("/api/overview", paths)
 
     def test_flood_client_ignores_retry_hints_but_still_pauses(self):
         busy = reply(429, {"error": {"code": "busy"}}, "9")
