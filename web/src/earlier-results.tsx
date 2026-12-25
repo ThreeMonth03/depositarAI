@@ -47,9 +47,8 @@ export function EarlierResults({
       onClick={(event) => {
         // The new heading takes focus unless the visitor moved elsewhere.
         event.currentTarget.blur();
-        void onEdit(
-          { op: "restore", version },
-          (messages) => messages.restoreSearch,
+        void onEdit({ op: "restore", version }, (messages) =>
+          messages.restoredSearch(describe(state)),
         );
       }}
     >

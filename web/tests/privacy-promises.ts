@@ -17,7 +17,7 @@ export const promisedWords = {
     "delete-while-active":
       "搜尋仍有效時，請開啟頁面上方的「已同意提供紀錄」，再按「撤回並刪除紀錄」。網站會停止記錄，並刪除已保存的內容，頁面隨後會顯示紀錄是否已刪除。",
     "delete-by-mail":
-      "搜尋已結束或重新整理後無法取回搜尋時，請將紀錄編號寄到 privacy@example.test，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。",
+      "搜尋已結束或無法取回時，請將紀錄編號寄到 privacy@example.test，由我們刪除。編號顯示在同一個位置，請在第一次提問後記下。",
     "records-without-account":
       "我們會記錄你的提問、調整的條件、點選的資料集和回饋，用來改善搜尋品質。紀錄不包含帳號或 IP 位址。",
     "only-masked-kept":
@@ -47,7 +47,7 @@ export const promisedWords = {
     "delete-while-active":
       "While the search is active, open “Sharing is on” at the top of the page and select “Stop sharing and delete this record”. The site stops recording and deletes what it has saved. The page then says whether the record is deleted.",
     "delete-by-mail":
-      "If the search has expired or you can’t recover it after a reload, email the record ID to privacy@example.test, and we will delete the record. The ID is shown in the same place, so please note it down after your first question.",
+      "If the search has expired or is no longer on the page, email the record ID to privacy@example.test, and we will delete the record. The ID is shown in the same place, so please note it down after your first question.",
     "records-without-account":
       "We record your questions, the filters that you change, the datasets that you open and your feedback, in order to improve the search. These records contain no account and no IP address.",
     "only-masked-kept":

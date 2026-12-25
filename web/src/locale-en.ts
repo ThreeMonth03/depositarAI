@@ -474,13 +474,15 @@ const en = (site: string, siteTitle: string): Messages => ({
   restoreSearch: "Go back to this search",
   restoreSearchLabel: (version: number, description: string) =>
     `Go back to this search (number ${String(version)}): ${description}`,
+  restoredSearch: (description: string) =>
+    `Back to the earlier search: ${description}`,
   earlierSearch: "Earlier search",
   resumedSearch:
     "After the reload, you can go on asking or return to one of your searches.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:
-    "This message didn’t change the search. To return to earlier results, select “Go back to this search” above them.",
+    "This message didn’t change the search. To return to earlier results, select “Go back to this search” beside them.",
   previousResults: (label: string) => `View these results (${label})`,
   fillExample: (label: string) => `${label}: use this example`,
   searchExamples: [

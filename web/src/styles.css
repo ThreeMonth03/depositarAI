@@ -1636,13 +1636,23 @@ figure.resource-context,
   background: var(--subtle);
 }
 
-.message > .show-more-results,
 .previous-results > .show-more-results {
   margin-inline: 0;
   max-width: 100%;
 }
 
+/* The button shares the line, so that a new reply moves the page less. */
+.message > .show-more-results {
+  float: inline-end;
+  margin: 0 0 0 var(--space-2);
+}
+
+.message > .show-more-results + .previous-results > summary {
+  min-height: var(--target);
+}
+
 .previous-results > .results {
+  clear: both;
   margin-block-start: var(--space-2);
 }
 

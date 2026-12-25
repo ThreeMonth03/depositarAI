@@ -1634,9 +1634,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
         client = self.start(EngineUpstream())
         value, headers = self.session(client)
         self.turn(client, headers)
-        self.turn(client, headers, version=1, query="只要 CSV")
         session = self.sessions.get(value["token"])
-        self.assertEqual(2, len(session.history))
+        self.assertEqual(1, len(session.history))
         reply = client.request(
             "PATCH", "/api/session", json={"capture": False}, headers=headers
         )
@@ -1648,7 +1647,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         response = client.post(
             "/api/turn",
             headers=headers,
-            json={"version": 2, "edit": {"op": "restore", "version": 1}},
+            json={"version": 1, "edit": {"op": "restore", "version": 1}},
         )
         self.assertEqual(
             "earlier_search_unavailable", response.json()["error"]["code"]

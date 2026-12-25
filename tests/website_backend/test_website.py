@@ -187,7 +187,7 @@ class PublicReplyTests(unittest.TestCase):
             set(value),
             {"version", "result", "context_used", "trace", "interaction"}
             | (
-                {"condition_tools"}
+                {"condition_tools", "search_versions"}
                 if value["result"]["status"] == "ok"
                 else set()
             ),
@@ -837,14 +837,14 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(status, response.status_code, response.text)
         self.assertEqual(code, response.json()["error"]["code"])
 
-    def test_unchanged_search_still_offers_the_earlier_result(self):
+    def test_an_unchanged_search_replaces_the_one_before(self):
         backend = self.use_conversation_engine()
         self.turn(query="找氣候資料")
         backend.plan = {"kind": "refine", "topic": None}
         response = self.turn(query="改找沙丘，格式照舊", version=1)
         self.assertEqual(200, response.status_code, response.text)
         reply = response.json()
-        self.assertEqual([1, 2], reply["search_versions"])
+        self.assertEqual([2], reply["search_versions"])
         self.assertIn(
             "search_unchanged",
             [notice["code"] for notice in reply["result"]["notices"]],
@@ -932,7 +932,7 @@ class WebHTTPTests(unittest.TestCase):
             self.assertEqual(
                 expected["result"]["state"], reply.json()["result"]["state"]
             )
-        self.assertEqual([2, 3, 4, 5, 6], reply.json()["search_versions"])
+        self.assertEqual([4, 5, 6], reply.json()["search_versions"])
         self.assert_edit_error(
             {"op": "restore", "version": 1},
             "earlier_search_unavailable",
@@ -941,7 +941,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(6, len(self.upstream.calls))
         self.client.delete("/api/session", headers=self.headers)
         self.assert_edit_error(
-            {"op": "restore", "version": 2},
+            {"op": "restore", "version": 4},
             "session_expired",
             version=6,
             status=410,
@@ -962,18 +962,18 @@ class WebHTTPTests(unittest.TestCase):
         self.upstream.turn = refused
         reply = self.turn(query="寫一首詩", version=2).json()
         self.assertEqual(3, reply["version"])
-        self.assertEqual([1, 2], reply["search_versions"])
+        self.assertEqual([2], reply["search_versions"])
         self.assert_edit_error(
             {"op": "restore", "version": 3},
             "earlier_search_unavailable",
             version=3,
         )
 
-    def test_restore_rejects_forged_current_and_unknown_versions(self):
+    def test_restore_rejects_forged_replaced_and_unknown_versions(self):
         self.use_conversation_engine()
         self.turn()
         self.edit({"op": "repeat"})
-        edit = {"op": "restore", "version": 1}
+        edit = {"op": "restore", "version": 2}
         for field in ({"state": {}}, {"retrieval_text": {}}, {"query": "水"}):
             self.assert_edit_error(
                 {**edit, **field}, "invalid_condition_edit", version=2
@@ -981,7 +981,8 @@ class WebHTTPTests(unittest.TestCase):
             self.assert_edit_error(
                 edit, "invalid_condition_edit", version=2, **field
             )
-        for target in (2, 3):
+        # "More results" of the first search took its place.
+        for target in (1, 3):
             self.assert_edit_error(
                 {**edit, "version": target},
                 "earlier_search_unavailable",

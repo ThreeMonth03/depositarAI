@@ -586,7 +586,8 @@ const activeSearch = ({ features }: Facts) => ({
       <p>
         So that you can return to earlier results, it also holds the topics,
         filters and translations of your last searches, at most five. “New
-        search” clears them, and so does deleting a shared record.
+        search” clears them
+        {features.sharing && ", and so does deleting a shared record"}.
       </p>
       <p data-promise="search-expires">
         It holds them for <Limit name="searchMinutes" /> from your first

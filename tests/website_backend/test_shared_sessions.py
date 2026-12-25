@@ -176,7 +176,7 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(session, trimmed)
         self.assertEqual(7, trimmed.version)
         with self.assertRaises(SessionError):
-            trimmed.earlier_search(3)
+            trimmed.saved_search(3)
 
     def test_memory_and_redis_keep_their_own_owner_formats(self):
         session = Session(0, owner="guest:" + "a" * 64)
@@ -196,7 +196,7 @@ class SessionSchemaTests(unittest.TestCase):
         saved = _decode(json.dumps(old).encode())
         self.assertEqual((), saved.history)
         with self.assertRaises(SessionError):
-            saved.earlier_search(1)
+            saved.saved_search(1)
 
     def test_a_record_of_another_version_asks_for_a_new_search(self):
         record = json.loads(_encode(Session(0)))

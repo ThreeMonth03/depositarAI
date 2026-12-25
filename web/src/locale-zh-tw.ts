@@ -424,11 +424,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   restoreSearch: "回到這次搜尋",
   restoreSearchLabel: (version: number, description: string) =>
     `回到這次搜尋（第 ${String(version)} 次）：${description}`,
+  restoredSearch: (description: string) => `回到先前的搜尋：${description}`,
   earlierSearch: "先前的搜尋",
   resumedSearch: "頁面已重新整理。你可以接著提問，或回到先前的搜尋。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory:
-    "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果上方的「回到這次搜尋」。",
+    "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
   previousResults: (label: string) => `查看這次的結果（${label}）`,
   fillExample: (label: string) => `${label}：填入搜尋範例`,
   searchExamples: [

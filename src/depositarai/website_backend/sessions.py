@@ -150,10 +150,9 @@ class Session:
             state=self.state,
             retrieval_text=self.retrieval_text,
         )
-        earlier = self.history
-        if earlier and earlier[-1].state == self.state:
-            earlier = earlier[:-1]  # The new list replaces the same search.
-        self.history = (*earlier, saved)[-MAX_SAVED_SEARCHES:]
+        # A newer list of the same search replaces the older one.
+        others = (old for old in self.history if old.state != self.state)
+        self.history = (*others, saved)[-MAX_SAVED_SEARCHES:]
 
     def saved_search(self, version: int) -> SavedSearch:
         for saved in self.history:

@@ -174,7 +174,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     expect(JSON.stringify([one, two])).not.toContain(session.token);
   }
 
-  const restore = page.getByRole("button", { name: /再次搜尋/ });
+  const restore = page.getByRole("button", { name: /回到這次搜尋/ });
   await expect(restore).toHaveCount(1);
   const withdrawal = page.waitForResponse(
     (response) =>

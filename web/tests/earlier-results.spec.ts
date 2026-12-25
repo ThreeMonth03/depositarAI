@@ -82,7 +82,6 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
     edit: { op: "restore", version: 1 },
   });
   expect(Object.keys(body).sort()).toEqual([
-    "attempt",
     "edit",
     "timezone",
     "top_k",
@@ -118,12 +117,14 @@ test("reload uses the server’s searches and a reset clears them", async ({
 }) => {
   await earlier(page);
   await page.reload();
-  await expect(
-    page.getByText(/You can go on from your last search/),
-  ).toContainText("Birds");
+  await expect(page.locator(".state-notice")).toHaveText(
+    "After the reload, you can go on asking or return to one of your searches.",
+  );
+  await expect(page.locator(".previous-results").last()).toContainText("Birds");
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect(action(page, 1)).toBeVisible();
-  await expect(action(page, 2)).toHaveCount(0);
+  // The results of the last search are gone from the page too.
+  await expect(action(page, 2)).toBeVisible();
   await action(page, 1).click();
   await expect(page.locator(".results").last()).toContainText(
     "River water quality",
