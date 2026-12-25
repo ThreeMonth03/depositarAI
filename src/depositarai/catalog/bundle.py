@@ -23,6 +23,7 @@ from depositarai.private_files import (
     is_private_file,
     unchanged,
 )
+from depositarai.site import BUILT_IN, SITE
 
 from . import formats as format_contract
 from . import resources as resource_contract
@@ -1155,8 +1156,54 @@ def _roc_period(match: re.Match, last: int) -> tuple[date, date, str, str]:
     return day, day, day.isoformat(), day.isoformat()
 
 
+# A year in an identifier, a decimal or a short range is ambiguous.
+# Keep the precision of an explicit date and reject conflicting readings.
+_CIVIL_PERIOD = re.compile(
+    r"(?<![a-zA-Z0-9./-])(?P<year>[0-9]{4})"
+    r"(?:\s*[-–—‒]\s*(?P<until>[0-9]{4})"
+    r"|-(?P<month>[0-9]{2})(?:-(?P<day>[0-9]{2}))?"
+    r"|年(?:(?P<local_month>[0-9]{1,2})月"
+    r"(?:(?P<local_day>[0-9]{1,2})日)?)?)?"
+    r"(?![a-zA-Z0-9]|[./-][0-9]|-[a-zA-Z])"
+)
+
+
+def _civil_period(match, last):
+    year = int(match["year"])
+    end = int(match["until"] or year)
+    if not FIRST_FILE_YEAR <= year <= end <= last:
+        return None
+    month = match["month"] or match["local_month"]
+    day = match["day"] or match["local_day"]
+    if not month:
+        return str(year), str(end)
+    try:
+        point = date(year, int(month), int(day or 1))
+    except ValueError:
+        return None
+    text = point.isoformat() if day else point.isoformat()[:7]
+    return text, text
+
+
+def _civil_coverage(title, last):
+    matches = list(_CIVIL_PERIOD.finditer(title))
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    if _FILE_YEAR.search(title[: match.start()]) or _FILE_YEAR.search(
+        title[match.end() :]
+    ):
+        return None
+    if period := _civil_period(match, last):
+        return MappingProxyType({"start": period[0], "end": period[1]})
+    return None
+
+
 def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
-    """Return the period a title names in ROC years, or None.
+    """Return the period a title names, or None.
+
+    Other catalogs can use a different calendar for a short year. Read only
+    four-digit years there. The built-in catalog uses the ROC rules below.
 
     Every year must lie from 1950 to the year after the last metadata
     change, the named years must be consecutive, no number may be unclear
@@ -1175,6 +1222,8 @@ def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
     if not isinstance(modified, str) or not _YEAR_PREFIX.match(modified):
         return None
     last = int(modified[:4]) + 1
+    if SITE.address != BUILT_IN.address:
+        return _civil_coverage(title, last)
     readings = [(m, _reading(m, title)) for m in _ROC_PERIOD.finditer(title)]
     if any(reading == "unclear" for _, reading in readings):
         return None

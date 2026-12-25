@@ -1586,6 +1586,34 @@ class CatalogBundleTests(unittest.TestCase):
             date(2024, 12, 31).toordinal(),
         )
 
+    def test_external_title_period_never_overrides_a_declared_endpoint(self):
+        rows = [
+            dict(
+                _dataset(identifier, slug),
+                title="River levels 1990–2020",
+                start_time=start,
+                end_time=None,
+                metadata_modified="2025-01-01",
+            )
+            for identifier, slug, start in (
+                (UUID_1, "first", None),
+                (UUID_2, "second", "2019-01-01"),
+            )
+        ]
+        built = builder.build_bundle(self.write_jsonl(rows), self.output)
+        with mock.patch("depositarai.catalog.bundle.SITE") as site:
+            site.address = "https://open.example.org"
+            bundle = CatalogBundle.load(
+                built["bundle_path"],
+                expected_manifest_sha256=built["manifest_sha256"],
+            )
+        first = project(bundle.condition_metadata[UUID_1])
+        second = project(bundle.condition_metadata[UUID_2])
+        self.assertEqual(first["time_source"], "title")
+        self.assertEqual(first["end_hi"], date(2020, 12, 31).toordinal())
+        self.assertEqual(second["time_source"], "metadata")
+        self.assertEqual(second["time_status"], "partial")
+
     def test_nested_script_close_cannot_reopen_outer_noscript(self):
         package = _dataset()
         package["notes"] = (
@@ -2628,6 +2656,26 @@ class TitleCoverageTests(unittest.TestCase):
     def coverage(self, title, modified="2026-06-01T00:00:00"):
         found = title_coverage(title, modified)
         return None if found is None else (found["start"], found["end"])
+
+    def test_other_catalogs_keep_the_precision_of_four_digit_dates(self):
+        with mock.patch("depositarai.catalog.bundle.SITE") as site:
+            site.address = "https://open.example.org"
+            for title, expected in (
+                ("2022 - River levels", ("2022", "2022")),
+                ("Counts 1980-2017", ("1980", "2017")),
+                ("River levels (2023-04)", ("2023-04", "2023-04")),
+                ("2024年2月29日", ("2024-02-29", "2024-02-29")),
+                ("昭和49年12月1日", None),
+                ("Survey 2021-22", None),
+                ("Survey 2019 and 2021", None),
+                ("Survey 2021-02-29", None),
+                ("Survey 2024-2020", None),
+                ("Station A2020", None),
+                ("Station 12-2020", None),
+                ("Station 2020-12-A", None),
+            ):
+                with self.subTest(title=title):
+                    self.assertEqual(expected, self.coverage(title))
 
     def test_fiscal_years_ranges_and_months(self):
         for title, expected in (
