@@ -262,13 +262,12 @@ If the release command itself doesn't work, [go back by hand](#go-back-by-hand).
 again](install.md#change-a-setting-or-the-version). The rest of this section is for a site that you
 release with `make release`.
 
-The site keeps its settings from release to release. Until 2027-03-31, the
-release moves old names in stored values and Helm options to the
-[new names](../../REFERENCE.md#the-settings-of-a-new-site). The `install`
-command also moves them in its copy of the settings file. If both names
-occur in one input, their values must agree. Update your files and commands
-before then. Use the new names with Helm directly. Rollback restores the
-previous chart and values.
+The site keeps its settings from release to release. Some have
+[new names](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site)
+now. Until March 31, 2027, the release and
+`install` also accept the old ones, and the release stores the new ones. If your settings have both
+names, their values must agree. Helm itself knows only the new names. If you go back, the site gets
+its previous settings back too, with their old names.
 
 To change one, add a Helm option to `ARGS` in
 both commands with `make release`: `--set` for one value, or a file:

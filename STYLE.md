@@ -8,6 +8,7 @@ change first, and keep improvements of style in commits of their own.
 
 - Directories are domains, and filenames are responsibilities within them. For example,
   `deployment/public_entry/` contains the entry policy, the identity adapter and the quota rules.
+- A file repeats the word of its folder only if several files would have the same name otherwise.
 - Tests mirror the source: `tests/deployment/public_entry/test_profile.py`. Name shared fixtures
   for their purpose.
 - Keep filenames that tools require, such as `__init__.py`, `Dockerfile`, the matching
@@ -17,6 +18,15 @@ change first, and keep improvements of style in commits of their own.
   builders to `scripts/data/`.
 - Scripts start in the root of the repository, as `make` and CI start them. So they don't look for
   the root, and those that import each other start with `python3 -m scripts.…`.
+
+## Names
+
+- **Ask one question of each new name: what does somebody expect who reads it for the first time,
+  and is that what is there?** `sync` sounds as if the live search changes. It only writes a catalog
+  into a folder, so it is `stage-catalog` now. No tool finds such a name, so look for it in reviews.
+- Take most care with the names that others use: settings, commands and their options, fields of a
+  reply, and codes of errors. To change one later takes a release that reads both names.
+- A function that deletes or writes something says so with its verb.
 
 ## Python
 

@@ -37,7 +37,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | --- | --- | --- |
 | `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless `reason` starts with `files_`. Then it couldn't read [the files of new datasets](#files-of-new-datasets). |
 | `skipped` | It had started already that day, and was cut off early. It starts only once a day. | Nothing, if `last_success_at` is less than 50 hours old |
-| `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. |
+| `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. If a new site has no room in its second night, start `install` again. It stops the first search API, which nothing uses any more. |
 | `paused` | The source looks wrong, and the refresh waits for you. | Look up `reason` [below](#it-has-paused). |
 | `failed` | Something broke. | Read `stage`, `exception` and `error_code` in the log. The next table has the usual reasons. |
 
