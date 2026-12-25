@@ -106,6 +106,21 @@ class NightlyDifferenceTests(RefreshFixture):
         self.accept(paused)
         self.assertEqual("refreshed", self.night(17)["status"])
 
+    @patch.object(refresh_policy, "DEFAULT_MAX_CHANGED", 2)
+    def test_an_approval_covers_only_the_location_as_it_was_found(self):
+        def move(*point):
+            for row in self.rows[:3]:
+                row["spatial"] = {"type": "Point", "coordinates": point}
+
+        move(121.3, 24.57)
+        self.accept(self.night(15))
+        # The text stays the same, so the document does, too.
+        move(121.4, 24.57)
+        paused = self.night(16)
+        self.assert_paused(paused, "refresh_changed_limit")
+        self.accept(paused)
+        self.assertEqual("refreshed", self.night(17)["status"])
+
     def test_too_many_new_texts_need_a_new_index(self):
         for row in self.rows[:3]:
             row["title"] += " (revised)"
