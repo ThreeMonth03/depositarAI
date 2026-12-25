@@ -460,6 +460,11 @@ def _valid_file_timestamp(value):
     return True
 
 
+def version_signals(resource):
+    """Keep the optional CKAN version fields omitted from the corpus."""
+    return resource.get("hash"), resource.get("metadata_modified")
+
+
 def carry_identity(resource):
     """Name a version of a file, or None if its entry can't tell it."""
     try:
@@ -470,8 +475,7 @@ def carry_identity(resource):
         identity["declared_last_modified"]
     ):
         return None
-    # These extra CKAN signals are optional. Compare them whenever supplied.
-    return identity, resource.get("hash"), resource.get("metadata_modified")
+    return identity, *version_signals(resource)
 
 
 def _carry_dataset(entries, before, after, dataset_url):

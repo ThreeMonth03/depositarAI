@@ -840,6 +840,8 @@ class DerivationTests(unittest.TestCase):
             ("format", "PDF"),
             ("size", 999),
             ("last_modified", "2026-10-02"),
+            ("hash", "changed"),
+            ("metadata_modified", "2026-10-02T00:00:00Z"),
         )
         for index, (key, value) in enumerate(changes):
             rows = deepcopy(self.rows)
@@ -854,7 +856,9 @@ class DerivationTests(unittest.TestCase):
                 ),
             ):
                 self.derive()
-            self.assertEqual(list((self.target / "profiles").iterdir()), [])
+                self.assertEqual(
+                    list((self.target / "profiles").iterdir()), []
+                )
 
     def test_parser_identity_and_policy_drift_refuse(self):
         self.write(

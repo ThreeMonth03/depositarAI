@@ -13,6 +13,7 @@ from depositarai.operations.documents import (
     batches,
     cache,
     controller,
+    enrichment,
     extractor,
     source,
 )
@@ -138,9 +139,22 @@ def _state(stack, bundle, root, digest, *, read_only):
         or artifact != plan["source_sha256"]
     ):
         raise DerivationError("document_derivation_identity_changed")
-    resources = {
-        resource["id"]: (dataset, resource) for dataset, resource in selected
-    }
+    # The plan selects normalized files. Read the extra signals from the
+    # same pinned source, within the selected dataset.
+    raw = enrichment.snapshot_resources(
+        bundle, plan["catalog_manifest_sha256"]
+    )
+    resources = {}
+    for dataset, resource in selected:
+        identifier = resource["id"]
+        original = raw[dataset].get(identifier)
+        if original is None:
+            raise DerivationError("document_derivation_identity_changed")
+        resources[identifier] = (
+            dataset,
+            resource,
+            enrichment.version_signals(original),
+        )
     return _State(
         root,
         descriptor,
@@ -228,15 +242,15 @@ def _origin_profile(origin, entry, row, profiles):
 
 
 def _resource_identity(origin, target, identifier):
-    old_dataset, old = origin.resources[identifier]
-    new_dataset, new = target.resources[identifier]
+    old_dataset, old, old_signals = origin.resources[identifier]
+    new_dataset, new, new_signals = target.resources[identifier]
     old_identity, new_identity = (
         source.source_identity(old),
         source.source_identity(new),
     )
     if old_dataset != new_dataset or private_io.canonical(
-        old_identity
-    ) != private_io.canonical(new_identity):
+        (old_identity, old_signals)
+    ) != private_io.canonical((new_identity, new_signals)):
         raise DerivationError("document_derivation_identity_changed")
     return new_dataset, new, new_identity
 
