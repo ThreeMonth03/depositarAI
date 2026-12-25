@@ -30,6 +30,7 @@ from depositarai.operations.deployment.install import (
     inputs,
     nightly,
 )
+from depositarai.operations.deployment.refresh import cluster
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.metadata_sync import source, storage, sync
 from depositarai.site import SITE
@@ -693,7 +694,7 @@ def refresh_once(cfg, seed):
         patch.object(refresh.Cluster, "target", return_value=target),
         patch.object(refresh.Cluster, "endpoints", return_value=[target]),
         patch.object(refresh, "check_refresh_tls", return_value=(None, tls)),
-        patch.object(refresh, "read_routed_version", return_value=version),
+        patch.object(cluster, "read_routed_version", return_value=version),
         patch.object(UrllibTransport, "send", side_effect=ready),
         patch.object(
             refresh.source_identity,

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from depositarai.operations.deployment.refresh.record import SLOT
 
 if TYPE_CHECKING:
-    from depositarai.operations.deployment.refresh.run import Cluster
+    from depositarai.operations.deployment.refresh.cluster import Cluster
 
 GPU = "nvidia.com/gpu"
 RESOURCES = ("cpu", "memory", GPU)
