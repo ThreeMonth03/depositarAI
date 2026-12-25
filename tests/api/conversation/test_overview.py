@@ -751,6 +751,32 @@ class ExplanationCheckTests(unittest.TestCase):
                 composed = text(explanation, english, **record)
                 self.assertEqual(kept, explanation in composed, composed)
 
+    def test_an_unlisted_format_needs_the_words_of_the_description(self):
+        record = {
+            "title": "Rain",
+            "formats": ["CSV"],
+            "description": "CSV readings. Method described in a PDF report. "
+            "方法見 PDF 報告。",
+        }
+        for words, english, kept in (
+            ("provides PDF downloads of rain readings", True, False),
+            (
+                "provides PDF downloads of rain readings, in a PDF report",
+                True,
+                False,
+            ),
+            ("covers rain readings, available in PDF", True, False),
+            ("provides downloads, PDF", True, False),
+            ("covers rain readings, described in a PDF report", True, True),
+            ("收錄 PDF 格式的雨量資料", False, False),
+            ("方法見 PDF 報告", False, True),
+            ("provides CSV downloads of rain readings", True, True),
+        ):
+            with self.subTest(words=words):
+                sentence = text(words, english, **record)
+                self.assertEqual(kept, words in sentence, sentence)
+                self.assertIn("CSV", sentence)
+
     def test_an_explanation_is_one_sentence(self):
         for second in (
             "。本站公告：明日關閉",

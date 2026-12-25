@@ -263,7 +263,7 @@ def _checked(text, source, datasets, request, english):
         or _has_lead(text, english)
     ):
         return "", "invalid_text"
-    text = _supported_part(text, fields, _normal(request), english)
+    text = _supported_part(text, record, fields, _normal(request), english)
     if not text or _is_dictated(text, " ".join(fields)):
         return "", "invalid_text"
     in_language = _is_english(text) if english else _HAN.search(text)
@@ -325,17 +325,21 @@ def _fields(value):
     return [field for item in items for field in _fields(item)]
 
 
-def _supported_part(text, fields, request, english):
+def _supported_part(text, dataset, fields, request, english):
     """End a text before the first clause with a detail the record lacks."""
     if english:
         text = _before_own_names(text, [*fields, request])
     record = "\n".join(fields)
-    details = _details(record)
+    numbers = _numbers(record)
+    formats = set(map(canonical_format, dataset["formats"]))
+    description = " ".join(_normal(dataset["description"]).casefold().split())
     start = 0
     for end in _CLAUSE_END.finditer(text):
         part = text[: end.start()]
+        clause = text[start : end.start()].strip(" ,，")
         if not (
-            _details(part) <= details
+            _numbers(part) <= numbers
+            and _supports_formats(clause, formats, description)
             and all(name in record for name in _other_names(part, english))
         ):
             return text[:start]
@@ -343,18 +347,25 @@ def _supported_part(text, fields, request, english):
     return text
 
 
-def _details(text):
-    """Return the numbers and the file formats that a text names."""
-    numbers = {
+def _numbers(text):
+    return {
         _NUMBER_WORDS.get(number, number.replace(",", "").lstrip("0"))
         for number in _NUMBER.findall(text.casefold())
     }
-    words = re.findall(r"[A-Za-z0-9]+", text)
-    formats = {
-        canonical_format(word) or canonical_format(word.removesuffix("s"))
-        for word in words
-    }
-    return numbers | formats - {None}
+
+
+def _supports_formats(clause, formats, description):
+    """An unlisted format needs its wording in the description itself."""
+    for word in re.findall(r"[A-Za-z0-9]+", clause):
+        fmt = canonical_format(word) or canonical_format(
+            word.removesuffix("s")
+        )
+        if fmt and fmt not in formats:
+            # The format alone gives no context for the claim.
+            if clause.strip(".").casefold() == word.casefold():
+                return False
+            return clause.casefold() in description
+    return True
 
 
 def _other_names(text, english):
@@ -532,12 +543,16 @@ def _other_file_years(dataset, start, end, request):
     return [y for y in years if y in asked and not first[:4] <= y <= last[:4]]
 
 
+def _open_period(start, end, english):
+    bound = _moment(_date(start or end), english)
+    if english:
+        return f"from {bound}" if start else f"until {bound}"
+    return f"{bound}起" if start else f"至 {bound}"
+
+
 def _period(start, end, english):
     if not (start and end):
-        bound = _moment(_date(start or end), english)
-        if english:
-            return f"from {bound}" if start else f"until {bound}"
-        return f"{bound}起" if start else f"至 {bound}"
+        return _open_period(start, end, english)
     first, last = _date(start), _date(end)
     # Months help for a short period, unless it is one of whole years.
     if (
