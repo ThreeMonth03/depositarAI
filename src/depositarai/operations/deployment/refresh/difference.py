@@ -7,12 +7,14 @@ the limits again.
 """
 
 import argparse
+import datetime as dates
 import hashlib
 import json
 import logging
 import os
+import re
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 from depositarai import eligibility, private_io
@@ -23,7 +25,7 @@ FILE = "differences.json"
 # Two differences with 10,000 datasets each.
 MAX_BYTES = 4 * 1024**2
 # Long enough for the next night, whenever somebody accepts.
-LASTS = timedelta(hours=30)
+LASTS = dates.timedelta(hours=30)
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -31,9 +33,23 @@ def _digest(states):
     return hashlib.sha256(canonical_json(states)).hexdigest()[:12]
 
 
-def _time(later=timedelta()):
-    now = datetime.now(timezone.utc) + later
+def _time(later=dates.timedelta()):
+    now = datetime.now(dates.timezone.utc) + later
     return now.isoformat(timespec="seconds")
+
+
+def _validate_approval(entry):
+    until = entry["accepted_until"]
+    if until is not None:
+        date = dates.datetime.fromisoformat(until)
+        if (
+            date.tzinfo != dates.timezone.utc
+            or date.isoformat(timespec="seconds") != until
+        ):
+            raise ValueError("expected a UTC approval deadline")
+    for state in entry["states"].values():
+        if state is not None and not re.fullmatch("[0-9a-f]{64}", state):
+            raise ValueError("expected a state digest or a missing dataset")
 
 
 def _read(fd):
@@ -47,6 +63,7 @@ def _read(fd):
             private_io.read_file(fd, FILE, mode=0o600, max_bytes=MAX_BYTES)
         )
         for item in found.items():
+            _validate_approval(item[1])
             _report(*item)  # This needs every field.
     except FileNotFoundError:
         return {}

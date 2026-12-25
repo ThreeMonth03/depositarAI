@@ -262,6 +262,36 @@ class VisibilityTests(unittest.TestCase):
                 self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
                 self.assertEqual(1, len(logs.output))
 
+    def test_malformed_approvals_cannot_stop_or_waive_checks(self):
+        path = Path(self.root, difference.FILE)
+        name = "check-visibility"
+        digest = difference.stop(
+            self.root,
+            name,
+            "withdrawal_missing_limit",
+            {IDS[0]: None},
+            CATALOG,
+        )
+        difference.run({"root": self.root}, digest)
+        original = json.loads(path.read_bytes())
+        for changes in (
+            {"accepted_until": 7},
+            {"accepted_until": "never"},
+            {"accepted_until": "2026-02-30T12:00:00+00:00"},
+            {"states": {IDS[0]: []}},
+            {"states": {IDS[0]: "invalid"}},
+        ):
+            with self.subTest(changes=changes):
+                damaged = {name: original[name] | changes}
+                path.write_text(json.dumps(damaged))
+                with self.assertLogs(level="WARNING"):
+                    self.assertEqual(set(), difference.accepted(self.root))
+        original[name].update({"accepted_until": 7, "states": {IDS[0]: None}})
+        path.write_text(json.dumps(original))
+        report = self.check(["second", "third"], [visibility.PRIVATE])
+        self.assertEqual("checked", report["status"])
+        self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
+
     def test_manual_withdrawal_survives_check_until_restored(self):
         config = {"root": "fixture"}
         self.assertEqual(
