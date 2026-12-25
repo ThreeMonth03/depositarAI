@@ -1,13 +1,16 @@
 """Check how the classes of an operator are loaded, and what is refused."""
 
+import asyncio
 import importlib
 import json
 import sys
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
 from depositarai.api.conversation.agents import load
+from depositarai.api.conversation.agents.use_tool import use_tool
 from depositarai.api.conversation.wire.agent_settings import (
     SettingsError,
     checked_settings,
@@ -37,6 +40,24 @@ class Shout(Tool):
 
     def run(self, _request):
         return "!"
+
+
+class Gauge(Tool):
+    purpose = "Read the gauge."
+
+    class Reading(Form):
+        kind: str
+        value: int
+
+    def run(self, request):
+        return self.Reading(kind="rain", value=3)
+
+
+def test_a_tool_keeps_the_kind_of_its_reading():
+    extensions = loaded(tools={"gauge": {"class": f"{HERE}.Gauge"}})
+    turn = SimpleNamespace(request_id="r-1", timing={})
+    step, _ = asyncio.run(use_tool(turn, extensions, "gauge", {}, 500))
+    assert step.result == {"kind": "rain", "value": 3}
 
 
 class WithoutPurpose(Tool):

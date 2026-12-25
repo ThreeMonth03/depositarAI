@@ -89,7 +89,10 @@ def as_data(result, size):
     :raises TypeError: for a result that JSON can't hold.
     """
     if isinstance(result, BaseModel):
-        result = result.model_dump(mode="json", exclude={"kind"})
+        display = isinstance(result, Text | Table | List)
+        result = result.model_dump(
+            mode="json", exclude={"kind"} if display else None
+        )
     text = json.dumps(result, ensure_ascii=False, allow_nan=False)
     if len(text) <= size:
         return json.loads(text)
