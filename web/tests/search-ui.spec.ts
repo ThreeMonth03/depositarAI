@@ -647,6 +647,17 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expectUnmoved(composer, home);
 
       await trigger.click();
+      const box = composer.getByRole("textbox");
+      await box.click();
+      await expect(consent).toBeHidden();
+      await expect(box).toBeFocused();
+
+      await trigger.click();
+      await page.locator("section.examples button").first().click();
+      await expect(consent).toBeHidden();
+      await expect(box).toBeFocused();
+
+      await trigger.click();
       await consent.check();
       await trigger.press("Enter");
       await expect(consent).toBeHidden();
