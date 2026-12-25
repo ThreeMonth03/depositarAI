@@ -88,6 +88,14 @@ type Verification = {
 type SearchNotice = { message: LocalizedText; tone: "error" | "info" };
 type StoppedDraft = { text: string };
 
+function timeIn(milliseconds: number) {
+  return Date.now() + milliseconds;
+}
+
+function isPast(time: number) {
+  return Date.now() >= time;
+}
+
 export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
@@ -134,6 +142,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     sent: boolean;
   } | null>(null);
   const stoppedDraft = useRef<StoppedDraft | null>(null);
+  const [canRestart, setCanRestart] = useState(false);
   const traceBusy = useRef(false);
   const resetting = useRef(false);
   const traceGeneration = useRef(0);
@@ -154,6 +163,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     },
     [],
   );
+
+  function keepStopped(stopped: StoppedDraft | null) {
+    stoppedDraft.current = stopped;
+    setCanRestart(stopped !== null);
+  }
 
   function setError(message: LocalizedText) {
     setNotice({ message, tone: "error" });
@@ -350,7 +364,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   function clearSession(traceStatus: TraceStatus | null = null) {
     generation.current++;
-    stoppedDraft.current = null;
+    keepStopped(null);
     traceGeneration.current++;
     setHasSession(false);
     setCaptureChoice(false);
@@ -538,7 +552,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         ),
       );
     if (pending.sent) {
-      stoppedDraft.current = retained;
+      keepStopped(retained);
       // A disconnected turn can still commit against this session.
       setMustReset(true);
     }
@@ -666,13 +680,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setTrace(opened.trace ?? null);
     checkCapture(opened.trace);
     const lifetime = opened.expires_in * 1000;
-    expiresAt.current = Date.now() + lifetime;
+    expiresAt.current = timeIn(lifetime);
     expiry.current = setTimeout(expireSession, lifetime);
   }
 
   /** A background tab or a sleeping computer can hold the timer back. */
   function endIfDue(question?: string) {
-    if (Date.now() < expiresAt.current) return false;
+    if (!isPast(expiresAt.current)) return false;
     // One more click sends the question as a new search.
     if (question) stoppedDraft.current ??= { text: question };
     expireSession();
@@ -853,14 +867,14 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const { text, edit } = attempt;
     const isReset = recovery === "reset";
     if (!edit && (isReset || isPublicEntryMaintenance(err))) {
-      if (isReset) stoppedDraft.current = { text };
+      if (isReset) keepStopped({ text });
       else maintenanceDraft.current = heldDraft(attempt);
       setDraft(text);
     }
     if (isReset) setMustReset(true);
     else if (!isRefusedAsWritten(err)) setRetryQuery(retryOf(attempt));
     const wait = busyRetryAfter(err);
-    setRetryAt(wait === null ? null : Date.now() + wait * 1000);
+    setRetryAt(wait === null ? null : timeIn(wait * 1000));
     if (err instanceof ApiError && err.status === 410) recheckAccess();
   }
 
@@ -957,7 +971,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       session.current !== null && activeExport.current === snapshot,
     isRunning,
     stopWaiting,
-    canRestartStoppedTurn: stoppedDraft.current !== null,
+    canRestartStoppedTurn: canRestart,
     waiting,
     isResetting,
     captureChoice,
