@@ -262,6 +262,14 @@ PY
 **Go on only if** the last line is `private API and reranker ready`. If not, look at the Pods of the
 models, or [go back](../guide/operations/release.md#go-back).
 
+## Keep a copy of the subject check
+
+We haven't published [our model for the subject
+check](../../deploy/models/README.md#subject-check-and-answer-model), so nobody can download its
+file. **Without a copy, we can't build our site again as it was.** So keep one on another machine.
+[What can't come back](../guide/operations/recovery.md#what-cant-come-back) has the rest of the
+list.
+
 ## The office VM
 
 <a id="how-a-request-reaches-the-site"></a>

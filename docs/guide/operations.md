@@ -41,6 +41,9 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 - The second one lists all Pods. `STATUS` should be `Running`, and the two numbers under
   `READY` should be the same. `Completed` is normal for a job that has ended.
 
+If the search works but takes long, [find out where the time
+goes](operations/alarms.md#if-one-search-was-slow).
+
 If nothing else is said, run the commands on this page on the host with your own account,
 in a checkout of the code. [Names in the commands](#names-in-the-commands) says what
 `SITE_NAMESPACE` is.
@@ -119,13 +122,17 @@ export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluste
 SITE_NAMESPACE=  # where the site runs in k3s, as in: helm list --all-namespaces
 HELM_RELEASE=    # its name in the same list
 REFRESH_ROOT=    # the folder with the record of the nightly refresh
-SITE_LEASE=      # the lock file of the site lease, one and the same for all of you
+SITE_LEASE=      # the lock file of the site lease, one absolute path for all of you
+OBS_NAMESPACE=   # where the monitoring runs, in the same list
+OBS_RELEASE=     # its name there
 ```
 
-If [`install`](operations/install.md) made your site, take the block [for such a
-site](#on-a-site-from-install) instead of these two.
+If [`install`](operations/install.md) made your site, take [its own
+block](operations/install.md#set-the-names) instead of these two, and read [what is different
+there](#on-a-site-from-install).
 
-Any empty file can be `SITE_LEASE`, if all of you can read it. Type `REFRESH_ROOT` yourself. Don't
+`SITE_LEASE` can be any empty file that all of you can read. A path with `~` would be another file
+for each account, and then two people could each have a lease. Type `REFRESH_ROOT` yourself. Don't
 copy it from the settings of the refresh, because your shell would run what is in that file.
 
 The second block is always the same. `COMMIT` is the version that the site runs now. `as_refresh`
@@ -156,25 +163,20 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ### On a site from install
 
-If [`install`](operations/install.md) made your site, your own account runs the refresh, from
-`~/depositarAI`. So you need only this block, with your own folder and names:
+[Set the names](operations/install.md#set-the-names) has the block for a site that
+[`install`](operations/install.md) made. Three things are different there:
 
-```sh
-export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
-export SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
-REFRESH_ROOT=/srv/depositarai    # storage.folder in your settings
-REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
-SITE_LEASE=~/depositarai.lock    # an empty file, only for the site lease
-touch "$SITE_LEASE"
-as_refresh() { (cd ~/depositarAI && "$@"); }
-```
-
-Where a page says `make release`, start
-[`install`](operations/install.md#start-the-installation). You don't have to turn off a timer for
-it, because no refresh can start while it works.
-
-The refresh does nothing if its code isn't the version of the site. So start `install` on the same
-day as `git pull`. If `install` stops, start it again, or the next night has no refresh.
+- **`install` in place of `make release`.** Where a page says `make release`, [start
+  `install`](operations/install.md#start-the-installation). You don't have to turn off a timer for
+  it, because no refresh can start while it works.
+- **No maintenance page without a machine in front.** Where a page says that you show it, tell the
+  people who use the site, and end the command that [opens the way to
+  it](operations/install.md#open-a-way-to-the-site). Where it says that you take the page off, start
+  this command again. Leave out the check of the machine in front. The site lease and all other
+  steps stay the same.
+- **The refresh runs from `~/depositarAI`,** with your own account. It does nothing if this code
+  isn't the version of the site. So start `install` on the same day as `git pull`. If `install`
+  stops, start it again, or the next night has no refresh.
 
 ## Release a new version
 
@@ -197,8 +199,16 @@ to do about each result. In short:
     make release ARGS="--pull-only $SITE"
     ```
 
-3. **Take the site lease and show the maintenance page.** This command on the machine in front
-    shows the page:
+3. **Take the site lease and show the maintenance page.** Take the lease in the shell that you use
+    for the release. If this prints nothing, [somebody else has
+    it](operations/release.md#if-somebody-else-has-the-lease):
+
+    ```sh
+    exec 8<"$SITE_LEASE"
+    flock --exclusive --nonblock 8 && echo "You have the site lease."
+    ```
+
+    Then show the page, on the machine in front:
 
     ```sh
     echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
@@ -232,7 +242,7 @@ to do about each result. In short:
     as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
     ```
 
-    Then give back the site lease, and write down the release as in
+    Then give back the site lease with `exec 8<&-`, and write down the release as in
     [Finish](operations/release.md#finish).
 
 ## Go back
@@ -252,7 +262,15 @@ the newest `main`.
 It is gone about a minute later. If the hourly check is running, you have to wait for up to 21
 minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
 
-If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself.
+If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
+the check skips an hour when another program has its lock, and it can fail. So if it matters, search
+for the dataset yourself, and use the two commands if it is still there.
+
+**Without the nightly refresh, there is no hourly check, and the two commands don't work.** If your
+settings say `refresh: {enabled: false}`, [turn it
+on](operations/nightly-refresh.md#turn-it-on-or-off). `install` then makes what the commands need.
+If this machine can't have the refresh, show the maintenance page, wait until the dataset is gone at
+the source, and [make the catalog anew](operations/update-the-site.md#make-the-catalog-anew).
 
 ## An alarm came
 

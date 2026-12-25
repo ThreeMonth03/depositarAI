@@ -22,8 +22,10 @@ the refresh works](../operations.md#what-runs-when):
 1. On the host, open `tmux`, so that a lost connection stops nothing.
 2. Go to your own checkout, and set the [names in the
    commands](../operations.md#names-in-the-commands).
-3. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page).
-   Open the public address. **Go on only if** you see the page there.
+3. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page). Open
+   the public address. **Go on only if** you see the page there. A site without a machine in front
+   has no such page, so do [this instead](../operations.md#on-a-site-from-install), also when you
+   are done.
 4. [Save what is running](#see-what-is-running), and wait two and a half minutes. A search that has
    already started can take two minutes.
 5. Turn off the timer of the refresh:
@@ -242,8 +244,7 @@ does that, but it takes [some hours](install.md#tested). When a disk is gone, yo
 
 | What | What it means for you |
 | --- | --- |
-| The file of [our model for the subject check](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#subject-check-and-answer-model) | You can't download it, because we haven't published it yet. **Without a copy, you can't build the site again as it was.** So keep one on another machine. |
-| The other models, images, code | Nothing is lost. They come from the internet again. |
+| Models, images, code | Nothing is lost. They come from the internet again. Only models of your own need a copy on another machine. |
 | Catalog and index | Nothing is lost. The site reads the source again and computes everything. |
 | Datasets that you took out by hand | They come back into the search, if they are still public at the source. So keep a list. |
 | Open conversations and quotas | Visitors start again, with the full quota. |
