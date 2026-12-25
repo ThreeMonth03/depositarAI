@@ -536,21 +536,33 @@ def _named_fields(text: str) -> list[LimitField]:
     return named
 
 
+def _standalone_language(query: str):
+    """Read "English only" but leave requests about the reply alone."""
+    for code, name in _LANGUAGE_CODES.items():
+        if not (match := name.search(query)):
+            continue
+        before, after = query[: match.start()], query[match.end() :]
+        if re.search(r"用\s*$", before):
+            continue
+        if re.search(r"\bin\s*$", before, re.I) and not re.search(
+            r"\bonly\b", query, re.I
+        ):
+            continue
+        if is_connecting(before) and is_connecting(after):
+            yield match.span(), (code,)
+
+
+def is_language_name(text: str):
+    return any(name.fullmatch(text) for name in _LANGUAGE_CODES.values())
+
+
 def language_values(query: str, conditions: Iterable[tuple[int, int]]):
     """Yield each dataset language with the code that the catalog uses."""
     prefix = _DATASET_LANGUAGE_PREFIX.match(query)
     spans = [prefix.span(2)] if prefix else []
     spans += (match.span() for match in _LANGUAGE_CONDITION.finditer(query))
     if not spans:
-        # As with "CSV only", the name can stand alone among connecting
-        # words. A subject or a request about the reply has words of its own.
-        query = _mask_spans(query, conditions)
-        for code, name in _LANGUAGE_CODES.items():
-            if (match := name.search(query)) and all(
-                is_connecting(part)
-                for part in (query[: match.start()], query[match.end() :])
-            ):
-                yield match.span(), (code,)
+        yield from _standalone_language(_mask_spans(query, conditions))
         return
     for start, end in spans:
         codes = tuple(
