@@ -2514,13 +2514,15 @@ class SiteChartTests(unittest.TestCase):
     def test_the_listener_refuses_what_would_open_it_wrongly(self):
         for setting, message in (
             ("precheck=true", "precheck and enabled can't both be true"),
-            ("bindAddress=0.0.0.0", "requires an explicit bind address"),
-            ("vmCIDR=192.0.2.0/24", "and a single VM peer"),
+            ("bindAddress=0.0.0.0", "cutover.office.bindAddress"),
+            ("vmCIDR=192.0.2.0/24", "cutover.office.vmCIDR"),
         ):
             with self.subTest(setting=setting):
                 result = helm(*LISTENER, "--set", f"cutover.office.{setting}")
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(message, result.stderr)
+                if setting.startswith("vmCIDR"):
+                    self.assertIn("with /32", result.stderr)
 
 
 class GPUPluginTests(unittest.TestCase):
