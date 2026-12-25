@@ -45,7 +45,9 @@ def _make_manifest(
 
 
 def _normalize_records(
-    raw_records, resource_context, resource_context_is_sealed
+    raw_records: Sequence[dict[str, Any]],
+    resource_context: Mapping[str, Sequence[Mapping[str, Any]]] | None,
+    resource_context_is_sealed: bool,
 ):
     """Normalize unique records with context and deterministic ordering."""
     if resource_context is not None and not isinstance(

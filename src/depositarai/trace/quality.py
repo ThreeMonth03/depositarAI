@@ -1,14 +1,17 @@
 """Adapt a sealed trace prefix to the existing offline evaluator."""
 
 import copy
+from collections.abc import Mapping, Sequence
+from typing import Any
 
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.quality.contract import validate_cases
 
 from .contract import TraceManifest, validate_event
 
 
-def _events(exported):
+def _events(exported: Mapping[str, Any]):
     if (
         type(exported) is not dict
         or set(exported) != {"trace_version", "manifest", "complete", "events"}
@@ -37,7 +40,7 @@ def _events(exported):
     return events
 
 
-def _fresh_prefix(events):
+def _fresh_prefix(events: Sequence[Mapping[str, Any]]):
     first = events[0]
     if first["identities"]["bff_revision"] is None:
         raise ValueError("trace_quality_source_identity_unavailable")
@@ -62,14 +65,14 @@ def _fresh_prefix(events):
             raise ValueError("trace_quality_session_identity_changed")
 
 
-def _case(plan, identifier):
+def _case(plan: Mapping[str, Any], identifier: str):
     validate_cases(plan)
     if len(plan["cases"]) != 1 or plan["cases"][0]["id"] != identifier:
         raise ValueError("trace_quality_one_independent_case_required")
     return plan["cases"][0]
 
 
-def _reply(event, number, manifest):
+def _reply(event: Mapping[str, Any], number: int, manifest: str):
     output = copy.deepcopy(event["output"])
     if (
         # A degraded turn ran no model, so it is not evidence of one.
@@ -93,7 +96,7 @@ def _reply(event, number, manifest):
     return {"version": version, "result": output, **_rerank_evidence(event)}
 
 
-def _rerank_evidence(event):
+def _rerank_evidence(event: Mapping[str, Any]):
     stages = event["stages"]
     if stages is None:
         return {}
@@ -107,7 +110,12 @@ def _rerank_evidence(event):
     }
 
 
-def capture(exported, plan, identifier, bundle):
+def capture(
+    exported: Mapping[str, Any],
+    plan: Mapping[str, Any],
+    identifier: str,
+    bundle: CatalogBundle,
+):
     """Bind actual evidence to an independent plan and matching sealed bundle.
 
     Only a continuous prefix from turn one is supported. SQL fixtures,

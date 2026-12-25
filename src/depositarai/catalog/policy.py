@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Mapping
-from typing import Literal, get_args
+from collections.abc import Iterable, Mapping
+from typing import Any, Literal, get_args
 
 CATALOG_LABEL = "depositar-public-dataset"
 
@@ -27,7 +27,7 @@ INFERRED_LANGUAGES = get_args(InferredLanguage)
 MAX_INFERRED_REGIONS = 8
 
 
-def inferred_region_text(regions):
+def inferred_region_text(regions: Iterable[Mapping[str, str]]):
     """Project derived region names into the existing indexed text fields."""
     names = dict.fromkeys(
         region[field] for region in regions for field in ("county", "town")
@@ -46,7 +46,7 @@ _DOMAIN_START = re.compile(r"\b[a-z0-9-]", _LINK_FLAGS)
 _DOMAIN_SUFFIX = re.compile(r"[a-z]{2,63}\b", _LINK_FLAGS)
 
 
-def _contains_domain(value):
+def _contains_domain(value: str):
     previous_end = -2
     has_prefix = False
     for label in _DOMAIN_LABEL.finditer(value):
@@ -61,7 +61,7 @@ def _contains_domain(value):
     return False
 
 
-def _contains_link(value):
+def _contains_link(value: str):
     return (
         _LINK_PREFIX.search(value) is not None
         or any(
@@ -73,7 +73,7 @@ def _contains_link(value):
     )
 
 
-def catalog_label(value):
+def catalog_label(value: Any):
     """Accept complete plain-text catalog filter labels."""
     return (
         isinstance(value, str)
@@ -116,7 +116,7 @@ def bundle_recipe_version(source_identity: str) -> int | None:
     return None
 
 
-def valid_bundle_builder(builder) -> bool:
+def valid_bundle_builder(builder: Any) -> bool:
     return (
         isinstance(builder, Mapping)
         and set(builder) == {"name", "source_sha256", "python_minimum"}

@@ -12,8 +12,10 @@ import re
 import sqlite3
 import sys
 from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from depositarai.catalog.public_values import public_value
@@ -40,7 +42,7 @@ CREATE INDEX labels_value ON labels (kind, value);
 """
 
 
-def read_records(path):
+def read_records(path: str | Path):
     """Yield the public datasets of a JSON Lines file."""
     opener = gzip.open if Path(path).suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as lines:
@@ -50,7 +52,7 @@ def read_records(path):
                 yield record
 
 
-def read_contents(path):
+def read_contents(path: str | Path):
     """Yield what the refresh read from CSV and PDF files."""
     with gzip.open(path, "rt", encoding="utf-8") as lines:
         for line in lines:
@@ -73,13 +75,13 @@ def read_contents(path):
                 )
 
 
-def entries(value):
+def entries(value: Any):
     """Return the objects of a list, and nothing for any other shape."""
     items = value if isinstance(value, list) else []
     return [item for item in items if isinstance(item, dict)]
 
 
-def public_record(package):
+def public_record(package: Mapping[str, Any]):
     """Return the publishable fields, with CKAN extras beside the others."""
     package = dict(package)
     resources = entries(package.get("resources"))
@@ -92,7 +94,7 @@ def public_record(package):
     return public_value(package)
 
 
-def plain(row):
+def plain(row: Sequence[Any]):
     """Write what doesn't fit into a column as JSON text."""
     return [
         value
@@ -104,12 +106,12 @@ def plain(row):
     ]
 
 
-def year(value):
+def year(value: Any):
     match = re.match(r"\d{4}(?!\d)", str(value or ""))
     return int(match[0]) if match else None
 
 
-def record_labels(record):
+def record_labels(record: Mapping[str, Any]):
     """Yield the values of every field that is a list of names."""
     for kind, items in record.items():
         for item in items if isinstance(items, list) else ():
@@ -119,7 +121,9 @@ def record_labels(record):
                 yield kind, item
 
 
-def add_dataset(database, site, record):
+def add_dataset(
+    database: sqlite3.Connection, site: str, record: dict[str, Any]
+):
     files = record.pop("resources", [])
     identity = record["id"]
     name = record.get("name") or identity
@@ -159,7 +163,7 @@ def add_dataset(database, site, record):
     )
 
 
-def file_row(dataset, item):
+def file_row(dataset: str, item: Mapping[str, Any]):
     return (
         item.get("id"),
         dataset,
@@ -172,7 +176,12 @@ def file_row(dataset, item):
     )
 
 
-def export(records, output, site=SITE.address, contents=()):
+def export(
+    records: Iterable[Mapping[str, Any]],
+    output: str | Path,
+    site: str = SITE.address,
+    contents: Iterable[tuple[str, str | None, str | None, str, str]] = (),
+):
     """Write the file, and replace an older one only on success.
 
     Contents of a file that the records don't have are left out.

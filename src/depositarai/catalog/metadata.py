@@ -5,7 +5,7 @@ import math
 import re
 import unicodedata
 import uuid
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping, Sequence
 from html.parser import HTMLParser
 from typing import Any, Optional
 
@@ -457,7 +457,7 @@ def _normalize_resource(
     }
 
 
-def public_package(package):
+def public_package(package: Mapping[str, Any]):
     """Keep only active files before the snapshot feeds all catalog readers."""
     files = package.get("resources")
     if not isinstance(files, list):
@@ -516,7 +516,7 @@ def package_identity(
         raise MetadataError("dataset slug has no public link") from exc
 
 
-def _resource_remarks(resources):
+def _resource_remarks(resources: Sequence[Mapping[str, Any]]):
     for resource in resources:
         remarks = resource.get("remarks")
         if isinstance(remarks, str) and remarks:
@@ -527,10 +527,10 @@ def normalize_package(
     package: Any,
     counters: MutableMapping[str, Any],
     *,
-    shape_codes=None,
-    verified_spatial=None,
-    files=(),
-    recipe_version=None,
+    shape_codes: Sequence[str] | None = None,
+    verified_spatial: tuple[Mapping[str, Any], list[str]] | None = None,
+    files: Sequence[str] = (),
+    recipe_version: int | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """Clean a record, and fill what the publisher left out."""
     dataset_id, dataset_url, corpus = clean_package(
@@ -545,7 +545,14 @@ def normalize_package(
     return dataset_id, dataset_url, corpus
 
 
-def fill_gaps(package, corpus, counters, *, files=(), recipe_version=None):
+def fill_gaps(
+    package: Mapping[str, Any],
+    corpus: dict[str, Any],
+    counters: MutableMapping[str, Any],
+    *,
+    files: Sequence[str] = (),
+    recipe_version: int | None = None,
+):
     """Run the steps.
 
     :param files: The texts of the files, as the catalog stores them.
@@ -571,7 +578,11 @@ def fill_gaps(package, corpus, counters, *, files=(), recipe_version=None):
         _increment(counters, "extent_invalid_geometry")
 
 
-def ordered_resources(resources, counters, dataset_id):
+def ordered_resources(
+    resources: Sequence[Mapping[str, Any]],
+    counters: MutableMapping[str, Any],
+    dataset_id: str,
+):
     """Pair cleaned resources with their source rows in stable corpus order."""
     pairs = [
         (_normalize_resource(raw, counters, dataset_id), raw)
@@ -587,9 +598,9 @@ def clean_package(
     package: Any,
     counters: MutableMapping[str, Any],
     *,
-    shape_codes=None,
-    verified_spatial=None,
-    geometry_fallback_ids=None,
+    shape_codes: Sequence[str] | None = None,
+    verified_spatial: tuple[Mapping[str, Any], list[str]] | None = None,
+    geometry_fallback_ids: list[str] | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     dataset_id, slug, dataset_url = package_identity(package, counters)
 
@@ -718,7 +729,11 @@ def clean_package(
 
 
 def _add_extent(
-    package, corpus, shape_codes, verified_spatial, geometry_fallback_ids
+    package: Mapping[str, Any],
+    corpus: dict[str, Any],
+    shape_codes: Sequence[str] | None,
+    verified_spatial: tuple[Mapping[str, Any], list[str]] | None,
+    geometry_fallback_ids: list[str] | None,
 ):
     corpus["extent"], corpus["spatial_issues"] = (
         verified_spatial

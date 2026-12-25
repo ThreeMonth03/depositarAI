@@ -5,7 +5,7 @@ from contextlib import suppress
 from typing import Any
 
 
-def number(text) -> Any:
+def number(text: str) -> Any:
     """Return the number in a text, or the text for the check below."""
     if re.fullmatch(r"0|-?[1-9][0-9]{0,14}", text):
         return int(text)
@@ -14,7 +14,7 @@ def number(text) -> Any:
     return text
 
 
-def number_fault(value, low, high):
+def number_fault(value: Any, low: int, high: int):
     """Say why this is no whole number in the limits, or return None."""
     if type(value) is int and low <= value <= high:
         return None

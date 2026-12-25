@@ -3,9 +3,11 @@
 import json
 import math
 import os
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from depositarai.serialization import strict_json
-from depositarai.transport.http import HTTPRequest
+from depositarai.transport.http import HTTPRequest, HTTPTransport
 
 MODEL = "embeddinggemma-2:270m-q8-local"
 MODEL_DIGEST = (
@@ -28,15 +30,15 @@ QUERY_PREFIX = "task: search result | query: "
 DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
 
 
-def catalog_manifest(compose):
+def catalog_manifest(compose: Mapping[str, str]):
     return compose.get(CATALOG_MANIFEST, MODEL_DIGEST)
 
 
-def document_text(title, content):
+def document_text(title: str, content: str):
     return DOCUMENT_TEMPLATE.format(title=title or "none", content=content)
 
 
-def request_payload(texts, *, truncate):
+def request_payload(texts: Sequence[str], *, truncate: bool):
     # With more threads than cores, they wait for each other: a question then
     # takes four seconds instead of 0.03. The model runs on this machine too.
     threads = min(MAX_THREADS, os.cpu_count() or 1)
@@ -48,7 +50,14 @@ def request_payload(texts, *, truncate):
     }
 
 
-def json_request(transport, url, payload=None, *, timeout, headers=()):
+def json_request(
+    transport: HTTPTransport,
+    url: str,
+    payload: Mapping[str, Any] | None = None,
+    *,
+    timeout: float,
+    headers: Sequence[tuple[str, str]] = (),
+):
     body = (
         json.dumps(payload, allow_nan=False).encode()
         if payload is not None
@@ -71,7 +80,7 @@ def json_request(transport, url, payload=None, *, timeout, headers=()):
     return strict_json(response.body)
 
 
-def verify_model(tags, expected=None):
+def verify_model(tags: Any, expected: str | None = None):
     if expected is None:
         expected = MODEL_DIGEST
     models = tags.get("models") if type(tags) is dict else None
@@ -88,7 +97,7 @@ def verify_model(tags, expected=None):
         raise ValueError("embedding identity mismatch")
 
 
-def finite(number):
+def finite(number: Any):
     if type(number) not in {int, float}:
         return False
     try:
@@ -97,7 +106,7 @@ def finite(number):
         return False
 
 
-def valid_vector(vector):
+def valid_vector(vector: Any):
     return (
         type(vector) is list
         and len(vector) == DIMENSIONS
@@ -106,7 +115,7 @@ def valid_vector(vector):
     )
 
 
-def decode(data, count):
+def decode(data: Any, count: int):
     vectors = data.get("embeddings") if type(data) is dict else None
     if (
         type(vectors) is not list

@@ -11,7 +11,7 @@ DIRECT_INDEX = re.escape(CATALOG_INDEX_PREFIX) + DIRECT_INDEX_ID
 QUERY_USER = "depositar_filtered"
 
 
-def catalog_index(bundle_id, generation=None):
+def catalog_index(bundle_id: str, generation: str | None = None):
     if type(bundle_id) is not str or SHA256_RE.fullmatch(bundle_id) is None:
         raise ValueError("catalog bundle ID is invalid")
     index = CATALOG_INDEX_PREFIX + bundle_id
@@ -25,13 +25,13 @@ def catalog_index(bundle_id, generation=None):
     return f"{index}-{generation}"
 
 
-def scoped_query_user(index):
+def scoped_query_user(index: str):
     if re.fullmatch(DIRECT_INDEX, index) is None:
         raise ValueError("scoped query user needs a direct index")
     return f"{QUERY_USER}_{index.removeprefix(CATALOG_INDEX_PREFIX)}"
 
 
-def valid_catalog_index(index, bundle_id=None):
+def valid_catalog_index(index: str | None, bundle_id: str | None = None):
     return (
         type(index) is str
         and re.fullmatch(DIRECT_INDEX, index) is not None

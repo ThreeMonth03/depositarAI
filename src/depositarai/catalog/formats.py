@@ -6,7 +6,9 @@ changes the catalog data recipe and the API images, never a model image.
 
 import re
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from collections.abc import Mapping, Sequence
+from typing import Any
+from urllib.parse import SplitResult, unquote, urlsplit
 
 from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.site import SITE
@@ -186,7 +188,7 @@ _LINKS = tuple(
 )
 
 
-def literal_extension(value):
+def literal_extension(value: Any):
     """Return one canonical literal file extension or raise ``ValueError``.
 
     Canonical form is lowercase ASCII without the leading dot, e.g.
@@ -203,7 +205,7 @@ def literal_extension(value):
     return ".".join(parts)
 
 
-def _web_url(url):
+def _web_url(url: Any):
     """Split a well-formed http(s) URL without credentials, or return None."""
     # Publishers do write a space in a path, and a browser opens such a link.
     if not isinstance(url, str) or re.search(r"[^\S ]|[\x00-\x1f\x7f\\]", url):
@@ -225,7 +227,7 @@ def _web_url(url):
     return parts
 
 
-def _suffixes(name):
+def _suffixes(name: str):
     """Trailing literal extensions of one file name, last part first."""
     pieces = unicodedata.normalize("NFKC", name).strip().split(".")
     values = []
@@ -241,7 +243,7 @@ def _suffixes(name):
     return tuple(values)
 
 
-def _external_file_name(parts, values):
+def _external_file_name(parts: SplitResult, values: tuple[str, ...]):
     """Whether an external URL's path suffixes name the file it sends.
 
     Only a suffix that names a file format counts: an unknown one is more
@@ -257,7 +259,7 @@ def _external_file_name(parts, values):
     )
 
 
-def file_extensions(url):
+def file_extensions(url: Any):
     """Literal extensions named by a resource URL path, last part first.
 
     Only the path is read: never the host, query, fragment or a MIME type.
@@ -287,7 +289,7 @@ def file_extensions(url):
     return None
 
 
-def link_kind(url):
+def link_kind(url: Any):
     """Name a recognized public web page that is not a downloadable file.
 
     Rules match an exact host and path shape. Unrecognized pages, file
@@ -299,14 +301,14 @@ def link_kind(url):
     return _page_kind(parts)
 
 
-def _page_kind(parts):
+def _page_kind(parts: SplitResult):
     for kind, hosts, path in _LINKS:
         if parts.hostname in hosts and path.fullmatch(parts.path or "/"):
             return kind
     return None
 
 
-def file_url(url):
+def file_url(url: Any):
     """Return a possible file link, or None for a known page or bad URL."""
     if not isinstance(url, str) or len(url) > MAX_URL_CHARS:
         return None
@@ -317,7 +319,7 @@ def file_url(url):
     return None
 
 
-def alternate_urls(resource):
+def alternate_urls(resource: Mapping[str, Any]):
     """Read CKAN's other links in field order, with None for gaps."""
     return tuple(
         url if isinstance(url, str) and len(url) <= MAX_URL_CHARS else None
@@ -326,13 +328,13 @@ def alternate_urls(resource):
     )
 
 
-def file_urls(resource):
+def file_urls(resource: Mapping[str, Any]):
     """Return possible file links, excluding known pages and invalid URLs."""
     urls = (resource.get("url"), *resource.get("alternate_urls", ()))
     return tuple(link for url in urls if (link := file_url(url)))
 
 
-def canonical_format(declared):
+def canonical_format(declared: str):
     """Resolve a concrete format from the alias and extension whitelist."""
     token = declared.strip().upper().removeprefix(".")
     if "/" in token:
@@ -340,7 +342,7 @@ def canonical_format(declared):
     return _ALIASES.get(token) or EXTENSION_FORMATS.get(token.lower())
 
 
-def extension_format(values):
+def extension_format(values: Sequence[str] | None):
     """Name a file's outer format, leaving compressed pairs unresolved."""
     if not values:
         return None
@@ -350,7 +352,12 @@ def extension_format(values):
     return EXTENSION_FORMATS.get(values[0])
 
 
-def _format_conflict(declared, extension, mimetype, content):
+def _format_conflict(
+    declared: str | None,
+    extension: str | None,
+    mimetype: str,
+    content: str | None,
+):
     if not declared or not extension or declared == extension:
         return False
     if {declared, extension} <= {"TIFF", "GEOTIFF"}:
@@ -366,7 +373,7 @@ def _format_conflict(declared, extension, mimetype, content):
     )
 
 
-def display_format(evidence):
+def display_format(evidence: Mapping[str, Any]):
     """Choose a card label while retaining the original evidence separately."""
     declared = evidence["declared"].strip()
     if evidence.get("conflict") or not declared:
@@ -374,7 +381,9 @@ def display_format(evidence):
     return canonical_format(declared) or declared
 
 
-def format_evidence(resource, content_format=None):
+def format_evidence(
+    resource: Mapping[str, Any], content_format: str | None = None
+):
     """Return one resource's format evidence, one entry per source.
 
     :param resource: a normalized catalog resource with ``format`` and

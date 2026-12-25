@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import calendar
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
-from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
 from depositarai.catalog.formats import (
     EVIDENCE_SOURCES,
     LINK_KINDS,
@@ -45,7 +45,7 @@ def _declared_format_token(value: str) -> str:
     return canonical_format(value) or token
 
 
-def _declared(value):
+def _declared(value: str):
     """Map one CKAN-declared format to (allowed name or None, proves format).
 
     A declaration proves its resource's format only when it is one clear
@@ -65,7 +65,7 @@ def _declared(value):
     return None, proves
 
 
-def date_bounds(value):
+def date_bounds(value: str | None):
     """Return ordinal bounds and precision;
     accept unpadded month/day fields.
     """
@@ -88,7 +88,7 @@ def date_bounds(value):
     return low.toordinal(), high.toordinal(), precision
 
 
-def checked_bbox(value):
+def checked_bbox(value: Any):
     if not isinstance(value, list) or len(value) != 4:
         raise ValueError("bbox must have four coordinates")
     if any(type(v) not in (int, float) or not -180 <= v <= 180 for v in value):
@@ -99,7 +99,7 @@ def checked_bbox(value):
     return tuple(value)
 
 
-def project(document):
+def project(document: Mapping[str, Any]):
     """Project conservative condition fields for the search index.
 
     Declared coverage comes first. Only when neither date is declared does
@@ -140,7 +140,7 @@ def project(document):
     return result
 
 
-def _coverage_fields(first, last):
+def _coverage_fields(first: str | None, last: str | None):
     """Index fields for one coverage's endpoint texts and its status."""
     result = {}
     invalid = False
@@ -176,7 +176,7 @@ def _coverage_fields(first, last):
     return result
 
 
-def _title_coverage(document):
+def _title_coverage(document: Mapping[str, Any]):
     """The period the title names, or None; older captures carry none."""
     value = document.get("title_coverage")
     if value is None:
@@ -191,7 +191,7 @@ def _title_coverage(document):
     return value
 
 
-def _file_years(document):
+def _file_years(document: Mapping[str, Any]):
     """Years resource names show; older captures carry none."""
     years = document.get("file_years", ())
     if not isinstance(years, (list, tuple)) or any(
@@ -201,7 +201,7 @@ def _file_years(document):
     return years
 
 
-def _years_outside_coverage(result, years):
+def _years_outside_coverage(result: Mapping[str, Any], years: Sequence[int]):
     """File-name years outside the projected coverage's years, ascending.
 
     Such a year cannot prove a match, but the coverage, declared or named
@@ -219,7 +219,7 @@ def _years_outside_coverage(result, years):
     return sorted({year for year in years if not first <= year <= last})
 
 
-def _checked_evidence(value):
+def _checked_evidence(value: Any):
     """Validate one resource's per-source evidence from a bundle or capture."""
     if (
         not isinstance(value, Mapping)
@@ -247,7 +247,7 @@ def _checked_evidence(value):
     return value
 
 
-def _resource_evidence(document):
+def _resource_evidence(document: Mapping[str, Any]):
     """Each resource's evidence; older captures carry fewer sources."""
     evidence = document.get("resource_evidence")
     if evidence is not None:
@@ -265,7 +265,7 @@ def _resource_evidence(document):
     ]
 
 
-def _resource_formats(entry):
+def _resource_formats(entry: Mapping[str, Any]):
     """Formats one resource shows by any source, and whether it is resolved.
 
     A corroborated conflict removes the declaration as positive evidence.
@@ -285,7 +285,7 @@ def _resource_formats(entry):
     return names, resolved
 
 
-def _project_formats(document):
+def _project_formats(document: Mapping[str, Any]):
     """Dataset-level format presence, literal extensions and completeness."""
     evidence = _resource_evidence(document)
     if evidence is None:
@@ -318,7 +318,7 @@ def _project_formats(document):
     return result
 
 
-def validate_conditions(conditions):
+def validate_conditions(conditions: Any):
     """Only a bounded contract, never user/model-supplied filter AST or DSL."""
     if not isinstance(conditions, dict) or set(conditions) - {
         "time",
@@ -347,14 +347,14 @@ def validate_conditions(conditions):
     return result
 
 
-def checked_catalog_group(value):
+def checked_catalog_group(value: Any):
     mode, include, exclude = _checked_group(value, catalog_label)
     if mode != "any":
         raise ValueError("catalog groups use any")
     return mode, include, exclude
 
 
-def _checked_time(value):
+def _checked_time(value: Any):
     if not isinstance(value, dict) or set(value) != {"start", "end"}:
         raise ValueError("time endpoints required")
     if value["start"] is None and value["end"] is None:
@@ -366,11 +366,11 @@ def _checked_time(value):
     return low, high
 
 
-def _format(value):
+def _format(value: Any):
     return isinstance(value, str) and value in FORMATS
 
 
-def _extension(value):
+def _extension(value: Any):
     """Any canonical literal extension: values are never enumerated."""
     try:
         return literal_extension(value) == value
@@ -378,7 +378,7 @@ def _extension(value):
         return False
 
 
-def _group_list(values, valid):
+def _group_list(values: Any, valid: Callable[[Any], bool]):
     if (
         not isinstance(values, list)
         or len(values) > MAX_CATALOG_VALUES
@@ -389,7 +389,7 @@ def _group_list(values, valid):
     return tuple(values)
 
 
-def _checked_group(value, valid):
+def _checked_group(value: Any, valid: Callable[[Any], bool]):
     """Return (mode, include, exclude) for one dataset-level value group."""
     if not isinstance(value, dict) or set(value) != {
         "mode",
@@ -409,34 +409,38 @@ def _checked_group(value, valid):
     return mode, include, exclude
 
 
-def format_state(meta, name):
+def format_state(meta: Mapping[str, Any], name: str):
     """Three-valued presence of one format in a dataset."""
     if meta["format_" + name]:
         return "present"
     return "absent" if meta["formats_complete"] else "unknown"
 
 
-def extension_state(meta, value):
+def extension_state(meta: Mapping[str, Any], value: str):
     """Three-valued presence of one literal file extension in a dataset."""
     if value in meta["extensions"]:
         return "present"
     return "absent" if meta["extensions_complete"] else "unknown"
 
 
-def _comparison(field, operator, value):
+def _comparison(
+    field: str,
+    operator: str,
+    value: str | float | Sequence[str] | Sequence[int],
+):
     return {"field": "meta." + field, "operator": operator, "value": value}
 
 
-def _logic(operator, *conditions):
+def _logic(operator: str, *conditions: Mapping[str, Any]):
     return {"operator": operator, "conditions": list(conditions)}
 
 
-def _query_years(low, high):
+def _query_years(low: int, high: int):
     """Calendar years an ordinal query interval touches, inclusive."""
     return date.fromordinal(low).year, date.fromordinal(high).year
 
 
-def _time_filters(low, high):
+def _time_filters(low: int, high: int):
     c, logic = _comparison, _logic
     overlap = logic(
         "AND",
@@ -475,7 +479,7 @@ def _time_filters(low, high):
     return [match], [outside]
 
 
-def _bbox_filters(box):
+def _bbox_filters(box: tuple[float, ...]):
     c, logic = _comparison, _logic
     west, south, east, north = box
     match = logic(
@@ -500,7 +504,7 @@ def _bbox_filters(box):
     return [match], [outside]
 
 
-def _format_terms(name):
+def _format_terms(name: str):
     present = _comparison("format_" + name, "==", True)
     absent = _logic(
         "AND",
@@ -510,7 +514,7 @@ def _format_terms(name):
     return present, absent
 
 
-def _extension_terms(value):
+def _extension_terms(value: str):
     # Exact keyword terms on one fixed field; the value is never parsed.
     present = _comparison("extensions", "in", [value])
     absent = _logic(
@@ -521,7 +525,15 @@ def _extension_terms(value):
     return present, absent
 
 
-def _group_filters(terms, mode, include, exclude):
+_FormatTerms = Callable[[str], tuple[Mapping[str, Any], Mapping[str, Any]]]
+
+
+def _group_filters(
+    terms: _FormatTerms,
+    mode: str,
+    include: Sequence[str],
+    exclude: Sequence[str],
+):
     matches, exclusions = [], []
     if include:
         present, absent = zip(*map(terms, include))
@@ -536,7 +548,11 @@ def _group_filters(terms, mode, include, exclude):
     return matches, exclusions
 
 
-def choice_state(choice, values, group):
+def choice_state(
+    choice: Choice,
+    values: Sequence[str],
+    group: tuple[str, tuple[str, ...], tuple[str, ...]],
+):
     missing = choice.unknown_if_missing and not values
     absent = "unknown" if missing else "absent"
     return _group_state(
@@ -544,7 +560,10 @@ def choice_state(choice, values, group):
     )
 
 
-def _compile_filters(query, format_terms):
+def _compile_filters(
+    query: Mapping[str, Any],
+    format_terms: _FormatTerms,
+):
     parts = []
     if "time" in query:
         parts.append(_time_filters(*query["time"]))
@@ -567,7 +586,7 @@ def _compile_filters(query, format_terms):
     }
 
 
-def combine(states):
+def combine(states: Iterable[str]):
     """Three-valued AND: any outside wins, then any unknown, else match."""
     states = tuple(states)
     if "outside" in states:
@@ -575,7 +594,7 @@ def combine(states):
     return "unknown" if "unknown" in states else "match"
 
 
-def _time_state(meta, low, high):
+def _time_state(meta: Mapping[str, Any], low: int, high: int):
     if meta["time_status"] not in ("complete", "partial"):
         return "unknown"
     if (meta["start_known"] and meta["start_lo"] > high) or (
@@ -606,7 +625,7 @@ def _time_state(meta, low, high):
     return "unknown"
 
 
-def _bbox_state(meta, box):
+def _bbox_state(meta: Mapping[str, Any], box: tuple[float, ...]):
     west, south, east, north = box
     if not meta["bbox_known"]:
         return "unknown"
@@ -620,7 +639,12 @@ def _bbox_state(meta, box):
     return "match"
 
 
-def _group_state(state_of, mode, include, exclude):
+def _group_state(
+    state_of: Callable[[str], str],
+    mode: str,
+    include: Sequence[str],
+    exclude: Sequence[str],
+):
     """One group's state; NOT unknown stays unknown."""
     states = []
     if include:
@@ -643,7 +667,11 @@ def _group_state(state_of, mode, include, exclude):
     return combine(states)
 
 
-def _classify_parts(meta, query, format_of):
+def _classify_parts(
+    meta: Mapping[str, Any],
+    query: Mapping[str, Any],
+    format_of: Callable[[str], str],
+):
     parts = {}
     if "time" in query:
         parts["time"] = _time_state(meta, *query["time"])

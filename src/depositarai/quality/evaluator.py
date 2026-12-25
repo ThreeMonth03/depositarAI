@@ -4,6 +4,7 @@ plan and its source metadata, without IO.
 
 import re
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from depositarai.api.retrieval.metadata import (
@@ -11,6 +12,7 @@ from depositarai.api.retrieval.metadata import (
     card_coverage,
     validate_temporal_coverage,
 )
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import (
@@ -52,12 +54,12 @@ EVIDENCE_ISSUES = RELEVANCE_EVIDENCE_ISSUES | {
 }
 
 
-def _scored(card):
+def _scored(card: Any):
     score = card.get("rerank_score") if type(card) is dict else None
     return type(score) in (int, float)
 
 
-def _trace_limits(capture):
+def _trace_limits(capture: Mapping[str, Any]):
     cards = []
     for case in capture["cases"]:
         for turn in case["turns"]:
@@ -69,7 +71,7 @@ def _trace_limits(capture):
     return TRACE_LIMITS + ([] if scored else ["reranker_scores"])
 
 
-def _source_evidence(source, expected):
+def _source_evidence(source: Mapping[str, Any], expected: Mapping[str, Any]):
     """Project coverage and condition labels from one source document."""
     projected = project(source)
     coverage = card_coverage(source)
@@ -85,7 +87,13 @@ def _source_evidence(source, expected):
     return coverage, source_status, parts
 
 
-def _card_evidence_issues(card, source, coverage, source_status, parts):
+def _card_evidence_issues(
+    card: Mapping[str, Any],
+    source: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+    source_status: str,
+    parts: Mapping[str, str],
+):
     """Compare displayed fields with evidence from one source document."""
     issues = []
     try:
@@ -116,7 +124,12 @@ def _card_evidence_issues(card, source, coverage, source_status, parts):
     return issues
 
 
-def check_card(card, metadata, expected, rank):
+def check_card(
+    card: Any,
+    metadata: Mapping[str, Any],
+    expected: Mapping[str, Any],
+    rank: int,
+):
     issues = []
     if type(card) is not dict:
         return ["card_fields_missing"], None
@@ -157,7 +170,13 @@ def check_card(card, metadata, expected, rank):
     }
 
 
-def _topic_issues(result, state, status, expected, previous_state):
+def _topic_issues(
+    result: Mapping[str, Any],
+    state: Mapping[str, Any],
+    status: str | None,
+    expected: Mapping[str, Any],
+    previous_state: Mapping[str, Any] | None,
+):
     """Check the declared outcome and continuity of the topic."""
     issues = []
     expected_status = expected.get("status", "ok")
@@ -175,7 +194,8 @@ def _topic_issues(result, state, status, expected, previous_state):
     ):
         issues.append("topic_missing")
         topic = None
-    previous_topic = previous_state.get("topic") if previous_state else None
+    previous = previous_state or {}
+    previous_topic = previous.get("topic")
     if expected["retain_topic"] and (
         previous_topic is None or topic != previous_topic
     ):
@@ -183,13 +203,17 @@ def _topic_issues(result, state, status, expected, previous_state):
     if expected.get("topic_changed") and (
         previous_topic is None
         or topic == previous_topic
-        or (not previous_topic and not previous_state.get("browse"))
+        or (not previous_topic and not previous.get("browse"))
     ):
         issues.append("topic_not_changed")
     return issues, topic
 
 
-def _state_condition_issues(state, status, expected_normalized):
+def _state_condition_issues(
+    state: Mapping[str, Any],
+    status: str | None,
+    expected_normalized: Mapping[str, Any],
+):
     """Check committed conditions without resolving a new time or topic."""
     issues = []
     try:
@@ -202,7 +226,13 @@ def _state_condition_issues(state, status, expected_normalized):
     return issues
 
 
-def _non_search_issues(turn, result, state, topic, previous_state):
+def _non_search_issues(
+    turn: Mapping[str, Any],
+    result: Mapping[str, Any],
+    state: Mapping[str, Any],
+    topic: str | None,
+    previous_state: Mapping[str, Any] | None,
+):
     """Check that a non-search outcome preserves the committed state."""
     issues = []
     previous = previous_state or {"topic": "", "time": None, "formats": None}
@@ -223,7 +253,7 @@ def _non_search_issues(turn, result, state, topic, previous_state):
     return issues
 
 
-def _search_identities(search, revision):
+def _search_identities(search: Mapping[str, Any], revision: str | None):
     """Check that search and catalog identities agree with the turn."""
     issues = []
     identities = {"revision": revision}
@@ -242,7 +272,11 @@ def _search_identities(search, revision):
     return identities, issues
 
 
-def _search_condition_issues(search, expected_conditions, expected_normalized):
+def _search_condition_issues(
+    search: Mapping[str, Any],
+    expected_conditions: Mapping[str, Any],
+    expected_normalized: Mapping[str, Any],
+):
     """Compare parsed and applied conditions with the declared oracle."""
     issues = []
     for field in ("parsed_conditions", "applied_conditions"):
@@ -270,7 +304,13 @@ def _search_condition_issues(search, expected_conditions, expected_normalized):
     return issues
 
 
-def _candidate_evidence(search, cards, turn, expected_conditions, ordered):
+def _candidate_evidence(
+    search: Mapping[str, Any],
+    cards: Sequence[Any],
+    turn: Mapping[str, Any],
+    expected_conditions: Mapping[str, Any],
+    ordered: list[dict[str, Any]],
+):
     """Reconcile pool counts and ordered cards with grounded source labels."""
     issues = []
     count = search.get("candidate_count")
@@ -280,7 +320,7 @@ def _candidate_evidence(search, cards, turn, expected_conditions, ordered):
         or (count > 0 and not cards)
     ):
         issues.append("candidate_count_invalid")
-    counts = search.get("condition_counts")
+    counts: Any = search.get("condition_counts")
     labels = {"match", "unknown", "outside", "not_checked"}
     counts_valid = (
         type(counts) is dict
@@ -313,7 +353,14 @@ def _candidate_evidence(search, cards, turn, expected_conditions, ordered):
     return count, counts, returned_counts, issues
 
 
-def _ranking_issues(search, cards, count, counts, returned_counts, report):
+def _ranking_issues(
+    search: Mapping[str, Any],
+    cards: Sequence[Any],
+    count: Any,
+    counts: Any,
+    returned_counts: Mapping[str, int],
+    report: dict[str, Any],
+):
     """Record ranking and unknown availability without relevance judgments."""
     issues = []
     ranking, rerank_status = search.get("ranking"), search.get("rerank_status")
@@ -362,7 +409,11 @@ def _ranking_issues(search, cards, count, counts, returned_counts, report):
     return issues
 
 
-def check_turn(turn, number, previous_state):
+def check_turn(
+    turn: Mapping[str, Any],
+    number: int,
+    previous_state: Mapping[str, Any] | None,
+):
     expected = turn["expected"]
     expected_conditions = conditions(expected)
     expected_normalized = normalized(expected)
@@ -429,7 +480,14 @@ def check_turn(turn, number, previous_state):
     return report, state
 
 
-def _replay_status(search, report, identifiers, bundle, *, stages):
+def _replay_status(
+    search: Mapping[str, Any],
+    report: dict[str, Any],
+    identifiers: Sequence[str | None],
+    bundle: CatalogBundle | None,
+    *,
+    stages: Mapping[str, Any] | None,
+):
     replay = search.get("rerank_replay")
     if search.get("rerank_status") != "applied":
         missing = ["applied_reranking"]
@@ -451,7 +509,14 @@ def _replay_status(search, report, identifiers, bundle, *, stages):
     }
 
 
-def _replay_input_issues(replay, identifiers, report, bundle, *, stages):
+def _replay_input_issues(
+    replay: Any,
+    identifiers: Sequence[str | None],
+    report: dict[str, Any],
+    bundle: CatalogBundle | None,
+    *,
+    stages: Mapping[str, Any] | None,
+):
     if type(replay) is not dict:
         return ["invalid_replay"]
     missing = REPLAY_FIELDS - replay.keys()
@@ -484,7 +549,11 @@ def _replay_input_issues(replay, identifiers, report, bundle, *, stages):
     return []
 
 
-def _review_judgments(turn, manifest, identifiers):
+def _review_judgments(
+    turn: Mapping[str, Any],
+    manifest: str | None,
+    identifiers: Sequence[str | None],
+):
     review = turn.get("relevance_review")
     if (
         review is None
@@ -495,7 +564,11 @@ def _review_judgments(turn, manifest, identifiers):
     return review["judgments"]
 
 
-def _relevance_counts(identifiers, judgments, relevant_count):
+def _relevance_counts(
+    identifiers: Sequence[str | None],
+    judgments: Mapping[str | None, str],
+    relevant_count: int | None,
+):
     verdicts = [
         judgments.get(dataset_id, "unreviewed") for dataset_id in identifiers
     ]
@@ -521,7 +594,7 @@ def _relevance_counts(identifiers, judgments, relevant_count):
     }
 
 
-def _relevance_conditions(rows, card_count):
+def _relevance_conditions(rows: Sequence[Mapping[str, Any]], card_count: int):
     counts = Counter(row["condition_status"] for row in rows)
     return {
         **{
@@ -532,7 +605,11 @@ def _relevance_conditions(rows, card_count):
     }
 
 
-def _evaluate_replay_and_relevance(turn, report, bundle):
+def _evaluate_replay_and_relevance(
+    turn: Mapping[str, Any],
+    report: dict[str, Any],
+    bundle: CatalogBundle | None,
+):
     case = turn["expected"].get("relevance_case")
     reply = turn["response"]
     result = reply.get("result")
@@ -566,7 +643,12 @@ def _evaluate_replay_and_relevance(turn, report, bundle):
     )
 
 
-def _record_replay_coverage(search, report, identifiers, reply):
+def _record_replay_coverage(
+    search: Mapping[str, Any],
+    report: dict[str, Any],
+    identifiers: Sequence[str | None],
+    reply: Mapping[str, Any],
+):
     replay = search.get("rerank_replay")
     if type(replay) is not dict:
         return
@@ -593,7 +675,12 @@ def _record_replay_coverage(search, report, identifiers, reply):
 
 
 def _record_relevance(
-    report, case, replay, identifiers, judgments, relevant_count
+    report: dict[str, Any],
+    case: Mapping[str, Any],
+    replay: Mapping[str, Any],
+    identifiers: Sequence[str | None],
+    judgments: Mapping[str | None, str],
+    relevant_count: int | None,
 ):
     metrics = _relevance_counts(identifiers, judgments, relevant_count)
     issues = report["issues"]
@@ -619,7 +706,7 @@ def _record_relevance(
     }
 
 
-def _top_five_issues(expected, actual):
+def _top_five_issues(expected: Mapping[str, Any], actual: Mapping[str, Any]):
     issues = []
     first = actual["first_verdict"]
     if first == "irrelevant":
@@ -635,7 +722,7 @@ def _top_five_issues(expected, actual):
     return issues
 
 
-def _uncaptured_turn(number, expected):
+def _uncaptured_turn(number: int, expected: Mapping[str, Any]):
     report = {"turn": number, "issues": ["turn_not_captured"], "cards": []}
     case = expected.get("relevance_case")
     if case is not None:
@@ -647,7 +734,7 @@ def _uncaptured_turn(number, expected):
     return report
 
 
-def _relevance_summary(reports):
+def _relevance_summary(reports: Sequence[Mapping[str, Any]]):
     rows = [
         turn
         for case in reports
@@ -689,7 +776,11 @@ def _relevance_summary(reports):
     }
 
 
-def _case_report(case, planned_case, bundle):
+def _case_report(
+    case: Mapping[str, Any],
+    planned_case: Mapping[str, Any],
+    bundle: CatalogBundle | None,
+):
     turns, state, revision, manifest = [], None, None, None
     for number, turn in enumerate(case["turns"], 1):
         report, state = check_turn(turn, number, state)
@@ -719,7 +810,10 @@ def _case_report(case, planned_case, bundle):
 
 
 def evaluate(
-    capture: Any, plan: dict[str, Any] | None = None, *, bundle: Any = None
+    capture: Any,
+    plan: Mapping[str, Any] | None = None,
+    *,
+    bundle: CatalogBundle | None = None,
 ) -> dict[str, Any]:
     """Report failures and retain planned turns with missing evidence."""
     validate_cases(capture, captured=True, allow_empty=plan is not None)

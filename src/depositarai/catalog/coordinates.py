@@ -63,7 +63,7 @@ def points(text: str) -> Iterator[tuple[Point, ...]]:
         last, end = value, found.end()
 
 
-def _from_twd97(east, north, meridian):
+def _from_twd97(east: float, north: float, meridian: int):
     """Convert metres to degrees with the series of Krüger for GRS80."""
     n = 0.001679220395
     radius = 6378137 / (1 + n) * (1 + n**2 / 4 + n**4 / 64) * 0.9999

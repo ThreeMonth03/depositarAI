@@ -3,7 +3,7 @@
 import calendar
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import date
 from types import MappingProxyType
 from typing import Any, Optional
@@ -22,7 +22,7 @@ _VERSION_DATE = re.compile(
 )
 
 
-def dated_versions(dataset_url, resources):
+def dated_versions(dataset_url: str, resources: Iterable[Mapping[str, Any]]):
     """Project date-labelled versions from the sealed resource list."""
     versions = []
     for resource in resources:
@@ -160,7 +160,7 @@ _CIVIL_PERIOD = re.compile(
 )
 
 
-def _civil_period(match, last):
+def _civil_period(match: re.Match[str], last: int):
     year = int(match["year"])
     end = int(match["until"] or year)
     if not FIRST_FILE_YEAR <= year <= end <= last:
@@ -177,7 +177,7 @@ def _civil_period(match, last):
     return text, text
 
 
-def _civil_coverage(title, last):
+def _civil_coverage(title: str, last: int):
     matches = list(_CIVIL_PERIOD.finditer(title))
     if len(matches) != 1:
         return None

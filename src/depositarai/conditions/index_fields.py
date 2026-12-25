@@ -5,6 +5,8 @@ Query compilation belongs to the retrieval layer.
 """
 
 import re
+from collections.abc import Mapping
+from typing import Any
 
 from .predicates import FORMATS, project
 
@@ -63,7 +65,7 @@ def mapping():
     }
 
 
-def metadata(document, bundle_id):
+def metadata(document: Mapping[str, Any], bundle_id: str):
     validate_bundle_id(bundle_id)
     normalized = project(document)
     return {
@@ -73,7 +75,7 @@ def metadata(document, bundle_id):
     }
 
 
-def validate_bundle_id(bundle_id):
+def validate_bundle_id(bundle_id: str):
     if not isinstance(bundle_id, str) or not re.fullmatch(
         r"[0-9a-f]{64}", bundle_id
     ):

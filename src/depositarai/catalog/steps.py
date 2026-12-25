@@ -8,6 +8,7 @@ new step is one class in this file. It needs a new RECIPE_VERSION too.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -66,16 +67,16 @@ class Places(Step):
     field = "inferred_regions"
     since = 1
 
-    def given(self, catalog):
+    def given(self, catalog: dict[str, Any]):
         # The search also reads the names, next to a shape of the publisher.
         return False
 
-    def find(self, record):
+    def find(self, record: Record):
         return regions.infer_regions(
             record.catalog["title"], record.catalog["notes"]
         )
 
-    def add(self, record):
+    def add(self, record: Record):
         super().add(record)
         catalog = record.catalog
         if catalog["extent"] == spatial.UNKNOWN:
@@ -88,10 +89,10 @@ class Language(Step):
     field = "inferred_language"
     since = 1
 
-    def given(self, catalog):
+    def given(self, catalog: dict[str, Any]):
         return bool(catalog["language"])
 
-    def find(self, record):
+    def find(self, record: Record):
         catalog = record.catalog
         files = (
             resource[field]
@@ -111,10 +112,10 @@ class County(Step):
     field = "inferred_county"
     since = 1
 
-    def given(self, catalog):
+    def given(self, catalog: dict[str, Any]):
         return catalog["extent"]["provenance"] != "unknown"
 
-    def find(self, record):
+    def find(self, record: Record):
         catalog = record.catalog
         return regions.infer_county(
             catalog["title"],
@@ -130,14 +131,14 @@ class Coordinates(Step):
     since = 3
     reasons = ("old_system", "elsewhere", "too_many")
 
-    def given(self, catalog):
+    def given(self, catalog: dict[str, Any]):
         # A shape that can't be read still tells that the publisher knew one.
         return (
             "shape" in catalog["extent"]
             or "invalid_geometry" in catalog["spatial_issues"]
         )
 
-    def find(self, record):
+    def find(self, record: Record):
         catalog = record.catalog
         named = spatial.region_codes(catalog.get("inferred_regions", ()))
         counties = {code[:5] for code in named}
@@ -174,10 +175,10 @@ class FileAccess(Step):
     field = "inferred_file_access"
     since = 4
 
-    def given(self, catalog):
+    def given(self, catalog: dict[str, Any]):
         return False
 
-    def find(self, record):
+    def find(self, record: Record):
         files = record.catalog["resources"]
         if record.has_alternate_link or any(map(file_urls, files)):
             return "available"
@@ -197,7 +198,7 @@ STEPS: tuple[Step, ...] = (
 )
 
 
-def version_shown(record):
+def version_shown(record: Mapping[str, Any]):
     """Tell which steps have run, for a catalog that names no version.
 
     The extent says nothing, because it is older than the steps.

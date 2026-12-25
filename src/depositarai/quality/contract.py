@@ -4,6 +4,7 @@ their unchanged query/expectation data.
 
 import hashlib
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from depositarai.api.conversation.wire.turn_replies import Reason
@@ -26,7 +27,7 @@ OUTCOMES: dict[str, set[Reason]] = {
 RELEVANCE_VERDICTS = {"relevant", "irrelevant", "undetermined"}
 
 
-def conditions(value):
+def conditions(value: Any):
     """Use production predicates to compare
     date meaning, not string padding.
     """
@@ -64,7 +65,7 @@ def conditions(value):
     return result
 
 
-def normalized(value):
+def normalized(value: Any):
     """Compare supported time bounds and format
     groups using production predicates.
     """
@@ -81,7 +82,7 @@ def normalized(value):
     return result
 
 
-def _relevance_case(value, status):
+def _relevance_case(value: Any, status: str):
     if value is None:
         return
     if (
@@ -107,7 +108,7 @@ def _relevance_case(value, status):
         checked_query(example["evidence"])
 
 
-def _validate_top_five(value):
+def _validate_top_five(value: Any):
     if (
         type(value) is not dict
         or set(value) != {"first_verdict", "minimum_hits"}
@@ -118,7 +119,7 @@ def _validate_top_five(value):
         raise ValueError("invalid top-five expectation")
 
 
-def _relevance_review(value):
+def _relevance_review(value: Any):
     if value is None:
         return
     if (
@@ -223,13 +224,13 @@ def validate_cases(
     return value
 
 
-def plan_digest(plan: dict[str, Any]) -> str:
+def plan_digest(plan: Mapping[str, Any]) -> str:
     """Bind expectations and query order independently of JSON whitespace."""
     validate_cases(plan)
     return hashlib.sha256(compact_json(plan)).hexdigest()
 
 
-def bind_plan(capture, plan):
+def bind_plan(capture: Mapping[str, Any], plan: Mapping[str, Any]):
     """Reject changed expectations while retaining
     missing turns in the denominator.
     """

@@ -1,8 +1,9 @@
 """Validate the one trace contract shared by producers and private tools."""
 
 import math
+from collections.abc import Mapping
 from datetime import datetime, timezone
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 
@@ -98,13 +99,13 @@ class WithdrawChoice(StrictModel):
 
     @field_validator("capture")
     @staticmethod
-    def only_withdraw(value):
+    def only_withdraw(value: bool):
         if value:
             raise ValueError("trace_withdraw_only")
         return value
 
 
-def utc_timestamp(value):
+def utc_timestamp(value: str):
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(
         parsed
@@ -119,7 +120,7 @@ class Consent(StrictModel):
 
     @field_validator("consented_at")
     @staticmethod
-    def valid_stamp(value):
+    def valid_stamp(value: str):
         return utc_timestamp(value)
 
 
@@ -273,19 +274,21 @@ class TraceEvent(TraceRecord):
 
     @field_validator("trace_version", mode="before")
     @staticmethod
-    def integer_version(value):
+    def integer_version(value: Any):
         if type(value) is not int:
             raise ValueError("trace_version_invalid")
         return value
 
     @field_validator("timestamp")
     @staticmethod
-    def valid_stamp(value):
+    def valid_stamp(value: str):
         return utc_timestamp(value)
 
     @field_validator("timing_ms")
     @staticmethod
-    def finite_timings(value):
+    def finite_timings(
+        value: dict[Literal["bff_total", "backend_total"], float],
+    ):
         if "bff_total" not in value or any(
             not math.isfinite(item) or item < 0 for item in value.values()
         ):
@@ -350,6 +353,6 @@ class OverviewUpdate(StrictModel):
     overview_update: OverviewStage
 
 
-def validate_event(value):
+def validate_event(value: Mapping[str, Any]):
     """Return a detached whitelist, rejecting additional fields."""
     return TraceEvent.model_validate(value).model_dump()

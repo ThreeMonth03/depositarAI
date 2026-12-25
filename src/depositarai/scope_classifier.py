@@ -275,7 +275,7 @@ def _validate_query(value: Any) -> str:
     return normalized
 
 
-def scope_schema(public_keys=()) -> dict[str, Any]:
+def scope_schema(public_keys: Sequence[Any] = ()) -> dict[str, Any]:
     schema = {
         "type": "object",
         "properties": {
@@ -317,7 +317,7 @@ class ScopeVerdict(TypedDict):
 
 
 def scope_messages(
-    query: str, *, reconsider: bool = False, public_keys=()
+    query: str, *, reconsider: bool = False, public_keys: Sequence[Any] = ()
 ) -> list[dict[str, str]]:
     prompt = (
         _SCOPE_RECONSIDERATION_PROMPT if reconsider else _SCOPE_SYSTEM_PROMPT
@@ -566,7 +566,7 @@ class OllamaScopeClassifier:
             self._check_counts(envelope)
         return content
 
-    def _check_counts(self, envelope):
+    def _check_counts(self, envelope: Mapping[str, Any]):
         eval_count = envelope.get("eval_count")
         if (
             isinstance(eval_count, bool)
@@ -588,7 +588,11 @@ class OllamaScopeClassifier:
         return self.assess(query, initial_turn=initial_turn)["decision"]
 
     def assess(
-        self, query, *, initial_turn=False, public_keys=()
+        self,
+        query: str,
+        *,
+        initial_turn: bool = False,
+        public_keys: Sequence[Any] = (),
     ) -> ScopeVerdict:
         """Classify the whole query and select only verified lookup targets."""
         normalized = _validate_query(query)
@@ -607,7 +611,11 @@ class OllamaScopeClassifier:
             return verdict
 
     def _classify(
-        self, query, *, reconsider=False, public_keys=()
+        self,
+        query: str,
+        *,
+        reconsider: bool = False,
+        public_keys: Sequence[Any] = (),
     ) -> ScopeVerdict:
         schema = scope_schema(public_keys)
         content = self._complete(
@@ -639,7 +647,7 @@ class OllamaScopeClassifier:
                     verdict["exact_ids"] = identifiers
         return verdict
 
-    def _lookup_ids(self, query, selected):
+    def _lookup_ids(self, query: str, selected: Sequence[Any]):
         # A coincident catalog match can bias the scope decision for a bare
         # number. Check its role without showing any catalog evidence.
         numeric = [key.value for key in selected if key.value.isdecimal()]
@@ -652,7 +660,7 @@ class OllamaScopeClassifier:
             )
         )
 
-    def _numeric_lookup(self, query, values):
+    def _numeric_lookup(self, query: str, values: Sequence[str]):
         schema = {
             "type": "object",
             "properties": {
@@ -684,7 +692,7 @@ class OllamaScopeClassifier:
         }
 
 
-def _numeric_roles(content, count):
+def _numeric_roles(content: str, count: int):
     value = _strict_json(content)
     if type(value) is not dict or set(value) != {"roles"}:
         raise OllamaAdapterError("invalid_model_output")
@@ -698,7 +706,7 @@ def _numeric_roles(content, count):
     return roles
 
 
-def _selected_public_keys(numbers, keys):
+def _selected_public_keys(numbers: Any, keys: Sequence[Any]):
     if (
         type(numbers) is not list
         or len(numbers) > len(keys)
