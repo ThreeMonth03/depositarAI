@@ -109,7 +109,7 @@ async def apply_area_preference(
     search: RetrievalResponse,
     result: TurnResponse,
     preferred_area_matches: Callable[
-        [str | None, Iterable[str]], Awaitable[set[str] | None]
+        [str, Iterable[str]], Awaitable[set[str] | None]
     ],
 ):
     place = result.state.place
@@ -117,7 +117,7 @@ async def apply_area_preference(
         await preferred_area_matches(
             place, (card.dataset_id for card in search.cards)
         )
-        if search.cards
+        if place and search.cards
         else set()
     )
     # A missing catalog cannot establish coverage for the returned cards.
