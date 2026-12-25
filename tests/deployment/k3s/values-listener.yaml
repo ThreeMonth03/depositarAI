@@ -1,0 +1,9 @@
+# The listener for visitors, on top of the site in values.yaml.
+cutover:
+  office:
+    enabled: true
+    bindAddress: 192.0.2.7
+    bindPort: 9443
+    vmCIDR: 192.0.2.8/32
+    settings: office
+    tls: office-tls

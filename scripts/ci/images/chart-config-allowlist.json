@@ -159,6 +159,37 @@
   },
   {
     "owner": "ThreeMonth03",
+    "reviewed": "2026-12-25",
+    "expires": "2027-01-22",
+    "reason": "Visitors reach the site through this listener, so it needs a port of the machine. Nothing else in the chart opens one. It binds one address, and the chart refuses 0.0.0.0. The NetworkPolicy office-to-origin lets in only the address in cutover.office.vmCIDR. The nginx settings that a release writes accept only clients with a certificate whose fingerprint is in cutover.office.clientFingerprints. The chart tests check the port, the address and the policy.",
+    "findings": [
+      {
+        "id": "KSV-0024",
+        "profiles": ["k3s-full"],
+        "message": "Container 'office-origin' of Deployment 'office-origin' should not set host ports, 'ports[*].hostPort'"
+      }
+    ]
+  },
+  {
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-25",
+    "expires": "2027-01-22",
+    "reason": "The listener for visitors runs without root, with the UID and GID of the site, like the other Pods. It has no data, so it could have a number above 10000. But every change of its Pod closes the entry for a moment, because only one listener can hold the port. So this waits for the next change of its image.",
+    "findings": [
+      {
+        "id": "KSV-0020",
+        "profiles": ["k3s-full"],
+        "message": "Container 'office-origin' of Deployment 'office-origin' should set 'securityContext.runAsUser' > 10000"
+      },
+      {
+        "id": "KSV-0021",
+        "profiles": ["k3s-full"],
+        "message": "Container 'office-origin' of Deployment 'office-origin' should set 'securityContext.runAsGroup' > 10000"
+      }
+    ]
+  },
+  {
+    "owner": "ThreeMonth03",
     "reviewed": "2026-12-24",
     "expires": "2027-01-22",
     "reason": "Every night the refresh creates a search API with its ConfigMap and Secret, moves the Service to it, and deletes the old one. It also patches the list of public datasets and the notice. The Role gives one user the rights for this, only in the namespace of the site. The chart test compares all rights with one list.",

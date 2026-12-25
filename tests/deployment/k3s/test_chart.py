@@ -44,14 +44,7 @@ SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
 NAMESPACE = "2027"  # A number in YAML, unless a template quotes it
 ORIGIN = "https://office.example.test"  # As in FIXTURE
-LISTENER = (
-    "--set-string",
-    "cutover.office.settings=office,cutover.office.tls=office-tls,"
-    "cutover.office.bindAddress=192.0.2.7,cutover.office.bindPort=9443,"
-    "cutover.office.vmCIDR=192.0.2.8/32",
-    "--set",
-    "cutover.office.enabled=true",
-)
+LISTENER = ("-f", str(FIXTURE.with_name("values-listener.yaml")))
 ASSETS = {
     "dns_service_ip": "203.0.113.53",
     "internal_cidrs": ["203.0.113.0/25"],
@@ -2521,10 +2514,16 @@ class SiteChartTests(unittest.TestCase):
                     report["largest_cpu_surge"],
                 )
 
-    def test_the_listener_opens_its_port_or_waits_for_a_check(self):
-        result = helm(*LISTENER, "--set", "cutover.office.precheck=true")
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn("precheck and enabled can't both", result.stderr)
+    def test_the_listener_refuses_what_would_open_it_wrongly(self):
+        for setting, message in (
+            ("precheck=true", "precheck and enabled can't both be true"),
+            ("bindAddress=0.0.0.0", "requires an explicit bind address"),
+            ("vmCIDR=192.0.2.0/24", "and a single VM peer"),
+        ):
+            with self.subTest(setting=setting):
+                result = helm(*LISTENER, "--set", f"cutover.office.{setting}")
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(message, result.stderr)
 
 
 class GPUPluginTests(unittest.TestCase):
