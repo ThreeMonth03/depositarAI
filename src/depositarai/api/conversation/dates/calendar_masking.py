@@ -31,7 +31,7 @@ _COVERAGE_DATE = re.compile(
 )
 
 
-def catalog_date_clause(before, after):
+def catalog_date_clause(before: str, after: str):
     """Recognize a catalog date role anywhere in the date's own clause."""
     prefix = DATE_CLAUSE.split(before)[-1]
     suffix = DATE_CLAUSE.split(after, maxsplit=1)[0]
@@ -211,7 +211,7 @@ _NUMERIC_COMPARISON = re.compile(
 )
 
 
-def without_titled_fiscal_years(query):
+def without_titled_fiscal_years(query: str):
     """Mask fiscal years in titles for cue detection while preserving spans."""
     return BOOK_TITLE.sub(
         lambda title: FISCAL_YEAR.sub(
@@ -221,17 +221,17 @@ def without_titled_fiscal_years(query):
     )
 
 
-def without_titles(query):
+def without_titles(query: str):
     """Mask book titles without shifting the offsets of surrounding text."""
     return BOOK_TITLE.sub(lambda title: " " * len(title[0]), query)
 
 
 @_memoize_for_turn
-def _quantity_spans(query):
+def _quantity_spans(query: str):
     return tuple(match.span() for match in _QUANTITY.finditer(query))
 
 
-def without_quantities(query):
+def without_quantities(query: str):
     """Mask recognized amounts and their limits without shifting date spans."""
     spans = _quantity_spans(query)
     if not spans:
@@ -245,6 +245,6 @@ def without_quantities(query):
     return "".join(parts)
 
 
-def without_quoted_titles(text):
+def without_quoted_titles(text: str):
     """Mask quoted material without shifting the surrounding text."""
     return QUOTED_TITLE.sub(lambda quote: " " * len(quote[0]), text)

@@ -1,6 +1,7 @@
 """Extract spatial intent from the user's words and resolve pinned areas."""
 
 import re
+from collections.abc import Iterable
 from functools import lru_cache
 
 from depositarai.api.conversation import cues
@@ -131,14 +132,14 @@ def with_traditional_names(text: str) -> str:
     )
 
 
-def _lon_lat(match):
+def _lon_lat(match: re.Match[str]):
     a, b = (float(value) for value in match.groups())
     if abs(a) <= 90 < abs(b):
         return b, a
     return a, b
 
 
-def _radius(text):
+def _radius(text: str):
     if not (match := _RADIUS.search(text)):
         return None
     raw, unit = match.group("amount", "unit")
@@ -160,7 +161,7 @@ def _radius(text):
     )
 
 
-def _coordinates(text):
+def _coordinates(text: str):
     match = _SEPARATE_AXES.search(text)
     if match:
         values = match.groups()
@@ -182,7 +183,7 @@ def _coordinates(text):
     return spatial.coordinate_area(lon, lat, _radius(text))
 
 
-def _qualified_region(lead, tail):
+def _qualified_region(lead: str, tail: str):
     prefix = _PREFIX.sub("", lead)
     prefix = _YEAR.sub("", prefix)
     if not _QUALIFIER.fullmatch(prefix):
@@ -197,7 +198,7 @@ def _qualified_region(lead, tail):
     return False
 
 
-def _english_region(text):
+def _english_region(text: str):
     match = english_regions.TAIWAN_REGION.search(text)
     if not match:
         return "" if english_regions.foreign_direction(text) else None
@@ -208,7 +209,7 @@ def _english_region(text):
     return match.lastgroup
 
 
-def _broad_region(text):
+def _broad_region(text: str):
     if (key := _english_region(text)) is not None:
         return key
     if not (match := _DIRECTIONS.search(text)):
@@ -248,7 +249,7 @@ def _turn_place_names():
     )
 
 
-def _place_words(text):
+def _place_words(text: str):
     names = _turn_place_names()
     text = place_names.mask_historical_places(
         cues._without_quoted_text(text), names
@@ -256,7 +257,7 @@ def _place_words(text):
     return place_names.mask_proper_names(text, names)
 
 
-def stated_places(query):
+def stated_places(query: str):
     """Read place names throughout the turn, with their possible area keys."""
     names = _turn_place_names()
     found = place_names.historical_mentions(
@@ -271,13 +272,13 @@ def stated_places(query):
     return found
 
 
-def _place_mentions(clause, following):
+def _place_mentions(clause: str, following: str):
     for match, options in _place_tokens(clause):
         if not _foreign_qualifies_place(clause[match.end() :] + following):
             yield match[0], options
 
 
-def _place_tokens(text):
+def _place_tokens(text: str):
     for match in _turn_place_names().finditer(text):
         word = match[0]
         if match["region"]:
@@ -287,14 +288,14 @@ def _place_tokens(text):
             yield match, tuple(f"county:{code}" for code in codes)
 
 
-def _place_prefix(text):
+def _place_prefix(text: str):
     part = _PREFIX.sub("", text.strip())
     # Time preceding a place clause does not form part of its name.
     part = re.sub(r"^(?:民國\s*)?\d{2,4}\s*年\s*的?\s*", "", part)
     return part.strip(" \"'「」『』")
 
 
-def _nearest_as_nearby(text):
+def _nearest_as_nearby(text: str):
     """Use the same area for a grounded nearest request as for nearby."""
     masked = cues._TITLE_OR_QUOTE.sub(lambda m: " " * len(m[0]), text)
     for cue in _NEAREST.finditer(masked):
@@ -318,14 +319,14 @@ def _nearest_as_nearby(text):
     return text
 
 
-def _foreign_qualifies_place(tail):
+def _foreign_qualifies_place(tail: str):
     tail = tail.lstrip(" ,，")
     if qualifier := _AREA_PARENS.match(tail):
         return bool(cues.stated_foreign_places(qualifier[1]))
     return place_names.foreign_starts_at(tail)
 
 
-def _near_place(text):
+def _near_place(text: str):
     if match := _NEAR_BEFORE.search(text):
         return _place_prefix(match["prefix"])
     # Apply an English cue only when its full anchored location phrase agrees.
@@ -338,7 +339,7 @@ def _near_place(text):
     return None
 
 
-def _administrative_text(text):
+def _administrative_text(text: str):
     return _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
 
 
@@ -384,7 +385,7 @@ def _english_admin(word: str) -> tuple[str, ...]:
     return codes
 
 
-def _place_codes(text):
+def _place_codes(text: str):
     resolved = set()
     for clause in _CLAUSE_BREAK.split(text):
         while clause:
@@ -402,7 +403,7 @@ def _place_codes(text):
     return resolved
 
 
-def _preferred_area(text):
+def _preferred_area(text: str):
     codes = _place_codes(text)
     if len(codes) == 1:
         return "prefer:" + codes.pop()
@@ -419,7 +420,7 @@ def _names_with_joiners():
     return re.compile("|".join(map(re.escape, sorted(names))))
 
 
-def _area_list_parts(text):
+def _area_list_parts(text: str):
     # 和 in 中和區 and 永和區 is part of the name.
     masked = _names_with_joiners().sub(lambda match: "_" * len(match[0]), text)
     start = 0
@@ -429,11 +430,11 @@ def _area_list_parts(text):
     yield text[start:]
 
 
-def restricts_place(query, names):
+def restricts_place(query: str, names: Iterable[str]):
     return place_names.restricts_place(_place_words(query), names)
 
 
-def relative_location(text):
+def relative_location(text: str):
     text = cues._TITLE_OR_QUOTE.sub(" ", text)
     if _RELATIVE_LOCATION.search(text):
         return True
@@ -441,7 +442,7 @@ def relative_location(text):
     return bool(match and not _place_prefix(match["prefix"]))
 
 
-def _anchor_codes(text):
+def _anchor_codes(text: str):
     text = _place_words(text)
     codes = _place_codes(text)
     for place in cues._ENGLISH_PLACE.finditer(text):
@@ -449,14 +450,14 @@ def _anchor_codes(text):
     return codes - {code[:5] for code in codes if len(code) == 8}
 
 
-def _relative_area(text):
+def _relative_area(text: str):
     if _radius(text) is not None or cues.stated_foreign_places(text):
         return None
     codes = _anchor_codes(text)
     return "near:" + codes.pop() if len(codes) == 1 else None
 
 
-def resolve_area(text):
+def resolve_area(text: str):
     """Return (area key, omission label, choices) for one message."""
     text = with_traditional_names(text)
     area, omitted, choices = _resolve_literal_area(text)
@@ -470,7 +471,7 @@ def resolve_area(text):
     return area, omitted, choices
 
 
-def _resolve_literal_area(text):
+def _resolve_literal_area(text: str):
     # Literal dataset titles may contain geographic wording.
     text = _place_words(text)
     # An exclusion can constrain a different clause, for example a format.
@@ -500,7 +501,7 @@ def _resolve_literal_area(text):
     return _preferred_area(text), None, ()
 
 
-def _nearby_area(text, word, broad):
+def _nearby_area(text: str, word: str, broad: str | None):
     # Named places use adjacency. A radius needs a point.
     choices = _english_admin(word) if _radius(text) is None else ()
     if len(choices) == 1:
@@ -513,7 +514,7 @@ def _nearby_area(text, word, broad):
     return None
 
 
-def supported_anchor(key):
+def supported_anchor(key: str | None):
     """Validate a previously resolved administrative or coordinate anchor."""
     if not key:
         return None

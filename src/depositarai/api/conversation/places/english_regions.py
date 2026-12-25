@@ -28,7 +28,7 @@ _DIRECTIONS = {
 }
 
 
-def _forms(direction):
+def _forms(direction: str):
     direction = f"(?:{direction})"
     division = r"(?:region|part|coast|area|side|counties)"
     return (
@@ -63,26 +63,26 @@ _LOCATION_PREFIX = re.compile(
 )
 
 
-def stated_region_name(text):
+def stated_region_name(text: str):
     if match := TAIWAN_REGION.fullmatch(text):
         return match.lastgroup
     name = text.removesuffix("地區").removesuffix("地区")
     return name if name in UNSUPPORTED_REGIONS else REGION_ALIASES.get(name)
 
 
-def stated_region_key(text):
+def stated_region_key(text: str):
     name = stated_region_name(text)
     return f"region:{name}" if name in spatial.regions() else ""
 
 
-def unsupported_name(text, region):
+def unsupported_name(text: str, region: str):
     if region == _WEST:
         return region
     match = TAIWAN_REGION.search(text)
     return match[0] if match and match.lastgroup == region else region
 
 
-def foreign_direction(text):
+def foreign_direction(text: str):
     return any(
         place_names.foreign_starts_at(text, match.start(1))
         or _LOCATION_PREFIX.search(text[: match.start()])

@@ -1,6 +1,7 @@
 """Parse civil date literals, scope, and period endpoints."""
 
 import re
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -196,7 +197,7 @@ _LUNAR_SPAN = re.compile(
 )
 
 
-def lunar_date_text(query):
+def lunar_date_text(query: str):
     """Read literal lunar wording without converting it to a civil date."""
     spans = BOOK_TITLE.split(query)
     for pattern in (_LUNAR_RANGE, _LUNAR_SPAN, _LUNAR_DATE):
@@ -222,7 +223,7 @@ class CalendarText:
     reversed_range: _ReversedRange | None = None
 
 
-def _duration(query, match):
+def _duration(query: str, match: re.Match[str]):
     """Whether an unmarked year is a duration, as in 近3年 or 5年前."""
     return bool(
         _RELATIVE_PREFIX.search(query[: match.start()])
@@ -231,7 +232,7 @@ def _duration(query, match):
 
 
 @_memoize_for_turn
-def _date_matches(query):
+def _date_matches(query: str):
     # Keep the original matches and offsets for date scopes and corrections.
     quantities = _quantity_spans(query)
     matches = []
@@ -260,7 +261,7 @@ def _date_matches(query):
     return tuple(matches)
 
 
-def _civil_matches(query, inferred=()):
+def _civil_matches(query: str, inferred: Collection[tuple[int, int]] = ()):
     return [
         match
         for match in _date_matches(query)
@@ -276,7 +277,7 @@ def _civil_matches(query, inferred=()):
     ]
 
 
-def _unmarked_year(match):
+def _unmarked_year(match: re.Match[str]):
     try:
         written = match["year"]
         return (written.isascii() and len(written) == 4) or (
@@ -286,11 +287,11 @@ def _unmarked_year(match):
         return False
 
 
-def _dated_iso(match):
+def _dated_iso(match: re.Match[str]):
     return "-" in match["iso"] or "/" in match["iso"]
 
 
-def _short_year_value(query, match):
+def _short_year_value(query: str, match: re.Match[str]):
     raw = match["year"]
     year = number(raw)
     if year == 0:
@@ -313,7 +314,7 @@ def _short_year_value(query, match):
     return year
 
 
-def _short_year_eras(match):
+def _short_year_eras(match: re.Match[str]):
     eras = []
     for era in ("roc", "ce"):
         try:
@@ -324,7 +325,7 @@ def _short_year_eras(match):
     return eras
 
 
-def _inherited_eras(query):
+def _inherited_eras(query: str):
     inferred = {}
     for first, last in _linked_date_pairs(query, _SHARED_ERA_LINK):
         for match, other in ((first, last), (last, first)):
@@ -334,7 +335,7 @@ def _inherited_eras(query):
     return inferred
 
 
-def _inherited_era(query, match, other):
+def _inherited_era(query: str, match: re.Match[str], other: re.Match[str]):
     era = _era(other)
     if (
         not match["year"]
@@ -355,7 +356,9 @@ def _inherited_era(query, match, other):
     return era
 
 
-def _catalog_era(year, eras, coverage_years):
+def _catalog_era(
+    year: int, eras: Sequence[str], coverage_years: tuple[int, int] | None
+):
     if not coverage_years or "roc" not in eras:
         return None
     first, last = coverage_years
@@ -364,7 +367,9 @@ def _catalog_era(year, eras, coverage_years):
     return None
 
 
-def _short_year_era(match, year, coverage_years):
+def _short_year_era(
+    match: re.Match[str], year: int, coverage_years: tuple[int, int] | None
+):
     eras = _short_year_eras(match)
     era = _catalog_era(year, eras, coverage_years)
     if era in eras:
@@ -374,7 +379,9 @@ def _short_year_era(match, year, coverage_years):
     return None, "ambiguous_era" if eras else "invalid_date"
 
 
-def _resolve_short_years(query, coverage_years=None):
+def _resolve_short_years(
+    query: str, coverage_years: tuple[int, int] | None = None
+):
     """Return the era of each short year, or the reason that one has none."""
     inferred = _inherited_eras(query)
     fiscal_years = list(FISCAL_YEAR.finditer(query))
@@ -400,11 +407,13 @@ def _resolve_short_years(query, coverage_years=None):
     return inferred, ""
 
 
-def _within(match, spans):
+def _within(match: re.Match[str], spans: Sequence[re.Match[str]]):
     return any(span.start() <= match.start() < span.end() for span in spans)
 
 
-def _civil_dates(matches, inferred):
+def _civil_dates(
+    matches: Sequence[re.Match[str]], inferred: Mapping[tuple[int, int], str]
+):
     """Return the Gregorian dates and a notice for each converted year."""
     dates, notices = [], []
     for match in matches:
@@ -429,13 +438,13 @@ def _civil_dates(matches, inferred):
     return dates, notices
 
 
-def _start_word(text, match):
+def _start_word(text: str, match: re.Match[str]):
     return _START_PREFIX.search(text[: match.start()]) or _START_SUFFIX.match(
         text, match.end()
     )
 
 
-def _civil_year(query, match):
+def _civil_year(query: str, match: re.Match[str]):
     if match["iso"]:
         # Skip serials and suffix tokens with a four-digit component.
         if re.search(r"[a-z0-9_.]$", query[: match.start()], re.I) or re.match(
@@ -452,7 +461,7 @@ def _civil_year(query, match):
     return None
 
 
-def stated_years(query):
+def stated_years(query: str):
     """Find whole year/date literals, keeping their spans for range wording."""
     found = []
     for match in _date_matches(query):
@@ -465,7 +474,7 @@ def stated_years(query):
     return found
 
 
-def compares_quantities(query):
+def compares_quantities(query: str):
     """Recognize numeric limits outside stated dates and titled works."""
     text = without_titles(query)
     for match, _ in reversed(stated_years(text)):
@@ -481,12 +490,12 @@ _DATE_EDIT_PREFIX = re.compile(rf"^{_DATE_EDIT}\s*")
 _BEFORE_DATE_EDIT = re.compile(rf"{_DATE_EDIT}\s*$")
 
 
-def date_edit_text(query):
+def date_edit_text(query: str):
     """Remove only the prefix and punctuation of a possible date reply."""
     return _DATE_EDIT_PREFIX.sub("", query.rstrip(" .!?。")).strip()
 
 
-def _year_part_bounds(year, part):
+def _year_part_bounds(year: int, part: re.Match[str]):
     quarter = part["quarter"] or part["quarter_code"]
     if quarter:
         first = 3 * number(quarter) - 2
@@ -499,7 +508,7 @@ def _year_part_bounds(year, part):
     )[1]
 
 
-def _civil_period(query, match, year):
+def _civil_period(query: str, match: re.Match[str], year: int):
     era = match.groupdict().get("era")
     value = (
         _checked_civil_value(match, era)
@@ -512,7 +521,7 @@ def _civil_period(query, match, year):
     return start, end
 
 
-def _stated_year_subperiod(query, match, year):
+def _stated_year_subperiod(query: str, match: re.Match[str], year: int):
     if part := _YEAR_PART.match(query, match.end()):
         return _year_part_bounds(year, part)
     if not match["year"]:
@@ -524,7 +533,7 @@ def _stated_year_subperiod(query, match, year):
     return None
 
 
-def _compact_month_bounds(query, match, year):
+def _compact_month_bounds(query: str, match: re.Match[str], year: int):
     if not match["year"] or match["month"]:
         return None
     months = _COMPACT_MONTH_RANGE.match(query, match.end())
@@ -537,7 +546,7 @@ def _compact_month_bounds(query, match, year):
     return _month_bounds(year, first, last)
 
 
-def _month_bounds(year, first, last):
+def _month_bounds(year: int, first: int, last: int):
     if 1 <= first <= last <= 12:
         return date_bounds(f"{year:04d}-{first:02d}")[0], date_bounds(
             f"{year:04d}-{last:02d}"
@@ -545,7 +554,7 @@ def _month_bounds(year, first, last):
     return None
 
 
-def stated_month_ranges(query):
+def stated_month_ranges(query: str):
     """Use the written year for an end month that shares the start year."""
     ranges = set()
     for match, year in stated_years(query):
@@ -564,7 +573,12 @@ def stated_month_ranges(query):
     return ranges
 
 
-def _period_bounds(query, first, last, years):
+def _period_bounds(
+    query: str,
+    first: re.Match[str],
+    last: re.Match[str],
+    years: Mapping[tuple[int, int], int],
+):
     if first.span() in years and last.span() in years:
         low = _civil_period(query, first, years[first.span()])[0]
         high = _civil_period(query, last, years[last.span()])[1]
@@ -576,7 +590,7 @@ def _period_bounds(query, first, last, years):
     return date_bounds(start)[0], date_bounds(end)[1]
 
 
-def stated_civil_periods(query):
+def stated_civil_periods(query: str):
     """Read explicit civil dates and periods as ordinal bounds."""
     dates = stated_years(query)
     years = {match.span(): year for match, year in dates}
@@ -599,7 +613,7 @@ def stated_civil_periods(query):
     return periods
 
 
-def _literal_years(query):
+def _literal_years(query: str):
     years = {
         match.span(): (match, year)
         for match, year in stated_years(query)
@@ -617,7 +631,7 @@ def _literal_years(query):
     return sorted(years.items())
 
 
-def stated_date_literals(query):
+def stated_date_literals(query: str):
     """Return the written civil dates with their individual ordinal bounds."""
     for _, (match, year) in _literal_years(query):
         try:
@@ -633,7 +647,7 @@ def stated_date_literals(query):
                 continue
 
 
-def _written_date(query, match):
+def _written_date(query: str, match: re.Match[str]):
     if match["year"] or _dated_iso(match) or match.start() == 0:
         return True
     # A bare number glued to a topic can be part of its name.
@@ -644,26 +658,26 @@ def _written_date(query, match):
     )
 
 
-def _range_pairs(query):
+def _range_pairs(query: str):
     """Yield consecutive date matches joined only by a range connector."""
     return _linked_date_pairs(query, _RANGE_LINK)
 
 
-def _linked_date_pairs(query, connector):
+def _linked_date_pairs(query: str, connector: re.Pattern[str]):
     matches = _date_matches(query)
     for first, second in zip(matches, matches[1:]):
         if connector.fullmatch(query, first.end(), second.start()):
             yield first, second
 
 
-def _era(match):
+def _era(match: re.Match[str]):
     era = match["era"]
     if not era or era in _JAPANESE_ERAS:
         return era
     return "roc" if re.fullmatch(_ROC, era, re.IGNORECASE) else "ce"
 
 
-def _range_endpoint(query, match, other):
+def _range_endpoint(query: str, match: re.Match[str], other: re.Match[str]):
     """One endpoint as a Gregorian date, or None when it is not one.
 
     An unmarked short year takes the other endpoint's explicit civil era.
@@ -709,12 +723,12 @@ def _reversed_range(query: str) -> _ReversedRange | None:
     return None
 
 
-def _bare_range_year(match):
+def _bare_range_year(match: re.Match[str]):
     text = match[0]
     return text if re.fullmatch(r"[12][0-9]{3}", text) else None
 
 
-def _stated_range_bounds(text, first, last):
+def _stated_range_bounds(text: str, first: re.Match[str], last: re.Match[str]):
     try:
         low = _range_endpoint(text, first, last) or _bare_range_year(first)
         high = _range_endpoint(text, last, first) or _bare_range_year(last)
@@ -723,7 +737,7 @@ def _stated_range_bounds(text, first, last):
     return (low, high) if low and high else None
 
 
-def _adjacent_date_modifier(query, match):
+def _adjacent_date_modifier(query: str, match: re.Match[str]):
     prefix = query[: match.start()].rstrip(" ,;。!?、:()「」『』")
     prefix = _BEFORE_DATE_EDIT.sub("", prefix).strip()
     suffix = query[match.end() :].lstrip(" ,;。!?、:()「」『』")
@@ -736,7 +750,7 @@ def _adjacent_date_modifier(query, match):
     )
 
 
-def modified_date_scope(query, matches):
+def modified_date_scope(query: str, matches: Sequence[re.Match[str]]):
     """Recognize temporal modifiers next to a date or in a scope clause."""
     scope = without_quantities(query)
     return bool(
@@ -751,7 +765,9 @@ def modified_date_scope(query, matches):
     )
 
 
-def _exact_date_context(query, source, matches):
+def _exact_date_context(
+    query: str, source: str, matches: Sequence[re.Match[str]]
+):
     if len(matches) != 1:
         return None
     match = matches[0]
@@ -772,7 +788,13 @@ def _exact_date_context(query, source, matches):
     )
 
 
-def _civil_calendar(query, unquoted, dates, matches, notices):
+def _civil_calendar(
+    query: str,
+    unquoted: str,
+    dates: Sequence[str],
+    matches: Sequence[re.Match[str]],
+    notices: Sequence[str],
+):
     if len(matches) == 1 and any(
         _UNRESOLVED_ONE_YEAR.search(modifier[0])
         for modifier in _NONEXCLUSIVE_PERIOD.finditer(

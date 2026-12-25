@@ -151,7 +151,7 @@ _OPTIONAL = re.compile(
 )
 
 
-def _tokens(text, field):
+def _tokens(text: str, field: str):
     if field == "formats":
         for token in FORMAT_WORD.finditer(text):
             yield token.span(), format_word_values(token[0])
@@ -159,7 +159,7 @@ def _tokens(text, field):
         yield from _suffix_tokens(text)
 
 
-def _suffix_tokens(text):
+def _suffix_tokens(text: str):
     listed = tuple(
         match
         for match in EXTENSION_LIST.finditer(text)
@@ -181,7 +181,7 @@ def _suffix_tokens(text):
 _KEEP_TAIL = re.compile(r"^\s*(?:留[著着]|保留|\bkept\b)", re.I)
 
 
-def _member_cue(after, leading, has_next):
+def _member_cue(after: str, leading: re.Match[str] | None, has_next: bool):
     if _KEEP_TAIL.match(after):
         return None
     if has_next and _LEAD.search(after):
@@ -192,16 +192,16 @@ def _member_cue(after, leading, has_next):
     return tail or leading
 
 
-def continues_list(between):
+def continues_list(between: str):
     """Whether 不要 ZIP 和 SHP has one polarity for both values."""
     return separates_values(between) and not re.search("[,，]", between)
 
 
-def separates_values(between):
+def separates_values(between: str):
     return bool(_LIST.fullmatch(between))
 
 
-def file_polarity(before, after):
+def file_polarity(before: str, after: str):
     """Read direct polarity as a veto on the role of this single span."""
     lead = _LEAD.search(before)
     if _negated_complement(before, after) or _concessive_inclusion(
@@ -221,7 +221,7 @@ def file_polarity(before, after):
 
 
 def overriding_cue(
-    before, after, *, is_last
+    before: str, after: str, *, is_last: bool
 ) -> Literal["", "keep", "refused_twice", "unclear_refusal"]:
     """Read two negations, which together do not reject the value.
 
@@ -250,19 +250,19 @@ def overriding_cue(
     return "unclear_refusal" if any(map(_REFUSAL.search, rest)) else ""
 
 
-def _phrase(before, after):
+def _phrase(before: str, after: str):
     """Return the words around a value up to the next punctuation mark."""
     return DATE_CLAUSE.split(before)[-1], DATE_CLAUSE.split(after)[0]
 
 
-def _all_but(before, after):
+def _all_but(before: str, after: str):
     """Return the words around 除了 PDF or 不是 PDF, or nothing."""
     phrase = _phrase(before, after)
     rest = tuple(_COMPLEMENT.sub(" ", side) for side in phrase)
     return () if rest == phrase else rest
 
 
-def refused_twice(before, after):
+def refused_twice(before: str, after: str):
     """Whether two refusals stand around a value, as in 不是 PDF 的都不要.
 
     An exception can stand in another clause: 其他的不要，PDF 除外.
@@ -279,14 +279,14 @@ def refused_twice(before, after):
     return count_refusals(*rest) > 0
 
 
-def _own_words(before, after):
+def _own_words(before: str, after: str):
     """Drop the words that settle the polarity of the neighbouring values."""
     if file_polarity("", before) or keeps_value("", before):
         before = DATE_CLAUSE.split(before)[-1]
     return before, "" if file_polarity(after, "") else after
 
 
-def nearby_refusal(before, after, *, is_last):
+def nearby_refusal(before: str, after: str, *, is_last: bool):
     """Say what a refusal beside a file value means for this value.
 
     The words on each side end at another value.
@@ -306,11 +306,11 @@ def nearby_refusal(before, after, *, is_last):
     return "unclear_refusal" if doubt else ""
 
 
-def may_refuse(text):
+def may_refuse(text: str):
     return bool(_REFUSAL.search(text))
 
 
-def refuses_run(before, after, first, last):
+def refuses_run(before: str, after: str, first: str, last: str):
     """Say whether a refusal of one end covers "CSV, PDF" to the other end.
 
     In 不要 ZIP，CSV 就好 and 要 CSV，PDF 不要 it covers one value.
@@ -325,7 +325,7 @@ def refuses_run(before, after, first, last):
     return ""
 
 
-def _scoped_withdrawal(cue, after):
+def _scoped_withdrawal(cue: re.Match[str], after: str):
     if _RESTRICTION.search(cue[0]) or _RESTRICTION_TAIL.match(after):
         return True
     if cue.lastgroup == "ambiguous":
@@ -342,7 +342,7 @@ def _scoped_withdrawal(cue, after):
     )
 
 
-def _concessive_inclusion(lead, after):
+def _concessive_inclusion(lead: re.Match[str] | None, after: str):
     return _CONCESSIVE.match(after) and (
         lead and lead[0].lstrip().startswith("除了") or _OUTSIDE.match(after)
     )
@@ -353,7 +353,7 @@ _SUFFIX_PREFERENCE = re.compile(
 )
 
 
-def optional_members(query, field):
+def optional_members(query: str, field: str):
     """Read optional or preferred operands without making them requirements."""
     text = file_evidence_text(query, field)
     return {
@@ -366,7 +366,7 @@ def optional_members(query, field):
     }
 
 
-def _negated_complement(before, after):
+def _negated_complement(before: str, after: str):
     lead = _LEAD.search(before)
     if not (outside := _OUTSIDE.match(after)):
         if not (lead and _EXCEPTION.fullmatch(lead[0].strip())):
@@ -427,12 +427,12 @@ _SUFFIX_REMOVE = re.compile(
 )
 
 
-def _standalone_suffix_removal(clause):
+def _standalone_suffix_removal(clause: str):
     match = _SUFFIX_REMOVE.match(clause)
     return extension_filter_operand(clause[match.end() :]) if match else None
 
 
-def suffix_operation(clause, *, checked=True):
+def suffix_operation(clause: str, *, checked: bool = True):
     clause = unicodedata.normalize("NFKC", clause).strip().rstrip(" .!?。")
     clause = re.sub(
         r"^file\s+(?=extensions?\b|suffix(?:es)?\b)", "", clause, flags=re.I
