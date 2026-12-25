@@ -1566,6 +1566,15 @@ class OnlyIndexChartTests(unittest.TestCase):
                 self.assertIn(value, result.stderr)
 
 
+def take_back(entries, changed):
+    """Undo these variables, so that a test can compare all the rest."""
+    for entry in [*entries]:
+        if entry["name"] == "OLLAMA_NUM_PARALLEL":
+            entry["value"] = "1"
+        elif entry["name"] in changed:
+            entries.remove(entry)
+
+
 class SiteChartTests(unittest.TestCase):
     def render_office(self, *settings):
         result = helm(*LISTENER, *settings)
@@ -1829,11 +1838,8 @@ class SiteChartTests(unittest.TestCase):
             result = helm(
                 "--set",
                 "cutover.refreshSlot=seed",
-                *(
-                    arg
-                    for key, value in capacity.items()
-                    for arg in ("--set", f"aiConcurrency.{key}={value}")
-                ),
+                "--set-json",
+                "aiConcurrency=" + json.dumps(capacity),
             )
             self.assertEqual(0, result.returncode, result.stderr)
             return {
@@ -1892,16 +1898,7 @@ class SiteChartTests(unittest.TestCase):
                         for entry in container["env"]
                     }
                     self.assertEqual(env, {name: values[name] for name in env})
-                    if role == "conversation-api":
-                        container["env"] = [
-                            entry
-                            for entry in container["env"]
-                            if entry["name"] not in env
-                        ]
-                    else:
-                        for entry in container["env"]:
-                            if entry["name"] == "OLLAMA_NUM_PARALLEL":
-                                entry["value"] = "1"
+                    take_back(container["env"], env)
                 self.assertEqual(default, changed)
 
     def test_ai_concurrency_rejects_invalid_settings(self):
