@@ -1,4 +1,4 @@
-"""Check and try your own agents and tools. Only the last two need a model.
+"""Check and try your own agents and tools. Only ask and choose need a model.
 
     check FILE                     read the settings and load the classes
     tool FILE NAME INPUT           use one tool; INPUT is JSON
@@ -6,8 +6,10 @@
                                    play a whole answer; you are the model
     ask FILE MESSAGE               ask the models of the site
     choose FILE MESSAGES           count how often the model finds the agent
+    mcp NAME ADDRESS PROVIDER      write the settings for an MCP server
 
-FILE is the settings file in YAML. Your Python files lie beside it.
+FILE is the settings file in YAML. Your Python files lie beside it. If this
+machine reaches a service only elsewhere, add --at NAME=ADDRESS.
 """
 
 import argparse
@@ -23,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from depositarai.api.conversation.agents.answer import (
     MAX_RESULTS_CHARS,
@@ -37,6 +39,8 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.agent_settings import (
     OWN,
     SEARCH,
+    Name,
+    ServiceSettings,
     SettingsError,
     checked_settings,
     faults,
@@ -46,12 +50,17 @@ from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared import setup_faults
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.mcp import McpError
+from depositarai.api.shared.model_service import read_key
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import List, Table
 from depositarai.operations.shared.check_models import NO_CATALOG, Models
+from depositarai.transport.http import is_address
 
+from .mcp import as_settings, ask_for_tools
 from .trial import Trial, print_json, with_invented_datasets
 
+_SERVICES = TypeAdapter(dict[Name, ServiceSettings])
 _SITE = Settings("development", NO_CATALOG, Path("/"), Path("/"))
 # Packages of this command that the image of the search API doesn't have.
 NOT_ON_THE_SITE = (
@@ -231,6 +240,37 @@ def choose(extensions, path):
     return int(any(count["missed"] for count in counts.values()))
 
 
+def print_tools(name, address, provider, at):
+    """Print settings for each tool that an MCP server has."""
+    try:
+        key = read_key(f"{name}_service_key")
+    except setup_faults.SetupError as error:
+        raise SettingsError(str(error)) from None
+    service = {"address": address, "provider": provider}
+    if key:
+        service["keySecret"] = f"{name.replace('_', '-')}-key"
+    try:
+        services = _SERVICES.validate_python({name: service})
+    except ValidationError as error:
+        raise SettingsError(*faults(error)) from None
+    _move(services, at)
+    tools = ask_for_tools(services[name].address, key)
+    print(as_settings(name, service, tools), end="")
+    return 0
+
+
+def _move(services, at):
+    """Ask services at other addresses, for example through a tunnel."""
+    for each in at:
+        name, _, address = each.partition("=")
+        _check_name(name, services)
+        if not is_address(address):
+            raise SettingsError(
+                f"--at {name}: expected an address like http://127.0.0.1:8080"
+            )
+        services[name].address = address
+
+
 def _parser():
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -242,11 +282,21 @@ def _parser():
         ("tool", ("name", "input")),
         ("ask", ("message",)),
         ("choose", ("messages",)),
+        ("mcp", ("name", "address", "provider")),
     ):
         command = commands.add_parser(name)
-        command.add_argument("file", type=Path)
+        command.set_defaults(at=[])
+        if name != "mcp":
+            command.add_argument("file", type=Path)
         for other in others:
             command.add_argument(other)
+        if name in {"tool", "ask", "mcp"}:
+            command.add_argument(
+                "--at",
+                action="append",
+                metavar="NAME=ADDRESS",
+                help="where this machine reaches a service",
+            )
         if name == "ask":
             command.add_argument("--agent", help="skip the choice")
             command.add_argument(
@@ -268,6 +318,8 @@ def _reason(error):
         return f"{error}: {_reason(why)}" if why else f"{error}"
     if isinstance(error, TimeoutError):
         return "it took too long"
+    if isinstance(error, McpError):
+        return str(error)
     return f"{type(error).__name__}: {error}"
 
 
@@ -296,7 +348,12 @@ def _packages_of_the_site():
 
 
 def _run(options):
+    if options.command == "mcp":
+        return print_tools(
+            options.name, options.address, options.provider, options.at
+        )
     settings = checked_settings(_read_yaml(options.file, dict))
+    _move(settings.services, options.at)
     extensions = with_invented_datasets(load(settings, options.file.parent))
     extensions = replace(extensions, explain=_explain)
     if options.command == "check":

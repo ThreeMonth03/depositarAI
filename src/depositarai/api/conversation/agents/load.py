@@ -16,6 +16,7 @@ from depositarai.api.conversation.wire.agent_settings import (
     MAX_TOOL_SECONDS,
     AgentSettings,
     ExtensionSettings,
+    McpTool,
     SettingsError,
     read_settings,
 )
@@ -25,6 +26,7 @@ from depositarai.extension import Agent, Service, Tool
 
 from .catalog_search import CatalogSearch
 from .foreign_code import ForeignCode
+from .remote_tool import RemoteTool
 
 VARIABLE = "SEARCH_API_EXTENSIONS_FILE"
 
@@ -84,7 +86,11 @@ def load(
     tools = {CATALOG_SEARCH: _checked(CatalogSearch(), None)}
     for name, tool in settings.tools.items():
         with _noted(f"tools.{name}", mistakes):
-            code = _made(tool.path, Tool)
+            code = (
+                RemoteTool(tool)
+                if isinstance(tool, McpTool)
+                else _made(tool.path, Tool)
+            )
             code.services = {
                 each: services[each]
                 for each in tool.services

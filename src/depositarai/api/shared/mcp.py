@@ -1,0 +1,158 @@
+"""Ask a server of the Model Context Protocol (MCP) over HTTP.
+
+This is the revision 2026-07-28, in which each request stands alone. A server
+can only answer: we follow no redirect, log in nowhere, and fetch no address
+that it names.
+"""
+
+import json
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import BaseModel
+
+from depositarai.serialization import strict_json
+from depositarai.transport.http import HTTPRequest, UrllibTransport
+
+from . import mcp_2025
+
+REVISION = "2026-07-28"
+CLIENT = {"name": "depositarAI", "version": "1"}
+_META = {
+    "io.modelcontextprotocol/protocolVersion": REVISION,
+    "io.modelcontextprotocol/clientInfo": CLIENT,
+    "io.modelcontextprotocol/clientCapabilities": {},
+}
+
+
+class McpError(Exception):
+    """Says why a server gave no result, sometimes in the words of the server.
+
+    So it is for the operator, and never for the log of the site.
+    """
+
+
+class _Error(BaseModel):
+    code: int
+    message: str = ""
+    data: Any = None
+
+
+class _Reply(BaseModel):
+    result: dict[str, Any] | None = None
+    error: _Error | None = None
+
+
+@dataclass(frozen=True)
+class Answer:
+    status: int
+    headers: dict[str, str]
+    reply: _Reply
+
+
+@dataclass(frozen=True)
+class Server:
+    address: str
+    key: str = field(repr=False)
+    # When all requests together have to be done, on time.monotonic().
+    deadline: float
+    max_bytes: int = 256 * 1024
+
+    def ask(self, method: str, **params: Any) -> dict[str, Any]:
+        """Return the result of a method.
+
+        :raises McpError: if there is none.
+        :raises TimeoutError: at the deadline.
+        """
+        old = None
+        if self.address in mcp_2025.OLD:
+            old = mcp_2025.ask(self, CLIENT, method, params)
+        answer = old or self._ask(method, params)
+        if mcp_2025.is_needed(answer) and not old:
+            answer = mcp_2025.ask(self, CLIENT, method, params) or answer
+        result = answer.reply.result
+        if result is None:
+            raise McpError(_reason(answer))
+        if result.get("resultType", "complete") != "complete":
+            raise McpError("it asks a question back, which nobody can answer")
+        return result
+
+    def _ask(self, method, params):
+        headers = {"MCP-Protocol-Version": REVISION, "Mcp-Method": method}
+        if "name" in params:
+            headers["Mcp-Name"] = params["name"]
+        return self.post(headers, method, {**params, "_meta": _META})
+
+    def post(self, headers, method, params=None, number=1) -> Answer:
+        """Send a message. One without params is a notice."""
+        message = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            message |= {"id": number, "params": params}
+        body = json.dumps(message, allow_nan=False).encode()
+        return self.send("POST", headers, body)
+
+    def send(self, verb, headers, body=None) -> Answer:
+        headers = {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            **headers,
+        }
+        if self.key:
+            headers["Authorization"] = f"Bearer {self.key}"
+        try:
+            response = UrllibTransport().send(
+                HTTPRequest(verb, self.address, tuple(headers.items()), body),
+                timeout=max(0.001, self.deadline - time.monotonic()),
+                max_bytes=self.max_bytes,
+            )
+        except TimeoutError:
+            raise
+        except OSError:
+            raise McpError(
+                f"no answer, or one with more than {self.max_bytes // 1024} KB"
+            ) from None
+        reply = _find_reply(response.body)
+        # JSON writes some characters of a key in another way.
+        key = json.dumps(self.key)[1:-1]
+        if key and key in json.dumps(reply.model_dump()):
+            raise McpError("its reply contains the key, so nobody gets it")
+        if response.status != 200:
+            reply.result = None
+        names = {name.lower(): value for name, value in response.headers}
+        return Answer(response.status, names, reply)
+
+
+def _find_reply(body):
+    """Return the reply. In a stream of events, others can stand before it."""
+    lines = body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    events = [
+        b"\n".join(
+            line.removeprefix(b"data:")
+            for line in event.split(b"\n")
+            if line.startswith(b"data:")
+        )
+        for event in lines.split(b"\n\n")
+    ]
+    for text in (body, *events):
+        try:
+            reply = _Reply.model_validate(strict_json(text))
+        except (ValueError, RecursionError):
+            continue
+        if reply.result is not None or reply.error:
+            return reply
+    return _Reply()
+
+
+def _reason(answer):
+    error, status = answer.reply.error, answer.status
+    if error:
+        return f"it says: {error.code} {error.message!r}"
+    if status in {401, 403}:
+        return f"it refuses the key, or wants one (HTTP {status})"
+    if 300 <= status < 400:
+        return (
+            f"it sends us to another address (HTTP {status}). Often there is "
+            "one / too much or too few at the end"
+        )
+    return f"it is no MCP server, or it fails (HTTP {status})"

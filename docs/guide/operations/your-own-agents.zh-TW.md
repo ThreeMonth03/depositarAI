@@ -3,7 +3,7 @@
 本網站用來搜尋資料集，也可以回答其他訊息，例如「3 英尺是幾公尺？」。為此需要加入兩樣東西，而網站的程式碼不必修改：
 
 - **代理**（agent）回答某一類訊息，寫在設定檔裡。
-- **工具**（tool）替代理完成一件事，例如計算，或向其他服務查詢，以 Python 撰寫。
+- **工具**（tool）替代理完成一件事，例如計算，或向其他服務查詢。工具以 Python 撰寫，也可以[取自 MCP 伺服器](#use-a-tool-of-an-mcp-server)。
 
 本頁以長度換算為例說明兩者。範例檔案都在 [examples/agents](https://github.com/ThreeMonth03/depositarAI/tree/main/examples/agents) 資料夾。
 
@@ -301,6 +301,75 @@ tools:
 sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_key
 ```
 
+<a id="use-a-tool-of-an-mcp-server"></a>
+## 使用 MCP 伺服器的工具
+
+許多服務透過 MCP（Model Context Protocol）提供工具。使用這類工具不需要撰寫 Python。你自己的程式也可以是 MCP 伺服器。
+
+首先，向伺服器查詢它有哪些工具。請為服務取一個名稱，並寫出位址和經營者。若由你自己經營，請寫 `own`：
+
+```sh
+agents mcp maps https://maps.example.org/mcp "Example Maps"
+```
+
+這個指令會列出每個工具的設定：
+
+```yaml
+# The model follows the texts below. Read them, change what isn't right, and
+# delete each tool that your agents don't need.
+services:
+  maps: {address: 'https://maps.example.org/mcp', provider: Example Maps}
+tools:
+  # The server says that this tool only reads (readOnlyHint).
+  search_places:
+    mcp: maps
+    tool: search_places
+    purpose: Find places by their name. Returns the area of each one in hectares.
+    input:
+      query: {type: string, description: A part of the name}
+      kind:
+        type: string
+        enum: [park, lake]
+        optional: true
+      limit: {type: integer, description: 'default: 10, maximum: 50, minimum: 1', optional: true}
+  # This tool may change something, so don't give it to a public site.
+  # The server says nothing about this.
+  delete_place:
+    mcp: maps
+    tool: delete_place
+    purpose: Delete a place.
+    input:
+      name: {type: string}
+```
+
+請將這些內容存成 `maps.yaml`。**接著請讀一遍，因為模型會照著這些文字做。** 這些文字來自伺服器。不正確的地方請修改，不需要的工具請刪除。
+
+除了這些文字，模型不會看到其他關於工具的說明。網站也不會再向伺服器查詢清單，因此沒有人能在事後增加工具或更改文字。伺服器有變更時，請重新執行這個指令。
+
+| 欄位 | 說明 |
+| --- | --- |
+| `mcp` | 服務的名稱 |
+| `tool` | 伺服器為工具取的名稱 |
+| `purpose` | 告訴模型這個工具的用途 |
+| `input` | 模型要填寫的欄位。`type` 可以是 `string`、`integer`、`number` 或 `boolean`。設定 `enum` 後，只能填寫列出的文字；`list: true` 表示可以有多個值；有 `optional: true` 的欄位，模型可以不填。 |
+
+網站會先檢查輸入，再傳給伺服器。若伺服器的某個欄位無法用上述方式表示，指令會略過它，並說明原因。若工具少了這個欄位就無法使用，則會略過整個工具。
+
+**開放給大眾的網站，請只使用讀取資料的工具。** 任何訪客都能讓代理使用它的工具，包括會寫入、寄送或刪除資料的工具。每個工具的上方都有伺服器對此的說明，但這只是伺服器自己的說法，重要時請另行查證。
+
+現在可以試用工具。這個指令會向伺服器送出請求：
+
+```sh
+agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": null}'
+```
+
+結果正確時，請將這些內容複製到 `extensions.yaml`，並在代理的 `tools` 清單中加入這個工具。若檔案已經有 `services:` 或 `tools:`，只要加入它下方的內容。之後，它就和自己寫的工具一樣。
+
+- **頁面會顯示表格，** 條件是伺服器在 `structuredContent` 中傳回一列一列的資料，而且沒有超過[限制](#limits)。其他內容，例如文字和連結，只有模型會讀取。圖片、聲音和檔案則會略過。
+- **若伺服器需要金鑰，** 請在執行指令之前，[依照上述方式](#ask-another-service)存成檔案，此例為 `maps_service_key`。金鑰會以 `Authorization: Bearer` 傳給伺服器，網站不支援其他登入方式。
+- **若只有叢集內部能連到伺服器，** 請先建立通道，例如使用 `kubectl port-forward`，再於 `mcp`、`tool` 和 `ask` 指令加上 `--at maps=http://127.0.0.1:8080/mcp`。設定中仍使用真正的位址。
+- **伺服器必須透過 HTTP 提供 MCP**（傳輸方式為「Streamable HTTP」）。網站無法以啟動程式的方式執行伺服器。
+
 <a id="give-the-files-to-the-site"></a>
 ## 將檔案交給網站
 
@@ -340,6 +409,7 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 | 工具 | 10 秒，可用 `seconds` 延長到 30 秒 |
 | 代理的所有步驟 | 60 秒，最多使用 8 次工具。網站忙碌時可能較短，最少 20 秒，因為代理失敗時，還需要保留 40 秒給搜尋。 |
 | 一則訊息的所有結果 | 模型讀取 8,000 個字元，平均分配給每個步驟 |
+| MCP 伺服器的回應 | 256 KB |
 | 回答 | 2,000 個字元 |
 | 頁面 | 最後 4 個結果。表格最多 8 欄 50 列，清單最多 20 項，文字最多 2,000 個字元。控制字元與改變文字方向的符號會自動移除。 |
 
@@ -352,4 +422,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **有些程式在執行期間會讓整個網站停住**，例如很慢的正規表達式或非常大量的計算。用盡記憶體的程式也是如此。這類工作請放在獨立的程式中執行，再由工具向它查詢。
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由自訂檢查拒絕。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
-<!-- English: 3822ebdd0da4 -->
+<!-- English: 8c350801d5c4 -->

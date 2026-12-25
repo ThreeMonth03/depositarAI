@@ -1,0 +1,183 @@
+"""Check what our MCP client sends, and what it accepts from a server."""
+
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from depositarai.api.shared import mcp, mcp_2025
+from tests.support.mcp_server import play, recorded, reply, result
+
+DONE = {"content": [{"type": "text", "text": "done"}]}
+FIND = {"name": "find", "arguments": {}}
+HELLO = {"protocolVersion": "2025-06-18", "capabilities": {}}
+
+
+@pytest.fixture(autouse=True)
+def no_server_is_known(monkeypatch):
+    monkeypatch.setattr(mcp_2025, "OLD", set())
+
+
+@pytest.fixture
+def server():
+    """Start a server with these replies."""
+    stops = []
+
+    def started(*replies):
+        address, got, stop = play(*replies)
+        stops.append(stop)
+        return address, got
+
+    yield started
+    for stop in stops:
+        stop()
+
+
+def ask(address, params=FIND, key="", seconds=5, method="tools/call"):
+    deadline = time.monotonic() + seconds
+    return mcp.Server(address, key, deadline).ask(method, **params)
+
+
+def error(code, status=400, **more):
+    said = {"code": code, "message": "Sorry", **more}
+    return reply({"jsonrpc": "2.0", "id": 1, "error": said}, status)
+
+
+@pytest.mark.parametrize("revision", [2026, 2025])
+def test_a_real_server_has_accepted_these_requests(server, revision):
+    exchanges = recorded(revision)
+    address, got = server(*(each["reply"] for each in exchanges))
+    [search, _delete] = ask(address, {}, method="tools/list")["tools"]
+    assert search["annotations"] == {"readOnlyHint": True}
+    lake, sea = (
+        ask(address, {"name": "search_places", "arguments": {"query": query}})
+        for query in ("lake", "sea")
+    )
+    names = [place["name"] for place in lake["structuredContent"]["result"]]
+    assert names == ["Small Lake", "Lake Park"]
+    assert sea["isError"] is True
+    kinds = {each["headers"]["content-type"] for each in got}
+    assert kinds == {"application/json"}
+    wanted = [each["request"] for each in exchanges]
+    for each in wanted:
+        headers = each["headers"].items()
+        each["headers"] = {name.lower(): value for name, value in headers}
+    assert got == wanted
+
+
+def test_other_messages_of_a_stream_come_before_the_result(server):
+    first = {"jsonrpc": "2.0", "method": "notifications/progress"}
+    last = json.dumps({"id": 1, "result": DONE}, indent=1)
+    lines = "".join(f"data: {line}\r\n" for line in last.splitlines())
+    stream = f": hello\r\n\r\ndata: {json.dumps(first)}\r\n\r\n{lines}\r\n"
+    address, _ = server(reply(stream, content_type="text/event-stream"))
+    assert ask(address) == DONE
+
+
+@pytest.mark.parametrize(
+    ("answer", "words"),
+    [
+        (reply("", 401), r"^it refuses the key, or wants one \(HTTP 401\)$"),
+        (reply("", 307, location="/mcp/"), "^it sends us to another address"),
+        ({**result(DONE), "status": 307}, "^it sends us to another address"),
+        ({**result(DONE), "status": 500}, r"or it fails \(HTTP 500\)$"),
+        (reply("<html>"), r"^it is no MCP server, or it fails \(HTTP 200\)$"),
+        (reply("[" * 9999), "^it is no MCP server"),
+        (reply({"result": [1]}), "^it is no MCP server"),
+        (error(-32602, 200), "^it says: -32602 'Sorry'$"),
+        (error(-32020), "^it says: -32020 'Sorry'$"),
+        (error(-32601, 404), "^it says: -32601 'Sorry'$"),
+        (error(-32022, data={"supported": ["2027-01-01"]}), "^it says: -32"),
+        (result({"resultType": "input_required"}), "asks a question back"),
+        (result({"text": "x" * 256 * 1024}), "more than 256 KB$"),
+    ],
+)
+def test_a_server_that_gives_no_result_gets_no_second_request(
+    server, answer, words
+):
+    address, got = server(answer)
+    with pytest.raises(mcp.McpError, match=words):
+        ask(address)
+    assert len(got) == 1
+
+
+def test_nobody_answers():
+    address, _, stop = play()
+    stop()
+    with pytest.raises(mcp.McpError, match="^no answer, or one with more"):
+        ask(address)
+
+
+def test_the_key_goes_only_to_the_server(server):
+    key = 'a"b\\c'
+    address, got = server(result(DONE), error(-32602, message=f"no {key}"))
+    ask(address, key=key)
+    assert got[0]["headers"]["authorization"] == f"Bearer {key}"
+    # Some servers name in an error what they have got.
+    with pytest.raises(mcp.McpError, match="^its reply contains the key"):
+        ask(address, key=key)
+    assert "key-1" not in repr(mcp.Server(address, "key-1", 0))
+
+
+def test_all_requests_together_have_one_deadline(server, monkeypatch):
+    seconds, limits = iter(range(100, 110)), []
+    clock = SimpleNamespace(monotonic=lambda: next(seconds))
+    monkeypatch.setattr(mcp, "time", clock)
+    send = mcp.UrllibTransport.send
+
+    def noted(self, request, **options):
+        limits.append(options["timeout"])
+        return send(self, request, **options)
+
+    monkeypatch.setattr(mcp.UrllibTransport, "send", noted)
+    hello, noticed = result(HELLO), reply("", 202)
+    address, _ = server(error(-32000), hello, noticed, result(DONE))
+    old = mcp.Server(address, "", 130)
+    assert old.ask("tools/call", **FIND) == DONE
+    assert limits == [30, 29, 28, 27]
+
+
+def test_a_server_that_hangs_is_given_up(server):
+    address, got = server({**result(DONE), "open": 60})
+    with pytest.raises(TimeoutError):
+        ask(address, seconds=0.2)
+    # We gave up while the server still held the connection open.
+    assert not any("closed" in request for request in got)
+
+
+def test_an_older_server_is_asked_in_its_own_way_until_it_is_new(server):
+    session = {"mcp_session_id": "s-1"}
+    hello = {**result(HELLO), "headers": session}
+    gone = reply("", 405)
+    address, got = server(
+        *(error(-32000), hello, reply("", 202), result(DONE), gone),
+        # It has forgotten the session, and has no other one.
+        *(result(HELLO), reply("", 202), error(-32001, 404)),
+        # Now it is new, so it knows no handshake any more.
+        *(error(-32020), result(DONE)),
+    )
+    assert ask(address) == DONE
+    assert [each["verb"] for each in got] == [*["POST"] * 4, "DELETE"]
+    for each in got[2:5]:
+        assert each["headers"]["mcp-session-id"] == "s-1"
+        assert each["headers"]["mcp-protocol-version"] == "2025-06-18"
+    with pytest.raises(mcp.McpError, match="^it says: -32001"):
+        ask(address)
+    assert len(got) == 8
+    assert got[5]["body"]["method"] == "initialize"
+    # An older server refuses a number that it has seen in the session.
+    assert [each["body"].get("id") for each in got[1:4]] == [0, None, 1]
+    assert "mcp-session-id" not in got[7]["headers"]
+    assert ask(address) == DONE
+    assert got[9]["headers"]["mcp-method"] == "tools/call"
+    assert not mcp_2025.OLD
+
+
+def test_a_newer_server_can_ask_for_an_older_revision(server):
+    old = error(-32022, data={"supported": ["2025-06-18"]})
+    hello = {**result(HELLO), "headers": {"mcp_session_id": "s-1"}}
+    address, got = server(old, hello, reply("", 202), result(DONE), None)
+    # The end of the session fails, but the result is there.
+    assert ask(address) == DONE
+    assert len(got) == 5

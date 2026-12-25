@@ -1,0 +1,57 @@
+"""Ask an MCP server that knows only the revisions up to 2025-11-25.
+
+They begin with a handshake, and the server can then count on a session. The
+revision 2026-07-28 has neither. So this file, and the lines in mcp.py that
+name it, can go as soon as no operator needs such a server any more.
+"""
+
+from contextlib import suppress
+
+REVISION = "2025-11-25"
+_UNSUPPORTED = -32022
+# With one of these, a newer server says that our request was wrong.
+_NEWER = {-32020, -32021, -32601}
+# Their addresses. Each request of 2026 could leave a session behind there.
+OLD: set[str] = set()
+
+
+def is_needed(answer):
+    """Say whether a request of 2026 has met an older server."""
+    status, error = answer.status, answer.reply.error
+    if not 400 <= status < 500 or status in {401, 403, 429}:
+        return False
+    if error and error.code == _UNSUPPORTED and isinstance(error.data, dict):
+        known = error.data.get("supported") or []
+        return any(str(revision) <= REVISION for revision in known)
+    return not error or error.code not in _NEWER
+
+
+def ask(server, client, method, params):
+    """Return the answer, or nothing if this is no such server either.
+
+    Each call has a session of its own. So no visitor gets what the server
+    keeps for another one, and the server can't have forgotten it.
+    """
+    hello = {
+        "protocolVersion": REVISION,
+        "capabilities": {},
+        "clientInfo": client,
+    }
+    # No number may come twice in a session, and the call has the 1.
+    answer = server.post({}, "initialize", hello, 0)
+    if answer.reply.result is None:
+        OLD.discard(server.address)
+        return None
+    OLD.add(server.address)
+    revision = answer.reply.result.get("protocolVersion", REVISION)
+    headers = {"MCP-Protocol-Version": str(revision)}
+    if session := answer.headers.get("mcp-session-id"):
+        headers["Mcp-Session-Id"] = session
+    try:
+        server.post(headers, "notifications/initialized")
+        return server.post(headers, method, params)
+    finally:
+        if session:
+            # Some servers would keep it for ever.
+            with suppress(Exception):
+                server.send("DELETE", headers)
