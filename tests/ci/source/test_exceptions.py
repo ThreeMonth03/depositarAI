@@ -279,7 +279,12 @@ def test_container_exceptions_name_images_that_we_ship():
 
 def test_ruff_file_exceptions_are_narrow_and_still_match():
     lint = tomllib.loads((ROOT / "ruff.toml").read_text())["lint"]
+    previous = tomllib.loads(at_base("ruff.toml"))["lint"]["per-file-ignores"]
+    # Only the first rollout can introduce the list, even if it later empties.
+    established = "ANN001" in at_base(".pre-commit-config.yaml")
     for path, rules in lint["per-file-ignores"].items():
+        if established and "ANN001" in rules:
+            assert "ANN001" in previous.get(path, ()), path
         assert path == "tests/**" or (ROOT / path).is_file()
         command = ["ruff", "check", "--no-cache", "--config", "ruff.toml"]
         command += ["--config", "lint.per-file-ignores = {}", "--exit-zero"]
