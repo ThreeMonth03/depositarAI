@@ -7,7 +7,7 @@ from collections.abc import Callable
 from types import UnionType
 from typing import Any, ClassVar, NamedTuple
 
-from .agents.classes import _made, _noted
+from .agents.classes import collect_mistakes, create
 from .context import Request, TurnContext
 from .wire.agent_settings import SettingsError
 from .wire.turn_replies import TurnResponse
@@ -40,7 +40,7 @@ def _piece(path: object) -> Piece:
     if not isinstance(path, str) or not path:
         raise SettingsError(f"class {path!r}: use module.Class for a Piece")
     try:
-        piece = _made(path, Piece)
+        piece = create(path, Piece)
     except SettingsError:
         raise
     except ModuleNotFoundError as error:
@@ -127,7 +127,7 @@ def prepare(
     for index, row in enumerate(rows, 1):
         name = row.get("id") if isinstance(row, dict) else None
         place = f"row {index}" + (f": {name}" if isinstance(name, str) else "")
-        with _noted(place, mistakes):
+        with collect_mistakes(place, mistakes):
             _row(row, steps)
     if mistakes:
         raise SettingsError(*mistakes)

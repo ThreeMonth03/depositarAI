@@ -27,7 +27,7 @@ from depositarai.api.shared.model_service import read_key
 from depositarai.extension import Agent, Service, Tool
 
 from .catalog_search import CatalogSearch
-from .classes import _made, _noted
+from .classes import collect_mistakes, create
 from .foreign_code import ForeignCode
 from .remote_tool import RemoteTool
 from .yaml_settings import read_yaml
@@ -89,16 +89,16 @@ def load(
         sys.path.append(str(folder.resolve()))  # noqa: TID251
     services, mistakes = {}, []
     for name, service in settings.services.items():
-        with _noted(f"services.{name}", mistakes):
+        with collect_mistakes(f"services.{name}", mistakes):
             key = read_key(f"{name}_service_key")
             services[name] = Service(address=service.address, key=key)
     tools = {CATALOG_SEARCH: _checked(CatalogSearch(), None)}
     for name, tool in settings.tools.items():
-        with _noted(f"tools.{name}", mistakes):
+        with collect_mistakes(f"tools.{name}", mistakes):
             code = (
                 RemoteTool(tool)
                 if isinstance(tool, McpTool)
-                else _made(tool.path, Tool)
+                else create(tool.path, Tool)
             )
             code.services = {
                 each: services[each]
@@ -114,8 +114,8 @@ def load(
             for tool in agent.tools
             if tool not in known
         ]
-        with _noted(f"agents.{name}", mistakes):
-            handler = _made(agent.path, Agent) if agent.path else Agent()
+        with collect_mistakes(f"agents.{name}", mistakes):
+            handler = create(agent.path, Agent) if agent.path else Agent()
             agents[name] = LoadedAgent(agent, handler)
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]

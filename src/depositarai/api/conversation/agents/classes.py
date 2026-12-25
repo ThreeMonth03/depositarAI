@@ -13,7 +13,7 @@ _Code = TypeVar("_Code")
 
 
 @contextmanager
-def _noted(place: str, mistakes: list[str]):
+def collect_mistakes(place: str, mistakes: list[str]):
     """Go on after a mistake, so that one run finds all of them."""
     try:
         yield
@@ -26,7 +26,7 @@ def _noted(place: str, mistakes: list[str]):
         mistakes.append(f"{place}: {type(error).__name__}: {error}")
 
 
-def _made(path: str, base: type[_Code]) -> _Code:
+def create(path: str, base: type[_Code]) -> _Code:
     """Create an object of a class in the code of the operator."""
     found = import_string(path)
     if isinstance(found, type) and issubclass(found, base):
