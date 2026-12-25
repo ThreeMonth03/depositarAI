@@ -384,7 +384,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   // The timer must see questions held for verification after the session opened.
   const onExpiry = useEffectEvent(expireSession);
   useEffect(() => {
-    if (!hasSession) return undefined;
+    // The page can refuse a new session before this effect runs.
+    if (!hasSession || expiresAt.current === Infinity) return undefined;
     const timer = setTimeout(onExpiry, expiresAt.current - Date.now());
     return () => {
       clearTimeout(timer);
