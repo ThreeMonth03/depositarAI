@@ -7,6 +7,7 @@ from depositarai.api.conversation.context import TURN_DEADLINE_S
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.model_slots import model_network
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY
@@ -37,6 +38,20 @@ class ConversationHTTPTests(ConversationHTTPCase):
             CONVERSATION_CONTRACT_VERSION,
             version["conversation_contract_version"],
         )
+
+    def test_readiness_has_no_visitor_network(self):
+        networks = []
+        call = self.backend.call
+
+        async def probe(operation, payload, timeout):
+            networks.append(model_network.get())
+            return await call(operation, payload, timeout)
+
+        with patch.object(self.backend, "call", probe):
+            headers = {"Authorization": "Bearer " + KEY}
+            result = self.client.get("/readyz", headers=headers)
+        self.assertEqual(200, result.status_code)
+        self.assertEqual([None], networks)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
