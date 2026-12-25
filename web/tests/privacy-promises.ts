@@ -375,8 +375,8 @@ export const wordsWithService = {
 
 const sentByAgents = {
   "zh-TW":
-    "可能包括這則訊息、前一則訊息和目前搜尋的主題的全部或部分文字；為同一次回答先查到的內容。沒有得到回答時，也可能已經傳送",
-  en: "Possibly your message, the message before it and the subject of your search so far, or parts of them; what was found before for the same answer. Also if you get no answer",
+    "可能包括這則訊息、前一則訊息和目前搜尋的主題的全部或部分文字；你當地的日期、時間和時區；為同一次回答先查到的內容。沒有得到回答時，也可能已經傳送",
+  en: "Possibly your message, the message before it and the subject of your search so far, or parts of them; the day, the time and the time zone where you are; what was found before for the same answer. Also if you get no answer",
 };
 
 /**
@@ -401,8 +401,8 @@ export const wordsWithAgents = {
       providers: [["Example Maps", "範例 大學"], ["範例 大學"]],
       words: {
         "outside-service": [
-          "搜尋和 AI 摘要都在我們管理的伺服器上執行。「單位換算」可能會使用 Example Maps 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，即使你最後沒有得到回答也一樣。",
-          "「單位換算」和「郵遞區號」可能會使用範例 大學的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，即使你最後沒有得到回答也一樣。",
+          "搜尋和 AI 摘要都在我們管理的伺服器上執行。「單位換算」可能會使用 Example Maps 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，以及你當地的日期、時間和時區，即使你最後沒有得到回答也一樣。",
+          "「單位換算」和「郵遞區號」可能會使用範例 大學的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，以及你當地的日期、時間和時區，即使你最後沒有得到回答也一樣。",
         ],
         "sent-outside-anyway":
           "在這兩種情況下，你的提問都可能傳送給外部的服務。撤回或刪除紀錄時，不會一併刪除對方保存的內容。",
@@ -424,7 +424,7 @@ export const wordsWithAgents = {
       providers: [["Example Maps"], []],
       words: {
         "outside-service":
-          "「單位換算」可能會使用 Example Maps 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，即使你最後沒有得到回答也一樣。",
+          "「單位換算」可能會使用 Example Maps 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，以及你當地的日期、時間和時區，即使你最後沒有得到回答也一樣。",
         "outside-without-address":
           "傳送的內容不包含你的 IP 位址、Cookie 和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也可能一併傳送。",
       },
@@ -437,7 +437,7 @@ export const wordsWithAgents = {
       words: {
         "outside-service": [
           "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
-          "「單位換算」和「郵遞區號」可能會使用 Example Models 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，即使你最後沒有得到回答也一樣。",
+          "「單位換算」和「郵遞區號」可能會使用 Example Models 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，以及你當地的日期、時間和時區，即使你最後沒有得到回答也一樣。",
         ],
       },
       rows: [
@@ -470,8 +470,8 @@ export const wordsWithAgents = {
       ],
       words: {
         "outside-service": [
-          "The search and the AI summary run on servers that we manage. “Unit converter” can use the service of Example Maps. This service can get your message, the message before it and the subject of your search, or parts of them, even if you get no answer.",
-          "“Unit converter” and “Postcodes” can use the service of Example University. This service can get your message, the message before it and the subject of your search, or parts of them, even if you get no answer.",
+          "The search and the AI summary run on servers that we manage. “Unit converter” can use the service of Example Maps, which can get your message, the message before it and the subject of your search, or parts of them, and also the day, the time and the time zone where you are, even if you get no answer.",
+          "“Unit converter” and “Postcodes” can use the service of Example University, which can get your message, the message before it and the subject of your search, or parts of them, and also the day, the time and the time zone where you are, even if you get no answer.",
         ],
         "sent-outside-anyway":
           "In both cases, your questions can be sent to outside services. If a record is withdrawn or deleted here, that deletes nothing there.",
@@ -493,7 +493,7 @@ export const wordsWithAgents = {
       providers: [["Example Maps"], []],
       words: {
         "outside-service":
-          "“Unit converter” can use the service of Example Maps. This service can get your message, the message before it and the subject of your search, or parts of them, even if you get no answer.",
+          "“Unit converter” can use the service of Example Maps, which can get your message, the message before it and the subject of your search, or parts of them, and also the day, the time and the time zone where you are, even if you get no answer.",
         "outside-without-address":
           "Your IP address, your cookies and the version of your browser are not sent. The question isn’t masked first, so any email address or phone number in it can be sent too.",
       },
@@ -508,7 +508,7 @@ export const wordsWithAgents = {
       words: {
         "outside-service": [
           "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
-          "“Unit converter” and “Postcodes” can use the service of Example Models. This service can get your message, the message before it and the subject of your search, or parts of them, even if you get no answer.",
+          "“Unit converter” and “Postcodes” can use the service of Example Models, which can get your message, the message before it and the subject of your search, or parts of them, and also the day, the time and the time zone where you are, even if you get no answer.",
         ],
       },
       rows: [

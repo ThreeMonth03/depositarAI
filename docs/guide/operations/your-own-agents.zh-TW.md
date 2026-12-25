@@ -68,6 +68,15 @@ class Convert(Tool):
 
 欄位的型別可以是 `str`、`int`、`float`、`bool`、`date`、`Literal[...]`、`list`，或另一個 `Form`。模型會填寫每一個欄位，有預設值的也不例外。若欄位可以留空，請寫成 `date | None`。若要向模型說明欄位的意義，請在欄位後面加上 Pydantic 的 `Field(description="...")`。
 
+模型知道訪客所在地的日期與時間。若結果與此有關，例如「圖書館現在有開嗎？」，請在工具中加入相應的欄位，由模型填寫。網站本身的時鐘採用 UTC。
+
+<a id="a-file-of-your-own"></a>
+### 讀取自己的檔案
+
+工具可以讀取資料夾中的檔案，例如一份表格。網站在別的資料夾中執行，因此請以程式碼所在的位置指定檔案：
+
+    Path(__file__).with_name("opening-hours.csv")
+
 <a id="the-result"></a>
 ### 結果
 
@@ -133,7 +142,7 @@ page:    foot | 3.0
 page:    mile | 0.001
 ```
 
-第三個指令會走完整個回答過程，由你扮演模型。請在 `replies.yaml` 中寫下模型每一步的回覆：先寫使用哪個工具，最後寫回答。
+第三個指令會走完整個回答過程，由你扮演模型。請在 `replies.yaml` 中寫下模型每一步的回覆：先寫使用哪個工具，最後寫回答。回答中若有半形逗號，請加上引號。
 
 ```yaml
 - {tool: convert, input: {length: 3, unit: foot}}
@@ -146,7 +155,7 @@ agents ask extensions.yaml "3 feet in metres?" --agent units --replies replies.y
 
 以 `page:` 開頭的內容就是訪客看到的。若有錯誤，以 `why:` 開頭的那一行會說明原因。網站的紀錄只有錯誤的類別，因為原因中可能含有訪客寫的內容。
 
-試用時，`catalog_search` 只會找到四個虛構的資料集，其順序與實際搜尋無關。
+試用時，`catalog_search` 只會找到四個虛構的資料集，其順序與實際搜尋無關。時間則採用臺灣時間。
 
 <a id="ask-the-real-model"></a>
 ### 詢問真正的模型
@@ -238,6 +247,7 @@ class Careful(Agent):
 | `language` | 訊息以中文為主時是 `zh`，否則是 `en` |
 | `reply` | 模型寫的內容 |
 | `previous` | 前一則訊息，僅限由代理回答的訊息，否則為空字串 |
+| `now` | 訪客所在地的日期與時間，例如 `Friday 2026-12-25 14:30 (Asia/Taipei)` |
 | `steps` | 每次使用工具的紀錄，包含 `tool`、`input`，以及 `result` 或 `error`。`Table` 是含有 `columns` 和 `rows` 的 `dict`，`List` 是含有 `items` 的 `dict`。 |
 
 <a id="build-a-flow-of-your-own"></a>
@@ -422,4 +432,4 @@ agents tool maps.yaml search_places '{"query": "lake", "kind": null, "limit": nu
 - **有些程式在執行期間會讓整個網站停住**，例如很慢的正規表達式或非常大量的計算。用盡記憶體的程式也是如此。這類工作請放在獨立的程式中執行，再由工具向它查詢。
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由自訂檢查拒絕。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
-<!-- English: 8c350801d5c4 -->
+<!-- English: 0d123981284a -->

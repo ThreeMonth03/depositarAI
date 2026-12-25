@@ -119,6 +119,11 @@ class Follows(Agent):
         return turn.previous
 
 
+class Knows(Agent):
+    def answer(self, turn):
+        return f"now: {turn.now}"
+
+
 class Empty(Agent):
     def answer(self, _turn):
         return " "
@@ -455,6 +460,28 @@ def test_the_choice_and_the_agent_know_what_was_before():
         "additionalProperties": False,
     }
     assert all(step["payload"]["previous"] == before for step in site.asked)
+
+
+@pytest.mark.parametrize(
+    ("zone", "now"),
+    [
+        ("Asia/Taipei", "Friday 2026-12-25 07:30 (Asia/Taipei)"),
+        # The same moment is another day elsewhere.
+        ("America/New_York", "Thursday 2026-12-24 18:30 (America/New_York)"),
+        (None, None),
+    ],
+)
+def test_the_agent_knows_the_day_of_the_visitor(zone, now):
+    site = Site(use("hello"), DONE, **{"class": f"{HERE}.Knows"})
+    stamp = "2026-12-24T23:30:12.345Z"
+    clock = {"reference_time": stamp, "timezone": zone} if zone else None
+    reply = site.ask("Is it open?", context=clock)
+    assert [step["payload"]["now"] for step in site.asked] == [now, now]
+    assert "\n- now: the day" in site.asked[0]["prompt"]
+    assert reply.message == f"now: {now or ''}".strip()
+    # The question who gets the message is the one that we measured.
+    [chosen] = [given for name, given, _ in site.calls if name == CHOOSE]
+    assert "now" not in chosen["payload"]
 
 
 def test_a_search_in_spite_of_a_refusal_reaches_no_agent():

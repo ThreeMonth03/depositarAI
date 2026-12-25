@@ -240,6 +240,15 @@ def test_a_server_can_not_hide_words_from_the_operator():
     assert "it has a name with hidden characters" in written(hidden)[0]
 
 
+def test_a_long_name_of_a_company_stays_in_one_line():
+    company = "The Company for Maps and Places of the Northern District Ltd."
+    service = {"address": SERVICE["address"], "provider": company}
+    text = mcp.as_settings("maps", {**service, "keySecret": "maps-key"}, [])
+    [line] = [line for line in text.splitlines() if "provider" in line]
+    assert company in line
+    assert line.endswith("}")
+
+
 def test_each_tool_gets_a_name_of_its_own():
     names = ["findPlace", "find-place", "catalog_search", "2d", "地圖"]
     names += ["a_3", "a_2", "a", "A", "a!"]

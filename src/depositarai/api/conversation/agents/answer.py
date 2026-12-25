@@ -17,7 +17,7 @@ from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.extension import Text, Turn
 
-from .ask import CHOOSE, STEP, choice_request, step_request
+from .ask import CHOOSE, STEP, choice_request, step_request, visitor_time
 from .load import Extensions
 from .use_tool import use_tool
 
@@ -169,6 +169,7 @@ async def _checked(turn, agent, reply, steps):
         reply=reply,
         steps=steps,
         previous=previous.message if previous else "",
+        now=visitor_time(turn.request) or "",
     )
     try:
         return await agent.threads.run(

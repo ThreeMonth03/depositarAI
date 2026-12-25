@@ -75,6 +75,16 @@ model fills in every field, also one with a default. If a field may stay empty, 
 `date | None`. To explain a field to the model, write `Field(description="...")` from Pydantic
 behind it.
 
+The model knows the day and the time where the visitor is. If a result depends on them, as for "Is
+the library open now?", give the tool a field for them. The clock of the site itself runs in UTC.
+
+### A file of your own
+
+A tool can read a file that lies in your folder, for example a table. Name it by its place beside the
+code, because the site runs in another folder:
+
+    Path(__file__).with_name("opening-hours.csv")
+
 ### The result
 
 | `run` returns | The page shows |
@@ -140,7 +150,8 @@ page:    mile | 0.001
 ```
 
 The third one plays a whole answer, and you are the model. Write into `replies.yaml` what the model
-says in each step: first which tool it uses, and at the end its answer.
+says in each step: first which tool it uses, and at the end its answer. Put an answer with a comma in
+quotes.
 
 ```yaml
 - {tool: convert, input: {length: 3, unit: foot}}
@@ -156,7 +167,7 @@ gives the reason. The log of the site has only its kind, because a reason can co
 wrote.
 
 In a trial, `catalog_search` finds only four invented datasets. Their order says nothing about the
-real search.
+real search. The time is that of Taiwan.
 
 ### Ask the real model
 
@@ -258,6 +269,7 @@ class Careful(Agent):
 | `language` | `zh` if the message is mostly Chinese, otherwise `en` |
 | `reply` | What the model wrote |
 | `previous` | The message before, if an agent answered it. Otherwise it is empty. |
+| `now` | The day and the time where the visitor is, as in `Friday 2026-12-25 14:30 (Asia/Taipei)` |
 | `steps` | Each use of a tool, with `tool`, `input`, and `result` or `error`. A `Table` is a `dict` with `columns` and `rows`, and a `List` is one with `items`. |
 
 ## Build a flow of your own

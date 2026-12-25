@@ -19,9 +19,11 @@ import logging
 import sys
 import time
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import chdir, contextmanager
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import yaml
@@ -47,6 +49,7 @@ from depositarai.api.conversation.wire.agent_settings import (
 )
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.schemas import QueryContext
 from depositarai.api.shared import setup_faults
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
@@ -115,9 +118,24 @@ def _check_name(name, known):
         raise SettingsError(f"{name} is none of these: {names}")
 
 
+def _read_replies(path):
+    """:raises SettingsError: if a comma has cut an answer into two."""
+    replies = _read_yaml(path, list)
+    for number, reply in enumerate(replies, 1):
+        if type(reply) is dict and "answer" in reply and len(reply) > 1:
+            raise SettingsError(
+                f"{path}: reply {number}: an answer has nothing beside it. "
+                "Put a text with a comma in quotes"
+            )
+    return replies
+
+
 def _request(message, agent=None):
+    # The page sends the clock and the zone of the visitor.
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    context = QueryContext(reference_time=now, timezone="Asia/Taipei")
     try:
-        return TurnRequest(query=message, agent=agent)
+        return TurnRequest(query=message, agent=agent, context=context)
     except ValidationError:
         raise SettingsError(
             f"a message has 1 to {MAX_QUERY_CHARS} visible characters: "
@@ -182,7 +200,7 @@ def ask(extensions, message, agent, replies):
         extensions = replace(extensions, chooser="visitor")
     elif extensions.chooser == "visitor":
         raise SettingsError("name an agent with --agent, as the visitor does")
-    models = Trial(_read_yaml(replies, list) if replies else None)
+    models = Trial(_read_replies(replies) if replies else None)
     engine = ConversationEngine(_SITE, models, extensions=extensions)
     reply = asyncio.run(engine.turn(_request(message, agent), "try"))
     if reply.answer:
@@ -271,6 +289,11 @@ def _move(services, at):
         services[name].address = address
 
 
+def _path(text):
+    # The code of the operator runs in another folder.
+    return Path(text).absolute()
+
+
 def _parser():
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -287,9 +310,10 @@ def _parser():
         command = commands.add_parser(name)
         command.set_defaults(at=[])
         if name != "mcp":
-            command.add_argument("file", type=Path)
+            command.add_argument("file", type=_path)
         for other in others:
-            command.add_argument(other)
+            kind = _path if other == "messages" else str
+            command.add_argument(other, type=kind)
         if name in {"tool", "ask", "mcp"}:
             command.add_argument(
                 "--at",
@@ -300,7 +324,7 @@ def _parser():
         if name == "ask":
             command.add_argument("--agent", help="skip the choice")
             command.add_argument(
-                "--replies", type=Path, help="what the model says, as YAML"
+                "--replies", type=_path, help="what the model says, as YAML"
             )
     return parser
 
@@ -332,15 +356,19 @@ def _show_setup_faults():
 
 
 @contextmanager
-def _packages_of_the_site():
-    """Let the code of the operator find no more packages than on the site."""
+def _as_on_the_site():
+    """Let the code of the operator find no more than it has on the site.
+
+    That is no other package, and no file of the folder without its path.
+    """
     names = [name for name in NOT_ON_THE_SITE if name in sys.modules]
     before = {name: sys.modules[name] for name in names}
     # Python refuses to import such a name.
     hidden: dict[str, Any] = dict.fromkeys(NOT_ON_THE_SITE)
     sys.modules.update(hidden)
     try:
-        yield
+        with TemporaryDirectory() as empty, chdir(empty):
+            yield
     finally:
         for name in NOT_ON_THE_SITE:
             del sys.modules[name]
@@ -362,7 +390,7 @@ def _run(options):
         return try_tool(extensions, options.name, options.input)
     if options.command == "ask":
         return ask(extensions, options.message, options.agent, options.replies)
-    return choose(extensions, Path(options.messages))
+    return choose(extensions, options.messages)
 
 
 def main(arguments=None):
@@ -372,7 +400,7 @@ def main(arguments=None):
         parser.error("--replies needs --agent")
     _show_setup_faults()
     try:
-        with _packages_of_the_site():
+        with _as_on_the_site():
             return _run(options)
     except SettingsError as error:
         for mistake in error.mistakes:

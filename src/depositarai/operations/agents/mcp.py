@@ -65,7 +65,8 @@ def ask_for_tools(address, key):
 
 def as_settings(name, service, tools):
     """Return the text for the settings file."""
-    text = _START + _yaml({"services": {name: service}}) + "tools:\n"
+    # Nobody should have to read a name that goes on in the next line.
+    text = _START + _yaml({"services": {name: service}}, 1000) + "tools:\n"
     taken = {CATALOG_SEARCH}
     for tool in tools:
         try:
@@ -92,13 +93,13 @@ def _remark(text):
     return f"  # {_short(text, 300)}\n"
 
 
-def _yaml(value):
+def _yaml(value, width=88):
     return yaml.safe_dump(
         value,
         allow_unicode=True,
         default_flow_style=None,
         sort_keys=False,
-        width=88,
+        width=width,
     )
 
 
