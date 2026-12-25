@@ -586,7 +586,13 @@ def test_the_copy_says_how_often_a_field_has_a_value(folder, snapshot, capsys):
             source.MetadataSourceError(
                 "too many", code="source_record_invalid"
             ),
-            "source_record_invalid. Too many invalid records",
+            "source_record_invalid. Check for a missing ID",
+        ),
+        (
+            source.MetadataSourceError(
+                "too many", code="source_catalog_too_large"
+            ),
+            "source_catalog_too_large. Set site.filter",
         ),
     ],
 )

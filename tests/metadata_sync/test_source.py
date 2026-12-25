@@ -688,10 +688,21 @@ class CollectTests(unittest.TestCase):
                 self.assertEqual("source_page_invalid", caught.exception.code)
                 self.assertEqual([(None, 1, 10)], self.calls)
 
+    def test_large_catalog_names_the_setting_in_the_failure_receipt(self):
+        page = {"count": 10001, "results": [dataset()]}
+        with self.assertRaisesRegex(
+            source.MetadataSourceError, "10001.*site.filter.*10000"
+        ) as caught:
+            self.collect([page])
+        failure = sync.failure_diagnostic(caught.exception)
+        self.assertEqual("source_catalog_too_large", failure["error_code"])
+        self.assertIn("site.filter", failure["error_description"])
+        self.assertIn("10000", failure["error_description"])
+
     def test_invalid_count_and_results_refuse_before_normalization(self):
         pages = [
             {"count": count, "results": [dataset()]}
-            for count in (True, False, -1, 10001, 1.0, "1", None)
+            for count in (True, False, -1, 1.0, "1", None)
         ]
         pages.extend(
             {"count": 1, "results": items}

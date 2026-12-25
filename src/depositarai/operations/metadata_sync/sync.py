@@ -69,6 +69,9 @@ ONLINE_CONSISTENCY = frozenset(
 )
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 FAILURE_DESCRIPTIONS = {
+    "source_catalog_too_large": (
+        f"Set site.filter to select at most {policy.MAX_ROWS} datasets."
+    ),
     "timeout": "Metadata download timed out or the sync budget expired.",
     "source_incomplete": "The source page was incomplete or oversized.",
     "source_page_missing": "An empty source page reported remaining datasets.",
@@ -83,7 +86,10 @@ FAILURE_DESCRIPTIONS = {
     "source_json_invalid": "The source response failed strict JSON decoding.",
     "source_action_failed": "The source action did not report success.",
     "source_page_invalid": "The source result was not a page object.",
-    "source_record_invalid": "Too many invalid records, or one without an ID.",
+    "source_record_invalid": (
+        "Check for a missing ID, a non-public record or too many refusals. "
+        "See the refusal counts and check site.types and site.fields."
+    ),
     "source_id_order": "Source dataset IDs repeated or were out of order.",
     "source_snapshot_limit": "The source snapshot exceeded a dataset limit.",
     "source_invalid": "The source response failed validation.",

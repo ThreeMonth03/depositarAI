@@ -375,9 +375,15 @@ def _page_items(page, rows):
             "CKAN returned an invalid page", code="source_page_invalid"
         )
     count, items = page.get("count"), page.get("results")
+    if type(count) is int and count > policy.MAX_ROWS:
+        raise MetadataSourceError(
+            f"CKAN returned {count} datasets. Set site.filter to select "
+            f"at most {policy.MAX_ROWS}.",
+            code="source_catalog_too_large",
+        )
     if (
         type(count) is not int
-        or not 0 <= count <= policy.MAX_ROWS
+        or count < 0
         or not isinstance(items, list)
         or len(items) > min(count, rows)
     ):
@@ -532,7 +538,9 @@ def _scan(fetch, deadline, rows, seen, skipped):
         )
     if len(skipped) > max(5, len(seen) // 50):
         raise MetadataSourceError(
-            "too many invalid CKAN records", code="source_record_invalid"
+            "Too many invalid CKAN records. Check site.types, site.fields "
+            "and the refusal counts.",
+            code="source_record_invalid",
         )
     if not records:
         raise MetadataSourceError(
