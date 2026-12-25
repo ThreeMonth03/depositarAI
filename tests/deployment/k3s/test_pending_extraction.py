@@ -827,8 +827,9 @@ def test_newest_instant_goes_first(older, newer, renamed):
 def test_only_suspicious_old_results_wait_for_the_new_reader():
     today = date(2026, 12, 15)
     files = entries(
-        [file_entry(n, format="CSV") for n in range(1, 5)],
+        [file_entry(n, format="CSV") for n in range(1, 4)],
         [file_entry(5), file_entry(6)],
+        [file_entry(4, format="CSV")],
     )
     texts = {
         "dataset-0": [

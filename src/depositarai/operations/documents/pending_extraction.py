@@ -541,7 +541,9 @@ class PendingExtraction:
     def _write_down(self, identifier: str, fingerprint: str, reread: bool):
         """Count a try before it starts, in case it ends this program."""
         before = self.memory["tried"].get(identifier, {})
-        again = before.get("reader_version", 1) == READER_VERSION
+        again = (
+            bool(before) and before.get("reader_version", 1) == READER_VERSION
+        )
         if before.get("status") == "failed" and not reread:
             again = True
         self.memory["tried"][identifier] = {
