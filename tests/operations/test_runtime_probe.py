@@ -277,6 +277,7 @@ class RuntimeProbeTests(unittest.TestCase):
     def test_wrong_context_resident_digest_duplicate_and_metrics_block(self):
         for field, invalid in (
             ("ctx", 8192),
+            ("ctx", 32768),
             ("ps_digest", "a" * 64),
             ("duplicate_resident", True),
             ("size", True),

@@ -756,6 +756,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         for fault in (
             lambda value: value.pop("_shards"),
             lambda value: value["_shards"].update(successful=0),
+            lambda value: value["_shards"].update(total=2, successful=1),
             lambda value: value["_shards"].update(failed=1),
             lambda value: value["_shards"].update(failed=False),
             lambda value: value["hits"]["hits"].pop(),

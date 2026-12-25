@@ -429,6 +429,7 @@ class OperatorTransportTests(unittest.TestCase):
             Response(headers={"Content-Length": "-1"}),
             Response(headers={"Content-Length": "100000000"}),
             Response(headers={"Content-Length": "1"}),
+            Response(headers={"Content-Length": "24"}),
             Response(headers={"Content-Type": "text/html"}),
             Response(b"[]"),
             Response(b'{"key":1,"key":2}'),
@@ -445,7 +446,7 @@ class OperatorTransportTests(unittest.TestCase):
             ):
                 self.request()
             self.assertEqual(1, response.close_count)
-        self.assertEqual(10, self.connection.finish.call_count)
+        self.assertEqual(11, self.connection.finish.call_count)
 
     def test_output_and_request_caps_even_without_length(self):
         self.response = Response(b" " * 50)
