@@ -1195,12 +1195,32 @@ def check_place(place, mention, state):
         assert getattr(state, mention.field) is None
 
 
+@example(
+    (
+        SearchState(),
+        (Mention("time", "2015到2020年", ("2015", "2020")),),
+        {"1": "topic"},
+        "八掌溪淤沙2015到2020年",
+        "new_search",
+    )
+)
 @EXAMPLES
 @given(turns())
 def test_every_mention_has_exactly_one_place(turn):
+    """Check the same generated turn from the reply and state sides."""
     state, mentions, roles, topic, kind = turn
     applied = apply_roles(state, mentions, roles, topic, kind)
-    slots = {str(n): mention for n, mention in enumerate(mentions, 1)}
+    check_placements(turn, applied)
+    check_visible(state, mentions, applied)
+    check_state_from_placements(turn, applied)
+    check_only_requested_values(turn, applied.state)
+    check_wording(turn, applied)
+    check_new_topic(turn, applied)
+
+
+def check_placements(turn, applied):
+    state, mentions, roles, topic, _ = turn
+    slots = numbered(mentions)
     assert applied.placed.keys() == slots.keys()
     left_out = [
         mention
@@ -1290,26 +1310,6 @@ def test_a_name_that_is_also_a_filter_needs_no_notice():
     assert (applied.notices, applied.named) == ((), ())
 
 
-@example(
-    (
-        SearchState(),
-        (Mention("time", "2015到2020年", ("2015", "2020")),),
-        {"1": "topic"},
-        "八掌溪淤沙2015到2020年",
-        "new_search",
-    )
-)
-@EXAMPLES
-@given(turns())
-def test_every_numbered_mention_is_visible(turn):
-    """This says nothing about words that no reader numbers.
-
-    In 二〇一五到二〇二〇年, only the second year has a number.
-    """
-    state, mentions, *reply = turn
-    check_visible(state, mentions, apply_roles(state, mentions, *reply))
-
-
 @st.composite
 def messages(draw):
     """Write a message and answer it as the schema permits."""
@@ -1347,11 +1347,8 @@ def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
     check_visible(state, mentions, applied)
 
 
-@EXAMPLES
-@given(turns())
-def test_state_follows_from_the_placed_mentions_alone(turn):
+def check_state_from_placements(turn, applied):
     state, mentions, roles, topic, kind = turn
-    applied = apply_roles(state, mentions, roles, topic, kind)
     kept = {n: r for n, r in roles.items() if applied.placed[n] != "notice"}
     # Without its role, a name would take the one of the area's other name.
     slots = numbered(mentions)
@@ -1377,11 +1374,8 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
             assert held(applied.state, field) == held(base, field)
 
 
-@EXAMPLES
-@given(turns())
-def test_no_value_appears_that_a_role_did_not_ask_for(turn):
-    state, mentions, roles, topic, kind = turn
-    after = apply_roles(state, mentions, roles, topic, kind).state
+def check_only_requested_values(turn, after):
+    state, mentions, roles, _, _ = turn
     asked = {"include": set(), "exclude": set()}
     for number, mention in enumerate(mentions, 1):
         role = roles.get(str(number))
@@ -1395,11 +1389,8 @@ def test_no_value_appears_that_a_role_did_not_ask_for(turn):
             assert now <= before | values
 
 
-@EXAMPLES
-@given(turns())
-def test_no_role_inverts_the_wording(turn):
-    state, mentions, roles, topic, kind = turn
-    applied = apply_roles(state, mentions, roles, topic, kind)
+def check_wording(turn, applied):
+    _, mentions, roles, _, _ = turn
     permitted = {
         "exclude": {"exclude", "remove"},
         "remove": {"remove"},
@@ -1416,16 +1407,13 @@ def test_no_role_inverts_the_wording(turn):
             assert role in permitted[mention.cue]
 
 
-@EXAMPLES
-@given(turns())
-def test_new_topic_repeats_no_condition(turn):
-    state, mentions, roles, topic, kind = turn
-    applied = apply_roles(state, mentions, roles, topic, kind)
+def check_new_topic(turn, applied):
+    state, mentions, roles, topic, _ = turn
     if applied.state.topic in {"", state.topic}:
         return
     kept = [
         mention.text
-        for mention, role in zip(mentions, map(str, range(1, 9)))
+        for role, mention in numbered(mentions).items()
         if roles.get(role) == "topic"
     ]
     for number, mention in enumerate(mentions, 1):
