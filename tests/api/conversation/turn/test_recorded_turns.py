@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from depositarai.api.conversation import engine
+from depositarai.api.conversation import actions
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import (
@@ -149,7 +149,7 @@ def _replay(case: dict[str, Any], tmp_path: Path, refresh: bool):
             "depositarai.api.conversation.execute.periods.sealed_bundle",
             return_value=browse_bundle(),
         ),
-        patch.object(engine, "apply_roles", wraps=apply_roles) as commit,
+        patch.object(actions, "apply_roles", wraps=apply_roles) as commit,
     ):
         result = asyncio.run(
             ConversationEngine(settings, backend).turn(request, "recorded")

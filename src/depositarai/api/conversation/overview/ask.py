@@ -1,11 +1,17 @@
 """Ask a model what each useful dataset holds."""
 
+import asyncio
 import json
+import logging
 import time
 from collections.abc import Mapping, Sequence
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, NamedTuple
 
+from depositarai.api.conversation.agents.load import default_summary
+from depositarai.api.conversation.flow import Piece, PlacedPiece, run
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
@@ -16,7 +22,7 @@ from depositarai.serialization import strict_json
 from depositarai.site import SITE
 
 from .evidence import require_eligible, select_datasets
-from .reply import worker_reply
+from .reply import WorkerReply
 from .sentences import (
     MAX_EXPLANATION_CHARS,
     MAX_SENTENCES,
@@ -27,6 +33,7 @@ from .sentences import (
 # The model's context holds this much, also in Chinese, with room for the
 # prompt and the answer. A real request needs a third of it.
 MAX_INPUT_BYTES = 32 * 1024
+LOGGER = logging.getLogger(__name__)
 
 _PROMPT = """\
 You help people choose datasets on {site}, a public research data
@@ -141,56 +148,127 @@ def _shortened(value: Any, limit: int):
     return value
 
 
+@dataclass
+class Summary:
+    request: OverviewRequest
+    settings: Settings
+    planner: AnswerModelClient | None
+    timing: dict[str, float] = field(default_factory=dict)
+    step: str = ""
+    failure: str = ""
+
+    def records(self, request: OverviewRequest):
+        if request.catalog_manifest_sha256 != self.settings.manifest_sha256:
+            raise ValueError("overview catalog mismatch")
+        return select_datasets(
+            request.dataset_ids, sealed_bundle(self.settings), self.settings
+        )
+
+    def check_eligibility(self):
+        require_eligible(self.request.dataset_ids, self.settings)
+
+    def drafts(self, result: Mapping[str, Any]):
+        return draft(result)
+
+
+class Records(NamedTuple):
+    request: OverviewRequest
+    datasets: list[dict[str, Any]]
+
+
+class Drafts(NamedTuple):
+    records: Records
+    result: Mapping[str, Any]
+
+
 def generate(
     payload: Mapping[str, Any],
     planner: AnswerModelClient | None = None,
     settings: Settings | None = None,
+    *,
+    steps: dict[str, PlacedPiece] | None = None,
 ):
-    """Return checked sentences and elapsed milliseconds for one request."""
+    """Run the summary inside the backend worker's single deadline."""
     request = OverviewRequest.model_validate(payload)
-    settings = settings or Settings.from_environment()
-    english = request.output_language == "en"
-    tick = time.perf_counter()
-    if request.catalog_manifest_sha256 != settings.manifest_sha256:
-        raise ValueError("overview catalog mismatch")
-    datasets = select_datasets(
-        request.dataset_ids, sealed_bundle(settings), settings
-    )
-    timing = {"overview_metadata": _elapsed(tick)}
-
-    planner = planner or AnswerModelClient(
-        ModelTransport("summary", keep_alive=-1)
-    )
-    result = measure_model_call(
-        "conversation_overview",
-        planner.generate,
-        prompt(english=english),
-        model_input(request.query, datasets),
-        schema(len(datasets)),
-        think="low",
-    )
-    if result["status"] != "ok":
-        return worker_reply("unavailable", timing)
-
-    tick = time.perf_counter()
-    sentences, counts = checked_sentences(
-        draft(result),
-        datasets,
-        request.query,
-        english=english,
-        follow_up=request.submitted_query,
-        confirmed_sources=request.confirmed_sources,
-    )
-    status = "ok" if sentences else "none"
+    turn = Summary(request, settings or Settings.from_environment(), planner)
     try:
-        require_eligible(request.dataset_ids, settings)
-    except EligibilityError:
-        status, sentences = "unavailable", []
-    timing["overview_check"] = _elapsed(tick)
-    return {
-        **worker_reply(status, timing, sentences, result["model_http_ms"]),
-        "sentence_counts": counts,
-    }
+        reply = asyncio.run(run(steps or default_summary(), turn))
+    except Exception as error:
+        if turn.failure:
+            LOGGER.warning(
+                "overview_failed step=%s kind=%s %s",
+                turn.step,
+                type(error).__name__,
+                turn.failure,
+            )
+            raise BackendFailure("backend unavailable") from None
+        raise
+    assert isinstance(reply, WorkerReply)
+    return dict(reply)
+
+
+class CollectRecords(Piece):
+    Input = OverviewRequest
+    Output: ClassVar = {"records": Records}
+
+    async def run(self, turn: Summary, value: OverviewRequest):
+        tick = time.perf_counter()
+        records = turn.records(value)
+        turn.timing["overview_metadata"] = _elapsed(tick)
+        return "records", Records(value, records)
+
+
+class WriteDrafts(Piece):
+    Input = Records
+    Output: ClassVar = {"incomplete": WorkerReply, "drafts": Drafts}
+    possible_models = ("summary",)
+
+    async def run(self, turn: Summary, value: Records):
+        request = value.request
+        planner = turn.planner or AnswerModelClient(
+            ModelTransport("summary", keep_alive=-1)
+        )
+        result = measure_model_call(
+            "conversation_overview",
+            planner.generate,
+            prompt(english=request.output_language == "en"),
+            model_input(request.query, value.datasets),
+            schema(len(value.datasets)),
+            think="low",
+        )
+        if result["status"] != "ok":
+            return "incomplete", WorkerReply("unavailable", turn.timing)
+        return "drafts", Drafts(value, result)
+
+
+class CheckSentences(Piece):
+    Input = Drafts
+    Output: ClassVar = {"reply": WorkerReply}
+
+    async def run(self, turn: Summary, value: Drafts):
+        tick = time.perf_counter()
+        request = value.records.request
+        sentences, counts = checked_sentences(
+            turn.drafts(value.result),
+            value.records.datasets,
+            request.query,
+            english=request.output_language == "en",
+            follow_up=request.submitted_query,
+            confirmed_sources=request.confirmed_sources,
+        )
+        status = "ok" if sentences else "none"
+        try:
+            turn.check_eligibility()
+        except EligibilityError:
+            status, sentences = "unavailable", []
+        turn.timing["overview_check"] = _elapsed(tick)
+        return "reply", WorkerReply(
+            status,
+            turn.timing,
+            sentences,
+            value.result["model_http_ms"],
+            counts,
+        )
 
 
 def _elapsed(tick: float):

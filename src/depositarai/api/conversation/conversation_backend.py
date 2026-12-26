@@ -12,6 +12,7 @@ from depositarai.ollama import AnswerModelClient
 
 from . import catalog_answers, file_quotes, second_opinion, translation
 from .agents import ask as agents
+from .flow import PlacedPiece
 from .overview import ask as overview
 from .turn.ask import PlannerRequest, generate
 
@@ -41,6 +42,7 @@ MODEL_TASKS = {
 
 class ConversationBackend(RetrievalBackend):
     operations = RetrievalBackend.operations | MODEL_TASKS.keys()
+    summary: dict[str, PlacedPiece] | None = None
 
     def __init__(self, *, settings: Settings | None = None, **kwargs: Any):
         super().__init__(**kwargs)
@@ -50,6 +52,8 @@ class ConversationBackend(RetrievalBackend):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
         if task := MODEL_TASKS.get(operation):
+            if task is overview.generate:
+                return overview.generate(payload, steps=self.summary)
             return task(payload)
         settings = self._settings or Settings.from_environment()
         return retrieval_run(operation, payload, settings)

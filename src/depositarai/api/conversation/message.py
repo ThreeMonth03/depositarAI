@@ -1,0 +1,268 @@
+"""Read the message, check its subject and let an agent answer."""
+
+import asyncio
+import logging
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import ClassVar, NamedTuple
+
+from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.backend import (
+    BackendFailure,
+    observe_stage,
+)
+from depositarai.api.shared.model_service import checked_by_answer_model
+from depositarai.api.shared.stages import Action, record_planning, stage_status
+
+from . import catalog_answers, scope, second_opinion
+from .agents import answer as agents
+from .agents.catalog_search import SEARCH_MODELS
+from .context import Request, TurnContext
+from .flow import Piece
+from .turn.mentions import (
+    Mention,
+    committed_year,
+    only_conditions,
+    read_mentions,
+)
+from .turn.roles import (
+    KINDS,
+    OVERRULED_KINDS,
+)
+from .wire.condition_edits import (
+    ConditionEditRequest,
+)
+from .wire.public_replies import MESSAGES
+from .wire.turn_replies import TurnResponse
+from .wire.types import SearchState, TurnRequest
+
+LOGGER = logging.getLogger(__name__)
+
+
+class Read(NamedTuple):
+    state: SearchState
+    mentions: tuple[Mention, ...]
+    edits_only: bool
+
+
+class Judged(NamedTuple):
+    """Carry the permitted plans. An empty list allows only an agent reply."""
+
+    read: Read
+    allowed_kinds: Sequence[str]
+    exact_ids: Sequence[str] = ()
+    # If the planner fails, keep the original refusal of an overruled check.
+    fallback: str | None = None
+
+
+class Dispatch(Piece):
+    """Distinguish a message from an edit in the condition row."""
+
+    Input = Request
+    Output: ClassVar[dict[str, type]] = {
+        "message": TurnRequest,
+        "edit": ConditionEditRequest,
+    }
+
+    async def run(self, turn: TurnContext, value: Request):
+        if isinstance(value, ConditionEditRequest):
+            return "edit", value
+        return "message", value
+
+
+class ReadMessage(Piece):
+    """Find conditions in the words and on the map."""
+
+    Input = TurnRequest
+    Output: ClassVar[dict[str, type]] = {"read": Read}
+
+    async def run(self, turn: TurnContext[TurnRequest], value: TurnRequest):
+        turn.use_message(value)
+        state = value.state
+        if value.map_area:
+            state = state.with_place(value.map_area, source="map")
+        with observe_stage("Read"):
+            mentions = self._read(turn, value, state)
+        return "read", Read(
+            state, mentions, only_conditions(value.query, mentions)
+        )
+
+    def _read(
+        self,
+        turn: TurnContext[TurnRequest],
+        request: TurnRequest,
+        state: SearchState,
+    ):
+        clock = request.context.model_dump() if request.context else None
+        mentions = read_mentions(
+            request.query, clock, committed_year(state.time)
+        )
+        found = [
+            name
+            for name, present in (
+                ("text", True),
+                ("map_area", request.map_area),
+                ("language", any(m.field == "language" for m in mentions)),
+                ("date", any(m.field == "time" for m in mentions)),
+            )
+            if present
+        ]
+        record_planning("Read", found)
+        return tuple(self._applicable(turn, m) for m in mentions)
+
+    def _applicable(self, turn: TurnContext, mention: Mention):
+        """Keep only the words if the catalog has no data for the condition."""
+        if mention.cue in {"any", "keep"}:
+            return mention
+        if (
+            mention.field == "place"
+            and not turn.retrieval.facets.supports_place
+        ):
+            return _without_area(mention)
+        if mention.field in turn.retrieval.facets.empty_choices:
+            return replace(mention, field="other", values=())
+        return mention
+
+
+class JudgeMessage(Piece):
+    """Decide what the message may ask for."""
+
+    Input = Read
+    Output: ClassVar[dict[str, type]] = {
+        "judged": Judged,
+        "refused": TurnResponse,
+    }
+
+    def __init__(self):
+        self._answer_only = checked_by_answer_model()
+        self.possible_models = (
+            ("answer",) if self._answer_only else ("scope", "answer")
+        )
+
+    async def run(self, turn: TurnContext[TurnRequest], value: Read):
+        decision = await self._judge(turn, value)
+        if isinstance(decision, TurnResponse):
+            return "refused", decision
+        turn.let_through = bool(decision.allowed_kinds)
+        return "judged", decision
+
+    async def _judge(self, turn: TurnContext[TurnRequest], read: Read):
+        """End final refusals here and limit what the planner may do."""
+        ask = self._ask_answer_model if self._answer_only else self._ask_both
+        # Keep partial evidence if the other model fails.
+        opinion, verdict = await ask(turn)
+        if verdict is None:
+            return rejected(turn, opinion)
+        turn.verdicts["scope_verdict"] = refusal = verdict.decision
+        if refusal == "search":
+            return Judged(read, KINDS, verdict.exact_ids)
+        # A short follow-up such as 2016 年呢 can look out of scope.
+        if read.edits_only and refusal == "out_of_scope":
+            return Judged(read, KINDS, fallback=refusal)
+        if opinion is None:
+            opinion = await self._second_opinion(turn)
+        if opinion == "distress":
+            return rejected(turn, opinion)
+        if not opinion and not verdict.final:
+            stage_status("Check", "failed")
+        # The user can search anyway for what is only off topic.
+        if opinion == "data" and not verdict.final:
+            return Judged(read, OVERRULED_KINDS, fallback=refusal)
+        if opinion == "forbidden" or refusal == "unsafe":
+            return rejected(turn, "unsafe")
+        return Judged(read, ())
+
+    async def _ask_both(self, turn: TurnContext[TurnRequest]):
+        """Ask both models at once. Distress needs no verdict on the scope."""
+        request = turn.request
+        if request.scope_override:
+            return None, await scope.classify(request, turn.call)
+        scoped = asyncio.ensure_future(scope.classify(request, turn.call))
+        # Read an unused failure, which asyncio would report.
+        scoped.add_done_callback(lambda t: t.cancelled() or t.exception())
+        try:
+            opinion = await self._second_opinion(turn)
+            return opinion, None if opinion == "distress" else await scoped
+        finally:
+            scoped.cancel()
+
+    async def _ask_answer_model(self, turn: TurnContext[TurnRequest]):
+        """Let the answer model decide alone.
+
+        :raises BackendFailure: without a usable answer, because nobody else
+            checks the message.
+        """
+        request = turn.request
+        if request.scope_override:
+            return None, scope.Verdict(decision="search")
+        with observe_stage("Check"):
+            opinion = await self._second_opinion(turn, scope.SCOPE_TIMEOUT_S)
+            if not opinion:
+                raise BackendFailure("nobody has checked the message")
+        if opinion == "distress":
+            return opinion, None
+        ids = await catalog_answers.named(turn.settings, request.query)
+        # An ID alone can look like a text without a meaning.
+        decision = "search" if ids and opinion == "nothing" else ""
+        verdict = scope.corrected(
+            request,
+            scope.Verdict(decision=decision or scope.DECISIONS[opinion]),
+        )
+        if verdict.decision == "search":
+            verdict = scope.Verdict(decision="search", exact_ids=ids)
+        return opinion, verdict
+
+    async def _second_opinion(
+        self,
+        turn: TurnContext[TurnRequest],
+        timeout: float = second_opinion.SECOND_OPINION_TIMEOUT_S,
+    ) -> str:
+        """Ask the planner model about a message; no answer gives ""."""
+        request = turn.request
+        turn.verdicts["second_opinion"] = "failed"
+        try:
+            opinion = await second_opinion.asks_for(
+                request, turn.call, timeout
+            )
+        except (BackendFailure, Busy, TimeoutError, ValueError) as error:
+            LOGGER.warning(
+                "conversation_second_opinion_failed request_id=%s kind=%s",
+                turn.request_id,
+                type(error).__name__,
+            )
+            return ""
+        turn.verdicts["second_opinion"] = opinion
+        return opinion
+
+
+class AskAgents(Piece):
+    """Offer a harmless message to the operator's agents."""
+
+    Input = Judged
+    Output: ClassVar[dict[str, type]] = {
+        "answered": TurnResponse,
+        "search": Judged,
+    }
+    possible_models = ("answer", *SEARCH_MODELS)
+
+    async def run(self, turn: TurnContext[TurnRequest], value: Judged):
+        assert turn.extensions is not None
+        if reply := await agents.answer(
+            turn, turn.extensions, value.read.edits_only
+        ):
+            return "answered", reply
+        return "search", value
+
+
+def _without_area(mention: Mention):
+    """Leave only the name of a place, and whether the user rejects it."""
+    cue = "" if mention.cue in {"only", "nearby"} else mention.cue
+    return replace(mention, values=(), cue=cue if mention.values else "nearby")
+
+
+def rejected(turn: TurnContext, decision: str | None):
+    if turn.let_through is None:
+        turn.let_through = False
+    reason = decision if decision in {"unsafe", "distress"} else "off_topic"
+    record_planning("Check", {"action": Action.REJECT, "fields": []})
+    return turn.response("rejected", MESSAGES[reason], reason=reason)

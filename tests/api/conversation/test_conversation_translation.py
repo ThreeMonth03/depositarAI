@@ -13,9 +13,9 @@ from depositarai.api.conversation import translation
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
-from depositarai.api.conversation.engine import (
+from depositarai.api.conversation.execute.search import (
     TRANSLATION_DEADLINE_S,
-    ConversationEngine,
+    topic_forms,
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.admission import (
@@ -82,10 +82,13 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     self.assertEqual(503, self.send(query=query).status_code)
             with self.subTest(query=query, error="validation"):
                 with patch(
-                    "depositarai.api.conversation.engine.checked_forms",
+                    "depositarai.api.conversation.execute.search.checked_forms",
                     side_effect=AttributeError("fixture programming error"),
                 ):
-                    self.assertEqual(500, self.send(query=query).status_code)
+                    with self.assertLogs(level="WARNING") as logs:
+                        reply = self.send(query=query)
+                self.assertEqual(503, reply.status_code)
+                self.assertIn("kind=AttributeError", "".join(logs.output))
 
     def test_english_topic_ranks_chinese_metadata_with_its_chinese_topic(
         self,
@@ -489,12 +492,10 @@ class ChineseTopicTests(unittest.TestCase):
 
 
 def test_topic_translation_propagates_cancellation():
-    engine = Mock()
     call = AsyncMock(side_effect=asyncio.CancelledError)
+    turn = Mock(session=None, call=call)
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(
-            ConversationEngine.topic_forms(engine, "reef", call, "r", None)
-        )
+        asyncio.run(topic_forms(turn, "reef"))
 
 
 class TranslationWorkerTests(unittest.TestCase):

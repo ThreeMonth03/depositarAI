@@ -550,7 +550,7 @@ def conversation(slot: SearchSlot | None = None):
         if scope["type"] == "lifespan":
             with (
                 patch(
-                    "depositarai.api.conversation.engine.sealed_bundle",
+                    "depositarai.api.conversation.actions.sealed_bundle",
                     return_value=catalog,
                 ),
                 patch(

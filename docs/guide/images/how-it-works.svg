@@ -29,7 +29,7 @@
   <path d="M310 360L350 388" class="arrow"/>
   <rect x="30" y="390" width="200" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
   <text x="130" y="415" class="name">Models</text>
-  <text x="130" y="435" class="note">four, on this machine</text>
+  <text x="130" y="435" class="note">up to four, here or outside</text>
   <rect x="250" y="390" width="200" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
   <text x="350" y="415" class="name">Search index</text>
   <text x="350" y="435" class="note">words and meaning</text>

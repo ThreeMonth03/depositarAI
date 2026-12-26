@@ -21,14 +21,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.agents.load import (
+    extensions_from_environment,
+)
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.flow import run
 from depositarai.api.conversation.overview import ask as overview
-from depositarai.api.conversation.overview.reply import OVERVIEW_DEADLINE_S
-from depositarai.api.conversation.overview.sentences import checked_sentences
+from depositarai.api.conversation.overview.reply import (
+    OVERVIEW_DEADLINE_S,
+    WorkerReply,
+)
+from depositarai.api.conversation.wire.agent_settings import SettingsError
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.results import RANKING
@@ -43,14 +50,14 @@ from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import (
     StageTrace,
     capture_stages,
-    measure_model_call,
+    current_trace,
 )
 from depositarai.catalog.query import normalize_query
-from depositarai.ollama import AnswerModelClient
 from depositarai.scope_classifier import OllamaScopeClassifier
 from depositarai.transport.http import HTTPRequest
 
 NO_CATALOG = "0" * 64
+_SITE = Settings("development", NO_CATALOG, Path("/"), Path("/"))
 # Of eight questions, a good model may miss one.
 MAX_WRONG = 1
 
@@ -183,10 +190,32 @@ class Models(ConversationBackend):
                 payload["query"],
                 initial_turn=payload.get("initial_turn") is True,
             )
-        self.asked[_role(operation)] += 1
         if operation == "conversation_overview":
-            return _summary(**payload)
+            return self._summary(**payload)
+        self.asked[_role(operation)] += 1
         return super().dispatch(operation, payload)
+
+    def _summary(self, question: str, dataset: dict[str, Any], fact: str):
+        steps = self.summary or extensions_from_environment().summary
+        turn = _Example(question, dataset)
+        operation = "conversation_overview"
+        trace = current_trace.get()
+        calls = []
+        try:
+            reply = asyncio.run(run(steps, turn))
+        finally:
+            if trace and (calls := trace.model_calls.get(operation)):
+                self.asked[_role(operation)] += len(calls)
+        assert isinstance(reply, WorkerReply)
+        if reply["status"] == "unavailable":
+            raise ValueError("incomplete summary")
+        if reply["status"] == "none":
+            return False if calls else None
+        texts = [
+            row["text"].replace(dataset["title"], "")
+            for row in reply["sentences"]
+        ]
+        return any(re.search(fact, text, re.IGNORECASE) for text in texts)
 
 
 def _nothing_found(payload: Mapping[str, Any]):
@@ -200,41 +229,36 @@ def _nothing_found(payload: Mapping[str, Any]):
     }
 
 
-def _summary(question: str, dataset: dict[str, Any], fact: str):
-    english = question.isascii()
-    result = measure_model_call(
-        "conversation_overview",
-        AnswerModelClient(ModelTransport("summary", keep_alive=-1)).generate,
-        overview.prompt(english=english),
-        overview.model_input(question, [dataset]),
-        overview.schema(1),
-        think="low",
-    )
-    if result["status"] != "ok":
-        raise ValueError("incomplete summary")
-    fitting = [
-        draft
-        for draft in overview.draft(result)
-        if type(draft) is dict and draft.get("match") != "no"
-    ]
-    shown, _ = checked_sentences(fitting, [dataset], question, english=english)
-    # The site writes the title itself, also when it drops the model's text.
-    texts = [row["text"].replace(dataset["title"], "") for row in shown]
-    return any(re.search(fact, text, re.IGNORECASE) for text in texts)
+class _Example(overview.Summary):
+    """Run the site's steps on the one invented record of this question."""
+
+    def __init__(self, question: str, dataset: dict[str, Any]):
+        request = OverviewRequest(
+            query=question,
+            dataset_ids=["00000000-0000-4000-8000-000000000001"],
+            catalog_manifest_sha256=NO_CATALOG,
+            output_language="en" if question.isascii() else "zh-TW",
+        )
+        super().__init__(request, _SITE, None)
+        self.dataset = dataset
+
+    def records(self, request: OverviewRequest):
+        return [self.dataset]
+
+    def check_eligibility(self):
+        # This record exists only for the question.
+        return None
+
+    def drafts(self, result: Mapping[str, Any]):
+        # A closest match that the model says does not fit cannot pass.
+        return [
+            item
+            for item in super().drafts(result)
+            if type(item) is dict and item.get("match") != "no"
+        ]
 
 
-class _Engine(ConversationEngine):
-    """Remember what the subject check decided, before any other fault."""
-
-    let_through = None
-
-    async def _judge(self, turn: TurnContext[TurnRequest], edits_only: bool):
-        refusal = await super()._judge(turn, edits_only)
-        self.let_through = bool(turn.kinds)
-        return refusal
-
-
-async def ask(question: Question, engine: _Engine, models: Models):
+async def ask(question: Question, engine: ConversationEngine, models: Models):
     """Return what is wrong with the reply to one question, or nothing."""
     reply = await engine.turn(TurnRequest(query=question.text), "check-models")
     summary = False
@@ -250,11 +274,11 @@ async def ask(question: Question, engine: _Engine, models: Models):
             )
     if models.silent:
         silent = " and the ".join(sorted(models.silent))
-        return f"no usable reply from the {silent}"
-    return _fault(question, reply, summary)
+        return f"no usable reply from the {silent}", reply._let_through
+    return _fault(question, reply, summary), reply._let_through
 
 
-def _fault(question: Question, reply: TurnResponse, summary: bool):
+def _fault(question: Question, reply: TurnResponse, summary: bool | None):
     if reply.status not in {"ok", "rejected"}:
         return "no usable reply from the answer model"
     if (reply.status == "ok") != bool(question.topic):
@@ -268,7 +292,7 @@ def _fault(question: Question, reply: TurnResponse, summary: bool):
     for name, value in found.items():
         if value != question.filters.get(name):
             return f"the filter for {name} is wrong"
-    if question.dataset and not summary:
+    if question.dataset and summary is False:
         return "the summary says nothing that the dataset supports"
     return ""
 
@@ -296,23 +320,24 @@ def _tokens(counts: Counter[str]):
 
 def check(numbers: Sequence[int], pause: float = 0):
     """Ask the questions one after the other and print each result."""
-    settings = Settings("development", NO_CATALOG, Path("/"), Path("/"))
+    extensions = extensions_from_environment()
     wrong, judged = 0, []
     for number in numbers:
         if number != numbers[0]:
             time.sleep(pause)
         question, models = QUESTIONS[number - 1], Models()
-        engine = _Engine(settings, models)
+        models.summary = extensions.summary
+        engine = ConversationEngine(_SITE, models, extensions=extensions)
         started = time.monotonic()
         with capture_stages(True, metrics=True) as trace:
-            fault = asyncio.run(ask(question, engine, models))
+            fault, let_through = asyncio.run(ask(question, engine, models))
         elapsed = time.monotonic() - started
         print(f"{number}. {question.text}")
         print(f"   {'Wrong: ' + fault if fault else 'Right'}")
         print(f"   {elapsed:.1f} s; {_used(models, trace)}")
         wrong += bool(fault)
-        if engine.let_through is not None:
-            judged.append((bool(question.topic), engine.let_through))
+        if let_through is not None:
+            judged.append((bool(question.topic), let_through))
     by_whom = " by the answer model" if checked_by_answer_model() else ""
     print(
         f"Subject check{by_whom}: "
@@ -357,7 +382,12 @@ def main(arguments: Sequence[str] | None = None):
         if options.question
         else list(range(1, len(QUESTIONS) + 1))
     )
-    good, words = verdict(len(numbers), check(numbers, options.pause))
+    try:
+        good, words = verdict(len(numbers), check(numbers, options.pause))
+    except SettingsError as error:
+        for mistake in error.mistakes:
+            print(f"wrong: {mistake}")
+        return 1
     print(words)
     return 0 if good else 1
 

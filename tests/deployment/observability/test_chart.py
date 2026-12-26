@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import yaml
 
-from depositarai.api.conversation.engine import PlannerRetry
+from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.http_server.app_events import OverviewOutcome
 from depositarai.operations.shared.paths import repository_root
 

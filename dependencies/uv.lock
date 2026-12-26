@@ -352,6 +352,7 @@ api = [
     { name = "djangorestframework", marker = "python_full_version == '3.13.*'" },
     { name = "idna", marker = "python_full_version == '3.13.*'" },
     { name = "pydantic", marker = "python_full_version == '3.13.*'" },
+    { name = "pyyaml", marker = "python_full_version == '3.13.*'" },
     { name = "uvicorn", marker = "python_full_version == '3.13.*'" },
 ]
 api-test = [
@@ -518,6 +519,7 @@ api = [
     { name = "djangorestframework", marker = "python_full_version == '3.13.*'", specifier = "==3.18.3" },
     { name = "idna", marker = "python_full_version == '3.13.*'", specifier = "==3.22" },
     { name = "pydantic", marker = "python_full_version == '3.13.*'", specifier = "==2.14.4" },
+    { name = "pyyaml", marker = "python_full_version == '3.13.*'", specifier = "==6.0.5" },
     { name = "uvicorn", marker = "python_full_version == '3.13.*'", specifier = "==0.54.0" },
 ]
 api-test = [

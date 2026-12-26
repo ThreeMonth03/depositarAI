@@ -4,10 +4,13 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import call, patch
+
+import pytest
 
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.operations.shared import check_models
@@ -27,6 +30,7 @@ from tests.support.dataset_fixtures import (
 )
 
 # What a good model makes of the questions that ask for data.
+SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 TOPICS = {
     "路燈": "路燈用電量",
     "紫斑蝶": "紫斑蝶數量",
@@ -352,3 +356,76 @@ class CheckTests(ServiceCase):
         for question in check_models.QUESTIONS:
             if question.dataset:
                 self.assertEqual(fields.keys(), question.dataset.keys())
+
+
+def test_the_checker_counts_the_site_judge(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from tests.support.dataset_fixtures import ConversationFixture
+
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv(
+        "SEARCH_API_EXTENSIONS_FILE", str(tmp_path / "extensions.json")
+    )
+    (tmp_path / "extensions.json").write_text("{}")
+    shutil.copy(SITE_FLOW / "judge.py", tmp_path)
+    from depositarai.api.conversation.agents.load import DEFAULT
+
+    (tmp_path / "flow.yaml").write_text(
+        DEFAULT.read_text().replace(
+            "depositarai.api.conversation.message.JudgeMessage", "judge.Refuse"
+        )
+    )
+
+    class Models(ConversationFixture):
+        def __init__(self):
+            super().__init__()
+            self.silent = set()
+            self.asked = {}
+
+    monkeypatch.setattr(check_models, "Models", Models)
+    try:
+        check_models.check([1])
+        assert (
+            "1 of 1 messages judged, 1 refused by mistake"
+            in capsys.readouterr().out
+        )
+    finally:
+        sys.modules.pop("judge", None)
+
+
+def test_checker_runs_a_model_free_summary(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv(
+        "SEARCH_API_EXTENSIONS_FILE", str(tmp_path / "extensions.json")
+    )
+    (tmp_path / "extensions.json").write_text("{}")
+    (tmp_path / "flow.yaml").write_text("""
+summary:
+  - id: skip
+    class: no_summary.Skip
+    next: {reply: end}
+""")
+    shutil.copy(SITE_FLOW / "no_summary.py", tmp_path)
+    models = check_models.Models()
+    question = check_models.QUESTIONS[0]
+    from depositarai.api.conversation.overview import ask
+
+    monkeypatch.setattr(
+        ask, "ModelTransport", lambda *a, **kw: pytest.fail("model call")
+    )
+    try:
+        models.dispatch(
+            "conversation_overview",
+            {
+                "question": question.text,
+                "dataset": question.dataset,
+                "fact": question.fact,
+            },
+        )
+        assert sys.modules["no_summary"].seen == [
+            question.text.replace("，", ",")
+        ]
+        assert not models.asked
+    finally:
+        sys.modules.pop("no_summary", None)

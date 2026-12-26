@@ -620,7 +620,7 @@ class ColleagueSearchTests(unittest.TestCase):
             with (
                 self.subTest(query=query),
                 patch(
-                    "depositarai.api.conversation.engine.sealed_bundle",
+                    "depositarai.api.conversation.actions.sealed_bundle",
                     return_value=SimpleNamespace(condition_metadata=metadata),
                 ),
             ):
@@ -639,7 +639,7 @@ class ColleagueSearchTests(unittest.TestCase):
             "title": "河口水質 - 113年8月",
         }
         with patch(
-            "depositarai.api.conversation.engine.sealed_bundle"
+            "depositarai.api.conversation.actions.sealed_bundle"
         ) as bundle:
             bundle.return_value.condition_metadata = metadata
             reply = self.turn(
@@ -1432,7 +1432,9 @@ class TimedRankingBackend(ConversationFixture):
 
 
 class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
-    async def first_turn(self, *, serial: bool, stall: bool = False):
+    async def first_turn(
+        self, *, serial: bool, stall: bool = False, planner_budget: int = 60
+    ):
         backend = TimedRankingBackend(stall=stall)
         if serial:
             # The serial baseline uses the observed CPU fixture cost per pair.
@@ -1469,6 +1471,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         with (
             batch_mode,
             patch("depositarai.api.conversation.engine.time", backend),
+            patch("depositarai.api.conversation.planning.time", backend),
             patch("depositarai.api.conversation.context.time", backend),
             patch("depositarai.api.retrieval.search_run.time", backend),
             patch("depositarai.api.retrieval.rerank.time", backend),
@@ -1478,6 +1481,10 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
             turn = await engine.turn(
                 TurnRequest(query="找氣候資料", top_k=20), "cold"
             )
+        self.assertEqual(
+            planner_budget,
+            next(t for op, _, t in backend.calls if op == "conversation_plan"),
+        )
         return turn, backend, candidates
 
     @staticmethod
@@ -1488,7 +1495,9 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reranking_uses_the_remaining_turn_budget(self):
         with patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 12):
-            turn, backend, _ = await self.first_turn(serial=False)
+            turn, backend, _ = await self.first_turn(
+                serial=False, planner_budget=5
+            )
         self.assertEqual(turn.search.rerank_status, "applied")
         self.assertAlmostEqual(turn.timing_ms["total"], 11855, places=1)
         timeouts = [t for op, _, t in backend.calls if op == "rerank"]
@@ -1610,6 +1619,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         backend.retrieval["results"] = deepcopy(rows[:6])
         with (
             patch("depositarai.api.conversation.engine.time", fake_time),
+            patch("depositarai.api.conversation.planning.time", fake_time),
             patch("depositarai.api.conversation.context.time", fake_time),
             patch("depositarai.api.retrieval.search_run.time", fake_time),
             patch("depositarai.api.retrieval.rerank.time", fake_time),
@@ -1619,6 +1629,14 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
                 TurnRequest(query="找氣候資料", top_k=6),
                 "first",
                 session=ScoreSession("d" * 64, expiry),
+            )
+            self.assertEqual(
+                60,
+                next(
+                    t
+                    for op, _, t in backend.calls
+                    if op == "conversation_plan"
+                ),
             )
             backend.calls.clear()
             prompt_digest = followup_prompt

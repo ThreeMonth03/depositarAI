@@ -27,7 +27,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-import yaml
 from pydantic import TypeAdapter, ValidationError
 
 from depositarai.api.conversation.agents.answer import (
@@ -37,6 +36,7 @@ from depositarai.api.conversation.agents.answer import (
 )
 from depositarai.api.conversation.agents.load import Extensions, load
 from depositarai.api.conversation.agents.use_tool import use_tool
+from depositarai.api.conversation.agents.yaml_settings import Loader, read_yaml
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.agent_settings import (
@@ -71,7 +71,7 @@ _SITE = Settings("development", NO_CATALOG, Path("/"), Path("/"))
 NOT_ON_THE_SITE = (
     *("asgi_lifespan", "certifi", "httpcore", "httpx", "hypothesis"),
     *("iniconfig", "packaging", "pluggy", "py", "pygments", "pytest"),
-    *("sniffio", "sortedcontainers", "yaml"),
+    *("sniffio", "sortedcontainers"),
 )
 _NO_MODEL = (
     "There is no usable reply from the models. SEARCH_API_ANSWER_API, "
@@ -81,50 +81,13 @@ _NO_MODEL = (
 )
 
 
-class _Loader(yaml.SafeLoader):
-    """Refuse a key that stands twice. YAML would drop the first one."""
-
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False):
-        names = Counter(str(key.value) for key, _ in node.value)
-        for key, _ in reversed(node.value):
-            if names[str(key.value)] > 1:
-                raise SettingsError(
-                    f"line {key.start_mark.line + 1}: {key.value} stands "
-                    "twice. Put everything below the first one"
-                )
-        return super().construct_mapping(node, deep)
-
-
-class _Replies(_Loader):
+class _Replies(Loader):
     """Read a date as the text that a model would send."""
 
 
 _Replies.add_constructor(
     "tag:yaml.org,2002:timestamp", _Replies.construct_scalar
 )
-
-
-def _read_yaml(
-    path: Path,
-    form: type,
-    loader: type[_Loader] = _Loader,
-):
-    """:param form: the Python type that the file has to contain."""
-    try:
-        value: Any = loader(path.read_text(encoding="utf-8")).get_single_data()
-    except (OSError, UnicodeError) as error:
-        raise SettingsError(f"can't read {path}: {error}") from None
-    except yaml.YAMLError as error:
-        mark = getattr(error, "problem_mark", None)
-        line = f"line {mark.line + 1}: " if mark else ""
-        raise SettingsError(
-            f"{path}: {line}this is not YAML. Check the indentation, and put "
-            "a text with a colon or a # in quotes"
-        ) from None
-    if type(value) is not form:
-        expected = "a list" if form is list else "names, each with a colon"
-        raise SettingsError(f"{path}: expected {expected}")
-    return value
 
 
 def _check_name(name: str, known: Iterable[str]):
@@ -135,7 +98,7 @@ def _check_name(name: str, known: Iterable[str]):
 
 def _read_replies(path: Path):
     """:raises SettingsError: if a comma has cut an answer into two."""
-    replies = _read_yaml(path, list, _Replies)
+    replies = read_yaml(path, list, _Replies)
     for number, reply in enumerate(replies, 1):
         if type(reply) is dict and "answer" in reply and len(reply) > 1:
             raise SettingsError(
@@ -256,7 +219,7 @@ def _print_page(display: Table | List | Text):
 
 
 def choose(extensions: Extensions, path: Path):
-    wanted = _read_yaml(path, dict)
+    wanted = read_yaml(path, dict)
     # An operator can measure the model before it may choose on the site.
     extensions = replace(extensions, chooser="model")
     counts = {name: Counter() for name in (*extensions.agents, SEARCH)}
@@ -405,7 +368,7 @@ def _run(options: argparse.Namespace):
         return print_tools(
             options.name, options.address, options.provider, options.at
         )
-    settings = checked_settings(_read_yaml(options.file, dict))
+    settings = checked_settings(read_yaml(options.file, dict))
     _move(settings.services, options.at)
     extensions = with_invented_datasets(load(settings, options.file.parent))
     extensions = replace(extensions, explain=_explain)

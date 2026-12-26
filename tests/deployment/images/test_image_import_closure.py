@@ -9,6 +9,7 @@ import sysconfig
 from pathlib import Path
 
 import pytest
+import yaml
 
 from depositarai.operations import dockerfile, image_recipes
 from depositarai.operations.shared.paths import repository_root
@@ -23,9 +24,10 @@ UNUSED_IMPORTS = {
     }
 }
 # Nothing in the image imports these modules. The API gets them with a whole
-# package. The website can lose its one with the next change of its image.
+# package. show_flow is a program that a developer starts.
 UNUSED_MODULES = {
     "conversation-api": {
+        "depositarai.api.conversation.show_flow",
         "depositarai.catalog.export",
         "depositarai.pinned_directories",
         "depositarai.private_io",
@@ -50,6 +52,17 @@ def _shipped_files() -> dict[str, list[str]]:
 
 
 PYTHON_IMAGES = _shipped_files()
+FLOW_FILE = "src/depositarai/flow.yaml"
+
+
+def _modules_of_the_flow() -> set[str]:
+    """Name the modules that the API loads because of the flow file."""
+    flows = yaml.safe_load((ROOT / FLOW_FILE).read_text(encoding="utf-8"))
+    return {
+        step["class"].rpartition(".")[0]
+        for steps in flows.values()
+        for step in steps
+    }
 
 
 def _entry_module(image: str) -> str:
@@ -173,6 +186,8 @@ def test_image_ships_no_module_that_nothing_imports(image: str):
             )
             used.add(module.rpartition(".")[0])
             shipped.add(module)
+        elif path == FLOW_FILE:
+            used |= _modules_of_the_flow()
     assert shipped - used == UNUSED_MODULES.get(image, set())
 
 

@@ -4,6 +4,7 @@
 # a listed package needs no edit and a new package stays out until listed.
 !src/depositarai/*.py
 !src/depositarai/limits.json
+!src/depositarai/flow.yaml
 !src/depositarai/site.json
 !src/depositarai/api/*.py
 !src/depositarai/api/conversation/*.py

@@ -14,6 +14,7 @@ from depositarai.api.conversation.agents import answer, ask
 from depositarai.operations.agents import cli
 from depositarai.operations.shared.paths import repository_root
 
+SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 SETTINGS = """
 tools:
   measure: {class: my_code.Measure}
@@ -95,7 +96,7 @@ def test_check_names_every_mistake_in_a_line_of_its_own(folder, run):
     ]
 
 
-@pytest.mark.parametrize("package", ["httpx", "yaml"])
+@pytest.mark.parametrize("package", ["httpx", "hypothesis"])
 def test_the_code_finds_no_package_that_the_image_lacks(folder, run, package):
     code = folder / "my_code.py"
     code.write_text(f"import {package}\n{code.read_text()}")
@@ -384,3 +385,48 @@ def test_without_a_model_choose_names_the_settings(folder, run, monkeypatch):
     (folder / "messages.yaml").write_text("search: [ponds]")
     code, shown = run("choose", str(folder / "messages.yaml"))
     assert (code, "SEARCH_API_ANSWER_API" in shown) == (1, True)
+
+
+def test_ask_uses_the_flow_that_check_loaded(folder, run, monkeypatch):
+    monkeypatch.delenv("SEARCH_API_EXTENSIONS_FILE", raising=False)
+    shutil.copy(SITE_FLOW / "hours.py", folder)
+    (folder / "flow.yaml").write_text(
+        "message: [{id: hours, class: hours.Hours, next: {answered: end}}]"
+    )
+    try:
+        assert run("check")[0] == 0
+        assert run("ask", "Opening hours?") == (0, "page: Open\n")
+    finally:
+        sys.modules.pop("hours", None)
+
+
+@pytest.mark.parametrize(
+    ("filename", "contents", "error"),
+    [
+        ("flow.yml", "[]", "use flow.yaml"),
+        ("flow.yaml", "[]", "use the lists message and summary"),
+        ("flow.yaml", "messages: []", "use the lists message and summary"),
+        ("flow.yaml", "message:\n- id: x\n  class: x\n class: y", "line 4"),
+        (
+            "flow.yaml",
+            "message: [{id: x, class: a, 1: x}]",
+            "use only id, class and next",
+        ),
+        (
+            "flow.yaml",
+            "message: [{id: hours, class: builtins.str}]",
+            "no subclass of Piece",
+        ),
+        (
+            "flow.yaml",
+            "message: [{id: hours, class: a, class: b}]",
+            "class stands twice",
+        ),
+    ],
+)
+def test_check_reports_flow_mistakes(folder, run, filename, contents, error):
+    (folder / filename).write_text(contents)
+    code, text = run("check")
+    assert code == 1
+    assert text.startswith(f"wrong: {filename}:")
+    assert error in text

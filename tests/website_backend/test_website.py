@@ -28,6 +28,7 @@ from urllib.parse import quote
 import httpx
 
 from depositarai import eligibility
+from depositarai.api.conversation.actions import EditConditions
 from depositarai.api.conversation.app import Turn
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.changes import condition_changes
@@ -1952,7 +1953,7 @@ class WebHTTPTests(unittest.TestCase):
             "language": frozenset({"英文"}),
         }
         with patch.object(
-            ConversationEngine, "catalog_values", return_value=vocab
+            EditConditions, "catalog_values", return_value=vocab
         ) as catalog:
             edited = self.edit(
                 {
@@ -4175,7 +4176,7 @@ class TransportTests(unittest.TestCase):
                 counts[field].update(labels)
         with (
             patch.object(
-                ConversationEngine,
+                EditConditions,
                 "catalog_values",
                 return_value={
                     **{field: set(values) for field, values in counts.items()},

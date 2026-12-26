@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.actions import EditConditions
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
 from depositarai.api.conversation.turn.apply import apply_roles
@@ -157,7 +157,7 @@ class LimitTests(ConversationHTTPCase):
         known = {name: frozenset({"known"}) for name in CATALOG_FIELDS}
         state = {"topic": "潮位"}
         with patch.object(
-            ConversationEngine, "catalog_values", AsyncMock(return_value=known)
+            EditConditions, "catalog_values", AsyncMock(return_value=known)
         ):
             for name in CATALOG_FIELDS:
                 for value, code in (("known", 200), ("invented", 422)):

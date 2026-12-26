@@ -216,7 +216,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
             typed = isinstance(request, ConditionEditRequest)
             with self.subTest(case=key):
                 with (
-                    self.assertLogs("depositarai.api.conversation.engine")
+                    self.assertLogs("depositarai.api.conversation")
                     if not typed
                     else nullcontext()
                 ):
@@ -277,7 +277,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaisesRegex(Busy, "waiting line full"):
                         await run_case(request, key[-1])
                     continue
-                with self.assertLogs("depositarai.api.conversation.engine"):
+                with self.assertLogs("depositarai.api.conversation"):
                     result, calls = await run_case(request, key[-1])
                 self.assertEqual("unavailable", result.status)
                 self.assertEqual(request.state, result.state)
@@ -324,7 +324,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_retrieval_failure_does_not_start_a_search(self):
         request = TurnRequest(query="tidal creeks, only PDF")
-        with self.assertLogs("depositarai.api.conversation.engine") as logs:
+        with self.assertLogs("depositarai.api.conversation") as logs:
             result, _ = await run_case(
                 request,
                 "queue-full",

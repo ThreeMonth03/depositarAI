@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import patch
 
 from depositarai import eligibility
-from depositarai.api.conversation import catalog_answers, engine
+from depositarai.api.conversation import actions, catalog_answers
 from depositarai.api.conversation.catalog_answers import (
     Resource,
     filename_version,
@@ -204,7 +204,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
                 "start": period,
                 "end": period,
             }
-        with patch.object(engine, "sealed_bundle", return_value=self.bundle):
+        with patch.object(actions, "sealed_bundle", return_value=self.bundle):
             return await self.turn(query, **kwargs)
 
     async def test_adjacent_period_cites_the_verified_filename(self):

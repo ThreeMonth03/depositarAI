@@ -104,9 +104,10 @@ the old copy until its operator has checked the reason.
 | Search index | OpenSearch, an open-source search engine. It finds descriptions by their words and meaning. |
 | Nightly refresh | Makes the new copy of the catalog |
 
-All of this runs in k3s, a small version of Kubernetes, on one machine. A Helm chart, a package
-for Kubernetes, installs it. [Is it for you?](is-it-for-you.md#what-it-needs) says how big the
-machine is.
+All of this runs in k3s, a small version of Kubernetes, on one machine. Only the models can also run
+elsewhere: the settings can name a service on the internet, which then gets each question. A Helm
+chart, a package for Kubernetes, installs it. [Is it for you?](is-it-for-you.md#what-it-needs) says
+how big the machine is.
 
 ## The models
 

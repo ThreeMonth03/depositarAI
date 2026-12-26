@@ -3,17 +3,22 @@
 import time
 from collections.abc import Sequence
 from dataclasses import KW_ONLY, dataclass, field
-from typing import Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.admission import ScoreSession
+from depositarai.extension import MAX_REPLY_CHARS, List, Table, Text
 
+if TYPE_CHECKING:
+    from .agents.load import Extensions
 from .changes import condition_changes
-from .turn.roles import KINDS
+from .wire.agent_settings import AgentTitle
 from .wire.condition_edits import ConditionEditRequest
 from .wire.turn_plan import CommittedPlan
-from .wire.turn_replies import TurnResponse
+from .wire.turn_replies import AgentAnswer, TurnResponse
 from .wire.types import TurnRequest
+
+Request = TurnRequest | ConditionEditRequest
 
 # From arrival, including any wait for a slot; below the website's deadline.
 TURN_DEADLINE_S = 120
@@ -21,8 +26,8 @@ TURN_DEADLINE_S = 120
 
 _Request = TypeVar(
     "_Request",
-    bound=TurnRequest | ConditionEditRequest,
-    default=TurnRequest | ConditionEditRequest,
+    bound=Request,
+    default=Request,
     covariant=True,
 )
 
@@ -38,28 +43,48 @@ class TurnContext(Generic[_Request]):
     capture_replay: bool = False
     _: KW_ONLY
     arrived: float
+    extensions: "Extensions | None" = None
     # Set again when a slot is free, so the total excludes the wait.
     started: float
     timing: dict[str, float] = field(default_factory=dict)
-    # Names the step that failed, for the log.
+    # Only names from the checked flow and its declarations reach the log.
+    step: str = "queue"
+    failure: str = ""
+    # The operation within that step.
     stage: str = "scope"
-    exact_ids: Sequence[str] = ()
     # The cards that "Load more" leaves in their places.
     shown_ids: Sequence[str] = ()
-    # What the scope step lets this message become.
-    kinds: Sequence[str] = KINDS
     # Who judged the message and how, for the event log.
     verdicts: dict[str, str] = field(default_factory=dict)
-    # The logs and the optional search records may keep the words of a message
-    # only after the planner model has judged that its writer needs no help.
-    private: bool = True
+    let_through: bool | None = None
+
     # A failure after the commit still reports the plan.
     plan: CommittedPlan | None = None
     latest_first: bool = False
 
     @property
+    def private(self) -> bool:
+        """Keep the words private until the answer model clears them."""
+        if isinstance(self.request, ConditionEditRequest):
+            return False
+        if self.request.scope_override:
+            return (
+                not self.request.judged
+                or self.verdicts.get("second_opinion") == "distress"
+            )
+        return self.verdicts.get("second_opinion") not in {
+            "nothing",
+            "data",
+            "forbidden",
+        }
+
+    @property
     def request(self) -> _Request:
         return self._request
+
+    def use_message(self: "TurnContext[TurnRequest]", request: TurnRequest):
+        """Use the message that reached ReadMessage from here on."""
+        self._request = request
 
     @property
     def deadline(self) -> float:
@@ -81,6 +106,52 @@ class TurnContext(Generic[_Request]):
         finally:
             before = self.timing.get(operation, 0)
             self.timing[operation] = before + _elapsed_ms(started)
+
+    def answer(
+        self,
+        text: str,
+        *,
+        agent: str,
+        zh: str,
+        en: str,
+        displays: Sequence[Text | Table | List] = (),
+    ) -> TurnResponse:
+        """Reply without a search, preserving the visitor's current search.
+
+        Use a lowercase agent name, a title in each language (1–60
+        characters) and text of 1–2,000 characters. Invalid arguments
+        raise ValueError before a reply is made.
+        """
+        if not isinstance(zh, str) or not zh.strip():
+            raise ValueError("zh must be a Chinese title")
+        if not isinstance(en, str) or not en.strip():
+            raise ValueError("en must be an English title")
+        return self.agent_answer(
+            text,
+            agent=agent,
+            title=AgentTitle(zh=zh, en=en),
+            displays=displays,
+        )
+
+    def agent_answer(
+        self,
+        text: str,
+        *,
+        agent: str,
+        title: AgentTitle,
+        displays: Sequence[Text | Table | List],
+    ) -> TurnResponse:
+        """Use the title already checked with the agent settings."""
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or len(text) > MAX_REPLY_CHARS
+        ):
+            raise ValueError(
+                f"text must have 1–{MAX_REPLY_CHARS:,} characters"
+            )
+        answer = AgentAnswer(agent=agent, title=title, displays=list(displays))
+        return self.response("ok", text, reason="agent_answer", answer=answer)
 
     def response(
         self,
@@ -112,6 +183,7 @@ class TurnContext(Generic[_Request]):
             **fields,
         )
         reply._verdicts = self.verdicts
+        reply._let_through = self.let_through
         return reply
 
 

@@ -1,7 +1,8 @@
 """Describe one committed search: its edits, its notices and its trace."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
+from dataclasses import field as data_field
 
 from depositarai.api.shared.stages import (
     Action,
@@ -29,16 +30,26 @@ _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
 
 
 @dataclass(frozen=True)
-class CommittedTurn:
-    """The search that a turn commits, before retrieval runs."""
+class SearchToRun:
+    """The plan and its starting state determine the search.
+
+    Append search_words only to the retrieval text. The topic and the
+    plan still describe the visitor's search.
+    """
 
     plan: TurnPlan
-    state: SearchState
+    previous: SearchState
     notices: Sequence[str] = ()
     # The fields of the conditions that a notice names.
     omitted: Sequence[str] = ()
     latest_first: bool = False
-    translate: Callable[[str], Awaitable[tuple[str, ...]]] | None = None
+    exact_ids: Sequence[str] = ()
+    search_words: str = ""
+
+    state: SearchState = data_field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "state", self.plan.apply(self.previous))
 
 
 def turn_notices(
