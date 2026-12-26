@@ -608,7 +608,7 @@ async function download(page: Page, format: "CSV" | "JSON", info?: TestInfo) {
   await page.getByRole("button", { name: `下載清單 ${format}` }).click();
   const file = await pending;
   expect(file.suggestedFilename()).toMatch(
-    /^depositar-results-\d+-[\dTZ-]+\.(csv|json)$/,
+    /^results-\d+-[\dTZ-]+\.(csv|json)$/,
   );
   if (info)
     await file.saveAs(info.outputPath(`results.${format.toLowerCase()}`));

@@ -91,9 +91,22 @@ def with_page(nginx: str, page: Mapping[str, Any]) -> str:
         "<head>": f'<head><meta name="site" content="{data}">',
         BUILT_IN.title: html_value(page["title"]),
     }
+    language = page.get("language", "zh-TW")
+    if language == "en":
+        filters['<html lang="zh-TW">'] = '<html lang="en">'
+        filters['content="zh_TW"'] = 'content="en_US"'
+        filters['content="en_US"'] = 'content="zh_TW"'
+    if "contact" in page:
+        security = repository_root() / "web/public/.well-known/security.txt"
+        contact = security.read_text().splitlines()[0]
+        filters[contact] = (
+            f"Contact: {page['contact']}" if page["contact"] else ""
+        )
     if description := page.get("description"):
         old = "從一句話開始，透過搜尋與追問探索資料集。"
-        filters[old] = html_value(description["zh"])
+        filters[old] = html_value(
+            description["en" if language == "en" else "zh"]
+        )
     rules = (
         _logo(filters, page["logo"], page["size"]) if "logo" in page else ""
     )

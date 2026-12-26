@@ -13,13 +13,22 @@ let englishCatalog: Promise<typeof zhTW> | undefined;
 let locale: Locale = "zh-TW";
 let catalog = zhTW;
 // The gateway supplies the catalog before any request to the website.
-const initial = globalThis.document?.querySelector<HTMLMetaElement>(
-  'meta[name="site"]',
-);
-const page: Partial<PublicSite> & {
+const initial =
+  typeof document === "undefined"
+    ? null
+    : document.querySelector<HTMLMetaElement>('meta[name="site"]');
+type Text = { zh: string; en: string };
+type PageSettings = Partial<PublicSite> & {
+  language?: Locale;
+  examples?: Text[];
+  help_lines?: { number: string; name: Text }[];
+  map?: [number, number, number, number];
   logo?: string;
-  description?: { zh: string; en: string };
-} = initial ? JSON.parse(initial.content) : {};
+  description?: Text;
+};
+const page: PageSettings = initial
+  ? (JSON.parse(initial.content) as PageSettings)
+  : {};
 let site = { ...startSite, ...page };
 let messages: Messages;
 show(locale, catalog);
@@ -30,6 +39,25 @@ function show(next: Locale, texts: typeof zhTW) {
   const language = next === "en" ? "en" : "zh";
   messages = catalog(site.name[language], site.title);
   if (page.description) messages.siteDescription = page.description[language];
+  if (page.examples || !usesTaiwan()) {
+    messages.searchExamples = (page.examples ?? []).map((item) => ({
+      label: item[language],
+      query: item[language],
+    }));
+  }
+  if (page.help_lines || !usesTaiwan()) {
+    messages.helpLines = (page.help_lines ?? []).map(({ number, name }) => ({
+      number,
+      label: name[language],
+    }));
+    messages.helpElsewhere = messages.emergency;
+    messages.distressMessage = messages.support;
+    messages.helpNote = messages.helpLines.length
+      ? messages.helpLines
+          .map(({ number, label }) => `${number} ${label}`)
+          .join(" · ")
+      : messages.emergency;
+  }
 }
 
 export function loadEnglish() {
@@ -43,9 +71,8 @@ export function loadEnglish() {
 }
 
 export function getRequestedLocale(): Locale | undefined {
-  const requested = new URLSearchParams(globalThis.location?.search).get(
-    "lang",
-  );
+  const query = typeof location === "undefined" ? "" : location.search;
+  const requested = new URLSearchParams(query).get("lang");
   return requested === "en" || requested === "zh-TW" ? requested : undefined;
 }
 
@@ -58,8 +85,10 @@ function preferredLocale(): Locale {
   } catch {
     // Storage can be blocked by the browser.
   }
-  const language = globalThis.navigator?.language;
-  return !language || /^zh(?:-|$)/i.test(language) ? "zh-TW" : "en";
+  const language = typeof navigator === "undefined" ? "" : navigator.language;
+  if (/^zh(?:-|$)/i.test(language)) return "zh-TW";
+  if (/^en(?:-|$)/i.test(language)) return "en";
+  return page.language ?? "zh-TW";
 }
 
 if (preferredLocale() === "en") {
@@ -76,6 +105,14 @@ export function getLocale() {
 
 export function getMessages() {
   return messages;
+}
+
+export function usesTaiwan() {
+  return site.address === startSite.address;
+}
+
+export function initialMap() {
+  return page.map;
 }
 
 export function getLogo() {

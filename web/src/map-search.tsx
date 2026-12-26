@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 
-import { localize, useMessages } from "./locale";
+import { localize, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
 import {
   areaLabel,
@@ -226,6 +226,7 @@ export default function MapSearch({
             {m.mapWorld}
           </button>
           <button
+            hidden={!usesTaiwan()}
             type="button"
             className="condition-action"
             disabled={status !== "ready"}
@@ -233,7 +234,7 @@ export default function MapSearch({
           >
             {m.mapTaiwan}
           </button>
-          <label>
+          <label hidden={!usesTaiwan()}>
             {m.chooseCounty}
             <select
               ref={county}

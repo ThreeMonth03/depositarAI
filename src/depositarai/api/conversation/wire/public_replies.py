@@ -7,6 +7,7 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.query_text import checked_query
+from depositarai.site import BUILT_IN, SITE
 
 from .notice_codes import FixedCode, coded
 from .types import DatasetId
@@ -162,6 +163,8 @@ _MESSAGE_TEXT = {
     "distress": (
         "聽起來你現在很難受。你不必一個人撐著，"
         "可以撥打 1925 安心專線，24 小時都有人願意聽你說。"
+        if SITE.address == BUILT_IN.address
+        else "如果你現在有危險，請撥打當地的緊急電話。"
     ),
 }
 

@@ -1,11 +1,9 @@
 import { inUnit } from "../duration";
+import { getMessages, usesTaiwan } from "../locale";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
 import type { HelpFacts, HelpPage } from "./facts";
 import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
-
-const example =
-  "Find Taipei City river water quality monitoring data for 2024, CSV only.";
 
 export const helpPage: HelpPage = ({ site, clock, allowance }) => [
   {
@@ -24,21 +22,27 @@ export const helpPage: HelpPage = ({ site, clock, allowance }) => [
 ];
 
 // Only a browser knows the address that the link needs.
-const usage = () => ({
+const usage = (
+  example = getMessages().searchExamples[1]?.query ??
+    getMessages().searchExamples[0]?.query,
+) => ({
   id: "usage",
   heading: "Find data",
   content: (
     <>
       <p>
         Type what you are looking for. The topic, the period, the place and the
-        file format can all go into one sentence, for example:
+        file format can all go into one sentence
+        {example ? ", for example:" : "."}
       </p>
-      <p className="page-example">
-        <strong>{example}</strong>
-        <a href={linkToSearch(example)} target="_blank" rel="noopener">
-          Use this example
-        </a>
-      </p>
+      {example && (
+        <p className="page-example">
+          <strong>{example}</strong>
+          <a href={linkToSearch(example)} target="_blank" rel="noopener">
+            Use this example
+          </a>
+        </p>
+      )}
       <p>
         The site recognizes the conditions in your sentence. It also translates
         the topic, so an English question finds datasets that are described in
@@ -63,7 +67,9 @@ const conditions = (clock?: string) => ({
         head={["Condition", "Examples"]}
         rows={[
           ["Period", "2010 to 2015, since 2020, last year"],
-          ["Place", "Yilan County, near Hualien, northern Taiwan"],
+          ...(usesTaiwan()
+            ? [["Place", "Yilan County, near Hualien, northern Taiwan"]]
+            : []),
           ["Format", "CSV only, CSV or JSON, no PDF"],
           ...choiceTexts.en.examples,
         ]}
@@ -73,14 +79,16 @@ const conditions = (clock?: string) => ({
         uploaded. “Last year” is counted from{" "}
         {clock ? <Value name="clock">{clock}</Value> : "today"}.
       </p>
-      <p>
-        If you name a county or city, its datasets come first, but others stay
-        in the list. To see only local data, write “only Yilan County”. “Near”
-        works with the counties and cities of Taiwan. For a district or
-        township, write its full Chinese name, as in “near{" "}
-        <span lang="zh-Hant">淡水區</span>”. For a place outside Taiwan, the
-        site looks for its name in the descriptions.
-      </p>
+      {usesTaiwan() && (
+        <p>
+          If you name a county or city, its datasets come first, but others stay
+          in the list. To see only local data, write “only Yilan County”. “Near”
+          works with the counties and cities of Taiwan. For a district or
+          township, write its full Chinese name, as in “near{" "}
+          <span lang="zh-Hant">淡水區</span>”. For a place outside Taiwan, the
+          site looks for its name in the descriptions.
+        </p>
+      )}
       <p>
         “For commercial use” finds datasets with an open licence. Many datasets
         name no licence, so read the terms on the source page before you use the
@@ -90,7 +98,8 @@ const conditions = (clock?: string) => ({
         In the filter bar, you can also filter by {choiceTexts.en.names}, or
         draw an area on the map. If the catalog has no data for a filter, its
         button is missing. The site can’t leave out a place, and it can’t
-        measure a distance from one, as in “within 5 km of Hualien”.
+        measure a distance from one
+        {usesTaiwan() && ", as in “within 5 km of Hualien”"}.
       </p>
     </>
   ),

@@ -115,6 +115,22 @@ class SiteFileTests(unittest.TestCase):
                 before.pop("reply")
                 self.assertEqual(before, after)
 
+    def test_a_foreign_catalog_has_no_taiwanese_help_number(self):
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from depositarai.api.conversation.wire.public_replies "
+                "import MESSAGES; print(MESSAGES['distress'])",
+            ],
+            env={**os.environ, "DEPOSITAR_SITE": json.dumps(OTHER)},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertNotIn("1925", process.stdout)
+        self.assertIn("當地", process.stdout)
+
     def test_a_wrong_file_stops_the_start(self):
         started = start('{"address": "https://open.example.org"}')
         self.assertNotEqual(0, started.returncode)

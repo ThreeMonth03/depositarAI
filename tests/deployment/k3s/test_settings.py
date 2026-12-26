@@ -199,6 +199,53 @@ def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
     assert "entryPolicy.tightened_quotas" in output
 
 
+def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
+    page = {
+        "language": "en",
+        "description": {"zh": "館藏", "en": "Collections"},
+        "examples": ["Books"],
+        "map": [2.2, 48.8, 2.5, 48.9],
+        "help_lines": [{"number": "112", "name": "Emergency"}],
+    }
+    for operator, contact in (
+        (
+            {"security": "https://example.org/report"},
+            "https://example.org/report",
+        ),
+        ({"email": "help@example.org"}, "mailto:help@example.org"),
+    ):
+        items, values, _ = site[0](capsys, page=page, operator=operator)
+        key = values["inputs"]["gatewaySettings"]
+        text = items[key]["data"]["active.conf"]
+        for word in (
+            "Collections",
+            "Books",
+            "Emergency",
+            "112",
+            "48.9",
+            contact,
+        ):
+            assert word in text
+        assert 'lang="en"' in text and "en_US" in text
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        {"language": "fr"},
+        {"map": [2, 1, 0, 4]},
+        {"map": [0, 1, 3, 92]},
+        {"examples": ["x"] * 4},
+        {"examples": [{"en": "Book"}]},
+        {"help_lines": [{"number": 112, "name": "Emergency"}]},
+        {"help_lines": [{"number": "1;2", "name": "Emergency"}]},
+    ],
+)
+def test_bad_local_settings_stop_the_release(site, capsys, page):
+    with pytest.raises(ValueError, match="page." + next(iter(page))):
+        site[0](capsys, page=page)
+
+
 def test_a_logo_is_bound_to_its_bytes_and_the_gateway(site, capsys, folder):
     file = folder / "site.yaml"
     file.write_text("page: {logo: mark.png}")

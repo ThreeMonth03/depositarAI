@@ -332,7 +332,11 @@
       "properties": {
         "title": {"type": "string", "minLength": 1, "maxLength": 40},
         "description": {"type": ["string", "object"]},
-        "logo": {"type": "string"}
+        "logo": {"type": "string"},
+        "language": {"enum": ["en", "zh-TW"]},
+        "map": {"type": "array"},
+        "examples": {"type": "array"},
+        "help_lines": {"type": "array"}
       }
     },
     "site": {
@@ -350,6 +354,7 @@
       "additionalProperties": false,
       "properties": {
         "name": {"$ref": "#/definitions/name"},
+        "security": {"type": "string"},
         "email": {
           "type": "string",
           "pattern": "^([A-Za-z0-9_+-]+(\\.[A-Za-z0-9_+-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63})?$"

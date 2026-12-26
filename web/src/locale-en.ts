@@ -567,6 +567,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   stoppedWaiting: "Stopped waiting",
   describePublicDataset: "Tell us what public dataset you’re looking for.",
   editQuestion: "Edit your question",
+  emergency: "If you’re in danger, please call your local emergency number.",
+  support:
+    "It sounds like things are very hard right now. You don’t have to face this alone.",
   distressMessage:
     "It sounds like things are very hard right now. You don’t have to face this alone. People at these numbers are there to listen.",
   helpLines: [

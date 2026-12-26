@@ -18,6 +18,19 @@ page:
   description: {zh: 搜尋開放資料, en: Find open data}
   # One square PNG beside this file, 192 to 1024 pixels and at most 300 kB.
   # logo: logo.png
+  # For shared links and browsers asking for neither language. Default: zh-TW.
+  language: en
+  # Up to three questions, in both languages or one each for both.
+  examples:
+    - {zh: 近五年的借閱統計, en: Loans in the last five years}
+  # First view of the map, west, south, east and north. Default: the world.
+  # map: [2.2, 48.8, 2.5, 48.9]
+  # Numbers for visitors in distress. Quote the numbers.
+  # help_lines:
+  #   - {number: "112", name: {zh: 緊急電話, en: Emergency}}
+
+# The operator's email takes reports unless you give a web address.
+# operator: {security: https://example.org/report}
 
 # A folder on a disk of this machine, for all data and passwords of the site.
 # The command install doesn't start without it.

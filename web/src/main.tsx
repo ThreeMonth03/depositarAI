@@ -292,7 +292,7 @@ function SearchBox({
           />
         )}
       </div>
-      {!hasConversation && (
+      {!hasConversation && m.searchExamples.length > 0 && (
         <section className="examples" aria-label={m.searchExamplesRegion}>
           {m.searchExamples.map((example) => (
             <button

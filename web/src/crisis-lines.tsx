@@ -55,12 +55,12 @@ export function helpPlace(
 
 /** One line with the numbers, whoever names the subject. */
 export function HelpNote() {
-  const { helpNote } = useMessages();
+  const { helpNote, helpLines } = useMessages();
   // The split keeps the phone numbers, at every second place.
   return (
     <p className="turn-notice help-note">
-      {helpNote.split(/\b(\d{3,4})\b/).map((part, index) =>
-        index % 2 ? (
+      {helpNote.split(/(\+?\d+)/).map((part, index) =>
+        index % 2 && helpLines.some(({ number }) => number === part) ? (
           <a key={index} href={`tel:${part}`}>
             {part}
           </a>
@@ -85,7 +85,7 @@ export function HelpLines() {
   const messages = useMessages();
   return (
     <>
-      <ul className="crisis-lines">
+      <ul className="crisis-lines" hidden={!messages.helpLines.length}>
         {messages.helpLines.map(({ number, label, hours }) => (
           <li key={number}>
             <a href={`tel:${number}`}>{number}</a>

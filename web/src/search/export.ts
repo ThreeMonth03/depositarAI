@@ -499,6 +499,6 @@ export function serializeResultExport(
       format === "csv"
         ? "text/csv;charset=utf-8"
         : "application/json;charset=utf-8",
-    filename: `depositar-results-${metadata.turn_version}-${metadata.exported_at.replaceAll(/[:.]/g, "-")}.${format}`,
+    filename: `results-${metadata.turn_version}-${metadata.exported_at.replaceAll(/[:.]/g, "-")}.${format}`,
   };
 }

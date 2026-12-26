@@ -6,8 +6,15 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+from depositarai.limits import LIMITS
 from depositarai.serialization import compact_json
-from depositarai.site import BUILT_IN, SiteError, page_title, read_site
+from depositarai.site import (
+    _ADDRESS,
+    BUILT_IN,
+    SiteError,
+    page_title,
+    read_site,
+)
 
 
 def _logo_folder(options: Sequence[str | Path], name: str):
@@ -78,23 +85,96 @@ def read_page(values: Mapping[str, Any]) -> dict[str, Any]:
     title = page_title(page["title"]) if "title" in page else site.title
     result = {"title": title, "name": site.name, "address": site.address}
     if "description" in page:
-        text = page["description"]
-        if isinstance(text, str):
-            text = {"zh": text, "en": text}
-        if not (
-            isinstance(text, dict)
-            and text.keys() == {"zh", "en"}
-            and all(
-                isinstance(v, str)
-                and v.isprintable()
-                and 1 <= len(v) <= 300
-                and v == v.strip()
-                for v in text.values()
-            )
-        ):
-            raise SiteError(
-                "page.description: expected text of 1 to 300 "
-                "characters, or such text for zh and en"
-            )
-        result["description"] = text
+        result["description"] = _text(page["description"], "description", 300)
+    language = page.get("language")
+    if "language" in page:
+        if language not in ("en", "zh-TW"):
+            raise SiteError("page.language: expected en or zh-TW")
+        result["language"] = language
+    if "map" in page:
+        result["map"] = _map(page["map"])
+    if "examples" in page:
+        result["examples"] = [
+            _text(item, "examples", LIMITS["questionCharacters"])
+            for item in _list(page, "examples", 3)
+        ]
+    if "help_lines" in page:
+        result["help_lines"] = [
+            _line(item) for item in _list(page, "help_lines", 6)
+        ]
+    _contact(values, result)
     return result
+
+
+def _contact(values: Mapping[str, Any], result: dict[str, Any]):
+    operator = values.get("operator", {})
+    if not isinstance(operator, dict):
+        raise SiteError("operator: expected a table")
+    if "security" in operator:
+        address = operator["security"]
+        if not isinstance(address, str) or not re.fullmatch(_ADDRESS, address):
+            raise SiteError("operator.security: expected an HTTPS address")
+        result["contact"] = address
+    elif email := operator.get("email"):
+        if not isinstance(email, str) or not re.fullmatch(
+            r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+", email
+        ):
+            raise SiteError("operator.email: expected an email address")
+        result["contact"] = "mailto:" + email
+    elif result["address"] != BUILT_IN.address:
+        result["contact"] = ""
+
+
+
+def _text(text: Any, key: str, limit: int):
+    if isinstance(text, str):
+        text = {"zh": text, "en": text}
+    if not (
+        isinstance(text, dict)
+        and text.keys() == {"zh", "en"}
+        and all(
+            isinstance(v, str)
+            and v.isprintable()
+            and 1 <= len(v) <= limit
+            and v == v.strip()
+            for v in text.values()
+        )
+    ):
+        raise SiteError(
+            f"page.{key}: expected text of 1 to {limit} "
+            "characters, or such text for zh and en"
+        )
+    return text
+
+
+def _list(page: dict[str, Any], key: str, limit: int):
+    items = page[key]
+    if not isinstance(items, list) or len(items) > limit:
+        raise SiteError(f"page.{key}: expected a list of up to {limit} items")
+    return items
+
+
+def _line(item: Any):
+    if not (
+        isinstance(item, dict)
+        and item.keys() == {"number", "name"}
+        and isinstance(item["number"], str)
+        and re.fullmatch(r"\+?[0-9]{2,15}", item["number"])
+    ):
+        raise SiteError("page.help_lines: expected a quoted number and name")
+    return {
+        "number": item["number"],
+        "name": _text(item["name"], "help_lines", 80),
+    }
+
+
+def _map(bounds: Any):
+    if (
+        isinstance(bounds, list)
+        and len(bounds) == 4
+        and all(type(v) in (int, float) for v in bounds)
+    ):
+        west, south, east, north = bounds
+        if -180 <= west < east <= 180 and -90 <= south < north <= 90:
+            return bounds
+    raise SiteError("page.map: expected west, south, east, north in degrees")

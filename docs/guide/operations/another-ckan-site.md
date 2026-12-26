@@ -29,6 +29,13 @@ anew](update-the-site.md#make-the-catalog-anew). Changes under `page` need only 
 page:
   title: Library Search
   logo: logo.png
+  language: en
+  examples: [{zh: 借閱統計, en: Library loans}]
+  map: [2.2, 48.8, 2.5, 48.9]
+  help_lines:
+    - {number: "112", name: {zh: 緊急電話, en: Emergency}}
+operator:
+  security: https://example.org/report
   description: {zh: 搜尋圖書館的研究資料, en: Find library research data}
 ```
 
@@ -40,6 +47,13 @@ Until March 31, 2027, the old `site.title` still works.
 Put `logo.png` beside the settings file. The same square PNG appears at the top, in the tab,
 in bookmarks and in shared links. Use 192 to 1024 pixels on each side and at most 300 kB.
 Without a logo, the site uses the pictures that come with it.
+
+`language` sets the language of shared links and the fallback for browsers asking for neither
+`zh-TW` nor `en`. Give up to three `examples`, and a first view of the `map` in degrees from
+west, south, east and north. Without these, another catalog has no examples and starts with the
+world. The site shows up to six `help_lines` for people in distress. Quote each number. Without
+them, it asks visitors in danger to call their local emergency number. The security file gives
+`operator.security` for reports, or `operator.email` if you leave the address out.
 
 The nightly refresh and the hourly check for withdrawn datasets use the same keys.
 
@@ -156,8 +170,7 @@ export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
 
 ## Known limits
 
-- Places are known only for Taiwan, and the example searches on the home page
-  are written for depositar.
+- The site recognizes place names only for Taiwan.
 - While the page loads, **Help** may show the AI summary and catalog file if the site has none.
 - Dataset IDs must be in lower case, as CKAN itself creates them. The product
   asks for a dataset by its ID in lower case, so other IDs aren't supported.
