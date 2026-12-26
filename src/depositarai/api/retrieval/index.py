@@ -752,7 +752,9 @@ def _result_rows(
         yield row
 
 
-def retrieve(payload: Mapping[str, Any], settings: Settings):
+def retrieve(
+    payload: Mapping[str, Any], settings: Settings, *, probe: bool = False
+):
     """Retrieve fused candidates for one bounded request.
 
     ``alternates`` is optional: other forms of the query, such as its
@@ -799,7 +801,7 @@ def retrieve(payload: Mapping[str, Any], settings: Settings):
     from .pipeline import retrieve_with_embedding
 
     fused, branches, vector_fallback = retrieve_with_embedding(
-        client, queries, conditions, payload["top_k"]
+        client, queries, conditions, payload["top_k"], probe=probe
     )
     envelope = {
         "manifest_sha256": bundle.manifest_sha256,

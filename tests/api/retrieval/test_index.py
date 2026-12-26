@@ -904,7 +904,11 @@ class IndexBoundaryTests(unittest.TestCase):
         ]
         branches = {name: set(by_id) for name in ("lexical", "vector")}
         pipeline = SimpleNamespace(
-            retrieve_with_embedding=lambda *_args: (fused, branches, True)
+            retrieve_with_embedding=lambda *_args, **kwargs: (
+                fused,
+                branches,
+                True,
+            )
         )
         client = SimpleNamespace(by_id=by_id)
         with (
@@ -1782,7 +1786,7 @@ def test_a_search_for_an_added_format_names_its_datasets(monkeypatch):
         def __init__(self, bundle, _excluded):
             self.by_id = {row["dataset_id"]: row for row in bundle.documents}
 
-    def recall(client, *_):
+    def recall(client, *_, **kwargs):
         sent.append(client.format_keys)
         return [], {}, False
 

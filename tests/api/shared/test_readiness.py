@@ -25,6 +25,7 @@ from depositarai.reranker.contract import MODEL_REVISION
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import KEY, formats, report
 from tests.support.language_fixture import language_bundle
+from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 
 class Backend:
@@ -205,14 +206,18 @@ class WorkerReadinessTests(unittest.TestCase):
         # Readiness shares the process-wide verified catalog copy.
         catalog.clear()
         self.addCleanup(catalog.clear)
+        self.load = catalog.CatalogBundle.load
         self.bundle = self.patch(
             "depositarai.api.shared.catalog.CatalogBundle.load"
         )
         self.bundle.return_value = SimpleNamespace(
             documents=[{"dataset_id": str(i), "title": ""} for i in range(5)]
         )
+        from depositarai.api.retrieval.index import retrieve
+
+        self.retrieve = retrieve
         self.query = self.patch("depositarai.api.retrieval.index.retrieve")
-        self.query.side_effect = lambda payload, _settings: report(
+        self.query.side_effect = lambda payload, _settings, **kwargs: report(
             payload["query"], count=1, conditions=payload["conditions"]
         )
         self.models = self.patch(
@@ -305,6 +310,7 @@ class WorkerReadinessTests(unittest.TestCase):
                         "withdrawn": [],
                     },
                     self.settings,
+                    probe=True,
                 ),
                 call(
                     {
@@ -316,6 +322,7 @@ class WorkerReadinessTests(unittest.TestCase):
                         "withdrawn": [],
                     },
                     self.settings,
+                    probe=True,
                 ),
             ],
         )
@@ -446,6 +453,34 @@ class WorkerReadinessTests(unittest.TestCase):
             [record.getMessage() for record in logs.records],
         )
 
+    def test_an_empty_vector_answer_keeps_the_filtered_probe_ready(self):
+        from depositarai.api.retrieval import index
+
+        raw = _record(1, "stations")
+        raw.update(start_time="2025", end_time="2025")
+        with patch.object(catalog.CatalogBundle, "load", self.load):
+            fixture = SealedCatalogFixture([raw])
+        self.addCleanup(fixture.close)
+        settings = replace(
+            self.settings, manifest_sha256=fixture.manifest_sha256
+        )
+        self.query.side_effect = self.retrieve
+        with (
+            patch.object(index, "sealed_bundle", return_value=fixture.bundle),
+            patch.object(index, "catalog_display_metadata", return_value={}),
+            patch.object(index, "IndexClient") as client,
+        ):
+            client.return_value.by_id = fixture.bundle.by_id
+            client.return_value.embed.return_value = [[1.0]]
+            client.return_value.has_dataset.return_value = True
+            hits = client.return_value.retrieve
+            hits.side_effect = lambda q, filters, branch, vector: (
+                [(raw["id"], 1.0)] if filters and branch == "lexical" else []
+            )
+            result = backend_operations.run("ready", {}, settings)
+            self.assertTrue(result["ready"])
+            self.assertEqual(4, hits.call_count)
+
     def test_keyword_fallback_cannot_become_ready(self):
         self.query.side_effect = [{"vector_fallback": True}]
         with self.assertRaisesRegex(ValueError, "required vector recall"):
@@ -549,6 +584,7 @@ class WorkerReadinessTests(unittest.TestCase):
                         "withdrawn": [],
                     },
                     settings,
+                    probe=True,
                 ),
                 call.search(
                     {
@@ -560,6 +596,7 @@ class WorkerReadinessTests(unittest.TestCase):
                         "withdrawn": [],
                     },
                     settings,
+                    probe=True,
                 ),
                 call.model("scope"),
                 call.model().send(tags, timeout=3, max_bytes=128 * 1024),

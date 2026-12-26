@@ -277,6 +277,7 @@ def _ready(settings: Settings):
                 "withdrawn": [],
             },
             settings,
+            probe=True,
         )
         if report.get("vector_fallback"):
             raise setup_errors.SetupError(

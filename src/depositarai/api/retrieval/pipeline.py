@@ -51,11 +51,19 @@ def retrieve_with_embedding(
     queries: Sequence[str],
     conditions: Mapping[str, Any],
     top_k: int,
+    *,
+    probe: bool = False,
 ):
     """Retrieve keyword hits and fuse any vector hits within their budget."""
     deadline = current_deadline.get() or CallDeadline(RETRIEVAL_TIMEOUT_S)
     return deadline.run(
-        _retrieve_with_embedding, client, queries, conditions, top_k, deadline
+        _retrieve_with_embedding,
+        client,
+        queries,
+        conditions,
+        top_k,
+        deadline,
+        probe,
     )
 
 
@@ -65,6 +73,7 @@ def _retrieve_with_embedding(
     conditions: Mapping[str, Any],
     top_k: int,
     deadline: CallDeadline,
+    probe: bool,
 ):
     vector_deadline = CallDeadline(
         min(_VECTOR_BUDGET_S, deadline.remaining() / 2)
@@ -79,10 +88,11 @@ def _retrieve_with_embedding(
             if vector is not None:
                 vector.cancel()
     deadline.remaining()
-    # Every eligible keyword hit has a vector. An empty branch in this
-    # case is a failed recall, even if the index reported success.
+    # Visitors need a warning about missing hits. Readiness checks only
+    # whether the vector exchange succeeded, even for a sparse filter.
     if (
-        vector_hits is not None
+        not probe
+        and vector_hits is not None
         and any(lexical.values())
         and not any(vector_hits.values())
     ):
