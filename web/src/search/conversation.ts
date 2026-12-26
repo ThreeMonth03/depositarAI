@@ -131,7 +131,7 @@ export function useConversation() {
       changeMessages((prev) =>
         prev.map((message, index) =>
           index === prev.length - 1
-            ? { ...message, superseded: true }
+            ? { ...message, superseded: { overview: message.overview } }
             : message,
         ),
       );

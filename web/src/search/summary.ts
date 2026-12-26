@@ -185,7 +185,11 @@ function resultView(
     replaced,
     summaryLink: link,
     showNote: !noted && visible && overview?.state === "ready",
-    announce: message === announcing,
+    announce:
+      message === announcing ||
+      (current &&
+        message.superseded !== undefined &&
+        overview !== message.superseded.overview),
     canRetry: current && canRequestSummary(overview),
     showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
     isSettled: message === announcing && status === "ok",

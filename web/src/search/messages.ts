@@ -35,5 +35,5 @@ export type SearchMessage = {
   overview?: OverviewView;
   reportInteraction?: ReportInteraction;
   stopped?: boolean;
-  superseded?: boolean;
+  superseded?: { overview?: OverviewView };
 };

@@ -15,11 +15,15 @@ test("stopping a repeat leaves the earlier summary quiet", () => {
     overview: { state: "ready" as const, sentences: [] },
   };
   expect(selectTurns([message]).results.get("first")?.announce).toBe(true);
-  const stopped = { ...message, superseded: true };
+  const stopped = { ...message, superseded: { overview: message.overview } };
   const turns = selectTurns([stopped]);
   expect(turns.announcing).toBeUndefined();
   expect(turns.results.get("first")?.announce).toBe(false);
   expect(turns.results.get("first")?.showNote).toBe(true);
+  const updated = { ...stopped, overview: { ...message.overview } };
+  const after = selectTurns([updated]);
+  expect(after.announcing).toBeUndefined();
+  expect(after.results.get("first")?.announce).toBe(true);
 });
 
 test("a weak map card can leave a strong result for Load more", () => {
@@ -72,6 +76,7 @@ async function showResults(
   count: number,
   relevant: number | null,
   includeUnknown = true,
+  headers?: Record<string, string>,
 ) {
   const cards = sampleCards(count).map((card, index) => ({
     ...card,
@@ -91,7 +96,7 @@ async function showResults(
       }),
   }));
   await fixture(page, (route) =>
-    reply(route, results({ cards, relevant_count: relevant })),
+    reply(route, results({ cards, relevant_count: relevant }), {}, headers),
   );
   await page.goto(`/?lang=${locale}`);
   const input = page.getByRole("textbox", { name: labels[locale].input });
@@ -284,6 +289,33 @@ test("stopping Load more never repeats the first answer", async ({ page }) => {
   await expect(page.locator(".turn-announcement")).toBeEmpty();
   await expect(list.locator(".overview-text")).toBeVisible();
 });
+
+for (const action of ["stop", "fail"]) {
+  test(`a requested summary speaks after a repeat ends in ${action}`, async ({
+    page,
+  }) => {
+    const list = await showResults(page, "en", 10, 10, false, {
+      "X-Search-Summary": "manual",
+    });
+    await page.route("**/api/turn", (route) =>
+      action === "stop"
+        ? Promise.resolve()
+        : route.fulfill({
+            status: 500,
+            json: { error: { code: "unavailable" } },
+          }),
+    );
+    const offer = list.getByRole("button", { name: "Generate AI summary" });
+    await expect(offer).toBeEnabled();
+    await list.getByRole("button", { name: labels.en.load }).click();
+    if (action === "stop")
+      await page.getByRole("button", { name: "Stop waiting" }).click();
+    await expect(offer).toBeEnabled();
+    await offer.press("Enter");
+    await expect(list.locator(".overview [aria-live]")).not.toBeEmpty();
+    await expect(page.locator(".turn-announcement")).toBeEmpty();
+  });
+}
 
 test("a search without results has no list that could end", async ({
   page,
