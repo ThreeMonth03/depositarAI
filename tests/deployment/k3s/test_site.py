@@ -37,7 +37,8 @@ class Site:
         self.enabled = True
         self.denied = False
         self.deny_pods = False
-        self.health = {}
+        self.health = {"answer-model": True, "scope-model": True}
+        self.model_env = {}
         self.literal = False
         self.extra = False
         self.chart = yaml.safe_load(
@@ -164,6 +165,7 @@ class Site:
             if self.slot in ("first", "seed")
             else "e" * 64,
             "OTHER": SECRET,
+            **self.model_env,
             "SEARCH_API_RERANK_ENABLED": str(int(not self.install)),
         }
         if self.literal:
@@ -486,6 +488,7 @@ def test_site_only_shows_known_pause_reasons(site, capsys, reason, expected):
 def test_status_uses_the_serving_pods_without_asking_models(site, capsys):
     site.install = False
     site.health = {
+        "web": True,
         "web-nginx": True,
         "opensearch-search": True,
         "filtered-embedding": True,
@@ -536,7 +539,7 @@ def test_unavailable_search_blocks_summary_even_with_reranker(site, capsys):
 
 def test_ready_reranker_and_unknown_embedding(site, capsys):
     site.install = False
-    site.health = {"reranker": True, "opensearch-search": True}
+    site.health.update(reranker=True, **{"opensearch-search": True})
     assert cli.main(["site"]) == 0
     out = capsys.readouterr().out
     assert "Site: Unknown" in out
@@ -573,3 +576,51 @@ def test_site_reports_when_file_reading_stopped(site, capsys):
     assert since in output
     assert "files_reader_failed" in output
     assert "files-of-new-datasets" in output
+
+
+@pytest.mark.parametrize("web, expected", [(False, False), (None, None)])
+def test_nginx_alone_cannot_serve_the_website(site, capsys, web, expected):
+    site.health["web-nginx"] = True
+    if web is not None:
+        site.health["web"] = web
+    assert report(capsys)["health"]["website"] is expected
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Site: reachable" not in out
+    if web is False:
+        assert "Check web." in out
+
+
+@pytest.mark.parametrize("model", ["answer-model", "scope-model"])
+def test_unready_model_is_named_for_its_task(site, capsys, model):
+    site.install = False
+    site.health.update(
+        {"opensearch-search": True, "reranker": True, model: False}
+    )
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    search, summary = out.split("Summary: ")
+    assert model in search
+    if model == "answer-model":
+        assert model in summary
+        assert "on (" not in summary
+    else:
+        assert model not in summary
+
+
+def test_separate_summary_and_shared_scope(site, capsys):
+    site.install = False
+    site.health.update(
+        {"opensearch-search": True, "reranker": True, "answer-model": False}
+    )
+    site.model_env = {
+        "SEARCH_API_SCOPE_USE": "answer",
+        "SEARCH_API_SUMMARY_ADDRESS": "https://example.org/v1",
+    }
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    search, summary = out.split("Summary: ")
+    assert "answer-model" in search
+    assert "scope-model" not in search
+    assert "answer-model" not in summary
+    assert "Unknown" in summary

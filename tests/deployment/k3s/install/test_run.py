@@ -284,6 +284,7 @@ class Machine:
         pods = []
         for name in (
             "conversation-api",
+            "web",
             "web-nginx",
             "opensearch-search",
             "filtered-embedding",

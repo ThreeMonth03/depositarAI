@@ -295,7 +295,7 @@ don't start.
 
 ```text
 The site reads its catalog again every day at 19:30 UTC.
-Site: reachable (web-nginx /healthz)
+Site: reachable (web and web-nginx ready)
 Search: words, meaning
 Summary: off (models.reranker.enabled=false)
 To open it, keep this running:

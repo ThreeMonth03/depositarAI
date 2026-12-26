@@ -120,7 +120,11 @@ def _live(
     pods = verify._active_pods(rows["items"])
     health = report["health"]
     if label in selector:
-        health["website"] = _component(pods, "web-nginx")
+        web = _component(pods, "web")
+        nginx = _component(pods, "web-nginx")
+        health["website"] = False if False in (web, nginx) else web and nginx
+        health["web"] = web
+        health["web-nginx"] = nginx
     routed = [
         pod
         for pod in pods
@@ -159,6 +163,8 @@ def _api(
     if literal not in ("0", "1"):
         return commit, manifest
     health["literal_search"] = literal == "1"
+    if not health["literal_search"]:
+        _language_models(pods, env, health)
     enabled = "0" if literal == "1" else env.get("SEARCH_API_RERANK_ENABLED")
     if enabled in ("0", "1"):
         health["enabled"] = enabled == "1"
@@ -169,10 +175,30 @@ def _api(
     return commit, manifest
 
 
+def _language_models(
+    pods: Sequence[Mapping[str, Any]],
+    env: Mapping[str, Any],
+    health: dict[str, Any],
+):
+    if not env.get("SEARCH_API_ANSWER_ADDRESS"):
+        health["answer"] = _component(pods, "answer-model")
+    if not env.get("SEARCH_API_SCOPE_USE") and not env.get(
+        "SEARCH_API_SCOPE_ADDRESS"
+    ):
+        health["scope"] = _component(pods, "scope-model")
+    if not env.get("SEARCH_API_SUMMARY_ADDRESS"):
+        health["summary"] = health["answer"]
+
+
 def _health():
     return dict.fromkeys(
         (
             "website",
+            "web",
+            "web-nginx",
+            "answer",
+            "scope",
+            "summary",
             "api",
             "words",
             "meaning",
@@ -183,7 +209,7 @@ def _health():
     )
 
 
-def _search(health: Mapping[str, Any]):
+def _methods(health: Mapping[str, Any]):
     if health.get("api") is False:
         return "API unavailable. Check conversation-api."
     if health.get("words") is False:
@@ -201,8 +227,19 @@ def _search(health: Mapping[str, Any]):
     line = ", ".join(parts)
     if health.get("literal_search"):
         line += " (literal search)"
-    if health.get("meaning") is False:
-        line += ". Check filtered-embedding."
+    return line
+
+
+def _search(health: Mapping[str, Any]):
+    line = _methods(health)
+    checks = {
+        "meaning": "filtered-embedding",
+        "answer": "answer-model",
+        "scope": "scope-model",
+    }
+    failed = [pod for key, pod in checks.items() if health.get(key) is False]
+    if failed:
+        line = f"{line.rstrip('.')}. Check {', '.join(failed)}."
     return line
 
 
@@ -216,10 +253,13 @@ def _summary(health: Mapping[str, Any]):
         if health.get("enabled") is True:
             return f"unavailable ({setting}=true)"
         return "unavailable"
+    if health.get("summary") is False and health.get("enabled") is True:
+        return f"unavailable ({setting}=true). Check answer-model."
     if health.get("reranker") is False:
         return f"off ({setting}=true). Check the reranker."
     if (
         health.get("reranker") is True
+        and health.get("summary") is True
         and health.get("api") is True
         and health.get("words") is True
     ):
@@ -235,9 +275,12 @@ def show_health(
     health: Mapping[str, Any], *, step: str = "", stream: TextIO | None = None
 ):
     """Show the same three lines after installation and in site."""
+    failed = [
+        name for name in ("web", "web-nginx") if health.get(name) is False
+    ]
     state = {
-        True: "reachable (web-nginx /healthz)",
-        False: "unavailable. Check web-nginx.",
+        True: "reachable (web and web-nginx ready)",
+        False: f"unavailable. Check {', '.join(failed)}.",
         None: "Unknown",
     }
     print(f"Site: {step or state[health.get('website')]}", file=stream)
