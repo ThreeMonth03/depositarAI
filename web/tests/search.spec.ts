@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { shortQuery } from "../src/graphemes";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { ask } from "./ask";
+import { ask, searchEnded } from "./ask";
 
 const latest = (page: import("@playwright/test").Page) =>
   page.locator(".results").last();
@@ -82,7 +82,7 @@ test("composer keeps multiline and composing input until plain Enter", async ({
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   const send = page.getByRole("button", { name: "送出搜尋" });
-  await expect(input).toBeEnabled();
+  await searchEnded(page);
   await input.fill("  ");
   await expect(send).toBeDisabled();
 

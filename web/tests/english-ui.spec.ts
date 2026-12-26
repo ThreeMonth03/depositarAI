@@ -143,7 +143,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const capture = englishScreenshots(page, device, scheme);
         await fixture(page, (route) => reply(route));
         await page.goto("/");
-        await expect(advance(page)).toBeEnabled();
+        await searchEnded(page);
         await capture("home");
         const trace = banner(page).locator(".trace-choice > summary");
         await expect(trace).toHaveAccessibleName("Help improve search");
@@ -457,7 +457,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const capture = englishScreenshots(page, device, scheme);
         await mapFixture(page);
         await page.goto("/?lang=en");
-        await expect(advance(page)).toBeEnabled();
+        await searchEnded(page);
         await expect(
           page.getByRole("button", { name: "Area", exact: true }),
         ).toHaveCount(0);

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
 import site from "../src/generated/site";
+import { submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 const texts = {
@@ -50,7 +51,7 @@ async function show(page: Page, language: Language, changes: Partial<Card>[]) {
   await page.goto(`/?lang=${language}`);
   const input = page.getByRole("textbox", { name: texts[language].input });
   await input.fill("River water quality");
-  await input.press("Enter");
+  await submitWithEnter(page);
   await page.locator(".more-results > button").click();
   await expect(bylines(page)).toHaveCount(cards.length);
 }
@@ -208,7 +209,7 @@ test("the site sends both facts with a search", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   const input = page.getByRole("textbox", { name: texts["zh-TW"].input });
   await input.fill("樣本觀測");
-  await input.press("Enter");
+  await submitWithEnter(page);
   await expect(bylines(page)).toContainText([
     " · CC BY · 1 個檔案",
     " · CC BY-NC-SA · 2 個檔案",

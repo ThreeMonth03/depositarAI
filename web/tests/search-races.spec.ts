@@ -4,7 +4,7 @@ import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { questionTexts } from "../src/search/question-texts";
-import { searchEnded } from "./ask";
+import { searchEnded, submitWithEnter } from "./ask";
 import {
   advance,
   conditions,
@@ -41,7 +41,7 @@ test("editing an empty linked search keeps the draft typed while waiting", async
   const box = advance(page);
   await expect(box).toHaveValue(question);
   const sent = page.waitForRequest("**/api/turn");
-  await box.press("Enter");
+  await submitWithEnter(page);
   await sent;
   await box.fill(draft);
   gate.release();
@@ -927,7 +927,7 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
     await page.goto("/?lang=zh-TW");
     const box = page.getByRole("search").getByRole("textbox");
     await box.fill("氣候");
-    await box.press("Enter");
+    await submitWithEnter(page);
     await searchEnded(page);
     const warning = page.locator(".results .result-expiry").filter({
       hasText: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",

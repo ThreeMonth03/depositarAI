@@ -9,6 +9,7 @@ import {
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { privateAccess } from "./access-fixture";
+import { submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 const labels = {
@@ -288,7 +289,7 @@ for (const [language, description] of [
     await page.goto(`/?lang=${language}`);
     const input = page.getByRole("textbox", { name: labels[language].input });
     await input.fill("River water quality");
-    await input.press("Enter");
+    await submitWithEnter(page);
     const choices = page.locator(".compare-choice input");
     await choices.first().press("Space");
     await choices.nth(1).press("Space");
@@ -351,7 +352,7 @@ async function showCards(page: Page, language: Language) {
   await page.goto(`/?lang=${language}`);
   const input = page.getByRole("textbox", { name: labels[language].input });
   await input.fill("River water quality");
-  await input.press("Enter");
+  await submitWithEnter(page);
   const panel = page.locator(".results").last();
   await expect(panel.locator(".overview-text")).toBeVisible();
   return panel;
@@ -504,7 +505,7 @@ test("different reasons for blank cells are visible by keyboard", async ({
   await page.goto("/?lang=en");
   const input = page.getByRole("textbox", { name: labels.en.input });
   await input.fill("River water quality");
-  await input.press("Enter");
+  await submitWithEnter(page);
   const choices = page.locator(".compare-choice input");
   for (const index of [0, 1, 2]) await choices.nth(index).press("Space");
   await page
@@ -670,7 +671,7 @@ test("save just the chosen datasets and their shared CSV fields", async ({
   await page.goto("/?lang=en");
   const input = page.getByRole("textbox");
   await input.fill("River water quality");
-  await input.press("Enter");
+  await submitWithEnter(page);
   const choices = page.locator(".compare-choice input");
   await choices.nth(1).check();
   await choices.first().check();

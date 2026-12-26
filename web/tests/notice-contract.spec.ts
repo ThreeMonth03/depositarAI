@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
-import { searchEnded } from "./ask";
+import { searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply as answer, results } from "./english-fixture";
 
 const EAST_ASIAN =
@@ -292,7 +292,7 @@ test("a recovered refusal follows the UI locale", async ({ page }) => {
   );
   const input = page.getByRole("textbox");
   await input.fill("Help me write a Python function.");
-  await input.press("Enter");
+  await submitWithEnter(page);
   const value: unknown = await (await recovered).json();
   if (!isPublicTurnReply(value)) throw new Error("Invalid recovered reply");
   expect(replyHasCode(value.result, "off_topic")).toBe(true);

@@ -60,7 +60,7 @@ function SearchComposer({
   control: RefObject<Composer | null>;
   label?: string;
   disabled: boolean;
-  drafting: boolean;
+  drafting: Search["drafting"];
   placeholder: string;
   onSubmit: (text: string) => void;
 }) {
@@ -130,7 +130,9 @@ function SearchComposer({
           aria-label={label ?? m.composerInput}
           aria-invalid={tooLong || undefined}
           aria-describedby={tooLong ? "query-length-error" : undefined}
-          placeholder={label ?? (drafting ? m.draftWhileWaiting : placeholder)}
+          placeholder={
+            label ?? (drafting === "turn" ? m.draftWhileWaiting : placeholder)
+          }
           disabled={disabled && !drafting}
         />
         <button
@@ -259,7 +261,7 @@ function SearchBox({
 }: {
   composer: Control;
   words: ReturnType<typeof searchWords>;
-  drafting: boolean;
+  drafting: Search["drafting"];
   alternate: Search["alternate"];
   switchText: () => void;
   agents: Access["agents"];

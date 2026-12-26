@@ -11,6 +11,43 @@ import {
 } from "./access-fixture";
 import { searchEnded } from "./ask";
 
+test("typing during the access check waits for an explicit submission", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    calls.push(path);
+    if (path === "/api/access") {
+      await gate.promise;
+      return route.fulfill({ json: anonymousAccess });
+    }
+    return route.fulfill({
+      json: path === "/api/session" ? newSession : rejectedReply,
+    });
+  });
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  const submit = page.getByRole("button", { name: "送出搜尋" });
+  await expect(page.locator(".access-status")).toBeVisible();
+  await input.dispatchEvent("compositionstart");
+  await input.fill("河川");
+  await expect(submit).toBeDisabled();
+  await input.press("Enter");
+  await expect(input).toHaveValue("河川");
+  gate.resolve();
+  await expect(submit).toBeEnabled();
+  await input.press("Enter");
+  await input.fill("河川水質");
+  await input.dispatchEvent("compositionend", { data: "水質" });
+  await expect(input).toHaveValue("河川水質");
+  expect(calls).toEqual(["/api/access"]);
+  await submit.click();
+  await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+  expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
+});
+
 test("public guest requests send the same-origin guest cookie and keep the search token separate", async ({
   page,
   context,
@@ -37,7 +74,7 @@ test("public guest requests send the same-origin guest cookie and keep the searc
     });
   });
   await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   expect(calls.map((call) => call.path)).toEqual(["/api/access"]);
   await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
@@ -75,7 +112,7 @@ test("private mode keeps the existing search flow without login or eager session
     });
   });
   await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   await expect(
     page.getByRole("link", { name: "免費登入", exact: true }),
   ).toHaveCount(0);
@@ -96,8 +133,7 @@ for (const access of [privateAccess, anonymousAccess]) {
       return route.fulfill({ json: access });
     });
     await page.goto("/");
-    const input = page.getByRole("textbox", { name: "搜尋或追問" });
-    await expect(input).toBeEnabled();
+    await searchEnded(page);
     const rechecked = page.waitForResponse("**/api/access");
     await page.evaluate(() => {
       window.dispatchEvent(
@@ -105,7 +141,7 @@ for (const access of [privateAccess, anonymousAccess]) {
       );
     });
     await rechecked;
-    await expect(input).toBeEnabled();
+    await searchEnded(page);
     await expect(activeAlert(page)).toHaveCount(0);
     expect(versions).toEqual(["3", "3"]);
   });
@@ -135,7 +171,7 @@ test("a lost search session requires reset without offering a login route in pri
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
   await page.getByRole("button", { name: "＋ 新搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
 });
 
 for (const [code, message] of [
@@ -162,7 +198,7 @@ for (const [code, message] of [
     expect(calls).toEqual(["/api/access", "/api/session"]);
   });
 
-test("access service failure keeps search disabled and offers a bounded manual check", async ({
+test("access failure keeps a draft until the visitor checks again", async ({
   page,
 }) => {
   let checks = 0;
@@ -175,12 +211,14 @@ test("access service failure keeps search disabled and offers a bounded manual c
   });
   await page.goto("/");
   await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  const submit = page.getByRole("button", { name: "送出搜尋" });
+  await input.fill("河川水質");
+  await expect(submit).toBeDisabled();
   expect(checks).toBe(1);
   await page.getByRole("button", { name: "重新確認" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await expect(submit).toBeEnabled();
+  await expect(input).toHaveValue("河川水質");
   expect(checks).toBe(2);
 });
 
@@ -206,7 +244,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
   await expect(input).toBeDisabled();
   expect(checks).toBe(1);
   await page.getByRole("button", { name: "重新確認" }).click();
-  await expect(input).toBeEnabled();
+  await searchEnded(page);
 });
 
 test("a guest can retry invalid input and unavailable service with the same session and version", async ({
@@ -520,7 +558,7 @@ test("guest mode lets visitors search immediately with a compact mobile layout",
   });
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   await expect(page.locator('[data-value="allowance"]')).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "免費登入，取得較多額度" }),
@@ -692,9 +730,7 @@ test("malformed access never enables search", async ({ page }) => {
   await page.getByRole("button", { name: "重新確認" }).click();
   await expect.poll(() => calls).toEqual(["/api/access", "/api/access"]);
   await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: "送出搜尋" })).toBeDisabled();
 });
 
 test("multiple reset headers are treated as hints and never trigger automatic retries", async ({

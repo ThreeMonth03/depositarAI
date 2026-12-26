@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert, privateAccess } from "./access-fixture";
+import { submitWithEnter } from "./ask";
 import {
   fixture,
   reply,
@@ -45,7 +46,7 @@ for (const [locale, name] of [
     await page.goto(`/?lang=${locale}`);
     const input = page.getByRole("textbox");
     await input.fill("River water quality");
-    await input.press("Enter");
+    await submitWithEnter(page);
     const buttons = page.locator(".result-card .cite");
     await expect(buttons).toHaveCount(2);
     await expect(buttons.first()).toHaveAccessibleName(name);

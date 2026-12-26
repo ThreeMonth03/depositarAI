@@ -518,6 +518,30 @@ for (const cause of ["offline", "503", "invalid", "timeout"])
     ]);
   });
 
+test("an expired search keeps the draft typed during access", async ({
+  page,
+}) => {
+  await earlier(page);
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/access", async (route) => {
+    await gate.promise;
+    return route.fallback();
+  });
+  await page.route("**/api/session", (route) =>
+    route.fulfill({
+      status: 410,
+      json: { error: { code: "session_expired" } },
+    }),
+  );
+  await page.reload();
+  await advance(page).fill("Birds in 2024");
+  gate.resolve();
+  await expect(activeAlert(page)).toContainText("no longer kept");
+  await expect(advance(page)).toHaveValue("Birds in 2024");
+  await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
+  await expect(page.locator(".message")).toHaveCount(0);
+});
+
 test("a failed access check keeps the search for retry", async ({ page }) => {
   await earlier(page);
   await page.route("**/api/access", (route) => route.abort(), { times: 1 });
@@ -569,7 +593,7 @@ for (const outcome of endings) {
     expect(await handle(page)).toBeNull();
     expect(reads).toBe(1);
     await page.reload();
-    await expect(advance(page)).toBeEnabled();
+    await searchEnded(page);
     expect(reads).toBe(1);
   });
 }

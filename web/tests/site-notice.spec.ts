@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 
 import type { SiteNotice } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 import { fixture, reply, search } from "./english-fixture";
 
 const notice: SiteNotice = {
@@ -30,7 +31,7 @@ const viewports = [
 
 async function loadHome(page: Page) {
   await page.goto("/");
-  await expect(page.getByRole("textbox")).toBeEnabled();
+  await searchEnded(page);
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
@@ -243,7 +244,7 @@ test("dismissal survives reload only in the same tab and for the same notice", a
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await expect(input).toBeFocused();
   await page.reload();
-  await expect(input).toBeEnabled();
+  await searchEnded(page);
   await expect(banner).toHaveCount(0);
 
   const other = await context.newPage();

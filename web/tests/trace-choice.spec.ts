@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert, anonymousAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { searchEnded, submitWithEnter } from "./ask";
 import { results } from "./english-fixture";
 import { observeLateReply } from "./late-reply";
 import { installTrace, noticeVersion, status } from "./trace-fixture";
@@ -126,7 +126,7 @@ test("a site where nobody can share a search has no panel for it", async ({
     sharing: false,
   };
   await page.goto("/");
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   await expect(page.locator(".trace-choice")).toHaveCount(0);
   await submit(page);
   await expect(completedReplies(page)).toHaveCount(1);
@@ -213,7 +213,7 @@ test("a search that removes the sharing panel leaves focus on Help", async ({
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   await input.fill("氣候資料");
-  await input.press("Enter");
+  await submitWithEnter(page);
   try {
     const trigger = traceDisclosure(page);
     await trigger.press("Enter");
@@ -464,7 +464,7 @@ test("a late withdrawal cannot unlock a newer withdrawal", async ({ page }) => {
         new PageTransitionEvent("pageshow", { persisted: true }),
       );
     });
-    await expect(page.getByRole("textbox")).toBeEnabled();
+    await searchEnded(page);
     await withdraw();
     await expect.poll(() => pending.length).toBe(2);
     pending[0]();

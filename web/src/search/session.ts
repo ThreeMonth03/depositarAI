@@ -205,7 +205,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   function endReload() {
     work.cancel();
     clearSession();
-    if (opened) keepText();
+    keepText();
     setError((m) => m.earlierSearchUnavailable);
   }
 
@@ -374,7 +374,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     if (!active) return;
     if (pending.kind === "resume") {
       clearSession();
-      if (opened) keepText();
+      keepText();
       setNotice({ tone: "info", message: (m) => m.stoppedUnsent });
       return;
     }
@@ -404,6 +404,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const isResetting = runningRequest?.operation.kind === "reset";
   const isRunning = !!runningRequest && !isResetting;
   const disabled = !canSearch();
+
+  function draftMode() {
+    if (work.drafting) return "turn";
+    if (access.status === "checking" || access.status === "unavailable")
+      return "access";
+    return undefined;
+  }
 
   function canSearch() {
     return (
@@ -798,7 +805,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     disabled,
     filterWaiting,
     isRunning,
-    drafting: work.drafting,
+    drafting: draftMode(),
     alternate,
     swap,
     editQuestion: (text: string) => swap({ text, agent, isDraft: false }),

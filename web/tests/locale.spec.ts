@@ -9,7 +9,7 @@ import englishTexts from "../src/locale-en";
 import chineseTexts from "../src/locale-zh-tw";
 import { noticeLabels } from "../src/search/notices";
 import { privateAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { searchEnded, submitWithEnter } from "./ask";
 import {
   conditions,
   expectEnglish,
@@ -246,7 +246,7 @@ test("derived summary prefixes separate each source from its text in both langua
   await page.goto("/");
   const composer = page.getByRole("textbox");
   await composer.fill("Find river monitoring data");
-  await composer.press("Enter");
+  await submitWithEnter(page);
   for (const [, chinese] of sources) {
     const label = page.getByText(chinese, { exact: true });
     await expect(label).toBeVisible();
@@ -346,7 +346,7 @@ test.describe("an English browser", () => {
     await page.goto("/");
     const query = page.getByRole("textbox");
     await query.fill("Find river water quality observations");
-    await query.press("Enter");
+    await submitWithEnter(page);
     await expect(page.getByText(message, { exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });

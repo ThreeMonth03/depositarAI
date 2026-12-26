@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Card } from "../src/api/endpoints";
 import { expandedResults, selectTurns } from "../src/search/turn-views";
 import { privateAccess } from "./access-fixture";
-import { ask, pressEnter, searchEnded } from "./ask";
+import { ask, pressEnter, searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 test("stopping a repeat leaves the earlier summary quiet", () => {
@@ -124,7 +124,7 @@ async function showResults(
   await page.goto(`/?lang=${locale}`);
   const input = page.getByRole("textbox", { name: labels[locale].input });
   await input.fill(labels[locale].query);
-  await input.press("Enter");
+  await submitWithEnter(page);
   const searchResults = page.locator(".results");
   await expect(searchResults.locator(".result-card")).toHaveCount(count);
   return searchResults;
@@ -496,7 +496,7 @@ test("a title carries its language only if the card and its letters agree", asyn
   await page.goto("/?lang=en");
   const input = page.getByRole("textbox", { name: labels.en.input });
   await input.fill(labels.en.query);
-  await input.press("Enter");
+  await submitWithEnter(page);
   await expect(page.locator(".card-title")).toHaveCount(expected.length);
   for (const [index, { title, lang }] of expected.entries()) {
     // The words of the topic are marked within the title.
