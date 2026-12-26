@@ -238,6 +238,7 @@ def _validate_steps(
     ]
     if not fields:
         return
+    version = recipe_version or steps.version_shown(corpus)
     try:
         _, _, expected = normalize_package(
             source,
@@ -245,10 +246,14 @@ def _validate_steps(
             shape_codes=(),
             verified_spatial=verified,
             files=files,
-            recipe_version=recipe_version or steps.version_shown(corpus),
+            recipe_version=version,
         )
     except MetadataError as exc:
         raise BundleError("sealed source metadata is invalid") from exc
+    # Before the steps, a nonempty source language suppressed inference
+    # even if cleaning removed all its labels.
+    if version < 3 and source.get("language"):
+        expected.pop("inferred_language", None)
     for field in fields:
         if (field in corpus) != (field in expected) or not _exact_json_equal(
             corpus.get(field), expected.get(field)

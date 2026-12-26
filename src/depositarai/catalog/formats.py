@@ -323,13 +323,16 @@ def _is_web_page(parts: SplitResult) -> bool:
     )
 
 
-def file_url(url: Any):
+def file_url(url: Any, *, recipe_version: int | None = None):
     """Return a possible file link, or None for a known page or bad URL."""
     if not isinstance(url, str) or len(url) > MAX_URL_CHARS:
         return None
     value = url.strip()
     parts = _web_url(value)
-    if parts and _page_kind(parts) is None and not _is_web_page(parts):
+    if parts and _page_kind(parts) is None:
+        # Recipe 4 counted HTML and sign-in pages as possible files.
+        if recipe_version != 4 and _is_web_page(parts):
+            return None
         return value.replace(" ", "%20")
     return None
 
@@ -343,10 +346,16 @@ def alternate_urls(resource: Mapping[str, Any]):
     )
 
 
-def file_urls(resource: Mapping[str, Any]):
+def file_urls(
+    resource: Mapping[str, Any], *, recipe_version: int | None = None
+):
     """Return possible file links, excluding known pages and invalid URLs."""
     urls = (resource.get("url"), *resource.get("alternate_urls", ()))
-    return tuple(link for url in urls if (link := file_url(url)))
+    return tuple(
+        link
+        for url in urls
+        if (link := file_url(url, recipe_version=recipe_version))
+    )
 
 
 def canonical_format(declared: str):

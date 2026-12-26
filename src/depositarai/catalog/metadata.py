@@ -561,15 +561,18 @@ def fill_gaps(
     """Run the steps.
 
     :param files: The texts of the files, as the catalog stores them.
-    :param recipe_version: Leave out the steps that came after this version.
+    :param recipe_version: Replay the steps and rules of this version.
     """
     entries = package.get("resources") or ()
     record = steps.Record(
         corpus,
         tuple(_resource_remarks(entries)),
         tuple(files),
+        recipe_version=recipe_version,
         has_alternate_link=any(
-            file_url(url) for entry in entries for url in alternate_urls(entry)
+            file_url(url, recipe_version=recipe_version)
+            for entry in entries
+            for url in alternate_urls(entry)
         ),
     )
     for step in steps.STEPS:

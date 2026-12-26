@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import errno
 import gzip
@@ -219,6 +220,37 @@ class CatalogBundleTests(unittest.TestCase):
             path, "rt", encoding="utf-8", errors="strict"
         ) as stream:
             return [json.loads(line) for line in stream]
+
+    def test_served_recipes(self):
+        # Unmodified builder output from 11085166, f1f81570 and 2380ecd0.
+        for version in (2, 4, 5):
+            with self.subTest(version=version):
+                fixture = (
+                    Path(__file__).parent
+                    / "fixtures"
+                    / f"recipe-{version}.json"
+                )
+                files = json.loads(fixture.read_bytes())
+                manifest = base64.b64decode(files[layout.MANIFEST_NAME])
+                folder = self.output / (
+                    "sha256-" + json.loads(manifest)["bundle_id"]
+                )
+                folder.mkdir(mode=0o700)
+                for name, data in files.items():
+                    path = folder / name
+                    path.write_bytes(base64.b64decode(data))
+                    path.chmod(0o400)
+                folder.chmod(0o500)
+                bundle = CatalogBundle.load(
+                    folder,
+                    expected_manifest_sha256=hashlib.sha256(
+                        manifest
+                    ).hexdigest(),
+                )
+                self.assertEqual(bundle.recipe_version, version)
+                self.assertEqual(
+                    set(bundle.condition_metadata), {UUID_1, UUID_2}
+                )
 
     def test_extents_bind_global_geometry_with_known_provenance(self):
         first = _dataset(UUID_1, "one")
