@@ -741,8 +741,8 @@ const cookies = {
             "Until you clear it",
           ],
           [
-            "Search key, expiry time, request details, dismissed notices, " +
-              "and the time of the last check and automatic reload",
+            "The key to your search and when it ends, details of a running " +
+              "request, dismissed notices, and the time of the last check and automatic reload",
             searchStorage.en +
               " The other entries keep a notice from coming back, and the page from leaving again and again.",
             "Until you close the tab. " + clearSearchStorage.en,

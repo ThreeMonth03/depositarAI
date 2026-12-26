@@ -187,7 +187,7 @@ test("a late summary belongs only to its own open results", async ({
   const focus = current.locator(".overview-cite");
   await focus.focus();
   const announcement = page.locator(".turn-announcement");
-  await expect(announcement).toHaveText("Found 3 strong matches.");
+  await expect(announcement).toHaveText("Found 3 close matches.");
   const live = page.locator(".overview [aria-live]");
   await expect(current.locator(".overview [aria-live]")).toHaveText(
     "AI summary is ready.",
@@ -200,7 +200,7 @@ test("a late summary belongs only to its own open results", async ({
   await expect(page.locator(".overview-note")).toHaveCount(1);
   await expect(note).toBeVisible();
   await expect(focus).toBeFocused();
-  await expect(announcement).toHaveText("Found 3 strong matches.");
+  await expect(announcement).toHaveText("Found 3 close matches.");
   const ready = live.filter({ hasText: "AI summary is ready." });
   await expect(ready).toHaveCount(1);
   const citation = earlier.locator(".overview-cite");

@@ -104,18 +104,26 @@ const en = (site: string, siteTitle: string): Messages => ({
   openCsv: "Open this file",
   csvSeparators: { ",": "comma", ";": "semicolon", "\t": "tab" },
   csvSettings: ({ separator, line, heading, position, big5, tentative }) => {
-    const encoding = big5 ? "Big5, " : "";
-    const split = separator ? `a ${separator} separator, ` : "";
-    const column = position ? ` in column ${String(position)}` : "";
-    const action = tentative ? "Import" : "Save as data.csv and import";
+    const settings = [
+      big5 && "Big5 encoding",
+      separator && `a ${separator} as separator`,
+    ].filter(Boolean);
+    const maybe = tentative ? "probably " : "";
+    const use = settings.length
+      ? `${tentative ? "Try to import" : "Import"} it with ` +
+        `${settings.join(" and ")}. `
+      : "";
     return (
-      `${tentative ? "Try" : "Check for"} ${encoding}${split}headings ` +
-      `on line ${String(line)} of the original file and “${heading}”${column}. ` +
-      `${action} codes with leading zeros as text.`
+      `The column names are ${maybe}on line ${String(line)} of the file. ` +
+      (position
+        ? `“${heading}” is ${maybe}column ${String(position)}. `
+        : `One of them is “${heading}”. `) +
+      `${use}Codes that start with zero should be imported as text.` +
+      (tentative ? "" : " The code below reads the file as data.csv.")
     );
   },
   csvRows: (count: string) =>
-    `First ${count} rows read with the expected width`,
+    `First ${count} rows, with the expected number of columns:`,
   csvReadError:
     "The file can’t be read this way. Check that it is the file from the catalog.",
   csvWidthError:
@@ -434,7 +442,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   goToResults: "Go to results",
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
-  removalExample: (label: string) => `Fits all but ‘${label}’: `,
+  removalExample: (label: string) => `Matches everything except “${label}”: `,
   withoutFilter: (label: string, count: number, topic: string) =>
     `Remove ‘${label}’: ${String(count)} more ` +
     `${count === 1 ? "dataset" : "datasets"} for ‘${topic}’ may fit`,
@@ -467,7 +475,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   anyYear: "Any year",
   resultCountGeneral: (count: number) => (count === 1 ? "result" : "results"),
   resultCountRelevant: (count: number) =>
-    count === 1 ? "strong match" : "strong matches",
+    count === 1 ? "close match" : "close matches",
   resultCountConfirmed: (count: number) =>
     count === 1 ? "confirmed match" : "confirmed matches",
   resultWithMore: (label: string, count: number, hasPrimary: boolean) => {
@@ -663,8 +671,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchChanged:
     "This search has changed since you opened it here. Try again to load the latest version.",
   searchUpdated: "This is the latest version of your search.",
-  replyRecovered: "We recovered the reply. Your question wasn’t saved.",
-  replyLost: "We couldn’t recover the reply. Please re-enter your question.",
+  replyRecovered:
+    "These are the results from before the reload. The text of your question isn’t kept.",
+  replyLost:
+    "The results from before the reload are no longer available. Please ask again.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:

@@ -177,7 +177,7 @@ for (const locale of ["zh-TW", "en"] as const) {
     const list = await showResults(page, locale, 10, 10, false);
     const announcement = page.locator(".turn-announcement");
     const count =
-      locale === "en" ? "Found 10 strong matches." : "找到 10 筆高度相關。";
+      locale === "en" ? "Found 10 close matches." : "找到 10 筆較相關的資料。";
     await expect(announcement).toHaveText(count);
     await page.route("**/api/turn", (route) =>
       reply(route, results({ cards: sampleCards(20), relevant_count: 10 })),
@@ -186,9 +186,9 @@ for (const locale of ["zh-TW", "en"] as const) {
     await expect(page.locator(".turn-heading").last()).toBeFocused();
     await expect(announcement).toHaveText(
       locale === "en"
-        ? "Loaded more results. Found 10 strong matches and " +
+        ? "Loaded more results. Found 10 close matches and " +
             "10 possible matches."
-        : "已載入更多結果。 找到 10 筆高度相關，另有 10 筆可能相關的結果。",
+        : "已載入更多結果。 找到 10 筆較相關的資料，另有 10 筆可能相關。",
     );
     await expect(page.locator(".more-results-toggle")).toHaveAccessibleName(
       locale === "en"

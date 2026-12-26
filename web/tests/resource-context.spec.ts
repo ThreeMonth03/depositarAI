@@ -63,7 +63,9 @@ test("the hint follows the newest visible first card", () => {
   const hint = "Which columns does the first dataset have?";
   const view = selectTurns([first]);
   expect(followUpPlaceholder(view, m)).toBe(hint);
-  expect(followUpPlaceholder(view, zhTW("", ""))).toBe("第一筆有哪些欄位？");
+  expect(followUpPlaceholder(view, zhTW("", ""))).toBe(
+    "第一筆資料有哪些欄位？",
+  );
 
   const changed = { ...first, id: "2", result: results() };
   const expanded = { ...first, id: "3", expandedResults: "added" as const };
@@ -240,7 +242,7 @@ test("the import guide uses the first match and its original position", () => {
   expect(guide.text).toContain("測站");
   expect(guide.text).not.toContain("採樣日期");
   expect(guide.text).not.toContain("row 4");
-  expect(guide.text).toContain("leading zeros");
+  expect(guide.text).toContain("start with zero");
   expect(guide.text).toContain("text");
   expect(guide.examples?.python).toContain("csv.reader");
   expect(guide.examples?.r).toContain("colClasses");
@@ -330,10 +332,10 @@ test("a quoted title spans two lines and equal widths allow changed data", () =>
     expect(result.stdout).toContain(heading.split(";").join("', '"));
     expect(result.stdout).toContain("['09007', '113/01/01', '" + value + "']");
     expect(result.stdout).toContain(
-      "First 2 rows read with the expected width",
+      "First 2 rows, with the expected number of columns:",
     );
   }
-  expect(code.r).toContain("expected width");
+  expect(code.r).toContain("expected number of columns");
 });
 
 test("Python reads the first five CSV records as text", () => {
@@ -360,7 +362,7 @@ test("Python reads the first five CSV records as text", () => {
     const result = runPython(code!.python, file.join("\r\n"));
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe(
-      "First 5 rows read with the expected width " + expected,
+      "First 5 rows, with the expected number of columns: " + expected,
     );
   }
 });
@@ -387,7 +389,7 @@ test("Python counts two rows after notes and a quoted header", () => {
     const result = runPython(code, file);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe(
-      "已讀取前 2 列，欄數符合預期 ['縣市代碼', '日期', '水\\n溫'] " +
+      "前 2 列，欄數正確： ['縣市代碼', '日期', '水\\n溫'] " +
         "[['09007', '113/01/01', '18'], ['09007', '113/01/02', '19']]",
     );
   }
@@ -398,7 +400,9 @@ test("Python accepts CSV headings with spaces trimmed by the catalog", () => {
   const file = "縣市代碼,日期, 水溫   \n001,1,18\n002,2,19";
   const result = runPython(code, file);
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain("First 2 rows read with the expected width");
+  expect(result.stdout).toContain(
+    "First 2 rows, with the expected number of columns:",
+  );
 });
 
 test("Both recipes explain invalid widths and short files", () => {

@@ -46,7 +46,7 @@ test("the result count clears Download with spaced text at 320px", async ({
   await page.goto("/?lang=en");
   await search(page);
   const count = latest(page).locator(".result-total");
-  await expect(count).toContainText("2 strong matches");
+  await expect(count).toContainText("2 close matches");
   await page.addStyleTag({
     content: `
       * {
@@ -204,7 +204,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           latest(page).getByRole("region", { name: "AI summary" }),
         ).toContainText("The datasets track");
         await expect(latest(page).locator(".result-total")).toContainText(
-          "2 strong matches",
+          "2 close matches",
         );
         await expect(latest(page).locator(".result-card:visible")).toHaveCount(
           2,

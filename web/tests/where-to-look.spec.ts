@@ -47,7 +47,7 @@ for (const [lang, first, other, followup, title, column, button] of [
     "2020 年台北的平均水溫是多少？",
     "找鳥類調查資料",
     "幫我計算 2021 年的平均水溫",
-    "你可以從這裡查",
+    "從這些檔案找起",
     "第 20 欄",
     "產生 AI 摘要",
   ],

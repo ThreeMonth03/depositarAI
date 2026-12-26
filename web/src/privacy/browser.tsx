@@ -13,24 +13,29 @@ const about = (heading: string, text: string, ...cells: string[]) => ({
 
 export const searchStorage = {
   zh:
+    "你送出問題時，分頁會存放這次搜尋的憑證和到期時間，" +
+    "以及請求編號、搜尋版本和結果筆數上限。" +
+    "頁面如果在這時重新整理，仍然可以取回結果。" +
     "你離開、重新整理搜尋頁，或切換到其他畫面時，" +
-    "分頁可能會保留搜尋憑證和到期時間。送出搜尋前，" +
-    "分頁也會存放請求編號、搜尋版本和結果筆數上限，方便取回回覆。",
+    "分頁也會存放憑證和到期時間。",
   en:
-    "When you leave or reload the search page, or switch away from it, the " +
-    "tab may keep the search key and expiry time. Before sending a search, " +
-    "it also saves request IDs, the search version and the result limit " +
-    "to recover the reply.",
+    "When you send a question, the tab saves the key to your search and " +
+    "the time when it ends, together with the request IDs, the version of " +
+    "the search and the result limit. If the page reloads in the meantime, " +
+    "it can still fetch the results. When you leave or reload the search " +
+    "page, or switch away from it, the tab also saves the key and the time.",
 };
 
 export const clearSearchStorage = {
   zh:
-    "顯示回覆、你開始新搜尋、放棄載入或搜尋到期時，分頁會清除請求資料。" +
-    "回到搜尋頁並完成載入後，也會清除憑證和到期時間。",
+    "顯示結果、你開始新搜尋、你放棄載入，或搜尋到期時，" +
+    "分頁會刪除請求的資料。你回到搜尋頁並載入搜尋後，" +
+    "也會刪除憑證和到期時間。",
   en:
-    "The tab clears request details when it shows the reply, you start a " +
-    "new search, you give up loading it or the search expires. It also " +
-    "clears the key and expiry time once you return and loading finishes.",
+    "The tab deletes the details of the request when it shows the results, " +
+    "when you start a new search, when you give up loading, or when the " +
+    "search has ended. It deletes the key and the time once you are back " +
+    "and the search has loaded.",
 };
 
 export const chinese = about(
@@ -53,8 +58,8 @@ export const english = about(
     "dismissed and the time of the last automatic reload. This keeps a " +
     "notice from coming back, and the page from reloading again and again. " +
     searchStorage.en +
-    " If loading fails, the tab keeps these details so you can " +
-    "try again. " +
+    " If the search can’t be loaded, the tab keeps all of this, so that " +
+    "you can try again. " +
     clearSearchStorage.en +
     " Closing the tab deletes them too.",
   "Until you clear it or close the tab",

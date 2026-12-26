@@ -14,16 +14,16 @@ test("the count describes the folded groups in both languages", async () => {
   try {
     await setLocale("en");
     expect(count(0)).toBe(
-      "0 strong matches. Expand the list to see 5 possible matches",
+      "0 close matches. Expand the list to see 5 possible matches",
     );
-    expect(count(2)).toBe("2 strong matches and 3 possible matches");
-    expect(count(4)).toBe("4 strong matches and 1 possible match");
-    expect(count(5)).toBe("5 strong matches");
+    expect(count(2)).toBe("2 close matches and 3 possible matches");
+    expect(count(4)).toBe("4 close matches and 1 possible match");
+    expect(count(5)).toBe("5 close matches");
     await setLocale("zh-TW");
     expect(count(0)).toBe(
-      "0 筆高度相關。你可以展開清單查看 5 筆可能相關的結果",
+      "0 筆較相關的資料。展開清單可以查看 5 筆可能相關的資料",
     );
-    expect(count(2)).toBe("2 筆高度相關，另有 3 筆可能相關的結果");
+    expect(count(2)).toBe("2 筆較相關的資料，另有 3 筆可能相關");
   } finally {
     await setLocale(previous);
   }
