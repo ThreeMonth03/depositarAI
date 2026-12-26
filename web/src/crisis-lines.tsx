@@ -34,7 +34,11 @@ export function namesSubject(text: string): boolean {
 
 /** Whether this question brings the help lines, above its reply or as one. */
 export function bringsHelp(question: SearchMessage, reply?: SearchMessage) {
-  return namesSubject(question.text) || inDistress(reply?.result);
+  return (
+    question.afterDistress ||
+    namesSubject(question.text) ||
+    inDistress(reply?.result)
+  );
 }
 
 /** Find the reply that the line stands above. Only the last typed message
@@ -46,7 +50,7 @@ export function helpPlace(
   const typed = messages
     .filter(({ role, localizedText }) => role === "user" && !localizedText)
     .at(-1);
-  if (!typed || !namesSubject(typed.text)) return null;
+  if (!typed || !bringsHelp(typed)) return null;
   const later = messages.slice(messages.indexOf(typed) + 1);
   const replies = later.filter(({ role }) => role === "assistant");
   if (replies.some(({ result }) => inDistress(result))) return null;

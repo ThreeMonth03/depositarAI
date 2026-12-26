@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { ReportInteraction, Session, TraceStatus } from "../api/endpoints";
 import { reportInteraction } from "../api/endpoints";
-import { overviewSources } from "../api/turn";
+import { inDistress, overviewSources } from "../api/turn";
 import type { PublicTurnReply as Reply } from "../generated/public-types";
 import type { LocalizedText } from "../locale";
 import type { Attempt, NewAttempt } from "./attempt";
@@ -148,6 +148,8 @@ export function useConversation() {
         id,
         role: "user",
         text,
+        afterDistress:
+          !!attempt.searchAnyway && inDistress(prev.at(-1)?.result),
         localizedText: typeof query === "function" ? query : undefined,
       },
     ]);

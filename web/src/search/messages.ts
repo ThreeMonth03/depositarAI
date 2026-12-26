@@ -25,6 +25,7 @@ export type SearchMessage = {
   text: string;
   question?: string;
   localizedText?: LocalizedText;
+  afterDistress?: boolean;
   result?: TurnResult;
   searchVersion?: number;
   savedSearch?: PublicSavedSearch;

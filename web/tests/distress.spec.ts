@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { namesSubject } from "../src/crisis-lines";
+import { helpPlace, namesSubject } from "../src/crisis-lines";
+import type { SearchMessage } from "../src/search/messages";
 import { activeAlert } from "./access-fixture";
 import { ask } from "./ask";
 
@@ -61,15 +62,44 @@ for (const [language, copy] of Object.entries(languages)) {
   }
 }
 
-test("a wrong reply leads to the search with one click", async ({ page }) => {
+test("the click carries help even when the words name nothing", () => {
+  const click: SearchMessage = {
+    id: "1",
+    role: "user",
+    text: "求助測試",
+    afterDistress: true,
+  };
+  const reply: SearchMessage = { id: "2", role: "assistant", text: "" };
+  expect(helpPlace([click, reply])?.reply).toBe(reply);
+});
+
+test("help stays through edits until the next question", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
-  await ask(page, "求助測試", 15_000);
+  await ask(page, "求助測試，氣候觀測樣本", 15_000);
   const search = page.getByRole("button", { name: "我是要找資料集" });
   await expect(search).toBeVisible();
-  // Nobody is asked to share such a message.
-  await expect(page.getByRole("button", { name: "複製連結" })).toHaveCount(0);
+  const copy = page.getByRole("button", { name: /複製連結|複製目前搜尋/ });
+  await expect(copy).toHaveCount(0);
+  async function checkHelp() {
+    const reply = lastReply(page);
+    await expect(reply.locator(".help-note + .results")).toHaveCount(1);
+    await expect(numbers(reply)).toHaveText(NUMBERS);
+    await expect(page.locator(".help-note")).toHaveCount(1);
+    await expect(copy).toHaveCount(0);
+  }
   await search.click();
-  await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
+  await checkHelp();
+  const filters = page.getByRole("group", { name: "調整搜尋條件" });
+  await filters.getByRole("button", { name: "時間", exact: true }).click();
+  await filters.getByLabel("起始年份").selectOption("2023");
+  await filters.getByRole("button", { name: "套用", exact: true }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(3);
+  await checkHelp();
+  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(4);
+  await checkHelp();
+  await ask(page, "颱風路徑", 15_000);
+  await expect(page.locator(".help-note")).toHaveCount(0);
 });
 
 test("no link is offered for a question that brings the help lines", async ({
