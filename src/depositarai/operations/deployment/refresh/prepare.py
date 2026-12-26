@@ -40,6 +40,7 @@ from .record import (
     NAMESPACE,
     RefreshStateError,
     name,
+    rejected,
 )
 from .recovery import retired_slot
 from .timing import RefreshDeferredError, RefreshWindow
@@ -160,13 +161,12 @@ def prepare_catalog(
     result = difference.review(
         cluster, cfg, spec, report["diff"], bundle, checks
     )
+    if rejected(state, report.get("bundle_id", active["bundle_id"])):
+        return {"status": "paused", "reason": "catalog_rejected"}
     if result["status"] == "unchanged":
         return {**result, "fetched_at": report["fetched_at"]}
     if result["status"] != "changed":
         return result
-    # A manual restart must not silently promote the rejected bundle either.
-    if report["bundle_id"] == state.get("rejected"):
-        return {"status": "paused", "reason": "catalog_rejected"}
     progress.stage = "scheduler_capacity"
     progress.capacity = capacity.capacity_counts(headroom)
     if headroom["reasons"]:

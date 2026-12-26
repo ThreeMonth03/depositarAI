@@ -806,6 +806,73 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual("unchanged", self.run_cli("--scheduled")[1]["status"])
         self.assertEqual("seed", self.routed)
 
+    def test_return_after_correction_cannot_restore_rejected(self):
+        self.assertEqual(0, self.leave()[0])
+        self.set_window(day=16)
+        self.extent(EXTENT_A)
+        self.assertEqual("unchanged", self.run_cli()[1]["status"])
+        self.assertEqual("no_previous_catalog", self.leave()[1].get("reason"))
+        self.assertEqual("seed", self.routed)
+
+    def test_resume_by_day_keeps_the_rejection(self):
+        self.assertEqual(0, self.leave()[0])
+        self.set_window(day=16, minute=60)
+        for _ in range(2):
+            self.assertEqual(0, self.run_cli("--resume")[0])
+        self.set_window(day=17)
+        self.assertEqual(
+            "catalog_rejected", self.run_cli("--scheduled")[1]["reason"]
+        )
+        self.assertEqual("seed", self.routed)
+
+    def test_old_program_left_a_stale_hold(self):
+        self.assertEqual(0, self.leave()[0])
+        state = self.state()
+        state["active"]["slot"] = "a" * 16
+        self.routed = state["active"]["slot"]
+        (self.root / record.STATE).write_text(json.dumps(state))
+        self.set_window(day=16)
+        with (
+            patch.object(
+                refresh, "refresh_once", return_value={"status": "unchanged"}
+            ),
+            patch.object(refresh_export, "write"),
+            patch.object(self.cluster, "verify_route"),
+        ):
+            self.assertEqual(
+                "unchanged", self.run_cli("--scheduled")[1]["status"]
+            )
+            self.assertEqual("no_previous_catalog", self.leave()[1]["reason"])
+
+    def test_resume_interrupted_after_the_write(self):
+        self.assertEqual(0, self.leave()[0])
+        save = private_io.write_json
+
+        def interrupted(*args, **kwargs):
+            save(*args, **kwargs)
+            raise KeyboardInterrupt
+
+        with patch.object(private_io, "write_json", interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_cli("--resume")
+        self.assertEqual("resumed", self.run_cli("--resume")[1]["status"])
+        self.assertEqual("no_previous_catalog", self.leave()[1]["reason"])
+
+    def test_old_program_swapped_the_slots(self):
+        self.assertEqual(0, self.leave()[0])
+        state = self.state()
+        state.update(active=state["previous"], previous=state["active"])
+        self.routed = self.current
+        (self.root / record.STATE).write_text(json.dumps(state))
+        self.assertEqual("restored", self.leave()[1]["status"])
+        self.assertEqual("seed", self.routed)
+
+    def test_return_without_a_journal(self):
+        (self.root / record.STATE).unlink()
+        self.assertEqual("no_previous_catalog", self.leave()[1]["reason"])
+        self.cfg.pop("embedding")
+        self.assertEqual("refresh_disabled", self.leave()[1]["reason"])
+
     def test_manual_retry_cannot_republish_the_rejected_bundle(self):
         self.assertEqual(0, self.leave()[0])
         self.set_window(day=16)

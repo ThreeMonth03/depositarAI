@@ -42,7 +42,9 @@ from .record import (
     MAX_BYTES,
     STATE,
     RefreshStateError,
+    rejected,
     require_clear_journal,
+    resume,
 )
 from .recovery import (
     warm_rollback_target,
@@ -120,16 +122,18 @@ def run(
     *,
     rollback: bool = False,
     restore: bool = False,
+    restart: bool = False,
     scheduled: bool = True,
     progress: refresh_status.Progress | None = None,
 ):
     progress = refresh_status.Progress() if progress is None else progress
     progress.stage = "initialize"
+
     reader.limits(cfg)
     root = Path(cfg["root"])
     started = time.monotonic()
     now = datetime.now(timezone.utc)
-    manual = rollback or restore
+    manual = rollback or restore or restart
     schedule = None if manual else window(now)
     if not manual and schedule is None:
         return {"status": "skipped", "reason": "outside_start_window"}
@@ -147,38 +151,94 @@ def run(
             )
 
         cluster = Cluster(cfg, started + prepare_seconds)
+        if (restore or restart) and "embedding" not in cfg:
+            return {"status": "failed", "reason": "refresh_disabled"}
         state = read_state(cluster, cfg, fd, rollback=manual)
-        if rollback:
-            progress.stage = "recover"
-            warm_rollback_target(cluster, state)
-            recovery.recover(
-                cluster, state, save, catalog_index_name(cfg["seed"]), progress
+        if manual:
+            return _manual(
+                cluster,
+                cfg,
+                state,
+                save,
+                progress,
+                rollback=rollback,
+                restore=restore,
             )
-            return {"status": "rolled_back"}
-        require_clear_journal(state)
-        if restore:
-            return use_previous(cluster, cfg, state, save, progress)
-        if "rejected" in state and scheduled:
-            return {"status": "paused", "reason": "catalog_rejected"}
         if schedule is None:
             raise ValueError("k3s_refresh_verification_failed")
-        if state.get("day") == now.date().isoformat():
-            return {"status": "skipped", "reason": "already_started"}
-        if window(datetime.now(timezone.utc)) != schedule:
-            raise StartWindowMissedError("start_window_missed_after_lock")
         deadline = started + (schedule.promote_end - now).total_seconds()
-        result = refresh_once(
-            cluster, cfg, state, save, schedule, deadline, progress
-        )
+        require_clear_journal(state)
+        if _paused(state, scheduled):
+            return {"status": "paused", "reason": "catalog_rejected"}
+        return _night(cluster, cfg, state, save, progress, schedule, deadline)
 
-        if result["status"] == "unchanged" and "rejected" in state:
-            del state["rejected"]
-            save()
-        return result
+
+def _night(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    progress: refresh_status.Progress,
+    schedule: RefreshWindow,
+    deadline: float,
+):
+    if state.get("day") == schedule.prepare_end.date().isoformat():
+        return {"status": "skipped", "reason": "already_started"}
+    if window(datetime.now(timezone.utc)) != schedule:
+        raise StartWindowMissedError("start_window_missed_after_lock")
+    result = refresh_once(
+        cluster, cfg, state, save, schedule, deadline, progress
+    )
+    if result["status"] == "unchanged" and "rejected" in state:
+        resume(state)
+        save()
+    return result
+
+
+def _paused(state: Mapping[str, Any], scheduled: bool):
+    active = state["active"]
+    return rejected(state, active["bundle_id"]) or (
+        scheduled
+        and "rejected" in state
+        and state.get("restored_slot", active["slot"]) == active["slot"]
+    )
+
+
+def _manual(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    progress: refresh_status.Progress,
+    *,
+    rollback: bool,
+    restore: bool,
+):
+    if rollback:
+        progress.stage = "recover"
+        warm_rollback_target(cluster, state)
+        recovery.recover(
+            cluster, state, save, catalog_index_name(cfg["seed"]), progress
+        )
+        return {"status": "rolled_back"}
+    require_clear_journal(state)
+    if restore:
+        return use_previous(cluster, cfg, state, save, progress)
+    active = state["active"]
+    if rejected(state, active["bundle_id"]):
+        return {"status": "paused", "reason": "catalog_rejected"}
+    cluster.verify_route(active, state["service_uid"])
+    if "rejected" in state:
+        resume(state)
+        save()
+    return {"status": "resumed"}
 
 
 def report_return(result: Mapping[str, Any], config: Path):
     messages = {
+        "resumed": "The next refresh can run. Rejected catalogs stay out.",
+        "refresh_disabled": "Enable refresh in the settings and run install.",
+        "catalog_rejected": "Check the serving catalog. See recovery.md.",
         "restored": "Catalog restored. Check the source before restarting.",
         "already_restored": "Already restored. Check the source first.",
         "no_previous_catalog": (
@@ -187,13 +247,21 @@ def report_return(result: Mapping[str, Any], config: Path):
         "product_operation_busy": "The refresh is busy. Try again later.",
     }
     code = result.get("reason", result["status"])
-    fallback = "Check refresh.json. With pending, run k3s-refresh --rollback."
+    fallback = (
+        "Check refresh.json. With pending, run k3s-refresh CONFIG --rollback."
+    )
     print(messages.get(code, fallback), file=sys.stderr)
     if result["status"] in {"restored", "already_restored"}:
         refresh_export.replace_outdated(config)
 
 
-def _failed(error: Exception, stage: str):
+def _failed(error: Exception, stage: str, *, restore: bool = False):
+    if (
+        restore
+        and isinstance(error, RefreshStateError)
+        and str(error) == "k3s_refresh_journal_missing"
+    ):
+        return {"status": "failed", "reason": "no_previous_catalog"}
     result: dict[str, Any] = {
         "status": "failed",
         "reason": "k3s_refresh_blocked",
@@ -224,12 +292,14 @@ def main(argv: Sequence[str] | None = None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rollback", action="store_true")
     mode.add_argument("--use-previous", action="store_true")
+    mode.add_argument("--resume", action="store_true")
     mode.add_argument("--preflight", action="store_true")
     # Remove after 2027-03-31: older nightly units use --scheduled.
     mode.add_argument(
         "--record-scheduled-result", "--scheduled", action="store_true"
     )
     args = parser.parse_args(argv)
+    returning = args.use_previous or args.resume
     progress = refresh_status.Progress()
     exit_code = 0
     config = None
@@ -242,6 +312,7 @@ def main(argv: Sequence[str] | None = None):
                 config,
                 rollback=args.rollback,
                 restore=args.use_previous,
+                restart=args.resume,
                 scheduled=args.record_scheduled_result,
                 progress=progress,
             )
@@ -253,11 +324,26 @@ def main(argv: Sequence[str] | None = None):
         exit_code = 1
     except BlockingIOError:
         result = refresh_policy.skipped()
-        exit_code = int(args.preflight or args.use_previous)
+        exit_code = int(args.preflight or returning)
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
-        result = _failed(error, progress.stage)
+        result = _failed(error, progress.stage, restore=args.use_previous)
         exit_code = 1
+    result = _report(args, config, progress, result)
+    print(json.dumps(result), flush=True)
+    if returning:
+        report_return(result, args.config)
+    else:
+        refresh_export.write(args.config, result)
+    return exit_code or int(result["status"] in {"failed", "paused"})
+
+
+def _report(
+    args: argparse.Namespace,
+    config: Any,
+    progress: refresh_status.Progress,
+    result: Mapping[str, Any],
+):
     if not args.preflight:
         result = {**result, **progress.details()}
     if (
@@ -269,9 +355,4 @@ def main(argv: Sequence[str] | None = None):
     result = {**result, **refresh_policy.next_step(result)}
     if args.record_scheduled_result:
         result = refresh_status.record(result)
-    print(json.dumps(result), flush=True)
-    if args.use_previous:
-        report_return(result, args.config)
-    else:
-        refresh_export.write(args.config, result)
-    return exit_code or int(result["status"] in {"failed", "paused"})
+    return result

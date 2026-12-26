@@ -76,6 +76,22 @@ def read_record(fd: int):
     )
 
 
+def rejected(state: Mapping[str, Any], digest: str):
+    """Keep a rejection across later switches and older journal writers."""
+    return digest == state.get("rejected") or digest in state.get(
+        "rejected_catalogs", ()
+    )
+
+
+def resume(state: dict[str, Any]):
+    """End the scheduling pause without making a rejected bundle eligible."""
+    if digest := state.pop("rejected", None):
+        history = state.setdefault("rejected_catalogs", [])
+        if digest not in history:
+            history.append(digest)
+    state.pop("restored_slot", None)
+
+
 def name(slot: str):
     return API if slot == "seed" else f"{API}-{slot}"
 

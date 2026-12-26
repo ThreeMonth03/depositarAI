@@ -9,6 +9,7 @@ from .cluster import (
     Cluster,
 )
 from .preflight import catalog_index_name
+from .record import resume
 from .timing import ROLLBACK_RESERVE
 
 
@@ -24,6 +25,8 @@ def promote(
     active, candidate = state["active"], state["pending"]
     cluster.deadline = deadline - ROLLBACK_RESERVE
     before = state.copy()
+    if "rejected_catalogs" in state:
+        before["rejected_catalogs"] = state["rejected_catalogs"].copy()
     try:
         progress.stage = "switch_route"
         cluster.switch(service, active["slot"], candidate["slot"])
@@ -31,11 +34,11 @@ def promote(
         cluster.verify_route(candidate, state["service_uid"])
         progress.stage = "commit"
         state.update(active=state.pop("pending"), previous=active)
+        resume(state)
         if "returning" in state:
             del state["returning"]
             state["rejected"] = active["bundle_id"]
-        else:
-            state.pop("rejected", None)
+            state["restored_slot"] = candidate["slot"]
         try:
             save()
         except OSError:

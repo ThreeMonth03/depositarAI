@@ -88,8 +88,8 @@ def next_step(result: Mapping[str, Any]):
     if code == "catalog_rejected":
         return {
             "next_step": (
-                "Check the source. When it is right, run k3s-refresh by hand "
-                "at the next start time (see docs/guide/operations/"
+                "Check the source and serving catalog. When safe, run "
+                "k3s-refresh CONFIG --resume (see docs/guide/operations/"
                 "recovery.md#leave-a-wrong-catalog)."
             )
         }

@@ -23,6 +23,7 @@ from .promotion import promote
 from .record import (
     SLOT,
     name,
+    rejected,
 )
 from .recovery import (
     MAX_ROLLOUT_WAIT,
@@ -65,13 +66,23 @@ def use_previous(
 ):
     progress.stage = "verify_active"
     cluster.verify_route(state["active"], state["service_uid"])
-    if "rejected" in state:
+    active, previous = state["active"], state.get("previous")
+    if (
+        "rejected" in state
+        and not rejected(state, active["bundle_id"])
+        and state.get("restored_slot", active["slot"]) == active["slot"]
+        and previous
+        and previous["bundle_id"] == state["rejected"]
+    ):
         return {"status": "already_restored"}
     progress.stage = "verify_previous"
-    if not state.get("previous") or state.get("previous_unserved"):
+    if (
+        not previous
+        or state.get("previous_unserved")
+        or rejected(state, previous["bundle_id"])
+    ):
         return {"status": "failed", "reason": "no_previous_catalog"}
     row = previous_target(cluster, cfg, state)
-    previous = state["previous"]
     state.update(pending=previous, returning=row["spec"]["replicas"])
     try:
         save()
