@@ -489,6 +489,8 @@ for (const outcome of ["stop", "failure", "missing reply"]) {
     await box.fill(draft);
     if (outcome === "stop") {
       await page.getByRole("button", { name: "Stop waiting" }).click();
+      await expect(box).toBeDisabled();
+      await expect(page.locator(".switch-question")).toBeDisabled();
       await page
         .getByRole("button", { name: /Start a new search and/ })
         .click();

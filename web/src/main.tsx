@@ -275,6 +275,7 @@ function SearchBox({
           <button
             type="button"
             className="switch-question"
+            disabled={disabled}
             onClick={switchText}
           >
             {alternate.isDraft ? m.editDraft : m.editPreviousQuestion}
