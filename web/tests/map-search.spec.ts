@@ -175,12 +175,15 @@ test("the keyboard can preview the visible area and hear the counts", async ({
     .getByRole("button", { name: "世界", exact: true })
     .press("Enter");
   await visible.press("Enter");
-  await expect(panel(page).getByRole("alert")).toContainText("10°");
+  await expect(panel(page).getByRole("alert")).toHaveText(
+    "目前顯示的範圍太大，每邊最長 10°。請放大地圖再試一次。",
+  );
   await expect(visible).toBeFocused();
   await expect(apply(page)).toBeDisabled();
   await panel(page)
     .getByRole("button", { name: "臺灣", exact: true })
     .press("Enter");
+  await map(page).press("+");
   await map(page).press("ArrowRight");
   await visible.press("Enter");
   await expect(visible).toBeFocused();

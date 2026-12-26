@@ -251,7 +251,7 @@ export default function MapSearch({
       : status === "error"
         ? m.mapUnavailable
         : "";
-  const [error, setError] = useState(false);
+  const [refused, setRefused] = useState<"drawn" | "visible">();
   const visibleBounds = useRef<() => Bounds | undefined>(null);
   const [fittedBounds, setFittedBounds] = useState<Bounds>();
   const [boundsFor, setBoundsFor] = useState(area);
@@ -261,7 +261,7 @@ export default function MapSearch({
   }
 
   function select(key?: string) {
-    setError(false);
+    setRefused(undefined);
     setMode("pan");
     setArea(key);
     onSelect(key);
@@ -272,12 +272,12 @@ export default function MapSearch({
     west?.focus();
   }
 
-  function draw(bounds: Bounds) {
+  function draw(bounds: Bounds, source: "drawn" | "visible" = "drawn") {
     const key = boxKey(bounds);
     if (key) select(key);
     else {
       onInvalidate();
-      setError(true);
+      setRefused(source);
     }
   }
 
@@ -301,7 +301,7 @@ export default function MapSearch({
             disabled={disabled || status !== "ready"}
             onClick={() => {
               const bounds = visibleBounds.current?.();
-              if (bounds) draw(bounds);
+              if (bounds) draw(bounds, "visible");
             }}
           >
             {m.useVisibleArea}
@@ -396,7 +396,13 @@ export default function MapSearch({
           </div>
         )}
       </div>
-      {error && <p role="alert">{m.mapInvalidArea(MAX_BOX_DEGREES)}</p>}
+      {refused && (
+        <p role="alert">
+          {refused === "visible"
+            ? m.mapVisibleTooLarge(MAX_BOX_DEGREES)
+            : m.mapInvalidArea(MAX_BOX_DEGREES)}
+        </p>
+      )}
       <MapViewport
         ref={visibleBounds}
         area={area}
