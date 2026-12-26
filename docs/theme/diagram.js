@@ -1,7 +1,4 @@
 // Draw the diagrams of a page, and let the reader move and enlarge them.
-import elk from "layout-elk";
-import Panzoom from "panzoom";
-
 const words = JSON.parse(document.getElementById("diagram-words").textContent);
 const STEP = 60;
 const MOVES = {
@@ -11,25 +8,39 @@ const MOVES = {
   ArrowDown: [0, -STEP],
 };
 
-mermaid.registerLayoutLoaders(elk);
-mermaid.initialize({
-  startOnLoad: false,
-  layout: "elk",
-  theme: "neutral",
-  flowchart: { subGraphTitleMargin: { top: 6, bottom: 14 } },
-});
+// If another site doesn't answer, draw() says so instead of the drawing.
+async function load() {
+  const [elk, panzoom] = await Promise.all([
+    import("layout-elk"),
+    import("panzoom"),
+  ]);
+  mermaid.registerLayoutLoaders(elk.default);
+  mermaid.initialize({
+    startOnLoad: false,
+    layout: "elk",
+    theme: "neutral",
+    flowchart: { subGraphTitleMargin: { top: 6, bottom: 14 } },
+  });
+  return panzoom.default;
+}
 
-// Mermaid centers the title of a frame, where the arrows run through it.
+// Mermaid centers the title of a frame, where most arrows run through it. An
+// arrow that still meets a title passes behind the words.
 function titlesToTheLeft(drawing) {
   for (const frame of drawing.querySelectorAll("g.cluster")) {
-    const { x, y, width } = frame.querySelector("rect").getBBox();
+    const rect = frame.querySelector("rect");
+    const { x, y, width } = rect.getBBox();
     const title = frame.querySelector(".cluster-label");
     title.setAttribute("transform", `translate(${x + 14}, ${y + 8})`);
     title.firstElementChild.setAttribute("width", width - 28);
+    title.firstElementChild.style.overflow = "visible";
     Object.assign(title.querySelector("div").style, {
       display: "block",
       textAlign: "start",
     });
+    title.querySelector("p").style.background = getComputedStyle(rect).fill;
+    title.querySelector("p").style.display = "inline";
+    frame.ownerSVGElement.append(title);
   }
 }
 
@@ -49,7 +60,7 @@ function button(text, action) {
   return made;
 }
 
-function addControls(figure, view, drawing) {
+function addControls(figure, view, drawing, Panzoom) {
   const zoom = Panzoom(drawing, {
     canvas: true,
     minScale: 0.5,
@@ -121,11 +132,20 @@ async function draw(source, number) {
   view.setAttribute("aria-describedby", help.id);
   figure.append(view, help);
   source.replaceWith(figure);
-  // Mermaid replaces the text by the drawing, and removes what could run in it.
-  await mermaid.run({ nodes: [view] });
+  let Panzoom;
+  try {
+    Panzoom = await loaded;
+    // Mermaid replaces the text by the drawing, and removes what could run in it.
+    await mermaid.run({ nodes: [view] });
+  } catch (error) {
+    view.remove();
+    help.textContent = words.failed;
+    throw error;
+  }
   titlesToTheLeft(view);
   linksInNewTabs(view);
-  addControls(figure, view, view.firstElementChild);
+  addControls(figure, view, view.firstElementChild, Panzoom);
 }
 
+const loaded = load();
 document.querySelectorAll("pre.diagram").forEach(draw);

@@ -17,6 +17,7 @@ extra:
     full: 全螢幕
     help: 拖曳可以移動。按住 Ctrl 並轉動滾輪可以縮放。使用鍵盤時，按方向鍵、+ 和 −。
     touch: 用兩指縮放。全螢幕時，拖曳可以移動。
+    failed: 圖片未能載入。請重新載入頁面再試一次。
   other_language:
     name: English
     code: en
