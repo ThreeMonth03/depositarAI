@@ -47,8 +47,8 @@ Keep the other lines private.
 
 ## What works now
 
-After `install` or when a visitor sees an error, run `python3 scripts/depositarai.py site`.
-For example:
+`python3 scripts/depositarai.py site` says which parts of your site work. `install` ends with the
+same lines:
 
 ```text
 Site: reachable (web-nginx /healthz)
@@ -56,21 +56,19 @@ Search: words, meaning
 Summary: off (models.reranker.enabled=false)
 ```
 
-- **Site** tells you whether the website's health check passed inside the cluster. For
-  visitors, check the public entry too. If installation stopped, this line names the last
-  step. Read the error above it and use the table below.
-- **Search** lists the parts whose Pods are ready. Words need the index, meaning needs
-  `filtered-embedding` and the reranker puts the results in order. If only words work,
-  check the embedding Pod. A ready Pod can still fail on a particular question.
-- **Summary** needs the reranker. To turn it on, [set up the
-  reranker](models.md#use-your-own-card-for-the-reranker). If the setting is already
-  true, check its Pod or service.
-- **Literal search** means the site uses words, meaning and the filter bar
-  without a language model. `Summary: off (models.answer: null)` is expected.
+- **Site** says whether the website answers inside the cluster. It doesn't test the way in for
+  visitors, so also open the address yourself. If the installation stopped, this line names the
+  last step.
+- **Search** lists the ways of searching that are ready: by words, by meaning, and with the
+  reranker, which puts the results in order. If one is missing, the line names the Pod to look at.
+  `literal search` means that the site works [without a language
+  model](models.md#search-without-a-language-model).
+- **Summary** says whether visitors get an AI summary, and which setting decides that. It needs
+  [the reranker](models.md#use-your-own-card-for-the-reranker).
 
-`Unknown` means the command couldn't tell, for example during a rollout or with a model
-outside the cluster. [Check the Pods](../operations.md#is-the-site-well) and try a search.
-The command asks no model.
+`Unknown` means that the command can't tell, for example while Pods start or when a model runs
+outside the cluster. The command itself asks no model, so [look at the
+Pods](../operations.md#is-the-site-well) and try a search.
 
 ## The installation stops
 
@@ -127,10 +125,13 @@ it goes on where it was. If it stops with the same message, look here:
 | `the nightly refresh has lost its refresh.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
 
-For an incomplete reply, check the model's output limit. If the reply is in the wrong format
-or doesn't follow the JSON schema, choose a service that supports strict JSON schemas.
-If it gives `no usable search`, the form was right but the answer couldn't start a search.
-[Try another model](models.md#test-the-models).
+The test of a model can also fail because of its reply:
+
+- **The reply is incomplete:** the service allows too few output tokens. Raise its limit.
+- **It isn't in the OpenAI format, or doesn't follow the JSON schema:** this service or model
+  can't do the work. Take one that supports strict JSON schemas.
+- **It gives no usable search:** the form is right, but the model didn't understand the question.
+  [Try another model](models.md#test-the-models).
 
 ### The folder of a site on a new Kubernetes
 

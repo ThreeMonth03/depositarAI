@@ -27,7 +27,7 @@ export const english = ({ features }: Facts) => ({
     <>
       <p>
         {features.literal_search
-          ? "“Copy link” puts your search words into the link. Anyone with the link and the service you send it with can read them."
+          ? "“Copy link” puts your search words into the link. Whoever has the link can read them, and so may the service that you send it with."
           : "“Copy link” puts your first question into the link. “Copy current search” puts in a new question based on your topic and filters. Whoever has the link can read the question, and so may the service that you send it with."}{" "}
         The link contains no results.
       </p>

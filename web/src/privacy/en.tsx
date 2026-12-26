@@ -616,9 +616,11 @@ const activeSearch = ({ features }: Facts) => ({
           "If you ask about one dataset, it may hold that question too."}
       </p>
       <p>
-        So that you can return to earlier results, it also holds the topics,
-        filters{!features.literal_search && " and translations"} of your last
-        searches, at most five. “New search” clears them
+        So that you can return to earlier results, it also holds the topics
+        {features.literal_search
+          ? " and filters"
+          : ", filters and translations"}{" "}
+        of your last searches, at most five. “New search” clears them
         {features.sharing && ", and so does deleting a shared record"}.
       </p>
       <p data-promise="search-expires">

@@ -15,20 +15,25 @@ so set `scope: {use: answer}` or give it a service of its own.
 
 ## Search without a language model
 
-Replace the whole `models` section in `site.yaml` with this:
+If you have neither a graphics card nor a model service, your site can still search. Replace the
+whole `models` section of `site.yaml` with this, and remove `agents`:
 
 ```yaml
 models: {answer: null}
 ```
 
-Leave out agents, a separate subject service and a summary service. The site
-uses the CPU embedding and the index. Each search starts with the words you
-type and clears the filters. Choose a year or format in the filter bar.
+The site then searches for what a visitor types, by the words and by their meaning. The visitor
+chooses a year, a format and other conditions in the filter bar. A new search clears them.
 
-The site skips language checks, including the check for distress. It offers no
-translation, answers, summaries or shared search records. The search log omits
-the words you type. It can include filters. The installer asks no language
-model. Readiness still checks the index and the embedding.
+A site like this doesn't have:
+
+- translation of the topic, or conditions that a visitor writes into the sentence
+- answers about datasets, and the AI summary
+- searches that visitors share with you to improve the site
+- the check for messages of people who want to hurt themselves. They get a search like any other.
+
+The log of searches has the chosen filters but not the words, because no model checks which
+messages must not be kept.
 
 ## Use two cards in one machine
 

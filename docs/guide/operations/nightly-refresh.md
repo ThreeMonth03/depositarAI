@@ -173,7 +173,7 @@ tries at most. `files` in the log says what came out:
 | `kept` | Those of them that keep their old text, also because nothing has changed |
 | `empty` | Files without any text, such as scans |
 | `unknown_columns` | CSV files with data in which the column names can't be told |
-| `unreadable` | Files with a different format or a reading error |
+| `unreadable` | Files that aren't what their format says, or that have a mistake inside |
 | `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
 | `waiting` | Files for later nights |
 
@@ -196,20 +196,19 @@ ask for all of them again, for example after three nights that failed for anothe
 If the refresh can't read it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
 `files.json.damaged` and starts a new list.
 
-To see which files to ask a publisher about, run this as the refresh account
-after the night:
+Some files fail for a reason that only their publisher can repair. This lists them by publisher:
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py file-problems "$REFRESH_CONFIG" --cause not-found
 ```
 
-Each group gives the dataset pages, files, last attempts and counts for one
-publisher. A 404 or 410 tells you what the server said that night. Leave out
-`--cause not-found` for counts by cause, including suspect addresses, and add
-`--json` for JSON. The command reads only the saved catalog and attempts.
-With `files.per_night: 0`, it says that file reading is off and shows saved
-attempts and suspect addresses. In JSON, `reading_enabled` is false. A count
-can be unknown for an old entry that only says the refresh stopped retrying.
+For each file you see the page of the dataset, the address, what the server said, the day of the
+last try and the number of tries. Without `--cause not-found`, you get the number of files for each
+cause, also for addresses that can't be right. With `--json`, a program can read the list.
+
+The command reads only what the refresh has saved and asks no server. So a file that was missing
+that night may be back. If the reading of files is off, the list has only the earlier tries and the
+wrong addresses.
 
 `k3s_refresh_reader_failed` in the log means that the refresh couldn't start or stop the Pod
 `resource-extractor`. If it still runs in the morning, the next night stops it, unless you turn the
@@ -398,12 +397,12 @@ start `install` again. On another site, do it in a [release](release.md). `CACHE
 make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
 ```
 
-The refresh checks the file at its end. It keeps the same copy when the catalog, withdrawal list
-and serving revision are unchanged. A new copy leaves out withdrawn datasets. Before offering it,
-the refresh runs the previous search program on it. It checks the count and opens the first result
-if there is one.
+The refresh writes the file at its end, without the withdrawn datasets. If nothing has changed since
+the last night, the file stays as it is, and nobody has to download it again. Before the site offers
+a new file, the refresh opens it with the previous version of the search program, because people may
+still use that one.
 
-If writing or checking fails, the refresh still counts as done, the log says
+If writing or this test fails, the refresh still counts as done, the log says
 `k3s_refresh_catalog_file_failed`, and the address answers 404. The hourly check writes the file
 again when it is missing or no longer right.
 

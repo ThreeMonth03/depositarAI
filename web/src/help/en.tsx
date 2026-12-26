@@ -13,7 +13,7 @@ export const usage = (example?: string, literal?: boolean) => ({
   content: (
     <>
       {literal ? (
-        <p>Enter a topic, such as</p>
+        <p>Type a topic{example ? ", for example:" : "."}</p>
       ) : (
         <p>
           Type what you are looking for. The topic, the period, the place and
@@ -31,9 +31,9 @@ export const usage = (example?: string, literal?: boolean) => ({
       )}
       {literal ? (
         <p>
-          Each search replaces the topic and clears the filters. Use the filter
-          bar to choose a year or format. This site does not translate your
-          words or answer questions.
+          When you see the results, you can choose a year or a file format in
+          the filter bar. A new search starts over and clears the filters. This
+          site doesn’t translate your words and doesn’t answer questions.
         </p>
       ) : (
         <p>
