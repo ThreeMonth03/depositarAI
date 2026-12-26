@@ -76,6 +76,10 @@ WAY_IN = " ".join(
 
 def check_site(file: Path, *, preview: bool):
     """Validate both phases before taking a lock or contacting a service."""
+    _require(
+        NAMESPACE != "default",
+        "the site needs a namespace of its own, and not default",
+    )
     values = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
     _require(
         values["storage"]["folder"],

@@ -746,6 +746,7 @@ def test_another_site_gets_a_cache_of_its_own(folder, record, snapshot):
 def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
     """The first night starts with what the installation wrote down."""
     build(folder, record)
+    record = {**record, "slot": "first"}
     inputs.write(folder / "private/api_key", "a" * 64)
     done = subprocess.CompletedProcess([], 0)
     with (
@@ -757,12 +758,13 @@ def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
         nightly.configure(folder, "library", record, IMAGES, {"per_night": 0})
     cfg = json.loads((folder / nightly.SETTINGS).read_text())
     seed = cfg["seed"]
+    assert seed["slot"] == "first"
     assert refresh_once(cfg, seed)["status"] == "unchanged"
     bundle = _context(folder, record)["bundle"]
     donor, _ = reuse.routed_lookup(
         server.index,
         bundle,
-        dict(seed, slot="seed"),
+        seed,
         chunks.embedding_identity(cfg["embedding"]),
     )
     for row in bundle.documents:

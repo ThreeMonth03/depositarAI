@@ -352,7 +352,9 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 for i in range(10):
                     with self.assertRaises(Busy):
                         await engine.turn(self.request(), "extra", f"extra{i}")
-                self.assertEqual(len(self.backend.calls), PLAIN_SEARCH_CAPACITY)
+                self.assertEqual(
+                    len(self.backend.calls), PLAIN_SEARCH_CAPACITY
+                )
                 self.assertFalse(self.backend.opinion_calls)
             finally:
                 release.set()
