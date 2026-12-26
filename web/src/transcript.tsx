@@ -92,24 +92,30 @@ function TurnHeading({
   );
 }
 
+function searchAnnouncement(
+  result: ResultView["result"],
+  m: Messages,
+  sections: ResultSections,
+) {
+  const count = sections.emptyMessage
+    ? m.turnComplete(sections.emptyMessage)
+    : m.turnFound(sections.countLabel);
+  const omitted = omittedConditionNames(result);
+  const warning = omitted.length
+    ? m.sentenceEnd(m.filtersOmitted(shortConditionList(omitted)))
+    : "";
+  return [count, warning, mapCounts(result.search, sections)]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function announcementFor(
   latest: SearchMessage,
   m: Messages,
-  sections?: ResultSections,
+  view?: ResultView,
 ) {
   const result = latest.result;
-  if (result?.search && sections) {
-    const count = sections.emptyMessage
-      ? m.turnComplete(sections.emptyMessage)
-      : m.turnFound(sections.countLabel);
-    const omitted = omittedConditionNames(result);
-    const warning = omitted.length
-      ? m.sentenceEnd(m.filtersOmitted(shortConditionList(omitted)))
-      : "";
-    return [count, warning, mapCounts(result.search, sections)]
-      .filter(Boolean)
-      .join(" ");
-  }
+  if (view) return searchAnnouncement(view.result, m, view.sections);
   if (result?.status === "clarification_required")
     return m.turnConditionsUnapplied(renderNotice(result.message, m.notices));
   if (inDistress(result)) return helpText(m);
@@ -118,7 +124,7 @@ function announcementFor(
 
 function announce({ latest, results }: TranscriptProps["turns"], m: Messages) {
   if (latest?.role !== "assistant") return "";
-  const text = announcementFor(latest, m, results.get(latest.id)?.sections);
+  const text = announcementFor(latest, m, results.get(latest.id));
   // The new list can have the same number of strong matches.
   if (latest.expandedResults)
     return `${m.sentenceEnd(m.moreResultsLoaded)} ${text}`;

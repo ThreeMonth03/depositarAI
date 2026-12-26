@@ -269,3 +269,29 @@ test("a link that is opened in a tab with a search fills the box there", async (
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.locator(".message.user")).toHaveCount(1);
 });
+
+test("a shared question opened during a turn stays editable after its reply", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  const queries: string[] = [];
+  await fixture(page, async (route) => {
+    queries.push(route.request().postDataJSON().query);
+    await gate.promise;
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page, "en", "Rivers");
+  await expect(page.locator(".search-progress")).toBeVisible();
+  const input = box(page, "en");
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, linkTo("Lake levels"));
+  await expect(input).toHaveValue("Lake levels");
+  await input.fill("Lake levels in 2024");
+  gate.resolve();
+  await expect(page.locator(".results")).toBeVisible();
+  await expect(input).toHaveValue("Lake levels in 2024");
+  await expect(input).toBeFocused();
+  expect(queries).toEqual(["Rivers"]);
+});

@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { columnPreview, importExamples } from "./csv";
+import { columnPreview, importExamples, rowMeaning } from "./csv";
 import type { CsvResourceContext } from "./generated/public-types";
 import { useMessages } from "./locale";
 
@@ -58,12 +58,7 @@ export function CsvPreview({
 }) {
   const m = useMessages();
   const { count, names } = columnPreview(file, m);
-  const sentence = file.one_row;
-  const shown =
-    sentence &&
-    descriptions?.some(
-      ({ name, text }) => name === file.name && text.includes(sentence),
-    );
+  const meaning = rowMeaning(file, descriptions, m);
   const matches = file.matching_columns?.map((index) => file.columns[index]);
   return (
     <>
@@ -90,7 +85,7 @@ export function CsvPreview({
           ))}
         </div>
       </details>
-      {!shown && <p>{sentence ? m.oneRow(sentence) : m.unknownRow}</p>}
+      {meaning && <p>{meaning}</p>}
       <OpenFile file={file} />
     </>
   );

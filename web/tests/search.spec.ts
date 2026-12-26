@@ -106,6 +106,38 @@ test("composer keeps multiline and composing input until plain Enter", async ({
   await expect(page.getByRole("heading", { name: "搜尋結果" })).toBeFocused();
 });
 
+test("Zhuyin confirmation after compositionend leaves Enter for the next key", async ({
+  page,
+}) => {
+  const queries: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/turn")
+      queries.push(request.postDataJSON().query);
+  });
+  await page.goto("/?lang=zh-TW");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  const send = page.getByRole("button", { name: "送出搜尋" });
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveAttribute("enterkeyhint", "search");
+  await input.focus();
+  await input.dispatchEvent("compositionstart");
+  await input.fill("臺");
+  await expect(send).toBeDisabled();
+  await input.dispatchEvent("compositionend", { data: "臺" });
+  await input.dispatchEvent("keydown", {
+    key: "Enter",
+    isComposing: false,
+    keyCode: 229,
+  });
+  await expect(input).toHaveValue("臺");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  await input.fill("臺北河川");
+  expect(queries).toEqual([]);
+  await input.press("Enter");
+  await expect(page.locator(".message.assistant")).toHaveCount(1);
+  expect(queries).toEqual(["臺北河川"]);
+});
+
 test("offers a keyboard-accessible search after a first off-topic refusal", async ({
   page,
 }) => {

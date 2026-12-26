@@ -583,13 +583,16 @@ for (const locale of locales) {
             "有效 2 分鐘，在使用後或下次建立標記時移除",
           ];
     expect(browser.map((row) => row[2])).toEqual(expiry);
+    expect(browser[5].join(" ")).toContain(
+      locale === "en" ? "hide the search page" : "搜尋頁隱藏",
+    );
     await openPage(page, withoutEntry, locale);
     await expect(
       page.locator('[data-promise="kept-in-the-browser"]'),
     ).toContainText(
       locale === "en"
-        ? "The search page deletes them when the search has loaded"
-        : "搜尋頁就會刪除這兩項資料",
+        ? "When you hide, leave or reload the search page"
+        : "搜尋頁隱藏、離開或重新整理時",
     );
   });
 

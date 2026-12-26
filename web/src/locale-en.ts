@@ -377,6 +377,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   moreConditions: "More",
   timeFilter: "Time",
   formatFilter: "Format",
+  goToResults: "Go to results",
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
   withoutFilter: (label: string, count: number, topic: string) =>

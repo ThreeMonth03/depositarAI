@@ -268,6 +268,86 @@ test("only a fresh Enter sends the draft after the answer", async ({
   expect(queries).toEqual(["Rivers", "CSV only"]);
 });
 
+test("a focused follow-up stays above the visible keyboard during a reply", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const gate = hold();
+  await fixture(page, async (route) => {
+    if (route.request().postDataJSON().version) await gate.wait;
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  await expect(page.locator(".results")).toBeVisible();
+  await search(page, "Changes since 2021");
+  await expect(page.locator(".search-progress")).toBeVisible();
+  const input = advance(page);
+  await input.fill("Next question");
+  const area = page.locator(".composer-area");
+  const viewport = async (height: number, offsetTop: number, scale = 1) =>
+    page.evaluate(
+      (visibleArea) => {
+        const visible = window.visualViewport!;
+        Object.defineProperties(visible, {
+          height: { value: visibleArea.height, configurable: true },
+          offsetTop: { value: visibleArea.offsetTop, configurable: true },
+          scale: { value: visibleArea.scale, configurable: true },
+        });
+        visible.dispatchEvent(new Event("resize"));
+        visible.dispatchEvent(new Event("scroll"));
+      },
+      { height, offsetTop, scale },
+    );
+  await viewport(340, 0);
+  await expect(area).toHaveCSS("--keyboard-inset", "300px");
+  gate.release();
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Next question");
+  await viewport(340, 80);
+  await expect(area).toHaveCSS("--keyboard-inset", "220px");
+  await expect
+    .poll(async () => {
+      const { y, height } = (await area.boundingBox())!;
+      return y + height;
+    })
+    .toBeLessThanOrEqual(420);
+  await viewport(340, 80, 2);
+  await expect(area).toHaveCSS("--keyboard-inset", "0px");
+  await viewport(640, 0);
+  await expect(area).toHaveCSS("--keyboard-inset", "0px");
+});
+
+test("new search clears both texts and the previous result actions", async ({
+  page,
+}) => {
+  const gate = hold();
+  await fixture(page, async (route) => {
+    if (!route.request().postDataJSON().version) return reply(route);
+    await gate.wait;
+    return route.fulfill({
+      status: 429,
+      json: { error: { code: "rate_limited" } },
+    });
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  await expect(page.locator(".results")).toBeVisible();
+  await search(page, "Find stations");
+  await expect(page.locator(".search-progress")).toBeVisible();
+  await advance(page).fill("Only in 2024");
+  gate.release();
+  await expect(page.locator(".switch-question")).toContainText("Find stations");
+  await page.getByRole("button", { name: "New search" }).click();
+  await expect(advance(page)).toBeFocused();
+  await expect(advance(page)).toHaveValue("");
+  await expect(
+    page.locator(".switch-question, .results, .copy-link"),
+  ).toHaveCount(0);
+  await expect(page.locator(".message")).toHaveCount(0);
+});
+
 for (const outcome of ["stop", "failure", "missing reply"]) {
   test(`editing either question after ${outcome} keeps both`, async ({
     page,
@@ -447,6 +527,37 @@ test("switching pickers resets the draft and Apply uses the last change", async 
     value: { group: "time", start_year: 2020, end_year: 2023 },
   });
 });
+
+for (const relevant_count of [2, 0]) {
+  test(`the filter jump discards only the preview (strong: ${String(relevant_count)})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    const turns: unknown[] = [];
+    await fixture(page, (route) => {
+      turns.push(route.request().postDataJSON());
+      return reply(route, results({ relevant_count }));
+    });
+    await page.goto("/?lang=en");
+    await search(page);
+    const bar = page.locator(".condition-tools");
+    await bar.locator(".filter-disclosure").click();
+    await bar.getByRole("button", { name: "Format", exact: true }).click();
+    await bar.getByRole("checkbox", { name: "PDF" }).check();
+    await advance(page).fill("Next question");
+    await bar.getByRole("button", { name: "Go to results" }).press("Enter");
+    await expect(bar.locator("form")).toHaveCount(0);
+    await expect(bar.locator(".filter-disclosure")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(page.locator(".result-card").first()).toBeFocused();
+    await expect(page.locator(".result-card").first()).toBeInViewport();
+    await expect(bar.locator(".conditions")).toContainText("CSV");
+    await expect(advance(page)).toHaveValue("Next question");
+    expect(turns).toHaveLength(1);
+  });
+}
 
 test("a click in the box as a filter closes gets the next key", async ({
   page,

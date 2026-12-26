@@ -1,6 +1,22 @@
 import type { CsvLayout, CsvResourceContext } from "./generated/public-types";
 import type { Messages } from "./locale-zh-tw";
 
+export function rowMeaning(
+  file: CsvResourceContext,
+  descriptions: { name: string; text: string }[] | undefined,
+  m: Messages,
+) {
+  const sentence = file.one_row;
+  if (!sentence) return m.unknownRow;
+  if (
+    descriptions?.some(
+      ({ name, text }) => name === file.name && text.includes(sentence),
+    )
+  )
+    return "";
+  return m.oneRow(sentence);
+}
+
 export function columnPreview(file: CsvResourceContext, m: Messages) {
   const { csv_layout: layout, columns } = file;
   const shown = m.namesShown(columns.length);

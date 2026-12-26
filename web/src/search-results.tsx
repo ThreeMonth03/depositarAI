@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type {
   Card,
@@ -33,12 +34,15 @@ import { topicMatcher } from "./topic-match";
 function MoreResults({
   count,
   children,
+  open,
+  setOpen,
 }: {
   count: number;
   children: ReactNode;
+  open: boolean;
+  setOpen: (open: boolean) => void;
 }) {
   const m = useMessages();
-  const [open, setOpen] = useState(false);
   const region = useId();
   return (
     <div className="more-results">
@@ -220,6 +224,8 @@ function ResultList({
   report,
   anchor,
   canCompare,
+  moreOpen,
+  setMoreOpen,
   feedback,
   children,
 }: {
@@ -230,6 +236,8 @@ function ResultList({
   report?: ReportInteraction;
   anchor?: string;
   canCompare?: boolean;
+  moreOpen: boolean;
+  setMoreOpen: (open: boolean) => void;
   feedback: ReactNode;
   children: ReactNode;
 }) {
@@ -299,7 +307,7 @@ function ResultList({
     <>
       {renderSection(primary, "h3")}
       {moreCount > 0 && (
-        <MoreResults count={moreCount}>
+        <MoreResults count={moreCount} open={moreOpen} setOpen={setMoreOpen}>
           {pending.length > 0 && (
             <MoreResultSection
               title={m.conditionsNotConfirmed}
@@ -503,6 +511,7 @@ function ResultFilters({
   topic,
   conditionEditor,
   keywordOnly,
+  onJump,
 }: {
   search: Search;
   sections: ResultSections;
@@ -510,6 +519,7 @@ function ResultFilters({
   topic: string | null;
   conditionEditor?: ConditionEditor;
   keywordOnly: boolean;
+  onJump?: () => void;
 }) {
   const m = useMessages();
   const counts = mapCounts(search, sections);
@@ -526,6 +536,7 @@ function ResultFilters({
       {conditionEditor && (
         <ConditionToolbar
           {...conditionEditor}
+          onJump={onJump}
           chips={chips}
           facets={search.facets}
           topic={topic}
@@ -570,8 +581,19 @@ export function Results({
   conditionEditor?: ConditionEditor;
 }) {
   const { result, sections } = view;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
   const { cards } = result.search;
   const { label: countLabel, primary } = sections;
+  function jumpToFirstCard() {
+    // Commit the closed editor before scrolling to the card. If every
+    // result is folded, reveal the first section in the same update.
+    flushSync(() => {
+      if (primary.length === 0) setMoreOpen(true);
+    });
+    panel.current?.querySelector<HTMLElement>(".result-card")?.focus();
+  }
+
   const keywordOnly = result.search.warnings.includes(
     "vector_recall_unavailable",
   );
@@ -592,7 +614,7 @@ export function Results({
     />
   );
   return (
-    <div className="results">
+    <div className="results" ref={panel}>
       <ResultHeader
         cards={cards}
         anchor={anchor}
@@ -620,6 +642,7 @@ export function Results({
         topic={topic}
         conditionEditor={conditionEditor}
         keywordOnly={keywordOnly}
+        onJump={cards.length && anchor ? jumpToFirstCard : undefined}
       />
       {relax}
       <ResultList
@@ -631,6 +654,8 @@ export function Results({
         report={report}
         anchor={anchor}
         canCompare={view.current}
+        moreOpen={moreOpen}
+        setMoreOpen={setMoreOpen}
         feedback={<ResultFeedback overview={overview} />}
       >
         <ListEnd

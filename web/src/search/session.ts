@@ -232,7 +232,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const expireReload = useEffectEvent(endReload);
   useEffect(() => {
     if (!reload) {
-      rememberForReload();
+      // A resume can finish after the page goes hidden. Its layout effect
+      // already saved the fresh handle for a possible discard.
+      if (!document.hidden) rememberForReload();
       return undefined;
     }
     const timer = setTimeout(() => {
@@ -293,7 +295,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   function finishReset(clearedTrace: TraceStatus | null) {
     clearSession(clearedTrace);
-    if (restart || reload || alternate) keepText(restart);
+    if (restart || reload) keepText(restart);
+    else setAlternate(null);
     if (access.status === "verify") access.recheck();
   }
 

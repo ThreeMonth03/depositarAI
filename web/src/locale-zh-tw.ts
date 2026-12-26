@@ -349,6 +349,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   moreConditions: "更多",
   timeFilter: "時間",
   formatFilter: "格式",
+  goToResults: "前往搜尋結果",
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
   withoutFilter: (label: string, count: number, topic: string) =>

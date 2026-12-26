@@ -493,6 +493,7 @@ export function ConditionToolbar({
   chips,
   topic,
   appliedCount,
+  onJump,
   removedBox,
   onEdit,
 }: ToolProps & {
@@ -500,6 +501,7 @@ export function ConditionToolbar({
   chips: ConditionChip[];
   topic?: string | null;
   appliedCount: number;
+  onJump?: () => void;
   onEdit: SubmitEdit;
 }) {
   const m = useMessages();
@@ -802,6 +804,20 @@ export function ConditionToolbar({
             close,
           }}
         />
+      )}
+      {onJump && (editor || filtersOpen || moreOpen) && (
+        <button
+          type="button"
+          className="condition-action"
+          onClick={() => {
+            setEditor(null);
+            setFiltersOpen(false);
+            setMoreOpen(false);
+            onJump();
+          }}
+        >
+          {m.goToResults}
+        </button>
       )}
     </div>
   );

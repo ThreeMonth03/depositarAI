@@ -10,7 +10,7 @@ export function followVisualViewport(box: HTMLElement) {
       scale === 1 && height > 0
         ? Math.max(0, window.innerHeight - height - offsetTop)
         : 0;
-    box.style.setProperty("--keyboard-inset", `${inset}px`);
+    box.style.setProperty("--keyboard-inset", `${String(inset)}px`);
   };
 
   update();

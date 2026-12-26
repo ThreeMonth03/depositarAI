@@ -452,6 +452,27 @@ function CardDescription({
   );
 }
 
+function MissingLinks({ card }: { card: Card }) {
+  const m = useMessages();
+  const names = card.presentation?.missing_links ?? [];
+  return (
+    <>
+      {names.length > 0 && (
+        <details>
+          <summary>
+            {lacksFiles(card) ? m.namedFiles : m.missingFileLinks}
+          </summary>
+          <ul>
+            {names.map((name, index) => (
+              <li key={index}>{name || m.unnamedFile}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
 function CardDetails({
   card,
   matchTopic,
@@ -464,7 +485,7 @@ function CardDetails({
   reportClick: () => void;
 }) {
   const m = useMessages();
-  const { summary, process_step, missing_links = [] } = card.presentation ?? {};
+  const { summary, process_step } = card.presentation ?? {};
   const process =
     summary?.source === "process_step" ? summary.text : process_step;
   return (
@@ -493,18 +514,7 @@ function CardDetails({
         </details>
       )}
       <CardResources card={card} reportClick={reportClick} />
-      {missing_links.length > 0 && (
-        <details>
-          <summary>
-            {lacksFiles(card) ? m.namedFiles : m.missingFileLinks}
-          </summary>
-          <ul>
-            {missing_links.map((name, index) => (
-              <li key={index}>{name || m.unnamedFile}</li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <MissingLinks card={card} />
       <CardCoverage card={card} applied={applied} />
     </>
   );

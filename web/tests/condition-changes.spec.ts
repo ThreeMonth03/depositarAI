@@ -6,7 +6,12 @@ import type {
   PublicConditionSet,
 } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
-import { fixture, reply, results } from "./english-fixture";
+import {
+  fixture,
+  reply as sendReply,
+  results,
+  sampleCards,
+} from "./english-fixture";
 
 const NONE: PublicConditionSet = { time: null, formats: null };
 const line = (page: Page) =>
@@ -61,13 +66,45 @@ for (const [locale, expected] of [
           },
         },
       ];
-      return reply(route, result);
+      return sendReply(route, result);
     });
     await page.goto(`/?lang=${locale}`);
     await ask(page, locale === "en" ? "Spreadsheets only" : "只要試算表");
     await expect(page.locator(".turn-announcement")).toHaveText(expected);
   });
 }
+
+test("the count, omitted filter and map coverage share one announcement", async ({
+  page,
+}) => {
+  await fixture(page, (route) => {
+    const cards = sampleCards(2);
+    for (const card of cards) card.condition_parts = { place: "match" };
+    const result = results({
+      cards,
+      applied_conditions: {
+        time: null,
+        formats: null,
+        place: "bbox:120.0000000,23.0000000,121.0000000,24.0000000",
+      },
+    });
+    result.notices = [
+      {
+        code: "conditions_omitted",
+        params: {
+          labels: [{ kind: "literal", value: "spreadsheet_format" }],
+        },
+      },
+    ];
+    return sendReply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "Spreadsheets in this area");
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "Found 2 strong matches. Not applied: spreadsheets. " +
+      "2 in the drawn area · 0 not clear",
+  );
+});
 
 for (const [locale, words] of Object.entries(copy)) {
   test(`says what a follow-up did to the conditions (${locale})`, async ({

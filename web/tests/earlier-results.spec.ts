@@ -314,6 +314,51 @@ test("reload uses the server’s searches and a reset clears them", async ({
 
 const handle = (page: Page) =>
   page.evaluate(() => sessionStorage.getItem("depositar.search"));
+test("a turn finishing while hidden survives discard without a second POST", async ({
+  page,
+}) => {
+  const posts: string[] = [];
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/turn") posts.push(request.method());
+    if (path === "/api/session" && request.method() === "GET") reads.push(path);
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "wasDiscarded", { value: true });
+  });
+  // Hide the tab before the first reply and leave it hidden through the
+  // second. The test never sends pagehide to trigger the save.
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "hidden", {
+      value: true,
+      configurable: true,
+    });
+  });
+  await earlier(page);
+  await expect.poll(() => handle(page)).toMatch(/^\d+:english-fixture$/);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      value: false,
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await handle(page)).toBeNull();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      value: true,
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await handle(page)).toMatch(/^\d+:english-fixture$/);
+  await page.goto("/?lang=en&discarded=1");
+  await expect(action(page, 2)).toBeVisible();
+  expect(posts).toEqual(["POST", "POST"]);
+  expect(reads).toEqual(["/api/session"]);
+});
+
 const retry = (page: Page) =>
   page.getByRole("button", { name: "Try again", exact: true });
 

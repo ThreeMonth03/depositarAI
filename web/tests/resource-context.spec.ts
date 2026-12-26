@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Card, ResourceContext, ResourceLink } from "../src/api/endpoints";
 import { decodeReply } from "../src/api/turn";
 import { comparisonRows } from "../src/comparison-rows";
-import { importExamples } from "../src/csv";
+import { importExamples, rowMeaning } from "../src/csv";
 import type {
   PublicFileQuote,
   PublicSession,
@@ -134,6 +134,22 @@ test("local examples skip physical lines and preserve codes as text", () => {
   expect(examples?.r).toContain('colClasses="character", na.strings=NULL');
   expect(importExamples({ ...layout, certain: false })).toBeUndefined();
   expect(importExamples({ ...layout, encoding: "cp950" })).toBeUndefined();
+});
+
+test("row evidence is suppressed only for the same displayed file", () => {
+  if (csv.format !== "CSV") throw new Error("Expected a CSV");
+  const one_row = "One row per station.";
+  const file = { ...csv, one_row };
+  const description = { name: file.name, text: "Water data. " + one_row };
+  const m = en("Example", "Example");
+  expect(rowMeaning(file, [description], m)).toBe("");
+  expect(rowMeaning(file, [{ ...description, name: "other.csv" }], m)).toBe(
+    m.oneRow(one_row),
+  );
+  expect(rowMeaning(file, [{ ...description, text: "Water data." }], m)).toBe(
+    m.oneRow(one_row),
+  );
+  expect(rowMeaning(csv, [description], m)).toBe(m.unknownRow);
 });
 
 test("opening a CSV offers local text imports only for a checked layout", async ({
