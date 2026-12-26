@@ -1784,7 +1784,7 @@ def test_check_renders_both_phases_without_touching_the_site(
 def test_check_the_shipped_site(machine):
     status, out, err = invoke(EXAMPLE, "--check")
     assert (status, err) == (0, "")
-    assert "https://ckan.example.org" in out
+    assert "the catalog at https://ckan.example.org" in out
     assert "Example Ltd." in out and "asks for data" in out
     assert "Example Ltd.." not in out
     assert "updated every night" in out and "every hour" in out
@@ -1802,7 +1802,7 @@ def test_check_who_receives_the_question(machine, file, shared):
     file.write_text(yaml.safe_dump(values))
     status, out, err = invoke(file, "--check")
     assert (status, err) == (0, "")
-    assert "https://data.depositar.io" in out
+    assert "the catalog at https://data.depositar.io" in out
     assert "Each question goes in full to your answer model." in out
     assert ("Example Ltd." in out) is not shared
     check = (

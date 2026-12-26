@@ -51,12 +51,18 @@ public final class Main {
         private boolean complete;
 
         @Override
-        protected void extractText(PDDocument document, Writer writer)
-                throws IOException {
-            // PDFBox skips pages without a content stream.
-            pages = document.getNumberOfPages();
-            new PDFTextStripper() {
+        protected PDFTextStripper createStripper() throws IOException {
+            return new PDFTextStripper() {
                 private boolean hasText;
+
+                @Override
+                public void writeText(PDDocument document, Writer writer)
+                        throws IOException {
+                    // PDFBox skips pages without a content stream.
+                    pages = document.getNumberOfPages();
+                    super.writeText(document, writer);
+                    complete = true;
+                }
 
                 @Override
                 protected void writePage() throws IOException {
@@ -70,8 +76,7 @@ public final class Main {
                     super.writeString(text);
                     if (!hasText) hasText = !blank(text.replace('\0', ' '));
                 }
-            }.writeText(document, writer);
-            complete = true;
+            };
         }
 
         void coverage(Map<String, Object> result) {
