@@ -1321,7 +1321,7 @@ h1[tabindex="-1"]:focus,
   inset-inline-start: 0;
   z-index: 1;
   width: var(--field-width);
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   border-inline-end: 1px solid var(--line);
   background: var(--surface);
 }

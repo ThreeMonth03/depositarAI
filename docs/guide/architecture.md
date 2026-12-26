@@ -36,11 +36,11 @@ Suppose that somebody writes:
 
 A follow-up such as "change the year to 2022" goes the same way, but changes only one filter.
 
-In a new search, you can ask how many datasets have a CSV file. The program
-counts across the catalog and reports confirmed and unconfirmed matches
-separately. For a topic such as water, it looks for those words in the title
-or description. You can also ask which publisher has the most datasets or
-which years they cover. These answers have no list or summary.
+In a new search, you can also ask for a number, for example "How many datasets have a CSV file?" The
+program counts in the whole catalog and gives two numbers, one for datasets that match and one for
+those where it can't tell. If the question has a topic such as water, it counts the datasets that have
+the word in their title or description. You can also ask which publisher has the most datasets, or
+which years they cover. The answer to such a question is only text, without a list or a summary.
 
 There are two exceptions:
 

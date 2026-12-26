@@ -37,6 +37,19 @@ function conditionsApplied(search: Search, areaFilter: boolean): boolean {
   );
 }
 
+function resultLabel(
+  shown: number[],
+  relevant: number | null,
+  conditioned: boolean,
+) {
+  const m = getMessages();
+  if (relevant === null && conditioned)
+    return m.resultCountConfirmed(shown.length);
+  if (relevant !== null && shown.every((index) => index < relevant))
+    return m.resultCountRelevant(shown.length);
+  return m.resultCountGeneral(shown.length);
+}
+
 export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const { cards, relevant_count: relevant } = search;
   const mapArea = isMapArea(search.applied_conditions?.place);
@@ -76,16 +89,8 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
         ),
       ).length
     : 0;
-  const m = getMessages();
   const locationCount = mapArea ? duplicates.size - unknownLocationCount : 0;
-  const label =
-    relevant !== null
-      ? shown.some((index) => index >= relevant)
-        ? m.resultCountGeneral(shown.length)
-        : m.resultCountRelevant(shown.length)
-      : conditioned
-        ? m.resultCountConfirmed(shown.length)
-        : m.resultCountGeneral(shown.length);
+  const label = resultLabel(shown, relevant, conditioned);
   return {
     conditioned,
     emptyMessage: emptyMessage(search, conditioned),
@@ -136,6 +141,13 @@ function canLoadMore(source: SearchMessage, search: Search) {
   );
 }
 
+function canRequestSummary(overview: SearchMessage["overview"]) {
+  return (
+    overview?.state === "offered" ||
+    (overview?.state === "failed" && overview.retry)
+  );
+}
+
 function resultView(
   message: SearchMessage,
   result: ResultView["result"],
@@ -155,10 +167,7 @@ function resultView(
     replaced,
     showNote: mayShowNote && overview?.state === "ready",
     announce: message === latest,
-    canRetry:
-      current &&
-      (overview?.state === "offered" ||
-        (overview?.state === "failed" && overview.retry)),
+    canRetry: current && canRequestSummary(overview),
     showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
     isSettled: message === latest && status === "ok",
     canChoosePlace,

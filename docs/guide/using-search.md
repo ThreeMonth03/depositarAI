@@ -78,7 +78,8 @@ name any terms either, ask the publisher before you use the data.
 
 ## How far you can trust the summary
 
-Above the results, the **AI summary** says in one to three sentences which datasets fit best.
+For a list with relevant results, the **AI summary** says in one to three sentences which
+datasets fit best. If you see **Generate AI summary**, press it to ask for one.
 The number at the end of a sentence leads to the dataset. The title, the years and the formats
 come from the catalog. An AI model writes the rest from the description of the dataset.
 
@@ -107,6 +108,9 @@ up, calculate or compare values, open the file yourself.
 3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
    to ten more results.
 
+If you see **Expected a particular dataset?** after an empty or weak list, the link
+opens a draft email with just the catalog version. Add your own example before sending.
+
 The site searches descriptions, not values. It can find out who measures the temperature of a
 river, but not how warm it was yesterday.
 
@@ -118,7 +122,12 @@ questions in it, and each changed filter counts as one. In this time,
 as a question too, and searches the catalog as it is now. Save what you want to keep:
 
 - **Download** saves the list as a CSV or JSON file, with a link to each dataset.
-- **Cite** beside a dataset saves a file for programs that manage references, such as Zotero.
+- **Download comparison** saves the table of the two or three datasets that you compare, with
+  their links and room for your notes. If two CSV files have a column with the same name, check
+  the units and what a row stands for before you join them.
+- **Cite** beside a dataset saves a file for programs that manage references, such as Zotero. Look
+  up the year of publication on the dataset's page. The catalog knows only the date of the last
+  change.
 - **Copy link** makes a link with your first question. **Copy current search** writes one new
   question from the topic and the filters you have now, and tells you which filters it can't
   express. Whoever opens the link finds the question in the search box, can change it, and has

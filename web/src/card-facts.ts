@@ -54,3 +54,8 @@ export function datasetLanguage(card: Card, m: Messages) {
     return m.inferredLanguage(languageLabel(card.inferred_language));
   return undefined;
 }
+
+export function processingSteps(card: Card) {
+  const { summary, process_step } = card.presentation ?? {};
+  return summary?.source === "process_step" ? summary.text : process_step;
+}

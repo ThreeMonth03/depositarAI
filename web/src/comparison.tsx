@@ -1,11 +1,16 @@
 import type { RefObject } from "react";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import type { Card, ReportInteraction } from "./api/endpoints";
-import { comparisonDescription, comparisonRows } from "./comparison-rows";
+import {
+  comparisonDescription,
+  comparisonNotes,
+  comparisonRows,
+} from "./comparison-rows";
 import { useMessages } from "./locale";
 import { DatasetLink, reportDatasetOpen } from "./result-cards";
 import { unknownFields, unknownLabel } from "./result-conditions";
+import { downloadFile } from "./search/export";
 
 export function CompareChoice({
   card,
@@ -97,14 +102,33 @@ export function Comparison({
   const text = m.comparison;
   const heading = useId();
   const description = useId();
+  const [failed, setFailed] = useState(false);
   const count = selected.length;
+  const chosen = selected.map((index) => ({
+    card: cards[index],
+    weak: relevant !== null && index >= relevant,
+  }));
   const rows =
     count >= 2
       ? comparisonRows(
-          selected.map((index) => cards[index]),
+          chosen.map(({ card }) => card),
           m,
         )
       : [];
+
+  function save() {
+    try {
+      const time = new Date().toISOString();
+      downloadFile({
+        content: comparisonNotes(chosen, rows, m, time),
+        mime: "text/plain;charset=utf-8",
+        filename: `comparison-${time.replaceAll(/[:.]/g, "-")}.txt`,
+      });
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
   return (
     <>
       <span role="status" className="comparison-status sr-only">
@@ -115,6 +139,9 @@ export function Comparison({
         <dialog
           ref={dialog}
           className="comparison"
+          onClose={() => {
+            setFailed(false);
+          }}
           aria-labelledby={heading}
           aria-describedby={description}
         >
@@ -145,12 +172,12 @@ export function Comparison({
               <thead>
                 <tr>
                   <th scope="col">{m.datasetInfo}</th>
-                  {selected.map((index) => (
+                  {chosen.map(({ card, weak }, position) => (
                     <ColumnTitle
-                      key={index}
-                      card={cards[index]}
-                      rank={index + 1}
-                      weak={relevant !== null && index >= relevant}
+                      key={selected[position]}
+                      card={card}
+                      rank={selected[position] + 1}
+                      weak={weak}
                       report={report}
                     />
                   ))}
@@ -167,6 +194,12 @@ export function Comparison({
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="comparison-heading">
+            <button type="button" onClick={save}>
+              {text.save}
+            </button>
+            <span role="status">{failed && m.exportFailed}</span>
           </div>
         </dialog>
       )}

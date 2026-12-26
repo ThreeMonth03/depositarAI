@@ -15,17 +15,13 @@ import {
   lacksFiles,
   licenceText,
   noteText,
+  processingSteps,
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
 import { useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
 import type { AppliedConditions } from "./result-conditions";
-import {
-  gap,
-  goal,
-  unknownFields,
-  unknownLabel,
-} from "./result-conditions";
+import { gap, goal, unknownFields, unknownLabel } from "./result-conditions";
 import { downloadCitation } from "./search/export";
 import { CardFeedback } from "./search-feedback";
 import type { TopicMatcher } from "./topic-match";
@@ -483,9 +479,8 @@ function CardDetails({
   reportClick: () => void;
 }) {
   const m = useMessages();
-  const { summary, process_step } = card.presentation ?? {};
-  const process =
-    summary?.source === "process_step" ? summary.text : process_step;
+  const { summary } = card.presentation ?? {};
+  const process = processingSteps(card);
   return (
     <>
       {summary && summary.source !== "process_step" && (

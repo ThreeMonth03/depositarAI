@@ -1,7 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { comparisonDescription, comparisonRows } from "../src/comparison-rows";
+import {
+  comparisonDescription,
+  comparisonNotes,
+  comparisonRows,
+} from "../src/comparison-rows";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import { privateAccess } from "./access-fixture";
@@ -35,6 +39,45 @@ const labels = {
 };
 
 type Language = keyof typeof labels;
+
+test("shared names use datasets, not duplicate files or preview gaps", () => {
+  const cards = sampleCards(3);
+  const file = {
+    resource_id: "11111111-1111-4111-8111-111111111111",
+    name: "readings.csv",
+    url: "https://example.org/dataset/other",
+    format: "CSV" as const,
+    columns: ["Station", "Date", "Date"],
+    excerpt: "" as const,
+    one_row: "One station per day.",
+  };
+  cards[0].resource_context = [file, { ...file, name: "other.csv" }];
+  cards[1].resource_context = [{ ...file, columns: ["date"] }];
+  cards[0].presentation = { process_step: "Daily averages" };
+  for (const language of [en, zhTW]) {
+    const m = language("Example", "Example");
+    const shared = (rows: ReturnType<typeof comparisonRows>) =>
+      rows.find(({ label }) => label === m.comparison.shared);
+    expect(shared(comparisonRows(cards, m))).toBeUndefined();
+    cards[1].resource_context = [{ ...file, columns: ["date", "Station"] }];
+    const rows = comparisonRows(cards, m);
+    expect(shared(rows)?.values).toEqual([
+      "readings.csv\nStation\n\nother.csv\nStation",
+      "readings.csv\nStation",
+      m.comparison.unknown,
+    ]);
+    const notes = comparisonNotes(
+      cards.map((card) => ({ card, weak: false })),
+      rows,
+      m,
+      "2026-01-01",
+    );
+    expect(notes).toContain("Daily averages");
+    expect(notes).toContain(file.one_row);
+    expect(notes).not.toContain(file.url);
+    cards[1].resource_context = [{ ...file, columns: ["date"] }];
+  }
+});
 
 test("a field can differ between two cards and be missing on a third", () => {
   const cards = sampleCards(3);
@@ -374,6 +417,80 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
     "Water quality station 4",
   );
   await expect(links).toHaveCount(2);
+});
+
+test("save just the chosen datasets and their shared CSV fields", async ({
+  page,
+}) => {
+  const cards = sampleCards(3);
+  for (const [index, card] of cards.entries()) {
+    const id = `11111111-1111-4111-8111-11111111111${String(index)}`;
+    card.resource_context = [
+      {
+        resource_id: id,
+        name: `water-${String(index)}.csv`,
+        url: `${card.url}/resource/${id}`,
+        format: "CSV",
+        columns: index === 0 ? ["站號", "Date", "Date"] : ["站號", "date"],
+        excerpt: "",
+      },
+    ];
+  }
+  await fixture(page, (route) =>
+    reply(route, results({ cards, relevant_count: 3 })),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...privateAccess,
+        site: {
+          address: "https://example.test",
+          name: { zh: "開放資料", en: "Open Data" },
+        },
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  const input = page.getByRole("textbox");
+  await input.fill("River water quality");
+  await input.press("Enter");
+  const choices = page.locator(".compare-choice input");
+  await choices.nth(1).check();
+  await choices.first().check();
+  await page.getByRole("button", { name: labels.en.view }).first().click();
+  const dialog = page.getByRole("dialog");
+  const shared = dialog.getByRole("row").filter({
+    hasText: "Same field names in other CSV previews",
+  });
+  await expect(shared.getByRole("cell")).toHaveText([
+    "water-1.csv 站號",
+    "water-0.csv 站號",
+  ]);
+  const pending = page.waitForEvent("download");
+  await dialog
+    .getByRole("button", { name: "Download comparison (.txt)" })
+    .click();
+  const file = await pending;
+  await expect(
+    dialog.getByRole("button", {
+      name: "Download comparison (.txt)",
+    }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: labels.en.view }).first(),
+  ).toBeFocused();
+  const stream = await file.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk as Buffer);
+  const saved = Buffer.concat(chunks).toString();
+  const second = saved.indexOf(cards[1].url);
+  expect(second).toBeGreaterThanOrEqual(0);
+  expect(second).toBeLessThan(saved.indexOf(cards[0].url));
+  expect(saved).toContain(cards[0].resource_context[0].url);
+  expect(saved).not.toContain(cards[2].url);
+  expect(saved).not.toContain("River water quality");
+  expect(saved.match(/My notes/g)).toHaveLength(2);
 });
 
 test("a new search clears even selections of the same datasets", async ({
