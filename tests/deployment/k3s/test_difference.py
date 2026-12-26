@@ -21,6 +21,7 @@ from depositarai.operations.deployment.refresh import (
     preflight,
     prepare,
     record,
+    retirement,
     status,
 )
 from depositarai.operations.deployment.refresh import visibility as watchdog
@@ -265,7 +266,15 @@ class RecipeRetirementTests(DifferenceFixture):
         self.accept(retirement)
         self.assertEqual("refreshed", self.night(19)["status"])
 
-    def test_approval_waiting_during_a_switch_cannot_retire_another_pair(self):
+    def test_unknown_previous_recipe_needs_approval(self):
+        manifest = {"builder": {"source_sha256": "0" * 64}}
+        with patch.object(
+            retirement, "bundle_manifest", return_value=manifest
+        ):
+            result = retirement.review(self.cfg, self.before, None)
+        self.assertEqual("refresh_recipe_changed", result["reason"])
+
+    def test_returning_to_the_older_recipe_needs_no_retirement_approval(self):
         paused = self.night(17)
         self.accept(paused)
         # A return switches the pair while the approval is still valid.
@@ -273,11 +282,13 @@ class RecipeRetirementTests(DifferenceFixture):
         self.assertEqual("resumed", self.run_cli("--resume")[1]["status"])
         switched = self.state()
         result = self.night(18)
-        self.assertEqual("paused", result["status"])
-        self.assertNotEqual(paused["difference"], result["difference"])
-        self.assertEqual(switched, self.state())
-        self.assertIn(
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(switched["active"], self.state()["previous"])
+        self.assertNotIn(
             preflight.catalog_index_name(switched["previous"]), self.indexes
+        )
+        self.assertTrue(
+            record.rejected(self.state(), switched["previous"]["bundle_id"])
         )
 
     def test_withdrawal_during_pause_applies_to_both_slots(self):

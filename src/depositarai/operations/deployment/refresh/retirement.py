@@ -35,7 +35,10 @@ def review(
         RefreshStateError("k3s_refresh_previous_manifest_changed"),
     )
     old_recipe = bundle_recipe_version(manifest["builder"]["source_sha256"])
-    if old_recipe == active_recipe:
+    # After a return, the rejected copy can be newer than the serving one.
+    if old_recipe is not None and (
+        active_recipe is None or old_recipe >= active_recipe
+    ):
         return None
     return difference.review_retirement(
         cfg["root"], previous, state["active"], old_recipe, active_recipe
