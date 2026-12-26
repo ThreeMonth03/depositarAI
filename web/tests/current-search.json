@@ -1,0 +1,55 @@
+[
+  {
+    "state": {
+      "topic": "rain",
+      "time": { "start": "2022", "end": "2022" },
+      "place": "county:10002",
+      "formats": {
+        "mode": "any",
+        "include": ["CSV", "JSON"],
+        "exclude": ["PDF"]
+      }
+    },
+    "en": "rain, only in Yilan County, 2022, CSV or JSON, excluding PDF",
+    "zh-TW": "rain，只限宜蘭縣，2022 年，CSV 或 JSON，不含 PDF"
+  },
+  {
+    "state": {
+      "topic": "雨量",
+      "time": { "start": "2020", "end": "2022" },
+      "place": "prefer:63000",
+      "formats": {
+        "mode": "all",
+        "include": ["CSV", "PDF"],
+        "exclude": ["ZIP", "JSON"]
+      }
+    },
+    "en": "雨量, Taipei City, 2020–2022, both CSV and PDF, excluding ZIP or JSON",
+    "zh-TW": "雨量，臺北市，2020～2022 年，同時列有 CSV 和 PDF，不含 ZIP 或 JSON"
+  },
+  {
+    "state": {
+      "topic": "rain",
+      "time": { "start": "2022", "end": null },
+      "place": "near:10002",
+      "formats": { "mode": "any", "include": ["CSV"], "exclude": ["PDF"] },
+      "extensions": {
+        "mode": "any",
+        "include": ["csv", "json"],
+        "exclude": ["pdf"]
+      }
+    },
+    "en": "rain, near Yilan County, since 2022, CSV, excluding PDF; .csv or .json, excluding .pdf",
+    "zh-TW": "rain，宜蘭縣附近，2022 年起，CSV，不含 PDF；副檔名 .csv 或 .json，不含副檔名 .pdf"
+  },
+  {
+    "state": {
+      "topic": "",
+      "time": { "start": null, "end": "2022" },
+      "place": "region:北部",
+      "formats": { "mode": "any", "include": [], "exclude": ["PDF"] }
+    },
+    "en": "only in Northern Taiwan, through 2022, excluding PDF",
+    "zh-TW": "只限北部，截至 2022 年，不含 PDF"
+  }
+]

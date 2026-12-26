@@ -23,12 +23,27 @@ import { mapCounts } from "./search/summary";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import { Results } from "./search-results";
 
-function canCopy(source: SearchMessage, messages: SearchMessage[]) {
+function copyControls(
+  source: SearchMessage,
+  { messages, latest, latestResult }: TranscriptProps["turns"],
+  helpReply?: SearchMessage,
+) {
+  if (source !== messages[0] || source.role !== "user") return null;
+  if (bringsHelp(source, messages[1])) return null;
+  const current =
+    helpReply || inDistress(latest?.result) ? undefined : latestResult;
   return (
-    source === messages[0] &&
-    source.role === "user" &&
-    !bringsHelp(source, messages[1])
+    <CopyLink
+      key={current?.id}
+      question={source.text}
+      current={shareableState(current)}
+    />
   );
+}
+
+function shareableState(source?: SearchMessage) {
+  const result = source?.result;
+  return result?.status === "ok" ? result.state : undefined;
 }
 
 function shortQuery(text: string): string {
@@ -214,7 +229,7 @@ function TurnBody({
   current: boolean;
   earlier?: SearchMessage;
   restore: boolean;
-  copyLink: boolean;
+  copyLink: ReactNode;
   showHelpNote: boolean;
   hasEarlierResults: boolean;
   disabled: boolean;
@@ -237,7 +252,7 @@ function TurnBody({
           onEdit={editConditions}
         />
       )}
-      {copyLink && <CopyLink question={source.text} />}
+      {copyLink}
       {source.stopped && (
         <p className="transcript-action">{m.stoppedWaiting}</p>
       )}
@@ -394,7 +409,7 @@ export function Transcript({
       .some(({ result }) => result?.search);
     const needsInput = source.result?.status === "clarification_required";
     const extra = needsInput ? " state-notice clarification" : "";
-    const copyLink = canCopy(source, messages);
+    const copyLink = copyControls(source, turns, helpReply);
     const sections = results.get(source.id)?.sections;
     return (
       <Fragment key={source.id}>

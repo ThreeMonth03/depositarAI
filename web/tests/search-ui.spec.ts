@@ -1038,7 +1038,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         page.getByText("已載入更多結果", { exact: true }),
       ).toBeVisible();
       await expect(page.locator(".message.user")).toHaveText([
-        "你的搜尋氣候觀測樣本複製連結",
+        "你的搜尋氣候觀測樣本複製連結複製目前搜尋",
       ]);
       await expect(page.locator(".previous-results")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(20);

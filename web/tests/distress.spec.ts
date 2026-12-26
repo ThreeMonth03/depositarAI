@@ -81,7 +81,9 @@ test("no link is offered for a question that brings the help lines", async ({
   page,
 }) => {
   await page.goto("/?lang=en");
-  const copy = page.getByRole("button", { name: "Copy link" });
+  const copy = page.getByRole("button", {
+    name: /Copy link|Copy current search/,
+  });
   await ask(page, "suicide rates by county");
   await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
   await expect(copy).toHaveCount(0);

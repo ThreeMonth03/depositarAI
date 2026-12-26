@@ -119,8 +119,10 @@ as a question too, and searches the catalog as it is now. Save what you want to 
 
 - **Download** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Cite** beside a dataset saves a file for programs that manage references, such as Zotero.
-- **Copy link** makes a link with your first question. Whoever opens it finds the question in
-  the search box and has to send it. Follow-ups and filters aren't in the link.
+- **Copy link** makes a link with your first question. **Copy current search** writes one new
+  question from the topic and the filters you have now, and tells you which filters it can't
+  express. Whoever opens the link finds the question in the search box, can change it, and has
+  to send it.
 
 The site's **Help** page says how many questions you can ask in an hour.
 
