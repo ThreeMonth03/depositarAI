@@ -60,7 +60,8 @@ class LiteralTopic(MessagePiece[TurnRequest, TurnRequest]):
         if value.map_area:
             state = state.with_place(value.map_area, source="map")
         plan = executed_plan(value.state, state, "new_search")
-        return "committed", PlannedSearch(plan, value.state)
+        ids = await catalog_answers.named(turn.settings, value.query)
+        return "committed", PlannedSearch(plan, value.state, exact_ids=ids)
 
 
 class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):

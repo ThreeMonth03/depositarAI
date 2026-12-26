@@ -9,11 +9,13 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
 import yaml
 
+from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.agents import load
 from depositarai.api.conversation.agents.load import (
     DEFAULT,
@@ -111,6 +113,35 @@ def test_step_for_the_wrong_list_fails_at_start():
     plan[0]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"
     with pytest.raises(SettingsError, match="row 1.*MessagePiece"):
         prepare(plan, MessagePiece)
+
+
+def test_literal_search_pins_public_identifiers(monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    index = {
+        IDS[0]: (IDS[0], "uuid"),
+        "https://example.org/dataset/river-water": (IDS[1], "slug"),
+        "water": (IDS[1], "slug"),
+    }
+    monkeypatch.setattr(catalog_answers, "public_keys", lambda _: index)
+    monkeypatch.setattr(
+        catalog_answers, "withdrawals", lambda _: SimpleNamespace(ids=set())
+    )
+    settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
+    backend = ConversationFixture()
+    engine = ConversationEngine(settings, backend)
+    for query, expected in (
+        (IDS[0], [IDS[0]]),
+        ("https://example.org/dataset/river-water", [IDS[1]]),
+        ("water", None),
+    ):
+        reply = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+        assert reply.status == "ok"
+        operation, payload, _ = backend.calls.pop()
+        assert operation == "retrieve"
+        assert payload.get("exact_ids") == expected
+    assert not backend.calls and not backend.opinion_calls
 
 
 def test_literal_search_has_no_summary_or_overflow_to_the_judge():
