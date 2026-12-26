@@ -64,7 +64,6 @@ from depositarai.operations.shared.paths import repository_root
 from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
-from tests.fixtures.site_flow import site_engine
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -73,6 +72,7 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     report,
 )
+from tests.support.site_flow import site_engine
 
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 

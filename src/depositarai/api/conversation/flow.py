@@ -26,7 +26,7 @@ class Piece(ABC, Generic[_Turn, _Value]):
     At startup the loader calls __init__ once per step without arguments.
     Read settings beside __file__ there. Concurrent requests share self.
     Keep request data on turn. Test without models by passing your site
-    folder to tests.fixtures.site_flow.site_engine.
+    folder to tests.support.site_flow.site_engine.
     """
 
     Input: ClassVar[type | UnionType]
