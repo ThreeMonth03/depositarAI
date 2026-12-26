@@ -6,7 +6,9 @@ site_url: https://www.threemonth03.com/depositarAI/
 repo_url: https://github.com/ThreeMonth03/depositarAI
 docs_dir: docs/guide
 # These pages make the Chinese site. See build-handbook.sh.
-exclude_docs: "*.zh-TW.md"
+exclude_docs: |
+  *.zh-TW.md
+  *.yaml
 extra_css: [extra.css]
 extra:
   home_title: "depositar AI: find public datasets in your own words"

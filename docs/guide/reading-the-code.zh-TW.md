@@ -37,65 +37,118 @@
 
 例如，可以用 `MessagePiece[PlannedSearch]` 加入搜尋詞 `search_words`，搜尋的主題不會改變。頁面語言由 `turn.locale` 取得。
 
-`message` 或 `literal` 的第一列會指定兩個起點。例如 `entry: {message: read, edit: edit}` 會把訊息交給 `ReadMessage`，把篩選列上的條件變更交給 `EditConditions`。如果第一個步驟接受 `Request`，你仍可直接從這個步驟開始。
+`message` 和 `literal` 的第一列會指定兩個起點。`entry: {message: read, edit: edit}` 會將訊息交給 `ReadMessage`，將條件變更交給 `EditConditions`。每個步驟的 `next` 中，第一個是最常見的結果。
 
-粗箭頭表示一般搜尋的路徑。如果你的網站有代理，`JudgeMessage` 可以把訊息交給 `AskAgents`。如果規劃結果是統計資料集數量，`CountCatalog` 可以直接回答，也可以把搜尋交給 `ApplyPlan`。若要停用統計，請刪除 `count` 這一列和 `plan` 的 `count` 結果。規劃時就只會提供其餘選項。
+下圖的粗線就是沿著這些最常見的結果，也就是一般的搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
+
+- **網站有代理：** `JudgeMessage` 會先將訊息交給 `AskAgents`。
+- **訪客詢問有幾筆資料集：** `CountCatalog` 會直接回答，或交回一般搜尋。若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
 
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
-以下指令會依照本專案的檔案畫出流程圖：
+以下指令會依照 `flow.yaml` 和每個類別說明的第一句話畫出流程圖。最後的檔案提供中文譯文，省略時則顯示英文：
 
 ```sh
-PYTHONPATH=src python -m depositarai.api.conversation.show_flow
+PYTHONPATH=src python -m depositarai.api.conversation.show_flow docs/guide/flow.zh-TW.yaml
 ```
 
 若要畫出自己的 `flow.yaml`，由於沒有 `install` 代為產生 JSON 檔案，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。圖後的註解會列出你的清單沒有包含的內建步驟。
 
 ```mermaid
-flowchart TD
-    queue[Queue and deadline] -.-> queue_busy[Busy]
-    step_read[ReadMessage]
-    queue -->|message or full, first search with room| step_read
+---
+config:
+  theme: base
+  themeVariables:
+    edgeLabelBackground: "#ffffff"
+  flowchart:
+    subGraphTitleMargin:
+      top: 0
+      bottom: 36
+---
+flowchart TB
+    reply(["搜尋結果或回答"]):::door
+    message(["訪客送出訊息"]):::door
+    message ==> step_read
+    edit(["訪客更改篩選條件"]):::door
+    edit --> step_edit
+    subgraph steps["<b>處理訊息或條件變更</b> · MessagePiece"]
+        subgraph file0["<b>理解訊息</b><br>message.py"]
+            step_read["<b>ReadMessage</b><br>找出訊息中的日期、地點、格式等條件"]:::color0
+            step_judge["<b>JudgeMessage</b><br>判斷網站是否可以回答<br>可能在此結束：拒絕回答<br>模型：主題判斷、回答"]:::color0
+            step_agents["<b>AskAgents</b><br>如果有適合的代理，就交給它回答<br>可能在此結束：已回答<br>模型：回答、向量、重排"]:::color0
+        end
+        subgraph file1["<b>判斷訪客要什麼</b><br>planning.py"]
+            step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：回答"]:::color1
+            step_answer["<b>AnswerAboutDataset</b><br>回答關於頁面上資料集的問題<br>模型：回答"]:::color1
+            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>可能在此結束：已回答<br>模型：回答"]:::color1
+        end
+        subgraph file2["<b>設定主題與條件</b><br>actions.py"]
+            step_apply["<b>ApplyPlan</b><br>依照規劃更新搜尋<br>可能在此結束：缺少主題"]:::color2
+            step_edit["<b>EditConditions</b><br>檢查並套用變更的條件"]:::color2
+        end
+        subgraph file3["<b>搜尋資料集</b><br>execute/search.py"]
+            step_search["<b>Search</b><br>找出資料集、排序，並記住這次搜尋<br>模型：回答、向量、重排"]:::color3
+        end
+        subgraph file4["<b>直接搜尋輸入的文字</b><br>execute/plain_search.py"]
+            step_plain["<b>PlainSearch</b><br>不套用條件，直接找資料集<br>模型：向量"]:::color4
+        end
+    end
     step_read ==> step_judge
-    step_judge[JudgeMessage<br>may ask scope, answer in parallel]
-    step_judge ==>|judged| step_plan
-    step_judge -.->|agents| step_agents
-    step_judge -.->|refused| step_judge_refused[Reply]
-    step_judge -.->|full, no check| step_judge_busy[Busy]
-    step_judge -.->|full, allowed| step_plain
-    step_agents[AskAgents<br>may ask answer, embedding, reranker]
-    step_agents -.->|search| step_plan
-    step_agents -.->|answered| step_agents_answered[Reply]
-    step_plan[PlanSearch<br>may ask answer]
-    step_plan ==>|planned| step_apply
-    step_plan -.->|refused| step_plan_refused[Reply]
-    step_plan -.->|about_a_dataset| step_answer
-    step_plan -.->|count| step_count
-    step_plan -.->|no_plan| step_plain
-    step_answer[AnswerAboutDataset<br>may ask answer]
-    step_answer -.-> step_answer_answered[Reply]
-    step_count[CountCatalog<br>may ask answer]
-    step_count -.->|search| step_apply
-    step_count -.->|answered| step_count_answered[Reply]
-    step_apply[ApplyPlan]
-    step_apply ==>|committed| step_search
-    step_apply -.->|needs_topic| step_apply_needs_topic[Reply]
-    step_edit[EditConditions]
-    queue -->|edit| step_edit
-    step_edit -.-> step_search
-    step_search[Search<br>may ask answer, embedding, reranker]
-    step_search ==> step_search_reply[Reply]
-    step_plain[PlainSearch<br>may ask embedding]
-    step_plain -.-> step_plain_reply[Reply]
-    overview[Overview and deadline] -.-> overview_busy[Busy]
-    summary_collect[CollectRecords]
-    overview -->|admitted| summary_collect
+    step_judge ==> step_plan
+    step_judge -->|網站有代理| step_agents
+    step_agents --> step_plan
+    step_plan ==> step_apply
+    step_plan -->|詢問某筆資料集| step_answer
+    step_plan -->|詢問數量| step_count
+    step_plan -->|無法規劃| step_plain
+    step_answer --> reply
+    step_count --> step_apply
+    step_apply ==> step_search
+    step_edit --> step_search
+    step_search ==> reply
+    step_plain --> reply
+    overview(["AI 摘要"]):::door
+    reply ==> summary_collect
+    subgraph summarys["<b>撰寫 AI 摘要</b> · SummaryPiece"]
+        subgraph file5["<b>逐句撰寫並核對</b><br>overview/ask.py"]
+            summary_collect["<b>CollectRecords</b><br>確認資料集仍然公開，並讀取內容"]:::color5
+            summary_write["<b>WriteDrafts</b><br>撰寫每一句的草稿<br>可能在此結束：無法完成<br>模型：摘要"]:::color5
+            summary_check["<b>CheckSentences</b><br>只保留有資料佐證的句子"]:::color5
+        end
+    end
     summary_collect ==> summary_write
-    summary_write[WriteDrafts<br>may ask summary]
-    summary_write ==>|drafts| summary_check
-    summary_write -.->|incomplete| summary_write_incomplete[Reply]
-    summary_check[CheckSentences]
-    summary_check ==> summary_check_reply[Reply]
+    summary_write ==> summary_check
+    summary_check ==> overview
+    classDef default fill:#fff,color:#1d1d1f,stroke-width:1.5px
+    classDef door fill:#1d1d1f,color:#fff,stroke:#1d1d1f
+    linkStyle default stroke:#6e6e73,color:#1d1d1f
+    click step_read href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py" _blank
+    click step_judge href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py" _blank
+    click step_agents href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py" _blank
+    classDef color0 stroke:#0066cc
+    style file0 fill:#eaf3fd,stroke:#eaf3fd,color:#0066cc
+    click step_plan href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
+    click step_answer href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
+    click step_count href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
+    classDef color1 stroke:#8944ab
+    style file1 fill:#f6edfb,stroke:#f6edfb,color:#8944ab
+    click step_apply href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
+    click step_edit href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
+    classDef color2 stroke:#b25000
+    style file2 fill:#fdf1e6,stroke:#fdf1e6,color:#b25000
+    click step_search href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py" _blank
+    classDef color3 stroke:#1a7f37
+    style file3 fill:#e9f6ec,stroke:#e9f6ec,color:#1a7f37
+    click step_plain href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py" _blank
+    classDef color4 stroke:#0a7a83
+    style file4 fill:#e5f5f6,stroke:#e5f5f6,color:#0a7a83
+    style steps fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
+    click summary_collect href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
+    click summary_write href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
+    click summary_check href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
+    classDef color5 stroke:#a2004f
+    style file5 fill:#fdeaf2,stroke:#fdeaf2,color:#a2004f
+    style summarys fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
 ```
 
 ### 從句子到條件
@@ -176,7 +229,7 @@ flowchart TD
 | 正常的問題被婉拒 | [message.py] 的 `JudgeMessage` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
 | 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
-| 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [engine.py] 的 `PlainSearch.run`。排隊名額已滿時，看同一個檔案的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
+| 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [plain_search.py] 的 `PlainSearch.run`。排隊名額已滿時，看 [engine.py] 的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
@@ -286,6 +339,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
+[plain_search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
 [answer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/answer.py
 [overview reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/reply.py
@@ -310,4 +364,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: e7544ce8b73e -->
+<!-- English: a4fa9f22d436 -->

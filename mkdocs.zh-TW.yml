@@ -7,7 +7,7 @@ site_description: >-
 site_url: https://www.threemonth03.com/depositarAI/zh-TW/
 docs_dir: !ENV HANDBOOK_CHINESE
 # A Chinese page without an English one must fail the build.
-exclude_docs: ""
+exclude_docs: "*.yaml"
 extra:
   home_title: depositar AI：以日常用語搜尋公開資料集
   diagram:

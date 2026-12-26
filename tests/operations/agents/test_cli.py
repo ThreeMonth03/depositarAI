@@ -17,6 +17,11 @@ from depositarai.operations.agents import cli
 from depositarai.operations.shared.paths import repository_root
 
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
+HOURS_FLOW = """
+message:
+- entry: {message: hours, edit: hours}
+- {id: hours, class: hours.Hours, next: {answered: end}}
+"""
 SETTINGS = """
 tools:
   measure: {class: my_code.Measure}
@@ -55,9 +60,7 @@ def test_check_names_the_effective_steps_and_agents(folder, run, name):
     (folder / "extensions.yaml").write_text("{}")
     if name:
         shutil.copy(SITE_FLOW / "hours.py", folder)
-        (folder / name).write_text(
-            "message: [{id: hours, class: hours.Hours, next: {answered: end}}]"
-        )
+        (folder / name).write_text(HOURS_FLOW)
     code, shown = run("check")
     assert code == 0
     assert "extensions.yaml" in shown
@@ -108,11 +111,11 @@ def test_check_names_the_argument_of_a_step(folder, run):
     )
     (folder / "extensions.yaml").write_text("{}")
     (folder / "flow.yaml").write_text(
-        "message: [{id: stop, class: my_code.Stop, next: {}}]"
+        "message: [{}, {id: stop, class: my_code.Stop, next: {}}]"
     )
     status, shown = run("check")
     assert status == 1
-    assert "flow.yaml: message: row 1" in shown
+    assert "flow.yaml: message: row 2" in shown
     assert "my_code.py" in shown and "Stop.run(turn, value)" in shown
     assert "clock" in shown
 
@@ -122,12 +125,12 @@ def test_constructor_errors_name_the_class_and_row(folder, run):
     agents = SETTINGS[SETTINGS.index("agents:") :]
     (folder / "extensions.yaml").write_text(agents.replace("measure, ", ""))
     (folder / "flow.yaml").write_text(
-        "message: [{id: stop, class: my_code.Stop, next: {}}]"
+        "message: [{}, {id: stop, class: my_code.Stop, next: {}}]"
     )
     code, shown = run("check")
     assert code == 1
     assert "agents.counter" in shown and "wrong setting" in shown
-    assert "flow.yaml: message: row 1: class:" in shown
+    assert "flow.yaml: message: row 2: class:" in shown
     assert "my_code.Stop" in shown and "missing file" in shown
     assert "without arguments" not in shown
 
@@ -474,9 +477,7 @@ def test_without_a_model_choose_names_the_settings(folder, run, monkeypatch):
 def test_ask_uses_the_flow_that_check_loaded(folder, run, monkeypatch):
     monkeypatch.delenv("SEARCH_API_EXTENSIONS_FILE", raising=False)
     shutil.copy(SITE_FLOW / "hours.py", folder)
-    (folder / "flow.yaml").write_text(
-        "message: [{id: hours, class: hours.Hours, next: {answered: end}}]"
-    )
+    (folder / "flow.yaml").write_text(HOURS_FLOW)
     try:
         assert run("check")[0] == 0
         assert run("ask", "Opening hours?") == (0, "page: Open\n")
@@ -497,12 +498,12 @@ def test_ask_uses_the_flow_that_check_loaded(folder, run, monkeypatch):
         ("flow.yaml", "message:\n- id: x\n  class: x\n class: y", "line 4"),
         (
             "flow.yaml",
-            "message: [{id: x, class: a, 1: x}]",
+            "message: [{}, {id: x, class: a, 1: x}]",
             "use only id, class and next",
         ),
         (
             "flow.yaml",
-            "message: [{id: hours, class: builtins.str}]",
+            "message: [{}, {id: hours, class: builtins.str}]",
             "no subclass of Piece",
         ),
         (

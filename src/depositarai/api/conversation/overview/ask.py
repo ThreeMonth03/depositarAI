@@ -1,4 +1,4 @@
-"""Ask a model what each useful dataset holds."""
+"""Draft each sentence and check it."""
 
 import asyncio
 import json
@@ -214,6 +214,8 @@ def generate(
 
 
 class CollectRecords(SummaryPiece[OverviewRequest]):
+    """Check that the datasets are still public, and read their records."""
+
     Input = OverviewRequest
     Output: ClassVar = {"records": SummaryRecords}
 
@@ -225,6 +227,8 @@ class CollectRecords(SummaryPiece[OverviewRequest]):
 
 
 class WriteDrafts(SummaryPiece[SummaryRecords]):
+    """Write a draft of each sentence."""
+
     Input = SummaryRecords
     Output: ClassVar = {"drafts": SummaryDrafts, "incomplete": SummaryReply}
     possible_models = ("summary",)
@@ -253,6 +257,8 @@ class WriteDrafts(SummaryPiece[SummaryRecords]):
 
 
 class CheckSentences(SummaryPiece[SummaryDrafts]):
+    """Keep the sentences that the records support."""
+
     Input = SummaryDrafts
     Output: ClassVar = {"reply": SummaryReply}
 

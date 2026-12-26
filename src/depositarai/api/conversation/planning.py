@@ -1,4 +1,4 @@
-"""Plan the search or answer a question about a dataset."""
+"""Decide what the visitor wants."""
 
 import asyncio
 import logging
@@ -161,7 +161,7 @@ class Question(NamedTuple):
 
 
 class PlanSearch(MessagePiece[Judged, TurnRequest]):
-    """Ask for the subject and the roles of the conditions."""
+    """Choose the subject of the search and the role of each filter."""
 
     Input = Judged
     Output: ClassVar[dict[str, type]] = {
@@ -437,7 +437,7 @@ def _basis(
 
 
 class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
-    """Answer catalog questions before a search can commit a new state."""
+    """Say how many datasets match."""
 
     Input = PlannerDecision
     possible_models = ("answer",)
@@ -485,7 +485,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
 
 
 class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):
-    """Answer from the shown records or refer to an earlier list."""
+    """Answer a question about a dataset on the page."""
 
     Input = Question
     Output: ClassVar[dict[str, type]] = {"answered": TurnResponse}

@@ -1,4 +1,4 @@
-"""Read the message, check its subject and let an agent answer."""
+"""Understand the message."""
 
 import asyncio
 import logging
@@ -62,7 +62,7 @@ class Judged(NamedTuple):
 
 
 class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
-    """Find conditions in the words and on the map.
+    """Find dates, places, formats and other filters in the message.
 
     Return a replacement TurnRequest before this step. Here it becomes
     turn.request for later steps. After this point change the value passed
@@ -140,7 +140,7 @@ def has_separate_subject(backend: LocalBackend):
 
 
 class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
-    """Decide what the message may ask for."""
+    """Decide whether the site may answer."""
 
     Input = MessageReading
     Output: ClassVar[dict[str, type]] = {
@@ -289,7 +289,7 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
 
 
 class AskAgents(MessagePiece[Judged, TurnRequest]):
-    """Offer a harmless message to the operator's agents."""
+    """Let an agent of this site answer, if one fits the question."""
 
     Input = Judged
     Output: ClassVar[dict[str, type]] = {

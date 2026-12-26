@@ -76,6 +76,7 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.site_flow import site_engine
 
+CHINESE_WORDS = repository_root() / "docs/guide/flow.zh-TW.yaml"
 SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 
 
@@ -108,7 +109,8 @@ def test_bad_edges_fail_before_a_turn(name, change, error):
 @pytest.mark.parametrize(
     "entry",
     [
-        {"message": "read"},
+        {"message": "judge", "edit": "edit"},
+        {"message": "read", "edit": "read"},
         {"message": "edit", "edit": "read"},
         {"message": "read", "edit": "missing"},
         {"message": "read", "edit": []},
@@ -119,6 +121,12 @@ def test_bad_entries_fail_at_start(entry):
     plan[0]["entry"] = entry
     with pytest.raises(SettingsError, match="row 1: entry"):
         prepare(plan, MessagePiece)
+
+
+@pytest.mark.parametrize("first", [{}, {"entry": {"message": "read"}}])
+def test_a_list_for_messages_begins_with_its_entries(first):
+    with pytest.raises(SettingsError, match="row 1: begin with entry"):
+        prepare([first, *rows()[1:]], MessagePiece)
 
 
 def test_step_for_the_wrong_list_fails_at_start():
@@ -458,12 +466,24 @@ def test_the_handbook_names_the_code_in_each_file(suffix):
 def test_the_handbook_shows_the_running_flow(monkeypatch):
     monkeypatch.delenv(VARIABLE, raising=False)
     site = extensions_from_environment()
-    for suffix in ("", ".zh-TW"):
+    chinese = Words(yaml.safe_load(CHINESE_WORDS.read_text()))
+    for suffix, words in (("", None), (".zh-TW", chinese)):
         page = Path(f"docs/guide/reading-the-code{suffix}.md").read_text()
-        assert (
-            page.split("```mermaid\n")[1].split("```")[0]
-            == picture(site.steps, site.summary) + "\n"
-        )
+        shown = page.split("```mermaid\n")[1].split("```")[0]
+        assert shown == picture(site.steps, site.summary, words) + "\n"
+    assert chinese.asked == set(chinese)
+
+
+class Words(dict):
+    """The words of a picture, and what the picture asked for."""
+
+    def __init__(self, words):
+        super().__init__(words)
+        self.asked = set()
+
+    def get(self, text, default=None):
+        self.asked.add(text)
+        return super().get(text, default)
 
 
 def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
@@ -482,11 +502,11 @@ def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
         [sys.executable, "-m", "depositarai.api.conversation.show_flow"],
         text=True,
     )
-    assert "step_subject[LiteralTopic]" in shown
-    assert "queue -->|edit| step_edit" in shown
+    assert "message ==> step_subject\n" in shown
+    assert "edit --> step_edit\n" in shown
+    assert "<b>LiteralTopic</b><br>Take the words of the visitor" in shown
     assert "JudgeMessage" not in shown
-    assert "overview" not in shown
-    assert "full, first search" not in shown
+    assert "summary" not in shown
 
 
 def test_the_diagram_names_missing_summary_rows(tmp_path, monkeypatch):
@@ -502,7 +522,8 @@ def test_the_diagram_names_missing_summary_rows(tmp_path, monkeypatch):
         [sys.executable, "-m", "depositarai.api.conversation.show_flow"],
         text=True,
     )
-    assert "summary_skip[Skip]" in shown
+    assert 'summary_skip["<b>Skip</b>' in shown
+    assert "click summary_skip" not in shown
     assert "%% Missing from summary: collect, write, check" in shown
     assert "Missing from message" not in shown
 
@@ -534,7 +555,8 @@ def operator(tmp_path, monkeypatch):
 def test_site_folder_sets_up_a_localized_reply(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "path", sys.path.copy())
     (tmp_path / "flow.yaml").write_text(
-        "message: [{id: welcome, class: welcome.Welcome, next: {sent: end}}]"
+        "message:\n- entry: {message: welcome, edit: welcome}\n"
+        "- {id: welcome, class: welcome.Welcome, next: {sent: end}}\n"
     )
     shutil.copy(Path(__file__).parent / "fixtures/welcome.py", tmp_path)
     try:
@@ -693,13 +715,13 @@ def test_replaced_judge_supplies_evidence_for_agents_and_privacy(opinion):
 
     class Judge(Piece):
         Input = MessageReading
-        Output: ClassVar = {"judged": Judged, "refused": TurnResponse}
+        Output: ClassVar = {"agents": Judged, "refused": TurnResponse}
 
         async def run(self, turn, value):
             turn.verdicts["second_opinion"] = opinion
             if opinion == "distress":
                 return "refused", rejected(turn, opinion)
-            return "judged", Judged(value, KINDS)
+            return "agents", Judged(value, KINDS)
 
     site.extensions.steps["judge"] = step._replace(piece=Judge())
     reply = site.ask()
@@ -1012,7 +1034,7 @@ def test_read_uses_the_message_it_receives(monkeypatch):
         async def run(self, turn, value):
             return "message", TurnRequest(query="只要 CSV")
 
-    engine.extensions.steps["read"] = step._replace(entry="")
+    engine.extensions.steps["read"] = step._replace(entries=())
     engine.extensions.steps["rewrite"] = step._replace(
         piece=Rewrite(), targets={"message": "read"}
     )
@@ -1039,7 +1061,7 @@ def test_read_uses_the_message_it_receives(monkeypatch):
             )
 
     engine.extensions.steps["judge"] = step._replace(
-        piece=Judge(), targets={"reply": "end"}
+        piece=Judge(), targets={"reply": "end"}, entries=()
     )
     asyncio.run(engine.turn(original, "test"))
     assert received[0].edits_only
@@ -1275,26 +1297,38 @@ def _check_rejected_overview(monkeypatch, backend, request):
     assert not reply.sentences
 
 
-def test_picture_shares_the_judge_and_plain_search():
+def test_the_picture_leads_from_a_message_to_the_summary():
     site = extensions_from_environment()
-    graph = picture(site.steps, site.summary)
-    assert graph.count("PlainSearch<br>may ask embedding") == 1
-    assert "step_judge -.->|full, allowed| step_plain" in graph
-    assert "step_judge ==>|judged| step_plan" in graph
-    assert "step_plan ==>|planned| step_apply" in graph
-    assert "step_plan -.->|count| step_count" in graph
-    assert "step_count -.->|search| step_apply" in graph
-    assert "step_edit -.-> step_search" in graph
-    ordered = yaml.safe_load(yaml.safe_dump(rows()))
-    assert (
-        picture(prepare(ordered, MessagePiece), site.summary).count(
-            "==>|planned| step_apply"
-        )
-        == 1
+    shown = picture(site.steps, site.summary)
+    usual = re.findall(r"^ +(\w+) ==> (\w+)$", shown, re.MULTILINE)
+    ways = dict(usual)
+    assert len(ways) == len(usual)
+    way = ["message"]
+    while way[-1] in ways:
+        way.append(ways[way[-1]])
+    assert " ".join(way) == (
+        "message step_read step_judge step_plan step_apply step_search reply "
+        "summary_collect summary_write summary_check overview"
     )
-    assert "AskAgents<br>may ask answer, embedding, reranker" in graph
-    assert "CountCatalog<br>may ask answer" in graph
-    assert "scope, answer in parallel" in graph
+    assert "step_plan -->|no plan| step_plain" in shown
+    assert "step_count --> step_apply" in shown
+    assert "<br>Can end here: refused<br>Models: scope, answer" in shown
+
+
+def test_the_picture_puts_each_step_into_its_file():
+    site = extensions_from_environment()
+    shown = picture(site.steps, site.summary)
+    frames = re.findall(
+        r"subgraph (file\d)\[.*<br>(.*)\"\]\n((?: {12}.*\n)+)", shown
+    )
+    colors = {color for color, _, _ in frames}
+    assert len(colors) == len(frames) == 6
+    for color, file, boxes in frames:
+        for name, box_color in re.findall(r"(\w+)\[.*:::(\w+)", boxes):
+            assert box_color == color.replace("file", "color")
+            link = f'src/depositarai/api/conversation/{file}" _blank'
+            assert re.search(rf"click {name} href .*{link}", shown)
+            assert Path(link.partition('"')[0]).is_file()
 
 
 @pytest.mark.parametrize(
@@ -1306,12 +1340,12 @@ def test_picture_shares_the_judge_and_plain_search():
             "summary: row 1: line 3: class",
         ),
         (
-            "message: [{id: EXAMPLE_PRIVATE_TEXT, class: missing.Bad}]",
-            "message: row 1: id",
+            "message: [{}, {id: EXAMPLE_PRIVATE_TEXT, class: missing.Bad}]",
+            "message: row 2: id",
         ),
         (
-            "message: [{id: x, class: EXAMPLE_PRIVATE_TEXT.Bad}]",
-            "message: row 1: class",
+            "message: [{}, {id: x, class: EXAMPLE_PRIVATE_TEXT.Bad}]",
+            "message: row 2: class",
         ),
         (
             "summary: [{id: x, class: "

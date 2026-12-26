@@ -1814,18 +1814,19 @@ def test_check_who_receives_the_question(machine, file, shared):
 
 def test_check_uses_the_final_web_and_api_settings(machine, file, monkeypatch):
     render_phase = run._render
+    rendered = {
+        "WEB_ANSWER_PROVIDER": "Rendered service",
+        "SEARCH_API_SCOPE_USE": "",
+    }
 
     def changed(values, made):
         rows = render_phase(values, made)
         for row in rows:
-            if row["kind"] != "Deployment":
-                continue
-            [container] = row["spec"]["template"]["spec"]["containers"]
-            for entry in container["env"]:
-                if entry["name"] == "WEB_ANSWER_PROVIDER":
-                    entry["value"] = "Rendered service"
-                if entry["name"] == "SEARCH_API_SCOPE_USE":
-                    entry["value"] = ""
+            if row["kind"] == "Deployment":
+                [container] = row["spec"]["template"]["spec"]["containers"]
+                for entry in container["env"]:
+                    if entry["name"] in rendered:
+                        entry["value"] = rendered[entry["name"]]
         return rows
 
     monkeypatch.setattr(run, "_render", changed)

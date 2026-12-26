@@ -2,6 +2,8 @@
 
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from types import UnionType
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, TypeVar
 
 from depositarai.api.shared.model_slots import CHAT_ROLES
@@ -30,7 +32,7 @@ class Piece(ABC, Generic[_Turn, _Value]):
     folder to tests.support.site_flow.site_engine.
     """
 
-    Input: ClassVar[type]
+    Input: ClassVar[type | UnionType]
     Output: ClassVar[dict[str, type]]
     # Outcomes that a flow may leave out, and those that this flow connects.
     optional: ClassVar[tuple[str, ...]] = ()
@@ -49,21 +51,25 @@ class Piece(ABC, Generic[_Turn, _Value]):
 class MessagePiece(
     Piece[TurnContext[_Request], _Value], Generic[_Value, _Request]
 ):
-    """Handle a message or edit using TurnContext.
+    """Handle a message or a changed filter.
 
+    The turn is a TurnContext.
     Use turn.locale for the page language, or None for older callers.
     See turn.answer for a standalone reply and TurnResponse for searches.
     """
 
 
 class SummaryPiece(Piece["Summary", _Value]):
-    """Handle a summary using Summary. Return SummaryReply at the end."""
+    """Write the AI summary.
+
+    The turn is a Summary. Return SummaryReply at the end.
+    """
 
 
 class PlacedPiece(NamedTuple, Generic[_Turn]):
     piece: Piece[_Turn]
     targets: dict[str, str]
-    entry: str = ""
+    entries: tuple[str, ...] = ()
 
 
 _ENTRIES = {"message": TurnRequest, "edit": ConditionEditRequest}
@@ -108,7 +114,8 @@ def _check_piece(piece: Piece):
 
 
 def _check_types(piece: Piece):
-    if not isinstance(getattr(piece, "Input", None), type):
+    declared = getattr(piece, "Input", None)
+    if not isinstance(declared, type) and declared != Request:
         raise SettingsError("declare an Input type")
     outputs = getattr(piece, "Output", None)
     if not isinstance(outputs, dict) or not outputs:
@@ -191,12 +198,13 @@ def _entries(steps: dict[str, PlacedPiece], row: object):
         if (
             not isinstance(name, str)
             or name not in steps
-            or steps[name].piece.Input is not kind
+            or steps[name].piece.Input not in (kind, Request)
         ):
             raise SettingsError(
                 f"row 1: entry.{port} must name a step taking {kind.__name__}"
             )
-        steps[name] = steps[name]._replace(entry=port)
+        step = steps[name]
+        steps[name] = step._replace(entries=(*step.entries, port))
 
 
 def _check_fallback(steps: dict[str, PlacedPiece]):
@@ -213,7 +221,7 @@ def _check_fallback(steps: dict[str, PlacedPiece]):
 
 
 def _check(steps: dict[str, PlacedPiece[_Turn]], finish: type, begin: int):
-    reached = {k for k, s in steps.items() if s.entry} or {next(iter(steps))}
+    reached = {k for k, s in steps.items() if s.entries} or {next(iter(steps))}
     later = dict(enumerate(steps, begin))
     for index, (name, (piece, targets, _)) in enumerate(steps.items(), begin):
         place = f"row {index}: "
@@ -239,11 +247,12 @@ def _check(steps: dict[str, PlacedPiece[_Turn]], finish: type, begin: int):
             reached.add(target)
 
 
-def first_step(steps: dict[str, PlacedPiece], kind: type) -> str:
-    """Name the entry for this type of value, or else the step that takes it."""
-    names = [name for name, step in steps.items() if step.piece.Input is kind]
-    entries = [name for name in names if steps[name].entry]
-    return (entries or names)[0]
+def first_step(steps: Mapping[str, PlacedPiece], kind: type) -> str:
+    """Name the entry for this type, or else the step that takes it."""
+    for name, step in steps.items():
+        if any(_ENTRIES[port] is kind for port in step.entries):
+            return name
+    return next(k for k, s in steps.items() if s.piece.Input is kind)
 
 
 async def run(

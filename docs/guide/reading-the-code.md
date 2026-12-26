@@ -55,15 +55,16 @@ version. A site without agents still needs `extensions.yaml`, with only `{}` in 
 For example, use `MessagePiece[PlannedSearch]` to add `search_words` for retrieval.
 The saved topic stays intact. Use `turn.locale` for the page language.
 
-The first line of `message` or `literal` names two starting steps. For example,
-`entry: {message: read, edit: edit}` sends a message to `ReadMessage` and a change in the
-filter bar to `EditConditions`. With a single step that takes `Request`, you can still
-start with that step.
+The first row of `message` and `literal` names two entries. `entry: {message: read, edit: edit}`
+sends a message to `ReadMessage`, and a changed filter to `EditConditions`. In each step, the first
+result under `next` is the usual one.
 
-The thick arrows show an ordinary search. If your site has agents, `JudgeMessage` can send
-a message to `AskAgents`. If the planner asks for a count, `CountCatalog` can answer or
-pass the search to `ApplyPlan`. To turn off counts, remove the `count` row and the `count`
-outcome from `plan`. The planner then offers only the remaining choices.
+In the picture below, the thick line follows these usual results: this is an ordinary search. A
+frame stands for a file, and a click on a step opens it.
+
+- **Your site has agents:** `JudgeMessage` first hands the message to `AskAgents`.
+- **Somebody asks how many datasets there are:** `CountCatalog` answers, or passes the search on. To
+  turn this off, remove the row `count`, and the result `count` of `plan`.
 
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
 in distress, the steps after it never see it. If the queue is full, a first question goes only as far
@@ -71,7 +72,7 @@ as `Judged`, with the separate subject model alone. If that allows it, the step 
 does a plain search, as after a failed plan. A rule for every message belongs in
 `send_turn_and_update_session` in [website turn.py].
 
-This command draws the picture from our file:
+This command draws the picture from `flow.yaml` and the first sentence of each class:
 
 ```sh
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
@@ -82,50 +83,100 @@ For a `flow.yaml` of your own, there is no `install` that makes the JSON file. S
 Comments below the picture name the steps of ours that your list leaves out.
 
 ```mermaid
-flowchart TD
-    queue[Queue and deadline] -.-> queue_busy[Busy]
-    step_read[ReadMessage]
-    queue -->|message or full, first search with room| step_read
+---
+config:
+  theme: base
+  themeVariables:
+    edgeLabelBackground: "#ffffff"
+  flowchart:
+    subGraphTitleMargin:
+      top: 0
+      bottom: 36
+---
+flowchart TB
+    reply(["Results or an answer"]):::door
+    message(["A visitor sends a message"]):::door
+    message ==> step_read
+    edit(["A visitor changes a filter"]):::door
+    edit --> step_edit
+    subgraph steps["<b>Handle a message or a changed filter</b> · MessagePiece"]
+        subgraph file0["<b>Understand the message</b><br>message.py"]
+            step_read["<b>ReadMessage</b><br>Find dates, places, formats and other filters in the message"]:::color0
+            step_judge["<b>JudgeMessage</b><br>Decide whether the site may answer<br>Can end here: refused<br>Models: scope, answer"]:::color0
+            step_agents["<b>AskAgents</b><br>Let an agent of this site answer, if one fits the question<br>Can end here: answered<br>Models: answer, embedding, reranker"]:::color0
+        end
+        subgraph file1["<b>Decide what the visitor wants</b><br>planning.py"]
+            step_plan["<b>PlanSearch</b><br>Choose the subject of the search and the role of each filter<br>Can end here: refused<br>Models: answer"]:::color1
+            step_answer["<b>AnswerAboutDataset</b><br>Answer a question about a dataset on the page<br>Models: answer"]:::color1
+            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Can end here: answered<br>Models: answer"]:::color1
+        end
+        subgraph file2["<b>Set the subject and the filters</b><br>actions.py"]
+            step_apply["<b>ApplyPlan</b><br>Turn the plan into the next search<br>Can end here: needs topic"]:::color2
+            step_edit["<b>EditConditions</b><br>Check and apply the changed filter"]:::color2
+        end
+        subgraph file3["<b>Search the catalog</b><br>execute/search.py"]
+            step_search["<b>Search</b><br>Find the datasets, sort them and remember this search<br>Models: answer, embedding, reranker"]:::color3
+        end
+        subgraph file4["<b>Search for the words as typed</b><br>execute/plain_search.py"]
+            step_plain["<b>PlainSearch</b><br>Find datasets without any filter<br>Models: embedding"]:::color4
+        end
+    end
     step_read ==> step_judge
-    step_judge[JudgeMessage<br>may ask scope, answer in parallel]
-    step_judge ==>|judged| step_plan
-    step_judge -.->|agents| step_agents
-    step_judge -.->|refused| step_judge_refused[Reply]
-    step_judge -.->|full, no check| step_judge_busy[Busy]
-    step_judge -.->|full, allowed| step_plain
-    step_agents[AskAgents<br>may ask answer, embedding, reranker]
-    step_agents -.->|search| step_plan
-    step_agents -.->|answered| step_agents_answered[Reply]
-    step_plan[PlanSearch<br>may ask answer]
-    step_plan ==>|planned| step_apply
-    step_plan -.->|refused| step_plan_refused[Reply]
-    step_plan -.->|about_a_dataset| step_answer
-    step_plan -.->|count| step_count
-    step_plan -.->|no_plan| step_plain
-    step_answer[AnswerAboutDataset<br>may ask answer]
-    step_answer -.-> step_answer_answered[Reply]
-    step_count[CountCatalog<br>may ask answer]
-    step_count -.->|search| step_apply
-    step_count -.->|answered| step_count_answered[Reply]
-    step_apply[ApplyPlan]
-    step_apply ==>|committed| step_search
-    step_apply -.->|needs_topic| step_apply_needs_topic[Reply]
-    step_edit[EditConditions]
-    queue -->|edit| step_edit
-    step_edit -.-> step_search
-    step_search[Search<br>may ask answer, embedding, reranker]
-    step_search ==> step_search_reply[Reply]
-    step_plain[PlainSearch<br>may ask embedding]
-    step_plain -.-> step_plain_reply[Reply]
-    overview[Overview and deadline] -.-> overview_busy[Busy]
-    summary_collect[CollectRecords]
-    overview -->|admitted| summary_collect
+    step_judge ==> step_plan
+    step_judge -->|agents| step_agents
+    step_agents --> step_plan
+    step_plan ==> step_apply
+    step_plan -->|about a dataset| step_answer
+    step_plan -->|count| step_count
+    step_plan -->|no plan| step_plain
+    step_answer --> reply
+    step_count --> step_apply
+    step_apply ==> step_search
+    step_edit --> step_search
+    step_search ==> reply
+    step_plain --> reply
+    overview(["AI summary"]):::door
+    reply ==> summary_collect
+    subgraph summarys["<b>Write the AI summary</b> · SummaryPiece"]
+        subgraph file5["<b>Draft each sentence and check it</b><br>overview/ask.py"]
+            summary_collect["<b>CollectRecords</b><br>Check that the datasets are still public, and read their records"]:::color5
+            summary_write["<b>WriteDrafts</b><br>Write a draft of each sentence<br>Can end here: incomplete<br>Models: summary"]:::color5
+            summary_check["<b>CheckSentences</b><br>Keep the sentences that the records support"]:::color5
+        end
+    end
     summary_collect ==> summary_write
-    summary_write[WriteDrafts<br>may ask summary]
-    summary_write ==>|drafts| summary_check
-    summary_write -.->|incomplete| summary_write_incomplete[Reply]
-    summary_check[CheckSentences]
-    summary_check ==> summary_check_reply[Reply]
+    summary_write ==> summary_check
+    summary_check ==> overview
+    classDef default fill:#fff,color:#1d1d1f,stroke-width:1.5px
+    classDef door fill:#1d1d1f,color:#fff,stroke:#1d1d1f
+    linkStyle default stroke:#6e6e73,color:#1d1d1f
+    click step_read href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py" _blank
+    click step_judge href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py" _blank
+    click step_agents href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py" _blank
+    classDef color0 stroke:#0066cc
+    style file0 fill:#eaf3fd,stroke:#eaf3fd,color:#0066cc
+    click step_plan href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
+    click step_answer href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
+    click step_count href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py" _blank
+    classDef color1 stroke:#8944ab
+    style file1 fill:#f6edfb,stroke:#f6edfb,color:#8944ab
+    click step_apply href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
+    click step_edit href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py" _blank
+    classDef color2 stroke:#b25000
+    style file2 fill:#fdf1e6,stroke:#fdf1e6,color:#b25000
+    click step_search href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py" _blank
+    classDef color3 stroke:#1a7f37
+    style file3 fill:#e9f6ec,stroke:#e9f6ec,color:#1a7f37
+    click step_plain href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py" _blank
+    classDef color4 stroke:#0a7a83
+    style file4 fill:#e5f5f6,stroke:#e5f5f6,color:#0a7a83
+    style steps fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
+    click summary_collect href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
+    click summary_write href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
+    click summary_check href "https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py" _blank
+    classDef color5 stroke:#a2004f
+    style file5 fill:#fdeaf2,stroke:#fdeaf2,color:#a2004f
+    style summarys fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f
 ```
 
 ### From the sentence to the conditions
@@ -224,7 +275,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A normal question was refused | `JudgeMessage` in [message.py] | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | `_retrieve_with_embedding` in [pipeline.py], which finds the datasets, then `render_cards` in [cards.py], which cuts the list | `tests/api/retrieval` |
 | A strange order | `as_shown` in [turn_replies.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
-| "We searched for your message as you typed it", without conditions | `PlainSearch.run` in [engine.py] if the planner failed, and `_claim_turn_or_reserve_plain_search` there if the queue was full. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
+| "We searched for your message as you typed it", without conditions | `PlainSearch.run` in [plain_search.py] if the planner failed, and `_claim_turn_or_reserve_plain_search` in [engine.py] if the queue was full. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
 
@@ -352,6 +403,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [actions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/actions.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
+[plain_search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/plain_search.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
 [answer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/answer.py
 [overview reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/reply.py

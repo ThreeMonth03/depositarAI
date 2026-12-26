@@ -14,10 +14,8 @@ from asgi_lifespan import LifespanManager
 from depositarai import eligibility, scope_classifier
 from depositarai.api.conversation import app as conversation_app
 from depositarai.api.conversation import message
-from depositarai.api.conversation.engine import (
-    ConversationEngine,
-    PlainSearch,
-)
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.execute.plain_search import PlainSearch
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest

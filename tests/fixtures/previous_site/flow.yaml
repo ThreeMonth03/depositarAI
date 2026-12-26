@@ -52,6 +52,6 @@ message:
   next:
     reply: end
 - id: plain
-  class: depositarai.api.conversation.engine.PlainSearch
+  class: depositarai.api.conversation.execute.plain_search.PlainSearch
   next:
     reply: end

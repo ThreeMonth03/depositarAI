@@ -1,4 +1,4 @@
-"""Plan a search from a message or a change of conditions."""
+"""Set the subject and the filters."""
 
 import asyncio
 from collections.abc import Mapping, Sequence
@@ -50,7 +50,7 @@ from .wire.types import SearchState, TurnRequest
 
 
 class LiteralTopic(MessagePiece[TurnRequest, TurnRequest]):
-    """Start a new search with the submitted words and no old filters."""
+    """Take the words of the visitor as the subject, without old filters."""
 
     Input = TurnRequest
     Output: ClassVar[dict[str, type]] = {"committed": PlannedSearch}
@@ -65,7 +65,7 @@ class LiteralTopic(MessagePiece[TurnRequest, TurnRequest]):
 
 
 class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):
-    """Apply roles once and ask for a subject if needed."""
+    """Turn the plan into the next search."""
 
     Input = PlannerDecision
     Output: ClassVar[dict[str, type]] = {
@@ -127,7 +127,7 @@ def apply_plan(
 
 
 class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
-    """Check and apply an edit from the condition row."""
+    """Check and apply the changed filter."""
 
     Input = ConditionEditRequest
     Output: ClassVar[dict[str, type]] = {"edited": PlannedSearch}
