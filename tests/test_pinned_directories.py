@@ -47,8 +47,12 @@ def test_every_folder_of_the_path_is_checked(tmp_path, pinned, change, name):
 
 
 def test_new_entries_are_no_change(tmp_path, pinned):
-    (tmp_path / "parent" / "folder" / "new").mkdir()
+    folder = tmp_path / "parent" / "folder"
+    (folder / "new").mkdir()
     pinned.verify()
+    replace(folder)
+    with pytest.raises(ChangedError):
+        pinned.verify()
 
 
 def test_a_swap_before_a_folder_is_opened_is_found(tmp_path, pinned):

@@ -204,6 +204,15 @@ class ModelIdentityTests(unittest.TestCase):
 
     def test_complete_artifact_inventory_verifies(self):
         model.verify_model(self.directory)
+        for name, content in self.artifacts.items():
+            path = self.directory / name
+            with self.subTest(name=name):
+                path.write_bytes(content + b"changed")
+                try:
+                    with self.assertRaisesRegex(ValueError, "identity"):
+                        model.verify_model(self.directory)
+                finally:
+                    path.write_bytes(content)
 
     def test_verified_snapshot_uses_local_bpe_and_eager_fp32(self):
         torch = SimpleNamespace(

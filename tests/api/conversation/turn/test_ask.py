@@ -842,5 +842,14 @@ def test_asks_through_the_planner_with_a_constrained_reply(question):
     assert json.loads(message)["message"] == "也要 CSV"
     assert json.loads(message).get("open_question") == question
     assert schema == reply_schema(IBIS, mentions, SHOWN)
+    roles = schema["properties"]["roles"]
+    assert roles["additionalProperties"] is False
+    assert roles["required"] == ["1"]
+    assert roles["properties"]["1"]["enum"] == [
+        "unsure",
+        "also",
+        "only",
+        "topic",
+    ]
     # A blank assistant turn would stop the model from thinking first.
     assert options == {"think": "low"}
