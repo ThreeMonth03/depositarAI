@@ -10,43 +10,31 @@ from depositarai.operations.evaluation.planner_cases import Expected, groups
 from depositarai.operations.evaluation.turn_roles import RecordedTurn, replay
 
 
+ROLES = ("include",) * 6 + ("remove", "remove", "exclude", "only", "only")
+
+
 def answers():
     """Give the model's words and roles, before the program acts on them."""
-    for zh in (True, False):
-        for words in (
-            ("冬天", "冬天") if zh else ("winter", "winter"),
-            ("幼鳥", "幼鳥") if zh else ("Juveniles", "Young"),
-        ):
-            for topic in (*words, None):
-                yield {
-                    "kind": "refine",
-                    "topic": topic,
-                    "roles": {"1": "include"},
-                }
-        for role in ("include",) * 6 + (
-            "remove",
-            "remove",
-            "exclude",
-            "only",
-            "only",
-        ):
-            yield {"kind": "refine", "roles": {"1": role}}
-        yield {"kind": "refine"}
-        for subject, kinds in (
-            (
-                "蝴蝶" if zh else "butterflies",
-                ("replace", "replace", "new_search"),
-            ),
-            (
-                "青蛙" if zh else "frogs",
-                ("new_search", "new_search", "replace"),
-            ),
-        ):
-            for kind in kinds:
-                yield {"kind": kind, "topic": subject}
-        for rank in (1, 2):
-            for chosen in (None, rank, None):
-                yield {"kind": "record_question", "record": chosen}
+    yield from _group("冬天", "冬天", "幼鳥", "幼鳥", "蝴蝶", "青蛙")
+    yield from _group(
+        "winter", "winter", "Juveniles", "Young", "butterflies", "frogs"
+    )
+
+
+def _group(*words):
+    season, again, young, other_young, switched, restarted = words
+    for topic in (season, again, None, young, other_young, None):
+        yield {"kind": "refine", "topic": topic, "roles": {"1": "include"}}
+    for role in ROLES:
+        yield {"kind": "refine", "roles": {"1": role}}
+    yield {"kind": "refine"}
+    for kind in ("replace", "replace", "new_search"):
+        yield {"kind": kind, "topic": switched}
+    for kind in ("new_search", "new_search", "replace"):
+        yield {"kind": kind, "topic": restarted}
+    for rank in (1, 2):
+        for chosen in (None, rank, None):
+            yield {"kind": "record_question", "record": chosen}
 
 
 class Planner:
