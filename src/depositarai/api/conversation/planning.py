@@ -547,24 +547,11 @@ def _count_decision(
     topic = _scope_topic(query, within, reply)
     subject, quoted = _count_topic(query, topic or "", reply.kind, within)
     scope = _count_filters(read, reply, subject)
-    if scope is None:
-        return "search" if _undecided_role(read, reply) else "refuse"
+    if isinstance(scope, str):
+        return scope
     if topic is None or _needs_search(query, read, reply, topic):
         return "search"
     return _CountScope(scope, within, quoted)
-
-
-def _undecided_role(read: MessageReading, reply: Reply):
-    """An undecided role cannot override an unavailable or conflicting one."""
-    slots = planner_slots(read.condition_mentions, read.state)
-    return (
-        "unsure" in reply.roles.values()
-        and len(read.condition_mentions) <= MAX_MENTIONS
-        and slots.keys() == reply.roles.keys()
-        and all(item.values for item in slots.values())
-        and "remove" not in reply.roles.values()
-        and sum(item.field == "place" for item in slots.values()) <= 1
-    )
 
 
 def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
@@ -612,18 +599,26 @@ def _count_problem(request: TurnRequest, read: MessageReading, reply: Reply):
     return topic or request.query
 
 
-def _count_filters(read: MessageReading, reply: Reply, topic: str):
+def _count_filters(
+    read: MessageReading, reply: Reply, topic: str
+) -> SearchState | Literal["search", "refuse"]:
     # A count adds a test, even when an edit would replace an old filter
     # or join two formats with OR. Keep both tests for the catalog scan.
     if len(read.condition_mentions) > MAX_MENTIONS:
-        return None
+        return "refuse"
     mentions = planner_slots(read.condition_mentions, read.state)
     if mentions.keys() != reply.roles.keys():
-        return None
+        return "refuse"
     if not mentions:
         return SearchState(topic=topic)
-    if {"remove", "unsure"}.intersection(reply.roles.values()):
-        return None
+    if "remove" in reply.roles.values():
+        return "refuse"
+    if "unsure" in reply.roles.values():
+        # An undecided role cannot override an unavailable or conflicting one.
+        if not all(item.values for item in mentions.values()):
+            return "refuse"
+        places = sum(item.field == "place" for item in mentions.values())
+        return "search" if places <= 1 else "refuse"
     roles = {
         str(n): "include"
         if reply.roles[key] in {"also", "only"}
@@ -639,11 +634,11 @@ def _count_filters(read: MessageReading, reply: Reply, topic: str):
         "new_search",
     )
     if applied.needs_topic or applied.state.unapplied_time:
-        return None
+        return "refuse"
     if set(applied.placed.values()) - {"state", "topic"}:
-        return None
+        return "refuse"
     if applied.state.topic != core:
-        return None
+        return "refuse"
     return applied.state.updated({"topic": topic})
 
 
