@@ -2656,3 +2656,29 @@ def test_failed_exec_does_not_report_a_bad_model_reply(
     assert "Check the model test Pod" in err
     assert "private diagnostic" not in err
     assert not machine.probe_objects and not machine.asked
+
+
+@pytest.mark.parametrize("refused_key", [False, True])
+def test_slow_deletion_preserves_the_model_result(
+    machine, file, monkeypatch, refused_key
+):
+    real = machine.network
+
+    def slow(action, words, options):
+        if action == "delete" and words[0] == "pod":
+            pod = machine.probe_objects[words[1]]
+            grace = pod["spec"].get("terminationGracePeriodSeconds", 30)
+            if refused_key or grace + 1 > options["timeout"]:
+                raise subprocess.TimeoutExpired(words, options["timeout"])
+        return real(action, words, options)
+
+    monkeypatch.setattr(machine, "network", slow)
+    if refused_key:
+        machine.reply = refusal(401)
+        assert "refused the key" in invoke(file)[2]
+        assert all(
+            obj["kind"] == "Pod" for obj in machine.probe_objects.values()
+        )
+    else:
+        installed(file)
+        assert not machine.probe_objects

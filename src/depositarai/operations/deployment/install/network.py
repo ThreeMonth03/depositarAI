@@ -3,7 +3,7 @@
 import subprocess
 from base64 import b64decode, b64encode
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from typing import Any
 from uuid import uuid4
 
@@ -154,9 +154,22 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
         | {
             "restartPolicy": "Never",
             "activeDeadlineSeconds": 600,
+            "terminationGracePeriodSeconds": 5,
             "containers": [worker],
         },
     }
+
+
+@contextmanager
+def _remove_on_exit(delete: Sequence[str]):
+    try:
+        yield
+    except BaseException:
+        # A lost connection must not hide the reason the check stopped.
+        with suppress(ReleaseError):
+            _pipe(delete, b"", 60)
+        raise
+    _pipe(delete, b"", 60)
 
 
 @contextmanager
@@ -190,7 +203,7 @@ def probe(
                 obj["metadata"]["name"],
                 "--ignore-not-found",
             )
-            cleanup.callback(_pipe, delete, b"", 30)
+            cleanup.enter_context(_remove_on_exit(delete))
             _pipe(create, data, 60)
         _run(
             "kubectl",
