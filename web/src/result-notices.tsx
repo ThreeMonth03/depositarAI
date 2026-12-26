@@ -75,7 +75,7 @@ function PlaceButtons({
   return (
     <span className="conditions">
       {choice.codes?.map((code) => {
-        const label = areaLabel(`county:${code}`);
+        const label = areaLabel(`county:${code}`, m);
         if (!label) return null;
         return (
           <button
@@ -91,7 +91,9 @@ function PlaceButtons({
                   value: { group: "place_choice", name: choice.value, code },
                 },
                 (messages) =>
-                  messages.choosePlace(areaLabel(`county:${code}`) ?? label),
+                  messages.choosePlace(
+                    areaLabel(`county:${code}`, messages) ?? label,
+                  ),
               );
             }}
           >
