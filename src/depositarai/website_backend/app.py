@@ -519,7 +519,7 @@ def catalog_view(settings: WebSettings):
                 return HttpResponse(status=404)
             html, policy = page
             return HttpResponse(
-                html, headers={"Content-Security-Policy": policy}
+                html.encode(), headers={"Content-Security-Policy": policy}
             )
 
         async def head(self, request: Request):
