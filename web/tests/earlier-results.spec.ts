@@ -685,6 +685,43 @@ test("two tabs recover the current version without resending a turn", async ({
   expect(turns).toEqual([2, 3]);
 });
 
+test("a stopped conflict loads the latest search with both drafts", async ({
+  page,
+}) => {
+  let version = 2;
+  await earlier(page, async () => version);
+  const sent = Promise.withResolvers<void>();
+  const turns: number[] = [];
+  await page.route("**/api/turn", async (route) => {
+    turns.push(route.request().postDataJSON().version);
+    sent.resolve();
+  });
+  await page.route("**/api/session", (route) =>
+    route.request().headers()["x-search-turn"]
+      ? route.fulfill({
+          status: 409,
+          json: { error: { code: "session_changed" } },
+        })
+      : route.fallback(),
+  );
+  await search(page, "Only CSV");
+  await sent.promise;
+  await advance(page).fill("More stations");
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  version = 3;
+  const check = page.getByRole("button", { name: "Check for results" });
+  await check.click();
+  await expect(retry(page)).toBeVisible();
+  await expect(check).toHaveCount(0);
+  await retry(page).click();
+  await expect(page.locator(".state-notice")).toHaveText(
+    "This is the latest version of your search.",
+  );
+  await expect(advance(page)).toHaveValue("More stations");
+  await expect(page.locator(".switch-question")).toContainText("Only CSV");
+  expect(turns).toEqual([2]);
+});
+
 test("a dropped search loses its button without offering a retry", async ({
   page,
 }) => {

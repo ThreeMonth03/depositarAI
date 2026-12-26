@@ -846,6 +846,69 @@ test("a guest whose search has ended keeps the question", async ({ page }) => {
   await expect(input(page)).toHaveValue("氣候資料");
 });
 
+test("a stopped lookup can miss a delayed POST and later find its answer", async ({
+  page,
+}) => {
+  const sent = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const committed = Promise.withResolvers<void>();
+  const exchanges = await searchAsGuest(page, {
+    reply: async (route) => {
+      sent.resolve();
+      await release.promise;
+      expect((await route.fetch()).status()).toBe(200);
+      committed.resolve();
+      await route.abort().catch(() => {});
+    },
+    lookup: (route) => route.continue(),
+  });
+  await sent.promise;
+  await page.getByRole("button", { name: "停止等待" }).click();
+  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  await expect(input(page)).toHaveValue("氣候資料");
+  const absent = page.waitForResponse("**/api/session");
+  await check.click();
+  expect((await absent).status()).toBe(204);
+  await expect(check).toBeEnabled();
+  await expect(input(page)).toBeDisabled();
+  await expect(activeAlert(page)).not.toContainText("這次搜尋已中斷");
+  release.resolve();
+  await committed.promise;
+  await check.click();
+  await expect(page.locator(".results")).toHaveCount(1);
+  await expect(input(page)).toHaveValue("");
+  await expect(check).toHaveCount(0);
+  expect(exchanges).toEqual([
+    exchanges[0],
+    ...Array(2).fill(`GET ${attemptOf(exchanges[0])}`),
+  ]);
+});
+
+test("a stopped conflict without history offers reset alone", async ({
+  page,
+}) => {
+  const posted = Promise.withResolvers<void>();
+  await searchAsGuest(page, {
+    reply: async () => {
+      posted.resolve();
+    },
+    lookup: (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: { code: "session_changed" } },
+      }),
+  });
+  await posted.promise;
+  await page.getByRole("button", { name: "停止等待" }).click();
+  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  await check.click();
+  await expect(check).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "開始新搜尋並保留問題" }),
+  ).toBeVisible();
+  await expect(input(page)).toBeDisabled();
+});
+
 for (const outcome of ["ready", "failed", "reset"] as const) {
   test(`checking a stopped search only reads the reply: ${outcome}`, async ({
     page,

@@ -124,7 +124,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [feedback, setNotice] = useState<Notice | null>(null);
   const [reload, setReload] = useState(() => readReload());
   const hidden = useRef(false);
-  const [draft, setDraft] = useState<{ text: string } | null>(null);
+  const [draft, setDraft] = useState<{ text: string; clear?: string } | null>(
+    null,
+  );
   const [alternate, setAlternate] = useState<
     (Draft & { isDraft: boolean }) | null
   >(null);
@@ -181,10 +183,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     recording.generation,
     endIfDue,
     applyStopped,
-    (message) => {
-      if (requiredReset)
-        setNotice({ message, tone: "error", reset: requiredReset });
-    },
+    stoppedFailure,
   );
 
   function clearSession(
@@ -591,17 +590,30 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     );
   }
 
+  function stoppedFailure(attempt: Attempt, error: unknown) {
+    if (!requiredReset || offerRefresh(attempt, error)) return;
+    const { message } = classifySearchError(error);
+    const reset = isSessionChanged(error)
+      ? { restart: requiredReset.restart }
+      : requiredReset;
+    setNotice({ message, tone: "error", reset });
+  }
+
   function applyStopped(
     attempt: Attempt,
     current: Session,
     sent: TurnReconciliation,
   ) {
     if ("uncommitted" in sent) {
+      // A 204 can overtake the POST. Only a confirmed failure ends the lookup.
+      if (sent.recoveryAttempt) return;
       recording.update(current, sent.trace, attempt.traceGeneration);
       setNotice({ message: (m) => m.stoppedFailed, tone: "info" });
       return;
     }
     applySent(attempt, current, sent);
+    if ("reply" in sent && !attempt.edit && boxText() === attempt.text)
+      setDraft({ text: "", clear: attempt.text });
     if (current.version < current.max_turns) setNotice(null);
     if (attempt.id)
       changeMessages((prev) =>

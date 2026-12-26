@@ -163,8 +163,10 @@ function useSearchFocus(
   const editing = useRef(false);
 
   useLayoutEffect(() => {
-    if (draft && !composer.current?.getText())
-      composer.current?.setText(draft.text);
+    const box = composer.current;
+    if (!box || !draft) return;
+    const text = box.getText();
+    if (!text || text === draft.clear) box.setText(draft.text);
   }, [composer, draft]);
 
   useLayoutEffect(() => {

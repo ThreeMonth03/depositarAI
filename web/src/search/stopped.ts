@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../api/endpoints";
-import { classifySearchError } from "../api/errors";
 import type { TurnReconciliation } from "../api/turn";
 import { readStoppedTurn } from "../api/turn";
-import type { LocalizedText } from "../locale";
 import type { Attempt } from "./attempt";
 
 /** A read can run beside a reset. The reset wins as soon as it begins. */
@@ -18,7 +16,7 @@ export function useStoppedReply(
     session: Session,
     reply: TurnReconciliation,
   ) => void,
-  fail: (message: LocalizedText) => void,
+  fail: (attempt: Attempt, error: unknown) => void,
 ) {
   const pending = useRef<AbortController | null>(null);
   const [checking, setChecking] = useState<Attempt>();
@@ -61,7 +59,7 @@ export function useStoppedReply(
       );
       if (reply && isCurrent()) apply(attempt, session, reply);
     } catch (error) {
-      if (isCurrent()) fail(classifySearchError(error).message);
+      if (isCurrent()) fail(attempt, error);
     } finally {
       if (pending.current === controller) {
         pending.current = null;
