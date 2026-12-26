@@ -642,7 +642,7 @@ def read_list(
 
 
 def generate(
-    planner: AnswerModelClient, request: PlannerRequest
+    planner: AnswerModelClient, request: PlannerRequest, *, think: str = "low"
 ) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
     notes = COUNTS * request.counts
@@ -654,4 +654,4 @@ def generate(
         return planner.generate(
             WHICH_LIST, *given, think="low", max_tokens=LIST_TOKENS
         )
-    return planner.generate(PROMPT + notes, *given, think="low")
+    return planner.generate(PROMPT + notes, *given, think=think)

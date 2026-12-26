@@ -151,11 +151,16 @@ class _Replay:
     """Supply the planner backend, recording each attempt in order."""
 
     def __init__(
-        self, planner: AnswerModelClient, read: MessageReading, hints: bool
+        self,
+        planner: AnswerModelClient,
+        read: MessageReading,
+        hints: bool,
+        think: str,
     ):
         self.planner = planner
         self.read = read
         self.hints = hints
+        self.think = think
         self.slots = ModelSlots()
         self.calls: list[dict[str, Any]] = []
 
@@ -173,7 +178,9 @@ class _Replay:
         token = current_model_slots.set(self.slots)
         start = time.monotonic()
         try:
-            result = CallDeadline(timeout).run(generate, self.planner, request)
+            result = CallDeadline(timeout).run(
+                partial(generate, think=self.think), self.planner, request
+            )
             raw = result["visible_output"]
             call.update(
                 raw=raw,
@@ -257,6 +264,7 @@ def replay(
     *,
     production: bool = False,
     hints: bool = False,
+    think: str = "low",
 ) -> dict[str, Any]:
     """Replay the first answer or the decision with retries and overrides."""
     query = checked_message(turn.query)
@@ -272,13 +280,13 @@ def replay(
         read = MessageReading(
             turn.state, mentions, only_conditions(query, mentions)
         )
-        return asyncio.run(_Replay(planner, read, hints).decide(turn))
+        return asyncio.run(_Replay(planner, read, hints, think).decide(turn))
     shown = {record.rank: record.title for record in turn.shown}
     allowed = catalog_kinds(turn.state, turn.shown)
     request = planner_request(
         query, turn.state, mentions, shown, order, allowed=allowed
     )
-    result = generate(planner, request)
+    result = generate(planner, request, think=think)
     raw = result["visible_output"]
     error, reply = None, Reply()
     if result["status"] != "ok":

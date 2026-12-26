@@ -74,6 +74,7 @@ class Score:
     wrong: int
     missed: int
     doubt: bool
+    unfinished: int = 0
 
 
 def score(row: dict[str, Any], expected: Expected):
@@ -103,6 +104,7 @@ def score(row: dict[str, Any], expected: Expected):
         and checks["record"]
         and checks["action"]
         and checks["notices"],
+        sum(call["status"] == "incomplete" for call in calls),
     )
 
 
@@ -131,6 +133,7 @@ def _summary(scores: list[Score]):
         "missed_restrictions": sum(r.missed for r in scores),
         "justified_doubts": sum(r.doubt for r in scores),
         "calls": len(times),
+        "unfinished": sum(r.unfinished for r in scores),
         "total_ms": sum(times),
         "median_ms": statistics.median(times),
         "p95_ms": times[math.ceil(len(times) * 0.95) - 1],
@@ -196,12 +199,15 @@ class Recording:
         self.requests.append(body.decode())
         self.start.request_count += 1
 
-    def record(self, index: int, trial: Trial, outcome: dict[str, Any]):
+    def record(
+        self, index: int, trial: Trial, outcome: dict[str, Any], day: str
+    ):
         calls: list[dict[str, Any]] = outcome["calls"]
         replies = [Reply(text=c["raw"]) for c in calls if "raw" in c]
         self.cases.append(
             Case(
                 case_id=f"turn-{index + 1}",
+                capture_date=day,
                 case_digest=canonical_json_sha256(_trial_input(trial)),
                 requests=self.requests,
                 replies=replies,
@@ -241,7 +247,7 @@ def _run(
         outcome = replay(planner, trial.turn, production=True, hints=hints)
         result = score(outcome, trial.expected)
         if recording:
-            recording.record(index, trial, outcome)
+            recording.record(index, trial, outcome, day)
         else:
             row = {
                 "run": identity,
