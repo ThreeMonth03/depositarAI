@@ -7,7 +7,7 @@ export PYTHONPATH="$PWD/src"
 source "$(dirname -- "${BASH_SOURCE[0]}")/k3s-release-exit.sh"
 
 guard() { # Refuse to fill a disk from which the kubelet would delete images.
-  python3 -I -B deploy/charts/observability/files/image-filesystem.py \
+  python3 -I -B scripts/operations/image-filesystem.py \
     guard "$K3S_IMAGE_STORE" "$@"
 }
 

@@ -5,7 +5,7 @@
 set -euo pipefail
 work=${1:?folder of the release} scope=(--namespace "${2:?namespace}")
 : "${K3S_IMAGE_STORE:?}"
-store=(python3 -I -B deploy/charts/observability/files/image-filesystem.py)
+store=(python3 -I -B scripts/operations/image-filesystem.py)
 pod=(pod/image-pull "${scope[@]}")
 
 jq --rawfile release "$work/release.yaml" -f deploy/k3s/image-pull.jq \

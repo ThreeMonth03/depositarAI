@@ -187,7 +187,7 @@ def test_each_message_of_the_release_script_is_explained():
             "k3s_settings_failed",
         ),
         (
-            "deploy/charts/observability/files/image-filesystem.py",
+            "scripts/operations/image-filesystem.py",
             "Image filesystem usage",
         ),
     ],
