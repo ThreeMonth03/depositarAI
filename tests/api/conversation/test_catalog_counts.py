@@ -470,7 +470,7 @@ class CatalogQuestions(unittest.TestCase):
             result = self.run_turn(query=query, session=session)
         self.assertEqual(
             "1 dataset matches: title and description together contain "
-            "both “air” and “quality”.",
+            "both “air” and “quality”. Translation unavailable.",
             result.message,
         )
         self.backend.fail = "conversation_translate"
@@ -481,6 +481,24 @@ class CatalogQuestions(unittest.TestCase):
         retry = self.run_turn(query=query, session=session)
         self.assertIn("2 datasets match:", retry.message)
         self.assertIn("“空氣品質”", retry.message)
+
+    def test_failed_translation_marks_a_zero_count_in_the_page_language(self):
+        self.backend.fail = "conversation_translate"
+        for locale, text in (
+            ("en", "Translation unavailable."),
+            ("zh-TW", "無法取得翻譯。"),
+        ):
+            reply = self.ask(
+                "How many air quality datasets?",
+                topic="air quality",
+                locale=locale,
+            )
+            self.assertEqual("ok", reply.status)
+            self.assertTrue(reply.message.endswith(text))
+            self.assertIn(
+                "No dataset matches" if locale == "en" else "沒有資料集符合",
+                reply.message,
+            )
 
     def test_bad_primary_cannot_promote_a_further_word(self):
         self.backend.english = {"topic_en": ["unknown", "air quality"]}

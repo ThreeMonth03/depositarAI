@@ -30,6 +30,7 @@ from depositarai.api.conversation.turn.apply import (
 from depositarai.api.conversation.wire.condition_edits import (
     ChoosePlace,
     ConditionEditRequest,
+    RepeatCondition,
     RestoreCondition,
     SetCondition,
 )
@@ -314,34 +315,49 @@ def _short_list(
     ]
 
 
+def _edited_text(
+    request: ConditionEditRequest, state: SearchState, saved: RetrievalText
+):
+    if isinstance(request.edit, RestoreCondition):
+        # These forms already belong to the restored area and lunar date.
+        return saved
+    forms = [saved.query_zh or "", *saved.query_en]
+    if isinstance(request.edit, SetCondition) and isinstance(
+        request.edit.value, ChoosePlace
+    ):
+        forms = [
+            without_place_name(form, request.edit.value.name) for form in forms
+        ]
+    elif (area := request.state.place) != state.place:
+        forms = [without_area(form, area) for form in forms]
+    chinese, *english = forms
+    text = subject_text(state, chinese or None, list(filter(None, english)))
+    if saved.search_words and state.topic == request.state.topic:
+        return text.model_copy(update={"search_words": saved.search_words})
+    return text
+
+
 async def _subject_text(
     turn: TurnContext, state: SearchState
 ) -> RetrievalText:
     request = turn.request
     if isinstance(request, ConditionEditRequest):
-        # A condition edit keeps the subject, so its translation stands.
         saved = request.retrieval_text or RetrievalText(query=state.topic)
-        if isinstance(request.edit, RestoreCondition):
-            # These forms already belong to the restored area and lunar date.
-            return saved
-        forms = [saved.query_zh or "", *saved.query_en]
-        if isinstance(request.edit, SetCondition) and isinstance(
-            request.edit.value, ChoosePlace
+        # Retry an empty page without changing the words of a list
+        # that the visitor is expanding.
+        if (
+            isinstance(request.edit, RepeatCondition)
+            and not request.previous_dataset_ids
+            and not (saved.query_zh or saved.query_en)
         ):
-            forms = [
-                without_place_name(form, request.edit.value.name)
-                for form in forms
-            ]
-        elif (area := request.state.place) != state.place:
-            forms = [without_area(form, area) for form in forms]
-        chinese, *english = forms
-        text = subject_text(
-            state, chinese or None, list(filter(None, english))
-        )
-        if saved.search_words and state.topic == request.state.topic:
-            return text.model_copy(update={"search_words": saved.search_words})
-        return text
-    forms = await topic_forms(turn, state.topic)
+            forms = await topic_forms(turn, state.topic) or ()
+            if needs_translation(state.topic):
+                return saved.model_copy(
+                    update={"query_zh": next(iter(forms), None)}
+                )
+            return saved.model_copy(update={"query_en": list(forms)})
+        return _edited_text(request, state, saved)
+    forms = await topic_forms(turn, state.topic) or ()
     if needs_translation(state.topic):
         return subject_text(state, next(iter(forms), None), [])
     return subject_text(state, None, forms)
@@ -351,7 +367,8 @@ async def topic_forms(turn: TurnContext, topic: str):
     """Return checked forms, reusing only this session's translations.
 
     A failed or late call leaves this turn to search with the original
-    topic. Later turns can try again.
+    topic. Return None on failure, distinct from a model that supplied
+    no translation. Later turns can try again.
     """
     session = turn.session
     # Case can change the direction, e.g. GIS圖 and gis圖.
@@ -377,7 +394,7 @@ async def topic_forms(turn: TurnContext, topic: str):
             turn.request_id,
             kind=type(error).__name__,
         )
-        return ()
+        return None
     if value:
         cache.put("translation", session, {key: value})
     return value

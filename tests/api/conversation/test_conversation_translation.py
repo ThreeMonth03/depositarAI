@@ -321,6 +321,28 @@ class ChineseTopicTests(unittest.TestCase):
             first, ["珊瑚礁調查"], ["珊瑚礁調查"]
         )
 
+    def test_retry_of_an_empty_search_retries_a_failed_translation(self):
+        self.backend.retrieval = report("coral reef survey", count=0)
+        self.backend.fail = "conversation_translate"
+        first = self.turn(query="coral reef survey data")
+        self.assertEqual([], first["search"]["cards"])
+        self.assertTrue(first["search_words"]["translation_unavailable"])
+        self.backend.fail = None
+        self.backend.retrieval = None
+        self.backend.calls.clear()
+        response = self.http.client.post(
+            "/v1/turn",
+            headers=self.http.headers,
+            json={
+                "state": first["state"],
+                "retrieval_text": first["retrieval_text"],
+                "edit": {"op": "repeat"},
+            },
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(["coral reef survey"], self.translated())
+        self.assertEqual("珊瑚礁調查", chinese_form(response.json()))
+
     def test_year_edit_preserves_the_english_forms(self):
         self.backend.plan = {**PLAN, "topic": "河川水質"}
         self.backend.english = {"topic_en": ["river water quality"]}

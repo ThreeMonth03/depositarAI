@@ -643,17 +643,19 @@ def _count_filters(
 
 
 async def _count_forms(turn: TurnContext[TurnRequest], count: _CountScope):
-    """Keep the visitor’s spelling and the main translation for display."""
+    """Return the forms actually counted and whether translation failed."""
     topic = _unquoted(count.filters.topic)
     if not topic:
-        return ()
+        return (), False
     core = topic
     if not whole_quotation(topic, count.quoted):
         core = phrase_core(topic, count.quoted)
     translated = (
         () if turn.settings.literal_search else await topic_forms(turn, core)
     )
-    return tuple(dict.fromkeys((core, *translated[:1])))
+    if translated is None:
+        return (core,), True
+    return tuple(dict.fromkeys((core, *translated[:1]))), False
 
 
 def _form_basis(form: tuple[TopicPart, ...], lang: int):
@@ -824,13 +826,15 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
         reference_ids = await catalog_answers.reference(
             turn.settings, scope.topic
         )
-        forms = () if reference_ids else await _count_forms(turn, count)
+        forms, failed = (
+            ((), False) if reference_ids else await _count_forms(turn, count)
+        )
         subject = CountTopic(forms, reference_ids, count.quoted)
         within = count.within
         if within and is_area_preference(within.place):
             within = within.with_place(None)
         states = (within, scope) if within else (scope,)
-        return await asyncio.to_thread(
+        answer = await asyncio.to_thread(
             count_catalog,
             turn.settings,
             scope,
@@ -840,6 +844,9 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             _basis(states, subject, lang),
             within=within,
         )
+        if failed:
+            answer += ("無法取得翻譯。", " Translation unavailable.")[lang]
+        return answer
 
 
 class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):
