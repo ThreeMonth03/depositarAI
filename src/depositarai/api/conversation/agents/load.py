@@ -210,7 +210,7 @@ def default_summary():
 def _prepare(path: Path, name: str, rows: Any):
     try:
         if name == "summary":
-            return prepare(rows, SummaryPiece, OverviewRequest, SummaryReply)
+            return prepare(rows, SummaryPiece, SummaryReply, OverviewRequest)
         return prepare(rows, MessagePiece)
     except SettingsError as error:
         raise SettingsError(

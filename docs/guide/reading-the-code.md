@@ -65,10 +65,6 @@ a message to `AskAgents`. If the planner asks for a count, `CountCatalog` can an
 pass the search to `ApplyPlan`. To turn off counts, remove the `count` row and the `count`
 outcome from `plan`. The planner then offers only the remaining choices.
 
-The API still reads the old `Dispatch` row. When you update your list, replace that row
-with `entry` and keep its two destinations. In `JudgeMessage`, send `judged` to `plan` and
-`agents` to `agents`. In `plan`, send `planned` to `apply` and `count` to `count`.
-
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
 in distress, the steps after it never see it. If the queue is full, a first question goes only as far
 as `Judged`, with the separate subject model alone. If that allows it, the step that takes `NoPlan`

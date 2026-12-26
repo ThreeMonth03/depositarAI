@@ -144,9 +144,8 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
 
     def __init__(self):
         self._answer_only = checked_by_answer_model()
-        self.parallel = not self._answer_only
         self.possible_models = (
-            ("scope", "answer") if self.parallel else ("answer",)
+            ("answer",) if self._answer_only else ("scope", "answer")
         )
 
     async def run(self, turn: TurnContext[TurnRequest], value: MessageReading):

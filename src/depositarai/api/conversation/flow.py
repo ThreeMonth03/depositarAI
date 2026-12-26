@@ -2,7 +2,6 @@
 
 import re
 from abc import ABC, abstractmethod
-from types import UnionType
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, TypeVar
 
 from depositarai.api.shared.model_slots import CHAT_ROLES
@@ -31,13 +30,13 @@ class Piece(ABC, Generic[_Turn, _Value]):
     folder to tests.support.site_flow.site_engine.
     """
 
-    Input: ClassVar[type | UnionType]
-    Output: ClassVar[dict[str, type]]  # First outcome for the main path.
+    Input: ClassVar[type]
+    Output: ClassVar[dict[str, type]]
+    # Outcomes that a flow may leave out, and those that this flow connects.
     optional: ClassVar[tuple[str, ...]] = ()
     connected: frozenset[str] = frozenset()
     # Roles the piece may ask, for the picture. This does not select models.
     possible_models: tuple[str, ...] = ()
-    parallel = False
 
     @abstractmethod
     async def run(self, turn: _Turn, value: _Value) -> tuple[str, object]:
@@ -67,7 +66,6 @@ class PlacedPiece(NamedTuple, Generic[_Turn]):
     entry: str = ""
 
 
-_DISPATCH = "depositarai.api.conversation.message.Dispatch"
 _ENTRIES = {"message": TurnRequest, "edit": ConditionEditRequest}
 _ROLES = sorted(CHAT_ROLES | {"embedding", "reranker"})
 
@@ -110,8 +108,7 @@ def _check_piece(piece: Piece):
 
 
 def _check_types(piece: Piece):
-    declared = getattr(piece, "Input", None)
-    if not isinstance(declared, type) and declared != Request:
+    if not isinstance(getattr(piece, "Input", None), type):
         raise SettingsError("declare an Input type")
     outputs = getattr(piece, "Output", None)
     if not isinstance(outputs, dict) or not outputs:
@@ -156,41 +153,39 @@ def _row(
 def prepare(
     rows: Any,
     base: type[Piece[_Turn]],
-    start: type | UnionType = Request,
     finish: type = TurnResponse,
+    start: type | None = None,
 ) -> dict[str, PlacedPiece[_Turn]]:
     if not isinstance(rows, list) or not rows:
         raise SettingsError("give a nonempty list of steps")
-    first = rows[0] if isinstance(rows[0], dict) else {}
-    legacy = first.get("class") == _DISPATCH
-    header = legacy or "entry" in first
+    # A list for messages begins with their two entries, one for the summary
+    # with its first step.
+    begin = 1 if start else 2
     steps: dict[str, PlacedPiece[_Turn]] = {}
     mistakes: list[str] = []
-    for index, row in enumerate(rows[header:], 1 + header):
+    for index, row in enumerate(rows[begin - 1 :], begin):
         with collect_mistakes(f"row {index}", mistakes):
             _row(row, steps, base)
     if mistakes:
         raise SettingsError(*mistakes)
-    if header:
-        if base is not MessagePiece:
-            raise SettingsError("row 1: use entry only for message or literal")
-        _entries(steps, first, legacy)
-    elif next(iter(steps.values())).piece.Input != start:
-        expected = start.__name__ if isinstance(start, type) else "Request"
-        raise SettingsError(f"row 1: class: start with Input = {expected}")
-    _check(steps, finish, 1 + header)
-    if base is MessagePiece:
+    if start is None:
+        _entries(steps, rows[0])
+    elif next(iter(steps.values())).piece.Input is not start:
+        raise SettingsError(
+            f"row 1: class: start with Input = {start.__name__}"
+        )
+    _check(steps, finish, begin)
+    if start is None:
         _check_fallback(steps)
     return steps
 
 
-def _entries(steps: dict[str, PlacedPiece], first: dict, legacy: bool):
-    keys = {"id", "class", "next"} if legacy else {"entry"}
-    if first.keys() != keys or (legacy and not isinstance(first["id"], str)):
-        raise SettingsError("row 1: put only entry here.")
-    links = first.get("next" if legacy else "entry")
+def _entries(steps: dict[str, PlacedPiece], row: object):
+    links = row.get("entry") if isinstance(row, dict) else None
     if not isinstance(links, dict) or links.keys() != _ENTRIES.keys():
-        raise SettingsError("row 1: entry needs message and edit.")
+        raise SettingsError(
+            "row 1: begin with entry: {message: STEP, edit: STEP}"
+        )
     for port, kind in _ENTRIES.items():
         name = links[port]
         if (
@@ -202,23 +197,6 @@ def _entries(steps: dict[str, PlacedPiece], first: dict, legacy: bool):
                 f"row 1: entry.{port} must name a step taking {kind.__name__}"
             )
         steps[name] = steps[name]._replace(entry=port)
-    if legacy:
-        _old_counts(steps)
-
-
-def _old_counts(steps: dict[str, PlacedPiece]):
-    from .planning import CountCatalog, PlanSearch
-
-    counters = {
-        k: s.targets["search"]
-        for k, s in steps.items()
-        if isinstance(s.piece, CountCatalog)
-    }
-    for piece, targets, _ in steps.values():
-        if isinstance(piece, PlanSearch) and "count" not in targets:
-            name = targets.get("planned")
-            if isinstance(name, str) and name in counters:
-                targets.update(count=name, planned=counters[name])
 
 
 def _check_fallback(steps: dict[str, PlacedPiece]):
@@ -261,13 +239,11 @@ def _check(steps: dict[str, PlacedPiece[_Turn]], finish: type, begin: int):
             reached.add(target)
 
 
-def entry_for(steps: dict[str, PlacedPiece], kind: type, *, fallback=False):
-    for name, step in steps.items():
-        if step.piece.Input is kind and (step.entry or fallback):
-            return name
-    if fallback:
-        raise ValueError("expected one entry for the fallback")
-    return next(iter(steps))
+def first_step(steps: dict[str, PlacedPiece], kind: type) -> str:
+    """Name the entry for this type of value, or else the step that takes it."""
+    names = [name for name, step in steps.items() if step.piece.Input is kind]
+    entries = [name for name in names if steps[name].entry]
+    return (entries or names)[0]
 
 
 async def run(
@@ -279,7 +255,7 @@ async def run(
 ) -> object:
     """Run the configured steps, optionally stopping at a typed boundary."""
     value = turn.request if start is None else start
-    name = entry_for(steps, type(value), fallback=start is not None)
+    name = first_step(steps, type(value))
     while name != "end":
         turn.step = name
         piece, targets, _ = steps[name]

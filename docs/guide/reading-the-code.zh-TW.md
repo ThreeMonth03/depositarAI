@@ -41,8 +41,6 @@
 
 粗箭頭表示一般搜尋的路徑。如果你的網站有代理，`JudgeMessage` 可以把訊息交給 `AskAgents`。如果規劃結果是統計資料集數量，`CountCatalog` 可以直接回答，也可以把搜尋交給 `ApplyPlan`。若要停用統計，請刪除 `count` 這一列和 `plan` 的 `count` 結果。規劃時就只會提供其餘選項。
 
-API 仍可讀取舊版的 `Dispatch` 這一列。更新清單時，請用 `entry` 取代這一列，保留原來的兩個起點。在 `JudgeMessage` 中，將 `judged` 指向 `plan`，將 `agents` 指向 `agents`。在 `plan` 中，將 `planned` 指向 `apply`，將 `count` 指向 `count`。
-
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
 以下指令會依照本專案的檔案畫出流程圖：

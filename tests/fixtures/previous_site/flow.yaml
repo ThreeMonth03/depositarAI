@@ -1,7 +1,5 @@
 message:
-- id: dispatch
-  class: depositarai.api.conversation.message.Dispatch
-  next:
+- entry:
     message: tidy
     edit: edit
 - id: tidy
@@ -15,7 +13,8 @@ message:
 - id: judge
   class: depositarai.api.conversation.message.JudgeMessage
   next:
-    judged: agents
+    judged: plan
+    agents: agents
     refused: end
 - id: agents
   class: depositarai.api.conversation.message.AskAgents
@@ -27,7 +26,8 @@ message:
   next:
     refused: end
     about_a_dataset: answer
-    planned: count
+    planned: apply
+    count: count
     no_plan: plain
 - id: answer
   class: depositarai.api.conversation.planning.AnswerAboutDataset
