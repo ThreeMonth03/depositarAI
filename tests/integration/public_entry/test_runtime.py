@@ -51,7 +51,7 @@ DEFAULT_FIXTURE_SOURCE = "203.0.113.9"
 
 
 def _install_counter_reader(root):
-    """Observe only the disposable management fixture's admission keys."""
+    """Observe only the disposable fixture's admission keys."""
     path = root / "public-entry/redis-start.sh"
     path.write_text(with_counter_reader(path.read_text()))
 
@@ -64,6 +64,27 @@ def with_counter_reader(script):
         "~plugin-limit-count:v1:/routes/session-create:* "
         "-@all +auth +ping +eval +scan +get +pexpiretime",
     )
+
+
+def turn_counts(snapshot):
+    # Match the entire native name. A rule number on either side of the
+    # resolved value would make the refund target a different key.
+    digest = r"[a-f0-9]{64}"
+    pattern = re.compile(
+        r"plugin-limit-count:v1:/routes/(turn|session-create):\d+:"
+        rf"(?:(individual):guest:{digest}|(network):{digest}|(global)):"
+        rf"{digest}:\d+",
+    )
+    counts = {"individual": [], "network": [], "global": []}
+    for key, value in snapshot.items():
+        match = pattern.fullmatch(key)
+        if match is None:
+            raise AssertionError("Unexpected APISIX quota counter format")
+        if match[1] == "turn":
+            counts[match[2] or match[3] or match[4]].append(value)
+    for values in counts.values():
+        values.sort()
+    return counts
 
 
 def read_entry_counters(compose):
@@ -634,6 +655,27 @@ http {
         return self.probe("counter")["value"]["calls"]
 
 
+    def counter_snapshot(self):
+        return {
+            key: value
+            for key, (value, _) in read_entry_counters(self.compose).items()
+        }
+
+    def wait_for_turn_counts(self, *, individual, network, global_counts):
+        expected = {
+            "individual": individual,
+            "network": network,
+            "global": global_counts,
+        }
+        deadline = time.monotonic() + 5
+        while True:
+            counts = turn_counts(self.counter_snapshot())
+            if counts == expected or time.monotonic() >= deadline:
+                break
+            time.sleep(0.2)
+        self.assertEqual(counts, expected)
+
+
 class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
     counter_observer = True
     quota_per_network = 8
@@ -642,12 +684,6 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
         # Keep these checks inside the unchanged gateway's ordinary IP rate.
         time.sleep(0.35)
         return self.probe(action, account, options)
-
-    def counter_snapshot(self):
-        return {
-            key: value
-            for key, (value, _) in read_entry_counters(self.compose).items()
-        }
 
     def assert_disabled_management(self, account):
         status = self.management("session-status", account)
@@ -993,11 +1029,6 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
             },
         )["results"]
         self.assertEqual(len(results), len(accounts))
-        # IP limits run after count limits. Any IP rejection would spend quota
-        # while obscuring whether the admission counter itself was correct.
-        self.assertNotIn(
-            "rate_limited", [result["code"] for result in results]
-        )
         return results
 
     def turn_admissions(self, results):
@@ -1250,6 +1281,37 @@ class PublicEntryNetworkConcurrencyTests(PublicEntryRuntimeFixture):
             2,
         )
         self.assertEqual(self.calls(), 2)
+
+
+class PublicEntrySpeedTests(PublicEntryRuntimeFixture):
+    counter_observer = True
+    burst = PublicEntryConcurrencyTests.burst
+    burst_fixture = True
+    quota_per_guest = 3
+    quota_per_network = 4
+
+    @classmethod
+    def configure_storage_fixture(cls, root):
+        super().configure_storage_fixture(root)
+        path = root / "public-entry/apisix.yaml"
+        routes = json.loads(path.read_text().removesuffix("#END\n"))
+        (turn,) = [r for r in routes["routes"] if r["id"] == "turn"]
+        turn["plugins"]["limit-req"].update(rate=1, burst=0)
+        path.write_text(json.dumps(routes) + "\n#END\n")
+
+    def test_speed_refusal_leaves_all_quotas_free(self):
+        guests = ["slow", "fast"]
+        for guest in guests:
+            self.open_guest_session(guest)
+        results = self.burst("turn", guests)
+        self.assertCountEqual(
+            [(r["status"], r["code"]) for r in results],
+            [(200, None), (429, "rate_limited")],
+        )
+        self.assertEqual(self.calls(), 1)
+        self.wait_for_turn_counts(
+            individual=[1], network=[1], global_counts=[1]
+        )
 
 
 if __name__ == "__main__":

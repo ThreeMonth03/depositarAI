@@ -1164,10 +1164,6 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
 
 
 class OfficeGatewayFixture(NativePublicGatewayFixture):
-    counter_snapshot = (
-        runtime_fixture.PublicEntrySessionManagementTests.counter_snapshot
-    )
-
     @classmethod
     def profile_overrides(cls, root):
         native = super().profile_overrides(root)
@@ -1683,19 +1679,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
         )
 
     def assert_turn_counts(self, snapshot, expected):
-        for scope, counts in expected.items():
-            prefix = re.compile(
-                rf"plugin-limit-count:v1:/routes/turn:\d+:{scope}:"
-            )
-            self.assertEqual(
-                sorted(
-                    value
-                    for key, value in snapshot.items()
-                    if prefix.match(key)
-                ),
-                counts,
-                scope,
-            )
+        self.assertEqual(runtime_fixture.turn_counts(snapshot), expected)
 
 
 class OfficeAuditFixture(OfficeGatewayFixture):

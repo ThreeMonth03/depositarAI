@@ -477,6 +477,19 @@ class PublicEntryTests(unittest.TestCase):
             assets["redis-start.sh"],
         )
 
+    def test_speed_limit_precedes_quota_only_on_counted_routes(self):
+        for identifier, route in routes().items():
+            plugins = route["plugins"]
+            meta = plugins["limit-req"]["_meta"]
+            with self.subTest(route=identifier):
+                self.assertEqual(
+                    meta["error_response"], {"error": {"code": "rate_limited"}}
+                )
+                if "limit-count" in plugins:
+                    self.assertGreater(meta["priority"], 1002)
+                else:
+                    self.assertNotIn("priority", meta)
+
     def test_default_limits_count_guest_network_and_site(self):
         for route, counts in (
             ("turn", ("$http_x_depositar_turn_limit", 60, 300)),

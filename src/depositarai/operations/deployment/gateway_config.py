@@ -439,6 +439,8 @@ def render_policy_routes(
                 "functions": identity,
             }
         if turn or session:
+            # Run before limit-count on routes that spend quota.
+            plugins["limit-req"]["_meta"]["priority"] = 1003
             plugins["limit-count"] = render_counter(quotas, session=session)
             plugins["depositar-quota-response"] = {"translate": turn}
             plugins["depositar-quota-refund"] = render_refund(
