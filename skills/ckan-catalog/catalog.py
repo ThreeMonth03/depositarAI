@@ -491,6 +491,10 @@ TOOLS = [
     tool("inspect_dataset", "Read saved columns.", {"ref": STRING}, ["ref"]),
 ]
 METHODS = {"initialize", "server/discover", "tools/list", "tools/call", "ping"}
+# Both 2025 revisions use initialize and support structured tool results.
+# Earlier revisions lack structuredContent. The stateless 2026-07-28
+# revision uses server/discover and resultType instead of a session.
+SESSION_VERSIONS = ("2025-11-25", "2025-06-18")
 
 
 def call(params, read=read_catalog):
@@ -507,7 +511,14 @@ def call(params, read=read_catalog):
 def respond(method, params, read=read_catalog):
     info = {"name": "ckan-catalog", "version": "2"}
     if method in ("initialize", "server/discover"):
-        version = "2025-11-25" if method == "initialize" else "2026-07-28"
+        version = "2026-07-28"
+        if method == "initialize":
+            requested = params.get("protocolVersion")
+            version = (
+                requested
+                if requested in SESSION_VERSIONS
+                else SESSION_VERSIONS[0]
+            )
         hello = {"protocolVersion": version, "serverInfo": info}
         return dict(hello, capabilities={"tools": {}})
     if method == "tools/list":

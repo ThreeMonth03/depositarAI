@@ -730,3 +730,23 @@ def test_unread_pdf_and_mixed_evidence(catalog, tmp_path):
     assert result["matched"] == 0
     assert result["uncertain_by_reason"] == {"text_missing": 2}
     assert result["without"] == {"format": 1, "terms": 2}
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        ("2025-06-18", "2025-06-18"),
+        ("2025-11-25", "2025-11-25"),
+        ("2025-03-26", "2025-11-25"),
+        ("2026-07-28", "2025-11-25"),
+        ("unsupported", "2025-11-25"),
+    ],
+)
+def test_initialize_negotiates_the_session_revision(
+    catalog, requested, expected
+):
+    params = {"protocolVersion": requested}
+    hello = catalog["respond"]("initialize", params)
+    assert hello["protocolVersion"] == expected
+    discovery = catalog["respond"]("server/discover", {})
+    assert discovery["protocolVersion"] == "2026-07-28"
