@@ -64,6 +64,19 @@ def translated_filters(cond):
 
 
 class IndexFilterTests(unittest.TestCase):
+    def test_a_format_match_cannot_replace_a_missing_topic(self):
+        row = condition_document(formats=["CSV"])
+        record = self._flat_catalog_doc(row) | {"title": "rainfall"}
+        query = compiler.retrieval_query(
+            "volcano",
+            {"formats": formats(["CSV"])},
+            "a" * 64,
+            branch="topic",
+        )["query"]
+        self.assertTrue(evaluate(query["bool"]["filter"][0], record))
+        self.assertFalse(evaluate(query, record))
+        self.assertTrue(evaluate(query, record | {"title": "volcano"}))
+
     def test_exact_urls_use_the_same_public_and_condition_filters(self):
         url = "https://data.depositar.io/dataset/76576"
         conditions = {"formats": formats(["CSV"])}

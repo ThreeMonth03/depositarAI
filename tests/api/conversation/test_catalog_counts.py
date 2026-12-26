@@ -340,6 +340,17 @@ class CatalogQuestions(unittest.TestCase):
         browse = self.run_turn(query="找台南的資料")
         self.assertEqual(4, browse.search.condition_counts.match)
 
+    def test_only_the_count_without_a_topic_includes_the_csv(self):
+        for doc in self.bundle.documents:
+            doc.update(title="rainfall", notes="")
+        self.backend.translation = {"topic_zh": "火山"}
+        with_topic = self.ask(
+            "How many volcano datasets have a CSV file?", topic="volcano"
+        )
+        self.assertIn("No dataset matches:", with_topic.message)
+        without_topic = self.ask("How many datasets have a CSV file?")
+        self.assertIn("1 dataset matches: format CSV.", without_topic.message)
+
     def test_counts_before_page_limit_and_separates_unknowns(self):
         self.rows[1]["resource_declared_formats"] = [""]
         reply = self.ask("How many datasets have a CSV file?")
