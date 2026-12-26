@@ -313,7 +313,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
   withoutFilter: (label: string, count: number, topic: string) =>
-    `不限 ${label}：${String(count)} 筆${topic}相關資料`,
+    `不限 ${label}：${topic}前 20 筆中有 ${String(count)} 筆候選`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
   ...choices.zh,

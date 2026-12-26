@@ -336,8 +336,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
   withoutFilter: (label: string, count: number, topic: string) => {
-    const unit = count === 1 ? "dataset" : "datasets";
-    return `Without ‘${label}’: ${String(count)} ${unit} about ${topic}`;
+    const unit = count === 1 ? "candidate" : "candidates";
+    return `Without ‘${label}’: ${String(count)} ${unit} in the top 20 for ${topic}`;
   },
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
