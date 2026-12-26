@@ -1,7 +1,8 @@
 import type { TurnResult } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
-import { DEFAULT_RESULT_LIMIT, type NewAttempt } from "./attempt";
+import type { NewAttempt } from "./attempt";
 import type { SearchMessage } from "./messages";
+import { canLoadMore } from "./result-limits";
 import { type ResultSections, resultSections } from "./result-sections";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -19,16 +20,6 @@ export type ResultView = {
   isSettled: boolean;
   canChoosePlace: boolean;
 };
-
-function canLoadMore(source: SearchMessage, search: Search) {
-  return (
-    source.requestedTopK === DEFAULT_RESULT_LIMIT &&
-    search.cards.length === DEFAULT_RESULT_LIMIT &&
-    (search.more_relevant ??
-      (search.relevant_count === null ||
-        search.relevant_count >= search.cards.length))
-  );
-}
 
 function canRequestSummary(overview: SearchMessage["overview"]) {
   return (

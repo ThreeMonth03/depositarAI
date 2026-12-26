@@ -3,12 +3,9 @@ import type { Session, TraceStatus } from "../api/endpoints";
 import { ApiError } from "../api/errors";
 import type { ConditionEdit, TurnSubmission } from "../api/turn";
 import { MAX_LOOKUP_ATTEMPTS, newTurnAttempt } from "../api/turn";
-import { isMapArea } from "../map-area";
 import type { SearchMessage } from "./messages";
+import { resultLimit } from "./result-limits";
 import type { PendingQuery } from "./verification";
-
-export const DEFAULT_RESULT_LIMIT = 10;
-const EXPANDED_RESULT_LIMIT = 20;
 
 export type RetryQuery = {
   text: string;
@@ -41,21 +38,6 @@ export type Attempt = NewAttempt & {
   traceGeneration: number;
   session: Session | null;
 };
-
-function resultLimit(
-  messages: readonly SearchMessage[],
-  edit?: ConditionEdit,
-): number {
-  const committedArea = [...messages]
-    .reverse()
-    .find((message) => message.result)?.result?.state.place;
-  const mapSearch =
-    isMapArea(committedArea) ||
-    (edit && "value" in edit && edit.value.group === "place");
-  return edit?.op === "repeat" || mapSearch
-    ? EXPANDED_RESULT_LIMIT
-    : DEFAULT_RESULT_LIMIT;
-}
 
 export function newAttempt(
   text: string,

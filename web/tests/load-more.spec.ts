@@ -38,7 +38,11 @@ test("a smaller list can still add a dataset", () => {
 
 test("a weak map card can leave a strong result for Load more", () => {
   const cards = sampleCards(10);
-  const view = (more_relevant: boolean, requestedTopK = 10) =>
+  const view = (
+    more_relevant: boolean | undefined,
+    requestedTopK = 10,
+    relevant_count: number | null = 9,
+  ) =>
     selectTurns([
       {
         id: "map",
@@ -52,7 +56,7 @@ test("a weak map card can leave a strong result for Load more", () => {
             formats: null,
             place: "county:63000",
           },
-          relevant_count: 9,
+          relevant_count,
           more_relevant,
         }),
       },
@@ -60,6 +64,10 @@ test("a weak map card can leave a strong result for Load more", () => {
   expect(view(true)).toBe(true);
   expect(view(false)).toBe(false);
   expect(view(true, 20)).toBe(false);
+  expect(view(undefined)).toBe(false);
+  expect(view(undefined, 10, null)).toBe(true);
+  expect(view(undefined, 10, 10)).toBe(true);
+  expect(view(false, 10, 10)).toBe(false);
 });
 
 const labels = {
