@@ -101,6 +101,42 @@ def run(root, job, options="", workers="0"):
     )
 
 
+def test_shuffle_replays_the_order_even_after_deselection(checkout):
+    source = "".join(f"def test_{n}(): pass\n" for n in range(12))
+    write_test(checkout, "tests/test_top.py", source)
+
+    def collect(*options):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "--collect-only",
+                "-q",
+                *options,
+                "tests/test_top.py",
+            ],
+            cwd=checkout,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        return [
+            line
+            for line in result.stdout.splitlines()
+            if line.startswith("tests/test_top.py::")
+        ]
+
+    order = collect("--shuffle=0")
+    assert len(order) == 12
+    assert order == collect("--shuffle=0")
+    assert order != collect("--shuffle=1")
+    removed = order[3]
+    assert collect("--shuffle=0", f"--deselect={removed}") == [
+        name for name in order if name != removed
+    ]
+
+
 def selected_files(root, job):
     result = run(root, job, "--collect-only")
     assert result.returncode == 0, result.stdout + result.stderr
