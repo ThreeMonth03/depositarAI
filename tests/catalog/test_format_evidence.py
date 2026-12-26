@@ -125,6 +125,18 @@ class LiteralExtensionTests(unittest.TestCase):
 
 
 class LinkKindTests(unittest.TestCase):
+    def test_sign_in_pages_and_html_uploads(self):
+        for url in (
+            "https://example.org/user/Login.php?file=data.csv",
+            "https://example.org/auth/sign_in",
+            "https://example.org/landing%2EHTML#download",
+        ):
+            with self.subTest(url=url):
+                self.assertIsNone(formats.file_url(url))
+        for url in (upload("index.html"), upload("login")):
+            with self.subTest(url=url):
+                self.assertEqual(formats.file_url(url), url)
+
     def test_viewed_pages_are_links_not_downloads(self):
         for url, kind in (
             ("https://www.youtube.com/watch?v=fixture1", "video"),

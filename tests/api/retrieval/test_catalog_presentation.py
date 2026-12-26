@@ -9,6 +9,7 @@ from depositarai.api.retrieval.metadata import (
     card_coverage,
     card_licence,
     card_presentation,
+    licence_line,
     validate_card_presentation,
 )
 from depositarai.api.retrieval.results import catalog_card
@@ -29,6 +30,9 @@ def test_display_limits_match_catalog_normalization():
 def test_a_card_and_the_filter_see_the_same_licence():
     rows = (
         ("cc-by", "Creative Commons Attribution", True),
+        ("cc-by", "CC BY 4.0", True),
+        ("cc-by-sa", "CC BY-SA 3.0", True),
+        ("cc-by", "CC BY-NC-SA 4.0", False),
         ("cc-by-nc-sa", "CC BY-NC-SA", False),
         # The words of a record can look like an ID or a group of ours.
         ("other-open", "cc-by", True),
@@ -59,9 +63,17 @@ def test_a_card_and_the_filter_see_the_same_licence():
         parts = classify_parts(project(record), wanted)
         licence = card_licence(document, record)
         assert catalog_card(document, record, 1)["licence"] == licence
+        if licence == {"text": "CC BY 4.0"}:
+            assert licence_line(document, record) == (
+                "授權 — CC BY 4.0",
+                "Licence — CC BY 4.0",
+            )
         found.append((licence, parts["licence"]))
     assert found == [
         ({"id": "cc-by"}, "match"),
+        ({"text": "CC BY 4.0"}, "match"),
+        ({"text": "CC BY-SA 3.0"}, "match"),
+        ({"id": "cc-by"}, "outside"),
         ({"id": "cc-by-nc-sa"}, "outside"),
         ({"text": "cc-by"}, "match"),
         ({"text": "open"}, "outside"),
@@ -338,6 +350,19 @@ class CatalogPresentationTests(unittest.TestCase):
     def test_file_access_and_card_agree_on_links_in_a_sealed_bundle(self):
         for fields, access in (
             ({"original_url": "https://example.org/data"}, "available"),
+            ({"url": "https://example.org/login?next=/data.csv"}, "none"),
+            ({"url": "https://example.org/project/index.html"}, "none"),
+            ({"cache_url": "https://example.org/sign-in/"}, "none"),
+            ({"ckan_url": "https://example.org/user/login"}, "none"),
+            ({"original_url": "https://example.org/info.htm"}, "none"),
+            ({"url": "https://example.org/login/data.csv"}, "available"),
+            (
+                {
+                    "url": "https://example.org/login",
+                    "cache_url": "https://example.org/data.csv",
+                },
+                "available",
+            ),
             ({"url": "a.csv"}, "none"),
             ({"url": "https://"}, "none"),
             ({"url": "https://youtu.be/clip"}, "none"),

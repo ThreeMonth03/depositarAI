@@ -308,13 +308,27 @@ def _page_kind(parts: SplitResult):
     return None
 
 
+def _is_web_page(parts: SplitResult) -> bool:
+    # A CKAN upload can itself be an HTML file.
+    if parts.hostname == _SITE.netloc and _UPLOAD_PATH.fullmatch(parts.path):
+        return False
+    # A download named in the query can be the destination after sign-in.
+    path = unquote(parts.path).casefold().rstrip("/")
+    name = path.rsplit("/", 1)[-1]
+    if name.endswith((".htm", ".html", ".xhtml")):
+        return True
+    return re.fullmatch(
+        r"(?:log|sign)[_-]?in(?:\.(?:php|asp|aspx|jsp))?", name
+    ) is not None
+
+
 def file_url(url: Any):
     """Return a possible file link, or None for a known page or bad URL."""
     if not isinstance(url, str) or len(url) > MAX_URL_CHARS:
         return None
     value = url.strip()
     parts = _web_url(value)
-    if parts is not None and _page_kind(parts) is None:
+    if parts and _page_kind(parts) is None and not _is_web_page(parts):
         return value.replace(" ", "%20")
     return None
 
