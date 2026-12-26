@@ -20,6 +20,7 @@ from depositarai.operations.documents import (
     extractor,
     source,
 )
+from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared.paths import paths_overlap, repository_root
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,
@@ -146,7 +147,11 @@ def _state(
         max_resources=batches.sets.MAX_SELECTED,
         metadata_only=True,
     )
-    artifact = batches._source_sha256(bundle, plan["catalog_manifest_sha256"])
+    artifact = storage.bundle_source_sha256(
+        bundle,
+        plan["catalog_manifest_sha256"],
+        batches.BatchError("document_batch_plan_changed"),
+    )
     if (
         batches._entries(selected) != plan["resources"]
         or artifact != plan["source_sha256"]

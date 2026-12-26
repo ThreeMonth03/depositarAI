@@ -141,6 +141,11 @@ def bundle_manifest(
         os.close(bundle_fd)
 
 
+def bundle_source_sha256(path: str | Path, expected: str, changed: Exception):
+    manifest = bundle_manifest(path, expected, changed, ValueError)
+    return manifest["artifacts"]["source.jsonl.gz"]["sha256"]
+
+
 def cached_source_matches(
     bundle_path: Path,
     catalog: CatalogBundle,

@@ -207,14 +207,6 @@ def _references(
     return references, [], None, None
 
 
-def _source_sha256(bundle_path: str | Path, manifest_sha256: str):
-    mismatch = EnrichmentError("document_enrichment_source_mismatch")
-    manifest = storage.bundle_manifest(
-        bundle_path, manifest_sha256, mismatch, ValueError
-    )
-    return manifest["artifacts"]["source.jsonl.gz"]["sha256"]
-
-
 def _grounded_selection(
     paths: Sequence[str | Path],
     bundle_path: str | Path,
@@ -243,8 +235,14 @@ def _grounded_selection(
         raise EnrichmentError(
             "document_enrichment_selection_invalid"
         ) from error
-    if source_digest is not None and source_digest != _source_sha256(
-        bundle_path, manifest_sha256
+    if (
+        source_digest is not None
+        and source_digest
+        != storage.bundle_source_sha256(
+            bundle_path,
+            manifest_sha256,
+            EnrichmentError("document_enrichment_source_mismatch"),
+        )
     ):
         raise EnrichmentError("document_enrichment_source_mismatch")
     _check_deadline(deadline)

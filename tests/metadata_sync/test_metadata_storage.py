@@ -76,13 +76,15 @@ class MetadataStorageTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             storage.bundle_manifest(path, "f" * 64, changed)
         self.assertIs(changed, caught.exception)
-        for read, error in (
-            (enrichment._source_sha256, enrichment.EnrichmentError),
-            (batches._source_sha256, batches.BatchError),
-        ):
-            with self.subTest(read=read):
-                self.assertEqual("0", read(path, digest))
-                self.assertRaises(error, read, path, "f" * 64)
+        for error in (enrichment.EnrichmentError, batches.BatchError):
+            mismatch = error("changed")
+            with self.subTest(error=error):
+                self.assertEqual(
+                    "0", storage.bundle_source_sha256(path, digest, mismatch)
+                )
+                with self.assertRaises(error) as caught:
+                    storage.bundle_source_sha256(path, "f" * 64, mismatch)
+                self.assertIs(mismatch, caught.exception)
         pointer = {"manifest_sha256": "f" * 64, "snapshot_sha256": "0"}
         with self.assertRaisesRegex(storage.SyncError, "manifest changed"):
             storage.cached_source_matches(path, None, b"", pointer)
@@ -102,9 +104,9 @@ class MetadataStorageTests(unittest.TestCase):
     def test_callers_keep_their_own_error_for_an_unsafe_manifest(self):
         path, digest = self.bundle(b"{}", mode=0o600)
         pointer = {"manifest_sha256": digest, "snapshot_sha256": "0"}
+        changed = batches.BatchError("changed")
         for error, read, *arguments in (
-            (ValueError, batches._source_sha256, path, digest),
-            (ValueError, enrichment._source_sha256, path, digest),
+            (ValueError, storage.bundle_source_sha256, path, digest, changed),
             (ValueError, controller._catalog_artifact, path, digest, "a"),
             (storage.SyncError, storage.cached_source_matches)
             + (path, None, b"", pointer),
