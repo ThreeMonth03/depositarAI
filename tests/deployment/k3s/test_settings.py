@@ -3,13 +3,16 @@
 import json
 import runpy
 import shutil
+import struct
 import subprocess
+import zlib
 from base64 import b64encode
 from hashlib import sha256
 from unittest.mock import patch
 
 import pytest
 
+from depositarai import private_io
 from depositarai.operations import cli
 from depositarai.operations.deployment import office_proxy_config
 from depositarai.operations.deployment.public_entry import mode
@@ -129,6 +132,21 @@ def mount_switch(folder, data):
             path.unlink(missing_ok=True)
 
 
+def _move_switch(args, data, config, synced):
+    test, move = json.loads(args[-1])
+    assert test["value"] == config["metadata"]["resourceVersion"]
+    if move["op"] == "add":
+        assert move["path"] == "/data"
+        data.update(move["value"])
+        return
+    if move["op"] == "replace":
+        data["open"] = move["value"]
+        return
+    assert move["op"] == "move"
+    data[move["path"].split("/")[-1]] = data.pop(move["from"].split("/")[-1])
+    synced.clear()
+
+
 @pytest.fixture
 def entry_switch(monkeypatch, tmp_path, start):
     data = {"open": start, "other": "keep"}
@@ -138,6 +156,7 @@ def entry_switch(monkeypatch, tmp_path, start):
     }
     if start == "normal":
         values = VALUES
+    values = values | {"storage": {"folder": str(tmp_path)}}
     pods = [
         {"metadata": {"name": a}, "status": {"phase": "Running"}}
         for a in ("old", "new")
@@ -147,15 +166,6 @@ def entry_switch(monkeypatch, tmp_path, start):
     nginx = tmp_path / "nginx.conf"
     nginx.write_text(f"set $entry_open '{mounted}';\n")
 
-    def move_switch(args):
-        test, move = json.loads(args[-1])
-        assert test["value"] == config["metadata"]["resourceVersion"]
-        assert move["op"] == "move"
-        data[move["path"].split("/")[-1]] = data.pop(
-            move["from"].split("/")[-1]
-        )
-        synced.clear()
-
     def run(tool, scope, action, args, **options):
         assert scope == ("--namespace", "site")
         if tool == "helm":
@@ -164,7 +174,7 @@ def entry_switch(monkeypatch, tmp_path, start):
             row = config if args[0] == "configmap" else {"items": pods}
             return json.dumps(row).encode()
         if action == "patch":
-            move_switch(args)
+            _move_switch(args, data, config, synced)
         if action == "annotate":
             synced.add(args[1])
             mount_switch(tmp_path, data)
@@ -254,15 +264,224 @@ def test_bad_local_settings_stop_the_release(site, capsys, page):
         site[0](capsys, page=page)
 
 
+def _png(size, pixels):
+    def chunk(kind, body):
+        crc = zlib.crc32(kind + body)
+        return (
+            struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+        )
+
+    header = struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(pixels))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_release_cannot_change_the_catalog_source(folder):
+    installed = folder / "values.json"
+    installed.write_text('{"sourceRevision":"a","site":null}')
+    values = folder / "site.yaml"
+    values.write_text(
+        "site: {address: https://example.org, name: {zh: 館藏, en: Library}, "
+        "filter: '', fields: {}, types: []}"
+    )
+    with pytest.raises(ValueError, match="make-the-catalog-anew"):
+        settings.main("site", folder, "-f", installed, "-f", values)
+    assert not (folder / "settings.json").exists()
+
+
+def test_dictionary_mismatch(folder):
+    data = folder / "dictionary"
+    shutil.copytree(
+        settings.CHART.parents[1] / "config/opensearch/dictionary", data
+    )
+    (data / "en/stopwords.txt").write_text("old")
+    with pytest.raises(ValueError, match="dictionary"):
+        settings.main(
+            "--pull-only", "site", folder, "--set", f"storage.folder={folder}"
+        )
+
+
+def test_dictionary_on_a_separate_volume(folder, monkeypatch):
+    words = folder / "words"
+    shutil.copytree(
+        settings.CHART.parents[1] / "config/opensearch/dictionary", words
+    )
+    objects = {
+        "pvc": {"spec": {"volumeName": "words"}},
+        "pv": {
+            "spec": {
+                "local": {"path": str(words)},
+                "claimRef": {"name": "terms", "namespace": "site"},
+            }
+        },
+    }
+    monkeypatch.setattr(
+        settings,
+        "get",
+        lambda ns, kind, *args, **kw: json.dumps(objects[kind]).encode(),
+    )
+    options = [
+        "--pull-only",
+        "site",
+        folder,
+        "--set",
+        "inputs.catalogDictionary=terms",
+    ]
+    settings.main(*options)
+    (words / "en/stopwords.txt").write_text("old")
+    with pytest.raises(ValueError, match="dictionary"):
+        settings.main(*options)
+
+
+def test_broken_logo(folder):
+    file = folder / "site.yaml"
+    file.write_text("page: {logo: mark.png}")
+    logo = folder / "mark.png"
+    png = _png(192, bytes(193 * 192))
+    for broken in (
+        png[:16] + png[16:24] + png[-12:],
+        png[:29] + bytes(4) + png[33:],
+        _png(192, b""),
+        _png(192, b"\x05" + bytes(193 * 192 - 1)),
+        _png(192, bytes(193 * 192 + 1)),
+    ):
+        logo.write_bytes(broken)
+        with pytest.raises(ValueError, match="PNG"):
+            settings.site_overrides("site", ["-f", file], install=False)
+
+
+def test_repeat_logo(folder):
+    file = folder / "site.yaml"
+    file.write_text("page: {logo: mark.png}")
+    picture = _png(192, bytes(193 * 192))
+    (folder / "mark.png").write_bytes(picture)
+    work = folder / "work"
+    work.mkdir()
+    stored = work / "values.json"
+    settings._release_values("site", work, ["-f", file])
+    shutil.copyfile(work / "normalized.json", stored)
+    again = settings._release_values("site", work, ["-f", stored])
+    assert settings._page(again)[1] == picture
+
+
+@pytest.mark.parametrize("start", ["normal"])
+def test_entry_lock(entry_switch, tmp_path):
+    with (
+        private_io.locked_directory(tmp_path),
+        patch("sys.argv", ["entry", "close"]),
+    ):
+        with pytest.raises(SystemExit, match="1"):
+            mode.main()
+    assert "open" in entry_switch[0]
+
+
+@pytest.mark.parametrize("start", ["normal"])
+def test_older_entry(entry_switch, capsys):
+    data, _ = entry_switch
+    data.clear()
+    with patch("sys.argv", ["entry", "close"]):
+        assert mode.main() == 0
+    assert "closed" in capsys.readouterr().out
+    with patch("sys.argv", ["entry", "open"]):
+        assert mode.main() == 0
+    assert data["open"] == "normal"
+    data["previous"] = "tightened"
+    with patch("sys.argv", ["entry", "open"]):
+        assert mode.main() == 0
+    assert "open" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("start", ["normal"])
+def test_gone_pod(entry_switch, monkeypatch):
+    run = settings._run
+
+    def gone(*args, **options):
+        if args[2] == "annotate" and args[3][1] == "old":
+            raise release_commands.ReleaseError("kubectl annotate failed")
+        if args[2] == "get" and args[3][0] == "pod":
+            return b""
+        return run(*args, **options)
+
+    monkeypatch.setattr(settings, "_run", gone)
+    with patch("sys.argv", ["entry", "close"]):
+        assert mode.main() == 0
+
+
+@pytest.mark.parametrize("start", ["normal"])
+def test_entry_lost_reply(entry_switch, monkeypatch, capsys):
+    run = settings._run
+
+    def lost(*args, **options):
+        if args[2] == "annotate":
+            raise release_commands.ReleaseError("kubectl annotate failed")
+        return run(*args, **options)
+
+    monkeypatch.setattr(settings, "_run", lost)
+    with (
+        patch("sys.argv", ["entry", "close"]),
+        pytest.raises(SystemExit) as error,
+    ):
+        mode.main()
+    assert error.value.code == 1
+    assert mode.UNCONFIRMED in capsys.readouterr().err
+    assert "open" not in entry_switch[0]
+
+
+def test_entry_missing_names(monkeypatch, capsys):
+    for key in ("SITE_NAMESPACE", "HELM_RELEASE"):
+        monkeypatch.setenv("SITE_NAMESPACE", "site")
+        monkeypatch.setenv("HELM_RELEASE", "library")
+        monkeypatch.delenv(key)
+        with patch("sys.argv", ["entry", "close"]), pytest.raises(SystemExit):
+            mode.main()
+        assert key in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("start", ["tightened"])
+def test_entry_retries_and_mistakes(entry_switch, capsys):
+    data, _ = entry_switch
+    with patch("sys.argv", ["entry", "limt"]), pytest.raises(SystemExit):
+        mode.main()
+    for action in ("normal", "limit"):
+        with patch("sys.argv", ["entry", action]):
+            assert mode.main() == 0
+            assert mode.main() == 0
+        assert data["open"] in capsys.readouterr().out.lower()
+
+
+@pytest.mark.parametrize("start", ["tightened"])
+def test_entry_interrupt_and_retry(entry_switch, monkeypatch, capsys):
+    run = settings._run
+
+    def interrupt(*args, **options):
+        result = run(*args, **options)
+        if args[2] == "patch":
+            raise KeyboardInterrupt
+        return result
+
+    for action in ("close", "open", "normal", "limit"):
+        with patch("sys.argv", ["entry", action]):
+            monkeypatch.setattr(settings, "_run", interrupt)
+            with pytest.raises(KeyboardInterrupt):
+                mode.main()
+            monkeypatch.setattr(settings, "_run", run)
+            assert mode.main() == 0
+            assert mode.main() == 0
+            assert capsys.readouterr().out
+
+
 def test_a_logo_is_bound_to_its_bytes_and_the_gateway(site, capsys, folder):
     file = folder / "site.yaml"
     file.write_text("page: {logo: mark.png}")
     logo = folder / "mark.png"
-    page = {"logo": logo.name}
     names = []
     for size in (256, 512, 256):
-        header = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
-        picture = header + size.to_bytes(4) * 2 + b"\0\0\0\0IEND\xaeB\x60\x82"
+        page = {"logo": logo.name}
+        picture = _png(size, bytes((size + 1) * size))
         logo.write_bytes(picture)
         items, values, _ = site[0](capsys, files=("-f", str(file)), page=page)
         key = values["inputs"]["gatewaySettings"]
@@ -278,7 +497,7 @@ def test_a_logo_is_bound_to_its_bytes_and_the_gateway(site, capsys, folder):
     assert names[0] == names[2] != names[1]
     logo.write_bytes(b"<svg/>")
     with pytest.raises(ValueError, match=r"page.logo .*PNG"):
-        site[0](capsys, files=("-f", str(file)), page=page)
+        site[0](capsys, files=("-f", str(file)), page={"logo": logo.name})
 
 
 def test_the_first_html_and_outages_name_the_same_search(site, capsys):

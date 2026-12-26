@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+import zlib
+from collections.abc import Iterator, Mapping, Sequence
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -60,7 +61,6 @@ def site_path(
 
 def read_logo(
     values: Mapping[str, Any],
-    options: Sequence[str | Path],
     public: dict[str, Any],
 ) -> bytes:
     """Read the PNG once for both the URL and the mount."""
@@ -68,12 +68,12 @@ def read_logo(
     if "logo" not in page:
         return b""
     name = page["logo"]
-    if not isinstance(name, str) or not re.fullmatch(r"[\w./-]+", name):
+    if not isinstance(name, str) or not name:
         raise SiteError("page.logo: expected a file name beside the YAML")
-    key = f"page.logo ({name})"
+    key = f"page.logo ({Path(name).name})"
     if not name.endswith(".png"):
         raise SiteError(f"{key}: expected a PNG file ending in .png")
-    path = site_path(options, "page", "logo", name)
+    path = Path(name)
     try:
         if path.is_symlink() or not path.is_file():
             raise OSError
@@ -90,11 +90,168 @@ def read_logo(
     height = int.from_bytes(picture[20:24])
     if width != height or not 192 <= width <= 1024:
         raise SiteError(f"{key}: expected a square of 192 to 1024 pixels")
-    if not picture.endswith(b"\0\0\0\0IEND\xaeB\x60\x82"):
-        raise SiteError(f"{key}: expected a complete PNG file")
+    try:
+        _validate_png(picture, width)
+    except (ValueError, zlib.error):
+        raise SiteError(f"{key}: expected a complete, decodable PNG") from None
     digest = sha256(picture).hexdigest()[:8]
     public.update(logo=f"/assets/site-{digest}.png", size=width)
     return picture
+
+
+# PNG color type, channels and legal sample depths.
+_CHANNELS = {
+    0: (1, (1, 2, 4, 8, 16)),
+    2: (3, (8, 16)),
+    3: (1, (1, 2, 4, 8)),
+    4: (2, (8, 16)),
+    6: (4, (8, 16)),
+}
+
+
+def _chunks(picture: bytes):
+    offset = 8
+    while offset < len(picture):
+        length = int.from_bytes(picture[offset : offset + 4])
+        kind = picture[offset + 4 : offset + 8]
+        end = offset + 8 + length
+        if end + 4 > len(picture) or not re.fullmatch(
+            b"[A-Za-z]{2}[A-Z][A-Za-z]", kind
+        ):
+            raise ValueError
+        if zlib.crc32(picture[offset + 4 : end]) != int.from_bytes(
+            picture[end : end + 4]
+        ):
+            raise ValueError
+        yield kind, picture[offset + 8 : end]
+        offset = end + 4
+
+
+def _palette(data: bytes, color: int, depth: int, too_late: bool):
+    size = len(data) // 3
+    if too_late or color in (0, 4) or len(data) % 3:
+        raise ValueError
+    if not 1 <= size <= (1 << depth if color == 3 else 256):
+        raise ValueError
+    return size
+
+
+def _image_data(picture: bytes, color: int, depth: int):
+    chunks = iter(_chunks(picture))
+    header = next(chunks, None)
+    if header is None or len(header[1]) != 13:
+        raise ValueError
+    palette = 0
+    stream = bytearray()
+    ended = False
+    for kind, data in chunks:
+        if kind == b"IEND":
+            return _end_image(data, chunks, stream, palette)
+        if kind == b"IDAT":
+            if ended:
+                raise ValueError
+            stream.extend(data)
+            continue
+        if kind == b"PLTE":
+            palette = _palette(data, color, depth, bool(stream or palette))
+        elif kind[:1].isupper():
+            raise ValueError
+        ended = bool(stream)
+    raise ValueError
+
+
+def _end_image(
+    data: bytes,
+    chunks: Iterator[tuple[bytes, bytes]],
+    stream: bytearray,
+    palette: int,
+):
+    if data or next(chunks, None):
+        raise ValueError
+    return stream, palette
+
+
+def _passes(size: int, interlace: int):
+    # Adam7 gives the origin and stride in each direction for each pass.
+    if not interlace:
+        yield size, size
+        return
+    for x, y, dx, dy in (
+        (0, 0, 8, 8),
+        (4, 0, 8, 8),
+        (0, 4, 4, 8),
+        (2, 0, 4, 4),
+        (0, 2, 2, 4),
+        (1, 0, 2, 2),
+        (0, 1, 1, 2),
+    ):
+        yield len(range(x, size, dx)), len(range(y, size, dy))
+
+
+def _predict(method: int, left: int, above: int, corner: int):
+    if method < 3:
+        return (0, left, above)[method]
+    if method == 3:
+        return (left + above) // 2
+    # Paeth chooses the nearest of the three neighbours, in this order.
+    estimate = left + above - corner
+    return min((left, above, corner), key=lambda value: abs(value - estimate))
+
+
+def _indices(row: bytes, above: bytes, width: int, depth: int, palette: int):
+    # Indexed pixels pack one or more samples per byte. Undo the filter
+    # before checking that each sample names a real palette entry.
+    decoded = bytearray()
+    for i, value in enumerate(row[1:]):
+        left = decoded[i - 1] if i else 0
+        corner = above[i - 1] if i else 0
+        prediction = _predict(row[0], left, above[i], corner)
+        decoded.append((value + prediction) & 255)
+    for pixel in range(width):
+        bit = pixel * depth
+        index = decoded[bit // 8] >> (8 - depth - bit % 8)
+        if index & ((1 << depth) - 1) >= palette:
+            raise ValueError
+    return bytes(decoded)
+
+
+def _validate_png(picture: bytes, size: int):
+    depth, color, compression, filtering, interlace = picture[24:29]
+    channels, depths = _CHANNELS.get(color, (0, ()))
+    if depth not in depths or compression or filtering or interlace > 1:
+        raise ValueError
+    stream, palette = _image_data(picture, color, depth)
+    if color == 3 and not palette:
+        raise ValueError
+    passes = [
+        (width, height, (width * channels * depth + 7) // 8)
+        for width, height in _passes(size, interlace)
+    ]
+    expected = sum(height * (stride + 1) for _, height, stride in passes)
+    decoder = zlib.decompressobj()
+    pixels = decoder.decompress(stream, expected + 1)
+    if len(pixels) != expected or not decoder.eof or decoder.unused_data:
+        raise ValueError
+    _scanlines(pixels, passes, color, depth, palette)
+
+
+def _scanlines(
+    pixels: bytes,
+    passes: list[tuple[int, int, int]],
+    color: int,
+    depth: int,
+    palette: int,
+):
+    offset = 0
+    for width, height, stride in passes:
+        above = bytes(stride)
+        for _ in range(height):
+            row = pixels[offset : offset + stride + 1]
+            if row[0] > 4:
+                raise ValueError
+            if color == 3 and palette < 1 << depth:
+                above = _indices(row, above, width, depth, palette)
+            offset += stride + 1
 
 
 def read_page(values: Mapping[str, Any]) -> dict[str, Any]:

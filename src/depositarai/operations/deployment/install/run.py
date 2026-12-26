@@ -47,7 +47,7 @@ from depositarai.operations.shared.source_identity import (
 )
 from depositarai.secrets import SERVICE_KEY, one_line
 from depositarai.serialization import compact_json, strict_json
-from depositarai.site import read_site
+from depositarai.site import catalog_source
 
 CHART = settings.CHART
 NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
@@ -58,9 +58,16 @@ LABEL = "depositarai-folder"
 EMPTY = {"configmap/kube-root-ca.crt", "serviceaccount/default"}
 ERRORS = (OSError, ValueError, CatalogError, subprocess.SubprocessError)
 EXPLAINED = "docs/guide/operations/messages.md says what to do."
-WAY_IN = (
-    f"kubectl --namespace {NAMESPACE} port-forward --address=127.0.0.1 "
-    "deployment/web-nginx 18083:8080"
+WAY_IN = " ".join(
+    (
+        "kubectl",
+        "--namespace",
+        NAMESPACE,
+        "port-forward",
+        "--address=127.0.0.1",
+        "deployment/web-nginx",
+        "18083:8080",
+    )
 )
 
 
@@ -92,6 +99,7 @@ def install(file: Path):
         revision = require_clean_revision(inputs.ROOT)
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
+        _check_source(folder, has_refresh_journal)
         made, restart = _prepare(folder, values, *own, has_refresh_journal)
         manifest = made["identity"]["embeddingManifest"]
         if has_refresh_journal:
@@ -153,10 +161,32 @@ def _whole(
     }
 
 
+def _check_source(folder: Path, has_journal: bool):
+    """Keep the hourly check on the same source as the serving catalog."""
+    saved = catalog.read(folder, nightly.SETTINGS)
+    record = catalog.read(folder, catalog.RECORD)
+    expected = os.environ.get("DEPOSITAR_SITE", "")
+    sources = []
+    if saved and (has_journal or record):
+        sources.append(saved.get("environment", {}).get("DEPOSITAR_SITE"))
+    if record and "site" in record:
+        sources.append(record["site"])
+    _require(
+        not has_journal or saved,
+        "Check refresh-settings.json before installing.",
+    )
+    _require(
+        all(
+            source is not None and catalog_source(source) == expected
+            for source in sources
+        ),
+        "site changed. See update-the-site.md"
+        "#make-the-catalog-anew before installing.",
+    )
+
+
 def _use_site(site: str | Mapping[str, Any]):
-    raw = site.encode() if isinstance(site, str) else compact_json(site)
-    # Another title is no reason to copy the metadata again.
-    site = compact_json(read_site(raw).source()).decode() if raw else ""
+    site = catalog_source(site)
     if site != os.environ.get("DEPOSITAR_SITE", ""):
         # The modules read the site when they load, so this starts again.
         os.environ["DEPOSITAR_SITE"] = site
@@ -191,7 +221,7 @@ def _prepare(
     keys = {name: _read_key(name) for name in filter(None, keys)}
     owner = _owner(folder, {f"secret/{name}" for name in keys})
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
-    if not last:
+    if not last and not owner[2]:
         missing = 60_000_000_000 - shutil.disk_usage(folder).free
         _require(
             missing <= 0,

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import shutil
 import sys
 from base64 import b64decode, b64encode
@@ -46,7 +47,7 @@ from depositarai.operations.deployment.release.commands import (
 from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json, strict_json
-from depositarai.site import SiteError
+from depositarai.site import SiteError, catalog_source
 
 CHART = repository_root() / "deploy/k3s/chart"
 
@@ -192,7 +193,8 @@ def site_overrides(
         ]
         raise ReleaseError("\n".join(lines))
     _folders(given, options)
-    _page(given, options)
+    _logo_path(given, options)
+    _page(given)
     return given
 
 
@@ -211,10 +213,26 @@ def _folders(values: dict[str, Any], options: Sequence[str | Path]):
                 raise ReleaseError(str(error)) from None
 
 
-def _page(values: Mapping[str, Any], options: Sequence[str | Path]):
+def _logo_path(values: Mapping[str, Any], options: Sequence[str | Path]):
+    table = values.get("page")
+    if not isinstance(table, dict) or not isinstance(
+        name := table.get("logo"), str
+    ):
+        return
+    _require(
+        re.fullmatch(r"[\w./-]+", name),
+        "page.logo: expected a file name beside the YAML",
+    )
+    try:
+        table["logo"] = str(page.site_path(options, "page", "logo", name))
+    except SiteError as error:
+        raise ReleaseError(str(error)) from None
+
+
+def _page(values: Mapping[str, Any]):
     try:
         public = page.read_page(values)
-        return public, page.read_logo(values, options, public)
+        return public, page.read_logo(values, public)
     except SiteError as error:
         raise ReleaseError(str(error)) from None
 
@@ -284,15 +302,20 @@ def require_listener(values: Mapping[str, Any]):
 
 def entry_mode(namespace: str, name: str):
     """Read the mutable switch without changing a closure during release."""
-    error = "inputs.entryMode needs a mutable ConfigMap with the entry switch"
+    error = (
+        "inputs.entryMode needs a mutable ConfigMap with the entry switch. "
+        "Check the name and the open and previous keys."
+    )
     _require(name, error)
     raw = get(namespace, "configmap", name, output="json")
     _require(raw, error)
     switch = strict_json(raw)
     _require(not switch.get("immutable"), error)
     data = switch.get("data") or {}
+    _require(isinstance(data, dict), error)
     modes = [data[key] for key in ("open", "previous") if key in data]
-    _require(len(modes) == 1 and modes[0] in ("normal", "tightened"), error)
+    _require(all(value in ("normal", "tightened") for value in modes), error)
+    switch["data"] = data
     return switch
 
 
@@ -303,8 +326,8 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
     switch = entry_mode(namespace, inputs.get("entryMode", ""))
     if not values["entryPolicy"].get("tightened_quotas"):
         _require(
-            switch["data"].get("open") != "tightened"
-            and switch["data"].get("previous") != "tightened",
+            switch["data"].get("open", switch["data"].get("previous"))
+            != "tightened",
             "Set entryPolicy.tightened_quotas first.",
         )
         print("WARNING: To limit the entry, set entryPolicy.tightened_quotas.")
@@ -419,7 +442,22 @@ def _release_values(
         installed = migrate(strict_json(stored.read_bytes()))
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
+    if installed and installed.get("sourceRevision"):
+        _require(
+            catalog_source(installed.get("site"))
+            == catalog_source(values.get("site")),
+            "site changed. See update-the-site.md#make-the-catalog-anew.",
+        )
     _folders(values, options)
+    logo = (values.get("page") or {}).get("logo")
+    if isinstance(logo, str):
+        if not Path(logo).is_absolute():
+            _logo_path(values, options)
+        elif installed is not None:
+            _require(
+                (installed.get("page") or {}).get("logo") == logo,
+                "page.logo: expected a file name beside the YAML",
+            )
     Path(folder, "normalized.json").write_bytes(canonical_json(values))
     return values
 
@@ -479,6 +517,43 @@ def _settings_objects(
     return objects, bindings
 
 
+def _dictionary_folder(namespace: str, values: Mapping[str, Any]):
+    if folder := values.get("storage", {}).get("folder"):
+        return Path(folder, "dictionary")
+    # A site made by hand can mount a separate local volume.
+    claim = values["inputs"]["catalogDictionary"]
+    pvc = strict_json(get(namespace, "pvc", claim, output="json"))
+    pv = strict_json(
+        get(namespace, "pv", pvc["spec"]["volumeName"], output="json")
+    )
+    spec = pv["spec"]
+    ref = spec["claimRef"]
+    if (ref["namespace"], ref["name"]) != (namespace, claim):
+        raise ValueError
+    local = spec.get("local") or spec["hostPath"]
+    path = Path(local["path"])
+    if not path.is_absolute():
+        raise ValueError
+    return path
+
+
+def _dictionary(namespace: str, values: Mapping[str, Any]):
+    """Compare the mounted dictionary with this release before writing."""
+    source = CHART.parents[1] / "config/opensearch/dictionary"
+    error = (
+        "Check the index dictionary. See docs/guide/operations/"
+        "release.md#the-index-dictionary."
+    )
+    try:
+        folder = _dictionary_folder(namespace, values)
+        for line in (source / "SHA256SUMS").read_text().splitlines():
+            digest, name = line.split()
+            file = folder / name
+            _require(sha256(file.read_bytes()).hexdigest() == digest, error)
+    except (OSError, KeyError, ValueError, TypeError):
+        raise ReleaseError(error) from None
+
+
 def main(*arguments: str):
     if arguments[0] == "--check-site":
         _, namespace, *options = arguments
@@ -488,7 +563,11 @@ def main(*arguments: str):
     namespace, folder, *options = arguments[pull_only:]
     show_images(folder)
     values = _release_values(namespace, folder, options)
-    public, logo = _page(values, options)
+    if values.get("storage", {}).get("folder") or values.get("inputs", {}).get(
+        "catalogDictionary"
+    ):
+        _dictionary(namespace, values)
+    public, logo = _page(values)
     require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
     files = _entry_files(namespace, values, public["title"])

@@ -1,10 +1,12 @@
 """Close, open or limit the public entry without a release."""
 
 import argparse
+import fcntl
 import json
 import os
 import time
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -24,21 +26,27 @@ UNCONFIRMED = "Check the public address and run the command again."
 def _change(switch: Mapping[str, Any], action: str):
     """Move the selected quotas out of the way while the entry is closed."""
     data = switch["data"]
+    if action == "open" and "open" in data:
+        return data["open"], None
+    if action == "open" and "previous" not in data:
+        return "normal", {"op": "add", "path": "/data/open", "value": "normal"}
     if action in ("close", "open"):
-        source, target = ("open", "previous")
-        if action == "open":
-            source, target = target, source
+        source, target = (
+            ("open", "previous") if action == "close" else ("previous", "open")
+        )
         if source not in data:
-            return data.get("open"), None
+            return None, None
         change = {
             "op": "move",
             "from": "/data/" + source,
             "path": "/data/" + target,
         }
-        return data[source] if target == "open" else None, change
+        return data.get("previous") if action == "open" else None, change
 
     _require("open" in data, "Open the entry first.")
     value = "tightened" if action == "limit" else "normal"
+    if data["open"] == value:
+        return value, None
     return value, {"op": "replace", "path": "/data/open", "value": value}
 
 
@@ -60,24 +68,24 @@ def _sync(scope: tuple[str, str], expected: str | None):
     # A Pod annotation prompts a sync without changing its Deployment.
     annotation = "io.depositar.ai/entry-sync=" + uuid4().hex
     for pod in pods:
-        settings._run(
-            "kubectl",
-            scope,
-            "annotate",
-            ("pod", pod, annotation, "--overwrite"),
-            timeout=5,
-        )
-    for pod in pods:
+        try:
+            settings._run(
+                "kubectl",
+                scope,
+                "annotate",
+                ("pod", pod, annotation, "--overwrite"),
+                timeout=5,
+            )
+        except ReleaseError:
+            if settings.get(scope[1], "pod", pod, output="name"):
+                raise
+            continue
         _confirm(scope, pod, expected)
 
 
 def _confirm(scope: tuple[str, str], pod: str, expected: str | None):
     # The volume is read-only. Check the projected file, not the API copy.
-    check = (
-        'test "$(cat "$1")" = "$2"'
-        if expected
-        else 'test ! -e "$1" && test -f "${1%/*}/previous"'
-    )
+    check = 'test "$(cat "$1")" = "$2"' if expected else 'test ! -e "$1"'
     # An old or custom nginx configuration might mount the file but ignore it.
     check = (
         r"""grep -Fq "set \$entry_open '$1';" /etc/nginx/nginx.conf && """
@@ -102,26 +110,76 @@ def _confirm(scope: tuple[str, str], pod: str, expected: str | None):
                 "kubectl", scope, "exec", command, timeout=5, log_stderr=False
             )
         except ReleaseError:
+            if not settings.get(scope[1], "pod", pod, output="name"):
+                return
             time.sleep(0.25)
         else:
             return
     raise ReleaseError(UNCONFIRMED)
 
 
-def change(namespace: str, release: str, action: str):
-    scope = ("--namespace", namespace)
+def _values(scope: tuple[str, str], release: str):
     raw = settings._run(
         "helm", scope, "get", ("values", release, "-o", "json"), timeout=5
     )
-    values = strict_json(raw)
+    return strict_json(raw)
+
+
+def _folder(values: Mapping[str, Any]):
+    folder = values.get("storage", {}).get("folder") or os.environ.get(
+        "REFRESH_ROOT"
+    )
+    if not isinstance(folder, str) or not Path(folder).is_absolute():
+        raise ReleaseError("Set REFRESH_ROOT to the site folder.")
+    return Path(folder)
+
+
+def change(namespace: str, release: str, action: str):
+    scope = ("--namespace", namespace)
+    folder = _folder(_values(scope, release))
+    fd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        values = _values(scope, release)
+        _require(
+            _folder(values) == folder, "The site folder changed. Try again."
+        )
+        _apply(scope, values, action)
+    finally:
+        os.close(fd)
+
+
+def _apply(scope: tuple[str, str], values: Mapping[str, Any], action: str):
     name = values["inputs"]["entryMode"]
-    switch = settings.entry_mode(namespace, name)
+    switch = settings.entry_mode(scope[1], name)
     expected, operation = _change(switch, action)
     if expected == "tightened":
         _require(
             values.get("entryPolicy", {}).get("tightened_quotas"),
             "Set entryPolicy.tightened_quotas first.",
         )
+    if operation and not switch["data"]:
+        operation = {"op": "add", "path": "/data", "value": {"open": expected}}
+    try:
+        _write(scope, name, switch, operation)
+        _sync(scope, expected)
+    except (ReleaseError, OSError, KeyError, TypeError, ValueError):
+        raise ReleaseError(UNCONFIRMED) from None
+    print(
+        {
+            None: "Entry closed.",
+            "normal": "Entry open. Normal quotas.",
+            "tightened": "Entry open. Tightened quotas.",
+        }[expected]
+    )
+
+
+def _write(
+    scope: tuple[str, str],
+    name: str,
+    switch: Mapping[str, Any],
+    operation: Mapping[str, Any] | None,
+):
     if operation:
         test = {
             "op": "test",
@@ -141,19 +199,23 @@ def change(namespace: str, release: str, action: str):
             ),
             timeout=5,
         )
-    _sync(scope, expected)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("close", "open", "limit", "normal"))
     action = parser.parse_args().action
+    for name in ("SITE_NAMESPACE", "HELM_RELEASE"):
+        if not os.environ.get(name):
+            parser.exit(1, f"Export {name} first.\n")
     try:
         change(
             os.environ["SITE_NAMESPACE"], os.environ["HELM_RELEASE"], action
         )
     except ReleaseError as error:
         parser.exit(1, f"{error}\n")
-    except (KeyError, TypeError, ValueError):
+    except BlockingIOError:
+        parser.exit(1, "The site folder is locked. Try again later.\n")
+    except (OSError, KeyError, TypeError, ValueError):
         parser.exit(1, UNCONFIRMED + "\n")
     return 0

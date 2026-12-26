@@ -16,6 +16,14 @@ guard() { # Refuse to fill a disk from which the kubelet would delete images.
 pull_images() {
   jq --rawfile release "$work/release.yaml" -f deploy/k3s/image-pull.jq \
     "$work/images.json" > "$work/pull.json"
+  kubectl get nodes -o json > "$work/nodes.json"
+  if ! jq -e --slurpfile nodes "$work/nodes.json" '
+    [$nodes[0].items[].status.images[]?.names[]] as $cached |
+    all(.spec.containers[]; .image as $image | $cached | index($image) != null)
+  ' "$work/pull.json" > /dev/null; then
+    python3 -I -B deploy/charts/observability/files/image-filesystem.py \
+      reserve "$K3S_IMAGE_STORE"
+  fi
   pod=(pod/image-pull "${scope[@]}")
   kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s
   guard kubectl create "${scope[@]}" -f "$work/pull.json"
@@ -51,8 +59,6 @@ scope=(--namespace "$namespace")
 timer=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/depositarai-k3s-refresh.timer
 [[ -n $refresh_root || -n $only_given || ! -e $timer ]] ||
   stop 'This host has a refresh timer. Pass its refresh root.'
-python3 -I -B deploy/charts/observability/files/image-filesystem.py \
-  reserve "$K3S_IMAGE_STORE"
 work=$(mktemp -d)
 trap cleanup EXIT
 
@@ -73,6 +79,13 @@ set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
   -f "$work/values.json" "$@" -f "$work/images.json"
 
 slot_check=()
+if [[ -z $pull_only && -z $refresh_root && -z $only_given ]]; then
+  folder=$(jq -r '.storage.folder // empty' "$work/installed.json")
+  if [[ -n $folder ]]; then
+    exec {lock}< "$folder/."
+    flock --nonblock "$lock" || stop 'The site folder is locked. Try again later.'
+  fi
+fi
 if [[ -z $pull_only && -n $refresh_root ]]; then
   [[ -z $only_given ]] || flock --nonblock "${SITE_LOCK-}" ||
     stop 'Cannot take the refresh folder lock through SITE_LOCK.' \

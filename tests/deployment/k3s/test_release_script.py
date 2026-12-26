@@ -86,7 +86,6 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     )
     assert result.returncode == 0, result.stderr
     order = [
-        "image-filesystem.py reserve /images",
         "git status",
         "git merge-base",
         "git rev-parse",
@@ -98,6 +97,8 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         f"--active-refresh-slot {tmp_path}/refresh",
         "release.settings site ",
         "helm template",
+        "kubectl get nodes",
+        "image-filesystem.py reserve /images",
         "kubectl delete pod/image-pull --namespace site",
         "image-filesystem.py guard /images kubectl create",
         "kubectl create --namespace site",
@@ -112,7 +113,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     for command, text in zip(commands, order, strict=True):
         assert text in command
     # Only the merger reads the options. Preview and upgrade use its files.
-    merged, preview = commands[10:12]
+    merged, preview = commands[9:11]
     assert f"--set-string sourceRevision={REVISION} -f " in merged
     assert "values.json -f private.yaml --set-file cutover.nodeName=" in merged
     assert merged.endswith(f"images.json --set-string {SLOT}")
@@ -238,6 +239,12 @@ def test_a_failed_read_of_the_values_is_not_a_first_installation(run):
     assert "can't read the installed values. Error: cluster" in result.stderr
     assert result.returncode == 1
     assert "helm get values" in commands[-1]
+
+
+def test_cached_images_need_no_reserve(run):
+    result, commands = run(NO_SPACE="1", CACHED="1")
+    assert result.returncode == 0, result.stderr
+    assert not any("reserve" in line for line in commands)
 
 
 def test_the_pod_only_downloads_the_published_images(run, tmp_path):

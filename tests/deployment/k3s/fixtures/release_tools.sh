@@ -52,6 +52,13 @@ case $command in
     shift 5
     exec "$@"
     ;;
+  'kubectl get nodes '*)
+    if [[ -n ${CACHED-} ]]; then
+      echo '{"items":[{"status":{"images":[{"names":["web@sha256:new","reranker@sha256:same"]}]}}]}'
+    else
+      echo '{"items":[{"status":{"images":[{"names":["reranker@sha256:same"]}]}}]}'
+    fi
+    ;;
   'kubectl create '*) cat "${!#}" > "$COMMAND_LOG.pod" ;;
   'kubectl delete '*)
     [[ ! -e $COMMAND_LOG.pod ]] || exit "${CLEANUP_FAILS:-0}"

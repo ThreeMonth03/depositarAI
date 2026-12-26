@@ -529,6 +529,35 @@ def test_the_guides_choose_the_latest_release(tmp_path):
     assert follow(update) == follow(install, other) == release
 
 
+def test_reinstall_after_uninstall(machine, folder, file):
+    installed(file)
+    machine.helm.clear()
+    machine.objects.pop(("service", "conversation-api"))
+    shutil.disk_usage.return_value.free = 45_000_000_000
+    installed(file)
+
+
+def test_changed_source_refused_before_writes(
+    machine, folder, refresh_config, monkeypatch
+):
+    installed(refresh_config)
+    saved = folder / nightly.SETTINGS
+    before = saved.read_bytes()
+    original = json.loads(before)["environment"]["DEPOSITAR_SITE"]
+    changed = json.loads(original)
+    changed["filter"] = "organization:library"
+    monkeypatch.setenv("DEPOSITAR_SITE", compact_json(changed).decode())
+    refresh_config.write_text(
+        refresh_config.read_text().replace(
+            'filter: ""', 'filter: "organization:library"'
+        )
+    )
+    count = len(machine.releases)
+    code, _, error = invoke(refresh_config)
+    assert code == 1 and "make-the-catalog-anew" in error
+    assert saved.read_bytes() == before and len(machine.releases) == count
+
+
 def test_first_install_needs_room_before_claiming_the_folder(
     machine, folder, file
 ):
