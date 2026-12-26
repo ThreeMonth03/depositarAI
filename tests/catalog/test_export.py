@@ -386,3 +386,28 @@ def test_fields_of_another_site_stay_beside_the_clean_columns(tmp_path):
         "SELECT organization, file_count FROM datasets WHERE id = 'id-0001'",
     ) == [("Water Office", 2)]
     assert (use["river name"], use["title"]) == (1, 2)
+
+
+def test_each_copy_identifies_itself_and_keeps_both_formats(tmp_path):
+    formats = ["CSV", ".csv", "text/csv; charset=utf-8", "other", None]
+    record = package(
+        1,
+        resources=[{"format": fmt} for fmt in formats],
+        start_time="0001-01-01",
+        end_time="2024-12-31",
+    )
+    output = write(tmp_path, record)
+    first = dict(rows(output, "SELECT * FROM site"))
+    assert first["schema_version"] == 2
+    assert first["snapshot_id"]
+    assert rows(output, "SELECT format, canonical_format FROM files") == [
+        (fmt, "CSV" if fmt in formats[:3] else None) for fmt in formats
+    ]
+    assert rows(output, "SELECT start_year, end_year FROM datasets") == [
+        (None, 2024)
+    ]
+    write(tmp_path, record)
+    assert (
+        dict(rows(output, "SELECT * FROM site"))["snapshot_id"]
+        != first["snapshot_id"]
+    )
