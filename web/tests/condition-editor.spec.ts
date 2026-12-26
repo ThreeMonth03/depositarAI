@@ -55,6 +55,8 @@ test("an empty suggestion list still offers filter removal", async ({
 test("the suggested removal uses the current chip ID on Enter", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const datasetUrl = "https://data.depositar.io/dataset/typhoon-report";
   await firstSearch(page);
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
@@ -73,7 +75,21 @@ test("the suggested removal uses the current chip ID on Enter", async ({
         },
       ];
       reply.result.search.filter_suggestions = [
-        { group: "formats_include", count: 6 },
+        {
+          group: "formats_include",
+          count: 6,
+          example: {
+            title: "颱風觀測",
+            url: datasetUrl,
+            resource_formats: ["PDF"],
+            temporal_coverage: {
+              start: "2019",
+              end: "2021",
+              status: "complete",
+            },
+            licence: { id: "cc-by" },
+          },
+        },
         { group: "time", count: 2 },
       ];
     }
@@ -107,6 +123,18 @@ test("the suggested removal uses the current chip ID on Enter", async ({
     name: "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
   });
   await expect(remove).toBeEnabled();
+  const link = relax(page).getByRole("link", { name: "颱風觀測" });
+  await expect(link).toHaveAttribute("href", datasetUrl);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(relax(page)).toContainText("PDF、2019～2021 年");
+  const [button, title] = await Promise.all([
+    remove.boundingBox(),
+    link.boundingBox(),
+  ]);
+  expect(title!.y).toBeGreaterThanOrEqual(button!.y + button!.height);
+  expect(title!.height).toBeGreaterThanOrEqual(24);
+  expect(title!.width).toBeGreaterThanOrEqual(24);
+  expect(title!.x + title!.width).toBeLessThanOrEqual(390);
   const sent = page.waitForRequest(
     (request) =>
       request.method() === "POST" && request.url().endsWith("/api/turn"),

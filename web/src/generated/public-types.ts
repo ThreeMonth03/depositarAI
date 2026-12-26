@@ -354,6 +354,23 @@ export type Group =
   | "file_access_include"
   | "file_access_exclude";
 export type Count2 = number;
+export type Title2 = string;
+export type Url5 = string;
+/**
+ * @maxItems 256
+ */
+export type ResourceFormats1 = string[];
+export type Start4 = string | null;
+export type End4 = string | null;
+export type Status5 = "complete" | "partial" | "absent" | "invalid";
+export type Source2 = "metadata" | "title";
+export type Licence3 = NamedLicence | OwnLicence | null;
+export type Id2 = string;
+export type Text12 = string;
+export type Values = string[] | null;
+export type CoverageCounties1 = string[] | null;
+export type Language3 = string[] | null;
+export type InferredLanguage1 = ("zho" | "eng") | null;
 /**
  * @maxItems 2
  */
@@ -365,8 +382,8 @@ export type Warnings = (
   | "rerank_fallback"
   | "vector_recall_unavailable"
 )[];
-export type Start4 = string | null;
-export type End4 = string | null;
+export type Start5 = string | null;
+export type End5 = string | null;
 export type Field = "data_coverage";
 export type Relation = "overlaps";
 export type Endpoints = "inclusive";
@@ -390,14 +407,14 @@ export type FollowupNotice =
 export type CatalogSources = PublicResourceLink[];
 export type DatasetId1 = string;
 export type DatasetTitle = string;
-export type Text12 = string;
+export type Text13 = string;
 /**
  * @maxItems 3
  */
 export type Quotes = PublicFileQuote[];
 export type Agent = string;
 export type Kind3 = "text";
-export type Text14 = string;
+export type Text15 = string;
 export type Kind4 = "table";
 /**
  * @minItems 1
@@ -409,9 +426,9 @@ export type Columns2 = string[];
  */
 export type Rows = string[][];
 export type Kind5 = "list";
-export type Text15 = string;
+export type Text16 = string;
 export type Note = string;
-export type Url5 = string;
+export type Url6 = string;
 /**
  * @minItems 1
  * @maxItems 20
@@ -420,10 +437,10 @@ export type Items = Item[];
 /**
  * @maxItems 4
  */
-export type Displays = (Text13 | Table | List)[];
+export type Displays = (Text14 | Table | List)[];
 export type Name6 = string;
 export type Date2 = string;
-export type Url6 = string;
+export type Url7 = string;
 export type ComparisonVisibleCount = number;
 export type SearchAnyway = string;
 export type EarlierSearchVersion = number;
@@ -458,7 +475,7 @@ export type MaxYear = number;
  */
 export type SearchVersions = number[];
 export type Version6 = number;
-export type Status5 = "ok" | "none";
+export type Status6 = "ok" | "none";
 export type Field1 =
   | "title"
   | "description"
@@ -469,7 +486,7 @@ export type Field1 =
   | "filename"
   | "column"
   | "excerpt";
-export type Text16 = string;
+export type Text17 = string;
 /**
  * @minItems 1
  * @maxItems 3
@@ -898,6 +915,39 @@ export interface PublicFacet {
 export interface FilterSuggestion {
   group: Group;
   count: Count2;
+  example?: FilterExample | null;
+}
+/**
+ * A dataset outside one filter, with the same facts as a card.
+ */
+export interface FilterExample {
+  title: Title2;
+  url: Url5;
+  resource_formats: ResourceFormats1;
+  temporal_coverage: TemporalCoverage;
+  licence: Licence3;
+  values?: Values;
+  coverage_counties?: CoverageCounties1;
+  language?: Language3;
+  inferred_language?: InferredLanguage1;
+}
+export interface TemporalCoverage {
+  start: Start4;
+  end: End4;
+  status: Status5;
+  source?: Source2;
+}
+/**
+ * A licence with a name in CHOICES.
+ */
+export interface NamedLicence {
+  id: Id2;
+}
+/**
+ * Any other licence, in the words that the source gives.
+ */
+export interface OwnLicence {
+  text: Text12;
 }
 export interface PublicConditions {
   publisher?: CatalogGroup | null;
@@ -911,8 +961,8 @@ export interface PublicConditions {
   extensions?: ValueGroup | null;
 }
 export interface SearchTime {
-  start: Start4;
-  end: End4;
+  start: Start5;
+  end: End5;
   field: Field;
   relation: Relation;
   endpoints: Endpoints;
@@ -930,7 +980,7 @@ export interface PublicFileQuote {
   dataset_id: DatasetId1;
   dataset_title: DatasetTitle;
   file: PublicResourceLink;
-  text: Text12;
+  text: Text13;
 }
 /**
  * The agent that wrote the message, and the results of its tools.
@@ -943,9 +993,9 @@ export interface AgentAnswer {
 /**
  * A result of a tool that the page shows as text.
  */
-export interface Text13 {
+export interface Text14 {
   kind: Kind3;
-  text: Text14;
+  text: Text15;
 }
 /**
  * A result of a tool that the page shows as a table.
@@ -966,14 +1016,14 @@ export interface List {
  * One entry of a :class:`List`.
  */
 export interface Item {
-  text: Text15;
+  text: Text16;
   note: Note;
-  url: Url5;
+  url: Url6;
 }
 export interface PublicVersionResource {
   name: Name6;
   date: Date2;
-  url: Url6;
+  url: Url7;
 }
 export interface PublicContext {
   reference_date: ReferenceDate;
@@ -1012,12 +1062,12 @@ export interface PublicOverviewReply {
   overview: PublicOverview;
 }
 export interface PublicOverview {
-  status: Status5;
+  status: Status6;
   sentences: Sentences;
 }
 export interface PublicOverviewSentence {
   field?: Field1;
-  text: Text16;
+  text: Text17;
   sources: Sources;
 }
 export const PUBLIC_WARNINGS: Readonly<PublicSearch["warnings"]> = ["condition_filter_unavailable","unknown_condition_results_retained","file_browse_verification_unavailable","rerank_fallback","vector_recall_unavailable"];

@@ -512,6 +512,123 @@
       "title": "FileVersion",
       "type": "object"
     },
+    "FilterExample": {
+      "additionalProperties": false,
+      "description": "A dataset outside one filter, with the same facts as a card.",
+      "properties": {
+        "title": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 4096,
+          "title": "Url",
+          "type": "string"
+        },
+        "resource_formats": {
+          "items": {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "maxItems": 256,
+          "title": "Resource Formats",
+          "type": "array"
+        },
+        "temporal_coverage": {
+          "$ref": "#/$defs/TemporalCoverage"
+        },
+        "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NamedLicence"
+            },
+            {
+              "$ref": "#/$defs/OwnLicence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Licence"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        },
+        "coverage_counties": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Coverage Counties"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language"
+        },
+        "inferred_language": {
+          "anyOf": [
+            {
+              "enum": [
+                "zho",
+                "eng"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inferred Language"
+        }
+      },
+      "required": [
+        "title",
+        "url",
+        "resource_formats",
+        "temporal_coverage",
+        "licence"
+      ],
+      "title": "FilterExample",
+      "type": "object"
+    },
     "FilterSuggestion": {
       "additionalProperties": false,
       "properties": {
@@ -542,6 +659,17 @@
           "minimum": 1,
           "title": "Count",
           "type": "integer"
+        },
+        "example": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilterExample"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -677,10 +805,44 @@
       "title": "LunarText",
       "type": "object"
     },
+    "NamedLicence": {
+      "additionalProperties": false,
+      "description": "A licence with a name in CHOICES.",
+      "properties": {
+        "id": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "NamedLicence",
+      "type": "object"
+    },
     "NoticeRecord": {
       "additionalProperties": false,
       "properties": {},
       "title": "NoticeRecord",
+      "type": "object"
+    },
+    "OwnLicence": {
+      "additionalProperties": false,
+      "description": "Any other licence, in the words that the source gives.",
+      "properties": {
+        "text": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "OwnLicence",
       "type": "object"
     },
     "PdfResourceContext": {
@@ -3287,6 +3449,61 @@
         "rows"
       ],
       "title": "Table",
+      "type": "object"
+    },
+    "TemporalCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End"
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "absent",
+            "invalid"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "source": {
+          "default": "metadata",
+          "enum": [
+            "metadata",
+            "title"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "status"
+      ],
+      "title": "TemporalCoverage",
       "type": "object"
     },
     "Text": {

@@ -207,6 +207,33 @@ def _validate(version, name, data):
 def _replies():
     search = full_search_reply()
     yield search
+    example = {
+        "title": "Rain",
+        "url": search.search.cards[0].url,
+        "resource_formats": ["PDF"],
+        "temporal_coverage": search.search.cards[0].temporal_coverage,
+        "licence": {"id": "cc-by"},
+    }
+    yield TurnResponse.model_validate(
+        {
+            **search.model_dump(),
+            "comparison_visible_count": None,
+            "search": {
+                **search.search.model_dump(),
+                "cards": [],
+                "candidate_count": 0,
+                "facets": {},
+                "more_relevant": None,
+                "filter_suggestions": [
+                    {
+                        "group": "formats_include",
+                        "count": 1,
+                        "example": example,
+                    }
+                ],
+            },
+        }
+    )
     access = {"file_access": {"include": ["available"]}}
     yield TurnResponse.model_validate(
         {

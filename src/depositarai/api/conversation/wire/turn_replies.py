@@ -244,6 +244,11 @@ class TurnResponse(StrictModel):
         counts = [item.count for item in search.filter_suggestions]
         if (
             len(search.cards) >= 3
+            or any(
+                item.example
+                and (search.cards or item.group.endswith("_exclude"))
+                for item in search.filter_suggestions
+            )
             or search.filter_scope != "index_prefilter"
             or (applied := search.applied_conditions) is None
             or len(counts) != len(groups)

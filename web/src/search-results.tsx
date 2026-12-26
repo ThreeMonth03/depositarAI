@@ -12,10 +12,11 @@ import type {
 } from "./api/endpoints";
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
-import { ConditionToolbar, RelaxConditions } from "./condition-editor";
+import { ConditionToolbar } from "./condition-editor";
 import { makeTopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
+import { RelaxConditions } from "./relax-conditions";
 import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
 import { gaps, resultChips } from "./result-conditions";
@@ -549,9 +550,9 @@ function suggestedChoices(
     id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
   );
   if (!search.filter_suggestions?.length) return available;
-  return search.filter_suggestions.flatMap(({ group, count }) => {
+  return search.filter_suggestions.flatMap(({ group, count, example }) => {
     const chip = available.find((item) => item.group === group);
-    return chip ? [{ ...chip, count }] : [];
+    return chip ? [{ ...chip, count, example }] : [];
   });
 }
 

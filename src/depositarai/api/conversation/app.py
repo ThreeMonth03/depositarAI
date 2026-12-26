@@ -131,6 +131,10 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
 
 
 def _downgrade_turn(data: dict[str, Any], version: int):
+    search = data.get("search") or {}
+    if version < CONVERSATION_CONTRACT_VERSION:
+        for suggestion in search.get("filter_suggestions", ()):
+            suggestion.pop("example", None)
     if version >= TURN_LOCALE_VERSION:
         return
     if data["reason"] == "catalog_count":
@@ -139,7 +143,6 @@ def _downgrade_turn(data: dict[str, Any], version: int):
         )
     if text := data.get("retrieval_text"):
         text.pop("search_words", None)
-    search = data.get("search") or {}
     search.pop("more_relevant", None)
     for card in search.get("cards", ()):
         card.pop("snippet_truncated", None)

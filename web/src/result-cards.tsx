@@ -19,6 +19,7 @@ import {
   processingSteps,
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
+import type { FilterExample } from "./generated/public-types";
 import type { TopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
@@ -296,11 +297,19 @@ function AreaCoverage({
   );
 }
 
+type DatasetTitle = Pick<
+  Card | FilterExample,
+  "url" | "title" | "language" | "inferred_language"
+>;
+
 /**
  * A title and its description can be in different languages. Check the
  * letters of each passage against the languages of the data.
  */
-function textLanguage({ language, inferred_language }: Card, text: string) {
+function textLanguage(
+  { language, inferred_language }: DatasetTitle,
+  text: string,
+) {
   const languages = language?.length ? language : [inferred_language];
   const letters = text.replace(/\P{L}/gu, "");
   if (/^\p{Script=Latin}+$/u.test(letters))
@@ -339,7 +348,7 @@ function CardTitle({
   fallback,
   matchTopic,
 }: {
-  card: Card;
+  card: DatasetTitle;
   fallback: string;
   matchTopic?: TopicHighlighter;
 }) {
@@ -359,9 +368,9 @@ export function DatasetLink({
   matchTopic,
   onOpen,
 }: {
-  card: Card;
+  card: DatasetTitle;
   matchTopic?: TopicHighlighter;
-  onOpen: () => void;
+  onOpen?: () => void;
 }) {
   const m = useMessages();
   const url = safeDatasetUrl(card.url);
@@ -374,7 +383,7 @@ export function DatasetLink({
       rel="noopener noreferrer"
       onClick={onOpen}
       onAuxClick={(event) => {
-        if (event.button === 1) onOpen();
+        if (event.button === 1) onOpen?.();
       }}
     >
       <CardTitle {...{ card, matchTopic }} fallback={m.viewDataset} />

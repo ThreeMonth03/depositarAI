@@ -410,13 +410,11 @@ class FilterSuggestionTests(unittest.TestCase):
             "file_access": formats(["available"]),
             "language": formats(["eng"]),
         }
-        self.assertEqual(
-            [
-                {"group": "file_access_include", "count": 3},
-                {"group": "publisher_include", "count": 2},
-            ],
-            self.search(state)["filter_suggestions"],
-        )
+        access, publisher = self.search(state)["filter_suggestions"]
+        self.assertEqual("file_access_include", access["group"])
+        self.assertEqual(3, access["count"])
+        self.assertEqual(["none"], access["example"]["values"])
+        self.assertEqual({"group": "publisher_include", "count": 2}, publisher)
         state["topic"] = "rainfall"
         self.assertEqual([], self.search(state)["filter_suggestions"])
 
@@ -444,10 +442,10 @@ class FilterSuggestionTests(unittest.TestCase):
         state = {"topic": "typhoons", "file_access": formats(["available"])}
         search = self.search(state)
         self.assertEqual([], search["cards"])
-        self.assertEqual(
-            [{"group": "file_access_include", "count": 20}],
-            search["filter_suggestions"],
-        )
+        (suggestion,) = search["filter_suggestions"]
+        self.assertEqual("file_access_include", suggestion["group"])
+        self.assertEqual(20, suggestion["count"])
+        self.assertEqual(["none"], suggestion["example"]["values"])
         self.assertEqual(3, len(self.requests))
         self.assertEqual(20, self.requests[-1]["size"])
         self.assertFalse(any(op == "rerank" for op, *_ in self.backend.calls))
@@ -455,6 +453,73 @@ class FilterSuggestionTests(unittest.TestCase):
         search = self.search({"topic": "typhoons"})
         self.assertNotIn("filter_suggestions", search)
         self.assertEqual(2, len(self.requests))
+
+    def test_examples_follow_topic_rank_and_require_one_proven_miss(self):
+        pdf = {
+            **_record(1, "one")["resources"][0],
+            "format": "PDF",
+            "name": "Report",
+            "mimetype": "application/pdf",
+        }
+        years = {"start_time": "2019", "end_time": "2021"}
+        self.publish(
+            {
+                "both": {
+                    "title": "Water both",
+                    "resources": [pdf],
+                    **years,
+                },
+                "first": {
+                    "title": "Water first",
+                    "resources": [pdf],
+                    "start_time": "2022",
+                    "end_time": "2023",
+                },
+                "late": {"title": "Water late", **years},
+                "second": {
+                    "title": "Water second",
+                    "resources": [pdf],
+                    "start_time": "2022",
+                    "end_time": "2023",
+                },
+            }
+        )
+        search = self.search(
+            {
+                "topic": "water",
+                "formats": formats(["CSV"]),
+                "time": {"start": "2022", "end": "2022"},
+            }
+        )
+        self.assertEqual([], search["cards"])
+        first, late = search["filter_suggestions"]
+        self.assertEqual(
+            ("formats_include", 2), (first["group"], first["count"])
+        )
+        self.assertEqual(("time", 1), (late["group"], late["count"]))
+        example = first["example"]
+        self.assertEqual("Water first", example["title"])
+        self.assertTrue(example["url"].endswith("/dataset/first"))
+        self.assertEqual(["PDF"], example["resource_formats"])
+        self.assertEqual({"id": "cc-by"}, example["licence"])
+        self.assertEqual("2019", late["example"]["temporal_coverage"]["start"])
+        self.assertEqual("2021", late["example"]["temporal_coverage"]["end"])
+        self.assertEqual(3, len(self.requests))
+        self.assertFalse(any(op == "rerank" for op, *_ in self.backend.calls))
+
+    def test_unknown_year_cannot_explain_a_format_miss(self):
+        self.publish({"one": {"title": "Water"}})
+        state = {
+            "topic": "water",
+            "formats": formats(["PDF"]),
+            "time": {"start": "2022", "end": "2022"},
+        }
+        self.assertEqual(
+            [{"group": "formats_include", "count": 1}],
+            self.search(state)["filter_suggestions"],
+        )
+        del state["formats"]
+        self.assertEqual([], self.search(state)["filter_suggestions"])
 
     def test_two_cards_but_not_three(self):
         self.publish(
@@ -470,6 +535,7 @@ class FilterSuggestionTests(unittest.TestCase):
             search = self.search(state, top_k=size)
             self.assertEqual(2, len(search["cards"]))
             self.assertEqual(3, len(self.requests))
+            self.assertNotIn("example", search["filter_suggestions"][0])
         self.requests.clear()
         search = self.search(
             {"topic": "typhoons", "formats": formats(exclude=["PDF"])}
@@ -497,8 +563,13 @@ class FilterSuggestionTests(unittest.TestCase):
             "topic": "typhoons",
             "formats": formats(["CSV", "JSON"], "all", ["PDF"]),
         }
+        (suggestion,) = self.search(state)["filter_suggestions"]
+        self.assertEqual("formats_include", suggestion["group"])
+        self.assertEqual(1, suggestion["count"])
+        self.assertEqual(["CSV"], suggestion["example"]["resource_formats"])
+        state["formats"] = formats(exclude=["CSV"])
         self.assertEqual(
-            [{"group": "formats_include", "count": 1}],
+            [{"group": "formats_exclude", "count": 1}],
             self.search(state)["filter_suggestions"],
         )
         state["formats"] = formats(["JSON"], exclude=["PDF"])
@@ -542,7 +613,10 @@ class FilterSuggestionTests(unittest.TestCase):
 
     def test_withdrawals_before_and_during_lookup(self):
         self.publish(
-            {name: {"title": "水質", "resources": []} for name in "abc"}
+            {
+                name: {"title": f"水質 {name}", "resources": []}
+                for name in "abc"
+            }
         )
         state = {"topic": "水質", "file_access": formats(["available"])}
         first, second = (_record(n, "a")["id"] for n in (1, 2))
@@ -565,7 +639,6 @@ class FilterSuggestionTests(unittest.TestCase):
             ),
         ):
             search = self.search(state)
-        self.assertEqual(
-            [{"group": "file_access_include", "count": 1}],
-            search["filter_suggestions"],
-        )
+        (suggestion,) = search["filter_suggestions"]
+        self.assertEqual(1, suggestion["count"])
+        self.assertEqual("水質 c", suggestion["example"]["title"])

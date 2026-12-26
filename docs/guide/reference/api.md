@@ -228,6 +228,10 @@ leave out many datasets. `[{"group": "formats_include", "count": 6}]` means that
 the first 20 datasets for the topic fit without the condition on the formats. To remove
 it, send the usual edit of this group. The list is empty if no condition helps.
 
+With no cards, a suggestion can also have an `example` with the dataset's `title`, `url`
+and catalog facts. It comes from the first three topic hits and must match every other
+condition. The page can link to it, but it has no card number.
+
 ### Fields of a card
 
 - To cite a dataset, use `title`, the publisher in `organization_title` and the page of the

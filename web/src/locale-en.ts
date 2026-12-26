@@ -424,6 +424,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   goToResults: "Go to results",
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
+  removalExample: (label: string) => `Fits all but ‘${label}’: `,
   withoutFilter: (label: string, count: number, topic: string) =>
     `Remove ‘${label}’: ${String(count)} more ` +
     `${count === 1 ? "dataset" : "datasets"} for ‘${topic}’ may fit`,

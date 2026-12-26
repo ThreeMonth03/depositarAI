@@ -390,6 +390,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   goToResults: "前往搜尋結果",
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
+  removalExample: (label: string) => `除了「${label}」都符合：`,
   withoutFilter: (label: string, count: number, topic: string) =>
     `移除「${label}」：另有 ${String(count)} 筆「${topic}」的資料集可能符合`,
   rephraseHint: "換個說法再試：",

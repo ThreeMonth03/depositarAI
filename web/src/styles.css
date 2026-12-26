@@ -2524,6 +2524,25 @@ figure.resource-context,
   font-size: var(--text-sm);
 }
 
+.removal-choice {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.relax-conditions .removal-example {
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+}
+
+.removal-example a {
+  display: inline-block;
+  min-width: var(--space-6);
+  min-height: var(--space-6);
+  max-width: 100%;
+  line-height: var(--space-6);
+}
+
 /* The look of every button that cannot be used now. It comes last to replace the
    colors of the single buttons. A pressed or open button keeps its mark. */
 :is(

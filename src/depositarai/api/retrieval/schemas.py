@@ -615,14 +615,32 @@ ConditionGroup = Literal[
 DatasetId = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 
 
+class FilterExample(StrictModel):
+    """A dataset outside one filter, with the same facts as a card."""
+
+    title: str = Field(min_length=1, max_length=512)
+    url: str = Field(max_length=4096)
+    resource_formats: list[Annotated[str, Field(max_length=1024)]] = Field(
+        max_length=256
+    )
+    temporal_coverage: TemporalCoverage
+    licence: NamedLicence | OwnLicence | None
+    values: list[CatalogLabel] | None = OMITTED
+    coverage_counties: list[str] | None = OMITTED
+    language: list[CatalogLabel] | None = OMITTED
+    inferred_language: InferredLanguage | None = OMITTED
+
+
 class BlockedDatasets(StrictModel):
     manifest_sha256: str
     groups: dict[DatasetId, ConditionGroup] = Field(max_length=MAX_TOP_K)
+    examples: dict[DatasetId, FilterExample] = Field(default_factory=dict)
 
 
 class FilterSuggestion(StrictModel):
     group: ConditionGroup
     count: int = Field(ge=1, le=MAX_TOP_K)
+    example: FilterExample | None = OMITTED
 
 
 class RetrievalResponse(StrictModel):

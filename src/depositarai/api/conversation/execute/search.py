@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections import Counter
+from collections.abc import Set
 from typing import ClassVar
 
 from depositarai.api.conversation import cues
@@ -197,14 +198,16 @@ async def _found(
     search = await link_resources(
         turn.settings, turn.request, search, planned.state
     )
+    blocked = None
     if text is not None and not planned.exact_ids:
-        await suggest_removals(turn, search, text.expanded())
+        blocked = await _blocked_datasets(turn, search, text.expanded())
     if ranking_query == planned.state.topic:
         ranking_query = None
-    if not withdrawals(turn.settings).ids.isdisjoint(
-        card.dataset_id for card in search.cards
-    ):
+    withdrawn = withdrawals(turn.settings).ids
+    if not withdrawn.isdisjoint(card.dataset_id for card in search.cards):
         return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+    if blocked is not None:
+        _suggest_removals(search, blocked, withdrawn)
     notices = list(planned.notices)
     if "condition_filter_unavailable" in search.warnings:
         notices.insert(0, condition_notices.unchecked_area(search))
@@ -219,18 +222,18 @@ async def _found(
     )
 
 
-async def suggest_removals(
+async def _blocked_datasets(
     turn: TurnContext, search: RetrievalResponse, text: RetrievalText
-):
+) -> BlockedDatasets | None:
     if (
         len(search.cards) >= 3
         or search.applied_conditions is None
         or "filter_suggestions" not in getattr(turn.backend, "operations", ())
     ):
-        return
+        return None
     remaining = turn.deadline - time.monotonic() - 1
     if remaining <= 0:
-        return
+        return None
     conditions = executable_conditions(search.applied_conditions.model_dump())
     try:
         result = await turn.call(
@@ -244,18 +247,27 @@ async def suggest_removals(
             min(0.5, remaining),
         )
         blocked = BlockedDatasets.model_validate(result)
-        if blocked.manifest_sha256 != search.catalog_manifest_sha256:
-            return
-        excluded = withdrawals(turn.settings).ids.union(
-            card.dataset_id for card in search.cards
-        )
     except (RuntimeError, ValueError, TypeError, KeyError, TimeoutError):
-        return
-    counts: Counter[ConditionGroup] = Counter(
-        group for key, group in blocked.groups.items() if key not in excluded
-    )
+        return None
+    if blocked.manifest_sha256 != search.catalog_manifest_sha256:
+        return None
+    return blocked
+
+
+def _suggest_removals(
+    search: RetrievalResponse, blocked: BlockedDatasets, withdrawn: Set[str]
+):
+    excluded = withdrawn | {card.dataset_id for card in search.cards}
+    counts: Counter[ConditionGroup] = Counter()
+    examples = {}
+    for key, group in blocked.groups.items():
+        if key in excluded:
+            continue
+        counts[group] += 1
+        if not search.cards and key in blocked.examples:
+            examples.setdefault(group, blocked.examples[key])
     search.filter_suggestions = [
-        FilterSuggestion(group=group, count=count)
+        FilterSuggestion(group=group, count=count, example=examples.get(group))
         for group, count in counts.most_common(2)
     ]
 
