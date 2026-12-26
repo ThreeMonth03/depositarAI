@@ -56,6 +56,20 @@ def rotated(places: int, values: Values) -> Values:
     return (*values[start:], *values[:start])
 
 
+def reply_order(raw: str, schema: dict[str, Any]):
+    """Compare the written order with the menu, before any role is applied."""
+    answer = strict_json(raw.encode())
+    fields = schema.get("anyOf", [schema])[0]["properties"]
+    order = list(answer)
+    roles = list(answer["roles"])
+    return {
+        "field_order": order,
+        "role_order": roles,
+        "field_mismatch": order != list(fields),
+        "role_mismatch": roles != list(fields["roles"]["properties"]),
+    }
+
+
 def replay(
     planner: AnswerModelClient, turn: RecordedTurn, order: Order
 ) -> dict[str, Any]:
@@ -95,6 +109,7 @@ def replay(
         "changes": changes.model_dump() if changes else None,
         "notices": [str(notice) for notice in applied.notices],
         "raw": raw,
+        **(reply_order(raw, request.reply_schema) if not error else {}),
         "model_ms": result["model_http_ms"],
     }
 
@@ -126,16 +141,19 @@ def main(
         ModelTransport("answer", keep_alive=-1)
     )
     order = partial(rotated, args.rotate_enums)
-    failed = 0
+    failed = fields = roles = 0
     # Without a clock, 去年 and other relative periods only reach a notice.
     clockless = [turn.context for turn in turns].count(None)
     with args.output.open("x", encoding="utf-8") as output:
         for turn in turns:
             row = replay(planner, turn, order)
             failed += row["error"] is not None
+            fields += row.get("field_mismatch", False)
+            roles += row.get("role_mismatch", False)
             print(json.dumps(row, ensure_ascii=False), file=output, flush=True)
     print(
-        f"turns={len(turns)} unreadable={failed} without_clock={clockless}",
+        f"turns={len(turns)} unreadable={failed} without_clock={clockless} "
+        f"field_mismatches={fields} role_mismatches={roles}",
         file=sys.stderr,
     )
     return 0
