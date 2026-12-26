@@ -1,5 +1,6 @@
 """Ask a stand-in for a model service the question of the installation."""
 
+import json
 import re
 
 import pytest
@@ -104,10 +105,21 @@ def test_a_service_that_is_away_or_silent(service, monkeypatch):
         check(service, None)
 
 
-def test_each_service_is_asked_once(service):
-    answer, small = role(service), role(service, model="small")
-    check(service, GOOD, GOOD, answer=answer, scope=small, summary=answer)
-    asked = [body["model"] for _, _, body in service.requests]
+def test_each_service_is_asked_once(monkeypatch):
+    asked = []
+
+    def reply(_, request, **options):
+        asked.append(json.loads(request.body)["model"])
+        return GOOD
+
+    monkeypatch.setattr(models.UrllibTransport, "send", reply)
+    answer = {
+        "api": "openai",
+        "address": "https://models.example/v1",
+        "model": MODEL,
+    }
+    small = {**answer, "model": "small"}
+    models.check({"answer": answer, "scope": small, "summary": answer}, {})
     assert asked == [MODEL, "small"]
 
 

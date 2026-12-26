@@ -66,7 +66,7 @@ loki.process "qa" {
   }
 
   stage.match {
-    selector = "{job=~\"web|conversation-api\",event!~\"turn|feedback|result_click\"}"
+    selector = "{job=~\"web|conversation-api\",event!~\"turn|overview|feedback|result_click\"}"
     action = "drop"
   }
 
@@ -182,6 +182,7 @@ loki.process "quality_metrics" {
       input_kind = "input_kind",
       status = "status",
       reason = "reason || ''",
+      has_search = "to_string(has_search)",
       scope = "scope_outcome || ''",
       map_area = "applied_conditions.place",
       version = "turn_version",
@@ -223,6 +224,95 @@ loki.process "quality_metrics" {
   }
 
   stage.match {
+    selector = "{job=\"conversation-api\",source=\"api\",event=\"turn\"}"
+
+    stage.json {
+      expressions = {
+        retry = "planner_retry_reason",
+        queue = "model_calls.planner.queue_ms",
+        service = "model_calls.planner.service_ms",
+      }
+    }
+
+    stage.label_keep {
+      values = ["job"]
+    }
+
+    stage.metrics {
+      metric.histogram {
+        name = "planner_queue_ms"
+        prefix = "depositar_"
+        description = "Total planner wait per turn in milliseconds"
+        source = "queue"
+        buckets = [1, 10, 100, 500, 1000, 5000, 10000, 30000, 60000, 120000]
+        max_idle_duration = "24h"
+      }
+      metric.histogram {
+        name = "planner_service_ms"
+        prefix = "depositar_"
+        description = "Total planner work per turn in milliseconds"
+        source = "service"
+        buckets = [1, 10, 100, 500, 1000, 5000, 10000, 30000, 60000, 120000]
+        max_idle_duration = "24h"
+      }
+    }
+
+    stage.labels {
+      values = { retry = "retry" }
+    }
+
+    stage.match {
+      selector = "{retry=~\"unreadable reply|refinement without a change|topic from elsewhere|refused beside titles\"}"
+
+      stage.label_keep {
+        values = ["retry"]
+      }
+
+      stage.metrics {
+        metric.counter {
+          name = "planner_retries_total"
+          prefix = "depositar_"
+          description = "Turns with a second proposal by reason"
+          match_all = true
+          action = "inc"
+          max_idle_duration = "24h"
+        }
+      }
+    }
+  }
+
+  stage.match {
+    selector = "{job=\"web\",source=\"bff\",event=\"overview\"}"
+
+    stage.json {
+      expressions = { outcome = "outcome" }
+    }
+
+    stage.labels {
+      values = { outcome = "outcome" }
+    }
+
+    stage.match {
+      selector = "{outcome=~\"busy|unavailable|none|shown|cancelled\"}"
+
+      stage.label_keep {
+        values = ["outcome"]
+      }
+
+      stage.metrics {
+        metric.counter {
+          name = "overviews_total"
+          prefix = "depositar_"
+          description = "Requests for pending summaries by outcome"
+          match_all = true
+          action = "inc"
+          max_idle_duration = "24h"
+        }
+      }
+    }
+  }
+
+  stage.match {
     selector = "{job=\"web\",source=\"bff\",event=\"turn\"}"
 
     stage.template {
@@ -235,9 +325,16 @@ loki.process "quality_metrics" {
       template = "{{ if and (eq .outcome \"rejected\") (regexMatch \"^(unsafe|off_topic)$\" .reason) }}{{ .reason }}{{ else if eq .outcome \"rejected\" }}other{{ else }}none{{ end }}"
     }
 
+    // Older websites reported text searches by scope and edits by status.
+    // An explicit false always wins, even for a successful turn.
+    stage.template {
+      source = "search_kind"
+      template = "{{ $old := and (eq .has_search \"null\") (or (eq .scope \"search\") (eq .outcome \"degraded\") (and (eq .input_kind \"condition_edit\") (eq .outcome \"ok\"))) }}{{ if not (or $old (eq .has_search \"true\")) }}none{{ else if eq .outcome \"degraded\" }}plain{{ else if eq .input_kind \"condition_edit\" }}condition_edit{{ else }}text{{ end }}"
+    }
+
     stage.template {
       source = "quality"
-      template = "{{ if ne .scope \"search\" }}na{{ else if eq (int .result_count) 0 }}zero{{ else if and (ne .relevant_count \"missing\") (eq (int .relevant_count) 0) }}weak_only{{ else }}results{{ end }}"
+      template = "{{ if or (eq .search_kind \"none\") (eq .relevant_count \"missing\") }}na{{ else if eq (int .result_count) 0 }}zero{{ else if eq (int .relevant_count) 0 }}weak_only{{ else }}results{{ end }}"
     }
 
     stage.template {
@@ -260,13 +357,14 @@ loki.process "quality_metrics" {
         outcome = "outcome",
         refusal = "refusal",
         quality = "quality",
+        search_kind = "search_kind",
         follow_up = "follow_up",
         map_use = "map_use",
       }
     }
 
     stage.label_keep {
-      values = ["outcome", "refusal", "quality", "follow_up", "map_use"]
+      values = ["outcome", "refusal", "quality", "search_kind", "follow_up", "map_use"]
     }
 
     stage.metrics {

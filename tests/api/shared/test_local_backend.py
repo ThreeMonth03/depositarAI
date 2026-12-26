@@ -14,10 +14,13 @@ from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.shared import backend as backend_module
 from depositarai.api.shared import catalog
 from depositarai.api.shared.backend import (
-    MAX_WORKER_BYTES,
     BackendFailure,
     BackendTimeout,
     LocalBackend,
+)
+from depositarai.api.shared.backend_contract import (
+    CallDeadline,
+    current_deadline,
 )
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.api.shared.config import Settings
@@ -193,8 +196,17 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(BackendFailure):
                 small.exchange("retrieve")
 
-    def test_limit_is_unchanged(self):
-        self.assertEqual(4 * 1024 * 1024, MAX_WORKER_BYTES)
+    def test_nested_calls_restore_the_callers_deadline_after_failure(self):
+        outer, inner = CallDeadline(30), CallDeadline(30)
+
+        def call():
+            self.assertIs(current_deadline.get(), outer)
+            with self.assertRaises(ValueError):
+                inner.run(int, "invalid")
+            self.assertIs(current_deadline.get(), outer)
+
+        outer.run(call)
+        self.assertIsNone(current_deadline.get())
 
 
 @unittest.skipUnless(
@@ -276,7 +288,26 @@ class SealedBundleTests(unittest.TestCase):
             "/catalog/a",
             expected_manifest_sha256="a" * 64,
             verify_membership=False,
+            retain_display=True,
         )
+
+    def test_facets_reuse_only_the_verified_binding(self):
+        first = SimpleNamespace(condition_metadata={"a": {}})
+        second = SimpleNamespace(condition_metadata={"b": {}})
+        with patch.object(
+            catalog.CatalogBundle, "load", side_effect=[first, second]
+        ) as load:
+            settings = self.settings()
+            catalog.sealed_bundle(settings)
+            self.assertIs(
+                first.condition_metadata, catalog.read_facet_metadata(settings)
+            )
+            load.assert_called_once()
+            other = self.settings(manifest="b" * 64)
+            self.assertIs(
+                second.condition_metadata, catalog.read_facet_metadata(other)
+            )
+            self.assertIs(first, catalog.sealed_bundle(settings))
 
     def test_a_new_binding_replaces_the_cached_copy(self):
         with patch.object(

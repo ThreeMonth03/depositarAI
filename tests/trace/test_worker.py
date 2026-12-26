@@ -157,6 +157,18 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(sink.enqueue(event()), "oversize")
         self.assertEqual(sink.status(IDENTIFIER)["capture_status"], "oversize")
 
+    def test_turn_budget_includes_queued_turns_but_not_their_overviews(self):
+        sink = TraceSink(self.root, replace(TraceLimits(), max_turns=1))
+        first = event()
+        self.assertEqual("queued", sink.enqueue(first))
+        self.assertEqual(
+            "queued", sink.enqueue_overview(overview_update(first))
+        )
+        self.assertEqual("session_limit", sink.enqueue(first))
+        self.assertEqual(
+            "session_limit", sink.enqueue(event(2, identifier=OTHER))
+        )
+
     def test_note_gap_without_data_queue_and_wrong_epoch_fenced(self):
         self.assertEqual("revoked", self.sink.enqueue({**event(), "epoch": 1}))
         self.assertEqual(
@@ -320,25 +332,44 @@ class WorkerTests(unittest.TestCase):
                 self.sink.status(IDENTIFIER)["capture_status"] == "captured"
             )
         )
+        original = self.sink.store.gap
+        failed = threading.Event()
+        saved = threading.Event()
+
+        def retry(*args, **kwargs):
+            if not failed.is_set():
+                failed.set()
+                raise OSError("private")
+            original(*args, **kwargs)
+            if args[1] == 3:
+                saved.set()
+
         with (
-            patch.object(
-                self.sink.store, "append", side_effect=OSError("private")
-            ),
-            patch.object(
-                self.sink.store, "gap", side_effect=OSError("private")
-            ),
+            patch.object(self.sink.store, "append", side_effect=OSError()),
+            patch.object(self.sink.store, "gap", retry),
         ):
             self.sink.enqueue(event(2))
-            wait_for(
-                lambda: (
-                    self.sink.status(IDENTIFIER)["capture_status"]
-                    == "unavailable"
-                )
-            )
+            self.assertTrue(failed.wait(STALL_SECONDS))
+            wait_for(lambda: not self.sink._healthy)
+            self.assertEqual("unavailable", self.sink.enqueue(event(3)))
+            self.assertTrue(saved.wait(STALL_SECONDS))
             self.sink.close()
         exported = self.sink.store.export(IDENTIFIER)
         self.assertFalse(exported["complete"])
         self.assertFalse(exported["manifest"]["sealed"])
+        self.assertEqual(
+            [2, 3], [row["turn"] for row in exported["manifest"]["gaps"]]
+        )
+
+    def test_maintenance_preserves_queued_gaps_across_expiry(self):
+        with patch(
+            "depositarai.trace.worker.time.monotonic", return_value=-1e9
+        ):
+            self.sink.note_gap(IDENTIFIER, 0, 1, "projection_invalid")
+        self.sink.start()
+        self.sink.close()
+        record = self.sink.store.export(IDENTIFIER)
+        self.assertEqual(record["manifest"]["gaps"][0]["turn"], 1)
 
     def test_shutdown_and_queue_budget_include_stalled_inflight_item(self):
         sink = TraceSink(

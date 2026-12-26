@@ -5,7 +5,7 @@ plan and its source metadata, without IO.
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, TypeVar
 
 from depositarai.api.retrieval.metadata import (
     bounded_text,
@@ -32,6 +32,7 @@ from .contract import (
     conditions,
     normalized,
     plan_digest,
+    review_judgments,
     validate_cases,
 )
 
@@ -549,29 +550,25 @@ def _replay_input_issues(
     return []
 
 
-def _review_judgments(
-    turn: Mapping[str, Any],
-    manifest: str | None,
-    identifiers: Sequence[str | None],
-):
-    review = turn.get("relevance_review")
-    if (
-        review is None
-        or review["catalog_manifest_sha256"] != manifest
-        or not review["judgments"].keys() <= set(identifiers)
-    ):
-        return {}
-    return review["judgments"]
+DatasetId = TypeVar("DatasetId", str, str | None)
+
+
+def ranked_ids(identifiers: Sequence[DatasetId]) -> list[DatasetId]:
+    """Keep the first appearance of each dataset in rank order."""
+    return list(dict.fromkeys(identifiers))
 
 
 def _relevance_counts(
     identifiers: Sequence[str | None],
-    judgments: Mapping[str | None, str],
+    judgments: Mapping[str, str],
     relevant_count: int | None,
 ):
     verdicts = [
-        judgments.get(dataset_id, "unreviewed") for dataset_id in identifiers
+        judgments.get(key, "unreviewed") if key is not None else "unreviewed"
+        for key in ranked_ids(identifiers)
     ]
+    if relevant_count is not None:
+        relevant_count = len(ranked_ids(identifiers[:relevant_count]))
     counts = Counter(verdicts)
     top5 = verdicts[:5]
     judged = counts["relevant"] + counts["irrelevant"]
@@ -605,6 +602,18 @@ def _relevance_conditions(rows: Sequence[Mapping[str, Any]], card_count: int):
     }
 
 
+def relevance_prefix(search: Mapping[str, Any], card_count: int) -> int | None:
+    """Return the number of strong cards when the capture supplies it."""
+    count = search.get("relevant_count")
+    if (
+        search.get("rerank_status") == "applied"
+        and type(count) is int
+        and 0 <= count <= card_count
+    ):
+        return count
+    return None
+
+
 def _evaluate_replay_and_relevance(
     turn: Mapping[str, Any],
     report: dict[str, Any],
@@ -625,21 +634,13 @@ def _evaluate_replay_and_relevance(
     if case is None:
         _record_replay_coverage(search, report, identifiers, reply)
         return
-    judgments = _review_judgments(
-        turn, report.get("catalog_manifest_sha256"), identifiers
-    )
-    relevant_count = search.get("relevant_count")
-    if not (
-        search.get("rerank_status") == "applied"
-        and type(relevant_count) is int
-        and 0 <= relevant_count <= len(cards)
-    ):
-        relevant_count = None
+    judgments = review_judgments(turn, report.get("catalog_manifest_sha256"))
+    relevant_count = relevance_prefix(search, len(cards))
     replay = _replay_status(
         search, report, identifiers, bundle, stages=reply.get("stages")
     )
     _record_relevance(
-        report, case, replay, identifiers, judgments, relevant_count
+        report, case, replay, identifiers, judgments or {}, relevant_count
     )
 
 
@@ -679,7 +680,7 @@ def _record_relevance(
     case: Mapping[str, Any],
     replay: Mapping[str, Any],
     identifiers: Sequence[str | None],
-    judgments: Mapping[str | None, str],
+    judgments: Mapping[str, str],
     relevant_count: int | None,
 ):
     metrics = _relevance_counts(identifiers, judgments, relevant_count)
@@ -688,7 +689,7 @@ def _record_relevance(
         issues.append("reranker_replay_not_measured")
     if relevant_count is None or not metrics["judged_count"]:
         issues.append("relevance_labels_not_measured")
-    reviewed = not metrics["unreviewed_count"] and bool(judgments)
+    reviewed = not metrics["unreviewed_count"] and bool(identifiers)
     if not reviewed:
         issues.append("relevance_review_incomplete")
     if metrics["false_negative_count"] or metrics["false_positive_count"]:

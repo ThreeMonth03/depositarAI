@@ -172,10 +172,24 @@ def _overview(payload):
     }
 
 
-# A turn with this text holds the only search slot for HOLD_SECONDS, so a
-# browser test can see the plain search a full line answers with.
+# Only the browser fixture can hold the search slot.
 HOLD = "佔用名額"
-HOLD_SECONDS = 6
+
+
+class SearchSlot:
+    def __init__(self):
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def hold(self):
+        self.started.set()
+        try:
+            # Free the slot even if the browser goes away.
+            async with asyncio.timeout(15):
+                await self.release.wait()
+        finally:
+            self.started.clear()
+            self.release.clear()
 
 
 CATALOG_TOPIC = "樣本觀測"
@@ -441,14 +455,15 @@ def _map_fixture(operation, payload):
 
 
 class Backend(ConversationFixture):
-    def __init__(self, built=None, metadata=CATALOG_METADATA):
+    def __init__(self, built=None, metadata=CATALOG_METADATA, *, slot=None):
         super().__init__()
+        self.slot = slot
         self.built = built
         self.catalog_metadata = metadata
 
     async def call(self, operation, payload, timeout):
-        if operation == "scope" and HOLD in payload["query"]:
-            await asyncio.sleep(HOLD_SECONDS)
+        if self.slot and operation == "scope" and HOLD in payload["query"]:
+            await self.slot.hold()
         if operation == "rerank":
             return await self._rerank(payload, timeout)
         if operation == "conversation_plan":
@@ -491,7 +506,7 @@ class Backend(ConversationFixture):
         return value | {"_reranker_digests": [MODEL_SHA256, PROMPT_SHA256]}
 
 
-def conversation():
+def conversation(slot: SearchSlot | None = None):
     path = key()
     built = language_bundle()
     metadata = {
@@ -526,7 +541,7 @@ def conversation():
             True,
             20,
         ),
-        Backend(built, metadata),
+        Backend(built, metadata, slot=slot),
         # A short wait, so a turn behind HOLD turns plain within the test.
         queue=FairQueue(wait_seconds=2),
     )

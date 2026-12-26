@@ -526,10 +526,13 @@ def prepare_catalog(
             ),
         )
     progress.files = report["resource_profiles"].get("files")
-    [*_, last] = report["source_count_checks"]
+    checks = report["source_count_checks"]
+    [*_, last] = checks
     progress.oversized_record_ids = last.get("oversized_record_ids")
     remaining(cluster.deadline, 1)
-    result = difference.review(cluster, cfg, spec, report["diff"], bundle)
+    result = difference.review(
+        cluster, cfg, spec, report["diff"], bundle, checks
+    )
     if result["status"] != "changed":
         return result
     progress.stage = "scheduler_capacity"

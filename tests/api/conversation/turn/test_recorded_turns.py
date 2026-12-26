@@ -1,10 +1,19 @@
-"""Replay messages with known roles through the readers and the state."""
+"""Replay known roles and check the planner's actual HTTP questions."""
 
+import asyncio
+import hashlib
 import json
+import os
+import re
+from collections import deque
 from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 import pytest
 
+from depositarai.api.conversation import engine
+from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import (
     committed_year,
@@ -13,7 +22,20 @@ from depositarai.api.conversation.turn.mentions import (
 )
 from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.wire.turn_plan import executed_plan
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import (
+    SearchState,
+    ShownRecord,
+    TurnRequest,
+)
+from depositarai.api.shared.config import Settings
+from depositarai.transport.http import HTTPRequest
+from tests.api.conversation.test_conversation_backend import OurModel, dispatch
+from tests.support.dataset_fixtures import (
+    IDS,
+    SHOWN_RECORDS,
+    ConversationFixture,
+    browse_bundle,
+)
 
 TURNS = [
     json.loads(line)
@@ -65,3 +87,112 @@ def test_a_recorded_turn_commits_the_same_search(turn):
     ] == []
     plan = executed_plan(previous, applied.state, turn["kind"])
     assert plan.apply(previous) == applied.state
+
+
+class RecordedModel:
+    """Compare each HTTP question before consuming its invented reply."""
+
+    def __init__(self, steps: list[dict[str, Any]], refresh: bool):
+        self.pending = deque(steps)
+        self.refresh = refresh
+
+    def send(self, request: HTTPRequest, **limits: Any):
+        if request.method == "GET":
+            return OurModel("").send(request, **limits)
+        assert request.method == "POST"
+        assert self.pending, "unexpected planner request"
+        step = self.pending[0]
+        assert request.body is not None
+        body = json.loads(request.body)
+        system, user = body["messages"]
+        assert [system["role"], user["role"]] == ["system", "user"]
+        assert user["content"] == json.dumps(
+            step["message"], ensure_ascii=False
+        )
+        assert body["format"] == step["schema"]
+        if "correction" in step:
+            assert system["content"].endswith("".join(step["correction"]))
+        digest = hashlib.sha256(system["content"].encode()).hexdigest()
+        if self.refresh:
+            step["prompt_sha256"] = digest
+        assert digest == step["prompt_sha256"]
+        self.pending.popleft()
+        return OurModel(json.dumps(step["reply"])).send(request, **limits)
+
+
+def _replay(case: dict[str, Any], tmp_path: Path, refresh: bool):
+    model = RecordedModel(case["steps"], refresh)
+    backend = ConversationFixture()
+    call = backend.call
+
+    async def answer(operation: str, payload: dict[str, Any], timeout: float):
+        if operation == "conversation_plan":
+            return dispatch(operation, payload, model)
+        return await call(operation, payload, timeout)
+
+    shown = case.get("shown", {})
+    records = [
+        ShownRecord(rank=int(rank), dataset_id=key, title=title)
+        for (rank, title), key in zip(shown.items(), IDS, strict=False)
+    ]
+    settings = Settings("a" * 40, "b" * 64, tmp_path, tmp_path / "key")
+    previous = SearchState.model_validate(case["before"])
+    request = TurnRequest(query=case["query"], state=previous, context=NOW)
+    with (
+        patch.object(backend, "call", answer),
+        patch(SHOWN_RECORDS, return_value=records),
+        patch(
+            "depositarai.api.conversation.catalog_answers.evidence",
+            return_value=None,
+        ),
+        patch(
+            "depositarai.api.conversation.execute.periods.sealed_bundle",
+            return_value=browse_bundle(),
+        ),
+        patch.object(engine, "apply_roles", wraps=apply_roles) as commit,
+    ):
+        result = asyncio.run(
+            ConversationEngine(settings, backend).turn(request, "recorded")
+        )
+    assert not model.pending, "unused planner reply"
+    assert result.state == SearchState.model_validate(case["expected"])
+    assert result.plan is not None
+    if "record_rank" in case:
+        assert result.plan.record_rank == case["record_rank"]
+        commit.assert_not_called()
+    else:
+        assert result.status == "ok"
+        commit.assert_called_once()
+        assert result.plan.apply(previous) == result.state
+        assert [op for op, _, _ in backend.calls].count("retrieve") == 1
+
+
+def _write_digests(path: Path, original: str, cases: list[dict[str, Any]]):
+    """Change only the digest of each request, in the order it was asked."""
+    digests = iter(
+        step["prompt_sha256"] for case in cases for step in case["steps"]
+    )
+    updated = re.sub(
+        r'("prompt_sha256":\s*")[0-9a-f]{64}"',
+        lambda match: match[1] + next(digests) + '"',
+        original,
+    )
+    assert next(digests, None) is None
+    if updated != original:
+        path.write_text(updated)
+
+
+def test_recorded_planner_requests_and_replies(tmp_path: Path):
+    """Only a run of the real model tells whether its answers are still right.
+
+    After an intended prompt change, run this test with
+    REFRESH_PLANNER_DIGESTS=1 and review the changed digests in git diff.
+    """
+    path = Path(__file__).parents[3] / "fixtures" / "planner-turns.json"
+    original = path.read_text()
+    cases = json.loads(original)
+    refresh = os.getenv("REFRESH_PLANNER_DIGESTS") == "1"
+    for case in cases:
+        _replay(case, tmp_path, refresh)
+    if refresh:
+        _write_digests(path, original, cases)

@@ -1,12 +1,15 @@
 import json
+import tempfile
 import unittest
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from depositarai.api.conversation import engine
+from depositarai import eligibility
+from depositarai.api.conversation import catalog_answers, engine
 from depositarai.api.conversation.catalog_answers import (
     Resource,
     filename_version,
@@ -21,6 +24,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.config import Settings
@@ -32,9 +36,12 @@ from tests.support.dataset_fixtures import (
     PLAN,
     REFUSAL_CALLS,
     ConversationFixture,
+    browse_bundle,
+    evidence_document,
     formats,
     result,
 )
+from tests.support.dataset_fixtures import resource as format_evidence
 
 KAOHSIUNG = "64000"
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))
@@ -87,13 +94,21 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             ],
             IDS[1]: [resource(2, "鳥類圖板", "PNG")],
         }
-        bundle = self.start_patch(
+        self.sealed = self.start_patch(
             "depositarai.api.conversation.catalog_answers.sealed_bundle"
         )
-        self.bundle = bundle.return_value = SimpleNamespace(
+        self.bundle = self.sealed.return_value = SimpleNamespace(
             documents=self.docs,
+            by_id={row["dataset_id"]: row for row in self.docs},
             condition_metadata={
-                row["dataset_id"]: {"title": row["title"]} for row in self.docs
+                row["dataset_id"]: {
+                    "title": row["title"],
+                    "resource_evidence": [
+                        format_evidence(item["url"], item["format"])
+                        for item in self.resources[row["dataset_id"]]
+                    ],
+                }
+                for row in self.docs
             },
         )
         corpus = self.start_patch(
@@ -600,6 +615,187 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             "conversation_catalog_answer",
             [op for op, *_ in self.backend.calls],
         )
+
+    async def test_csv_links_survive_a_year_change_and_load_more(self):
+        self.backend.plan = {**PLAN, "topic": "河口監測"}
+        first = await self.engine.turn(
+            TurnRequest(query="河口監測 CSV"), "test"
+        )
+        self.backend.plan = {"kind": "refine"}
+        for query in ("2024 only", "只要 2024 年"):
+            with self.subTest(query):
+                reply = await self.engine.turn(
+                    TurnRequest(query=query, state=first.state), "test"
+                )
+                self.assertEqual(["CSV"], reply.state.formats.include)
+                self.assertEqual("2024", reply.state.time.start)
+                more = ConditionEditRequest(
+                    edit={"op": "repeat"},
+                    state=reply.state,
+                    retrieval_text=reply.retrieval_text,
+                    previous_message=query,
+                )
+                longer = await self.engine.turn(more, "test")
+                for page in (reply, longer):
+                    self.assertEqual(["測站點位"], self.link_names(page))
+
+    @staticmethod
+    def link_names(reply: TurnResponse):
+        assert reply.search is not None
+        return [
+            link.name
+            for card in reply.search.cards
+            for link in card.matched_resources
+        ]
+
+    async def test_filter_row_links_only_an_included_format(self):
+        for value, expected in (
+            (
+                {"group": "formats_include", "values": ["CSV"], "mode": "any"},
+                ["測站點位"],
+            ),
+            ({"group": "formats_exclude", "values": ["CSV"]}, []),
+        ):
+            with self.subTest(value):
+                request = ConditionEditRequest(
+                    edit={"op": "add", "value": value},
+                    state={"topic": "河口監測"},
+                )
+                reply = await self.engine.turn(request, "test")
+                self.assertEqual("ok", reply.status)
+                self.assertEqual(expected, self.link_names(reply))
+
+    def csv_browse(self):
+        bundle = self.sealed.return_value = browse_bundle()
+        self.start_patch(
+            "depositarai.api.conversation.execute.periods.sealed_bundle"
+        ).return_value = bundle
+        self.metadata[IDS[2]] = {
+            "resources": [resource(3, "潮位", "CSV")],
+        }
+        bundle.condition_metadata[IDS[2]] = evidence_document(
+            format_evidence(declared="CSV")
+        )
+        return ConditionEditRequest(
+            edit={"op": "repeat"},
+            state={"browse": True, "formats": formats(["CSV"])},
+        )
+
+    async def test_browsing_by_format_links_the_matching_file(self):
+        request = self.csv_browse()
+        reply = await self.engine.turn(request, "test")
+        (card,) = reply.search.cards
+        self.assertEqual(
+            ["潮位"], [link.name for link in card.matched_resources]
+        )
+
+    async def test_withdrawal_during_link_lookup_fails_the_search(self):
+        browse = self.csv_browse()
+        ranked = ConditionEditRequest(
+            edit={"op": "repeat"},
+            state={"topic": "河口監測", "formats": formats(["CSV"])},
+        )
+        for request, key in ((browse, IDS[2]), (ranked, IDS[1])):
+            with self.subTest(key=key):
+                if request is ranked:
+                    self.sealed.return_value = self.bundle
+                entry = {
+                    "evidence": "manual",
+                    "observed_at": "2026-01-01T00:00:00Z",
+                }
+                await self.check_link_race(
+                    request,
+                    key,
+                    eligibility.encode(2, {key: entry}),
+                    after_lookup=False,
+                )
+
+    async def test_unreadable_withdrawals_after_link_lookup_fail_search(self):
+        await self.check_link_race(
+            self.csv_browse(), IDS[2], b"invalid", after_lookup=True
+        )
+
+    async def check_link_race(
+        self,
+        request: ConditionEditRequest,
+        key: str,
+        replacement: bytes,
+        *,
+        after_lookup: bool,
+    ):
+        lookup = catalog_answers.resource_links
+        with tempfile.TemporaryDirectory() as root:
+            settings = replace(SETTINGS, eligibility_root=Path(root))
+            service = ConversationEngine(settings, self.backend)
+            path = Path(root) / eligibility.FILE_NAME
+            path.write_bytes(eligibility.encode(1, {}))
+            first = await service.turn(request, "test")
+            self.assertEqual("ok", first.status)
+            self.assertIn(
+                key, [card.dataset_id for card in first.search.cards]
+            )
+
+            def change_list(*args: Any):
+                if not after_lookup:
+                    path.write_bytes(replacement)
+                links = lookup(*args)
+                if after_lookup:
+                    path.write_bytes(replacement)
+                return links
+
+            with patch.object(catalog_answers, "resource_links", change_list):
+                reply = await service.turn(request, "test")
+            self.assertEqual("unavailable", reply.status)
+            self.assertIsNone(reply.search)
+
+    async def test_csv_links_follow_evidence_on_browse_and_year_edit(self):
+        request = self.csv_browse()
+        wrong = "https://example.test/wrong.pdf"
+        right = "https://example.test/right.csv"
+        self.metadata[IDS[2]]["resources"] = [
+            resource(3, "wrong", "CSV", url=wrong),
+            resource(4, "right", "", url=right),
+        ]
+        self.sealed.return_value.condition_metadata[IDS[2]] = (
+            evidence_document(
+                format_evidence(wrong, "CSV", "PDF"),
+                format_evidence(right),
+                start="2020",
+                end="2025",
+            )
+        )
+        first = await self.engine.turn(request, "test")
+        edit = ConditionEditRequest(
+            edit={
+                "op": "add",
+                "value": {
+                    "group": "time",
+                    "start_year": 2024,
+                    "end_year": 2024,
+                },
+            },
+            state=first.state,
+        )
+        changed = await self.engine.turn(edit, "test")
+        for reply in (first, changed):
+            with self.subTest(state=reply.state):
+                self.assertEqual("ok", reply.status)
+                (card,) = reply.search.cards
+                self.assertEqual("match", card.condition_parts["formats"])
+                self.assertEqual(["right"], self.link_names(reply))
+
+    async def test_multiple_formats_need_one_named_in_the_message(self):
+        state = {
+            "topic": "河口監測",
+            "formats": formats(["CSV", "PDF"]),
+        }
+        self.backend.plan = {"kind": "refine"}
+        for query, expected in (("2024 only", []), ("CSV", ["測站點位"])):
+            with self.subTest(query):
+                reply = await self.engine.turn(
+                    TurnRequest(query=query, state=state), "test"
+                )
+                self.assertEqual(expected, self.link_names(reply))
 
     async def test_commit_remembers_catalog_question_and_focused_record(self):
         session = Session(

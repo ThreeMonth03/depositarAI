@@ -5,6 +5,7 @@ import { siteHref } from "../site-chrome";
 import { english as ofAgents } from "./agents";
 import { english as browser } from "./browser";
 import { consent as consents } from "./consent";
+import { english as countries } from "./countries";
 import type { Facts, Service } from "./facts";
 import { atEntry, counted, ifShared, onlyForAgents, providers } from "./facts";
 import type { Texts } from "./outline";
@@ -40,7 +41,7 @@ const records = (facts: Facts) => ({
   heading: "Search records",
   content: (
     <>
-      {account(facts.keepsAddresses)}
+      {account(facts)}
       {maskedInShort(facts.keepsOriginals)}
       <p>
         While a search is active, the server also holds the original words of
@@ -56,9 +57,11 @@ const records = (facts: Facts) => ({
   ),
 });
 
-function account(keepsAddresses: Facts["keepsAddresses"]) {
-  const recorded =
-    "We record your questions, the filters that you change, the datasets that you open and your feedback, in order to improve the search.";
+function account({ keepsAddresses, features }: Facts) {
+  const summary = features.ai_summary
+    ? " what happened to the AI summary,"
+    : "";
+  const recorded = `We record your questions, the filters that you change,${summary} the datasets that you open and your feedback, in order to improve the search.`;
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -509,15 +512,16 @@ function sentRow({ services, modelsKnown }: Facts): ReactNode[] {
   ];
 }
 
-const searchEvents = ({ keepsOriginals, days }: Facts) => ({
+const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
   id: "search-events",
   heading: "Searches, clicks and feedback",
   content: (
     <>
       <p>
         The site adds a record each time you ask a question, change a filter,
-        open a result or give feedback. We use the records to study how good the
-        search is.
+        open a result or give feedback.
+        {features.ai_summary &&
+          " It also adds one when the page asks for an AI summary."}
       </p>
       {masked(keepsOriginals)}
       <Details label="What is recorded, and where">
@@ -526,8 +530,9 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
           rows={[
             [
               "You ask a question or change a filter",
-              "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
+              "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
             ],
+            ...(features.ai_summary ? [summaryRecord] : []),
             [
               "You open a result or give feedback",
               "The time; whether you opened a result, rated the answer as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback",
@@ -549,6 +554,15 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
     </>
   ),
 });
+
+const summaryRecord: ReactNode[] = [
+  "The page asks for an AI summary",
+  <span data-promise="summary-record">
+    The IDs of the request, the search and the turn, which link the summary to
+    your search; the outcome; how many sentences were kept, replaced with facts
+    about the dataset or dropped, and why
+  </span>,
+];
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
@@ -910,7 +924,9 @@ const metrics = ({ days, features }: Facts) => ({
           There are also counts of outcomes, refusals, requests for
           clarification, later questions, filters by place and records that
           could not be written, and the share of searches with no results or
-          only weak ones.
+          only weak ones. The site also counts why it planned a search again.
+          {features.ai_summary &&
+            " Requests for an AI summary are counted by their outcome."}
           {features.public_entry &&
             " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
         </p>
@@ -924,48 +940,6 @@ const metrics = ({ days, features }: Facts) => ({
           . The dashboard keeps notes about events for up to{" "}
           <Limit name="dashboardNoteDays" /> and the history of alerts for{" "}
           <Limit name="alarmRecordDays" />.
-        </p>
-      </Details>
-    </>
-  ),
-});
-
-const countries = ({ countsCountries, keepsAddresses }: Facts) => ({
-  id: "country-counts",
-  heading: "Country or region counts",
-  content: (
-    <>
-      {countsCountries === undefined ? (
-        <p data-promise="country-counts-unknown">
-          We can’t show at the moment whether the site counts from which
-          countries or regions requests come. If it does, an internal service
-          looks up the IP address in a database of our own, and the count has
-          only the number of requests for each place.
-        </p>
-      ) : keepsAddresses === false ? (
-        <p data-promise="country-totals-only">
-          The site counts from which countries or regions requests come. An
-          internal service looks up the IP address in a database of our own,
-          adds one to the count and then discards the address. Only the number
-          of requests for each place is kept.
-        </p>
-      ) : (
-        <p data-promise="country-totals-beside-addresses">
-          The site counts from which countries or regions requests come. An
-          internal service looks up the IP address in a database of our own. The
-          count has only the number of requests for each place, but the address
-          itself stays in the <a href="#access-logs">connection logs</a>.
-        </p>
-      )}
-      <Details label="Which requests count">
-        <p>
-          {keepsAddresses === false
-            ? "For requests from private networks, only a fixed mark is sent, and automatic"
-            : "Automatic"}{" "}
-          health checks aren’t counted. Requests without a known place are
-          counted as “private or unknown”. Of the requests that were too fast,
-          beyond a limit or blocked, only a sample is counted, so the numbers
-          can’t tell how many visitors there were.
         </p>
       </Details>
     </>

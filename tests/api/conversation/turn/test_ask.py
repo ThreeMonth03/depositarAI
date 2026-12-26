@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     DOUBTED,
     EVERY_DATASET,
@@ -536,7 +537,14 @@ def test_many_refinements_stop_at_the_longest_search():
         # The message drops the subject in force without naming it.
         ("改找石虎", "石虎", "new_search"),
         ("any otters?", "otters", "new_search"),
+        ("otters", "otters", "new_search"),
+        ("先不找水位了，改看溪流昆蟲", "溪流昆蟲", "new_search"),
+        ("Switch over to otters", "otters", "new_search"),
+        ("Unrelated: otters", "otters", "new_search"),
         # The user corrects the subject in force.
+        ("I meant otters", "otters", "refine"),
+        ("不是，石虎", "石虎", "refine"),
+        ("Same filters, find otters", "otters", "refine"),
         ("頭翁類都要", "頭翁類", "refine"),
         ("不是白頭翁，是烏頭翁", "烏頭翁", "refine"),
         ("打錯了，白頭翁應該是夜鷺", "夜鷺", "refine"),
@@ -546,6 +554,107 @@ def test_another_subject_starts_a_new_search(query, topic, kind):
     state = SearchState(topic="白頭翁")
     reply = replied(query, state, {}, kind=REPLACE, roles={}, topic=topic)
     assert (reply.kind, reply.topic) == (kind, topic)
+
+
+@pytest.mark.parametrize(
+    ("query", "topic", "roles", "kind"),
+    [
+        ("search for otters instead", "otters", [], "new_search"),
+        (
+            "search for otters instead, PDF only",
+            "otters",
+            ["only"],
+            "new_search",
+        ),
+        ("I meant otters, PDF only", "otters", ["only"], "refine"),
+        ("改找水獺，只要 PDF", "水獺", ["only"], "new_search"),
+        ("我說的是水獺，只要 PDF", "水獺", ["only"], "refine"),
+        ("CSV imports, PDF only", "imports", ["topic", "only"], "refine"),
+        (
+            "PDF readers, PDF only",
+            "PDF readers",
+            ["topic", "only"],
+            "new_search",
+        ),
+    ],
+)
+def test_a_filter_beside_a_switch_or_correction(query, topic, roles, kind):
+    state = SearchState(topic="bus stops")
+    reply = replied(query, state, {}, kind=REPLACE, roles=roles, topic=topic)
+    assert reply.kind == kind
+
+
+@pytest.mark.parametrize(
+    ("old", "query", "kind", "topic", "expected"),
+    [
+        (
+            "bus stops",
+            "no, I meant train stations",
+            "replace",
+            "train stations",
+            "train stations",
+        ),
+        (
+            "bus stops",
+            "I meant train stations, not bus stops",
+            "replace",
+            "train stations",
+            "train stations",
+        ),
+        (
+            "bus stops",
+            "typhoon tracks",
+            "new_search",
+            "typhoon tracks",
+            "typhoon tracks",
+        ),
+        (
+            "bus stops",
+            "Only the sheltered ones",
+            "refine",
+            "sheltered",
+            "bus stops sheltered",
+        ),
+        (
+            "bus stops",
+            "That's not what I wanted",
+            "clarify",
+            None,
+            "bus stops",
+        ),
+        ("公車停靠點", "不是，我說的是火車站", "replace", "火車站", "火車站"),
+        (
+            "公車停靠點",
+            "我要找火車站，不是公車停靠點",
+            "replace",
+            "火車站",
+            "火車站",
+        ),
+        ("公車停靠點", "颱風路徑", "new_search", "颱風路徑", "颱風路徑"),
+        (
+            "公車停靠點",
+            "只看有遮雨棚的",
+            "refine",
+            "有遮雨棚",
+            "公車停靠點 有遮雨棚",
+        ),
+        ("公車停靠點", "這不是我要的", "clarify", None, "公車停靠點"),
+    ],
+)
+def test_subject_changes_with_filters_in_force(
+    old, query, kind, topic, expected
+):
+    before = SearchState(
+        topic=old,
+        place="prefer:67000",
+        time={"start": "2023", "end": "2023"},
+        formats={"include": ["CSV"]},
+    )
+    reply = replied(query, before, {}, kind=kind, topic=topic, roles={})
+    applied = apply_roles(before, (), reply.roles, reply.topic, reply.kind)
+    base = SearchState() if kind == "new_search" else before
+    assert applied.state == base.updated({"topic": expected})
+    assert applied.needs_topic == (kind == "clarify")
 
 
 def test_a_correction_may_name_a_part_of_the_subject_in_force():

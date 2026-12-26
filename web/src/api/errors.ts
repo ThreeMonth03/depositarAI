@@ -141,8 +141,7 @@ export function classifySearchError(
         if (error.code === "quota_exceeded")
           return {
             recovery: "retry",
-            message: (m) =>
-              m.newSearchQuota + m.retryHint(error.retryAfterSeconds),
+            message: (m) => m.newSearchQuota(error.retryAfterSeconds),
           };
         if (error.code === "session_capacity")
           return {
@@ -157,7 +156,7 @@ export function classifySearchError(
         if (error.code === "rate_limited")
           return {
             recovery: "retry",
-            message: (m) => m.rateLimit + m.retryHint(error.retryAfterSeconds),
+            message: (m) => m.rateLimit(error.retryAfterSeconds),
           };
         return {
           recovery: "retry",

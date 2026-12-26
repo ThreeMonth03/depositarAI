@@ -10,7 +10,7 @@ from typing import Any, cast
 
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
-from depositarai.quality import contract, evaluator
+from depositarai.quality import comparison, contract, evaluator
 from depositarai.quality.capture import expected_manifest
 from depositarai.serialization import strict_json
 
@@ -25,15 +25,57 @@ def read_input(path: Path) -> object:
     return cast(object, strict_json(raw))
 
 
+def _report(
+    input_path: Path | None,
+    candidate_path: Path | None,
+    plan_path: Path | None,
+    bundle_path: Path | None,
+    manifest: str | None,
+) -> dict[str, Any]:
+    plan = (
+        contract.validate_cases(read_input(plan_path))
+        if plan_path is not None
+        else None
+    )
+    if input_path is None:
+        checked_plan = cast(dict[str, Any], plan)
+        return {
+            "schema_version": 1,
+            "status": "plan_valid",
+            "plan_sha256": contract.plan_digest(checked_plan),
+            "case_count": len(checked_plan["cases"]),
+            "turn_count": sum(
+                len(case["turns"]) for case in checked_plan["cases"]
+            ),
+        }
+    capture = read_input(input_path)
+    if candidate_path is not None:
+        return comparison.compare(
+            capture, read_input(candidate_path), cast(dict[str, Any], plan)
+        )
+    bundle = (
+        CatalogBundle.load(
+            bundle_path, expected_manifest_sha256=cast(str, manifest)
+        )
+        if bundle_path is not None
+        else None
+    )
+    return evaluator.evaluate(capture, plan, bundle=bundle)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path)
+    parser.add_argument(
+        "--compare", type=Path, help="compare this capture with --input"
+    )
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--expected-manifest-sha256")
     parser.add_argument("--manifest", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     input_path: Path | None = args.input
+    candidate_path: Path | None = args.compare
     plan_path: Path | None = args.plan
     bundle_path: Path | None = args.bundle
     manifest = expected_manifest(parser, args)
@@ -43,35 +85,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if input_path is None and plan_path is None:
         parser.error("provide --input or --plan")
+    if candidate_path is not None and (
+        input_path is None or plan_path is None or bundle_path is not None
+    ):
+        parser.error("--compare requires --input and --plan without --bundle")
     try:
-        plan: dict[str, Any] | None = (
-            contract.validate_cases(read_input(plan_path))
-            if plan_path is not None
-            else None
+        report = _report(
+            input_path, candidate_path, plan_path, bundle_path, manifest
         )
-        report: dict[str, Any]
-        if input_path is None:
-            checked_plan = cast(dict[str, Any], plan)
-            report = {
-                "schema_version": 1,
-                "status": "plan_valid",
-                "plan_sha256": contract.plan_digest(checked_plan),
-                "case_count": len(checked_plan["cases"]),
-                "turn_count": sum(
-                    len(case["turns"]) for case in checked_plan["cases"]
-                ),
-            }
-        else:
-            bundle = (
-                CatalogBundle.load(
-                    bundle_path, expected_manifest_sha256=cast(str, manifest)
-                )
-                if bundle_path is not None
-                else None
-            )
-            report = evaluator.evaluate(
-                read_input(input_path), plan, bundle=bundle
-            )
     except (
         BundleError,
         OSError,
@@ -88,4 +109,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
-    return 0 if report["status"] in {"passed", "plan_valid"} else 1
+    if report.get("verdict") == "loss":
+        return 1
+    return 0 if report["status"] in {"passed", "plan_valid", "compared"} else 1

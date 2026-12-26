@@ -15,9 +15,9 @@ from depositarai.api.shared.backend import (
     LocalBackend,
 )
 from depositarai.api.shared.backend_contract import CallDeadline
+from depositarai.api.shared.model_calls import ModelCalls, planner_attempt
 from depositarai.api.shared.model_slots import (
     ModelSlots,
-    _unconfirmed_hold_seconds,
     held_model,
     model_caller,
     send_model,
@@ -36,10 +36,36 @@ ROLES = {
 }
 
 
-def test_missing_body_keeps_the_conservative_hold():
-    maximum = b'{"options":{"num_predict":2048}}'
-    assert _unconfirmed_hold_seconds("answer", None) == (
-        _unconfirmed_hold_seconds("answer", maximum)
+@pytest.mark.parametrize(
+    ("role", "headers", "body", "hold"),
+    [
+        ("answer", (("Content-Length", "99"),), b'{"done":true}', 2078),
+        ("answer", (), b'{"done":false}', 2078),
+        ("summary", (), b'{"done":false}', 2078),
+        ("rerank", (), b"{}", 0),
+    ],
+)
+def test_only_a_terminal_reply_releases_the_slot(
+    monkeypatch, caplog, role, headers, body, hold
+):
+    request = HTTPRequest("POST", "https://example.test/api/chat", ())
+    reply = HTTPResponse(200, headers, body, request.url)
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        return Mock(send=Mock(return_value=reply))
+
+    monkeypatch.setattr(
+        "depositarai.api.shared.model_slots.UrllibTransport", transport
+    )
+    result = ModelSlots(turns=2).exchange(
+        role, request, timeout=5, max_bytes=1024, deadline=CallDeadline(5)
+    )
+    assert result == reply
+    assert caplog.messages == (
+        [f"model_completion_unconfirmed role={role} hold_seconds={hold}"]
+        if hold
+        else []
     )
 
 
@@ -168,6 +194,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         self.backend = FakeRunnerBackend(scope_slots=1, answer_slots=1)
         self.runners = FakeRunners()
         self.requests = []
+        self.calls = ModelCalls()
         self.addAsyncCleanup(self.drain)
         self.enterContext(
             patch(
@@ -184,7 +211,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         self.runners.add((operation, caller))
 
         async def run():
-            with model_caller(caller, network):
+            with model_caller(network, self.calls):
                 return await self.backend.call(
                     operation, {"caller": caller}, timeout
                 )
@@ -222,7 +249,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
             self.runners.add((operation, "a"), (operation, "b"))
 
         async def turn(caller):
-            with model_caller(caller, caller):
+            with model_caller(caller):
                 async with line.claim(caller, caller):
                     for operation in operations:
                         await self.backend.call(
@@ -367,11 +394,9 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         await success
 
     async def test_two_answer_slots_share_capacity_across_operations(self):
-        records = []
         self.backend = FakeRunnerBackend(
             scope_slots=1,
             answer_slots=2,
-            observe_model=lambda *record: records.append(record),
         )
         plan = self.launch("conversation_plan", "plan")
         await self.runners.started("conversation_plan", "plan")
@@ -384,11 +409,70 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         await self.runners.started("conversation_plan", "retry")
         self.runners.finish_all()
         await asyncio.wait_for(asyncio.gather(plan, overview, retry), 2)
+        totals = self.calls.snapshot()["answer"]
+        self.assertEqual(3, totals["attempts"])
+        self.assertIsNotNone(totals["queue_ms"])
+        self.assertIsNotNone(totals["service_ms"])
+
+    def test_a_failed_wait_counts_without_inventing_service_time(self):
+        slots = ModelSlots()
+        request = HTTPRequest("POST", "http://scope.test/", (), b"{}")
+        deadline = CallDeadline(5)
+        with (
+            model_caller(None, self.calls),
+            patch.object(
+                slots._slots["scope"], "claim", side_effect=BackendTimeout
+            ),
+            patch("depositarai.api.shared.model_slots.time") as clock,
+        ):
+            clock.monotonic.side_effect = [1, 1.125]
+            with self.assertRaises(BackendTimeout):
+                slots.exchange(
+                    "scope",
+                    request,
+                    timeout=2,
+                    max_bytes=32,
+                    deadline=deadline,
+                )
         self.assertEqual(
-            {("plan", "answer"), ("summary", "answer"), ("retry", "answer")},
-            {(caller, role) for caller, role, _, _ in records},
+            self.calls.snapshot()["scope"],
+            {"attempts": 1, "queue_ms": 125, "service_ms": None},
         )
-        self.assertTrue(all(q >= 0 and s >= 0 for _, _, q, s in records))
+
+    def test_two_plans_add_only_their_own_wait_and_service(self):
+        slots = ModelSlots()
+        request = HTTPRequest("POST", "http://answer.test/", (), b"{}")
+        deadline = CallDeadline(5)
+        with (
+            model_caller(None, self.calls),
+            patch("depositarai.api.shared.model_slots._exchange"),
+            patch("depositarai.api.shared.model_slots.time") as clock,
+        ):
+            clock.monotonic.side_effect = [1, 1.1, 1.25, 2, 3, 3.1, 3.5, 4.5]
+            for reason in (None, "unreadable reply"):
+                with planner_attempt(reason):
+                    slots.exchange(
+                        "answer",
+                        request,
+                        timeout=2,
+                        max_bytes=32,
+                        deadline=deadline,
+                    )
+        self.assertEqual(
+            {"planner": {"attempts": 2, "queue_ms": 750, "service_ms": 1750}},
+            self.calls.snapshot(),
+        )
+
+    def test_missing_planner_measurements_stay_unknown(self):
+        with model_caller(None, self.calls):
+            with planner_attempt(None):
+                self.calls.finish("planner", 2, 5)
+            with planner_attempt("unreadable reply"):
+                pass
+        self.assertEqual(
+            self.calls.snapshot()["planner"],
+            {"attempts": 2, "queue_ms": None, "service_ms": None},
+        )
 
     async def test_overlapping_turns_get_five_more_seconds_to_drain(self):
         request = HTTPRequest("POST", "http://scope.test/", (), b"{}")

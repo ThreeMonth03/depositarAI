@@ -11,9 +11,12 @@ from unittest.mock import Mock, patch
 
 import httpx
 
+from depositarai.api.conversation.app import Overview
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.overview import ask as overview
+from depositarai.api.conversation.overview.sentences import checked_sentences
 from depositarai.api.conversation.wire.public_replies import (
+    OVERVIEW_COUNTS_HEADER,
     OverviewRequest,
     OverviewResponse,
 )
@@ -21,11 +24,19 @@ from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.config import Settings
+from depositarai.http_server.app_events import AppEventSink, OverviewEvent
 from depositarai.reranker.contract import rank_scores
-from depositarai.website_backend.app import create_app, problem
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.boundary import problem
+from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Session, Sessions
 from depositarai.website_backend.turn import admitted_overview
-from depositarai.website_backend.upstream import Upstream, UpstreamError
+from depositarai.website_backend.upstream import (
+    Upstream,
+    UpstreamError,
+    _overview_counts,
+)
+from tests.api.conversation.test_overview import dataset
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     IDS,
@@ -122,6 +133,7 @@ class LandUseFixture(ScoredFixture):
                 row.update(document)
             self.bundle = SimpleNamespace(
                 documents=value["results"][:2],
+                by_id={row["dataset_id"]: row for row in value["results"][:2]},
                 condition_metadata={
                     IDS[0]: condition_document("2026-01", "2026-10"),
                     IDS[1]: condition_document(),
@@ -138,6 +150,15 @@ class LandUseFixture(ScoredFixture):
 
 class OverviewRoundTripTests(unittest.TestCase):
     def test_land_use_summary_states_the_confirmed_record(self):
+        for has_header in (True, False):
+            with self.subTest(has_header=has_header):
+                self.check_land_use_summary(has_header)
+
+    def check_land_use_summary(self, has_header):
+        async def previous_api(response):
+            if not has_header:
+                response.headers.pop(OVERVIEW_COUNTS_HEADER, None)
+
         with tempfile.TemporaryDirectory() as temporary:
             key = Path(temporary) / "key"
             key.write_text(KEY + "\n")
@@ -157,10 +178,16 @@ class OverviewRoundTripTests(unittest.TestCase):
                 ).json()["token"]
                 headers["Authorization"] = "Bearer " + token
                 transport = httpx.ASGITransport(app=api)
-                with patch(
-                    "depositarai.website_backend.upstream.httpx.AsyncClient",
-                    side_effect=lambda **options: async_client(
-                        transport=transport, **options
+                with (
+                    patch.object(AppEventSink, "submit") as submit,
+                    patch.object(
+                        httpx,
+                        "AsyncClient",
+                        side_effect=lambda **options: async_client(
+                            transport=transport,
+                            event_hooks={"response": [previous_api]},
+                            **options,
+                        ),
                     ),
                 ):
                     turn = client.post(
@@ -183,9 +210,6 @@ class OverviewRoundTripTests(unittest.TestCase):
                             "sealed_bundle",
                             return_value=backend.bundle,
                         ),
-                        self.assertLogs(
-                            "uvicorn.error.overview", level="INFO"
-                        ) as logs,
                     ):
                         reply = client.post(
                             "/api/overview",
@@ -193,8 +217,23 @@ class OverviewRoundTripTests(unittest.TestCase):
                             headers=headers,
                         )
         self.assertEqual(200, reply.status_code, reply.text)
-        validation = json.loads(logs.records[0].getMessage())
-        self.assertEqual({"invalid_text": 1}, validation["removed_by_reason"])
+        rows = [call.args[0].fields(True) for call in submit.call_args_list]
+        (summary,) = [r for r in rows if r["event"] == "overview"]
+        (search,) = [
+            r for r in rows if r["event"] == "turn" and r["turn_version"] == 1
+        ]
+        self.assertEqual(search["session_id"], summary["session_id"])
+        self.assertEqual(1, summary["turn_version"])
+        self.assertEqual(reply.headers["X-Request-ID"], summary["request_id"])
+        self.assertEqual("shown", summary["outcome"])
+        if has_header:
+            self.assertEqual(
+                {"kept": 1, "metadata_fallback": 1, "invalid_text": 1},
+                summary["sentence_counts"],
+            )
+        else:
+            self.assertIsNone(summary["sentence_counts"])
+        self.assertNotIn("question_raw", summary)
         self.assertEqual(
             {
                 "status": "ok",
@@ -305,7 +344,9 @@ class WebOverviewTests(unittest.TestCase):
             ],
             self.upstream.overviews,
         )
-        again = self.overview()
+        with patch.object(AppEventSink, "submit") as submit:
+            again = self.overview()
+        submit.assert_not_called()
         self.assertEqual(409, again.status_code)
         self.assertEqual("overview_unavailable", again.json()["error"]["code"])
         self.assertEqual(1, len(self.upstream.overviews))
@@ -653,6 +694,203 @@ class WebOverviewTests(unittest.TestCase):
 
 
 class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_new_turn_while_waiting_stops_the_old_summary(self):
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                await self.check_new_turn_while_waiting(shared)
+
+    async def test_a_reset_while_waiting_is_no_failure(self):
+        await self.check_new_turn_while_waiting(False, reset=True)
+
+    async def check_new_turn_while_waiting(self, shared, *, reset=False):
+        request = OverviewRequest(
+            query="Coastal surveys",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        session = self.pending(request)
+        upstream = OverviewUpstream(None)
+        store = (
+            RedisSessions("example.test", "fixture") if shared else Sessions()
+        )
+        self.addAsyncCleanup(store.close)
+        token = "a" * 43
+        latest = replace(session, overview=None)
+        if shared:
+            self.enterContext(
+                patch.object(store, "_load", return_value=(b"old", session))
+            )
+            self.enterContext(
+                patch.object(store, "_update", return_value=True)
+            )
+            self.enterContext(
+                patch.object(
+                    store,
+                    "_load_turn",
+                    return_value=(b"new", latest, None, None),
+                )
+            )
+        else:
+            session.expires = store.clock() + 60
+            store.items[token] = session
+            latest = session
+
+        app = create_app(SETTINGS, upstream, store)
+        transport = httpx.ASGITransport(app=app)
+        headers = {"Origin": ORIGIN, "Authorization": "Bearer " + token}
+        line = FairQueue(1)
+        waiting = asyncio.Event()
+        acquire = line._acquire
+
+        async def queued(*args):
+            waiting.set()
+            await acquire(*args)
+
+        with (
+            patch.object(FairQueue, "claim", line.claim),
+            patch.object(line, "_acquire", queued),
+            patch.object(AppEventSink, "submit") as submit,
+        ):
+            async with httpx.AsyncClient(
+                transport=transport, base_url=ORIGIN, headers=headers
+            ) as client:
+                async with line.claim("other"):
+                    waiting.clear()
+                    pending = asyncio.create_task(
+                        client.post("/api/overview", json={"version": 1})
+                    )
+                    await asyncio.wait_for(waiting.wait(), 3)
+                    self.assertIsNone(session.overview)
+                    if reset:
+                        store.items.clear()
+                    else:
+                        latest.advance_turn()
+                        latest.overview_version = 2
+                        latest.overview = request
+                response = await pending
+        self.assertEqual(409, response.status_code)
+        self.assertEqual(
+            "overview_unavailable", response.json()["error"]["code"]
+        )
+        self.assertEqual([], upstream.overviews)
+        self.assertIs(None if reset else request, latest.overview)
+        (event,) = [
+            call.args[0].fields(False) for call in submit.call_args_list
+        ]
+        self.assertEqual("cancelled", event["outcome"])
+
+    async def test_a_withdrawal_while_waiting_asks_for_no_record(self):
+        session = self.pending(
+            OverviewRequest(
+                query="Coastal surveys",
+                catalog_manifest_sha256="b" * 64,
+                dataset_ids=IDS[:2],
+            )
+        )
+        session.capture_enabled = True
+        session.overview_trace = (1, 1, "r")
+        upstream, line, trace = OverviewUpstream(None), FairQueue(1), Mock()
+        async with line.claim("other"):
+            pending = asyncio.create_task(
+                admitted_overview(
+                    session,
+                    1,
+                    upstream,
+                    line,
+                    problem,
+                    OverviewEvent("r", "s", 1),
+                    trace=trace,
+                )
+            )
+            await asyncio.sleep(0)
+            self.assertIsNone(session.overview)
+            session.capture_enabled = False
+        await pending
+        self.assertEqual([{}], upstream.options)
+
+    async def test_cancellation_is_recorded_and_propagated(self):
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        upstream = OverviewUpstream(None)
+        upstream.overview_error = asyncio.CancelledError()
+        event = OverviewEvent("r", "s", 1)
+        with self.assertRaises(asyncio.CancelledError):
+            await admitted_overview(
+                self.pending(request),
+                1,
+                upstream,
+                FairQueue(1),
+                problem,
+                event,
+            )
+        self.assertEqual("cancelled", event.fields(False)["outcome"])
+
+    def test_wrong_language_survives_the_header_round_trip(self):
+        sentences, counts = checked_sentences(
+            [draft(1, "covers 綠島溪流的水溫")],
+            [dataset()],
+            "water",
+            english=True,
+        )
+        value = OverviewResponse(
+            status="ok", sentences=sentences, revision="b" * 40
+        )
+        value._sentence_counts = counts
+        response = Overview().respond(value)
+        self.assertEqual(
+            {"metadata_fallback": 1, "wrong_language": 1},
+            _overview_counts(response[OVERVIEW_COUNTS_HEADER]),
+        )
+        self.assertEqual(
+            {
+                "status": "ok",
+                "sentences": sentences,
+                "revision": "b" * 40,
+                "timing_ms": {},
+            },
+            response.data,
+        )
+
+    def test_untrusted_or_absent_counts_stay_unknown(self):
+        for header in (
+            None,
+            "broken",
+            '{"private":1}',
+            '{"kept":true}',
+            '{"kept":-1}',
+            '{"kept":65536}',
+            '{"kept":"text"}',
+            '{"kept":1' + " " * 256 + "}",
+        ):
+            self.assertIsNone(_overview_counts(header))
+        self.assertEqual({"kept": 1}, _overview_counts('{"kept":1}'))
+
+    async def test_summary_outcomes_do_not_need_the_new_header(self):
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        for status in ("none", "unavailable"):
+            upstream = OverviewUpstream(None)
+            upstream.sentences = OverviewResponse(
+                status=status, sentences=[], revision="b" * 40
+            )
+            event = OverviewEvent("r", "s", 1)
+            await admitted_overview(
+                self.pending(request),
+                1,
+                upstream,
+                FairQueue(1),
+                problem,
+                event,
+            )
+            self.assertEqual(status, event.outcome)
+            self.assertIsNone(event.sentence_counts)
+
     def pending(self, request, card_ids=None):
         return Session(
             0,
@@ -675,7 +913,12 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 session = self.pending(request, ids)
                 upstream = OverviewUpstream(None)
                 reply = await admitted_overview(
-                    session, 1, upstream, FairQueue(1), problem
+                    session,
+                    1,
+                    upstream,
+                    FairQueue(1),
+                    problem,
+                    OverviewEvent("r", "s", 1),
                 )
                 self.assertEqual(409, reply.status_code)
                 self.assertEqual([], upstream.overviews)
@@ -689,7 +932,12 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         session = self.pending(request, tuple(reversed(IDS[:2])))
         upstream = OverviewUpstream(None)
         reply = await admitted_overview(
-            session, 1, upstream, FairQueue(1), problem
+            session,
+            1,
+            upstream,
+            FairQueue(1),
+            problem,
+            OverviewEvent("r", "s", 1),
         )
         self.assertEqual(409, reply.status_code)
         self.assertEqual([], upstream.overviews)
@@ -704,11 +952,17 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream = OverviewUpstream(None)
         line = FairQueue(1, waiting=0)
         async with line.claim("other"):
-            busy = await admitted_overview(session, 1, upstream, line, problem)
+            event = OverviewEvent("r", "s", 1)
+            busy = await admitted_overview(
+                session, 1, upstream, line, problem, event
+            )
+            self.assertEqual("busy", event.outcome)
         self.assertEqual(429, busy.status_code)
         self.assertIs(request, session.overview)
         self.assertEqual([], upstream.overviews)
-        done = await admitted_overview(session, 1, upstream, line, problem)
+        done = await admitted_overview(
+            session, 1, upstream, line, problem, OverviewEvent("r", "s", 1)
+        )
         self.assertEqual(200, done.status_code)
         self.assertIsNone(session.overview)
 
@@ -737,6 +991,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 upstream,
                 line,
                 problem,
+                OverviewEvent("r", "s", 1),
                 client=name * 64,
                 network=network * 64,
             )
@@ -765,17 +1020,31 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         session = self.pending(request)
         upstream = OverviewUpstream(None)
         upstream.overview_error = UpstreamError(429, 5)
+        first = OverviewEvent("r", "s", 1)
         busy = await admitted_overview(
-            session, 1, upstream, FairQueue(1), problem
+            session,
+            1,
+            upstream,
+            FairQueue(1),
+            problem,
+            first,
         )
+        self.assertEqual("busy", first.outcome)
         self.assertEqual(429, busy.status_code)
         self.assertEqual("busy", busy.data["error"]["code"])
         self.assertEqual("5", busy.headers["Retry-After"])
         self.assertIs(request, session.overview)
         upstream.overview_error = None
+        second = OverviewEvent("r2", "s", 1)
         done = await admitted_overview(
-            session, 1, upstream, FairQueue(1), problem
+            session,
+            1,
+            upstream,
+            FairQueue(1),
+            problem,
+            second,
         )
+        self.assertEqual("shown", second.outcome)
         self.assertEqual(200, done.status_code)
         self.assertIsNone(session.overview)
 
@@ -792,7 +1061,14 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream.gate = asyncio.Event()
         upstream.overview_error = UpstreamError(429)
         pending = asyncio.create_task(
-            admitted_overview(session, 1, upstream, FairQueue(1), problem)
+            admitted_overview(
+                session,
+                1,
+                upstream,
+                FairQueue(1),
+                problem,
+                OverviewEvent("r", "s", 1),
+            )
         )
         await asyncio.sleep(0)
         self.assertIsNone(session.overview)

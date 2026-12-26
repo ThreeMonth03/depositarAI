@@ -5,6 +5,7 @@ from typing import Literal, get_args
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.query_text import checked_query
 
 from .notice_codes import FixedCode, coded
@@ -87,12 +88,31 @@ class OverviewSentence(StrictModel):
         return value
 
 
+OVERVIEW_COUNTS_HEADER = "X-Depositar-Overview-Counts"
+_SENTENCE_REASONS = frozenset(get_args(OverviewDecision))
+
+
+def sentence_counts(value: object):
+    """Accept only bounded counts from the optional internal header."""
+    if not isinstance(value, dict) or not value.keys() <= _SENTENCE_REASONS:
+        return None
+    if not all(type(n) is int and 0 < n <= 65535 for n in value.values()):
+        return None
+    return value
+
+
 class OverviewResponse(StrictModel):
+    _sentence_counts: dict[str, int] | None = PrivateAttr(default=None)
+
     _stage_trace: dict | None = PrivateAttr(default=None)
     status: Literal["ok", "none", "unavailable"]
     sentences: list[OverviewSentence] = Field(max_length=3)
     revision: str
     timing_ms: dict[str, float] = Field(default_factory=dict)
+
+    @property
+    def counts(self):
+        return self._sentence_counts
 
     @model_validator(mode="after")
     def sentences_need_ok(self):

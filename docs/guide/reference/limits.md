@@ -13,26 +13,30 @@ flowchart LR
     V[Visitor] --> W[Website server]
     W --> Q[Line in the search API]
     Q -->|a place is free| G[Search with the models]
-    Q -->|line full, or waited too long| P[Plain search on the CPU]
+    Q -->|no place and no current search| P[Plain search on the CPU]
+    Q -->|no place and a current search| B
     P -->|no place left| B[busy: the page tries again]
 ```
 
 1. **The search runs** at once if a place is free.
 2. **It waits** if all places are taken. The line is short, and each visitor and each
    network can have only one search in it. One place is kept for the private entry.
-3. **It becomes a plain search** if the line is full or the wait was too long. The API
+3. **It can become a plain search** if the line is full or the wait was too long. The API
    then looks for the words as they were typed, without conditions, reranker or
    summary. From a longer message, it takes the first 64 words. The page says that it is
    a plain search, and the reply has the status `degraded`.
-4. **It is refused** with 429 and `busy` if there is no room for a plain search either.
-   The page tries again by itself a few times, and then shows a button.
+4. **It is refused** with 429 and `busy` if the API can't run a plain search.
+   The page tries again up to three times, then shows a button. The entrance refunds
+   each busy attempt.
 
-A change in the condition bar, or a search that the visitor wants in spite of a refusal,
-never becomes a plain search, because
-a plain search has no conditions. They go from step 2 to step 4.
+If you already have a topic or are browsing the catalog, the API skips step 3.
+Only the planner can tell a new topic from a follow-up. The same rule covers a
+change in the condition bar and a search you ask for after a refusal.
 
-The AI summary has a short line of its own, so a slow summary doesn't hold up the next
-search.
+The page shows the results first. When one search runs at a time and the summary
+shares its only model slot, the API asks the page to try the summary again if
+another search is running. The page tries up to three more times, then offers a
+button. A summary already running can still delay the next search.
 
 ## Fixed limits
 

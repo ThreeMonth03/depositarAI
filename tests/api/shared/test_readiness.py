@@ -61,6 +61,9 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.tick = 30
         await self.readiness.check()
         self.assertEqual(2, len(self.backend.calls))
+        self.tick = 29
+        await self.readiness.check()
+        self.assertEqual(3, len(self.backend.calls))
 
     async def test_invalid_result_is_not_cached_or_returned(self):
         for value in (
@@ -84,13 +87,13 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ):
                 await self.readiness.check()
-        self.assertIsNone(self.readiness._value)
+        self.backend.result = {"ready": True, "documents": 5}
+        self.assertEqual(self.backend.result, await self.readiness.check())
 
     async def test_failure_releases_slot_and_next_call_can_succeed(self):
         self.backend.result = BackendFailure("internal failure")
         with self.assertRaises(BackendFailure):
             await self.readiness.check()
-        self.assertEqual(0, self.readiness.slots.used)
         self.backend.result = {"ready": True, "documents": 5}
         self.assertTrue((await self.readiness.check())["ready"])
 
@@ -100,7 +103,7 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(Busy):
                     await self.readiness.check()
         self.assertEqual([], self.backend.calls)
-        self.assertEqual([], list(self.readiness.slots._first))
+        self.assertTrue((await self.readiness.check())["ready"])
 
     async def test_check_runs_after_the_running_turn_and_shares_its_result(
         self,
@@ -149,7 +152,9 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.backend.hook = lambda: setattr(self, "tick", 25)
         with self.assertRaisesRegex(BackendFailure, "deadline exceeded$"):
             await self.readiness.check()
-        self.assertIsNone(self.readiness._value)
+        self.backend.hook = lambda: setattr(self, "tick", float("nan"))
+        with self.assertRaises(BackendFailure):
+            await self.readiness.check()
 
     async def test_backwards_and_nonfinite_clock_rejected(self):
         self.tick = 1
@@ -303,6 +308,7 @@ class WorkerReadinessTests(unittest.TestCase):
             self.settings.bundle_path,
             expected_manifest_sha256=self.settings.manifest_sha256,
             verify_membership=False,
+            retain_display=True,
         )
         self.assertEqual(
             self.models.call_args_list, [call("scope"), call("answer")]
@@ -447,6 +453,7 @@ class WorkerReadinessTests(unittest.TestCase):
                     original.bundle_path,
                     expected_manifest_sha256=original.manifest_sha256,
                     verify_membership=False,
+                    retain_display=True,
                 ),
                 call.search(
                     {
@@ -587,6 +594,16 @@ class ConversationStartupTests(unittest.TestCase):
             self.assertEqual(1, builds_before_turn)
             build_index.assert_called_once()
             read_settings.assert_not_called()
+
+    def test_startup_and_cards_use_the_same_verified_records(self):
+        with patch.object(catalog, "verified_rows") as reread:
+            keys = catalog.public_keys(self.settings)
+            display = catalog.catalog_display_metadata(
+                self.settings.bundle_path, self.settings.manifest_sha256
+            )
+            reread.assert_not_called()
+        self.assertIn("language-101", keys)
+        self.assertIn(keys["language-101"][0], display)
 
     def test_identifier_index_failure_fails_application_startup(self):
         with (

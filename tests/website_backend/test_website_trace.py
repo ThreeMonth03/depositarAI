@@ -45,12 +45,14 @@ from depositarai.api.shared.admission import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import (
     MAX_STAGE_BYTES,
+    STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
     capture_stages,
     measure_model_call,
 )
 from depositarai.eligibility import EligibilityError
 from depositarai.extension import Table
+from depositarai.http_server.app_events import AppEventSink
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -317,7 +319,7 @@ class LargeReplayBackend(ConversationFixture):
 
 class ReplayHTTPBridge:
     def __init__(self, api):
-        self.sent_stage_header = []
+        self.sent_stage_headers = []
         self.turn_rankings = []
         self.extra_stage = False
         self.bad_overview_citations = False
@@ -329,7 +331,12 @@ class ReplayHTTPBridge:
         response = await self.transport.handle_async_request(request)
         raw = await response.aread()
         value = response.json()
-        self.sent_stage_header.append(request.headers.get(STAGE_TRACE_HEADER))
+        self.sent_stage_headers.append(
+            (
+                request.headers.get(STAGE_TRACE_HEADER),
+                request.headers.get(STAGE_METRICS_HEADER),
+            )
+        )
         self.stage_reply = value.get("stage_trace")
         self.replay_reply = value.get(RERANK_REPLAY_FIELD)
         search = value.get("search")
@@ -385,7 +392,7 @@ class StageBackend(LargeReplayBackend):
             return await super().call(operation, payload, timeout)
         if self.overview_unavailable:
             return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
-        sentences = checked_sentences(
+        sentences, counts = checked_sentences(
             [
                 draft(1, "收錄逐日的氣溫"),
                 draft(2, "聯繫 " + " ".join(PRIVATE_DRAFT_VALUES), "no"),
@@ -405,6 +412,7 @@ class StageBackend(LargeReplayBackend):
         return {
             "status": "ok" if sentences else "none",
             "sentences": sentences,
+            "sentence_counts": counts,
             "model_ms": 1.0,
         }
 
@@ -1191,7 +1199,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 self.assertIsNone(event["output"]["search"]["rerank_replay"])
                 self.assertIn("reranker_replay", event["unavailable_trace"])
 
-    def _stage_website(self, directory, *, backend=None, max_turns=1):
+    def _stage_website(
+        self, directory, *, backend=None, max_turns=1, sessions=None
+    ):
         key = directory / "key"
         key.write_text(KEY + "\n")
         key.chmod(0o600)
@@ -1214,7 +1224,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
             backend or StageBackend(),
         )
         bridge = ReplayHTTPBridge(api)
-        client = ASGITestClient(create_app(settings, Upstream(settings)))
+        client = ASGITestClient(
+            create_app(settings, Upstream(settings), sessions)
+        )
         self.addCleanup(client.close)
         return (
             client,
@@ -1297,7 +1309,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     client, True
                 )
             self.assertIsNone(disabled)
-            self.assertEqual([None, None, "1", "1"], bridge.sent_stage_header)
+            self.assertEqual(
+                [(None, None)] * 2 + [("1", "1")] * 2,
+                bridge.sent_stage_headers,
+            )
             self.assertEqual(plain, traced)
             self.assertEqual(plain_overview, traced_overview)
             self.assertEqual(
@@ -1451,6 +1466,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     "depositarai.website_backend.upstream.httpx.AsyncClient",
                     bridge.client,
                 ),
+                patch.object(AppEventSink, "submit") as submit,
                 patch(
                     "depositarai.api.conversation.overview.reply.require_eligible",
                     side_effect=EligibilityError("withdrawn"),
@@ -1462,6 +1478,12 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     "/api/overview", json={"version": 1}, headers=headers
                 )
                 self.assertEqual(503, outcome.status_code)
+                event = submit.call_args.args[0].fields(False)
+                self.assertEqual("unavailable", event["outcome"])
+                self.assertEqual(
+                    {"kept": 1, "invalid_text": 1, "invalid_sources": 1},
+                    event["sentence_counts"],
+                )
             client.close()
             identifier = session["trace"]["shared_search_id"]
             stage = store.export(identifier)["events"][0]["overview"]
@@ -1643,6 +1665,34 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.turn(client, headers, version=1, query="只要 PDF")
         self.assertEqual([], self.sink.events)
 
+    def test_a_private_turn_stops_an_inflight_overview_record(self):
+        found = ConversationHTTPFixture(self, ScoredFixture()).turn()
+        upstream = OverviewUpstream(TurnResponse.model_validate(found.json()))
+        client = self.start(upstream)
+        _, headers = self.session(client)
+        self.turn(client, headers).raise_for_status()
+
+        async def during_summary(*args, **kwargs):
+            upstream.result = upstream.result.model_copy(
+                update={"log_without_question": True}
+            )
+            private = await asyncio.to_thread(
+                self.turn, client, headers, version=1
+            )
+            private.raise_for_status()
+            return upstream.sentences
+
+        with (
+            patch.object(upstream, "overview", during_summary),
+            patch.object(self.sink, "enqueue_overview", create=True) as write,
+        ):
+            reply = client.post(
+                "/api/overview", json={"version": 1}, headers=headers
+            )
+        self.assertEqual(200, reply.status_code, reply.text)
+        write.assert_not_called()
+        self.assertEqual(1, len(self.sink.events))
+
     def test_clarification_and_rejection_keep_the_state(self):
         client = self.start()
         _, headers = self.session(client)
@@ -1650,6 +1700,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.turn(client, headers, query="最近水質")
         self.upstream.status = "rejected"
         self.turn(client, headers, version=1, query="無關問題")
+        self.assertEqual(2, len(self.sink.events))
         for event in self.sink.events:
             self.assertEqual(event["state_before"], event["state_after"])
             self.assertIsNone(event["pending_after"])
@@ -1690,6 +1741,57 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(self.sessions.get(value["token"]).version, 2)
         self.assertEqual(self.sink.gaps[-1][-1], "projection_invalid")
         self.assertNotIn("private sentinel", reply.text)
+
+    def test_withdrawal_leaves_the_ordinary_summary_record(self):
+        # With shared sessions, a recorded search has a store of its own.
+        for sessions in (Sessions(), AllowanceStoreFixture()):
+            with self.subTest(store=type(sessions).__name__):
+                self.check_summary_record(sessions)
+
+    def check_summary_record(self, sessions):
+        with tempfile.TemporaryDirectory() as temporary:
+            client, bridge, store = self._stage_website(
+                Path(temporary), sessions=sessions
+            )
+            with (
+                patch(
+                    "depositarai.website_backend.upstream.httpx.AsyncClient",
+                    bridge.client,
+                ),
+                patch.object(AppEventSink, "submit", autospec=True) as submit,
+            ):
+                session, headers = self.session(client)
+                self.assertEqual(
+                    not sessions.has_persistent_trace_allowances,
+                    session["token"] in sessions.items,
+                )
+                self.assertEqual(200, self.turn(client, headers).status_code)
+                reply = client.request(
+                    "PATCH",
+                    "/api/session",
+                    json={"capture": False},
+                    headers=headers,
+                )
+                self.assertEqual(200, reply.status_code)
+                self._wait_trace_status(
+                    client, headers, "deletion_status", "complete"
+                )
+                summary = client.post(
+                    "/api/overview", json={"version": 1}, headers=headers
+                )
+                self.assertEqual(200, summary.status_code)
+            client.close()
+            turn, event = [
+                call.args[1].fields(False)
+                for call in submit.call_args_list
+                if call.args[0].source == "bff"
+            ]
+            self.assertEqual("turn", turn["event"])
+            self.assertEqual("overview", event["event"])
+            self.assertEqual("shown", event["outcome"])
+            for field in ("session_id", "turn_version"):
+                self.assertEqual(turn[field], event[field])
+            self.assertNotEqual(turn["request_id"], event["request_id"])
 
     def test_withdraw_deletes_the_saved_searches(self):
         client = self.start(EngineUpstream())
@@ -2257,6 +2359,7 @@ class TraceSettingsTests(unittest.TestCase):
         self.assertEqual(TraceLimits(shutdown_seconds=10).shutdown_seconds, 10)
         for values in (
             {"queue_items": 0},
+            {"shutdown_seconds": 11},
             {"shutdown_seconds": float("inf")},
             {"max_turns": 101},
             {"queue_bytes": True},

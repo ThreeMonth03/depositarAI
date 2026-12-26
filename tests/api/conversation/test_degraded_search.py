@@ -1,4 +1,4 @@
-"""A turn the line cannot take gets a plain search that runs no model."""
+"""Only a first search can fall back to plain search under load."""
 
 import asyncio
 import tempfile
@@ -33,7 +33,13 @@ from tests.support.dataset_fixtures import (
 )
 
 # Operations served by the GPU models; a plain search must call none.
-GPU = {"scope", "conversation_plan", "rerank", "conversation_overview"}
+GPU = {
+    "scope",
+    "conversation_second_opinion",
+    "conversation_plan",
+    "rerank",
+    "conversation_overview",
+}
 CLOCK = {"reference_time": "2026-09-18T01:00:00Z", "timezone": "Asia/Taipei"}
 STATE = {
     "topic": "水質",
@@ -106,11 +112,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def request(self, query="請找水質資料"):
-        return TurnRequest(
-            query=query,
-            state=SearchState.model_validate(STATE),
-            context=CLOCK,
-        )
+        return TurnRequest(query=query, context=CLOCK)
 
     def assert_plain(self, result, request):
         self.assertEqual(result.status, "degraded")
@@ -120,9 +122,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], result.notices)
         self.assertIn("這則訊息中的條件未套用", result.message)
         self.assertIn("請使用條件列", result.message)
-        if request.state.topic:
-            ended = request.state.updated({"topic": ""})
-            self.assertEqual(ended, result.changes.removed)
+        self.assertIsNone(result.changes)
         search = result.search
         self.assertEqual(search.status, "ok")
         self.assertEqual(search.rerank_status, "not_run")
@@ -183,13 +183,15 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(engine.slots.used, 0)
         self.assertEqual(engine.search.plain_slots.used, 0)
 
-    async def test_fresh_reference_still_uses_turn_text(self):
+    async def test_a_topic_alone_or_catalog_browse_also_needs_the_line(self):
         engine = self.engine(waiting=0)
-        request = TurnRequest(query="回到前一版", context=CLOCK)
         async with engine.slots.claim("a" * 64):
-            result = await engine.turn(request, "fresh", "b" * 64)
-        self.assert_plain(result, request)
-        self.assertIsNone(result.changes)
+            for state in (SearchState(topic="水質"), SearchState(browse=True)):
+                request = TurnRequest(query="CSV only", state=state)
+                with self.assertRaisesRegex(Busy, "waiting line full"):
+                    await engine.turn(request, "full", "b" * 64)
+        self.assertEqual(self.backend.calls, [])
+        self.assertEqual(engine.plain_keys, set())
 
     async def test_a_long_message_is_searched_with_its_first_64_words(self):
         words = [f"w{number}" for number in range(87)]
@@ -205,6 +207,15 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 result = await engine.turn(request, "late", "b" * 64)
         self.assert_plain(result, request)
         self.assertGreaterEqual(result.timing_ms["queue"], 15)
+
+    async def test_a_wait_that_times_out_keeps_the_current_search(self):
+        engine = self.engine(wait_seconds=0)
+        request = TurnRequest(query="CSV only", state=STATE)
+        async with engine.slots.claim("a" * 64):
+            with self.assertRaisesRegex(Busy, "waited too long"):
+                await engine.turn(request, "late", "b" * 64)
+        self.assertEqual(self.backend.calls, [])
+        self.assertEqual(engine.plain_keys, set())
 
     async def test_a_plain_search_leaves_withdrawn_datasets_out_at_recall(
         self,
@@ -383,7 +394,7 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
         key = Path(temporary.name) / "key"
         key.write_text(KEY + "\n")
         key.chmod(0o600)
-        self.backend = CPUOnly()
+        self.backend = ConversationFixture()
         self.line = FairQueue(waiting=0)
         app = conversation_app.create_app(
             settings(key), self.backend, queue=self.line
@@ -395,20 +406,56 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
         )
         self.addAsyncCleanup(self.client.aclose)
 
-    async def turn(self):
+    async def turn(self, query="請找水質資料", state=None):
         return await self.client.post(
             "/v1/turn",
-            json={"query": "請找水質資料", "state": STATE, "context": CLOCK},
+            json={"query": query, "state": state or {}, "context": CLOCK},
             headers={"X-Depositar-Client": "b" * 64},
         )
 
-    async def test_busy_is_kept_only_when_a_plain_search_cannot_run(self):
+    async def test_a_full_line_preserves_the_search_for_retry(self):
+        self.backend.plan = {"kind": "new_search", "topic": "water quality"}
+        first = await self.turn("water quality in 2024")
+        self.assertEqual(first.status_code, 200, first.text)
+        state = first.json()["state"]
+        self.assertEqual(state["topic"], "water quality")
+        self.assertEqual(state["time"]["start"], "2024")
+        self.backend.calls.clear()
+        self.backend.opinion_calls.clear()
         async with self.line.claim("a" * 64):
+            for query in (
+                "CSV only",
+                "只要 2024 年",
+                "earthquake records",
+                "the first one",
+            ):
+                with self.subTest(query=query):
+                    reply = await self.turn(query, state)
+                    self.assertEqual(reply.status_code, 429, reply.text)
+                    self.assertEqual(reply.json()["error"]["code"], "busy")
+                    self.assertEqual(reply.headers["retry-after"], "2")
+        self.assertEqual(self.backend.calls, [])
+        self.assertEqual(self.backend.opinion_calls, [])
+        self.backend.plan = {"kind": "refine"}
+        retry = await self.turn("CSV only", state)
+        self.assertEqual(retry.status_code, 200, retry.text)
+        updated = retry.json()["state"]
+        self.assertEqual(updated["topic"], state["topic"])
+        self.assertEqual(updated["time"], state["time"])
+        self.assertEqual(updated["formats"], STATE["formats"])
+
+    async def test_a_first_search_is_busy_if_plain_search_cannot_run(self):
+        async with self.line.claim("a" * 64):
+            self.backend.fail = "scope"
             with self.assertLogs("depositarai.api.conversation.engine"):
                 plain = await asyncio.wait_for(self.turn(), 2)
             self.assertEqual(plain.status_code, 200, plain.text)
             self.assertEqual(plain.json()["status"], "degraded")
+            self.assertEqual(plain.json()["state"]["topic"], "請找水質資料")
             self.assertIsNone(plain.json()["state"]["formats"])
+            operations = [op for op, *_ in self.backend.calls]
+            self.assertEqual(operations, ["retrieve"])
+            self.assertEqual(self.backend.opinion_calls, [])
             with (
                 patch(
                     "depositarai.api.retrieval.engine.Slots.claim",

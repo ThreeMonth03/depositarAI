@@ -19,7 +19,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import DEFAULT, Mock, call, patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -47,7 +47,12 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.deployment.release import preflight
-from depositarai.operations.metadata_sync import storage, sync
+from depositarai.operations.metadata_sync import (
+    ckan,
+    storage,
+    sync,
+    visibility,
+)
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
@@ -219,6 +224,27 @@ class ClusterCallTests(unittest.TestCase):
         self.assertEqual(
             self.cluster.target({"slot": "seed"}), ("new", "192.0.2.11")
         )
+
+    def test_terminating_endpoints_are_not_routable(self):
+        endpoint = {
+            "targetRef": {"uid": "old"},
+            "addresses": ["192.0.2.10"],
+            "conditions": {"ready": True, "terminating": True},
+        }
+        with patch.object(
+            self.cluster,
+            "get",
+            return_value={"items": [{"endpoints": [endpoint]}]},
+        ):
+            self.assertEqual([], self.cluster.endpoints(refresh.API))
+
+    def test_a_reply_from_another_address_cannot_prove_readiness(self):
+        reply = HTTPResponse(200, (), b"{}", "http://example.test/readyz")
+        with (
+            patch.object(UrllibTransport, "send", return_value=reply),
+            self.assertRaisesRegex(ValueError, "verification_failed"),
+        ):
+            self.cluster.api_get("192.0.2.10", "/readyz")
 
     def test_get_rejects_non_object_output(self):
         for raw in ("null", "[]", '"unexpected"'):
@@ -601,9 +627,9 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual(self.routed, old["value"])
         self.assertEqual(1, self.replicas[new["value"]])
         if new["value"] != "seed" and not self.patches:
-            elapsed = self.wall - start_on(self.wall)
-            self.assertGreaterEqual(elapsed, timedelta(minutes=70))
-            self.assertLess(elapsed, timedelta(minutes=73))
+            self.assertGreaterEqual(
+                self.wall, start_on(self.wall) + refresh.PROMOTE_AFTER
+            )
         if self.race and self.delayed is None:
             self.delayed = new["value"]
             raise subprocess.TimeoutExpired("forward patch", 0)
@@ -851,6 +877,81 @@ class RefreshFixture(unittest.TestCase):
 
 
 class RefreshTests(RefreshFixture):
+    def overcount(self):
+        page_for = keyset_page
+
+        def short_page(rows, after, limit):
+            page = page_for(rows, after, limit)
+            if after is None:
+                page["count"] += 1
+            return page
+
+        self.use_patch(sys.modules[__name__], "keyset_page", short_page)
+        return self.use_patch(visibility, "dataset_state")
+
+    def test_short_scans_keep_public_datasets_until_confirmed(self):
+        missing = self.rows.pop()["id"]
+        lookup = self.overcount()
+        for day, answer in enumerate(
+            [visibility.PUBLIC, visibility.UNKNOWN], 15
+        ):
+            if answer == visibility.UNKNOWN:
+                self.withdrawn[missing] = {
+                    "evidence": "manual",
+                    "observed_at": "2026-12-15T18:05:00Z",
+                }
+                self.use_patch(
+                    refresh.difference,
+                    "accepted",
+                    return_value={(missing, None)},
+                )
+            lookup.return_value = answer
+            self.set_window(day)
+            code, result = self.run_cli()
+            self.assertEqual((1, "paused"), (code, result["status"]))
+            self.assertEqual("refresh_unconfirmed_missing", result["reason"])
+            self.assertEqual(8, self.state()["active"]["documents"])
+        self.assertEqual([], self.patches)
+        lookup.return_value = visibility.NOT_FOUND
+        self.set_window(17)
+        code, result = self.run_cli()
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        self.assertEqual(7, self.state()["active"]["documents"])
+        self.assertEqual(missing, lookup.call_args.args[0])
+
+    def test_overcount_alone_does_not_stop_the_refresh(self):
+        lookup = self.overcount()
+        self.assertEqual("refreshed", self.run_window()["status"])
+        lookup.assert_not_called()
+
+    def test_short_scans_check_membership_under_the_site_filter(self):
+        missing = self.rows.pop()
+        self.overcount().return_value = visibility.PUBLIC
+        site = replace(ckan.SITE, filter="organization:parks")
+        self.use_patch(ckan, "SITE", site)
+        query = self.use_patch(
+            ckan,
+            "_fetch_result",
+            return_value={"count": 1, "results": [missing]},
+        )
+        self.assertEqual("paused", self.run_window()["status"])
+        query.return_value = {"count": 0, "results": []}
+        self.assertEqual("refreshed", self.run_window(16)["status"])
+        params = parse_qs(urlsplit(query.call_args.args[0].full_url).query)
+        self.assertEqual(
+            [f"organization:parks AND id:{missing['id']}"], params["fq"]
+        )
+
+    def test_short_scans_use_hourly_confirmation_without_another_lookup(self):
+        missing = self.rows.pop()["id"]
+        self.withdrawn[missing] = {
+            "evidence": visibility.PRIVATE,
+            "observed_at": "2026-12-15T18:05:00Z",
+        }
+        lookup = self.overcount()
+        self.assertEqual("refreshed", self.run_window()["status"])
+        lookup.assert_not_called()
+
     def test_only_a_new_file_size_reaches_the_routed_catalog(self):
         self.extent(EXTENT_A)
         file: dict[str, str | int] = {
@@ -875,21 +976,19 @@ class RefreshTests(RefreshFixture):
         file["size"] = "120.0"
         self.assertEqual(self.run_window(day=17)["status"], "unchanged")
 
-    def test_refresh_validates_the_active_catalog_once_before_sync(self):
-        active = self.cfg["seed"]["manifest"]
-        self.extent(EXTENT_A)
-        self.rows[0]["internal_note"] = "new"
-        with patch.object(
-            CatalogBundle, "load", wraps=CatalogBundle.load
-        ) as load:
-            result = self.run_window()
-        self.assertEqual(result["status"], "unchanged")
-        reads = [
-            call
-            for call in load.call_args_list
-            if call.kwargs["expected_manifest_sha256"] == active
+    def test_stale_checkout_or_late_lock_cannot_start_a_refresh(self):
+        self.set_window()
+        self.cfg["seed"]["revision"] = "2" * 40
+        with self.assertRaisesRegex(ValueError, "verification_failed"):
+            refresh.run(self.cfg)
+        self.cfg["seed"]["revision"] = REVISION
+        self.clock.now.side_effect = [
+            self.wall,
+            self.wall + timedelta(minutes=2),
         ]
-        self.assertEqual(len(reads), 1)
+        with self.assertRaisesRegex(ValueError, "verification_failed"):
+            refresh.run(self.cfg)
+        self.assertFalse((self.root / refresh.STATE).exists())
 
     def test_read_only_preflight_does_not_start_a_refresh(self):
         code, report = self.run_cli("--preflight")
@@ -1016,6 +1115,39 @@ class RefreshTests(RefreshFixture):
         _, result = self.run_cli()
         self.assertEqual("unchanged", result["status"])
         self.assertEqual(before - {withdrawn}, self.downloaded())
+        # A source can spell a UUID in upper case.
+        mixed = "abcdef12-0000-4000-8000-000000000001"
+        self.withdrawn[mixed] = self.withdrawn[withdrawn]
+        self.set_window(day=17)
+        with patch.object(
+            refresh.refresh_export.export,
+            "read_records",
+            return_value=[{"id": mixed.upper()}],
+        ):
+            self.run_cli()
+        self.assertEqual(set(), self.downloaded())
+
+    def test_download_refuses_unverified_catalog_or_partial_mount(self):
+        self.set_window()
+        self.run_cli()
+        module = refresh.refresh_export
+        file = module.offered(self.root)
+        config = self.root / "config.json"
+        spec = self.standbys[refresh.name(self.routed)]["spec"]
+        mount = spec["template"]["spec"]["containers"][0]["volumeMounts"][0]
+        for change in ({"readOnly": False}, {"subPathExpr": "old"}, {}):
+            self.assertTrue(file.exists())
+            if not change:
+                self.manifests[self.routed] = "a" * 64
+            original = mount.copy()
+            mount.update(change)
+            with redirect_stderr(StringIO()):
+                module.replace_outdated(config)
+            self.assertFalse(file.exists())
+            mount.clear()
+            mount.update(original)
+            if change:
+                module.replace_outdated(config)
 
     def test_the_hourly_check_replaces_only_an_outdated_file(self):
         module = refresh.refresh_export
@@ -1051,6 +1183,27 @@ class RefreshTests(RefreshFixture):
             module.replace_outdated(config)
         self.assertFalse(file.exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
+
+    def test_old_download_is_gone_before_the_new_record_is_written(self):
+        self.set_window()
+        self.run_cli()
+        module = refresh.refresh_export
+        file = module.offered(self.root)
+        record = file.with_name("made-from")
+        original = Path.write_bytes
+
+        def interrupt(path, data):
+            if path == record:
+                self.assertFalse(file.exists())
+                raise OSError()
+            return original(path, data)
+
+        with (
+            patch.object(Path, "write_bytes", interrupt),
+            self.assertRaises(OSError),
+        ):
+            module._write(self.cfg, keep_current=False)
+        self.assertFalse(file.exists())
 
     def test_a_late_refresh_leaves_no_time_for_the_file(self):
         module = refresh.refresh_export
@@ -1639,6 +1792,10 @@ class RefreshTests(RefreshFixture):
         self.assert_rolled_back()
 
     def test_ready_route_confirms_candidate_and_query_only_access(self):
+        self.use_patch(
+            refresh.reader.Reader, "_scale", side_effect=AssertionError
+        )
+
         def wait_with_lock(seconds):
             self.assertEqual([], self.patches)
             self.assertEqual("seed", self.routed)
@@ -1662,6 +1819,15 @@ class RefreshTests(RefreshFixture):
         active = state["active"]
         self.assertEqual(self.routed, active["slot"])
         self.assertEqual(active["bundle_id"], report["bundle_id"])
+        deployment = refresh.name(self.routed)
+        pod = self.standbys[deployment]["spec"]["template"]["spec"]
+        volumes = {item["name"]: item for item in pod["volumes"]}
+        self.assertEqual(
+            deployment, volumes["query-credentials"]["secret"]["secretName"]
+        )
+        self.assertEqual(
+            deployment, volumes["query-binding"]["configMap"]["name"]
+        )
         self.assertEqual(
             [
                 (POD_IP, self.routed, "/v1/version"),

@@ -68,7 +68,8 @@ from depositarai.http_server.application import Application
 from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
 from depositarai.website_backend import site_notice
-from depositarai.website_backend.app import WebBoundary, create_app
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.boundary import WebBoundary
 from depositarai.website_backend.identity import EdgeIdentity
 from depositarai.website_backend.origin import (
     NATIVE_PUBLIC_PREFIX,
@@ -487,6 +488,7 @@ class SessionTests(unittest.TestCase):
         now = [0]
         store = Sessions(capacity=1, ttl=10, clock=lambda: now[0])
         token = store.create()
+        store.begin(token, 0)
         with self.assertRaises(SessionError) as caught:
             store.create()
         self.assertEqual(caught.exception.status, 429)
@@ -590,6 +592,7 @@ class WebHTTPTests(unittest.TestCase):
         second_record = result(2, 0.5)
         bundle = SimpleNamespace(
             documents=[first_record, second_record],
+            by_id={IDS[0]: first_record, IDS[1]: second_record},
             condition_metadata={
                 row["dataset_id"]: {"title": row["title"]}
                 for row in (first_record, second_record)
@@ -692,6 +695,7 @@ class WebHTTPTests(unittest.TestCase):
         records = [result(index, 1.0) for index in range(1, 6)]
         bundle = SimpleNamespace(
             documents=records,
+            by_id={row["dataset_id"]: row for row in records},
             condition_metadata={
                 row["dataset_id"]: {"title": row["title"]} for row in records
             },
@@ -793,6 +797,7 @@ class WebHTTPTests(unittest.TestCase):
         rows = [result(index, 1.0) for index in range(1, 4)]
         titles = SimpleNamespace(
             documents=rows,
+            by_id={row["dataset_id"]: row for row in rows},
             condition_metadata={
                 row["dataset_id"]: {"title": row["title"]} for row in rows
             },
@@ -2491,14 +2496,13 @@ class WebHTTPTests(unittest.TestCase):
         self.assertFalse(self.upstream.calls)
 
     def test_missing_expired_and_stale_tokens(self):
-        self.assertEqual(
-            self.client.post(
-                "/api/turn",
-                json={"query": "氣候", "version": 0},
-                headers={"Origin": ORIGIN},
-            ).status_code,
-            401,
+        response = self.client.post(
+            "/api/turn",
+            json={"query": "氣候", "version": 0},
+            headers={"Origin": ORIGIN},
         )
+        self.assertEqual(401, response.status_code)
+        self.assertEqual("Bearer", response.headers["WWW-Authenticate"])
         self.assertEqual(self.turn(version=1).status_code, 409)
         self.store.delete(self.token)
         self.assertEqual(self.turn().status_code, 410)
@@ -2531,15 +2535,17 @@ class WebHTTPTests(unittest.TestCase):
         response = self.client.get("/healthz", headers={"Accept": "text/html"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
-        for method, path in (
-            ("HEAD", "/healthz"),
-            ("OPTIONS", "/api/turn"),
+        for method, path, allowed in (
+            ("HEAD", "/healthz", "GET"),
+            ("OPTIONS", "/api/turn", "POST"),
+            ("PUT", "/api/session", "GET, POST, PATCH, DELETE"),
         ):
             with self.subTest(method=method, path=path):
                 response = self.client.request(
                     method, path, headers=self.headers
                 )
                 self.assertEqual(response.status_code, 405)
+                self.assertEqual(allowed, response.headers["Allow"])
 
     def test_non_post_bodies_are_rejected_before_views(self):
         for method, path in (
@@ -2690,6 +2696,7 @@ class NativePublicBoundaryTests(unittest.TestCase):
                 json={},
             )
             self.assertEqual(401, denied.status_code)
+            self.assertEqual("Depositar", denied.headers["WWW-Authenticate"])
         self.assertFalse(self.store.items)
         response = self.client.post(path, headers=self.headers, json={})
         self.assertEqual(200, response.status_code, response.text)
@@ -2755,7 +2762,7 @@ class NativePublicBoundaryTests(unittest.TestCase):
     def test_mixed_public_route_version_is_an_explicit_rejection(self):
         path = NATIVE_PUBLIC_PREFIX.replace("/v1", "/v2") + "/api/access"
         response = self.client.get(path, headers=self.headers)
-        self.assertEqual(426, response.status_code)
+        self.assertEqual(409, response.status_code)
         self.assertEqual(
             {"error": {"code": "public_entry_contract_changed"}},
             response.json(),
@@ -3211,6 +3218,10 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         saved = await self.turn(token, **{"X-Search-Turn": fresh})
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(saved.json()["version"], 1)
+        next_turn = await self.turn(
+            token, version=1, **{"X-Search-Turn": "v2:1:" + "a" * 32}
+        )
+        self.assertEqual(next_turn.status_code, 200, next_turn.text)
         stale = await self.turn(token, **{"X-Search-Turn": fresh})
         self.assertEqual(stale.status_code, 409, stale.text)
         self.assertEqual(stale.json()["error"]["code"], "session_changed")
@@ -3240,6 +3251,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             [*candidates, "0:" + "e" * 32],
             [candidates[0], "1:" + winner],
             [candidates[0], "v2:0:" + winner],
+            ["v2:" + candidates[0], candidates[1]],
             [candidates[0], ""],
         ):
             response = await lookup(invalid)
@@ -3592,7 +3604,10 @@ class WebsiteRouteTests(unittest.TestCase):
         clock.now.return_value = datetime(2030, 1, 15, 14, tzinfo=timezone.utc)
         self.assertIsNone(access())
         clock.now.return_value = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
-        project("..three", b" " * site_notice.MAX_BYTES + b"{}")
+        full = json.dumps(notice).encode().ljust(site_notice.MAX_BYTES)
+        project("..full", full)
+        self.assertEqual(notice, access())
+        project("..three", full + b"x")
         self.assertIsNone(access())
         project(
             "..four", json.dumps(notice | {"text": "<b>維護</b>"}).encode()

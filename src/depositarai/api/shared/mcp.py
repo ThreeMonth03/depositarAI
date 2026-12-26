@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest, UrllibTransport
@@ -43,6 +43,7 @@ class _Error(BaseModel):
 
 
 class _Reply(BaseModel):
+    id: Any = Field(default=None, exclude=True)
     result: dict[str, Any] | None = None
     error: _Error | None = None
 
@@ -52,6 +53,14 @@ class Answer:
     status: int
     headers: dict[str, str]
     reply: _Reply
+
+    @property
+    def complete(self) -> bool:
+        result = self.reply.result
+        return (
+            result is not None
+            and result.get("resultType", "complete") == "complete"
+        )
 
 
 @dataclass(frozen=True)
@@ -68,22 +77,21 @@ class Server:
         :raises McpError: if there is none.
         :raises TimeoutError: at the deadline.
         """
-        call, old = method == "tools/call", None
+        call = method == "tools/call"
         if call and self.address not in KNOWN | mcp_2025.OLD:
             self._find_revision()
         if self.address in mcp_2025.OLD:
             old = mcp_2025.ask(self, CLIENT, method, params)
-        answer = old or self._ask(method, params)
-        if mcp_2025.is_needed(answer, method) and not old:
+            if old is not None:
+                return _result(old)
+        answer = self._ask(method, params)
+        if mcp_2025.is_needed(answer, method):
             KNOWN.discard(self.address)
             if not call:
-                answer = mcp_2025.ask(self, CLIENT, method, params) or answer
-        result = answer.reply.result
-        if result is None:
-            raise McpError(_reason(answer))
-        if result.get("resultType", "complete") != "complete":
-            raise McpError("it asks a question back, which nobody can answer")
-        return result
+                return _result(
+                    mcp_2025.ask(self, CLIENT, method, params) or answer
+                )
+        return self._accept(answer)
 
     def _find_revision(self):
         """Ask for something harmless before the first call.
@@ -93,16 +101,20 @@ class Server:
         """
         answer = self._ask("server/discover", {})
         if mcp_2025.is_needed(answer, "server/discover"):
-            mcp_2025.ask(self, CLIENT, "ping", {})
+            _result(mcp_2025.ask(self, CLIENT, "ping", {}) or answer)
+        else:
+            self._accept(answer)
+
+    def _accept(self, answer: Answer):
+        result = _result(answer)
+        KNOWN.add(self.address)
+        return result
 
     def _ask(self, method: str, params: Mapping[str, Any]):
         headers = {"MCP-Protocol-Version": REVISION, "Mcp-Method": method}
         if "name" in params:
             headers["Mcp-Name"] = params["name"]
-        answer = self.post(headers, method, {**params, "_meta": _META})
-        if answer.reply.result is not None:
-            KNOWN.add(self.address)
-        return answer
+        return self.post(headers, method, {**params, "_meta": _META})
 
     def post(
         self,
@@ -116,10 +128,16 @@ class Server:
         if params is not None:
             message |= {"id": number, "params": params}
         body = json.dumps(message, allow_nan=False).encode()
-        return self.send("POST", headers, body)
+        expected = number if params is not None else None
+        return self.send("POST", headers, body, expected_id=expected)
 
     def send(
-        self, verb: str, headers: Mapping[str, str], body: bytes | None = None
+        self,
+        verb: str,
+        headers: Mapping[str, str],
+        body: bytes | None = None,
+        *,
+        expected_id: int | None = None,
     ) -> Answer:
         headers = {
             "Accept": "application/json, text/event-stream",
@@ -128,10 +146,13 @@ class Server:
         }
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("MCP deadline exceeded")
         try:
             response = UrllibTransport().send(
                 HTTPRequest(verb, self.address, tuple(headers.items()), body),
-                timeout=max(0.001, self.deadline - time.monotonic()),
+                timeout=remaining,
                 max_bytes=self.max_bytes,
             )
         except TimeoutError:
@@ -140,18 +161,18 @@ class Server:
             raise McpError(
                 f"no answer, or one with more than {self.max_bytes // 1024} KB"
             ) from None
-        reply = _find_reply(response.body)
+        reply = _find_reply(response.body, expected_id)
         # JSON writes some characters of a key in another way.
         key = json.dumps(self.key)[1:-1]
         if key and key in json.dumps(reply.model_dump()):
             raise McpError("its reply contains the key, so nobody gets it")
-        if response.status != 200:
+        if response.status != 200 or reply.error:
             reply.result = None
         names = {name.lower(): value for name, value in response.headers}
         return Answer(response.status, names, reply)
 
 
-def _find_reply(body: bytes):
+def _find_reply(body: bytes, expected_id: int | None):
     """Return the reply. In a stream of events, others can stand before it."""
     lines = body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     events = [
@@ -167,9 +188,28 @@ def _find_reply(body: bytes):
             reply = _Reply.model_validate(strict_json(text))
         except (ValueError, RecursionError):
             continue
-        if reply.result is not None or reply.error:
+        numbered = type(reply.id) is int
+        if reply.error and (expected_id is None or not numbered):
+            # A server that can't read a request refuses it without its
+            # number, and a notice has none.
+            reply.result = None
+            return reply
+        if (
+            numbered
+            and reply.id == expected_id
+            and (reply.result is not None or reply.error)
+        ):
             return reply
     return _Reply()
+
+
+def _result(answer: Answer) -> dict[str, Any]:
+    result = answer.reply.result
+    if result is None:
+        raise McpError(_reason(answer))
+    if not answer.complete:
+        raise McpError("it asks a question back, which nobody can answer")
+    return result
 
 
 def _reason(answer: Answer):

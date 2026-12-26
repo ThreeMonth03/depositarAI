@@ -90,7 +90,6 @@ class LocalBackend:
         turn_slots: int = 1,
         scope_slots: int | None = None,
         answer_slots: int | None = None,
-        observe_model: Callable[[str, str, float, float], None] | None = None,
     ):
         # Offline callers and adapter tests can use the raw worker. The API
         # factory provides its process-wide scheduling limits explicitly.
@@ -101,7 +100,6 @@ class LocalBackend:
                 turns=turn_slots,
                 scope=scope_slots,
                 answer=answer_slots,
-                observe=observe_model,
             )
 
     def dispatch(self, operation: str, payload: dict[str, Any]):

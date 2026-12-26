@@ -1,18 +1,17 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-async function ask(page: Page, query: string) {
+async function submit(page: Page, query: string) {
   const composer = page.getByRole("textbox", { name: "搜尋或追問" });
   await composer.fill(query);
   await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(composer).toBeEnabled({ timeout: 15_000 });
 }
 
-/** The fixture holds the sole turn slot for six seconds for this query. */
-async function holdSlot(
-  page: Page,
+/** Keep the slot until the competing turn has received its reply. */
+async function withHeldSlot<T>(
   request: APIRequestContext,
   origin: string,
+  compete: () => Promise<T>,
 ) {
   const headers = { Origin: origin };
   const session = await request.post("/api/session", { headers, data: {} });
@@ -23,9 +22,18 @@ async function holdSlot(
     data: { query: "佔用名額", version: 0 },
     timeout: 20_000,
   });
-  await page.waitForTimeout(1_000);
-  // A function, because an async function would wait for a promise.
-  return () => holder;
+  try {
+    const started = await request.get("/__fixture/slot/started");
+    expect(started.status()).toBe(204);
+    return await compete();
+  } finally {
+    const [released, held] = await Promise.all([
+      request.post("/__fixture/slot/release"),
+      holder,
+    ]);
+    expect(released.status()).toBe(204);
+    expect(held.status()).toBe(200);
+  }
 }
 
 test("a full queue still shows the help numbers", async ({
@@ -34,78 +42,113 @@ test("a full queue still shows the help numbers", async ({
   baseURL,
 }) => {
   await page.goto("/");
-  await ask(page, "颱風路徑");
-  const held = await holdSlot(page, request, baseURL!);
-  const response = page.waitForResponse("**/api/turn");
-  await ask(page, "自殺率");
-  expect((await (await response).json()).result.status).toBe("degraded");
+  const result = await withHeldSlot(request, baseURL!, async () => {
+    const response = page.waitForResponse("**/api/turn");
+    await submit(page, "自殺率");
+    return (await (await response).json()).result;
+  });
+  expect(result.status).toBe("degraded");
+  expect(result.search.applied_conditions).toBeNull();
+  expect(result.search.relevant_count).toBeNull();
+  const latest = page.locator(".results").last();
+  const notice = latest.locator(".turn-notice");
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveText(result.message.text);
+  await expect(latest.locator(".applied-item")).toHaveCount(0);
+  await expect(latest.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
   await expect(page.locator(".help-note")).toHaveCount(1);
-  await held();
 });
 
-test("a full queue shows one visible notice and names the dropped conditions", async ({
+test("a full queue retries a follow-up with its filters", async ({
   page,
   request,
   baseURL,
 }) => {
-  const overviews: string[] = [];
-  page.on("request", (sent) => {
-    if (new URL(sent.url()).pathname === "/api/overview")
-      overviews.push(sent.url());
-  });
   await page.goto("/");
-  await ask(page, "颱風路徑，2024 年，只要 CSV");
+  await submit(page, "颱風路徑，2024 年");
   const latest = page.locator(".results").last();
-  await expect(latest.getByRole("region", { name: "AI 摘要" })).toContainText(
-    "颱風路徑",
-  );
-  await expect(latest.locator(".applied-item")).toHaveText([
+  const conditions = latest.locator(".applied-item");
+  await expect(conditions).toHaveText(["資料涵蓋與 2024 年重疊"]);
+
+  await withHeldSlot(request, baseURL!, async () => {
+    const busy = page.waitForResponse("**/api/turn");
+    await submit(page, "只要 CSV");
+    const refusal = await busy;
+    expect(refusal.status()).toBe(429);
+    expect((await refusal.json()).error.code).toBe("busy");
+    await expect(page.locator('.progress[role="status"]')).toContainText(
+      "搜尋服務忙碌",
+    );
+    await expect(page.locator(".progress-hint")).toContainText("自動重試");
+    await expect(conditions).toHaveText(["資料涵蓋與 2024 年重疊"]);
+  });
+
+  await expect(conditions).toHaveText([
     "資料涵蓋與 2024 年重疊",
     "至少列有 CSV",
   ]);
-  expect(overviews).toHaveLength(1);
-
-  const held = await holdSlot(page, request, baseURL!);
-  const response = page.waitForResponse("**/api/turn");
-  await ask(page, "找潮間帶藻類, 排除臺南市, 也許 PDF, 2019 年");
-  const { result } = await (await response).json();
-  expect(result.status).toBe("degraded");
-  expect(result.state.time).toBeNull();
-  expect(result.state.formats).toBeNull();
-  expect(result.search.applied_conditions).toBeNull();
-  expect(result.search.relevant_count).toBeNull();
-
-  const notices = latest.locator(".result-notices");
-  const notice = notices.locator(".turn-notice");
-  await expect(notices.locator(":scope > *")).toHaveCount(1);
-  await expect(notice).toBeVisible();
-  await expect(notice).toHaveText(result.message.text);
-  await expect(notice).toContainText("這則訊息中的條件未套用");
-  await expect(notice).toContainText("請使用條件列");
-  await expect(latest.locator(".condition-changes")).toHaveText(
-    "移除：2024 年、CSV。",
+  await expect(latest.locator(".condition-changes")).toContainText(
+    "保留：2024 年",
   );
-  await expect(
-    latest.locator(".place-exclusion-notice, .diagnostics[open]"),
-  ).toHaveCount(0);
-  await expect(latest.locator(".applied-item")).toHaveCount(0);
-  await expect(latest.locator(".result-card").first()).toBeVisible();
-  await expect(latest.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
-  expect(overviews).toHaveLength(1);
+  await expect(page.locator(".message.user")).toHaveCount(2);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
 
-  expect((await held()).status()).toBe(200);
-  const editor = latest.getByRole("group", { name: "調整搜尋條件" });
-  await editor.getByRole("button", { name: "時間", exact: true }).click();
-  await editor.getByLabel("起始年份").selectOption("2023");
-  await editor.getByLabel("結束年份").selectOption("2023");
-  const edited = page.waitForResponse("**/api/turn");
-  await editor.getByRole("button", { name: "套用", exact: true }).click();
-  const typed = (await (await edited).json()).result;
-  expect(typed.status).toBe("ok");
-  expect(typed.search.applied_conditions.time).toMatchObject({
-    start: "2023-01-01",
-    end: "2023-12-31",
+test("after three busy retries the visitor can keep the search", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await submit(page, "颱風路徑，2024 年，只要 CSV");
+  const results = page.locator(".results");
+  const filters = ["資料涵蓋與 2024 年重疊", "至少列有 CSV"];
+  await expect(results.locator(".applied-item")).toHaveText(filters);
+
+  const attempts: unknown[] = [];
+  await page.route("**/api/turn", (route) => {
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length > 4) return route.continue();
+    return route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "1" },
+      json: { error: { code: "busy" } },
+    });
   });
-  expect(typed.search.applied_conditions.formats).toBeNull();
-  expect(typed.state.topic).toBe(result.state.topic);
+  await submit(page, "只要 2024 年");
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("這次沒有修改條件", { timeout: 15_000 });
+  await expect(alert.locator(".retry-countdown")).toHaveText(
+    "現在可以按「重試這次搜尋」。",
+  );
+  expect(attempts).toHaveLength(4);
+  await expect(results).toHaveCount(1);
+  await expect(results.locator(".applied-item")).toHaveText(filters);
+
+  await alert.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(results).toHaveCount(2);
+  await expect(results.last().locator(".applied-item")).toHaveText(filters);
+  expect(attempts).toHaveLength(5);
+  for (const body of attempts) {
+    expect(body).toMatchObject({ query: "只要 2024 年", version: 1 });
+  }
+});
+
+test("a follow-up that never got a place still shows the help numbers", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await submit(page, "颱風路徑");
+  await expect(page.locator(".results")).toHaveCount(1);
+  await expect(page.locator(".help-note")).toHaveCount(0);
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "1" },
+      json: { error: { code: "busy" } },
+    }),
+  );
+  await submit(page, "自殺率");
+  await expect(page.getByRole("alert")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".help-note")).toBeVisible();
+  await expect(page.locator(".help-note")).toHaveCount(1);
 });

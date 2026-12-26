@@ -26,6 +26,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from depositarai.api.shared.catalog import withdrawals
 from depositarai.conditions.clock import normalize_context
 
 from .periods import BrowseAreaUnavailableError, browse_search
@@ -82,7 +83,7 @@ async def _browse(turn: TurnContext, committed: CommittedTurn):
     )
     if search is None:
         return turn.response("unavailable", UNAVAILABLE)
-    return _found(turn, committed, search)
+    return await _found(turn, committed, search)
 
 
 async def _rank(turn: TurnContext, committed: CommittedTurn):
@@ -123,19 +124,25 @@ async def _rank(turn: TurnContext, committed: CommittedTurn):
             turn.request_id,
         )
         return turn.response("unavailable", UNAVAILABLE)
-    search = await link_resources(turn.settings, request, search, state)
-    return _found(turn, committed, search, text, ranked.query)
+    return await _found(turn, committed, search, text, ranked.query)
 
 
-def _found(
+async def _found(
     turn: TurnContext,
     committed: CommittedTurn,
     search: RetrievalResponse,
     text: RetrievalText | None = None,
     ranking_query: str | None = None,
 ):
+    search = await link_resources(
+        turn.settings, turn.request, search, committed.state
+    )
     if ranking_query == committed.state.topic:
         ranking_query = None
+    if not withdrawals(turn.settings).ids.isdisjoint(
+        card.dataset_id for card in search.cards
+    ):
+        return turn.response("unavailable", UNAVAILABLE)
     return turn.response(
         "ok",
         f"找到 {len(search.cards)} 筆資料集。",

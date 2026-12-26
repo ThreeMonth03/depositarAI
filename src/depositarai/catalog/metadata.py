@@ -149,6 +149,8 @@ def _increment(
 
 def _clean_unicode(extracted: str, counters: MutableMapping[str, Any]) -> str:
     """Remove controls and normalize whitespace in extracted text."""
+    if extracted.isascii() and extracted.isprintable():
+        return _WHITESPACE_RE.sub(" ", extracted).strip()
     clean_chars: list[str] = []
     control_count = 0
     bidi_count = 0
@@ -185,6 +187,9 @@ def _extract_plain_text(
         # NFKC folds fullwidth punctuation into ASCII punctuation.
         value = join_cjk_file_text(value)
     value = unicodedata.normalize("NFKC", value)
+    # Unescaping and normalization can themselves introduce markup.
+    if "<" not in value and "&" not in value:
+        return value
     parser = _TextExtractor()
     try:
         parser.feed(value)

@@ -246,7 +246,7 @@ def test_a_summary_never_takes_a_claim_from_a_choice(choice: Choice):
     values = {**conditions(None, None), choice.name: (claim,)}
     facts = dataset_input(1, document("a"), values)
     for english, text in ((False, f"收錄{claim}。"), (True, f"has {claim}.")):
-        shown = checked_sentences(
+        shown, _ = checked_sentences(
             [draft(1, text)], [facts], "潮位", english=english
         )
         assert claim not in json.dumps(shown, ensure_ascii=False)

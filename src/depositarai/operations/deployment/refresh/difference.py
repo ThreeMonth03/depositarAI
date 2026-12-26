@@ -13,14 +13,15 @@ import json
 import logging
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from depositarai import eligibility, private_io
-from depositarai.operations import refresh_policy
+from depositarai.operations import refresh_policy, withdrawals
+from depositarai.operations.metadata_sync import ckan, transport, visibility
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 
@@ -155,8 +156,29 @@ def confirmed_gone(cluster: Cluster, spec: Mapping[str, Any]):
     return {
         key
         for key, entry in withdrawn.datasets.items()
-        if entry["evidence"] != "manual"
+        if entry["evidence"] in visibility.GONE
     }
+
+
+def _confirmed_missing(missing: set[str], deadline: float):
+    """Apply the hourly check's rule to new absences in two short scans."""
+    if len(missing) > withdrawals.MAX_CONFIRMATIONS:
+        return False
+    pace = transport.Pace()
+    pace.wait_from_now()
+    for key in sorted(missing):
+        answer = pace.fetch(visibility.dataset_state, key, deadline=deadline)
+        if answer in visibility.GONE:
+            continue
+        # A public record may have left a filtered catalog.
+        if (
+            answer == visibility.PUBLIC
+            and ckan.SITE.filter
+            and pace.fetch(ckan.outside_filter, key, deadline=deadline)
+        ):
+            continue
+        return False
+    return True
 
 
 def review(
@@ -165,6 +187,7 @@ def review(
     spec: Mapping[str, Any],
     diff: Mapping[str, Any],
     before: CatalogBundle,
+    checks: Sequence[Mapping[str, Any]],
 ):
     """Compare what changed at the source with the limits."""
     root = config["root"]
@@ -172,14 +195,25 @@ def review(
         item["dataset_id"]: item["after_state"] for item in diff["changed"]
     }
     waived = frozenset(key for key, _ in states.items() & accepted(root))
-    if diff["missing"]:
-        waived |= confirmed_gone(cluster, spec).intersection(diff["missing"])
+    missing = set(diff["missing"])
+    gone = confirmed_gone(cluster, spec) & missing if missing else set()
+    waived |= gone
     status, reason, counts = refresh_policy.review(
         diff,
         refresh_policy.DEFAULT_MAX_MISSING,
         refresh_policy.DEFAULT_MAX_CHANGED,
         waived=waived,
     )
+    # Approval waives a size limit. Only the source can confirm an absence.
+    unconfirmed = missing - gone
+    if (
+        status == "changed"
+        and unconfirmed
+        and len(checks) == 2
+        and all(check["max_delta"] > 0 for check in checks)
+        and not _confirmed_missing(unconfirmed, cluster.deadline)
+    ):
+        status, reason = "paused", "refresh_unconfirmed_missing"
     result = {"status": status, "reason": reason, "diff": counts}
     if reason in refresh_policy.ACCEPTABLE:
         titles = {row["dataset_id"]: row["title"] for row in before.documents}

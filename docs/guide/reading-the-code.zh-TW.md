@@ -96,7 +96,7 @@
 | 少了某個資料集 | [pipeline.py] 的 `_retrieve_with_embedding` | `tests/api/retrieval` |
 | 順序不合理 | 最後一次排序是 [website turn.py] 的 `_as_shown`，前一次是 [ranking.py] 的 `ordered_rows`。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/api/retrieval` |
 | 出現「本輪以原文搜尋」，條件沒有套用 | [engine.py] 的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
-| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。紀錄檔中的 `overview_validation` 會寫出原因。 | `tests/api/conversation/test_overview.py` |
+| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 `overview` 紀錄中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
 **是取代，還是沒有套用？** 每次追問之後，網頁會列出這次的變動，例如「新增：CSV。移除：PDF。」搜尋 API 的回覆也在 `changes` 中以 `added`、`removed` 和 `kept` 列出相同的內容。如果條件被取代，原來的條件會列在 `removed`，新的條件會列在 `added`。沒有套用的條件不在這三項之中，而是由網頁上的提示說明，例如「未套用的條件：…」。

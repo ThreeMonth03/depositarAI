@@ -481,6 +481,7 @@ class TraceSink:
             for identifier, session in list(self._sessions.items()):
                 if (
                     session.expires < now
+                    and not session.gaps
                     and identifier not in pending
                     and identifier != self._inflight
                     and session.deletion_status != "pending"

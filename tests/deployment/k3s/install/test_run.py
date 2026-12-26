@@ -615,6 +615,19 @@ def test_the_cluster_gets_the_files_of_the_folder(machine, folder, file):
     assert value.decode() == RECORD["bundle_id"]
 
 
+def test_an_operator_change_to_index_users_survives_reinstallation(
+    machine, folder, file
+):
+    installed(file)
+    users = folder / "private/internal_users.yml"
+    changed = users.read_bytes() + b"\n"
+    users.write_bytes(changed)
+    installed(file)
+    name = machine.releases[-1][1]["inputs"]["catalogTLS"]
+    data = machine.objects["secret", name]["data"]
+    assert base64.b64decode(data["internal_users.yml"]) == changed
+
+
 def test_a_second_run_makes_nothing_again(machine, folder, file):
     installed(file)
     before = dict(machine.objects)
@@ -1235,6 +1248,7 @@ def test_the_refresh_starts_with_the_first_installation(
     assert state["active"] == {**settings["seed"], "slot": "seed"}
     assert state["service_uid"] == "service-1"
     assert settings["seed"]["revision"] == REVISION
+    assert settings["seed"]["vectors_sha256"] == "3"
     # This volume of the chart is the folder `cache` in the root.
     assert settings["cache_claim"] in inputs.VOLUMES
     assert settings["root"] == str(folder)

@@ -30,6 +30,7 @@ from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.build import (
     builder,
     cli,
+    codec,
     identity,
     normalize,
     policy,
@@ -1918,7 +1919,7 @@ class CatalogBundleTests(unittest.TestCase):
         source = self.write_jsonl([_dataset()], "ceph.jsonl")
         with mock.patch.object(
             storage,
-            "_rename_noreplace",
+            "rename_noreplace",
             side_effect=OSError(errno.EINVAL, "operation unsupported"),
         ):
             first = builder.build_bundle(source, self.output)
@@ -1995,7 +1996,7 @@ class CatalogBundleTests(unittest.TestCase):
                     "portable-%d.jsonl" % index,
                 )
                 with mock.patch.object(
-                    storage, "_rename_noreplace", side_effect=failure
+                    storage, "rename_noreplace", side_effect=failure
                 ):
                     result = builder.build_bundle(source, output)
                 self.assertTrue(result["created"])
@@ -2107,6 +2108,15 @@ class CatalogBundleTests(unittest.TestCase):
         source = self.write_jsonl([package], "slug-cap.jsonl")
         with self.assertRaisesRegex(policy.BundleError, "name exceeds"):
             builder.build_bundle(source, self.output)
+
+    def test_nesting_counts_only_brackets_outside_strings(self):
+        value = {"quoted": '"]}}[[[\\' * 100, "next": ["\\", '"']}
+        raw = json.dumps(value).encode()
+        self.assertEqual(value, codec.strict_json(raw))
+        with self.assertRaisesRegex(policy.BundleError, "nesting"):
+            codec.strict_json(b"[" * policy.MAX_NESTING + raw)
+        with self.assertRaisesRegex(policy.BundleError, "scalar"):
+            codec.strict_json(b'{"\\ud800":1}')
 
     def test_rejects_excessive_json_nesting(self):
         package = _dataset()
@@ -2541,6 +2551,15 @@ class CatalogBundleTests(unittest.TestCase):
             ],
         )
 
+        with mock.patch.object(catalog_metadata, "_TextExtractor") as parser:
+            self.assertEqual(
+                "plain text",
+                catalog_metadata._clean_text(
+                    "plain  text", "title", {}, "title"
+                ),
+            )
+            parser.assert_not_called()
+
         parser_failure = RuntimeError("synthetic parser close failure")
         counters = {}
         with (
@@ -2553,7 +2572,9 @@ class CatalogBundleTests(unittest.TestCase):
                 policy.BundleError, "title contains malformed HTML"
             ) as raised,
         ):
-            catalog_metadata._clean_text("plain", "title", counters, "title")
+            catalog_metadata._clean_text(
+                "<b>plain</b>", "title", counters, "title"
+            )
         self.assertIs(raised.exception.__cause__, parser_failure)
         self.assertEqual(counters, {})
 

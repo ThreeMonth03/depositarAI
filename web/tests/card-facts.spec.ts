@@ -67,16 +67,21 @@ for (const language of ["zh-TW", "en"] as const)
     await expect(bylines(page).locator("b")).toHaveCount(0);
   });
 
-test("a long licence text is shortened", async ({ page }) => {
-  await show(page, "en", [
-    { licence: { text: "Terms ".repeat(80).trim() }, file_count: 1 },
-    { licence: { text: "水".repeat(60) }, file_count: 1 },
-  ]);
-  await expect(bylines(page)).toHaveText([
-    `River Monitoring Center · Licence: ${"Terms ".repeat(10).trim()}… · 1 file`,
-    `River Monitoring Center · Licence: ${"水".repeat(60)} · 1 file`,
-  ]);
-});
+for (const language of ["zh-TW", "en"] as const)
+  test(`the card shows the last clause of a long licence in ${language}`, async ({
+    page,
+  }) => {
+    const text =
+      "These measurements from the river monitoring station may be used, " +
+      "but not for commercial purposes.";
+    const terms = [text, "水".repeat(512)];
+    await show(
+      page,
+      language,
+      terms.map((value) => ({ licence: { text: value }, file_count: 1 })),
+    );
+    await expect(bylines(page)).toContainText(terms);
+  });
 
 test("words of a publisher never pass as a licence that the site knows", async ({
   page,

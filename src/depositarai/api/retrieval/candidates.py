@@ -22,7 +22,6 @@ class SearchHints:
     literal_query: str | None = None
     exact_ids: Sequence[str] | None = None
     exclude_version: Callable[[str], bool] | None = None
-    omit_dataset: str | None = None
 
 
 def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
@@ -42,12 +41,11 @@ async def retrieve(
 ):
     """Exclude withdrawals at recall and again before verifying conditions."""
     request = run.request
-    excluded = {hints.omit_dataset} if hints.omit_dataset else set()
     payload = {
         "query": normalize_query(request.query),
         "top_k": maximum,
         "conditions": conditions,
-        "withdrawn": sorted(withdrawals(run.settings).ids | excluded),
+        "withdrawn": sorted(withdrawals(run.settings).ids),
     }
     alternates = alternate_queries(request)
     if alternates:
@@ -66,7 +64,7 @@ async def retrieve(
     if found.vector_fallback:
         run.result["warnings"].append("vector_recall_unavailable")
     checked = withdrawals(run.settings)
-    found = _without_withdrawn(found, checked.ids | excluded)
+    found = _without_withdrawn(found, checked.ids)
     excludes = hints.exclude_version
     if excludes is None:
         return found

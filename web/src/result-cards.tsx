@@ -142,8 +142,6 @@ export function cardAnchor(anchor: string, rank: number): string {
   return `result-${anchor}-${String(rank)}`;
 }
 
-const MAX_LICENCE_LENGTH = 60;
-
 function licenceText(
   licence: NonNullable<Card["licence"]>,
   m: Messages,
@@ -153,13 +151,8 @@ function licenceText(
     // A page that is still open after a release may not know the name.
     return name === licence.id ? m.ownLicence(name) : name;
   }
-  const letters = Array.from(licence.text);
   // The words of a publisher don't always say that they are a licence.
-  return m.ownLicence(
-    letters.length > MAX_LICENCE_LENGTH
-      ? letters.slice(0, MAX_LICENCE_LENGTH).join("").trimEnd() + "…"
-      : licence.text,
-  );
+  return m.ownLicence(licence.text);
 }
 
 /** Whether a note says that there is no file to open. */

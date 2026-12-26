@@ -21,6 +21,12 @@ function retryDuration(value: number) {
   return inUnit("en", Math.ceil(value / divisor), unit);
 }
 
+function retryHint(value?: number) {
+  return value === undefined
+    ? ""
+    : ` Try again in about ${retryDuration(value)}.`;
+}
+
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
   return start === end ? start : `${start}–${end}`;
@@ -355,11 +361,16 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Browser verification couldn’t finish. Try again in a moment.",
   searchOutOfSync:
     "This search expired or fell out of sync. Start a new search.",
-  newSearchQuota: `The limit for new searches has been reached. Try again later. You can still explore public data on ${site}.`,
+  newSearchQuota: (seconds?: number) =>
+    "The limit for new searches has been reached." +
+    (retryHint(seconds) || " Try again later.") +
+    ` You can still explore public data on ${site}.`,
   searchCapacity: "Search is at capacity. Try again in a moment.",
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
-  rateLimit: "You’re sending searches too quickly. Try again in a moment.",
+  rateLimit: (seconds?: number) =>
+    "You’re sending searches too quickly." +
+    (retryHint(seconds) || " Try again in a moment."),
   searchBusy:
     "Search is busy. Your filters are still in place. Try again in a moment.",
   searchAnywayExpired:
@@ -384,8 +395,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   networkQuota: "Your network has reached its shared search limit.",
   siteQuota: "The site has reached its shared search limit.",
   retryLaterSuffix: " Try again later.",
-  retryHint: (value?: number) =>
-    value === undefined ? "" : ` Try again in about ${retryDuration(value)}.`,
+  retryHint,
   summarySources: {
     remarks: "From dataset notes:",
     process_step: "From processing steps:",

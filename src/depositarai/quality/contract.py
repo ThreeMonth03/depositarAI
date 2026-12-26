@@ -128,7 +128,8 @@ def _relevance_review(value: Any):
         or type(value["catalog_manifest_sha256"]) is not str
         or not re.fullmatch(r"[0-9a-f]{64}", value["catalog_manifest_sha256"])
         or type(value["judgments"]) is not dict
-        or len(value["judgments"]) > 20
+        # A review can cover both lists of up to 20 cards each.
+        or len(value["judgments"]) > 40
     ):
         raise ValueError("invalid relevance review")
     for dataset_id, verdict in value["judgments"].items():
@@ -139,6 +140,18 @@ def _relevance_review(value: Any):
             or verdict not in RELEVANCE_VERDICTS
         ):
             raise ValueError("invalid relevance judgment")
+
+
+def review_judgments(
+    turn: Mapping[str, Any], manifest: str | None
+) -> dict[str, str] | None:
+    """Read the whole review, returning None for a different catalog."""
+    review = turn.get("relevance_review")
+    if review is None:
+        return {}
+    if review["catalog_manifest_sha256"] != manifest:
+        return None
+    return review["judgments"]
 
 
 def validate_cases(

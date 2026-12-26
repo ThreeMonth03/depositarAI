@@ -78,6 +78,7 @@ here without some of its fields:
     "time": {"start": "2020-01-01", "end": null},
     "formats": {"mode": "any", "include": ["CSV"], "exclude": []}
   },
+  "has_search": true,
   "relevant_count": 1,
   "duration_ms": 5310.4
 }
@@ -103,11 +104,33 @@ did afterwards, and writes `result_click` and `feedback`.
 | `plan_action` | `new_search`, `refine`, `ask_about_identified_record` or `needs_file_contents` |
 | `applied_conditions` | The conditions of the search |
 | `dataset_ids` | The results. The website server lists them in the order of the page. |
+| `has_search` | The turn replied with search results, even if the list was empty. |
 | `relevant_count` | How many of them [count as relevant](results.md#what-counts-as-relevant) |
 | `timing_ms`, `duration_ms` | Milliseconds for [each step](limits.md#where-the-time-goes), and for the whole request |
 
 If `scope_verdict` isn't `search` but `status` is `ok`, the answer model or the visitor
 has turned a refusal into a search.
+
+### One plan or two
+
+On the API turn, `model_calls.planner` can read
+`{"attempts":2,"queue_ms":1400,"service_ms":3800}`. The two proposals
+together waited 1.4 seconds for a free model and held it for 3.8 seconds.
+`planner_retry_reason` says why the API asked again. It stays `null` if the
+API stopped after the first reply.
+
+| Reason | First reply |
+| --- | --- |
+| `unreadable reply` | The program couldn't read the plan. |
+| `topic from elsewhere` | The topic may have come from a title. |
+| `refused beside titles` | A title may have led to a refusal. |
+| `refinement without a change` | The plan left the search as it was. |
+
+The API also counts `scope`, other calls to `answer`, `embedding` and
+`rerank` separately. Calls can overlap. A failed wait counts as an attempt
+and adds its wait. A missing measurement leaves the corresponding total
+`null`. The website has no measurements of its own. Grafana shows the
+95th percentile of measured planner times and second plans by reason.
 
 ### Clicks and ratings
 
@@ -120,11 +143,16 @@ has turned a refusal into a search.
 
 ### Other lines
 
-- `model_exchange` has the waiting time and the working time of one call to a model. The
-  API writes it only if more than one search can
-  [run at once](limits.md#let-more-searches-run-at-once).
-- `overview_validation` says why sentences of a summary are
-  [missing](results.md#why-a-sentence-is-missing).
+- `overview` counts requests for a pending summary after the site checks
+  ownership and turn version. A stale request leaves no such line. Join
+  the summary to the search by `session_id` and `turn_version`. Each retry
+  has its own `request_id` and `outcome`: `busy`, `cancelled`, `unavailable`,
+  `none` for an empty reply, or `shown` for sentences sent to the page.
+- `sentence_counts` in that line gives the number of drafts by
+  [reason](results.md#why-a-sentence-is-missing). It is `null` if the check
+  didn't run or the API didn't send counts. An empty object means the
+  check had no drafts. If a dataset is withdrawn after the check, the
+  counts stay but the site sends no sentences.
 - `app_event_drops` counts lost events. A search never waits for its log line. If too
   many wait to be written, the next ones are lost.
 
@@ -153,14 +181,21 @@ The code is in [app_events.py].
 
 ## Count with them
 
-- **Searches of visitors:** take the lines with `source=bff`. Those with `source=api`
-  are the same searches seen from inside.
+- **Searches of visitors:** count `source=bff` turns with `has_search=true`.
+  Grafana splits them into `text`, `condition_edit` and `plain` for a
+  degraded reply. A plain reply counts once, even after a condition change.
+  For older lines without the flag, Grafana counts `scope_outcome=search`,
+  successful condition edits and degraded replies. The quality shares
+  use only searches with a measured `relevant_count` and exclude samples
+  from before the collector added `search_kind`.
 - **One search in both programs:** join the lines by `request_id`.
 - **Clicks and ratings of an answer:** join by `session_id` and `turn_version`.
 - **Ratings:** only the last one counts. So add one for each `action`, and take one away
   for each `previous_action`.
 
 With the [monitoring chart], Loki stores these lines, and Grafana shows the counts.
+For turns, second plans and summaries, Grafana includes the first sample of
+a new series. Events lost before the first scrape cannot be recovered.
 
 ## Shared searches
 

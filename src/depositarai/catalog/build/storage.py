@@ -338,7 +338,10 @@ def _fsync_directory(descriptor: int) -> None:
     os.fsync(descriptor)
 
 
-def _rename_noreplace(root_fd: int, source: str, destination: str) -> None:
+def rename_noreplace(
+    source_fd: int, source: str, destination_fd: int, destination: str
+) -> None:
+    """Atomically move an entry between open directories without replacing."""
     libc = ctypes.CDLL(None, use_errno=True)
     renameat2 = getattr(libc, "renameat2", None)
     if renameat2 is None:
@@ -352,9 +355,9 @@ def _rename_noreplace(root_fd: int, source: str, destination: str) -> None:
     ]
     renameat2.restype = ctypes.c_int
     result = renameat2(
-        root_fd,
+        source_fd,
         os.fsencode(source),
-        root_fd,
+        destination_fd,
         os.fsencode(destination),
         1,
     )
@@ -494,7 +497,7 @@ def _publish_directory(
     destination: str,
 ) -> None:
     try:
-        _rename_noreplace(root_fd, source, destination)
+        rename_noreplace(root_fd, source, root_fd, destination)
     except OSError as exc:
         unsupported = {
             errno.EINVAL,

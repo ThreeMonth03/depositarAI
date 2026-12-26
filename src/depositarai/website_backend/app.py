@@ -1,13 +1,12 @@
 """Same-origin website API. Browser tokens are not GPU service credentials."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext
+from functools import partial
 from typing import Any, ClassVar
-from urllib.parse import urlsplit
 
-from asgiref.typing import ASGIReceiveCallable, HTTPScope, Scope
-from django.http import HttpResponseBase, JsonResponse
+from django.http import HttpResponseBase
 from django.urls import path
 from pydantic import Field, TypeAdapter, ValidationError
 from rest_framework.exceptions import MethodNotAllowed
@@ -28,29 +27,14 @@ from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.app_events import (
     AppEventSink,
+    OverviewEvent,
     TurnEvent,
     configured_events,
     observe_turn,
 )
 from depositarai.http_server.application import Application, application
-from depositarai.http_server.body import (
-    BodyError,
-    json_body,
-    replay_body,
-    request_headers,
-)
 from depositarai.http_server.request_audit import (
-    RequestAudit,
-    SourcePseudonyms,
-    adopt_authenticated_id,
-    identify_source,
     mark_event,
-)
-from depositarai.http_server.responses import (
-    Send,
-    asgi_response,
-    json_response,
-    with_headers,
 )
 from depositarai.http_server.views import APIView
 from depositarai.trace.contract import (
@@ -60,24 +44,16 @@ from depositarai.trace.contract import (
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.worker import TraceSink
 
+from .boundary import WebBoundary, internal_error, problem
 from .identity import (
     QUOTA_REFUND,
     EdgeIdentity,
-    private_edge_peer,
 )
 from .interactions import (
     BrowserInteraction,
     interaction_proofs,
     record_interaction,
 )
-from .origin import (
-    NATIVE_PUBLIC_HEADER,
-    NATIVE_PUBLIC_PREFIX,
-    NATIVE_PUBLIC_ROOT,
-    NATIVE_PUBLIC_VERSION,
-    OPERATOR_PREFIX,
-)
-from .public_models import ErrorCode
 from .public_reply import browser_turn, filter_headers, public_reply
 from .session_limits import MAX_QUESTIONS
 from .session_status import (
@@ -111,292 +87,6 @@ class UserOverview(StrictModel):
 # admitted turn, excess requests still reach the API and get its wait hint.
 # The same cap also fits four in-flight turns, four waiters and a plain turn.
 UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
-_WEB_ROUTES = {
-    "/api/access": "session",
-    "/trace-policy.json": "static",
-    "/api/session": "session",
-    "/api/turn": "turn",
-    "/api/overview": "overview",
-    "/api/interactions": "interaction",
-    "/healthz": "health",
-}
-_ROUTE_CLASSES = {
-    **_WEB_ROUTES,
-    **{
-        NATIVE_PUBLIC_PREFIX + path: route
-        for path, route in _WEB_ROUTES.items()
-    },
-    **{
-        OPERATOR_PREFIX + path: _WEB_ROUTES[path]
-        for path in ("/api/session", "/api/turn", "/api/overview")
-    },
-    NATIVE_PUBLIC_PREFIX + "/auth": "static",
-}
-_PROBLEM_EVENTS = {
-    "session_capacity": "quota",
-    "turn_limit": "quota",
-    "session_store_unavailable": "redis_health",
-}
-
-
-_BODY_PROBLEMS: dict[int, tuple[int, ErrorCode]] = {
-    400: (400, "invalid_request"),
-    408: (400, "invalid_request"),
-    411: (411, "length_required"),
-    413: (413, "body_limit"),
-    415: (415, "json_required"),
-}
-_RESPONSE_HEADERS = (
-    (b"cache-control", b"no-store"),
-    (b"x-content-type-options", b"nosniff"),
-    (b"referrer-policy", b"no-referrer"),
-    (
-        b"content-security-policy",
-        b"default-src 'self'; script-src 'self'; "
-        b"style-src 'self' 'unsafe-inline'; img-src 'self'; "
-        b"connect-src 'self'; object-src 'none'; base-uri 'none'; "
-        b"frame-ancestors 'none'; form-action 'self'",
-    ),
-    (b"permissions-policy", b"geolocation=(), camera=(), microphone=()"),
-)
-
-
-def problem(status: int, code: ErrorCode, retry_after: int = 2):
-    mark_event(_PROBLEM_EVENTS.get(code))
-    return WebsiteResponse(
-        public_reply("error", {"error": {"code": code}}),
-        status=status,
-        headers={"Cache-Control": "no-store", "Retry-After": str(retry_after)},
-    )
-
-
-def _boundary_problem(status: int, code: ErrorCode):
-    return JsonResponse(
-        public_reply("error", {"error": {"code": code}}),
-        status=status,
-        headers={"Cache-Control": "no-store", "Retry-After": "2"},
-    )
-
-
-def _boundary_error(status: int, code: ErrorCode):
-    return asgi_response(_boundary_problem(status, code))
-
-
-def _internal_error(scope: HTTPScope):
-    del scope
-    return _boundary_problem(503, "unavailable")
-
-
-class WebBoundary:
-    def __init__(
-        self,
-        app: Callable[..., Awaitable[None]],
-        settings: WebSettings,
-        identity: EdgeIdentity,
-    ):
-        origin = settings.origin
-        native_public_origin = settings.native_public_origin
-        self.app, self.origin, self.identity = app, origin, identity
-        self.public_origin = native_public_origin
-        self.private_identity = (
-            identity if native_public_origin is None else EdgeIdentity()
-        )
-        self.operator_available = not self.private_identity.required
-        self.key_file = settings.key_file
-        self.pseudonyms = SourcePseudonyms()
-        self.audit = RequestAudit(
-            self._dispatch, _ROUTE_CLASSES, _internal_error
-        )
-
-    async def __call__(
-        self, scope: Scope, receive: ASGIReceiveCallable, send: Send
-    ):
-        await self.audit(scope, receive, send)
-
-    def _adopt_ingress_id(self, scope: HTTPScope):
-        # Uvicorn disables proxy headers. The native mTLS listener is the
-        # only public gateway on the private website network, and APISIX
-        # replaces the edge credential before that listener forwards it.
-        if not self.identity.required or not private_edge_peer(
-            scope.get("client")
-        ):
-            return
-        try:
-            self.identity.check_key(scope["headers"])
-        except SessionError:
-            return
-        adopt_authenticated_id(scope)
-
-    def _admit(
-        self,
-        scope: HTTPScope,
-        headers: Mapping[bytes, str],
-        duplicate: bool,
-        origin: str | None,
-        identity: EdgeIdentity,
-    ):
-        path = scope["path"]
-        if path != "/trace-policy.json" and not path.startswith("/api/"):
-            return None
-        if duplicate or scope.get("query_string"):
-            return 400, "invalid_request"
-        if path == "/trace-policy.json":
-            if headers.get(b"origin") not in {None, origin}:
-                return 403, "origin_denied"
-            scope.setdefault("state", {})["public_entry"] = identity.required
-            return None
-        # Same-origin browser GET requests may omit Origin. Only these
-        # read-only endpoints accept its absence.
-        access_check = scope["method"] == "GET" and path in {
-            "/api/access",
-            "/api/session",
-        }
-        if headers.get(b"origin") != origin and not (
-            access_check and b"origin" not in headers
-        ):
-            return 403, "origin_denied"
-        try:
-            access = identity.authenticate(scope["headers"])
-        except SessionError as error:
-            return error.status, error.code
-        identify_source(self.pseudonyms, access.network)
-        state = scope.setdefault("state", {})
-        state["access"] = access
-        state["public_entry"] = identity.required
-        state["owner"] = access.principal.owner
-        state["edge_identity"] = identity
-        return None
-
-    async def _public(
-        self,
-        scope: HTTPScope,
-        receive: ASGIReceiveCallable,
-        send: Send,
-        headers: Mapping[bytes, str],
-        duplicate: bool,
-    ):
-        if self.public_origin is None or not scope["path"].startswith(
-            NATIVE_PUBLIC_PREFIX + "/"
-        ):
-            response = _boundary_error(426, "public_entry_contract_changed")
-        elif duplicate or scope.get("query_string"):
-            response = _boundary_error(400, "invalid_request")
-        elif headers.get(b"host") != urlsplit(self.public_origin).netloc:
-            response = _boundary_error(421, "host_denied")
-        else:
-            path = scope["path"].removeprefix(NATIVE_PUBLIC_PREFIX)
-            return await self._public_authenticated(
-                {**scope, "path": path}, receive, send, headers
-            )
-        await response(scope, receive, send)
-        return None
-
-    async def _public_authenticated(
-        self,
-        scope: HTTPScope,
-        receive: ASGIReceiveCallable,
-        send: Send,
-        headers: Mapping[bytes, str],
-    ):
-        authorization_probe = (
-            scope["path"] == "/auth" and scope["method"] == "GET"
-        )
-        if authorization_probe:
-            mark_event("challenge")
-        if not scope["path"].startswith("/api/"):
-            try:
-                self.identity.check_key(scope["headers"])
-            except SessionError as error:
-                return await _boundary_error(error.status, error.code)(
-                    scope, receive, send
-                )
-        if authorization_probe:
-            return await json_response(
-                public_reply("health", {"status": "ok"}),
-                headers={
-                    NATIVE_PUBLIC_HEADER: NATIVE_PUBLIC_VERSION,
-                    "Cache-Control": "no-store",
-                },
-            )(scope, receive, send)
-        rejection = self._admit(
-            scope, headers, False, self.public_origin, self.identity
-        )
-        if rejection is not None:
-            return await _boundary_error(*rejection)(scope, receive, send)
-        return await self._serve(scope, receive, send, headers)
-
-    async def _dispatch(
-        self,
-        scope: Scope,
-        receive: ASGIReceiveCallable,
-        send: Callable[..., Awaitable[None]],
-    ):
-        if scope["type"] != "http":
-            try:
-                return await self.app(scope, receive, send)
-            finally:
-                if scope["type"] == "lifespan":
-                    self.pseudonyms.clear()
-        headers, duplicate = request_headers(scope["headers"])
-        if scope["path"].startswith(NATIVE_PUBLIC_ROOT):
-            if self.public_origin is not None:
-                self._adopt_ingress_id(scope)
-            return await self._public(scope, receive, send, headers, duplicate)
-        if self.public_origin is None:
-            self._adopt_ingress_id(scope)
-        operator_scope = self._operator_scope(scope)
-        rejection = self._admit(
-            operator_scope,
-            headers,
-            duplicate,
-            self.origin,
-            self.private_identity,
-        )
-        if rejection is not None:
-            return await _boundary_error(*rejection)(
-                operator_scope, receive, send
-            )
-        return await self._serve(operator_scope, receive, send, headers)
-
-    def _operator_scope(self, scope: HTTPScope) -> HTTPScope:
-        # This direct container route is outside either ingress's proxy paths.
-        path = scope["path"].removeprefix(OPERATOR_PREFIX)
-        if (
-            self.operator_available
-            and path != scope["path"]
-            and path in {"/api/session", "/api/turn", "/api/overview"}
-        ):
-            return {
-                **scope,
-                "path": path,
-                "state": {**scope.get("state", {}), "operator": True},
-            }
-        return scope
-
-    async def _serve(
-        self,
-        scope: HTTPScope,
-        receive: ASGIReceiveCallable,
-        send: Send,
-        headers: Mapping[bytes, str],
-    ):
-        async def reject(status: int, code: ErrorCode):
-            await _boundary_error(status, code)(scope, receive, send)
-
-        scope.setdefault("state", {})["key_file"] = self.key_file
-        limit = 4096 if scope["method"] in {"POST", "PATCH"} else 0
-        try:
-            body = await json_body(receive, headers, limit=limit)
-        except BodyError as error:
-            return await reject(*_BODY_PROBLEMS[error.status])
-        if scope["path"] not in _WEB_ROUTES:
-            return await reject(404, "not_found")
-        await self.app(
-            scope,
-            replay_body(body, receive),
-            with_headers(send, _RESPONSE_HEADERS),
-        )
-        return None
 
 
 class WebsiteView(APIView):
@@ -824,6 +514,44 @@ def _trace_policy_view(
     return TracePolicyView
 
 
+async def _request_overview(
+    request: Request,
+    session: Session,
+    payload: UserOverview,
+    upstream: Upstream,
+    line: FairQueue,
+    trace: SearchTrace,
+    store: Sessions,
+    admission: Sessions,
+    events: AppEventSink | None,
+):
+    event = OverviewEvent(
+        request.scope["state"]["request_id"],
+        store.event_session_id(session),
+        payload.version,
+    )
+    try:
+        return await admitted_overview(
+            session,
+            payload.version,
+            upstream,
+            line,
+            problem,
+            event,
+            latest=partial(
+                store.read,
+                session_token(request),
+                request.scope["state"]["owner"],
+            ),
+            trace=trace,
+            locale=payload.locale,
+            **_admission_keys(request, session, admission),
+        )
+    finally:
+        if events is not None:
+            events.submit(event)
+
+
 def create_app(
     settings: WebSettings | None = None,
     upstream: Upstream | None = None,
@@ -903,15 +631,16 @@ def create_app(
                 request.scope["state"]["owner"],
                 payload.version,
             ) as session:
-                return await admitted_overview(
+                return await _request_overview(
+                    request,
                     session,
-                    payload.version,
+                    payload,
                     upstream,
                     overview_line,
-                    problem,
-                    trace=trace,
-                    locale=payload.locale,
-                    **_admission_keys(request, session, sessions),
+                    trace,
+                    store,
+                    sessions,
+                    events,
                 )
 
     class TurnView(WebsiteView):
@@ -979,7 +708,7 @@ def create_app(
                 path("api/interactions", InteractionView.as_view()),
             ],
             lifespan=_lifecycle(stores, sink, settings.trace_limits, events),
-            failure_response=_internal_error,
+            failure_response=internal_error,
         ),
         settings,
         identity,

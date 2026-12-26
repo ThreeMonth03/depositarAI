@@ -1,0 +1,177 @@
+"""Find the places and distances in a message."""
+
+import re
+from collections.abc import Mapping, Sequence
+
+from depositarai.api.conversation import cues
+from depositarai.api.conversation.dates.calendar_ranges import (
+    excludes_period,
+)
+from depositarai.api.conversation.places import matching as places
+
+from .file_polarity import (
+    continues_list,
+)
+from .mention_parts import Cue, Found, Mention, kept_or, same_clause
+from .wording import (
+    NEAR_OTHER,
+    is_connecting,
+    lifts_value,
+    refusal,
+)
+
+_BEFORE_NEAR = re.compile(
+    r"(?P<other>\w*?)"
+    r"(?:[這这那](?:[裡裏里兒儿邊边]|[個个]?地[區区方點点])?的?)?$"
+)
+# A distance or a coordinate, and not only 附近.
+_MEASURED = re.compile(r"\d|公[里尺]|km|met(?:er|re)|mile", re.I)
+
+
+def names_place(mention: Mention) -> bool:
+    """Whether the phrase is a place name, and no distance or 那附近."""
+    return mention.field == "place" and (
+        bool(mention.values)
+        or not (mention.cue or _MEASURED.search(mention.text))
+    )
+
+
+def read_places(text: str):
+    named = places.stated_places(text)
+    area, omission, _ = places.resolve_area(text)
+    kind, _, around = (area or "").partition(":")
+    words = places._place_words(text)
+    tokens = list(places._place_tokens(words))
+    beside = {
+        match[0]: keys for match, keys in tokens if f"county:{around}" in keys
+    }
+    if beside.keys() <= named.keys():
+        for name in cues.stated_foreign_places(text):
+            named.setdefault(name, ())
+    # In 花蓮的日本旅客, the country belongs to the subject.
+    named = {**beside, **named}
+    occurrences = _place_occurrences(text, words, tokens, named)
+    spans = {name: matches[0] for name, matches in occurrences.items()}
+    for name, keys in named.items():
+        nearby = kind == "near" and f"county:{around}" in keys
+        end = _list_end(text, spans[name], sorted(spans.values()))
+        cue = _place_cue(text, occurrences[name], end, nearby)
+        cue = kept_or(cue, text[: spans[name][0]], text[end:])
+        yield Found(spans[name], "place", keys, cue)
+    yield from _distances(text, named, area, omission)
+
+
+def _place_occurrences(
+    text: str,
+    words: str,
+    tokens: Sequence[tuple[re.Match[str], tuple[str, ...]]],
+    named: Mapping[str, tuple[str, ...]],
+):
+    """Use whole place tokens for both the first mention and later refusals."""
+    found = {}
+    for match, _ in tokens:
+        if match[0] in named:
+            found.setdefault(match[0], []).append(match.span())
+    for name in named.keys() - found.keys():
+        # Unknown and historical names need not be in the place vocabulary.
+        source = next(
+            part
+            for part in (words, cues._without_quoted_text(text), text)
+            if name in part
+        )
+        found[name] = [m.span() for m in re.finditer(re.escape(name), source)]
+    return found
+
+
+def _list_end(
+    text: str, span: tuple[int, int], spans: Sequence[tuple[int, int]]
+):
+    """Return the end of the list, because 都不要 after it means each name."""
+    _, end = span
+    for start, last in spans:
+        if start >= end and continues_list(text[end:start]):
+            end = last
+    return end
+
+
+def _place_cue(
+    text: str, occurrences: Sequence[tuple[int, int]], end: int, nearby: bool
+) -> Cue:
+    span = occurrences[0]
+    name = text[slice(*span)]
+    if lifts_value(" ".join(same_clause(text, span))):
+        return "remove"
+    around = text[: span[0]], text[end:]
+    rejected = refusal(*around)
+    if _is_excluded(text, occurrences) or excludes_period("", around[1]):
+        rejected = "exclude"
+    if rejected:
+        return rejected
+    if nearby:
+        return "nearby"
+    return "only" if places.restricts_place(text, (name,)) else ""
+
+
+def _is_excluded(text: str, occurrences: Sequence[tuple[int, int]]):
+    """Whether an exclusion holds the place, and not only a part of a name.
+
+    "Taipei, not New Taipei City" and "Taipei, not Taipei City Government
+    data" both keep Taipei.
+    """
+    return any(
+        match["x"] and match.start("x") <= start < match.end("x")
+        for pattern, _ in cues._PLACE_EXCLUSIONS
+        for match in pattern.finditer(text)
+        for start, _ in occurrences
+    )
+
+
+def _distances(
+    text: str,
+    named: Mapping[str, tuple[str, ...]],
+    area: str | None,
+    omission: str | None,
+):
+    """Read coordinates as an area and keep other distances unresolved."""
+    spatial = [m for m in cues._SPATIAL_WORDING.finditer(text) if m["spatial"]]
+    if spatial and area and (area.startswith("radius:") or not named):
+        span = _phrase(spatial[0])[0], _phrase(spatial[-1])[1]
+        yield Found(span, "place", (area,))
+        return
+    # A named place already carries an adjacency cue such as 附近.
+    spatial = [m for m in spatial if not named or _MEASURED.search(m[0])]
+    if not (named or spatial):
+        spatial = _unnamed_neighbours(text, omission)
+    for match in spatial:
+        yield Found(_phrase(match), "place", cue=_distance_cue(text, match))
+
+
+def _unnamed_neighbours(text: str, omission: str | None):
+    """Find "near there" or 安平周邊. 周邊商品 is near no place."""
+    patterns = (places._RELATIVE_LOCATION, places._EN_NEAR)
+    for pattern in patterns if omission else ():
+        if match := pattern.search(text):
+            return [match]
+    match = NEAR_OTHER.search(text)
+    return [match] if match and _distance_cue(text, match) == "beside" else []
+
+
+def _distance_cue(text: str, match: re.Match[str]) -> Cue:
+    """Say whether 附近 means the area in force, as in 那附近.
+
+    學校附近 and "near the second result" are near something else.
+    """
+    if _MEASURED.search(match[0]):
+        return ""
+    other = match[1] if match.re in {places._EN_NEAR, NEAR_OTHER} else None
+    if other is None and (
+        before := _BEFORE_NEAR.search(text[: match.start()])
+    ):
+        other = before["other"]
+    return "nearby" if is_connecting(other or "") else "beside"
+
+
+def _phrase(match: re.Match[str]):
+    """Return the span without the spaces and 的 around the wording."""
+    start = match.start() + len(match[0]) - len(match[0].lstrip())
+    return start, match.start() + len(match[0].rstrip(" 的"))

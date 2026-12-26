@@ -13,7 +13,11 @@ from .document import validate_document
 from .errors import BundleError, ProtocolError
 from .metadata import MAX_RESOURCES, MetadataError, normalize_package
 from .policy import inferred_region_text
-from .presentation import presentation_digest
+from .presentation import (
+    declared_identifiers,
+    display_row,
+    presentation_digest,
+)
 from .provenance import validate_enrichment_resources
 
 # Catalogs before version 3 have this field. Nothing reads it.
@@ -259,6 +263,8 @@ class VerifiedRow(NamedTuple):
     corpus: Mapping[str, Any]
     document: Mapping[str, Any]
     presentation: str
+    display: Mapping[str, Any]
+    identifiers: tuple[tuple[str, str], ...]
 
 
 def verify_row(
@@ -290,5 +296,7 @@ def verify_row(
     )
     if any(text not in document["content"] for text in files):
         raise BundleError("catalog indexed content omits resource enrichment")
-    digest = presentation_digest(corpus, source, enrichment)
-    return VerifiedRow(source, corpus, document, digest)
+    display = display_row(corpus, source)
+    identifiers = tuple(declared_identifiers(source))
+    digest = presentation_digest(display, identifiers, enrichment)
+    return VerifiedRow(source, corpus, document, digest, display, identifiers)

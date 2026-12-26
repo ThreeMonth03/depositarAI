@@ -12,6 +12,11 @@ from typing import Any
 from depositarai.catalog import metadata
 from depositarai.catalog.build import policy
 from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.presentation import (
+    declared_identifiers,
+    display_row,
+    presentation_digest,
+)
 from depositarai.serialization import compact_json
 from depositarai.site import SITE
 
@@ -90,7 +95,10 @@ def _stored_record(item: Mapping[str, Any]):
         (choice.declared_labels(item), choice.declared_groups(item))
         for choice in CHOICES
     )
-    return compact_json(corpus), resources, choices
+    presentation = presentation_digest(
+        display_row(corpus, item), tuple(declared_identifiers(item)), ()
+    )
+    return compact_json(corpus), resources, choices, presentation
 
 
 def _confirm_record(

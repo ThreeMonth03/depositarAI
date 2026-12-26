@@ -10,6 +10,7 @@ from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import current_trace, measure_model_call
+from depositarai.eligibility import EligibilityError
 from depositarai.ollama import AnswerModelClient
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
@@ -172,7 +173,7 @@ def generate(
         return worker_reply("unavailable", timing)
 
     tick = time.perf_counter()
-    sentences = checked_sentences(
+    sentences, counts = checked_sentences(
         draft(result),
         datasets,
         request.query,
@@ -180,10 +181,16 @@ def generate(
         follow_up=request.submitted_query,
         confirmed_sources=request.confirmed_sources,
     )
-    require_eligible(request.dataset_ids, settings)
-    timing["overview_check"] = _elapsed(tick)
     status = "ok" if sentences else "none"
-    return worker_reply(status, timing, sentences, result["model_http_ms"])
+    try:
+        require_eligible(request.dataset_ids, settings)
+    except EligibilityError:
+        status, sentences = "unavailable", []
+    timing["overview_check"] = _elapsed(tick)
+    return {
+        **worker_reply(status, timing, sentences, result["model_http_ms"]),
+        "sentence_counts": counts,
+    }
 
 
 def _elapsed(tick: float):

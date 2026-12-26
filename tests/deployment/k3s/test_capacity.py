@@ -103,6 +103,13 @@ class CapacityTests(unittest.TestCase):
         self.nodes["items"][0]["status"]["allocatable"]["cpu"] = "3999m"
         self.assertEqual(["cpu"], self.evaluate()["reasons"])
 
+    def test_live_pod_overhead_and_allocations_consume_headroom(self):
+        self.pod["spec"]["overhead"] = {"memory": "1Mi"}
+        self.pod["status"]["containerStatuses"] = [
+            {"name": "api", "allocatedResources": {"cpu": "1901m"}}
+        ]
+        self.assertEqual(["cpu", "memory"], self.evaluate()["reasons"])
+
     def test_low_memory(self):
         self.nodes["items"][0]["status"]["allocatable"]["memory"] = "8191Mi"
         self.assertEqual(["memory"], self.evaluate()["reasons"])
@@ -294,7 +301,10 @@ class CapacityTests(unittest.TestCase):
         terminal["status"]["phase"] = "Succeeded"
         terminating = scheduled_pod(requests, "api")
         terminating["metadata"]["deletionTimestamp"] = "2026-12-21T00:00:00Z"
+        unrelated = scheduled_pod(requests, "api")
+        unrelated["metadata"]["ownerReferences"][0]["controller"] = False
         result = self.evaluate(
+            unrelated,
             scheduled_pod(requests, "api"),
             scheduled_pod(requests, "standby"),
             scheduled_pod(requests, "orphan"),

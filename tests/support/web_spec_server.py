@@ -23,7 +23,7 @@ BACKEND_PATHS = ("/api/", "/healthz", "/trace-policy.json")
 
 
 def nginx_headers():
-    """Read the headers that nginx adds to every reply."""
+    """Read the fixed headers that nginx adds to every reply."""
     lines = re.findall(
         r'^add_header (\S+) "(.+)" always;$', NGINX.read_text(), re.M
     )
@@ -52,7 +52,23 @@ def static_reply(files, method, path):
     return 200, files[path]
 
 
-def site(backend):
+async def slot_control(slot: web_fixture.SearchSlot, method: str, path: str):
+    """Wait for admission or release the holder on the fixture loop."""
+    if method == "GET" and path == "/__fixture/slot/started":
+        try:
+            async with asyncio.timeout(10):
+                await slot.started.wait()
+        except TimeoutError:
+            return 408
+    elif method == "POST" and path == "/__fixture/slot/release":
+        if slot.started.is_set():
+            slot.release.set()
+    else:
+        return 404
+    return 204
+
+
+def site(backend, slot: web_fixture.SearchSlot | None = None):
     """Answer like nginx: files from the build, and the BFF behind them."""
     files = {
         f"/{path.relative_to(DIST)}": path
@@ -71,12 +87,26 @@ def site(backend):
         if scope["type"] == "lifespan" or path.startswith(BACKEND_PATHS):
             await backend(scope, receive, send)
             return
+        if slot and path.startswith("/__fixture/slot/"):
+            status = await slot_control(slot, scope["method"], path)
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": status,
+                    "headers": [],
+                }
+            )
+            await send({"type": "http.response.body", "body": b""})
+            return
         status, file = static_reply(files, scope["method"], path)
         kind = mimetypes.guess_type(file)[0] or "application/octet-stream"
+        headers = [(b"content-type", kind.encode())]
+        if status == 405:
+            headers.append((b"allow", b"GET, HEAD"))
         start = {
             "type": "http.response.start",
             "status": status,
-            "headers": [(b"content-type", kind.encode())],
+            "headers": headers,
         }
         await send(start)
         await send({"type": "http.response.body", "body": file.read_bytes()})
@@ -91,7 +121,11 @@ async def main():
         f"http://127.0.0.1:{listener.getsockname()[1]}"
         for listener in listeners
     )
-    apps = [web_fixture.conversation(), site(web_fixture.website(origin, api))]
+    slot = web_fixture.SearchSlot()
+    apps = [
+        web_fixture.conversation(slot),
+        site(web_fixture.website(origin, api), slot),
+    ]
     servers = [
         uvicorn.Server(
             uvicorn.Config(app, access_log=False, log_level="warning")

@@ -1,7 +1,6 @@
 """The model explains a dataset and the code states its catalog facts."""
 
 import json
-import logging
 import os
 import tempfile
 import unittest
@@ -13,7 +12,10 @@ from depositarai import eligibility
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview import sentences
 from depositarai.api.conversation.overview.evidence import dataset_input
-from depositarai.api.conversation.wire.public_replies import OverviewSentence
+from depositarai.api.conversation.wire.public_replies import (
+    OVERVIEW_COUNTS_HEADER,
+    OverviewSentence,
+)
 from depositarai.api.shared import catalog, model_transport
 from depositarai.api.shared.stages import (
     MAX_OVERVIEW_CANDIDATES,
@@ -59,13 +61,14 @@ def shown(
     english=False,
     **values,
 ):
-    return overview.checked_sentences(
+    items, _ = overview.checked_sentences(
         list(drafts),
         datasets or [dataset(), dataset("珊瑚礁魚類"), dataset("潮位觀測")],
         request,
         english=english,
         **values,
     )
+    return items
 
 
 def text(explanation, english=False, request="找水質資料", **values):
@@ -1058,23 +1061,25 @@ class ExplanationCheckTests(unittest.TestCase):
             [row["decision"] for row in stage["candidates"][:6]],
         )
 
-    def test_the_log_has_counts_and_no_text(self):
-        with self.assertLogs("uvicorn.error.overview", logging.INFO) as logs:
-            shown(
+    def test_the_counts_have_no_text(self):
+        _, counts = overview.checked_sentences(
+            [
                 draft(1, "收錄水溫"),
                 draft(2, "收錄 PRIVATE 1"),
                 draft(3, "收錄潮位", "no"),
-                request="PRIVATE",
-            )
-        [record] = logs.records
+            ],
+            [dataset(), dataset("珊瑚礁魚類"), dataset("潮位觀測")],
+            "PRIVATE",
+            english=False,
+        )
         self.assertEqual(
             {
-                "event": "overview_validation",
-                "input_sentences": 3,
-                "kept_sentences": 1,
-                "removed_by_reason": {"invalid_text": 1, "no_match": 1},
+                "kept": 1,
+                "metadata_fallback": 1,
+                "invalid_text": 1,
+                "no_match": 1,
             },
-            json.loads(record.getMessage()),
+            counts,
         )
 
 
@@ -1104,6 +1109,9 @@ class GenerateTests(unittest.TestCase):
                 IDS[1]: conditions(None, None),
             },
         )
+        self.bundle.by_id = {
+            row["dataset_id"]: row for row in self.bundle.documents
+        }
         patcher = patch.object(
             overview, "sealed_bundle", return_value=self.bundle
         )
@@ -1146,6 +1154,7 @@ class GenerateTests(unittest.TestCase):
                     }
                 ],
                 "model_ms": 12.5,
+                "sentence_counts": {"kept": 1},
             },
             result,
         )
@@ -1173,6 +1182,7 @@ class GenerateTests(unittest.TestCase):
     def test_the_words_of_a_follow_up_order_the_facts_not_the_model(self):
         names = ("CSV", "JSON", "ZIP", "PDF")
         self.bundle.documents = (document(IDS[0], resource_formats=names),)
+        self.bundle.by_id = {IDS[0]: self.bundle.documents[0]}
         subject = "水質 ZIP、JSON、CSV"
         calls = []
         for values, formats in (
@@ -1401,15 +1411,15 @@ class GenerateTests(unittest.TestCase):
             )
             return FakePlanner(draft(2, "收錄水溫")).generate(*args, **options)
 
-        with (
-            capture_stages(True) as trace,
-            self.assertRaises(eligibility.EligibilityError),
-        ):
-            overview.generate(
+        with capture_stages(True) as trace:
+            reply = overview.generate(
                 self.payload(),
                 SimpleNamespace(generate=withdraw),
                 self.settings,
             )
+        self.assertEqual("unavailable", reply["status"])
+        self.assertEqual([], reply["sentences"])
+        self.assertEqual({"kept": 1}, reply["sentence_counts"])
         self.assertEqual("kept", trace.overview[0]["decision"])
         # The trace of the empty reply names no shown dataset.
         stage = trace.overview_data(IDS[:2], "unavailable")
@@ -1448,6 +1458,7 @@ class OverviewHTTPTests(unittest.TestCase):
 
         async def complete(*args):
             value = await call(*args)
+            value["sentence_counts"] = {"kept": 1}
             listing.write_bytes(
                 eligibility.encode(
                     1, {IDS[1]: {"evidence": "manual", "observed_at": AT}}
@@ -1460,6 +1471,9 @@ class OverviewHTTPTests(unittest.TestCase):
         self.assertEqual(503, response.status_code, response.text)
         self.assertEqual("unavailable", response.json()["status"])
         self.assertEqual([], response.json()["sentences"])
+        self.assertEqual(
+            {"kept": 1}, json.loads(response.headers[OVERVIEW_COUNTS_HEADER])
+        )
 
     def test_invalid_requests_are_rejected_before_the_backend(self):
         for body in (

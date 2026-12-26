@@ -51,6 +51,17 @@ class CatalogBundle:
     embedding_identity: Optional[RecordedEmbeddingIdentity] = None
     source_records_sha256: str = ""
     presentation: Mapping[str, str] = data_field(default_factory=dict)
+    display: Mapping[str, Mapping[str, Any]] = data_field(default_factory=dict)
+    identifiers: Mapping[str, tuple[tuple[str, str], ...]] = data_field(
+        default_factory=dict
+    )
+
+    @cached_property
+    def by_id(self) -> Mapping[str, Mapping[str, Any]]:
+        """Look up a document by the unique ID verified at load time."""
+        return MappingProxyType(
+            {row["dataset_id"]: row for row in self.documents}
+        )
 
     @cached_property
     def ids_by_choice(self) -> dict[str, dict[tuple[str, ...], list[str]]]:
@@ -85,6 +96,7 @@ class CatalogBundle:
         *,
         expected_manifest_sha256: str,
         verify_membership: bool = True,
+        retain_display: bool = False,
         expected_recipe_version: Optional[int] = None,
     ) -> CatalogBundle:
         files = read_bundle_files(
@@ -96,6 +108,8 @@ class CatalogBundle:
         by_url: dict[str, Mapping[str, Any]] = {}
         conditions: dict[str, Mapping[str, Any]] = {}
         presentation: dict[str, str] = {}
+        display = {}
+        identifiers = {}
         dataset_id_digest = hashlib.sha256()
         source_digest = hashlib.sha256()
         resource_count = 0
@@ -122,6 +136,10 @@ class CatalogBundle:
             by_url[url] = frozen
             conditions[dataset_id] = condition_entry(row)
             presentation[dataset_id] = row.presentation
+            if retain_display:
+                display[dataset_id] = row.display
+                if row.identifiers:
+                    identifiers[dataset_id] = row.identifiers
             resource_count += document["resource_count"]
             dataset_id_digest.update(dataset_id.encode("ascii") + b"\n")
             source_digest.update(row_lines[0])
@@ -141,6 +159,8 @@ class CatalogBundle:
             by_url=MappingProxyType(by_url),
             condition_metadata=MappingProxyType(conditions),
             presentation=MappingProxyType(presentation),
+            display=MappingProxyType(display),
+            identifiers=MappingProxyType(identifiers),
             recipe_version=files.recipe_version,
             embedding_identity=files.embedding_identity,
             source_records_sha256=source_digest.hexdigest(),

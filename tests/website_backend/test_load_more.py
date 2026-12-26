@@ -74,6 +74,7 @@ class Catalog(ConversationFixture):
         rows = list(self.rows())
         return SimpleNamespace(
             documents=rows,
+            by_id={row["dataset_id"]: row for row in rows},
             condition_metadata={
                 row["dataset_id"]: {
                     **condition_document("2020", "2020", formats=["CSV"]),
@@ -150,7 +151,7 @@ class LoadMoreTests(unittest.TestCase):
             patch(
                 "depositarai.api.conversation.catalog_answers.public_keys",
                 side_effect=lambda _: public_key_index(
-                    self.catalog.rows(), []
+                    self.catalog.rows(), {}
                 ),
             )
         )

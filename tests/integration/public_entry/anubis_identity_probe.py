@@ -981,7 +981,7 @@ def _expect_protocol_mismatch(path, cookie, deadline):
                 "GET", path, cookie=cookie, timeout=min(2, remaining)
             ) as response:
                 last = response.status
-                if last == 426:
+                if last == 409:
                     assert b"Public entry protocol mismatch" in response.read()
                     return
                 assert last in (200, 502, 503, 504), (path, last)

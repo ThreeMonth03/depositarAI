@@ -867,10 +867,36 @@ def test_reads_conditions_that_the_state_cannot_hold(query, expected):
         ("日文資料", [("日文資料", (), "")]),
         ("取消語言限制", [("取消語言限制", (), "any")]),
         ("英文能力測驗", []),
+        ("English education only", []),
+        ("answer in English only", []),
+        ("reply in English only", []),
+        ("請用英文回答", []),
+        ("English only", [("English", ("eng",), "")]),
+        ("in English only", [("English", ("eng",), "")]),
+        ("只要英文的", [("英文", ("eng",), "")]),
+        ("Chinese only", [("Chinese", ("zho",), "")]),
+        ("只要中文的", [("中文", ("zho",), "")]),
+        ("no English", [("English", ("eng",), "undecided")]),
     ],
 )
 def test_reads_the_language_of_a_dataset(query, expected):
     assert read(query) == [("language", *item) for item in expected]
+
+
+@pytest.mark.parametrize(
+    ("query", "language"),
+    [
+        ("English only, CSV", "English"),
+        ("In English, CSV", "English"),
+        ("只要英文的，CSV", "英文"),
+        ("English spelling, CSV", None),
+        ("英文拼字，CSV", None),
+        ("reply in English only, CSV", None),
+    ],
+)
+def test_language_beside_a_format(query, language):
+    expected = [("language", language, ("eng",), "")] if language else []
+    assert read(query) == [*expected, ("formats", "CSV", ("CSV",), "")]
 
 
 @pytest.mark.parametrize(

@@ -11,7 +11,6 @@ from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.errors import BundleError
-from depositarai.eligibility import EligibilityError
 
 
 async def link_resources(
@@ -20,11 +19,13 @@ async def link_resources(
     search: RetrievalResponse,
     state: SearchState,
 ):
-    """Link each card to its files in the one format that the turn names."""
-    message = request.message
-    if not (message and search.cards and state.formats):
+    """Link files in the format in force, or the one picked from a group."""
+    if not (search.cards and state.formats and state.formats.include):
         return search
-    named = stated_formats(message) & set(state.formats.include)
+    message = request.message or state.topic
+    named = set(state.formats.include)
+    if len(named) > 1:
+        named &= stated_formats(request.message or "")
     if len(named) != 1:
         return search
     try:
@@ -35,7 +36,7 @@ async def link_resources(
             named.pop(),
             message,
         )
-    except (BundleError, EligibilityError, OSError):
+    except (BundleError, OSError):
         return search
     search.cards = [
         type(card).model_validate(

@@ -42,9 +42,9 @@ Both sizes are for one Linux machine (x86-64) with k3s, a small version of Kuber
 | Disk | 60 GB | About 70 GB: 22 for the models, 12 for the programs, and 35 for the search index and the sessions. Earlier versions of the catalog need some more, which we haven't measured. |
 
 We test the smaller size every week with invented datasets. Sizes in between may work, but we haven't
-tried them. However many people ask, a site answers one question at a time, and three more wait. Every
-further question gets a [plain search](architecture.md#from-a-question-to-a-list), which needs no
-language model.
+tried them. However many people ask, a site answers one question at a time, and three more wait. When
+all places are taken, a first question can still get a [plain search](architecture.md#from-a-question-to-a-list),
+which needs no language model. For a later question, the page asks again by itself.
 
 [Install the site](operations/install.md) takes about an hour of your time. After that, the machine
 computes for some hours. You don't need to know Kubernetes. For a site that is open to visitors, you

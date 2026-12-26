@@ -132,6 +132,17 @@ def test_imported_required_null_reaches_the_server(monkeypatch):
     assert sent == [{"year": None}, {"year": 2020}]
 
 
+def test_a_bad_list_leaves_room_for_other_fields(monkeypatch):
+    monkeypatch.delattr(UrllibTransport, "send")
+    extensions = load(checked_settings(SETTINGS))
+    turn = SimpleNamespace(request_id="r-1", timing={})
+    given = {"the-name": "Pond", "kinds": ["sea"] * 5, "limit": "many"}
+    step, _ = asyncio.run(use_tool(turn, extensions, "find", given, 500))
+    first, second = step.error.splitlines()
+    assert first.startswith("wrong input: kinds.0:")
+    assert second.startswith("limit:")
+
+
 def test_optional_fields_can_be_left_out(monkeypatch):
     tool = load(checked_settings(SETTINGS)).tools["find"]
     sent = []

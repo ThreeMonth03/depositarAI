@@ -290,14 +290,17 @@ _NO_KEYS = {"[key]", "[class]", "[mcp]"}
 
 def faults(error: ValidationError) -> list[str]:
     """Say in one line each which fields are wrong, without their values."""
-    found = []
+    return [line for _, line in field_faults(error)]
+
+
+def field_faults(error: ValidationError):
+    """Pair each fault with its top-level field, or None for the whole form."""
     for each in error.errors(include_input=False, include_url=False):
         keys = [str(part) for part in each["loc"] if part not in _NO_KEYS]
         place = ".".join(keys)
         words = each["msg"].removeprefix("Value error, ")
         line = f"{place}: {_FAULTS.get(each['type'], words)}"
-        found.append(line.removeprefix(": "))
-    return found
+        yield keys[0] if keys else None, line.removeprefix(": ")
 
 
 def checked_settings(value: Any) -> ExtensionSettings:

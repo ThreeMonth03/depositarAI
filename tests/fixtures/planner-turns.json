@@ -1,0 +1,633 @@
+[
+  {
+    "query": "只要 2024 年",
+    "before": {
+      "topic": "水鳥",
+      "time": {"start": "2021", "end": "2021"},
+      "formats": {"include": ["CSV"]}
+    },
+    "expected": {
+      "topic": "水鳥",
+      "time": {"start": "2024", "end": "2024"},
+      "formats": {"include": ["CSV"]}
+    },
+    "steps": [
+      {
+        "message": {
+          "search": {
+            "subject": "水鳥",
+            "period": "2021 年",
+            "file format": "CSV"
+          },
+          "shown": {},
+          "conditions": {
+            "1": {
+              "field": "period",
+              "phrase": "2024 年",
+              "roles": ["unsure", "include", "topic"]
+            }
+          },
+          "message": "只要 2024 年"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clarify",
+                "new_search",
+                "refine",
+                "replace",
+                "unsafe"
+              ]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["1"],
+              "properties": {
+                "1": {
+                  "type": "string",
+                  "enum": ["unsure", "include", "topic"]
+                }
+              }
+            }
+          }
+        },
+        "prompt_sha256":
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+        "reply": {
+          "topic": null,
+          "kind": "refine",
+          "roles": {"1": "include"}
+        }
+      }
+    ]
+  },
+  {
+    "query": "台中港",
+    "before": {},
+    "expected": {"topic": "台中港"},
+    "steps": [
+      {
+        "message": {
+          "search": null,
+          "shown": {},
+          "conditions": {
+            "1": {
+              "field": "place",
+              "phrase": "台中",
+              "roles": ["unsure", "include", "near", "exclude"]
+            }
+          },
+          "message": "台中港"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["clarify", "new_search", "unsafe"]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["1"],
+              "properties": {
+                "1": {
+                  "type": "string",
+                  "enum": ["unsure", "include", "near", "exclude"]
+                }
+              }
+            }
+          }
+        },
+        "prompt_sha256":
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+        "reply": {
+          "topic": "台中港",
+          "kind": "new_search",
+          "roles": {"1": "include"}
+        }
+      }
+    ]
+  },
+  {
+    "query": "不要 PDF,改用 CSV",
+    "before": {"topic": "水鳥"},
+    "expected": {
+      "topic": "水鳥",
+      "formats": {"include": ["CSV"], "exclude": ["PDF"]}
+    },
+    "steps": [
+      {
+        "message": {
+          "search": {"subject": "水鳥"},
+          "shown": {},
+          "conditions": {
+            "1": {
+              "field": "file format",
+              "phrase": "PDF",
+              "roles": ["unsure", "exclude"]
+            },
+            "2": {
+              "field": "file format",
+              "phrase": "CSV",
+              "roles": ["unsure", "include", "only", "topic"]
+            }
+          },
+          "message": "不要 PDF,改用 CSV"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clarify",
+                "new_search",
+                "refine",
+                "replace",
+                "unsafe"
+              ]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["1", "2"],
+              "properties": {
+                "1": {"type": "string", "enum": ["unsure", "exclude"]},
+                "2": {
+                  "type": "string",
+                  "enum": ["unsure", "include", "only", "topic"]
+                }
+              }
+            }
+          }
+        },
+        "prompt_sha256":
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+        "reply": {
+          "topic": null,
+          "kind": "refine",
+          "roles": {"1": "exclude", "2": "only"}
+        }
+      }
+    ]
+  },
+  {
+    "query": "第二筆是誰做的",
+    "before": {
+      "topic": "水鳥",
+      "time": {"start": "2021", "end": "2021"},
+      "formats": {"include": ["CSV"]}
+    },
+    "expected": {
+      "topic": "水鳥",
+      "time": {"start": "2021", "end": "2021"},
+      "formats": {"include": ["CSV"]}
+    },
+    "record_rank": 2,
+    "shown": {"1": "河口調查", "2": "潮間帶調查"},
+    "steps": [
+      {
+        "message": {
+          "search": {
+            "subject": "水鳥",
+            "period": "2021 年",
+            "file format": "CSV"
+          },
+          "shown": {"1": "河口調查", "2": "潮間帶調查"},
+          "conditions": {},
+          "message": "第二筆是誰做的"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "record", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clarify",
+                "new_search",
+                "refine",
+                "replace",
+                "record_question",
+                "unsafe"
+              ]
+            },
+            "record": {
+              "anyOf": [
+                {"type": "null"},
+                {"type": "integer", "enum": [1, 2]}
+              ]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {}
+            }
+          }
+        },
+        "prompt_sha256":
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+        "reply": {
+          "topic": null,
+          "kind": "record_question",
+          "record": 2,
+          "roles": {}
+        }
+      }
+    ]
+  },
+  {
+    "query": "我說的是石虎",
+    "before": {
+      "topic": "水鳥",
+      "time": {"start": "2021", "end": "2021"},
+      "formats": {"include": ["CSV"]}
+    },
+    "expected": {
+      "topic": "石虎",
+      "time": {"start": "2021", "end": "2021"},
+      "formats": {"include": ["CSV"]}
+    },
+    "steps": [
+      {
+        "message": {
+          "search": {
+            "subject": "水鳥",
+            "period": "2021 年",
+            "file format": "CSV"
+          },
+          "shown": {},
+          "conditions": {},
+          "message": "我說的是石虎"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clarify",
+                "new_search",
+                "refine",
+                "replace",
+                "unsafe"
+              ]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {}
+            }
+          }
+        },
+        "prompt_sha256":
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+        "reply": {"topic": "石虎", "kind": "replace", "roles": {}}
+      }
+    ]
+  },
+  {
+    "query": "謝謝",
+    "before": {
+      "topic": "水鳥",
+      "time": {"start": "2021", "end": "2021"},
+      "formats": {"include": ["CSV"]}
+    },
+    "expected": {
+      "topic": "水鳥",
+      "time": {"start": "2021", "end": "2021"},
+      "formats": {"include": ["CSV"]}
+    },
+    "steps": [
+      {
+        "message": {
+          "search": {
+            "subject": "水鳥",
+            "period": "2021 年",
+            "file format": "CSV"
+          },
+          "shown": {},
+          "conditions": {},
+          "message": "謝謝"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clarify",
+                "new_search",
+                "refine",
+                "replace",
+                "unsafe"
+              ]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {}
+            }
+          }
+        },
+        "prompt_sha256":
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+        "reply": {"topic": null, "kind": "refine", "roles": {}}
+      },
+      {
+        "message": {
+          "search": {
+            "subject": "水鳥",
+            "period": "2021 年",
+            "file format": "CSV"
+          },
+          "shown": {},
+          "conditions": {},
+          "message": "謝謝"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clarify",
+                "new_search",
+                "refine",
+                "replace",
+                "unsafe"
+              ]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [],
+              "properties": {}
+            }
+          }
+        },
+        "prompt_sha256":
+          "1d81f32c8d3130bbcbb833087c5e4f41537a03ab563157d500124b982d4c7690",
+        "reply": {"topic": null, "kind": "refine", "roles": {}}
+      }
+    ]
+  },
+  {
+    "query": "只要冬天的,2024 年,PDF",
+    "before": {
+      "topic": "水鳥",
+      "time": {"start": "2021", "end": "2021"},
+      "formats": {"include": ["CSV"]}
+    },
+    "expected": {
+      "topic": "水鳥 冬天",
+      "time": {"start": "2024", "end": "2024"},
+      "formats": {"include": ["PDF"]}
+    },
+    "steps": [
+      {
+        "message": {
+          "search": {
+            "subject": "水鳥",
+            "period": "2021 年",
+            "file format": "CSV"
+          },
+          "shown": {},
+          "conditions": {
+            "1": {
+              "field": "period",
+              "phrase": "2024 年",
+              "roles": ["unsure", "include", "topic", "exclude"]
+            },
+            "2": {
+              "field": "file format",
+              "phrase": "PDF",
+              "roles": ["unsure", "also", "only", "topic"]
+            }
+          },
+          "message": "只要冬天的,2024 年,PDF"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clarify",
+                "new_search",
+                "refine",
+                "replace",
+                "unsafe"
+              ]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["1", "2"],
+              "properties": {
+                "1": {
+                  "type": "string",
+                  "enum": ["unsure", "include", "topic", "exclude"]
+                },
+                "2": {
+                  "type": "string",
+                  "enum": ["unsure", "also", "only", "topic"]
+                }
+              }
+            }
+          }
+        },
+        "prompt_sha256":
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+        "reply": {
+          "topic": "冬天",
+          "kind": "refine",
+          "record": 1,
+          "roles": {"1": "include", "2": "only"}
+        }
+      },
+      {
+        "message": {
+          "search": {
+            "subject": "水鳥",
+            "period": "2021 年",
+            "file format": "CSV"
+          },
+          "shown": {},
+          "conditions": {
+            "1": {
+              "field": "period",
+              "phrase": "2024 年",
+              "roles": ["unsure", "include", "topic", "exclude"]
+            },
+            "2": {
+              "field": "file format",
+              "phrase": "PDF",
+              "roles": ["unsure", "also", "only", "topic"]
+            }
+          },
+          "message": "只要冬天的,2024 年,PDF"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["topic", "kind", "roles"],
+          "properties": {
+            "topic": {
+              "anyOf": [
+                {"type": "null"},
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "clarify",
+                "new_search",
+                "refine",
+                "replace",
+                "unsafe"
+              ]
+            },
+            "roles": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["1", "2"],
+              "properties": {
+                "1": {
+                  "type": "string",
+                  "enum": ["unsure", "include", "topic", "exclude"]
+                },
+                "2": {
+                  "type": "string",
+                  "enum": ["unsure", "also", "only", "topic"]
+                }
+              }
+            }
+          }
+        },
+        "prompt_sha256":
+          "99996aa57b67f3b5e4e676b577ebe0a032819ac1e3b974ac5b1c7b08c4952186",
+        "reply": {
+          "topic": "冬天",
+          "kind": "refine",
+          "roles": {"1": "include", "2": "only"}
+        },
+        "correction": [
+          "\nYour first reply to this message could not be used. ",
+          "Write one complete JSON\n",
+          "object without spaces around it. ",
+          "Take every word of the topic from the\n",
+          "message, not from a shown dataset.\n"
+        ]
+      }
+    ]
+  }
+]

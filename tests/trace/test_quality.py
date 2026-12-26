@@ -169,11 +169,15 @@ class QualityTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "identity_mismatch"):
             self.convert(exported=exported)
-        exported = self.store.export(IDENTIFIER)
-        search = exported["events"][1]["output"]["search"]
-        search["parsed_conditions"]["time"] = None
-        with self.assertRaisesRegex(ValueError, "identity_mismatch"):
-            self.convert(exported=exported)
+        for field in ("parsed_conditions", "applied_conditions"):
+            exported = self.store.export(IDENTIFIER)
+            search = exported["events"][1]["output"]["search"]
+            search[field]["time"] = None
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "identity_mismatch"),
+            ):
+                self.convert(exported=exported)
 
     def test_missing_source_revision_is_not_claimed_as_bound_evidence(self):
         exported = self.store.export(IDENTIFIER)
@@ -194,20 +198,23 @@ class QualityTests(unittest.TestCase):
 
     def test_unsealed_gapped_or_missing_prefix_is_rejected(self):
         base = self.store.export(IDENTIFIER)
-        variants = []
-        unsealed = copy.deepcopy(base)
-        unsealed["manifest"]["sealed"] = False
-        variants.append(unsealed)
-        gapped = copy.deepcopy(base)
-        gapped["manifest"]["gaps"] = [{"turn": 3, "status": "queue_full"}]
-        variants.append(gapped)
-        missing = copy.deepcopy(base)
-        missing["events"].pop(0)
-        variants.append(missing)
-        for value in variants:
-            with self.subTest(value=value["events"][0]["turn"]):
-                with self.assertRaises(ValueError):
-                    self.convert(exported=value)
+        for problem in ("unsealed", "gap", "missing", "incomplete"):
+            value = copy.deepcopy(base)
+            if problem == "unsealed":
+                value["manifest"]["sealed"] = False
+            elif problem == "gap":
+                value["manifest"]["gaps"] = [
+                    {"turn": 3, "status": "queue_full"}
+                ]
+            elif problem == "missing":
+                value["events"].pop(0)
+            else:
+                value["events"][1]["capture"]["complete"] = False
+            with (
+                self.subTest(problem=problem),
+                self.assertRaisesRegex(ValueError, "trace_quality_incomplete"),
+            ):
+                self.convert(exported=value)
 
     def test_a_turn_without_a_model_or_a_skipped_version_is_rejected(self):
         exported = self.store.export(IDENTIFIER)
@@ -250,17 +257,37 @@ class QualityTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "fresh_prefix_required"):
             self.convert(exported=exported)
-        exported = self.store.export(IDENTIFIER)
-        exported["events"][1]["epoch"] = 1
-        with self.assertRaisesRegex(ValueError, "session_identity_changed"):
-            self.convert(exported=exported)
-        exported = self.store.export(IDENTIFIER)
-        exported["events"][1]["consent"]["consented_at"] = (
-            "2026-10-02T00:00:00+00:00"
-        )
-        with self.assertRaisesRegex(ValueError, "session_identity_changed"):
-            self.convert(exported=exported)
-        exported = self.store.export(IDENTIFIER)
-        exported["events"][0]["pending_after"] = "Which year?"
-        with self.assertRaisesRegex(ValueError, "state_discontinuous"):
-            self.convert(exported=exported)
+        for field, value in (
+            ("epoch", 1),
+            ("consented_at", "2026-10-02T00:00:00+00:00"),
+            ("capture_config_sha256", "e" * 64),
+            ("bff_revision", "f" * 40),
+        ):
+            exported = self.store.export(IDENTIFIER)
+            second = exported["events"][1]
+            target = second if field == "epoch" else second["identities"]
+            if field == "consented_at":
+                target = second["consent"]
+            target[field] = value
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "session_identity_changed"),
+            ):
+                self.convert(exported=exported)
+        for field in ("pending_before", "state_before"):
+            exported = self.store.export(IDENTIFIER)
+            second = exported["events"][1]
+            if field == "pending_before":
+                second[field] = "Which year?"
+            else:
+                for state in (
+                    second[field],
+                    second["state_after"],
+                    second["output"]["state"],
+                ):
+                    state["topic"] = "another topic"
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "state_discontinuous"),
+            ):
+                self.convert(exported=exported)

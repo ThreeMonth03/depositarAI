@@ -189,6 +189,17 @@ class AntibotTests(unittest.TestCase):
             nginx,
         )
 
+    def test_method_refusals_advertise_only_the_route_methods(self):
+        nginx = self.plan()["assets"]["antibot-nginx.conf"]
+        self.assertIn(
+            'map "$status:$uri:$upstream_status" $entry_allow', nginx
+        )
+        self.assertIn(
+            "~^405:/api/(?:turn|overview|interactions):$ POST;", nginx
+        )
+        self.assertIn("~^405:/(?:verify|\\.within\\.website/.*):$ GET;", nginx)
+        self.assertIn("add_header Allow $entry_allow always;", nginx)
+
     def test_forwarded_identity_replaced_and_gateway_has_no_direct_port(
         self,
     ):

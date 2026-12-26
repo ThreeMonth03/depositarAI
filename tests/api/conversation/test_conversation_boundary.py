@@ -13,12 +13,15 @@ import httpx
 
 from depositarai.api.conversation import app as conversation_app
 from depositarai.api.conversation.app import create_app
-from depositarai.api.shared.admission import FairQueue
+from depositarai.api.conversation.overview.reply import OverviewEngine
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.middleware import BoundaryMiddleware
 from depositarai.api.shared.readiness import BackendReadiness
 from depositarai.http_server.body import bounded_body
 from tests.support.dataset_fixtures import (
+    IDS,
     KEY,
     ConversationFixture,
     ConversationHTTPFixture,
@@ -83,6 +86,8 @@ class ConversationBoundaryTests(unittest.TestCase):
             {"rerank": False},
             {"candidate_count": 20},
             {"state": {"bbox": [0, 0, 1, 1]}},
+            {"state": {"time": {"start": "2025-02-29", "end": None}}},
+            {"state": {"time": {"start": "2025", "end": "2024"}}},
             {
                 "context": {
                     "reference_time": "2026-09-17",
@@ -180,7 +185,9 @@ class ConversationBoundaryTests(unittest.TestCase):
         self.fixture.key_file.write_text("2" * 64 + "\n")
         self.assertEqual(self.fixture.turn().status_code, 401)
         self.fixture.key_file.chmod(0o644)
-        self.assertEqual(self.fixture.turn().status_code, 503)
+        refused = self.fixture.turn()
+        self.assertEqual(refused.status_code, 503)
+        self.assertEqual(refused.headers["retry-after"], "2")
         self.assertFalse(self.fixture.backend.calls)
 
     def test_invalid_scope_response_cannot_reach_planning_or_echo_model_data(
@@ -753,6 +760,41 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
                 await task
 
 
+class SharedSummaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shared_summary_yields_only_to_searches(self):
+        line = FairQueue(1)
+        backend = ConversationFixture()
+        settings = Settings("a" * 40, "b" * 64, Path("/"), Path("/"))
+        engine = OverviewEngine(settings, backend, turns=line)
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+
+        async def search():
+            async with line.claim("search"):
+                self.fail("the probe still holds the slot")
+
+        async with line.priority(4):
+            reply = await engine.overview(request, "test")
+            self.assertEqual("ok", reply.status)
+            self.assertEqual(1, len(backend.calls))
+            waiting = asyncio.create_task(search())
+            await asyncio.sleep(0)
+            try:
+                with self.assertRaises(Busy):
+                    await engine.overview(request, "test")
+                self.assertEqual(1, len(backend.calls))
+            finally:
+                waiting.cancel()
+                with suppress(asyncio.CancelledError):
+                    await waiting
+            reply = await engine.overview(request, "test")
+            self.assertEqual("ok", reply.status)
+            self.assertEqual(2, len(backend.calls))
+
+
 class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -855,6 +897,44 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 (await asyncio.wait_for(request, 2)).status_code, 200
             )
+
+    async def overview(self, client: httpx.AsyncClient | None = None):
+        return await (client or self.client).post(
+            "/v1/overview",
+            json={
+                "query": "找氣候資料",
+                "catalog_manifest_sha256": "b" * 64,
+                "dataset_ids": [IDS[0], IDS[1]],
+            },
+        )
+
+    async def test_shared_summary_yields_to_a_running_search(self):
+        self.line._average = 12
+        async with self.line.claim("search"):
+            response = await self.overview()
+        self.assertEqual(429, response.status_code)
+        self.assertEqual("busy", response.json()["error"]["code"])
+        self.assertEqual("12", response.headers["Retry-After"])
+        self.assertNotIn("conversation_overview", self.started)
+        self.assertEqual(200, (await self.overview()).status_code)
+        self.assertEqual(1, self.started.count("conversation_overview"))
+
+    async def test_separate_summary_runs_during_a_search(self):
+        with patch.dict(
+            "os.environ", {"SEARCH_API_SUMMARY_ADDRESS": "https://other.test"}
+        ):
+            app = create_app(self.settings, self.backend, queue=self.line)
+        async with (
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+                headers=self.client.headers,
+            ) as client,
+            self.line.claim("search"),
+        ):
+            response = await self.overview(client)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, self.started.count("conversation_overview"))
 
     def assert_plain(self, response):
         """A turn the line cannot take is answered by a plain search."""
@@ -997,6 +1077,65 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             response = await asyncio.wait_for(request, 2)
             self.assertEqual(response.status_code, 200)
         self.assertEqual({}, self.line._networks)
+
+    async def test_four_visitors_from_one_or_four_networks(self):
+        # Hold both kinds of search until all four have arrived.
+        release = asyncio.Event()
+        running, plain = asyncio.Event(), asyncio.Event()
+        call = self.backend.call
+
+        async def hold(operation, payload, timeout):
+            if operation in ("scope", "retrieve"):
+                (running if operation == "scope" else plain).set()
+                await release.wait()
+            return await call(operation, payload, timeout)
+
+        self.backend.call = hold
+        for networks, expected in (
+            ("aaaa", (1, 1, 1, 1)),
+            ("abcd", (1, 3, 0, 0)),
+        ):
+            with self.subTest(networks=networks):
+                running.clear()
+                plain.clear()
+                release.clear()
+                requests = [
+                    self.queued(str(i) * 64, network * 64)
+                    for i, network in enumerate(networks)
+                ]
+                try:
+                    await running.wait()
+                    await self.waiting(expected[1])
+                    if expected[2]:
+                        await plain.wait()
+                        await asyncio.wait(
+                            requests, return_when=asyncio.FIRST_COMPLETED
+                        )
+                    # Running, waiting, searching plainly, refused.
+                    self.assertEqual(
+                        (
+                            self.line.used,
+                            len(self.line._line),
+                            int(plain.is_set()),
+                            sum(task.done() for task in requests),
+                        ),
+                        expected,
+                    )
+                finally:
+                    release.set()
+                replies = await asyncio.gather(*requests)
+                outcomes = [
+                    reply.json()["error"]["code"]
+                    if reply.status_code == 429
+                    else reply.json()["status"]
+                    for reply in replies
+                ]
+                self.assertCountEqual(
+                    outcomes,
+                    ["ok"] * (expected[0] + expected[1])
+                    + ["degraded"] * expected[2]
+                    + ["busy"] * expected[3],
+                )
 
     async def test_waiting_line_is_bounded_and_a_cancelled_waiter_leaves(self):
         task = await self.hold_owner("scope")

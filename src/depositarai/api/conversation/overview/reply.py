@@ -9,10 +9,12 @@ from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.public_replies import (
     OverviewRequest,
     OverviewResponse,
+    sentence_counts,
 )
-from depositarai.api.shared.admission import Slots
+from depositarai.api.shared.admission import Busy, FairQueue, Slots
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_service import server
 
 from .evidence import require_eligible
 
@@ -32,13 +34,27 @@ class OverviewEngine:
         backend: LocalBackend,
         *,
         slots: Slots | None = None,
+        turns: FairQueue | None = None,
     ):
         self.settings, self.backend = settings, backend
         self.slots = slots if slots is not None else Slots(1)
+        # Without its own service the summary uses the answer model.
+        summary = server("summary")
+        shared = not summary or summary in (server("answer"), server("scope"))
+        self.turns = (
+            turns
+            if shared and settings.turn_slots == settings.answer_slots == 1
+            else None
+        )
 
     async def overview(self, request: OverviewRequest, request_id: str):
+        # A turn can own the slot before its first model call. Decline
+        # before starting work so the website can keep the summary request.
+        if self.turns is not None and self.turns.has_searches:
+            raise Busy("search in progress", self.turns.retry_after())
         async with self.slots.claim():
             start = time.monotonic()
+            counts = None
             try:
                 value = await self.backend.call(
                     "conversation_overview",
@@ -55,6 +71,7 @@ class OverviewEngine:
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },
                 )
+                counts = sentence_counts(value.get("sentence_counts"))
                 if reply.sentences:
                     require_eligible(request.dataset_ids, self.settings)
             except (BackendFailure, KeyError, TypeError, ValueError) as error:
@@ -64,7 +81,7 @@ class OverviewEngine:
                     request_id,
                     type(error).__name__,
                 )
-                return OverviewResponse(
+                reply = OverviewResponse(
                     status="unavailable",
                     sentences=[],
                     revision=self.settings.revision,
@@ -72,8 +89,8 @@ class OverviewEngine:
                         "total": round((time.monotonic() - start) * 1000, 3)
                     },
                 )
-            else:
-                return reply
+            reply._sentence_counts = counts
+            return reply
 
 
 def _worker_payload(request: OverviewRequest):

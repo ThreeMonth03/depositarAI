@@ -125,11 +125,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
         query: str,
         state: dict[str, Any],
         topic: str | None = None,
+        kind: str | None = None,
         **roles: Any,
     ):
         """Change the search in force. A topic is the whole new subject."""
         self.backend.calls.clear()
-        kind = "replace" if topic else "refine"
+        kind = kind or ("replace" if topic else "refine")
         self.backend.plan = {"kind": kind, "topic": topic, "roles": roles}
         value = self.send(query=query, state=state).json()
         self.assertEqual("ok", value["status"], value)
@@ -262,12 +263,17 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 ):
                     self.assertEqual(wanted, value["state"][field])
                     self.assertEqual(wanted, payload["conditions"].get(field))
+        kept = SearchState(**previous).model_dump()
         for title in ("《格式請改為 PDF》", "《各種檔案格式都可以》"):
-            with self.subTest(title=title):
-                value = self.refine(f"找書名{title}", previous, topic=title)
-                self.assertEqual(
-                    SearchState(topic=title).model_dump(), value["state"]
-                )
+            for kind, before in (("replace", kept), ("new_search", {})):
+                with self.subTest(title=title, kind=kind):
+                    value = self.refine(
+                        f"找書名{title}", previous, topic=title, kind=kind
+                    )
+                    self.assertEqual(
+                        SearchState(**{**before, "topic": title}).model_dump(),
+                        value["state"],
+                    )
 
     def test_half_of_a_file_limit_stays_with_a_notice(self):
         previous = SearchState(

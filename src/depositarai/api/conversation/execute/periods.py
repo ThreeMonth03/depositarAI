@@ -453,11 +453,7 @@ def selected_search(
         else None
     )
     metadata = bundle.condition_metadata
-    documents = {
-        row["dataset_id"]: row
-        for row in bundle.documents
-        if row["dataset_id"] in identifiers
-    }
+    documents = bundle.by_id
     cards = []
     counts = dict.fromkeys(("match", "unknown", "outside", "not_checked"), 0)
     for key in identifiers:

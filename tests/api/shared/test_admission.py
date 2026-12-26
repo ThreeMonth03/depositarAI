@@ -15,20 +15,17 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
                 async with slots.claim(public=True):
                     self.fail("public claim used reserved capacity")
             async with slots.claim():
-                self.assertEqual(2, slots.used)
-        self.assertEqual(0, slots.used)
-        self.assertEqual(0, slots.public_used)
+                pass
         async with slots.claim(public=True):
-            self.assertEqual(1, slots.used)
+            async with slots.claim():
+                pass
 
     async def test_capacity_rejects_excess_claims_without_consuming_a_slot(
         self,
     ):
         slots = Slots(2)
         async with slots.claim():
-            self.assertEqual(1, slots.used)
             async with slots.claim():
-                self.assertEqual(2, slots.used)
 
                 async def excess_claim():
                     async with slots.claim():
@@ -38,19 +35,16 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
 
                 with self.assertRaisesRegex(Busy, "^service busy$"):
                     await asyncio.wait_for(excess_claim(), timeout=1)
-                self.assertEqual(2, slots.used)
-            self.assertEqual(1, slots.used)
-        self.assertEqual(0, slots.used)
+            async with slots.claim():
+                pass
 
     async def test_exception_releases_capacity_for_the_next_request(self):
         slots = Slots(1)
         with self.assertRaisesRegex(ValueError, "^request failed$"):
             async with slots.claim():
                 raise ValueError("request failed")
-        self.assertEqual(0, slots.used)
         async with slots.claim():
-            self.assertEqual(1, slots.used)
-        self.assertEqual(0, slots.used)
+            pass
 
     async def test_cancelling_a_pending_request_releases_capacity(self):
         slots = Slots(1)
@@ -64,14 +58,11 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(hold_slot())
         try:
             await asyncio.wait_for(entered.wait(), timeout=1)
-            self.assertEqual(1, slots.used)
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-            self.assertEqual(0, slots.used)
             async with slots.claim():
-                self.assertEqual(1, slots.used)
-            self.assertEqual(0, slots.used)
+                pass
         finally:
             task.cancel()
             with suppress(asyncio.CancelledError):

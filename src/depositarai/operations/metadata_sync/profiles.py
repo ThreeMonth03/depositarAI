@@ -61,6 +61,9 @@ def check_profile_selection(
             carry_profiles is False
             or (carry_profiles is True and baseline is not None and not chosen)
         ),
+        "read_files requires carry_profiles=True": (
+            profiles.read_files is None or carry_profiles is True
+        ),
     }.items():
         if not passed:
             raise storage.SyncError(rule)
@@ -147,11 +150,7 @@ def apply_profiles(
 ):
     built, catalog = candidate.built, candidate.catalog
     snapshot_path = candidate.snapshot_path
-    routed_bundle = (
-        (baseline.path, baseline.catalog)
-        if profiles.carry_profiles and baseline is not None
-        else None
-    )
+    routed_bundle = (baseline.path, baseline.catalog) if baseline else None
     if routed_bundle is None and not (
         profiles.profile_files or profiles.profile_set is not None
     ):

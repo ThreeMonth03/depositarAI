@@ -112,12 +112,20 @@ class PodAffinityTests(unittest.TestCase):
         )
 
     def test_pause_or_nonleader_on_live_cores_blocks(self):
-        for offender in (222, 112):
+        for offender, mask in ((222, {0, 16}), (112, {0, 16}), (111, set())):
             with self.subTest(offender=offender):
                 self.affinity.side_effect = lambda tid: (
-                    {0, 16} if tid == offender else {16}
+                    mask if tid == offender else {16}
                 )
                 self.assertEqual("pod_thread_affinity_mismatch", self.gate())
+
+    def test_changed_runtime_mapping_blocks_admission(self):
+        def changed(tid):
+            self.pids["sandbox"] = 112
+            return {16}
+
+        self.affinity.side_effect = changed
+        self.assertEqual("pod_affinity_unavailable", self.gate())
 
     def test_successful_partial_listing_checks_cgroup_only_pid(self):
         self.process(333, 1)

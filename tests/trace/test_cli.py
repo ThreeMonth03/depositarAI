@@ -103,7 +103,7 @@ class CLITests(unittest.TestCase):
         return output.getvalue()
 
     def test_replay_names_the_evidence_that_each_turn_lacks(self):
-        for turn in range(1, 7):
+        for turn in range(1, 9):
             value = event(turn)
             if turn == 1:
                 value["stages"] = None
@@ -123,8 +123,12 @@ class CLITests(unittest.TestCase):
                 value["stages"]["first_recall_failure"] = "vector"
             elif turn == 6:
                 value["stages"]["status"].update(
-                    Read="failed", rerank="failed"
+                    Commit="failed", rerank="failed"
                 )
+            elif turn == 7:
+                value["stages"]["rerank"][0]["score"] = None
+            elif turn == 8:
+                value["stages"]["status"]["rerank"] = "failed"
             self.store.append(value)
         rows = self._replay_rows(
             "--root", str(self.root), "--session", IDENTIFIER
@@ -136,7 +140,9 @@ class CLITests(unittest.TestCase):
             "| 4 | unknown | bm25, vector, capture gap | trace |", rows
         )
         self.assertIn("| 5 | vector | — | trace |", rows)
-        self.assertIn("| 6 | planning | — | trace |", rows)
+        self.assertIn("| 6 | Commit | — | trace |", rows)
+        self.assertIn("| 7 | none recorded | rerank scores | trace |", rows)
+        self.assertIn("| 8 | rerank | — | trace |", rows)
 
     def test_replay_export_counts_actual_file_bytes_against_session_limit(
         self,

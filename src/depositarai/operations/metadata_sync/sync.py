@@ -19,7 +19,7 @@ from .download import (
     Download,
 )
 from .scan import PageFetch
-from .snapshot import Candidate, select_candidate
+from .snapshot import Candidate, select_candidate, verify_binding
 
 
 def _baseline(value: storage.Baseline | tuple[str | Path, str] | None):
@@ -136,7 +136,11 @@ def sync(
                 run, cache_root, download, snapshot, fetch, settings, deadline
             )
             profile_report = profiles.apply_profiles(
-                cache_root, candidate, selection, baseline, deadline
+                cache_root,
+                candidate,
+                selection,
+                baseline if selection.carry_profiles else None,
+                deadline,
             )
             latest = candidate.latest
             latest.update(
@@ -160,6 +164,15 @@ def sync(
                 profile_report,
             )
             evidence.receipt_times(report, latest, decision_at)
+            verify_binding(
+                run,
+                candidate.snapshot_path,
+                Path(report["bundle_path"]),
+                candidate.catalog,
+                latest,
+            )
+            evidence.check_deadline(deadline)
+            cache.verify_directories(run)
             run.verify_lock()
             storage.write_record(run.run_fd, "result.json", report)
             storage.write_record(

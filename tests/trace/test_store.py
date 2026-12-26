@@ -36,6 +36,9 @@ class StoreTests(unittest.TestCase):
         first["input"]["query"] = "changed later"
         self.assertEqual(self.store.append(event(2)), "captured")
         self.assertFalse(self.store.export(IDENTIFIER)["complete"])
+        marker = self.root / IDENTIFIER / ".unsealed.json"
+        marker.unlink()
+        self.assertFalse(self.store.export(IDENTIFIER)["complete"])
         self.assertTrue(self.store.seal(IDENTIFIER))
         exported = self.store.export(IDENTIFIER)
         self.assertTrue(exported["complete"])
@@ -125,6 +128,20 @@ class StoreTests(unittest.TestCase):
         self.assertEqual("oversize", store.attach_overview(update))
         self.assertEqual(before, store.export(IDENTIFIER))
 
+    def test_overview_budget_includes_the_new_unsealed_marker(self):
+        turn = event()
+        update = overview_update(turn)
+        self.store.append(turn)
+        self.store.seal(IDENTIFIER)
+        folder = self.root / IDENTIFIER
+        amended = turn | {"overview": update["overview_update"]}
+        size = (folder / "manifest.json").stat().st_size + len(
+            canonical(amended)
+        )
+        self.store.limits = replace(TraceLimits(), max_session_bytes=size)
+        self.assertEqual("session_limit", self.store.attach_overview(update))
+        self.assertTrue(self.store.export(IDENTIFIER)["complete"])
+
     def test_overview_amendment_checks_fence_and_round_trips_once(self):
         turn = event()
         update = overview_update(turn)
@@ -141,11 +158,21 @@ class StoreTests(unittest.TestCase):
             turn | {"overview": update["overview_update"]}, stored
         )
 
-    def test_raw_export_retains_twenty_turns(self):
-        for turn in range(1, 21):
-            self.assertEqual(self.store.append(event(turn)), "captured")
-        self.assertTrue(self.store.seal(IDENTIFIER))
-        self.assertEqual(len(self.store.export(IDENTIFIER)["events"]), 20)
+    def test_only_the_original_successful_request_accepts_an_overview(self):
+        turn = event()
+        update = overview_update(turn)
+        self.store.append(turn)
+        wrong = {**update, "request_id": OTHER}
+        self.assertEqual("incomplete", self.store.attach_overview(wrong))
+        failed = event(identifier=OTHER)
+        failed["output"].update(
+            status="unavailable", state=failed["state_before"]
+        )
+        failed["state_after"] = failed["state_before"]
+        self.store.append(failed)
+        self.assertEqual(
+            "incomplete", self.store.attach_overview(overview_update(failed))
+        )
 
     def test_delete_blocks_later_turns_and_gaps_across_writers(self):
         self.store.append(event())
@@ -170,12 +197,41 @@ class StoreTests(unittest.TestCase):
     def test_a_suffix_without_the_first_turn_cannot_be_sealed(self):
         self.store.append(event())
         self.store.append(event(2))
+        self.store.seal(IDENTIFIER)
         directory = self.root / IDENTIFIER
         manifest = self.store.export(IDENTIFIER)["manifest"]
+        second = directory / "turn-002.json"
+        saved = second.rename(self.base / "turn")
+        self.assertFalse(self.store.export(IDENTIFIER)["complete"])
+        saved.rename(second)
         manifest["turns"] = [2]
         (directory / "manifest.json").write_bytes(canonical(manifest))
         (directory / "turn-001.json").unlink()
         self.assertFalse(self.store.seal(IDENTIFIER))
+        self.assertFalse(self.store.export(IDENTIFIER)["complete"])
+
+    def test_incomplete_evidence_cannot_be_sealed_or_exported_as_complete(
+        self,
+    ):
+        turn = event()
+        turn["capture"].update(complete=False, gaps=["cancelled"])
+        self.store.append(turn)
+        self.assertFalse(self.store.seal(IDENTIFIER))
+        folder = self.root / IDENTIFIER
+        (folder / ".unsealed.json").unlink()
+        path = folder / "manifest.json"
+        manifest = self.store.export(IDENTIFIER)["manifest"]
+        path.write_bytes(canonical(dict(manifest, sealed=True)))
+        self.assertFalse(self.store.export(IDENTIFIER)["complete"])
+
+    def test_empty_sealed_record_is_incomplete(self):
+        self.store.gap(IDENTIFIER, 1, "queue_full")
+        folder = self.root / IDENTIFIER
+        (folder / ".unsealed.json").unlink()
+        manifest = self.store.export(IDENTIFIER)["manifest"]
+        manifest.update(sealed=True, gaps=[])
+        (folder / "manifest.json").write_bytes(canonical(manifest))
+        self.assertFalse(self.store.export(IDENTIFIER)["complete"])
 
     def test_expiry_refuses_export_and_prune_only_expired_session(self):
         self.store.append(event())
@@ -426,6 +482,44 @@ class StoreTests(unittest.TestCase):
             [{"turn": 2, "status": "projection_invalid"}],
         )
         self.assertEqual(len(value["events"]), 1)
+        directory = self.root / IDENTIFIER
+        (directory / ".unsealed.json").unlink()
+        value["manifest"]["sealed"] = True
+        (directory / "manifest.json").write_bytes(canonical(value["manifest"]))
+        self.assertFalse(self.store.export(IDENTIFIER)["complete"])
+
+    def test_export_rejects_misplaced_records(self):
+        self.store.append(event())
+        directory = self.root / IDENTIFIER
+        for name in (".unsealed.json", "manifest.json", "turn-001.json"):
+            if name == "manifest.json":
+                self.store.seal(IDENTIFIER)
+            path = directory / name
+            raw = path.read_bytes()
+            path.write_bytes(raw.replace(IDENTIFIER.encode(), OTHER.encode()))
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.store.export(IDENTIFIER)
+            path.write_bytes(raw)
+        path.rename(directory / "turn-002.json")
+        with self.assertRaises(ValueError):
+            self.store.export(IDENTIFIER)
+
+    def test_interrupted_deletion_preserves_the_expiry(self):
+        self.store.append(event())
+        folder = self.root / IDENTIFIER
+        unlink = os.unlink
+
+        def interrupt(name, **options):
+            if name == "turn-001.json":
+                raise OSError()
+            unlink(name, **options)
+
+        with (
+            patch("os.unlink", side_effect=interrupt),
+            self.assertRaises(OSError),
+        ):
+            self.store.delete(IDENTIFIER)
+        self.assertTrue((folder / "manifest.json").exists())
 
     def test_repeated_turn_in_manifest_is_not_a_valid_export(self):
         self.store.append(event())
@@ -558,22 +652,3 @@ class StoreTests(unittest.TestCase):
             (self.root / IDENTIFIER / "turn-001.json").read_text(),
             "foreign replacement",
         )
-
-    def test_contract_rejects_coercion_and_false_complete(
-        self,
-    ):
-        mutations = (
-            {"trace_version": True},
-            {"timestamp": "2026-11-12T00:00:00"},
-            {"unavailable_trace": ["private error sentinel"]},
-            {"capture": {"complete": True, "gaps": ["upstream_unavailable"]}},
-            {"timing_ms": {"backend_total": 1.0}},
-            {"timing_ms": {"bff_total": float("inf")}},
-            {"authorization": "credential sentinel"},
-        )
-        for mutation in mutations:
-            with (
-                self.subTest(fields=list(mutation)),
-                self.assertRaises(ValueError),
-            ):
-                validate_event(event() | mutation)

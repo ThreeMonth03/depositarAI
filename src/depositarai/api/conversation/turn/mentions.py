@@ -4,12 +4,11 @@ The planner sees them only by number. A mention without values names
 something that the committed state cannot hold.
 """
 
-import dataclasses
 import re
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import replace
 from itertools import batched, pairwise
-from typing import Literal, NamedTuple, TypeVar
+from typing import TypeVar
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar import calendar_text
@@ -20,7 +19,6 @@ from depositarai.api.conversation.dates.calendar_masking import (
     without_titles,
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
-    excludes_period,
     open_bound_parts,
 )
 from depositarai.api.conversation.dates.civil_dates import (
@@ -50,7 +48,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     MIN_CONDITION_YEAR,
 )
 from depositarai.api.shared.dates import Interval
-from depositarai.catalog.choices import CHOICES, CatalogField
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.query_text import checked_query
 
@@ -60,12 +58,20 @@ from .file_polarity import (
     nearby_refusal,
     optional_members,
     overriding_cue,
-    refused_twice,
     refuses_run,
     separates_values,
     suffix_operation,
 )
+from .mention_parts import (
+    Cue,
+    Field,
+    Found,
+    Mention,
+    kept_or,
+    same_clause,
+)
 from .operands import Operand, has_bare_recent, written_operands
+from .place_mentions import read_places
 from .time_cues import (
     Guard,
     asks_only_for_period,
@@ -79,7 +85,6 @@ from .wording import (
     APPROXIMATE,
     COUNT_FROM_DATE,
     INFORMAL_REGION,
-    NEAR_OTHER,
     OF_THAT_YEAR,
     OPEN_SYMBOL,
     PERIOD,
@@ -91,7 +96,6 @@ from .wording import (
     choice_words,
     era_forms,
     is_connecting,
-    keeps_value,
     kept_fields,
     language_values,
     latest_words,
@@ -105,97 +109,12 @@ from .wording import (
     unknown_limits,
 )
 
-# "all" lifts every limit; "other" has no field in the committed state.
-Field = Literal[
-    "time", "formats", "extensions", "place", CatalogField, "all", "other"
-]
-# What the wording around a mention settles without the planner.
-Cue = Literal[
-    "",
-    "from",
-    "until",
-    # Names one end of the period, so the other end stays.
-    "start",
-    "end",
-    "unclear_bound",
-    # Two refusals stand around a value, so neither rejects it.
-    "refused_twice",
-    # A word beside a file value may reject it, but no rule reads it.
-    "unclear_refusal",
-    # A refusal in the clause may be about it, so the planner must agree.
-    "undecided",
-    # Asks for this value beside the one in force: 也要 2016.
-    "added",
-    # 改成 2016 replaces the whole period, not one end of it. 改成 CSV
-    # replaces the format.
-    "whole",
-    "exclude",
-    "remove",
-    # Inside a quoted title.
-    "topic",
-    # Results must lie in the place.
-    "only",
-    # Every file value with this cue is required at once.
-    "together",
-    # Data with or without it is fine: 不論有沒有 CSV.
-    "optional",
-    "lunar",
-    # Asks for the newest data first, which is an order and no limit.
-    "latest",
-    # Around the named place, or around the area in force, as in 那附近.
-    "nearby",
-    # Around something that no area describes: 學校附近.
-    "beside",
-    # Lifts the whole restriction on the field, or keeps it.
-    "any",
-    "keep",
-]
-
-
 MAX_MENTIONS = 12
-_BEFORE_NEAR = re.compile(
-    r"(?P<other>\w*?)"
-    r"(?:[這这那](?:[裡裏里兒儿邊边]|[個个]?地[區区方點点])?的?)?$"
-)
 _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
-# A distance or a coordinate, and not only 附近.
-_MEASURED = re.compile(r"\d|公[里尺]|km|met(?:er|re)|mile", re.I)
-# The conditions whose values the table names in words.
-_WORDED = {choice.name for choice in CHOICES if choice.words}
 _YEARS = range(MIN_CONDITION_YEAR, MAX_CONDITION_YEAR + 1)
 
 
-@dataclass(frozen=True)
-class Mention:
-    field: Field
-    text: str
-    # Two endpoints, file values, or the area keys that the name may mean.
-    values: tuple[str, ...] = ()
-    cue: Cue = ""
-    # The values of one list, as in "CSV or PDF", have the same number.
-    run: int = dataclasses.field(default=0, compare=False)
-    # Whether the message asks for this period and says nothing else.
-    alone: bool = dataclasses.field(default=False, compare=False)
-    # Relative dates can reveal a reversed range only after conversion.
-    reversed_range: bool = dataclasses.field(default=False, compare=False)
-
-
-class _Found(NamedTuple):
-    span: tuple[int, int]
-    field: Field
-    values: tuple[str, ...] = ()
-    cue: Cue = ""
-
-
-_Item = TypeVar("_Item", Operand, _Found)
-
-
-def names_place(mention: Mention) -> bool:
-    """Whether the phrase is a place name, and no distance or 那附近."""
-    return mention.field == "place" and (
-        bool(mention.values)
-        or not (mention.cue or _MEASURED.search(mention.text))
-    )
+_Item = TypeVar("_Item", Operand, Found)
 
 
 def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
@@ -214,19 +133,27 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
     return not is_connecting(own_words(query, mentions).replace(subject, ""))
 
 
-def words_beside(query: str, conditions: Sequence[Mention]) -> list[str]:
-    """Return the parts of the message between these conditions."""
-    parts, start = [], 0
-    for mention in conditions:
-        if (at := query.find(mention.text, start)) >= 0:
+def words_beside(
+    query: str, conditions: Sequence[Mention], *, keep: Collection[str] = ()
+) -> list[str]:
+    """Keep numbered phrases in place, even when a later one repeats them."""
+    parts, start, cursor = [], 0, 0
+    for key, mention in numbered(conditions).items():
+        at = query.find(mention.text, cursor)
+        if at < 0:
+            continue
+        cursor = at + len(mention.text)
+        if key not in keep:
             parts.append(query[start:at])
-            start = at + len(mention.text)
+            start = cursor
     return [*parts, query[start:]]
 
 
-def own_words(query: str, conditions: Sequence[Mention]) -> str:
+def own_words(
+    query: str, conditions: Sequence[Mention], *, keep: Collection[str] = ()
+) -> str:
     """Return the message without these conditions and what connects them."""
-    parts = words_beside(query, conditions)
+    parts = words_beside(query, conditions, keep=keep)
     # Without PDF, the clause 只要 of 改找沙丘，只要 PDF says nothing.
     clauses = [re.split(r"(?<=[,，;；])", part) for part in parts]
     kept = ("".join(c for c in p if not is_connecting(c)) for p in clauses)
@@ -290,7 +217,7 @@ def read_mentions(
     )
 
 
-def _is_whole_wish(text: str, item: _Found):
+def _is_whole_wish(text: str, item: Found):
     start, end = item.span
     return (
         item.field == "time"
@@ -299,7 +226,7 @@ def _is_whole_wish(text: str, item: _Found):
     )
 
 
-def _is_one_period(found: Sequence[_Found]):
+def _is_one_period(found: Sequence[Found]):
     """Whether two dates are its ends: from 2018 in CSV and PDF until 2020."""
     cues = {item.cue for item in found if item.field == "time"}
     return not cues.isdisjoint({"until", "end"}) and not cues.isdisjoint(
@@ -312,34 +239,37 @@ def _found(text: str, context: dict[str, str] | None):
     unquoted = cues._without_quoted_text(text)
     files = [item for item in operands if item.field != "time"]
     # The NC in CC BY-NC-SA is no file format.
-    chosen = [_Found(*item) for item in choice_words(unquoted)]
+    chosen = [Found(*item) for item in choice_words(unquoted)]
     # Excel 試算表 is more specific than 試算表, so the longer name wins.
     files = _unread(_longest([*files, *tool_operands(unquoted)]), chosen)
     dates = [with_year_part(text, m) for m in operands if m.field == "time"]
-    kept = [_Found(*item, cue="keep") for item in kept_fields(unquoted)]
+    kept = [Found(*item, cue="keep") for item in kept_fields(unquoted)]
     times = _times(_without_files(text, files), dates, context)
     places_named = _named_places(text, unquoted)
     refused = [*times, *places_named, *_apart(text, chosen, files)]
     # 沿用原本的年份 names the period in force, and no year.
     found = [*times, *_files(text, files, refused)]
     found = [item for item in found if item.values or _unread([item], kept)]
-    found += _unread([*chosen, *_other_conditions(unquoted)], found)
+    conditions = [*found, *chosen, *places_named, *kept]
+    found += _unread(
+        [*chosen, *_other_conditions(unquoted, conditions)], found
+    )
     named = _unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += named
     for span, field in lifted:
         # 清除格式「PDF」 lifts one value and not the whole limit.
         if quoted := _QUOTED_VALUE.match(text, span[1]):
-            found.append(_Found((span[0], quoted.end()), field))
+            found.append(Found((span[0], quoted.end()), field))
         else:
-            found.append(_Found(span, field, cue="any"))
+            found.append(Found(span, field, cue="any"))
     found += kept
     found = [_without_owned_doubt(text, item, found) for item in found]
     return found + _without_values(unknown_limits(unquoted), found, "other")
 
 
 def _apart(
-    text: str, chosen: Sequence[_Found], files: Iterable[Operand | _Found]
+    text: str, chosen: Sequence[Found], files: Iterable[Operand | Found]
 ):
     """In 不要 CC BY，但要 PDF, a refusal of CC BY is no refusal of PDF.
 
@@ -357,9 +287,9 @@ def _apart(
             yield item._replace(cue="exclude")
 
 
-def _without_owned_doubt(text: str, item: _Found, found: Sequence[_Found]):
+def _without_owned_doubt(text: str, item: Found, found: Sequence[Found]):
     """In 不要 CSV 的台北公廁, the refusal belongs to CSV and not to 台北."""
-    clause = "".join(_same_clause(text, item.span))
+    clause = "".join(same_clause(text, item.span))
     owned = item.cue == "undecided" and any(
         other.cue == "exclude" and text[slice(*other.span)] in clause
         for other in found
@@ -367,21 +297,27 @@ def _without_owned_doubt(text: str, item: _Found, found: Sequence[_Found]):
     return item._replace(cue="") if owned else item
 
 
-def _other_conditions(text: str):
+def _other_conditions(text: str, conditions: Sequence[Found]):
     for span in latest_words(text):
-        yield _Found(span, "other", cue="latest")
-    for span, codes in language_values(text):
-        yield _Found(span, "language", codes)
+        yield Found(span, "other", cue="latest")
+    # "In English" can also look like a place with no catalog value.
+    spans = (
+        item.span
+        for item in conditions
+        if item.cue != "topic" and (item.values or item.cue == "keep")
+    )
+    for span, codes in language_values(text, spans):
+        yield Found(span, "language", codes)
     for span in publishers(text):
-        yield _Found(span, "other")
+        yield Found(span, "other")
 
 
 def _named_places(text: str, unquoted: str):
     """Read places, also right after a lifted limit: 全台南部 has 南部."""
     regions = INFORMAL_REGION.finditer(unquoted)
-    named = [_Found(match.span(), "place") for match in regions]
-    limits = (_Found(*item) for item in lifted_fields(unquoted))
-    named += [*_places(_without_files(text, limits)), *_places(text)]
+    named = [Found(match.span(), "place") for match in regions]
+    limits = (Found(*item) for item in lifted_fields(unquoted))
+    named += [*read_places(_without_files(text, limits)), *read_places(text)]
     # 台南 is no part of 全台南部地區.
     return _longest(named)
 
@@ -390,7 +326,7 @@ def _longest(items: Iterable[_Item]):
     return sorted(items, key=lambda item: item.span[0] - item.span[1])
 
 
-def _unread(items: Iterable[_Item], found: Sequence[Operand | _Found]):
+def _unread(items: Iterable[_Item], found: Sequence[Operand | Found]):
     """Read the words of each item once; repeated readings are dropped."""
     fresh = []
     for item in items:
@@ -499,7 +435,7 @@ def _relative_bounds(phrase: str, context: dict[str, str] | None, query: str):
     return bounds["start"], bounds["end"]
 
 
-def _without_files(text: str, files: Iterable[Operand | _Found]):
+def _without_files(text: str, files: Iterable[Operand | Found]):
     """End a clause at each file value, so its wording stays with it.
 
     In "2018 年不要 .zip" the x keeps 不要 away from the end of the clause.
@@ -545,10 +481,10 @@ def _times(
 
 def _without_values(
     spans: Iterable[tuple[int, int]],
-    found: Sequence[_Found],
+    found: Sequence[Found],
     field: Field = "time",
 ):
-    return _unread((_Found(span, field) for span in spans), found)
+    return _unread((Found(span, field) for span in spans), found)
 
 
 def _recency_spans(text: str):
@@ -572,7 +508,7 @@ def _dates(text: str, unquoted: str, dates: Sequence[Operand]):
     yield from _with_shared_refusal(text, found)
 
 
-def _with_shared_refusal(text: str, found: list[_Found]):
+def _with_shared_refusal(text: str, found: list[Found]):
     """Reject both years of 2018、2020 年都不要, not only the last one."""
     for one, other in [*pairwise(found), *pairwise(found[::-1])]:
         first, last = sorted((one.span, other.span))
@@ -600,18 +536,18 @@ def _relative_periods(text: str, context: dict[str, str] | None):
 
 def _time(text: str, item: Operand, singles: int = 0):
     """Read one period; singles counts the separate dates of the message."""
-    around = _same_clause(text, item.span)
+    around = same_clause(text, item.span)
     guard = time_guard(text, item)
     cue = _time_cue(text, item, around, guard, singles)
-    cue = _kept_or(cue, *around)
+    cue = kept_or(cue, *around)
     known = {int(value[:4]) in _YEARS for value in item.values} == {True}
     if cue == "exclude" and len({*item.values}) == 1:
         item = replace(item, span=_with_bound_words(text, item.span))
     if singles and guard == "ambiguous" or not known:
-        return _Found(item.span, "time", cue=cue)
+        return Found(item.span, "time", cue=cue)
     # The state holds coverage, not a date of publication or update.
     values = () if catalog_date_clause(*around) else item.values
-    return _Found(item.span, "time", values, cue)
+    return Found(item.span, "time", values, cue)
 
 
 def _with_bound_words(text: str, span: tuple[int, int]):
@@ -622,29 +558,10 @@ def _with_bound_words(text: str, span: tuple[int, int]):
     return (before.start() if before else start), end + len(bound)
 
 
-def _same_clause(text: str, span: tuple[int, int]):
-    """Return the words of the clause on both sides of a mention."""
-    before, after = text[: span[0]], text[span[1] :]
-    return (
-        DATE_CLAUSE.split(before)[-1],
-        DATE_CLAUSE.split(after, maxsplit=1)[0],
-    )
-
-
-# 從 2022 年開始 is an open period, not only a new start.
 _OPEN_ENDS: dict[tuple[Guard | None, Cue], Cue] = {
     ("from", "start"): "from",
     ("until", "end"): "until",
 }
-
-
-def _kept_or(cue: Cue, before: str, after: str) -> Cue:
-    """In 不要拿掉台北, the refusal is about the removal."""
-    refused = {"exclude", "undecided", "remove"}
-    if cue in {"", "unclear_bound", *refused} and keeps_value(before, after):
-        return "keep"
-    twice = cue in refused and refused_twice(before, after)
-    return "refused_twice" if twice else cue
 
 
 def _time_cue(
@@ -685,7 +602,7 @@ def _may_be_bound(
     )
 
 
-def _files(text: str, operands: Sequence[Operand], others: Sequence[_Found]):
+def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
     together = {
         "formats": required_together(text),
         "extensions": frozenset(_suffixes_together(text)),
@@ -722,11 +639,11 @@ def _files(text: str, operands: Sequence[Operand], others: Sequence[_Found]):
                 # In "add CSV without dropping PDF", only PDF is to stay.
                 cue = _direction(text, item, end, ends=cue != "keep") or cue
             end = item.span[1]
-            yield _Found(item.span, item.field, item.values, cue)
+            yield Found(item.span, item.field, item.values, cue)
 
 
 def _direction(
-    text: str, item: Operand | _Found, end: int, *, ends: bool
+    text: str, item: Operand | Found, end: int, *, ends: bool
 ) -> Cue:
     """Say whether the value replaces the formats in force or joins them."""
     before = text[end : item.span[0]]
@@ -734,11 +651,11 @@ def _direction(
     first = not end or DATE_CLAUSE.search(before)
     if first and replaces_others(before):
         return "whole"
-    after = _same_clause(text, item.span)[1] if ends else ""
+    after = same_clause(text, item.span)[1] if ends else ""
     return "added" if adds_period(before, after) else ""
 
 
-def _with_directions(text: str, found: Sequence[_Found]):
+def _with_directions(text: str, found: Sequence[Found]):
     """In 授權改成 CC BY, the phrase replaces the values in force.
 
     Only the words up to the next condition count. In "CC BY as well as PDF",
@@ -747,7 +664,7 @@ def _with_directions(text: str, found: Sequence[_Found]):
     ends = [0, *(item.span[1] for item in found)]
     starts = [*(item.span[0] for item in found[1:]), None]
     for item, end, start in zip(found, ends, starts):
-        if item.field in _WORDED and item.values:
+        if item.field in CATALOG_FIELDS and item.values:
             between = text[item.span[1] : start]
             last = start is None or bool(DATE_CLAUSE.search(between))
             before = text[end : item.span[0]]
@@ -764,11 +681,11 @@ def _choice_refusal(before: str, after: str):
     # The planner still decides whether to exclude, lift a limit or
     # keep the phrase in the topic. A refusal rules out a request.
     cue = "undecided" if refusal(before, after) else ""
-    return _kept_or(cue, before, after)
+    return kept_or(cue, before, after)
 
 
 def _without_refused(
-    text: str, others: Sequence[_Found], spans: Sequence[tuple[int, int]]
+    text: str, others: Sequence[Found], spans: Sequence[tuple[int, int]]
 ):
     """Blank each refused period or place with the refusal that it owns.
 
@@ -843,144 +760,3 @@ def _suffixes_together(text: str):
     for _, mode, operand in map(suffix_operation, split_clauses(text)):
         if mode == "all" and operand and not operand[1]:
             yield from (value.lstrip(".") for value in operand[0])
-
-
-def _places(text: str):
-    named = places.stated_places(text)
-    area, omission, _ = places.resolve_area(text)
-    kind, _, around = (area or "").partition(":")
-    words = places._place_words(text)
-    tokens = list(places._place_tokens(words))
-    beside = {
-        match[0]: keys for match, keys in tokens if f"county:{around}" in keys
-    }
-    if beside.keys() <= named.keys():
-        for name in cues.stated_foreign_places(text):
-            named.setdefault(name, ())
-    # In 花蓮的日本旅客, the country belongs to the subject.
-    named = {**beside, **named}
-    occurrences = _place_occurrences(text, words, tokens, named)
-    spans = {name: matches[0] for name, matches in occurrences.items()}
-    for name, keys in named.items():
-        nearby = kind == "near" and f"county:{around}" in keys
-        end = _list_end(text, spans[name], sorted(spans.values()))
-        cue = _place_cue(text, occurrences[name], end, nearby)
-        cue = _kept_or(cue, text[: spans[name][0]], text[end:])
-        yield _Found(spans[name], "place", keys, cue)
-    yield from _distances(text, named, area, omission)
-
-
-def _place_occurrences(
-    text: str,
-    words: str,
-    tokens: Sequence[tuple[re.Match[str], tuple[str, ...]]],
-    named: Mapping[str, tuple[str, ...]],
-):
-    """Use whole place tokens for both the first mention and later refusals."""
-    found = {}
-    for match, _ in tokens:
-        if match[0] in named:
-            found.setdefault(match[0], []).append(match.span())
-    for name in named.keys() - found.keys():
-        # Unknown and historical names need not be in the place vocabulary.
-        source = next(
-            part
-            for part in (words, cues._without_quoted_text(text), text)
-            if name in part
-        )
-        found[name] = [m.span() for m in re.finditer(re.escape(name), source)]
-    return found
-
-
-def _list_end(
-    text: str, span: tuple[int, int], spans: Sequence[tuple[int, int]]
-):
-    """Return the end of the list, because 都不要 after it means each name."""
-    _, end = span
-    for start, last in spans:
-        if start >= end and continues_list(text[end:start]):
-            end = last
-    return end
-
-
-def _place_cue(
-    text: str, occurrences: Sequence[tuple[int, int]], end: int, nearby: bool
-) -> Cue:
-    span = occurrences[0]
-    name = text[slice(*span)]
-    if lifts_value(" ".join(_same_clause(text, span))):
-        return "remove"
-    around = text[: span[0]], text[end:]
-    rejected = refusal(*around)
-    if _is_excluded(text, occurrences) or excludes_period("", around[1]):
-        rejected = "exclude"
-    if rejected:
-        return rejected
-    if nearby:
-        return "nearby"
-    return "only" if places.restricts_place(text, (name,)) else ""
-
-
-def _is_excluded(text: str, occurrences: Sequence[tuple[int, int]]):
-    """Whether an exclusion holds the place, and not only a part of a name.
-
-    "Taipei, not New Taipei City" and "Taipei, not Taipei City Government
-    data" both keep Taipei.
-    """
-    return any(
-        match["x"] and match.start("x") <= start < match.end("x")
-        for pattern, _ in cues._PLACE_EXCLUSIONS
-        for match in pattern.finditer(text)
-        for start, _ in occurrences
-    )
-
-
-def _distances(
-    text: str,
-    named: Mapping[str, tuple[str, ...]],
-    area: str | None,
-    omission: str | None,
-):
-    """Read coordinates as an area and keep other distances unresolved."""
-    spatial = [m for m in cues._SPATIAL_WORDING.finditer(text) if m["spatial"]]
-    if spatial and area and (area.startswith("radius:") or not named):
-        span = _phrase(spatial[0])[0], _phrase(spatial[-1])[1]
-        yield _Found(span, "place", (area,))
-        return
-    # A named place already carries an adjacency cue such as 附近.
-    spatial = [m for m in spatial if not named or _MEASURED.search(m[0])]
-    if not (named or spatial):
-        spatial = _unnamed_neighbours(text, omission)
-    for match in spatial:
-        yield _Found(_phrase(match), "place", cue=_distance_cue(text, match))
-
-
-def _unnamed_neighbours(text: str, omission: str | None):
-    """Find "near there" or 安平周邊. 周邊商品 is near no place."""
-    patterns = (places._RELATIVE_LOCATION, places._EN_NEAR)
-    for pattern in patterns if omission else ():
-        if match := pattern.search(text):
-            return [match]
-    match = NEAR_OTHER.search(text)
-    return [match] if match and _distance_cue(text, match) == "beside" else []
-
-
-def _distance_cue(text: str, match: re.Match[str]) -> Cue:
-    """Say whether 附近 means the area in force, as in 那附近.
-
-    學校附近 and "near the second result" are near something else.
-    """
-    if _MEASURED.search(match[0]):
-        return ""
-    other = match[1] if match.re in {places._EN_NEAR, NEAR_OTHER} else None
-    if other is None and (
-        before := _BEFORE_NEAR.search(text[: match.start()])
-    ):
-        other = before["other"]
-    return "nearby" if is_connecting(other or "") else "beside"
-
-
-def _phrase(match: re.Match[str]):
-    """Return the span without the spaces and 的 around the wording."""
-    start = match.start() + len(match[0]) - len(match[0].lstrip())
-    return start, match.start() + len(match[0].rstrip(" 的"))

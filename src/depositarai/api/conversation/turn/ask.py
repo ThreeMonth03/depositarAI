@@ -25,13 +25,20 @@ from depositarai.ollama import AnswerModelClient
 from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
-from .mentions import MAX_MENTIONS, Mention, numbered, own_words
+from .file_polarity import may_refuse
+from .mentions import MAX_MENTIONS, Mention, numbered, own_words, words_beside
 from .roles import (
     KINDS,
     OVERRULED_KINDS,
     SEARCH_KINDS,
     allowed_roles,
     keeps,
+)
+from .wording import (
+    count_refusals,
+    is_connecting,
+    replaces_others,
+    same_clause,
 )
 
 # The planner's word for a refinement whose topic is the whole new subject. No
@@ -399,9 +406,11 @@ def read_reply(
         topic = _own_topic(raw["roles"], query, mentions)
     if kind == "refine":
         topic = _joined(state.topic, topic)
-    elif topic and _switches(topic, state.topic, query):
-        kind = "new_search"
-    kind = "refine" if kind == REPLACE else kind
+    elif kind == REPLACE:
+        switches = topic and _switches(
+            topic, state.topic, query, mentions, raw["roles"]
+        )
+        kind = "new_search" if switches else "refine"
     return Reply(kind, topic, raw["roles"], raw.get("record"), foreign)
 
 
@@ -423,9 +432,8 @@ def _own_topic(
     roles: Mapping[str, str], query: str, mentions: Sequence[Mention]
 ):
     """Write the topic without the planner, and so without a shown title."""
-    slots = numbered(mentions)
-    aside = [slots[key] for key in slots if roles.get(key) != "topic"]
-    return own_words(query, aside)[:MAX_TOPIC_CHARS] or None
+    keep = {key for key, role in roles.items() if role == "topic"}
+    return own_words(query, mentions, keep=keep)[:MAX_TOPIC_CHARS] or None
 
 
 def _is_foreign(topic: str | None, query: str, subject: str, shown: Titles):
@@ -455,17 +463,40 @@ def _has(words: Sequence[str], part: Sequence[str]):
     return any(all(map(_same_word, part, words[at:])) for at in starts)
 
 
-def _switches(topic: str, subject: str, query: str):
-    """Whether the message names another topic and not the one in force.
+def _switches(
+    topic: str,
+    subject: str,
+    query: str,
+    mentions: Sequence[Mention],
+    roles: Mapping[str, str],
+):
+    """Override replace only for a request for another subject alone.
 
-    改找石虎 ends the search for 水質 and its conditions, but 不是水質，是石虎
-    corrects it.
+    改找石虎 ends the search for 水質. In 我說的是石虎 the words beside
+    the subject matter even when the old subject is missing.
     """
-    proposed, current, message = map(_words, (topic, subject, query))
-    return not (
-        _related(proposed, current)
-        or _new(proposed, message)
-        or _related(current, message)
+    keep = {
+        key
+        for key, item in numbered(mentions).items()
+        if roles.get(key) in (None, "topic", "unsure")
+        or item.field == "other"
+        or (not item.values and item.cue != "any")
+    }
+    query = " ".join(words_beside(query, mentions, keep=keep))
+    proposed, current = _words(topic), _words(subject)
+    if _related(proposed, current) or _related(current, _words(query)):
+        return False
+    before, found, after = query.casefold().partition(topic.casefold())
+    if not found or count_refusals(before, after):
+        return False
+    # A label can introduce the request, as in "Unrelated: glaciers".
+    before = before.rpartition(":")[-1]
+    lead, _ = same_clause(before, after)
+    # 先不找水位了，改看溪流昆蟲 starts a separate request after a refusal.
+    if lead.strip() and may_refuse(before):
+        before = lead
+    return is_connecting(after) and (
+        is_connecting(before) or replaces_others(before)
     )
 
 

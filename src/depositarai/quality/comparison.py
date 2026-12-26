@@ -1,0 +1,320 @@
+"""Compare paired search rankings, giving each conversation one vote."""
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
+from math import fsum, isclose, log2
+from random import Random
+from statistics import fmean
+from typing import Any
+
+from .contract import bind_plan, plan_digest, review_judgments, validate_cases
+from .evaluator import check_turn, ranked_ids, relevance_prefix
+
+DISCOUNTS = tuple(1 / log2(rank + 1) for rank in range(1, 11))
+IDEAL = tuple(fsum(DISCOUNTS[:n]) for n in range(11))
+
+
+@dataclass(frozen=True)
+class Ranking:
+    cards: list[str]
+    judgments: dict[str, str]
+    visible: set[str] | None
+
+    @property
+    def ids(self) -> list[str]:
+        return ranked_ids(self.cards)[:10]
+
+
+def _ranking(turn: Mapping[str, Any], report: Mapping[str, Any]) -> Ranking:
+    judgments = review_judgments(turn, report["catalog_manifest_sha256"])
+    if judgments is None:
+        raise ValueError("review catalog mismatch")
+    cards: list[str] = [card["dataset_id"] for card in report["cards"]]
+    result = turn["response"]["result"]
+    search = result["search"]
+    count = relevance_prefix(search, len(cards))
+    if count is None and search.get("relevant_count") is not None:
+        raise ValueError("invalid relevant_count")
+    visible = None
+    if count is not None:
+        shown = max(count, result.get("comparison_visible_count", 0))
+        visible = set(cards[:shown])
+    return Ranking(cards, judgments, visible)
+
+
+def _rankings(
+    capture: Any, plan: Mapping[str, Any], manifests: set[str]
+) -> dict[tuple[str, int], Ranking]:
+    validate_cases(capture, captured=True)
+    bind_plan(capture, plan)
+    rankings: dict[tuple[str, int], Ranking] = {}
+    revisions = set()
+    for case in capture["cases"]:
+        state = None
+        for number, turn in enumerate(case["turns"], 1):
+            report, state = check_turn(turn, number, state)
+            if set(report["issues"]) - {"duplicate_dataset_id"}:
+                raise ValueError("invalid comparison turn")
+            revisions.add(report["revision"])
+            if report["status"] != "ok":
+                continue
+            manifests.add(report["catalog_manifest_sha256"])
+            rankings[case["id"], number] = _ranking(turn, report)
+    if len(revisions) != 1:
+        raise ValueError("mixed revisions in capture")
+    return rankings
+
+
+def _pool(before: Ranking, after: Ranking) -> dict[str, str]:
+    pool = before.judgments.copy()
+    for key, verdict in after.judgments.items():
+        if pool.setdefault(key, verdict) != verdict:
+            raise ValueError("conflicting judgments")
+    return pool
+
+
+def _gain(ids: list[str], relevant: set[str]) -> float:
+    return fsum(
+        weight for key, weight in zip(ids, DISCOUNTS) if key in relevant
+    )
+
+
+def _normalized(gain: float, relevant: int) -> float:
+    ideal = IDEAL[min(relevant, 10)]
+    return gain / ideal if ideal else 0.0
+
+
+def _extreme(
+    difference: float, relevant: int, changes: list[float], *, upper: bool
+) -> float:
+    # For each possible number of newly relevant datasets, the ideal is
+    # fixed. The largest (or smallest) rank differences give the extreme.
+    totals = sorted(changes, reverse=upper)
+    values = [
+        _normalized(fsum([difference, *totals[:n]]), relevant + n)
+        for n in range(len(totals) + 1)
+    ]
+    return max(values) if upper else min(values)
+
+
+@dataclass(frozen=True)
+class Score:
+    baseline_ndcg: float
+    candidate_ndcg: float
+    difference: float
+    lower: float
+    upper: float
+    visible_loss: bool | None
+
+    def verdict(self) -> str:
+        if self.visible_loss or self.upper < -1e-12:
+            return "loss"
+        if self.visible_loss is None:
+            return "inconclusive"
+        if self.lower > 1e-12:
+            return "win"
+        if isclose(self.lower, self.upper, abs_tol=1e-12):
+            return "tie"
+        return "inconclusive"
+
+
+def _visibility(
+    before: Ranking, after: Ranking, relevant: set[str], unknown: set[str]
+) -> tuple[bool | None, set[str]]:
+    if before.visible is None and after.visible is None:
+        return False, set()
+    old = before.visible if before.visible is not None else set(before.cards)
+    new = after.visible if after.visible is not None else set(after.cards)
+    # A shared card cannot be the last hit lost.
+    if new & relevant or not (old - new) & (relevant | unknown):
+        return False, set()
+    missing = new & unknown
+    if not old & relevant:
+        missing |= old & unknown
+    return (None if missing else True), missing
+
+
+def _score(
+    before: Ranking, after: Ranking, pool: dict[str, str]
+) -> tuple[Score, dict[str, float]]:
+    relevant = {key for key, value in pool.items() if value == "relevant"}
+    first = _gain(before.ids, relevant)
+    second = _gain(after.ids, relevant)
+    count = len(relevant)
+    weights = dict(zip(before.ids, DISCOUNTS))
+    gains = dict(zip(after.ids, DISCOUNTS))
+    changes = {
+        key: gains.get(key, 0.0) - weights.get(key, 0.0)
+        for key in dict.fromkeys([*before.cards, *after.cards, *pool])
+        if pool.get(key) not in {"relevant", "irrelevant"}
+    }
+    loss, missing = _visibility(before, after, relevant, set(changes))
+    deltas = list(changes.values())
+    difference = second - first
+    score = Score(
+        _normalized(first, count),
+        _normalized(second, count),
+        _normalized(difference, count),
+        _extreme(difference, count, deltas, upper=False),
+        _extreme(difference, count, deltas, upper=True),
+        loss,
+    )
+    return score, {
+        key: abs(delta)
+        for key, delta in changes.items()
+        if delta or key in missing
+    }
+
+
+def _mean(scores: Sequence[Score]) -> Score:
+    losses = {score.visible_loss for score in scores}
+    return Score(
+        fmean(score.baseline_ndcg for score in scores),
+        fmean(score.candidate_ndcg for score in scores),
+        fmean(score.difference for score in scores),
+        fmean(score.lower for score in scores),
+        fmean(score.upper for score in scores),
+        True if True in losses else None if None in losses else False,
+    )
+
+
+def _bootstrap(scores: Sequence[Score]) -> list[float] | None:
+    if len(scores) < 2:
+        return None
+    rng = Random(0)
+    differences = [score.difference for score in scores]
+    samples = sorted(
+        fmean(rng.choices(differences, k=len(scores))) for _ in range(2000)
+    )
+    return [samples[50], samples[1949]]
+
+
+def _coverage(counts: Counter[str]) -> dict[str, int | float | None]:
+    returned = counts["returned"]
+    missing = counts["unjudged"]
+    return {
+        "returned": returned,
+        "unjudged": missing,
+        "unjudged_fraction": missing / returned if returned else None,
+    }
+
+
+def _top10(
+    ids: list[str], pool: Mapping[str, str], totals: Counter[str]
+) -> dict[str, int | float | None]:
+    missing = sum(
+        pool.get(key) not in {"relevant", "irrelevant"} for key in ids
+    )
+    counts = Counter(returned=len(ids), unjudged=missing)
+    totals.update(counts)
+    return _coverage(counts)
+
+
+def _question(
+    key: tuple[str, int],
+    before: Ranking,
+    after: Ranking,
+    changes: dict[str, float],
+) -> tuple[float, dict[str, Any]]:
+    dataset = max(changes, key=changes.__getitem__)
+    side, cards = (
+        ("baseline", before.cards)
+        if dataset in before.cards
+        else ("candidate", after.cards)
+    )
+    return changes[dataset], {
+        "case": key[0],
+        "turn": key[1],
+        "capture": side,
+        "rank": cards.index(dataset) + 1,
+    }
+
+
+def _conversation(
+    case: Mapping[str, Any],
+    baseline: dict[tuple[str, int], Ranking],
+    candidate: dict[tuple[str, int], Ranking],
+    totals: dict[str, Counter[str]],
+    questions: list[tuple[float, dict[str, Any]]],
+) -> tuple[Score, dict[str, Any]] | None:
+    scores = []
+    rows = []
+    for number, turn in enumerate(case["turns"], 1):
+        if turn["expected"].get("status", "ok") != "ok":
+            continue
+        key = case["id"], number
+        before, after = baseline[key], candidate[key]
+        pool = _pool(before, after)
+        score, changes = _score(before, after, pool)
+        if changes:
+            questions.append(_question(key, before, after, changes))
+        scores.append(score)
+        rows.append(
+            {
+                "turn": number,
+                **asdict(score),
+                "baseline_top10": _top10(before.ids, pool, totals["baseline"]),
+                "candidate_top10": _top10(
+                    after.ids, pool, totals["candidate"]
+                ),
+            }
+        )
+    if not scores:
+        return None
+    mean = _mean(scores)
+    return mean, {
+        "id": case["id"],
+        "turns": rows,
+        **asdict(mean),
+        "verdict": mean.verdict(),
+    }
+
+
+def compare(
+    baseline: Any, candidate: Any, plan: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Compare two captures of one plan on the same catalog."""
+    manifests: set[str] = set()
+    first = _rankings(baseline, plan, manifests)
+    second = _rankings(candidate, plan, manifests)
+    if len(manifests) != 1:
+        raise ValueError("comparison requires one catalog")
+    totals: dict[str, Counter[str]] = {
+        "baseline": Counter(),
+        "candidate": Counter(),
+    }
+    scores = []
+    cases = []
+    questions: list[tuple[float, dict[str, Any]]] = []
+    for case in plan["cases"]:
+        result = _conversation(case, first, second, totals, questions)
+        if result is not None:
+            score, row = result
+            scores.append(score)
+            cases.append(row)
+    if not scores:
+        raise ValueError("no rankings to compare")
+    mean = _mean(scores)
+    verdict = mean.verdict()
+    counts = Counter(score.verdict() for score in scores)
+    next_judgment = None
+    if verdict == "inconclusive":
+        _, next_judgment = max(questions, key=lambda item: item[0])
+    return {
+        "schema_version": 1,
+        "status": "inconclusive" if verdict == "inconclusive" else "compared",
+        "plan_sha256": plan_digest(plan),
+        "catalog_manifest_sha256": manifests.pop(),
+        "cases": cases,
+        **asdict(mean),
+        "verdict": verdict,
+        "next_judgment": next_judgment,
+        "bootstrap_95": _bootstrap(scores),
+        "wins": counts["win"],
+        "losses": counts["loss"],
+        "ties": counts["tie"],
+        "inconclusive": counts["inconclusive"],
+        "baseline_top10": _coverage(totals["baseline"]),
+        "candidate_top10": _coverage(totals["candidate"]),
+    }

@@ -140,6 +140,7 @@ def browse_bundle():
         metadata[row["dataset_id"]] = meta
     return SimpleNamespace(
         documents=documents,
+        by_id={row["dataset_id"]: row for row in documents},
         condition_metadata=metadata,
         manifest_sha256="b" * 64,
     )

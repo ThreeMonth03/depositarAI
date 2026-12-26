@@ -160,6 +160,7 @@ test("static files reject writes and unsupported methods", async ({
       data: method === "POST" ? "replacement page" : undefined,
     });
     expect(response.status()).toBe(405);
+    expect(response.headers().allow).toBe("GET, HEAD");
     expectSecurityHeaders(response.headers());
   }
   const homepage = await request.get("/");
@@ -214,6 +215,13 @@ test("gateway API routes stay distinct from frontend files", async ({
   const headers = { Origin: new URL(health.url()).origin };
   const session = await request.get("/api/session", { headers });
   expect(session.status()).toBe(401);
+  expect(session.headers()["www-authenticate"]).toBe("Bearer");
+  const wrongMethod = await request.fetch("/api/turn", {
+    method: "OPTIONS",
+    headers,
+  });
+  expect(wrongMethod.status()).toBe(405);
+  expect(wrongMethod.headers().allow).toBe("POST");
   expect(await session.json()).toEqual({
     error: { code: "session_required" },
   });

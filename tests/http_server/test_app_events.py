@@ -188,6 +188,33 @@ class AppEventTests(unittest.TestCase):
             },
         )
 
+    def test_search_flag_comes_from_the_reply_even_without_cards(self):
+        for question, status, search in (
+            (QUESTION, "ok", True),
+            (None, "ok", True),
+            (QUESTION, "degraded", True),
+            (QUESTION, "ok", False),
+            (QUESTION, "unavailable", False),
+        ):
+            event = TurnEvent(REQUEST_ID, SESSION_ID, question)
+            event.returned(
+                SimpleNamespace(
+                    status=status,
+                    reason="none",
+                    plan=None,
+                    timing_ms={},
+                    log_without_question=False,
+                    search=SimpleNamespace(
+                        applied_conditions=None, cards=[], relevant_count=None
+                    )
+                    if search
+                    else None,
+                )
+            )
+            self.assertIs(event.fields(False)["has_search"], search)
+            event.status = "cancelled"
+            self.assertFalse(event.fields(False)["has_search"])
+
     def test_answers_without_a_search_keep_their_own_scope_outcome(self):
         for reason in ("catalog_metadata", "agent_answer"):
             event = TurnEvent(

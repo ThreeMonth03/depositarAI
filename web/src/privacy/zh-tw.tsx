@@ -5,6 +5,7 @@ import { siteHref } from "../site-chrome";
 import { chinese as ofAgents } from "./agents";
 import { chinese as browser } from "./browser";
 import { consent as consents } from "./consent";
+import { chinese as countries } from "./countries";
 import type { Facts, Service } from "./facts";
 import {
   atEntry,
@@ -48,7 +49,7 @@ const records = (facts: Facts) => ({
   heading: "搜尋紀錄",
   content: (
     <>
-      {account(facts.keepsAddresses)}
+      {account(facts)}
       {maskedInShort(facts.keepsOriginals)}
       <p>
         搜尋進行時，伺服器會另外暫存提問的原文，
@@ -63,9 +64,9 @@ const records = (facts: Facts) => ({
   ),
 });
 
-function account(keepsAddresses: Facts["keepsAddresses"]) {
-  const recorded =
-    "我們會記錄你的提問、調整的條件、點選的資料集和回饋，用來改善搜尋品質。";
+function account({ keepsAddresses, features }: Facts) {
+  const summary = features.ai_summary ? "AI 摘要的處理情形、" : "";
+  const recorded = `我們會記錄你的提問、調整的條件、${summary}點選的資料集和回饋，用來改善搜尋品質。`;
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -456,13 +457,14 @@ const sentRow = ({ services, modelsKnown }: Facts): ReactNode[] => [
 ];
 const othersHidden = "；其他服務目前無法顯示";
 
-const searchEvents = ({ keepsOriginals, days }: Facts) => ({
+const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
   id: "search-events",
   heading: "搜尋、點選與回饋",
   content: (
     <>
       <p>
-        你提問、調整條件、點選結果或給予回饋時，網站會各新增一筆紀錄，用來分析搜尋品質。
+        你提問、調整條件、點選結果或給予回饋時，網站會各新增一筆紀錄。
+        {features.ai_summary && "頁面向網站要求 AI 摘要時，也會新增一筆紀錄。"}
       </p>
       {masked(keepsOriginals)}
       <Details label="記錄的欄位和存放方式">
@@ -471,8 +473,9 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
           rows={[
             [
               "提問或調整條件",
-              "時間；輸入的是文字還是條件；遮蔽後的提問和套用的條件；提問是否在服務範圍內，以及你是否選擇仍要搜尋；網站的處理方式和原因；列出的資料集、順序和相關結果的筆數；各步驟和整次處理的時間；結果狀態、原因和 HTTP 狀態碼；請求、搜尋和回合的編號",
+              "時間；輸入的是文字還是條件；遮蔽後的提問和套用的條件；提問是否在服務範圍內，以及你是否選擇仍要搜尋；網站的處理方式和原因；列出的資料集、順序和相關結果的筆數；各步驟和整次處理的時間；呼叫各模型的次數、等待時間，以及重新請模型規劃搜尋的原因；結果狀態、原因和 HTTP 狀態碼；請求、搜尋和回合的編號",
             ],
+            ...(features.ai_summary ? [summaryRecord] : []),
             [
               "點選結果或給予回饋",
               "時間；點選結果、評價回答是否有幫助，或標示結果不相關；請求、搜尋和回合的編號；資料集和排名；變更回饋時，原本的選項",
@@ -493,6 +496,13 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
     </>
   ),
 });
+
+const summaryRecord: ReactNode[] = [
+  "頁面要求 AI 摘要",
+  <span data-promise="summary-record">
+    請求、搜尋和回合的編號，用來對應摘要和搜尋；摘要的結果；保留、改用資料集資訊和捨棄的句數，以及各自的原因
+  </span>,
+];
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
@@ -798,6 +808,8 @@ const metrics = ({ days, features }: Facts) => ({
       <Details label="統計項目和保存期限">
         <p>
           統計項目還有結果狀態、各類拒絕、請你補充說明的次數、沒有結果或只有較不相關結果的比例、後續提問、套用的地理條件，以及未能寫入的紀錄。
+          網站也會依原因統計重新規劃搜尋的次數。
+          {features.ai_summary && "要求 AI 摘要的次數則依結果統計。"}
           {features.public_entry &&
             "人機驗證、入口拒絕、暫時封鎖、錯誤和異常流量，也各有請求和事件的總數。"}
         </p>
@@ -810,39 +822,6 @@ const metrics = ({ days, features }: Facts) => ({
           )}
           。監控儀表板上的事件註記最多保留 <Limit name="dashboardNoteDays" />
           ，警示通知紀錄保留 <Limit name="alarmRecordDays" />。
-        </p>
-      </Details>
-    </>
-  ),
-});
-
-const countries = ({ countsCountries, keepsAddresses }: Facts) => ({
-  id: "country-counts",
-  heading: "國家或地區統計",
-  content: (
-    <>
-      {countsCountries === undefined ? (
-        <p data-promise="country-counts-unknown">
-          目前無法顯示網站是否統計請求來自哪些國家或地區。如有統計，統計服務會以網站內的資料庫查詢
-          IP 位址所屬的國家或地區，統計只有各地的請求數。
-        </p>
-      ) : keepsAddresses === false ? (
-        <p data-promise="country-totals-only">
-          網站會統計請求來自哪些國家或地區。統計服務以網站內的資料庫查詢 IP
-          位址所屬的國家或地區，將次數加一後，隨即丟棄 IP
-          位址。統計只有各地的請求數。
-        </p>
-      ) : (
-        <p data-promise="country-totals-beside-addresses">
-          網站會統計請求來自哪些國家或地區。統計服務以網站內的資料庫查詢 IP
-          位址所屬的國家或地區。統計只有各地的請求數，但 IP 位址仍保存在
-          <a href="#access-logs">連線紀錄</a>中。
-        </p>
-      )}
-      <Details label="計入和不計入的請求">
-        <p>
-          {keepsAddresses === false && "來自內部網路的請求只傳送固定標記，"}
-          健康檢查不計入。查不出國家或地區的請求，歸入「私有或未知」。速度過快、超過上限或遭封鎖的請求只抽樣計入，因此數字無法用來推算訪客人數。
         </p>
       </Details>
     </>

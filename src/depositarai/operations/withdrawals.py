@@ -195,7 +195,7 @@ def plan_visibility(
                 plan["restore"].append(key)
             elif answer == visibility.UNKNOWN:
                 plan["unknown"] += 1
-        elif answer in {visibility.NOT_FOUND, visibility.PRIVATE}:
+        elif answer in visibility.GONE:
             plan["withdraw"][key] = {
                 "evidence": answer,
                 "observed_at": observed_at(now),

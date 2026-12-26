@@ -217,7 +217,7 @@ def _summary(question: str, dataset: dict[str, Any], fact: str):
         for draft in overview.draft(result)
         if type(draft) is dict and draft.get("match") != "no"
     ]
-    shown = checked_sentences(fitting, [dataset], question, english=english)
+    shown, _ = checked_sentences(fitting, [dataset], question, english=english)
     # The site writes the title itself, also when it drops the model's text.
     texts = [row["text"].replace(dataset["title"], "") for row in shown]
     return any(re.search(fact, text, re.IGNORECASE) for text in texts)

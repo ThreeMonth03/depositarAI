@@ -6,6 +6,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from functools import partial
 from typing import Any, Literal, TypeIs
 
@@ -23,6 +24,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.model_service import checked_by_answer_model
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.api.shared.stages import Action, record_planning, stage_status
@@ -111,8 +113,11 @@ class PlanUnavailableError(Exception):
     """The planner gave no usable reply, so the turn searches plainly."""
 
 
-_NO_CHANGE = "refinement without a change"
-_UNREADABLE = "unreadable reply"
+class PlannerRetry(StrEnum):
+    UNREADABLE = "unreadable reply"
+    NO_CHANGE = "refinement without a change"
+    FOREIGN_TOPIC = "topic from elsewhere"
+    REFUSED_WITH_TITLES = "refused beside titles"
 
 
 @dataclass(frozen=True)
@@ -125,9 +130,9 @@ class _Try:
 
 
 def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
-    if doubt == _NO_CHANGE:
+    if doubt == PlannerRetry.NO_CHANGE:
         return _Try(titles, note="unchanged")
-    if doubt == _UNREADABLE:
+    if doubt == PlannerRetry.UNREADABLE:
         return _Try(titles, note="unusable")
     # A title may have steered the whole reply, so the second question only
     # numbers the datasets. Its topic often lacks the old subject or the new
@@ -144,16 +149,16 @@ def _doubt(
 ):
     """Return why a reply isn't used at once, or nothing."""
     if reply.foreign_topic:
-        return "topic from elsewhere"
+        return PlannerRetry.FOREIGN_TOPIC
     # Only the message can get itself refused, not a title.
     if reply.kind == "unsafe" and any(asked.shown.values()):
-        return "refused beside titles"
+        return PlannerRetry.REFUSED_WITH_TITLES
     # The second question asked only for a topic. 謝謝 has none.
     if asked.note == "unchanged" and reply.kind not in SEARCH_KINDS:
-        return _NO_CHANGE
+        return PlannerRetry.NO_CHANGE
     changes = reply.kind != "refine" or reply.topic or mentions
     if not changes and says_more(query, state.topic, ()):
-        return _NO_CHANGE
+        return PlannerRetry.NO_CHANGE
     return ""
 
 
@@ -162,7 +167,7 @@ def _spare(reply: Reply | None, doubt: str, asked: _Try):
 
     A title may have steered its kind and its roles as well as its topic.
     """
-    harmless = doubt == _NO_CHANGE or not any(asked.shown.values())
+    harmless = doubt == PlannerRetry.NO_CHANGE or not any(asked.shown.values())
     return reply if harmless else None
 
 
@@ -248,11 +253,11 @@ class ConversationEngine:
         *,
         capture_replay: bool = False,
     ) -> TurnResponse:
-        """Plan and search one turn, or search plainly when the line is full
-        or the planner gives no usable reply.
+        """Plan and search one turn. Without a search in force, fall back
+        to a plain search if the line is full or the planner fails.
 
-        :raises Busy: when neither the line nor a plain search has room;
-            the turn never started.
+        :raises Busy: when the line refuses the turn and a plain search
+            would replace a search in force or is otherwise unavailable.
         """
         now = time.monotonic()
         services = (self.settings, self.backend, self.search)
@@ -294,6 +299,9 @@ class ConversationEngine:
             if (
                 isinstance(request, ConditionEditRequest)
                 or request.scope_override
+                # Only the planner can distinguish a new topic from a
+                # follow-up. A plain search would replace the whole state.
+                or request.state.has_search
             ):
                 raise
             LOGGER.warning(
@@ -675,7 +683,8 @@ class ConversationEngine:
         begun = time.monotonic()
         ask = partial(self._try, turn, state, mentions, titles)
         first = _Try(titles)
-        reply, doubt = await ask(first)
+        with planner_attempt(None):
+            reply, doubt = await ask(first)
         if reply and not doubt:
             return reply
         spare = _spare(reply, doubt, first)
@@ -683,7 +692,8 @@ class ConversationEngine:
         if _left(turn) >= max(MIN_RETRY_S, spent):
             second = _second_try(doubt, titles, state)
             try:
-                reply, doubt = await ask(second)
+                with planner_attempt(doubt):
+                    reply, doubt = await ask(second)
             except PlanUnavailableError:
                 if not spare:
                     raise
@@ -730,7 +740,7 @@ class ConversationEngine:
                 Reading(turn.kinds, asked.own_topic, question.open_question),
             )
         except (ValueError, TypeError, KeyError):
-            return None, _UNREADABLE
+            return None, PlannerRetry.UNREADABLE
         return reply, _doubt(reply, asked, query, state, mentions)
 
     async def _earlier_list(self, turn: TurnContext[TurnRequest]):

@@ -41,6 +41,7 @@ _HEADERS = {
     "content-type",
     "retry-after",
     "vary",
+    "www-authenticate",
     "x-depositar-quota-refund",
     "x-search-turn-status",
 }

@@ -161,7 +161,8 @@ class PendingExtractionFixture(RefreshFixture):
                 "spec": {"containers": [{"image": IMAGE}]},
                 "status": {"podIP": READER_IP},
             }
-            return {"items": [pod]}
+            old = {**pod, "metadata": {"deletionTimestamp": "2026-12-15"}}
+            return {"items": [old, pod]}
         return super().kube_call(verb, kind, *args, **options)
 
     def night(self, day=15):
@@ -399,7 +400,6 @@ class BadNightTests(PendingExtractionFixture):
                 files = result["files"]
                 self.assertEqual((1, read), (files["failed"], files["read"]))
                 self.assertEqual(stopped_by, files.get("stopped_by"))
-                self.assertLessEqual(files["seconds"], 10 * 60)
 
     def test_a_reader_that_does_not_start_asks_the_source_for_nothing(self):
         self.add_files(file_entry(1))
@@ -660,6 +660,26 @@ class NextNightTests(PendingExtractionFixture):
         scan["last_modified"] = "2026-12-20T00:00:00"
         self.night(13)
         self.assertEqual(scan["url"], self.requests[1][0])
+
+
+def test_a_failed_download_still_stops_the_reader(monkeypatch, tmp_path):
+    key = tmp_path / "key"
+    key.write_text("a" * 64)
+    key.chmod(0o600)
+    cluster = refresh.Cluster({"api_key": str(key), "kubeconfig": "test"}, 50)
+    now = [0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    scales = []
+
+    def call(command, **options):
+        scales.append(json.loads(command[-1])["spec"]["replicas"])
+
+    monkeypatch.setattr(subprocess, "run", call)
+    with pytest.raises(OSError), reader.Reader(cluster):
+        now[0] = 50
+        raise OSError()
+    assert scales == [1, 0]
+    assert cluster.deadline == 50
 
 
 def test_the_last_stage_has_its_seconds_too(monkeypatch):

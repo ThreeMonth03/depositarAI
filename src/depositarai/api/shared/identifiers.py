@@ -10,7 +10,6 @@ from depositarai.catalog.presentation import (
     DOI_TEXT,
     DOI_WRAPPER,
     PublicKey,
-    declared_identifiers,
     public_key,
 )
 
@@ -29,12 +28,8 @@ _UNSPACED_SCRIPTS = ("CJK", "HIRAGANA", "KATAKANA", "BOPOMOFO", "HANGUL")
 
 def public_key_index(
     documents: Iterable[Mapping[str, Any]],
-    source_records: Iterable[Mapping[str, Any]],
+    persistent: Mapping[str, tuple[tuple[str, str], ...]],
 ):
-    persistent = {
-        row["id"].lower(): tuple(declared_identifiers(row))
-        for row in source_records
-    }
     index = {}
     for row in documents:
         identifier = row["dataset_id"]

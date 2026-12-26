@@ -4,7 +4,7 @@ import asyncio
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from rest_framework.response import Response
@@ -29,11 +29,11 @@ from depositarai.api.conversation.wire.types import PreviousAnswer, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.conditions.clock import normalize_context
-from depositarai.http_server.app_events import TurnEvent
+from depositarai.http_server.app_events import OverviewEvent, TurnEvent
 from depositarai.http_server.request_audit import mark_event
 from depositarai.website_backend.upstream import UpstreamError
 
-from .sessions import Session
+from .sessions import Session, SessionError
 from .trace import SearchTrace
 from .upstream import Upstream
 
@@ -350,13 +350,50 @@ def _restore_overview(
         session.overview = request
 
 
+def _overview_options(
+    session: Session,
+    link: object,
+    client: str | None,
+    network: str | None,
+):
+    options: dict[str, Any] = {}
+    if link is not None and session.capture_enabled:
+        options["capture_stages"] = True
+    if client is not None:
+        options["client"] = client
+    if network is not None:
+        options["network"] = network
+    return options
+
+
+async def _still_current(
+    session: Session,
+    version: int,
+    latest: Callable[[], Awaitable[Session]] | None,
+):
+    """Tell whether no newer turn, reset or expiry came during the wait.
+
+    Redis gave us a detached copy of the session, so it has to be read again.
+    """
+    if latest is None:
+        return session.version == version
+    try:
+        return (await latest()).version == version
+    except SessionError as error:
+        if error.status != 410:
+            raise
+        return False
+
+
 async def admitted_overview(
     session: Session,
     version: int,
     upstream: Upstream,
     line: FairQueue,
     problem: Callable[..., WebsiteResponse],
+    event: OverviewEvent,
     *,
+    latest: Callable[[], Awaitable[Session]] | None = None,
     trace: SearchTrace | None = None,
     locale: OverviewLanguage | None = None,
     client: str | None = None,
@@ -366,6 +403,8 @@ async def admitted_overview(
 
     :param line: the website's fair overview line, claimed with the
         session's admission ``client`` and source ``network`` keys.
+    :param latest: read the committed session after waiting. A direct
+        caller holding the live session can use that object instead.
     """
     if not session.can_overview(version) or session.overview is None:
         return problem(409, "overview_unavailable")
@@ -376,34 +415,41 @@ async def admitted_overview(
     link = _overview_link(trace, session)
     try:
         async with line.claim(client, network):
-            options: dict[str, Any] = (
-                {"capture_stages": True}
-                if link is not None and session.capture_enabled
-                else {}
-            )
-            if client is not None:
-                options["client"] = client
-            if network is not None:
-                options["network"] = network
+            if not await _still_current(session, version, latest):
+                event.outcome = "cancelled"
+                _finish_overview(trace, session, link, request, None)
+                return problem(409, "overview_unavailable")
+            options = _overview_options(session, link, client, network)
             result = await upstream.overview(request.model_dump(), **options)
-    except Busy as busy:
-        _restore_overview(session, version, saved)
-        return problem(429, "busy", busy.retry_after)
-    except UpstreamError as error:
-        if error.status == 429:
-            # Not admitted upstream: keep the request for a retry.
+    except (Busy, UpstreamError) as error:
+        if isinstance(error, Busy) or error.status == 429:
+            event.outcome = "busy"
+            # Neither queue admitted the request. Keep it for a retry.
             _restore_overview(session, version, saved)
-        else:
-            _finish_overview(trace, session, link, request, None)
+            return problem(429, "busy", error.retry_after)
+        _finish_overview(trace, session, link, request, None)
         return _upstream_problem(error, problem)
     except asyncio.CancelledError:
+        event.outcome = "cancelled"
         _finish_overview(trace, session, link, request, None)
         raise
     _finish_overview(trace, session, link, request, result)
+    return _overview_reply(result, ranks, version, problem, event)
+
+
+def _overview_reply(
+    result: OverviewResponse,
+    ranks: Sequence[int],
+    version: int,
+    problem: Callable[..., WebsiteResponse],
+    event: OverviewEvent,
+):
+    event.sentence_counts = result.counts
     if result.status == "unavailable" or any(
         sentence.sources[-1] > len(ranks) for sentence in result.sentences
     ):
         return problem(503, "upstream_unavailable")
+    event.outcome = "shown" if result.sentences else "none"
     return Response(
         {
             "version": version,

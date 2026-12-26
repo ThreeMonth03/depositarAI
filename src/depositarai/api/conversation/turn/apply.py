@@ -47,10 +47,10 @@ from depositarai.conditions.predicates import date_bounds
 
 from .mentions import (
     Mention,
-    names_place,
     numbered,
     read_mentions,
 )
+from .place_mentions import names_place
 from .roles import (
     SEARCH_KINDS,
     UNREAD_CUES,

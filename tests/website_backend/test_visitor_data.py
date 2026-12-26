@@ -224,7 +224,12 @@ def test_the_page_follows_the_days_of_the_monitoring(tmp_path):
         # A site that has never updated its monitoring keeps logs too, so the
         # reply must not say that there is no monitoring.
         assert "monitoring" not in monitoring()
-        for content in ("", "{}", json.dumps({**DAYS, "access_days": 0})):
+        for content in (
+            "",
+            "{}",
+            json.dumps({**DAYS, "access_days": 0}),
+            json.dumps(DAYS).ljust(1024) + "x",
+        ):
             path.write_text(content)
             assert "monitoring" not in monitoring()
         path.write_text(json.dumps({**DAYS, "later": 1}))

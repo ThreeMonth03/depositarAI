@@ -62,6 +62,7 @@ STANDARD_MODULES = {
     "pathlib",
     "re",
     "socket",
+    "ssl",
     "stat",
     "time",
     "typing",

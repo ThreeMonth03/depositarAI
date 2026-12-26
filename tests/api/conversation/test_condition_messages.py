@@ -12,7 +12,17 @@ from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared.backend import BackendTimeout
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from tests.support.conversation_http import ConversationHTTPCase
-from tests.support.dataset_fixtures import browse_bundle, condition_document
+from tests.support.dataset_fixtures import (
+    browse_bundle,
+    condition_document,
+    formats,
+)
+
+STOPS = {
+    "topic": "bus stops",
+    "time": {"start": "2024", "end": "2024"},
+    "formats": formats(["CSV"]),
+}
 
 SEARCH = {
     "topic": "河川水位",
@@ -86,6 +96,53 @@ class ConditionMessageTests(ConversationHTTPCase):
                         status, _, value = self.outcome(query)
                         self.assertEqual("ok", status, value)
                         self.assertEqual(expected, value["state"])
+
+    def test_a_language_alone_keeps_the_subject_and_other_conditions(self):
+        for query in ("English only", "in English only", "只要英文的"):
+            with self.subTest(query):
+                self.backend.plan = {"kind": "new_search"}
+                status, _, value = self.outcome(query)
+                self.assertEqual("ok", status, value)
+                self.assertEqual(SEARCH["topic"], value["state"]["topic"])
+                self.assertEqual(SEARCH["formats"], value["state"]["formats"])
+                self.assertEqual(SEARCH["time"], value["state"]["time"])
+                self.assertEqual(
+                    ["eng"], value["state"]["language"]["include"]
+                )
+
+    def test_language_and_format_keep_the_subject_and_year(self):
+        for query, topic in (
+            ("English only, CSV", "English"),
+            ("只要英文的，CSV", "英文"),
+        ):
+            with self.subTest(query):
+                self.backend.plan = {"kind": "new_search", "topic": topic}
+                reply = self.assert_condition_search(
+                    query,
+                    STOPS,
+                    formats=formats(["CSV"]),
+                    language=formats(["eng"]),
+                    time={"start": "2024-01-01", "end": "2024-12-31"},
+                )
+                self.assertEqual(STOPS["topic"], reply["state"]["topic"])
+
+    def test_a_switch_ends_old_filters_with_or_without_a_new_one(self):
+        for query, roles, expected in (
+            ("search for otters instead", {}, {}),
+            (
+                "search for otters instead, PDF only",
+                {"1": "only"},
+                {"formats": formats(["PDF"])},
+            ),
+        ):
+            with self.subTest(query):
+                self.backend.plan = {
+                    "kind": "replace",
+                    "topic": "otters",
+                    "roles": roles,
+                }
+                reply = self.assert_condition_search(query, STOPS, **expected)
+                self.assertEqual("otters", reply["state"]["topic"])
 
     def offered_roles(self):
         """Return the choices for the first condition in each question."""

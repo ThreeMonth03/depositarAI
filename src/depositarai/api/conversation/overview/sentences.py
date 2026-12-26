@@ -8,23 +8,21 @@ details or markup, and the record has its numbers and names.
 
 import calendar
 import json
-import logging
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
 from depositarai.api.retrieval.metadata import coverage_status
+from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
 
 from .publisher_text import clean_publisher_label, has_contact
-
-LOGGER = logging.getLogger("uvicorn.error.overview")
 
 MAX_SENTENCES = 3
 MAX_EXPLANATION_CHARS = 200
@@ -110,7 +108,7 @@ _CHINESE = {
 _LEADS = ("closest", "partly", "all_partly", "also")
 
 
-_Checked = tuple[dict[str, Any], str | None]
+_Checked = tuple[dict[str, Any], OverviewDecision | None]
 
 
 def absent_words(request: str, dataset: Mapping[str, Any]):
@@ -154,7 +152,7 @@ def checked_sentences(
 ):
     """Compose the shown sentences from the model's drafts.
 
-    Record each draft's verdict in the trace and log the counts.
+    Record each draft's verdict in the trace and count the reasons.
 
     :param drafts: the model's list of described datasets, best first.
     :param datasets: the catalog facts of the datasets, in source order.
@@ -164,15 +162,16 @@ def checked_sentences(
     :param confirmed_sources: the datasets that meet all applied conditions,
         or None when there were no conditions. They are chosen first, and one
         of them must be shown.
-    :return: at most three ``{"text", "sources"}`` sentences, full matches
-        first. When the model found no match, one that describes the closest
-        dataset. A match without an explanation is named with its catalog
-        facts.
+    :return: up to three ``{"text", "sources"}`` sentences, full matches
+        first, and the verdict counts. When the model found no match,
+        one sentence describes the closest dataset. A match without an
+        explanation is named with its catalog facts.
     """
-    checked = []
+    checked: list[_Checked] = []
     used = set()
     for draft in map(_entry, drafts):
-        source, reason = draft["source"], "invalid_sources"
+        source = draft["source"]
+        reason: OverviewDecision | None = "invalid_sources"
         if source in range(1, len(datasets) + 1) and source not in used:
             used.add(source)
             draft["contains"], reason = _checked(
@@ -181,9 +180,9 @@ def checked_sentences(
         checked.append((draft, reason))
     shown, closest = _select(checked, confirmed_sources)
     shown.sort(key=lambda item: item[0]["match"] != "yes")
-    _record_verdicts(checked, shown)
+    counts = _record_verdicts(checked, shown)
     leads = _leads([draft["match"] for draft, _ in shown])
-    return [
+    sentences = [
         {
             "text": sentence(
                 datasets[draft["source"] - 1],
@@ -198,6 +197,7 @@ def checked_sentences(
         }
         for (draft, reason), lead in zip(shown, leads)
     ]
+    return sentences, counts
 
 
 def _leads(matches: Sequence[str]):
@@ -257,7 +257,7 @@ def _checked(
     datasets: Sequence[Mapping[str, Any]],
     request: str,
     english: bool,
-):
+) -> tuple[str, OverviewDecision | None]:
     """Return the part of an explanation to show, and why there is none."""
     record = datasets[source - 1]
     fields = _fields(record)
@@ -416,7 +416,9 @@ def _own_character(char: str, english: bool):
     return _HAN.match(char) and char.encode("big5", "ignore")
 
 
-def _verdicts(checked: Sequence[_Checked], shown: Sequence[_Checked]):
+def _verdicts(
+    checked: Sequence[_Checked], shown: Sequence[_Checked]
+) -> Iterator[tuple[dict[str, Any], OverviewDecision]]:
     """Pair each draft with its verdict, in the order of the reply."""
     for draft, reason in shown:
         yield draft, "metadata_fallback" if reason else "kept"
@@ -435,15 +437,7 @@ def _record_verdicts(checked: Sequence[_Checked], shown: Sequence[_Checked]):
         trace.overview_input(checked)
         for draft, verdict in verdicts:
             trace.overview_candidate([draft["source"]], verdict)
-    removed = Counter(verdict for _, verdict in verdicts)
-    del removed["kept"], removed["metadata_fallback"]
-    event = {
-        "event": "overview_validation",
-        "input_sentences": len(checked),
-        "kept_sentences": sum(not reason for _, reason in shown),
-        "removed_by_reason": removed,
-    }
-    LOGGER.info("%s", json.dumps(event, separators=(",", ":")))
+    return Counter(verdict for _, verdict in verdicts)
 
 
 def sentence(
