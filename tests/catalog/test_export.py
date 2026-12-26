@@ -2,6 +2,7 @@
 
 import contextlib
 import gzip
+import hashlib
 import json
 import re
 import sqlite3
@@ -13,6 +14,13 @@ from depositarai.catalog.public_values import public_value
 from depositarai.operations.shared.paths import repository_root
 
 SKILL = repository_root() / "skills/ckan-catalog/SKILL.md"
+
+
+def test_previous_reader_matches_the_saved_copy():
+    reader = SKILL.parent / "previous/catalog.py"
+    assert hashlib.sha256(reader.read_bytes()).hexdigest() == (
+        "66b2f3f35300addfa66dfa0c91e7f1c4a11eee83a393204a665381e09baa3fb5"
+    )
 
 
 def package(number, **fields):
