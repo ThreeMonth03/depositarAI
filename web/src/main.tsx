@@ -370,10 +370,13 @@ function NoticeActions({
   return (
     <>
       {until != null && (
-        <p className="retry-countdown" aria-hidden={waiting}>
+        <p className="retry-countdown" aria-hidden="true">
           {waiting ? m.retryLater(left) : m.retryNow}
         </p>
       )}
+      <span className="sr-only" aria-live="polite">
+        {until != null && !waiting && m.retryNow}
+      </span>
       <div className="notice-actions">
         {notice.reset && resetButton}
         {notice.reset?.restart && (

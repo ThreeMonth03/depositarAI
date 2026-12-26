@@ -224,6 +224,8 @@ test("the entry holds manual retry without announcing each tick", async ({
   const button = alert.getByRole("button", { name: "重試這次搜尋" });
   await expect(button).toBeDisabled();
   const countdown = alert.locator(".retry-countdown");
+  const live = alert.locator('[aria-live="polite"]');
+  await expect(live).toBeEmpty();
   await expect(countdown).toHaveAttribute("aria-hidden", "true");
   await expect(region).not.toBeEmpty();
   await expect(region.getByRole("button")).toHaveCount(0);
@@ -232,9 +234,11 @@ test("the entry holds manual retry without announcing each tick", async ({
     true,
   );
   await page.clock.runFor(4_500);
+  await expect(live).toBeEmpty();
   await expect(button).toBeDisabled();
   expect(calls).toBe(1);
   await page.clock.runFor(500);
+  await expect(live).toHaveText("現在可以按「重試這次搜尋」。");
   await expect(button).toBeEnabled();
   await button.press("Enter");
   await expect(page.locator(".results")).toHaveCount(1);
