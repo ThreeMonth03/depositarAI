@@ -184,11 +184,16 @@ export function Comparison({
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ label, values, same }) => (
+                {rows.map(({ label, values, same, spansColumns }) => (
                   <tr key={label} className={same ? "same" : undefined}>
                     <th scope="row">{label}</th>
                     {values.map((value, index) => (
-                      <td key={selected[index]}>{value}</td>
+                      <td
+                        key={selected[index]}
+                        colSpan={spansColumns ? count : undefined}
+                      >
+                        {value}
+                      </td>
                     ))}
                   </tr>
                 ))}
