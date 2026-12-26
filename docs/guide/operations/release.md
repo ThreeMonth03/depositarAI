@@ -197,14 +197,19 @@ and look up the result in the table above.
 `install`](update-the-site.md#go-back-to-the-version-before) too. An older `make release` can refuse
 the settings that a newer `install` has stored.
 
-You release the version before once more. The catalog and your settings stay as they are now. Older
-settings come back only when Helm itself goes back: after a release that failed, and when you [go
-back by hand](release-by-hand.md#go-back-by-hand). On the maintainers' own site, [a version from
+A new release of an earlier commit uses the current settings. Helm restores its own
+saved values after a failed release or when you [go back by hand](release-by-hand.md#go-back-by-hand). On the maintainers' own site, [a version from
 before the end of
 2026](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#going-back-to-a-commit-from-before-the-end-of-2026)
 needs other steps, so read these first.
 
 <a id="before-you-go-back"></a>
+
+**Keep the settings of the version you want back.** Until 2027-03-31, the commands
+read old names and tell you which ones to use. If both names disagree, keep one.
+The earlier chart needs its own keys, Pod labels and first catalog slot. If it
+doesn't know the stored names, [go back by hand](release-by-hand.md#go-back-by-hand)
+with its own Helm revision.
 
 **Before you go back** to a version of December 2026 or earlier:
 

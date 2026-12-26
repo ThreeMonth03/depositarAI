@@ -77,15 +77,8 @@ uptime --since                          # 在主機上：何時啟動
 
 **是否緊急？** 應在當天處理，即使搜尋仍然正常。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。請在此之前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新或發行新版，每小時的檢查也會停止。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。
 
-**首先，** 在主機上查看結果和紀錄：
-
-```sh
-cat /var/lib/depositarai-refresh-status/last-run.json
-unit=depositarai-k3s-refresh.service
-sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
-```
-
-接著在[每晚更新](nightly-refresh.md#see-whether-it-worked)的 See whether it worked 一節（英文），查詢 `status` 的意思和處理方式。
+**首先，** 請看 `site` 顯示的上次更新結果。若更新暫停，請依照 `Reason` 處理。
+如果你需要查看紀錄，請見[確認每晚更新是否成功](../operations.zh-TW.md#did-the-nightly-refresh-work)。
 
 **如果仍未解決，** 請查看信件結尾的 `code`：
 
@@ -412,4 +405,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 34ce885cfdbd -->
+<!-- English: ede19a1ec427 -->

@@ -10,6 +10,8 @@ python3 scripts/depositarai.py site
 
 指令會列出網站目前的版本和資料集目錄、上次更新的結果、下次更新的時間、公開入口是否開放，以及其他指令需要的名稱。第一行會說明應閱讀手冊的哪些部分：以 `install` 安裝的網站，或以 `make release` 發行的網站。如果同一個叢集有兩個網站，請加上 `--namespace` 和 `--release`。所有時間都是 UTC。這個指令不會檢查[前置機器](operations/machine-in-front.md)（英文）。
 
+如果每晚更新的設定顯示為 `unknown`，請在 `site` 之後加上設定檔的路徑。如果更新已暫停，請依照 `Reason` 查看[處理方式](operations/nightly-refresh.md#it-has-paused)（英文）。
+
 ## 網站的組成
 
 ```text
@@ -21,7 +23,7 @@ python3 scripts/depositarai.py site
 | 名詞 | 意思 |
 | --- | --- |
 | 主機 | 執行整個網站的機器。主機上的 k3s 是小型的 Kubernetes，用來管理容器。 |
-| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。設定和告警將它稱為 `vm` 或 `office`。只供自己使用的網站沒有這台機器。 |
+| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。舊告警和部分程式名稱仍使用 `office`。只供自己使用的網站沒有這台機器。 |
 | Pod | 一個執行中的程式，例如搜尋 API 或網站伺服器。 |
 | slot | 一份資料集目錄，以及它專用的索引和搜尋 API。每晚更新時會建立新的 slot，完成後再將搜尋切換過去。第一個名為 `first`，舊站沿用 `seed`。所有 slot 使用相同的模型。 |
 | 發行 | 將新版程式部署到網站，英文稱為 release。發行由 Helm 執行。Helm 會保留最近十個版本，稱為 revision。 |
@@ -256,4 +258,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 067c6815a70b -->
+<!-- English: 54c8f0526ca3 -->

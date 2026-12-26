@@ -30,13 +30,8 @@ others out of the search](withdraw-a-dataset.md).
 
 ## See whether it worked
 
-Read the result and the log on the host:
-
-```sh
-cat /var/lib/depositarai-refresh-status/last-run.json
-unit=depositarai-k3s-refresh.service
-sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
-```
+For the result and the log, see [Did the nightly refresh work?](../operations.md#did-the-nightly-refresh-work).
+Use the following tables for the details of a particular night.
 
 | `status` | What it means | What to do |
 | --- | --- | --- |
@@ -73,8 +68,8 @@ in the order of the night:
 
 ### It has paused
 
-It stops every night until the source is as before, or until you do what `next_step` in the result
-says:
+Start with the reason in `site` or the result of the refresh. A pause leaves the
+serving slot in place.
 
 | `reason` | What it means | What to do |
 | --- | --- | --- |
@@ -97,9 +92,9 @@ slot even if its new index fails. The pause has no time limit.
 This is also for the hourly check, if its log says `anomaly`. The names are those of [the
 check](#check-it-without-running-it).
 
-1. **See what is different.** This shows the last change that stopped the refresh or the check, with
-   five examples. An old change stays in the list, so look at `found_at`. All IDs are in
-   `differences.json` in the refresh root:
+1. **See what is different.** Check `found_at`, because old entries stay in the list.
+   A source change shows up to five examples. For `k3s-refresh-retirement`, compare
+   `catalogs.previous` and `catalogs.active` with the serving slot and revision in `site`.
 
     ```sh
     as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG"
@@ -108,7 +103,8 @@ check](#check-it-without-running-it).
 2. **Look at the source.** Open some of these datasets there. **Stop if** the source has a problem,
    for example if it shows only half of its datasets. When it is repaired, the next run goes on by
    itself.
-3. **Accept it.** Copy the value of `difference`:
+3. **Accept it.** Copy `difference` from the entry you checked. For retirement,
+   this lets the refresh delete the old slot. A source approval covers only the datasets shown.
 
     ```sh
     as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG" \
@@ -118,7 +114,7 @@ check](#check-it-without-running-it).
     It must print `"status": "accepted"`. With `unknown`, there is a newer change, so start again
     with step 1.
 
-This holds for 30 hours, and only for the datasets as they were found. The hourly check still asks
+Each approval lasts 30 hours and covers only the exact change. The hourly check still asks
 the source about each missing dataset before it takes it out. A new version of the program can
 compare more than the one before, such as the size of a file. Then the refresh asks once more.
 

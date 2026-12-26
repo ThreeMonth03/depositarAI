@@ -19,6 +19,9 @@ first line says which parts of this handbook are for you: those for `install`, o
 with `make release`. If the cluster has two sites, add `--namespace` and `--release`. All times are
 in UTC. The command doesn't look at the [machine in front](operations/machine-in-front.md).
 
+If it says `unknown` for the settings of the refresh, give their path after `site`. If the refresh has
+paused, `Reason` leads you to [what to do](operations/nightly-refresh.md#it-has-paused).
+
 ## How the site is built
 
 ```text
@@ -30,7 +33,7 @@ on the host: entry → website server → search API → index and models
 | Word | Meaning |
 | --- | --- |
 | Host | The machine that runs the whole site. It has k3s, a small Kubernetes, which manages containers. |
-| Machine in front | [The only machine that visitors reach](operations/machine-in-front.md). It passes requests on to the host, and shows the maintenance page. Settings and alarms call it `vm` or `office`. A site for yourself has none. |
+| Machine in front | [The only machine that visitors reach](operations/machine-in-front.md). It passes requests on to the host, and shows the maintenance page. Some alarms and program names still use `office`. A site for yourself has none. |
 | Pod | One running program, such as the search API or the website server |
 | Slot | A copy of the catalog with its own index and its own search API. The nightly refresh builds a new one and then moves the searches to it. The first one is called `first` (`seed` on older sites). All slots use the same models. |
 | Release | Putting a new version of the programs on the site. Helm does it, and keeps the last ten versions, which it calls revisions. |

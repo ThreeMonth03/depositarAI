@@ -101,21 +101,16 @@ the catalog of the last good night.
 and the hourly check stops too. You can still take out a dataset by hand, as long as the command
 can tell which slot serves the searches.
 
-**First,** read the result and the log on the host:
-
-```sh
-cat /var/lib/depositarai-refresh-status/last-run.json
-unit=depositarai-k3s-refresh.service
-sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
-```
-
-Then look up `status` under [See whether it worked](nightly-refresh.md#see-whether-it-worked). It
-also says what to do.
+**First,** read **Last refresh** in `site`. If it paused, follow **Reason**.
+[Did the nightly refresh work?](../operations.md#did-the-nightly-refresh-work)
+shows how to read the log.
 
 **If that doesn't help,** the e-mail has a `code` at its end:
 
 | `code` | What to do |
 | --- | --- |
+| `refresh_certificate_expiring` | The refresh may use the cluster for less than 30 days more. [Renew its certificate](k3s-update.md#4-see-that-it-worked). |
+| `refresh_certificate_unavailable` | The certificate of the refresh can't be read. Compare the path in [its settings](nightly-refresh.md#the-settings), then [check it again](nightly-refresh.md#check-it-without-running-it). |
 | `refresh_space` | The disk has no room for a new catalog. `next_step` in the result says how much is missing. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |

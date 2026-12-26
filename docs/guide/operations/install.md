@@ -241,6 +241,20 @@ The computing of the vectors stops when your shell ends. `tmux` keeps a shell ru
 `tmux new -A -s install` opens one, and later brings you back to it. [Set the names](#set-the-names)
 there, and then start the installation.
 
+### Check the settings first
+
+```sh
+cd ~/depositarAI
+python3 scripts/depositarai.py install --check ~/my-site
+```
+
+Give the folder or its `site.yaml`. Helm must be on your path. **Would install** lists
+the programs for the index, then those for the whole site. The command reads your agent files
+and checks both steps locally. It needs no cluster, keys or model replies.
+
+If it stops, correct the named settings and try again. [Messages and codes](messages.md)
+explains the errors. The installation repeats these checks before it changes the site.
+
 ### Start the installation
 
 ```sh

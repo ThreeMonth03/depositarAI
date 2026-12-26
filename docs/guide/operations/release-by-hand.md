@@ -87,7 +87,8 @@ Then [finish as after a repair](recovery.md#when-you-are-done).
 
 ## Go back by hand
 
-Do this only if the release command itself doesn't work. Helm keeps the last ten revisions, and each
+Use this when the release command fails or the previous chart needs its own
+settings. Choose the revision of that chart, with its original values. Helm keeps the last ten revisions, and each
 way back counts as one too. If [`install`](install.md) had to remove the programs, for example after
 a certificate had ended, Helm knows only the revisions since then.
 

@@ -12,22 +12,23 @@ a minute.
 
 ## See which release runs
 
-This prints the commit that the site runs, and below it the name of the release, such as `v0.1.0`.
-If there is only the commit, the site runs a version between two releases:
+[`site`](../operations.md) prints the commit that the site runs. This prints it too, and below it the
+name of the release, such as `v0.1.0`. If there is only the commit, the site runs a version between
+two releases:
 
 ```sh
 cd ~/depositarAI
 git fetch --tags origin
-commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-  --output json | jq -er .sourceRevision)
-echo "$commit"
+commit=$(python3 scripts/depositarai.py site --json | jq -er .commit)
 git tag --points-at "$commit" --list 'v*'
 ```
 
 ## Keep what runs now
 
 Do this before each new version. It copies your settings and notes the commit, so that you can [go
-back](#go-back-to-the-version-before):
+back](#go-back-to-the-version-before). **Stop if** `git rev-parse HEAD` isn't the commit
+that the site runs. If your settings are still the single file `~/my-site.yaml`, first make the folder
+`~/my-site` and move the file there as `site.yaml`, together with the files that it names:
 
 ```sh
 backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
@@ -52,7 +53,8 @@ version=$(git for-each-ref --sort=-version:refname \
   sed -nE '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p')
 git switch --detach "${version:-refs/remotes/origin/main}"
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site/site.yaml
+python3 scripts/depositarai.py install --check ~/my-site &&
+  python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 ### After the first refresh
@@ -70,6 +72,8 @@ change many datasets at once, and then the refresh can stop and keep the old cat
 
 If the new version doesn't work, install the one that ran before, with its settings. First read [what
 to save and check](release.md#before-you-go-back), because some older versions forget something.
+If the catalog is built in another way since then, [go back to the earlier
+catalog](release.md#go-back) first.
 
 1. If the site is open to visitors, [show the maintenance
    page](release.md#show-the-maintenance-page).
