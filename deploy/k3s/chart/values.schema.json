@@ -288,7 +288,7 @@
         "className": {"x-owner": "retired", "const": ""},
         "index": {},
         "sessions": {},
-        "quota": {}
+        "visitorCounters": {}
       }
     },
     "entry": {

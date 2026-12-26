@@ -1539,6 +1539,30 @@ class HelmTests(unittest.TestCase):
         )
 
 
+def test_visitor_counters_resize_the_existing_claim():
+    result = helm(
+        "--set", "storage.folder=/example,storage.visitorCounters=768Mi"
+    )
+    assert result.returncode == 0, result.stderr
+    specs = {
+        (row["kind"], row["metadata"]["name"]): row["spec"]
+        for row in yaml.safe_load_all(result.stdout)
+        if row["kind"] in {"PersistentVolume", "StatefulSet"}
+    }
+    redis = specs["StatefulSet", "quota-redis"]
+    [claim] = redis["volumeClaimTemplates"]
+    assert claim["metadata"]["name"] == "data-quota"
+    assert claim["spec"]["resources"]["requests"]["storage"] == "768Mi"
+    (volume,) = (
+        spec
+        for (kind, _), spec in specs.items()
+        if kind == "PersistentVolume"
+        and spec["claimRef"]["name"] == "data-quota-quota-redis-0"
+    )
+    assert volume["capacity"]["storage"] == "768Mi"
+    assert volume["local"]["path"] == "/example/quota"
+
+
 class OnlyIndexChartTests(unittest.TestCase):
     """The first step of an installation, before there is a catalog."""
 

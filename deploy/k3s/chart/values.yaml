@@ -175,7 +175,7 @@ storage:
   # searches for the quotas.
   index: 32Gi
   sessions: 512Mi
-  quota: 512Mi
+  visitorCounters: 512Mi
 # How visitors reach the site.
 entry:
   # The address of the site for visitors, such as https://search.example.org.

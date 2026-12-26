@@ -6,6 +6,7 @@ from depositarai.operations.deployment.release.retired_settings import migrate
 @pytest.mark.parametrize(
     ("old", "new", "value"),
     [
+        ("storage.quota", "storage.visitorCounters", "768Mi"),
         ("monitoring", "monitoringKeepsLogs", False),
         ("sourceLogExpiryReady", "logCleanupConfirmed", True),
         ("cutover.publicOrigin", "entry.origin", "https://example.org"),

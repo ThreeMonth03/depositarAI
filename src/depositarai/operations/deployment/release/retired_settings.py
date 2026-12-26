@@ -15,6 +15,7 @@ RENAMES = {
     "trace.nodeHostname": "sharedSearches.nodeHostname",
     "trace.directory": "sharedSearches.directory",
     "site.title": "page.title",
+    "storage.quota": "storage.visitorCounters",
     "monitoring": "monitoringKeepsLogs",
     "sourceLogExpiryReady": "logCleanupConfirmed",
     "cutover.publicOrigin": "entry.origin",

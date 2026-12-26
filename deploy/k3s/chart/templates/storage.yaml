@@ -7,7 +7,7 @@
   "data-index-opensearch-search-0" (list "index" .Values.storage.index)
   "data-sessions-session-redis-0" (list "sessions" .Values.storage.sessions) }}
 {{- if .Values.publicEntry.enabled }}
-{{- $_ := set $volumes "data-quota-quota-redis-0" (list "quota" .Values.storage.quota) }}
+{{- $_ := set $volumes "data-quota-quota-redis-0" (list "quota" .Values.storage.visitorCounters) }}
 {{- end }}
 {{- range $claim, $volume := $volumes }}
 {{- $name := printf "%s-%s" $.Release.Namespace (first $volume) }}

@@ -107,7 +107,7 @@ spec:
         accessModes: [ReadWriteOnce]
         resources:
           requests:
-            storage: {{ get $.Values.storage $claim }}
+            storage: {{ get $.Values.storage (ternary "visitorCounters" $claim (eq $claim "quota")) }}
   {{- else if $recreate }}
   strategy: {type: Recreate}
   {{- else if $drain }}
