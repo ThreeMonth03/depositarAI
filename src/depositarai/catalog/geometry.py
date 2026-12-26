@@ -126,8 +126,8 @@ def _self_intersects(ring: Sequence[Sequence[float]], work: Work):
     values = _sweep_positions(ring)
     ordered = sorted(
         (x, y, index, a, b) if x <= y else (y, x, index, a, b)
-        for index, (x, y, a, b) in enumerate(
-            zip(values, values[1:], ring, ring[1:])
+        for index, ((x, y), (a, b)) in enumerate(
+            zip(pairwise(values), pairwise(ring), strict=True)
         )
     )
     active = []
@@ -275,7 +275,7 @@ def _ring_samples(
         work.charge(VALIDITY_WORK_WEIGHT)
         if vertices := contacts.get(id(a)):
             points = sorted({tuple(a), tuple(b)} | vertices)
-            for c, d in zip(points, points[1:]):
+            for c, d in pairwise(points):
                 yield _midpoint(c, d)
         else:
             yield _midpoint(a, b)

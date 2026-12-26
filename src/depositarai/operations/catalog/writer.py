@@ -6,7 +6,7 @@ import hashlib
 import os
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from itertools import islice
+from itertools import batched, islice
 from pathlib import Path
 from typing import Any
 
@@ -71,12 +71,6 @@ def source_fields(
             bundle.condition_metadata[document["dataset_id"]], bundle.bundle_id
         ),
     }
-
-
-def _batched(iterable: Iterable[str], limit: int):
-    items = iter(iterable)
-    while batch := list(islice(items, limit)):
-        yield batch
 
 
 def _index(
@@ -358,11 +352,11 @@ class SlotEmbedding:
         embedding.verify_model(self.request("/api/tags", None), expected)
 
     def __call__(self, inputs: Sequence[str]):
-        for group in _batched(inputs, INPUTS_PER_REQUEST):
+        for group in batched(inputs, INPUTS_PER_REQUEST):
             yield from embedding.decode(
                 self.request(
                     "/api/embed",
-                    embedding.request_payload(group, truncate=True),
+                    embedding.request_payload(list(group), truncate=True),
                 ),
                 len(group),
             )
