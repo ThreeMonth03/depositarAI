@@ -52,7 +52,7 @@ from depositarai.trace.limits import TraceLimits
 from depositarai.trace.worker import TraceSink
 
 from .boundary import WebBoundary, internal_error, problem
-from .catalog_page import catalog_page
+from .catalog_page import MISSING, catalog_page
 from .identity import (
     QUOTA_REFUND,
     EdgeIdentity,
@@ -561,7 +561,7 @@ def catalog_view(settings: WebSettings):
                 settings.native_public_origin or settings.origin
             )
             if page is None:
-                return HttpResponse(status=404)
+                return HttpResponse(MISSING.encode(), status=404)
             html, policy = page
             return HttpResponse(
                 html.encode(), headers={"Content-Security-Policy": policy}

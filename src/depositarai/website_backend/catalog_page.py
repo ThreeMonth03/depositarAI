@@ -11,6 +11,10 @@ from pathlib import Path
 from depositarai import site
 
 FILE = Path("/download/catalog.sqlite.gz")
+MISSING = """<p lang="zh-TW">更新時，下載可能會收到 404。
+請你保留手上的檔案，明天再試。</p>
+<p lang="en">The download can return 404 during an update.
+Keep your copy and try again tomorrow.</p>"""
 QUERY = (
     "SELECT count(DISTINCT dataset_id) FROM files "
     "WHERE canonical_format = 'CSV'"
@@ -55,15 +59,16 @@ def _html(size: int, date: str, metadata: str):
 <main>
 <h1>{zh} 資料集目錄 · <span lang="en">{en} catalog</span></h1>
 <p><a rel="item" href="/{FILE.name}">下載 · Download SQLite (gzip)</a>
-({size:,} 位元組 / bytes · <time>{date}</time> UTC)</p>
+({size:,} 位元組 / bytes · 檔案建立日期 / File built
+<time>{date}</time> UTC)</p>
 <p><a href="/skills/ckan-catalog/SKILL.md">英文指南 · English guide</a>
  · <a href="/skills/ckan-catalog/catalog.py" download>
 下載查詢程式 · Download the search program</a></p>
 <p>這份資料集目錄整理了{zh}的公開資料集和檔案說明，
-也收錄部分 CSV 欄名和 PDF 開頭。檔案裡沒有原始檔或資料值。</p>
+也收錄部分 CSV 欄名和 PDF 開頭。檔案裡沒有原始檔或 CSV 資料列。</p>
 <p lang="en">Cleaned descriptions of public datasets and files from {en},
 plus selected CSV headers and PDF excerpts.
-No original files or data values.</p>
+No original files or CSV rows.</p>
 <p>查詢不分大小寫或全半形。找到欄名就算符合。
 找不到時，只有欄名完整才能確定不符合，否則結果不確定。
 欄名可能缺漏、縮短或遮蔽。若多個欄名視為相同，
@@ -72,12 +77,10 @@ No original files or data values.</p>
 a match. A miss is uncertain unless the header is complete.
 Names may be missing, shortened or masked. If names match in search,
 check the original header before joining.</p>
-<p>第 3 版記錄 <code>header_complete</code>
-（1 完整、0 不完整、NULL 未知）。舊版檔案無法確認，
-舊版程式無法讀取第 3 版。</p>
-<p lang="en">Version 3 records <code>header_complete</code>
-(1 complete, 0 incomplete, NULL unknown).
-Older files leave it unknown. Older programs reject version 3.</p>
+<p>第 2 版記錄 <code>header_complete</code>
+（1 完整、0 不完整、NULL 未知）。</p>
+<p lang="en">Version 2 records <code>header_complete</code>
+(1 complete, 0 incomplete, NULL unknown).</p>
 <p>解壓縮後，你可以用 SQLite 查詢。有多少個資料集列出 CSV 檔？</p>
 <p lang="en">Unpack and query with SQLite.
 How many datasets list a CSV file?</p>
@@ -86,10 +89,16 @@ How many datasets list a CSV file?</p>
 <p lang="en">A lists two CSV files and B lists one.
 The answer is 2 datasets.</p>
 <p>你可以用 If-None-Match 送出上次下載的 ETag。
-304 表示沒變，200 表示有新檔案。更新時可能暫時回傳 404。</p>
+304 表示沒變，200 表示有新檔案。</p>
 <p lang="en">Send the last download’s ETag in If-None-Match.
-304 means unchanged, 200 means a new file.
-Updates can briefly return 404.</p>
+304 means unchanged, 200 means a new file.</p>
+<p>公開網站會計算每次下載請求，包含檢查檔案是否更新的請求。
+每個 IP 位址每分鐘 2 次，一次可多送 2 次，同時只能下載 1 份。
+每個 Pod 同時最多 4 份。</p>
+<p lang="en">On the public site, even a check for updates counts.
+Each IP address gets 2 requests per minute, with 2 extra at once.
+You can download 1 at a time per IP and 4 at a time per pod.</p>
+{MISSING}
 </main>
 </body>
 </html>"""

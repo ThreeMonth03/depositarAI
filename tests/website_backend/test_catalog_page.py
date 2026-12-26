@@ -90,7 +90,10 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
     assert "2 個資料集" in html and "2 datasets" in html
     archive.unlink()
     assert page not in Links(home(archive)).links
-    assert request(SETTINGS, page).status_code == 404
+    missing = request(SETTINGS, page)
+    assert missing.status_code == 404
+    assert "Keep your copy and try again tomorrow." in missing.content.decode()
+    assert "請你保留手上的檔案，明天再試。" in missing.content.decode()
 
 
 def test_disabled_even_with_a_leftover_file(tmp_path, monkeypatch):
@@ -120,7 +123,10 @@ def test_site_and_hash(tmp_path, monkeypatch):
     assert "河川" in html and "Rivers &lt;/script&gt;" in html
     assert "depositar" not in html
     assert "4 位元組 / bytes" in html
-    assert "1970-01-01" in html
+    assert "File built" in html and "檔案建立日期" in html
+    assert "<time>1970-01-01</time> UTC" in html
+    assert "Version 2" in html and "第 2 版" in html
+    assert "Keep your copy and try again tomorrow." in html
     [script] = re.findall(
         r'<script type="application/ld\+json">(.*?)</script>', html, re.S
     )
@@ -166,6 +172,28 @@ def test_skill_is_shipped_and_guarded(path, mime):
     assert f"default_type {mime};" in block
     assert (ROOT / path[1:]).is_file()
     assert path in (ROOT / "web/src/help/facts.ts").read_text()
+
+
+def test_download_limits_match_the_public_entry(tmp_path, monkeypatch):
+    archive = tmp_path / ARCHIVE[1:]
+    archive.touch()
+    monkeypatch.setattr(catalog_page, "FILE", archive)
+    html = request(SETTINGS, "/catalog").content.decode()
+    entry = ROOT / "deploy/config/public-entry/antibot/nginx.conf.template"
+    config = entry.read_text()
+    block = config.split(f"location = {ARCHIVE} {{")[1].split("\n        }")[0]
+    [rate] = re.findall(r"zone=catalog_ip:\S+ rate=(\d+)r/m;", config)
+    [burst] = re.findall(r"zone=catalog_ip burst=(\d+)", block)
+    [per_ip] = re.findall(r"limit_conn catalog_downloads_ip (\d+);", block)
+    [total] = re.findall(r"limit_conn catalog_downloads (\d+);", block)
+    assert f"{rate} requests per minute" in html
+    assert f"{burst} extra at once" in html
+    assert f"{per_ip} at a time" in html
+    assert f"{total} at a time per pod" in html
+    assert f"每分鐘 {rate} 次" in html
+    assert f"一次可多送 {burst} 次" in html
+    assert f"同時只能下載 {per_ip} 份" in html
+    assert f"每個 Pod 同時最多 {total} 份" in html
 
 
 def test_nginx_routes_the_page_through_the_website():
