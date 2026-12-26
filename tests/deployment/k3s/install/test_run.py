@@ -2625,7 +2625,9 @@ def test_api_network_check_is_isolated_and_removed(machine, file):
     assert all(p["podSelector"]["matchLabels"] == labels for p in policies)
     assert len(policies) == 2
     assert "models" in str(policies)
-    assert machine.asked == ["http://ollama.models.svc:11434/v1/chat/completions"]
+    assert machine.asked == [
+        "http://ollama.models.svc:11434/v1/chat/completions"
+    ]
     assert "Bearer" not in str(machine.programs)
     assert "Bearer" not in str(machine.probe_history)
 
