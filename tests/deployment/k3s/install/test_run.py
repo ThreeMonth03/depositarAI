@@ -25,7 +25,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from depositarai import eligibility, private_io
+from depositarai import eligibility, model_policy, private_io
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
@@ -43,6 +43,7 @@ from depositarai.operations.deployment.refresh.record import SLOT, STATE
 from depositarai.operations.deployment.release import commands, settings, units
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.metadata_sync import cache
+from depositarai.operations.models import preparation
 from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
@@ -1590,6 +1591,86 @@ def test_settings_without_a_folder_are_refused(machine, file):
     assert machine.releases == []
     status, _, err = invoke(file)
     assert status == 1 and "storage" in err
+
+
+def test_two_cards_install_and_warm_only_the_answer(
+    machine, folder, file, tmp_path, monkeypatch
+):
+    example = commands_under(
+        "models.md", "Use two cards in one machine", "yaml"
+    )
+    cards = yaml.safe_load(example)
+    site = yaml.safe_load(file.read_text())
+    site["models"] = cards["models"]
+    site["requests"].update(cards["requests"])
+    file.write_text(yaml.safe_dump(site))
+    del machine.objects["secret", "model-key"]
+    assert "14000000000 bytes" in refused(file, machine)
+    shutil.disk_usage.return_value.free = 74_000_000_000
+    fetch = unittest.mock.Mock()
+    monkeypatch.setattr(preparation, "fetch", fetch)
+
+    def warm(words: list[str]):
+        assert words == [
+            "service/conversation-api",
+            "--",
+            "python",
+            "-m",
+            "depositarai.operations.shared.runtime_probe",
+            "--answer-only",
+        ]
+        assert "onlyIndex" not in machine.values
+        return b'{"status":"ready"}'
+
+    probe = unittest.mock.Mock(side_effect=warm)
+    monkeypatch.setattr(machine, "exec", probe, raising=False)
+    out = installed(file)
+    probe.assert_called_once()
+    assert model_policy.PLANNER_MODEL_DIGEST in out
+    fetch.assert_called_once_with(folder / "models/api", answer_only=True)
+    assert not machine.asked
+    text = render(tmp_path, machine.values, file)
+    assert validate(text).returncode == 0
+    workloads = pods(text)
+    assert "scope-model" not in workloads
+    assert "nvidia.com/gpu" not in text
+    for name, device in (("answer-model", "0"), ("reranker", "1")):
+        pod = workloads[name]
+        assert pod["runtimeClassName"] == "nvidia"
+        [container] = pod["containers"]
+        env = {e["name"]: e["value"] for e in container["env"]}
+        assert env["NVIDIA_VISIBLE_DEVICES"] == device
+        assert container["resources"]["requests"]["memory"] == "4Gi"
+    [answer] = workloads["answer-model"]["containers"]
+    assert answer["image"] == RELEASE["images"]["scope-model"]
+    assert {"name": "OLLAMA_NO_CLOUD", "value": "1"} in answer["env"]
+    assert {
+        "name": "model-cache",
+        "mountPath": "/models",
+        "subPath": "api",
+        "readOnly": True,
+    } in answer["volumeMounts"]
+    ingress = [
+        row["spec"]["ingress"]
+        for row in yaml.safe_load_all(text)
+        if row["kind"] == "NetworkPolicy"
+        and row["spec"]["podSelector"]
+        .get("matchLabels", {})
+        .get("app.kubernetes.io/component")
+        == "answer-model"
+        and "ingress" in row["spec"]
+    ]
+    [[rule]] = ingress
+    [peer] = rule["from"]
+    labels = peer["podSelector"]["matchLabels"]
+    assert labels["app.kubernetes.io/component"] == "conversation-api"
+    assert rule["ports"] == [{"port": 11434}]
+    assert "conversation-api-to-answer-address" not in text
+
+    probe.side_effect = subprocess.CalledProcessError(1, "exec")
+    status, out, err = invoke(file)
+    assert status == 1 and "kubectl exec failed" in err
+    assert "The site runs" not in out
 
 
 def test_a_model_that_cannot_do_the_work_stops_first(machine, folder, file):

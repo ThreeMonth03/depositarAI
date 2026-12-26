@@ -87,6 +87,7 @@ class Support:
                 "install.catalog",
                 "install.release",
                 "install.refresh",
+                "install.warm",
                 "release.start",
                 "release.checkout",
                 "release.settings",

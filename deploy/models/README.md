@@ -2,9 +2,9 @@
 
 **For a site of your own, you need only [the reranker](#reranker) from this page,** and only if you
 have [a card for it](../../docs/guide/operations/models.md#use-your-own-card-for-the-reranker). The command
-[`install`](../../docs/guide/operations/install.md) gets the embedding model by itself. The other
-two models need a file that we haven't published, so a [service or a model of your
-own](../../docs/guide/operations/models.md) does their work.
+[`install`](../../docs/guide/operations/install.md) gets the embedding model by itself. With
+[two cards](../../docs/guide/operations/models.md#use-two-cards-in-one-machine), it also gets the
+answer model. We haven't published the file for the subject check.
 
 The page says where our four models come from, and how you put them into the folder `models` of
 `storage.folder`. The commands check every file against a digest in the source code. You need no GPU

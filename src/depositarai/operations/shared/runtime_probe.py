@@ -9,6 +9,7 @@ cannot prevent an ordinary request from restoring a ten-minute unload timer.
 
 from __future__ import annotations
 
+import argparse
 import dataclasses
 import json
 import math
@@ -305,15 +306,29 @@ def _warm_role(
     )
 
 
+def _roles(answer_only: bool):
+    planner = (
+        "planner",
+        PLANNER_MODEL,
+        PLANNER_MODEL_DIGEST,
+        PLANNER_BUDGET_SECONDS,
+    )
+    if answer_only:
+        return (planner,)
+    scope = ("scope", SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_BUDGET_SECONDS)
+    return scope, planner
+
+
 def probe_models(
     *,
+    answer_only: bool = False,
     transports: Mapping[str, HTTPTransport] | None = None,
     clock: Callable[[], float] = time.monotonic,
     budget_seconds: float = TOTAL_BUDGET_SECONDS,
     parallel: bool = False,
     diagnose_failure: Callable[[Exception, int | None], str] | None = None,
 ):
-    """Warm scope and planner once, return bounded sanitized evidence.
+    """Warm both models once, or only the planner, and report the result.
 
     The caller runs this privately before opening ingress. This is deliberately
     not an HTTP endpoint or a periodic request-time warmup, and never retries a
@@ -332,15 +347,7 @@ def probe_models(
     started = clock()
     if not math.isfinite(started):
         raise ValueError("probe_clock_invalid")
-    models = (
-        ("scope", SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_BUDGET_SECONDS),
-        (
-            "planner",
-            PLANNER_MODEL,
-            PLANNER_MODEL_DIGEST,
-            PLANNER_BUDGET_SECONDS,
-        ),
-    )
+    models = _roles(answer_only)
 
     def warm(spec: tuple[str, str, str, int]):
         role, model, digest, role_budget = spec
@@ -405,12 +412,12 @@ def probe_models(
     }
 
 
-def main():
+def main(*, answer_only: bool = False):
     """Private one-shot entry; output never contains generated
     text/thinking.
     """
     try:
-        result = probe_models()
+        result = probe_models(answer_only=answer_only)
     except (OSError, ValueError, RuntimeError):
         result = {
             "schema_version": 1,
@@ -422,4 +429,6 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--answer-only", action="store_true")
+    raise SystemExit(main(answer_only=parser.parse_args().answer_only))

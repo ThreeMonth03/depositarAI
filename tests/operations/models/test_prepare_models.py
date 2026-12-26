@@ -101,6 +101,32 @@ class ModelFetchTests(unittest.TestCase):
         models.prepare(self.stage, copied)
         self.assertEqual(models.verify(copied), {"schema": 1, **staged})
 
+    def test_answer_alone_resumes_and_rejects_changed_weights(self):
+        self.pins[models.SCOPE_MODEL] = "0" * 64
+        opener = Mock(
+            side_effect=[
+                blob_response(BlobResponse(self.config)),
+                KeyboardInterrupt,
+                blob_response(BlobResponse(self.weights)),
+            ]
+        )
+        with patch.object(models, "PLANNER_MODEL", self.model):
+            with self.assertRaises(KeyboardInterrupt):
+                models.fetch(self.stage, open_blob=opener, answer_only=True)
+            self.assertFalse((self.stage / "manifests").exists())
+            result = models.fetch(
+                self.stage, open_blob=opener, answer_only=True
+            )
+            self.assertEqual(
+                result["models"], {self.model: self.pins[self.model]}
+            )
+            self.assertEqual(opener.call_count, 3)
+            self.blob_path(self.weights).chmod(0o600)
+            self.blob_path(self.weights).write_bytes(b"x" * len(self.weights))
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                models.fetch(self.stage, open_blob=opener, answer_only=True)
+            self.assertEqual(opener.call_count, 3)
+
     def test_checks_all_pins_before_download_or_write(self):
         self.write_manifest("example:two", self.config, self.weights)
         self.pins["example:two"] = "0" * 64

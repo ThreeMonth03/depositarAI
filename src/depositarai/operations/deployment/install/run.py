@@ -149,6 +149,9 @@ def install(file: Path, support: Support):
         nightly.configure(
             folder, NAMESPACE, first, embedding, refresh["files"]
         )
+        if models.local_answer(values["models"]):
+            support.step = "install.warm"
+            _warm_answer()
     print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
 
@@ -230,7 +233,13 @@ def _prepare(
     owner = _owner(folder, {f"secret/{name}" for name in keys})
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
     if not last and not owner[2]:
-        missing = 60_000_000_000 - shutil.disk_usage(folder).free
+        required = 60_000_000_000
+        if (
+            models.local_answer(values["models"])
+            and not (folder / "models/api").exists()
+        ):
+            required += 14_000_000_000
+        missing = required - shutil.disk_usage(folder).free
         _require(
             missing <= 0,
             f"Need {missing} bytes more for install. Make room.",
@@ -240,6 +249,8 @@ def _prepare(
     )
     _claim(folder, *owner)
     inputs.make_files(folder)
+    if models.local_answer(values["models"]):
+        models.prepare_answer(folder)
     objects = inputs.objects(folder) | inputs.lists(NAMESPACE) | own
     names = _store_inputs(
         folder, objects, versions or inputs.service_keys(folder, keys)
@@ -498,6 +509,21 @@ def _release(
     _require(
         not ended.returncode, "the release failed. The lines above say why"
     )
+
+
+def _warm_answer():
+    """Use the routed API, also after the refresh has replaced its Pod."""
+    print("Asking the answer model a question on the GPU.", flush=True)
+    args = (
+        f"service/{API}",
+        "--",
+        "python",
+        "-m",
+        "depositarai.operations.shared.runtime_probe",
+        "--answer-only",
+    )
+    result = _run("kubectl", SCOPE, "exec", args, timeout=330)
+    print(result.decode().strip())
 
 
 def _builders(manifest: str):

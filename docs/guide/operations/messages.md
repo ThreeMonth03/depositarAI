@@ -44,7 +44,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
 | `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
 | `Permission denied`, `private_io_…` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
-| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`. Make room there, or name a folder on another disk. |
+| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`, and 74 GB if it [downloads the answer model](models.md#use-two-cards-in-one-machine) too. [Make room](recovery.md#the-data-of-the-site) there, or name a folder on another disk. |
 | `No space left on device` | [Make room](recovery.md#full-storage). |
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
 | `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC. Wait for it. |
