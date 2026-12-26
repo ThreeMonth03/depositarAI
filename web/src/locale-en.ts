@@ -7,7 +7,7 @@ import { helpPage } from "./help/facts";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels, unsetChoices } from "./search/notices";
+import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 
 const secondFormat = new Intl.NumberFormat("en", {
   style: "unit",
@@ -60,9 +60,18 @@ const notices: NoticeCatalog = {
     "I can’t process that request. Describe the public dataset you want to find.",
   missing_topic: () =>
     "What kind of dataset are you looking for? For example, river water quality or climate observations.",
-  conditions_omitted: ({ labels, explanation }) =>
-    `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
-    (explanation === "unsupported" ? " This filter isn’t supported." : ""),
+  conditions_omitted: ({ labels, explanation }) => {
+    const names = removedLimits(labels).join(", ");
+    if (names)
+      return (
+        `Removed the limit to ${names}. ` +
+        `Results may still include ${names}.`
+      );
+    return (
+      `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
+      (explanation === "unsupported" ? " This filter isn’t supported." : "")
+    );
+  },
   place_exclusion_unapplied: ({ labels }) =>
     `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}. ${texts().exclusionUnsupported}`,
   searched_as_text: ({ labels }) => {

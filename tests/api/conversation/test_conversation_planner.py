@@ -636,7 +636,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ("謝謝", {"kind": "clarify"}, "水鳥", UNCHANGED),
             ("謝謝", {"kind": "record_question"}, "水鳥", UNCHANGED),
             ("great, thanks", broken, "水鳥", UNCHANGED),
-            ("不要簡報", copied, "水鳥", UNCHANGED),
+            ("不要簡報", copied, "水鳥", ["未套用的條件：排除 簡報。"]),
         ):
             with self.subTest(query, second=second):
                 value, asked = self.planned_turn(query, nothing, second)

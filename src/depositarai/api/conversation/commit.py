@@ -25,7 +25,7 @@ from .dates.civil_dates import compares_quantities
 from .format_wording import split_clauses
 from .turn.apply import Applied
 from .turn.mentions import Mention, says_more, words_beside
-from .turn.wording import keeps_value
+from .turn.wording import exclusion_spans, is_connecting, keeps_value
 from .wire.catalog_edits import GROUP_EDITS
 from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
@@ -77,6 +77,8 @@ def turn_notices(
         if place == "state"
     ]
     notices = [*applied.notices, *_unread_clauses(query, mentions)]
+    if rejected := _unread_exclusions(query, mentions, applied.state.topic):
+        notices.append(condition_notices.omitted_notice(rejected))
     if signs := _dropped_signs(query, mentions):
         notices.append(condition_notices.omitted_notice(signs))
     lunar = applied.state.unapplied_time
@@ -92,6 +94,34 @@ def turn_notices(
     if not notices and _is_without_effect(query, previous, mentions, applied):
         notices.append(MESSAGES["search_unchanged"])
     return pack_notices(notices)
+
+
+_LACKING = re.compile(r"\bwithout\s+[^,.;!?()]+$", re.I)
+
+
+def _unread_exclusions(query: str, mentions: Sequence[Mention], topic: str):
+    """A numbered phrase already has its own placement or notice.
+
+    "Accidents without injuries" is a subject, and we search for all of it.
+    """
+    text = cues._normalized(query)
+    versions = cues.excluded_versions(text)
+    rejected = []
+    for start, end in exclusion_spans(text).rejected:
+        if versions and any(
+            version.start() <= start < version.end() for version in versions[1]
+        ):
+            continue
+        if any(
+            start < item.span[1] and item.span[0] < end for item in mentions
+        ):
+            continue
+        value = text[start:end].strip()
+        lacking = _LACKING.search(text, 0, end)
+        if is_connecting(value) or lacking and lacking[0] in topic:
+            continue
+        rejected.append(f"排除 {value}")
+    return rejected
 
 
 _TOPIC_SIGN = re.compile(

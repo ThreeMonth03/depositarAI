@@ -13,12 +13,17 @@ from depositarai.api.conversation.dates.calendar_masking import (
     QUOTED_TITLE as _TITLE_OR_QUOTE,
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
+    _NOT as _ENGLISH_NOT_WORD,
+)
+from depositarai.api.conversation.dates.calendar_ranges import (
+    _RANGE_TAIL_JOIN,
     english_month_text,
 )
 from depositarai.catalog.formats import EXTENSION_FORMATS
 from depositarai.catalog.search_terms import literal_text
 from depositarai.conditions.query import CHINESE_REGIONS, FORMATS
 
+from .dates.calendar_cache import _memoize_for_turn
 from .dates.calendar_eras import NUMBER_WORD, number
 from .places.names import foreign_areas
 from .places.romanizations import PATTERN as ROMANIZATIONS
@@ -255,9 +260,10 @@ _BETWEEN = re.compile(
     r"(?P<x>[^,.。;!?]{1,24}?)\s*(?:以外|之外|外)"
 )
 # 排除X and 不要X的: up to the end of the clause or the first 的.
+_REJECT = r"(?:排除|扣除|剔除|去掉|不要(?!只)|不含|不包括|不包含|不需要)"
 _AFTER = re.compile(
-    r"(?:排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不需要)(?!\s*、)\s*"
-    r"(?P<x>[^,.。;!?的]{1,24})"
+    rf"{_REJECT}(?!\s*、)\s*"
+    rf"(?P<x>(?:(?!{_REJECT})[^,.。;!?的()（）]){{1,24}})"
 )
 # X以外: only a place right before the marker.
 _BEFORE = re.compile(rf"(?P<x>{_PLACE})\s*(?:以外|之外)")
@@ -268,9 +274,14 @@ _NOT = re.compile(
     rf"(?P<x>(?:{_PLACE})(?:\s*(?:和|跟|與|与|及|或|、)\s*(?:{_PLACE}))*)"
     r"(?=\s*(?:的|$|[,.;!?。]))"
 )
+_APART = r"apart\s+from"
+_REJECT_EN = (
+    rf"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|{_APART}"
+    rf"|outside(?:\s+of)?|without|{_ENGLISH_NOT_WORD}(?:\s+in)?)\s+"
+)
 _ENGLISH_EXCLUSION = re.compile(
-    r"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|apart\s+from"
-    r"|outside(?:\s+of)?|not\s+in)\s+(?P<x>[^,.;!?]{1,40})",
+    rf"{_REJECT_EN}(?P<x>(?:(?!{_REJECT_EN}|"
+    rf"(?:{_RANGE_TAIL_JOIN.pattern})\s+{_REJECT_EN})[^,.;!?()]){{1,40}})",
     re.IGNORECASE,
 )
 _ENGLISH_NOT = re.compile(
@@ -313,15 +324,15 @@ _DISTANCE_FILLER = re.compile(
 )
 # Skip cues inside literal text while letting a cue outside name a quoted
 # place, as in 不含「台北」.
-_PLACE_EXCLUSIONS = tuple(
-    (re.compile(rf"{_TITLE_OR_QUOTE.pattern}|{cue.pattern}", cue.flags), place)
-    for cue, place in (
-        (_BETWEEN, _PLACE),
-        (_AFTER, _PLACE),
-        (_BEFORE, _PLACE),
-        (_NOT, _PLACE),
-        (_ENGLISH_EXCLUSION, _ENGLISH_PLACE),
-        (_ENGLISH_NOT, _ENGLISH_PLACE),
+_EXCLUSIONS = tuple(
+    re.compile(rf"{_TITLE_OR_QUOTE.pattern}|{cue.pattern}", cue.flags)
+    for cue in (
+        _BETWEEN,
+        _BEFORE,
+        _AFTER,
+        _NOT,
+        _ENGLISH_EXCLUSION,
+        _ENGLISH_NOT,
     )
 )
 _EDGE_FILLER = re.compile(r"^[\s的、,和與与及]+|[\s的、,和與与及]+$")
@@ -443,7 +454,9 @@ def resource_version_followup(text: str):
     return None
 
 
-def version_exclusion(text: str):
+@_memoize_for_turn
+def excluded_versions(text: str):
+    """Only a named series gives a version refusal a scope."""
     text = _without_quoted_text(_normalized(text))
     exclusions = list(_VERSION_EXCLUSION.finditer(text))
     if not exclusions:
@@ -451,7 +464,13 @@ def version_exclusion(text: str):
     series = list(_VERSION_SERIES.finditer(text, 0, exclusions[0].start()))
     if len(series) != 1:
         return None
-    family = series[0][1].casefold()
+    return series[0][1].casefold(), exclusions
+
+
+def version_exclusion(text: str):
+    if not (found := excluded_versions(text)):
+        return None
+    family, exclusions = found
     versions = [match[1].casefold().split(".") for match in exclusions]
 
     def excludes(title: str):

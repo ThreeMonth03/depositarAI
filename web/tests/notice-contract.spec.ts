@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
+import en from "../src/locale-en";
+import zhTW from "../src/locale-zh-tw";
 import { searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply as answer, results } from "./english-fixture";
 
@@ -10,6 +12,18 @@ const EAST_ASIAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 type Notice = Extract<PublicTurnResult["message"], { code: string }>;
+
+test("a lifted limit names what can still appear in both languages", () => {
+  const limit = (value: string) => ({
+    labels: [{ kind: "category" as const, value: `removed_limit ${value}` }],
+  });
+  expect(en("", "").notices.conditions_omitted(limit("2020"))).toBe(
+    "Removed the limit to 2020. Results may still include 2020.",
+  );
+  expect(zhTW("", "").notices.conditions_omitted(limit("2020 年"))).toBe(
+    "已移除「2020 年」的限制，結果仍可能包含「2020 年」。",
+  );
+});
 
 const copy = {
   off_topic: "Tell us what public dataset you’re looking for.",

@@ -6,7 +6,7 @@ import * as help from "./help/zh-tw";
 import { areaLabel } from "./map-area";
 import { withNames } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels, unsetChoices } from "./search/notices";
+import { noticeLabels, removedLimits, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
 const restoreSearch = "重新搜尋（算 1 次提問）";
@@ -66,9 +66,14 @@ const notices: NoticeCatalog = {
   distress: () => texts().distressMessage,
   unsafe: () => "無法處理這個要求。請描述你想找的公開資料集。",
   missing_topic: () => "想找哪一類資料集？例如河川水質或氣候觀測。",
-  conditions_omitted: ({ labels, explanation }) =>
-    `未套用的條件：${noticeLabels(labels, texts()).join("、")}。` +
-    (explanation === "unsupported" ? "目前無法依此篩選，未套用。" : ""),
+  conditions_omitted: ({ labels, explanation }) => {
+    const names = removedLimits(labels).join("、");
+    if (names) return `已移除「${names}」的限制，結果仍可能包含「${names}」。`;
+    return (
+      `未套用的條件：${noticeLabels(labels, texts()).join("、")}。` +
+      (explanation === "unsupported" ? "目前無法依此篩選，未套用。" : "")
+    );
+  },
   place_exclusion_unapplied: ({ labels }) =>
     `未套用的條件：${noticeLabels(labels, texts()).join("、")}。${texts().exclusionUnsupported}`,
   searched_as_text: ({ labels }) =>

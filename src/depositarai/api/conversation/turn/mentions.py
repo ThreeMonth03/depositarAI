@@ -105,6 +105,7 @@ from .wording import (
     bound_noun,
     choice_words,
     era_forms,
+    exclusion_spans,
     is_connecting,
     kept_fields,
     language_values,
@@ -228,6 +229,17 @@ def read_mentions(
         ]
     unquoted = cues._without_quoted_text(text)
     found = list(_with_directions(text, sorted(found)))
+    # The period and place readers also recognize 以外 as a suffix.
+    # In 除了 X 以外，也要 Y it introduces a second value.
+    if added := exclusion_spans(text).added:
+        found = [
+            item._replace(cue="")
+            if item.field in {"time", "place"}
+            and item.cue == "exclude"
+            and any(a <= item.span[0] < b for a, b in added)
+            else item
+            for item in found
+        ]
     found = [
         _signed(unquoted, item, following)
         for item, following in zip(found, [*found[1:], None], strict=False)

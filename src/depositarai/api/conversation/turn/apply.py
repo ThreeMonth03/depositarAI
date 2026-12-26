@@ -454,12 +454,14 @@ def _other_notices(
     roles: Mapping[str, str],
     placed: Mapping[str, Placement],
 ):
-    omitted, places, searched = [], [], []
+    omitted, places, searched, ended = [], [], [], []
     unset = defaultdict(list)
     for key, mention in left.items():
         excluded = _is_exclusion(mention, roles.get(key))
         value = mention.text.removeprefix("-") if excluded else mention.text
-        if placed[key] in {"text", "topic"}:
+        if placed[key] == "ended":
+            ended.append(mention.text)
+        elif placed[key] in {"text", "topic"}:
             searched.append(mention.text)
         elif not _can_set(mention, roles.get(key)):
             unset[mention.field].append(mention.text)
@@ -472,6 +474,7 @@ def _other_notices(
         omitted_notice(omitted),
         *(unset_choice_notice(_CHOICES[name], unset[name]) for name in unset),
         excluded_places_notice(places),
+        omitted_notice(ended, "removed"),
     )
     return tuple(filter(None, others))
 

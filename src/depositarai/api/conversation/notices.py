@@ -140,6 +140,16 @@ def omitted_notice(values: Iterable[str], explanation: str | None = None):
     ]
     if not values:
         return NoticeText("")
+    if explanation == "removed":
+        names = "、".join(f"「{name}」" for name in values)
+        return coded(
+            "conditions_omitted",
+            f"已移除{names}的限制，結果仍可能包含{names}。",
+            labels=[
+                {"kind": "category", "value": f"removed_limit {name}"}
+                for name in values
+            ],
+        )
     return coded(
         "conditions_omitted",
         f"{_OMISSION_PREFIX}{'、'.join(values)}。"

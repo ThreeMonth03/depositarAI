@@ -20,6 +20,7 @@ import {
   hasNoticeCode,
   isValueSearch,
   noticeLabels,
+  removedLimits,
   renderNotice,
 } from "./search/notices";
 
@@ -42,7 +43,10 @@ function otherOmissions(result: TurnResult): string[] {
   const m = getMessages();
   const names = new Set<string>();
   for (const notice of result.notices ?? []) {
-    if (hasNoticeCode(notice, "conditions_omitted"))
+    if (
+      hasNoticeCode(notice, "conditions_omitted") &&
+      !removedLimits(notice.params.labels).length
+    )
       for (const label of noticeLabels(notice.params.labels, m))
         names.add(label);
   }
@@ -196,6 +200,8 @@ export function ResultNotices({
   const label = [...placeExclusions(result)].join(m.listSeparator);
   const standaloneNotice = (notice: TurnResult["message"]) =>
     ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
+    (hasNoticeCode(notice, "conditions_omitted") &&
+      removedLimits(notice.params.labels).length > 0) ||
     (hasNoticeCode(notice, "calendar_converted") && notice.params.inferred);
   const visibleNotices = notices.filter(standaloneNotice);
 

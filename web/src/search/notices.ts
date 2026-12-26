@@ -85,6 +85,15 @@ interface NoticeMessages extends RegionMessages {
   locationExcluded: (label: string) => string;
 }
 
+export function removedLimits(labels: Params<"conditions_omitted">["labels"]) {
+  const prefix = "removed_limit ";
+  return labels
+    .filter(
+      ({ kind, value }) => kind === "category" && value.startsWith(prefix),
+    )
+    .map(({ value }) => value.slice(prefix.length));
+}
+
 export function noticeLabels(
   labels: Params<"conditions_omitted">["labels"],
   messages: NoticeMessages,

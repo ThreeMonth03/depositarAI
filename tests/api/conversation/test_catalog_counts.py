@@ -666,6 +666,16 @@ class CatalogQuestions(unittest.TestCase):
             reply = self.run_turn(query="How many air quality datasets?")
         self.assertEqual("unavailable", reply.status)
 
+    def test_a_count_does_not_get_a_search_exclusion_notice(self):
+        for query, topic in (
+            ("How many bird datasets except gulls?", "bird"),
+            ("鳥類資料集有幾筆，不要海鷗？", "鳥類"),
+        ):
+            with self.subTest(query=query):
+                result = self.ask(query, topic=topic)
+                self.assertEqual("ok", result.status)
+                self.assertEqual([], result.notices)
+
     def test_count_is_a_text_reply_without_a_summary_offer(self):
         from depositarai.website_backend.sessions import Session
         from depositarai.website_backend.turn import _project_result, _settle
