@@ -21,6 +21,9 @@ from depositarai.operations.deployment import (
     proxy_tls_config,
     tls,
 )
+from depositarai.operations.deployment.public_entry.policy import (
+    MODE_OPEN_FILE,
+)
 from depositarai.operations.image_recipes import NGINX_BASE
 from tests.support.public_entry_images import office_vm_service
 
@@ -121,6 +124,7 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
     entry = assets["entrySettings"]
     for name in ("antibot-errors.conf", "antibot-request.js", "abuse.js"):
         (edge_dir / name).write_text(entry[name])
+    (edge_dir / "open").touch()
     # Terminate the real edge's authenticated gateway hop at a test echo.
     material = Path("..") / certs.name
     echo = f"""
@@ -153,6 +157,9 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
             f"listen {LOOPBACK}:{hop_port} ssl;",
         )
         .replace("127.0.0.1:9443", f"{LOOPBACK}:{gateway_port}")
+        # The chart mounts this file. Without it, the entry is closed.
+        # `local_config` changes the folder afterwards.
+        .replace(MODE_OPEN_FILE, "/etc/nginx/open")
         .replace(
             "proxy_ssl_name public-entry;", f"proxy_ssl_name {ORIGIN_HOST};"
         )
