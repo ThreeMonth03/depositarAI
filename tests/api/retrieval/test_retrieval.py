@@ -24,17 +24,22 @@ from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.cards import (
     _keep_map_candidates,
     _match_columns,
+    render_cards,
 )
 from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
 from depositarai.api.retrieval.rerank import rank_when_free
+from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
     RetrievalResponse,
+    relevance_cutoff,
 )
+from depositarai.api.retrieval.search_run import SearchRun
 from depositarai.api.shared.admission import ScoreSession
 from depositarai.api.shared.backend import (
     BackendBusy,
@@ -63,6 +68,7 @@ from tests.support.dataset_fixtures import (
     condition_parts,
     formats,
     report,
+    result,
 )
 
 CSV = {"formats": {"include": ["CSV"]}}
@@ -81,7 +87,116 @@ def _clock(seconds: Sequence[float]):
         yield
 
 
+def _page(
+    scores: Sequence[float],
+    *,
+    size: int = 10,
+    exact: Sequence[str] = (),
+    states: Sequence[str] = (),
+    place: str | None = None,
+    copies: int = 0,
+):
+    request = RetrievalRequest(
+        query="shoreline", top_k=size, conditions=Conditions(place=place)
+    )
+    settings = Settings(
+        "a" * 40, "b" * 64, Path("/catalog"), Path("/key"), True
+    )
+    run = SearchRun(None, settings, request, "test", 0, False)
+    rows = [result(i, 1.0) for i in range(1, len(scores) + 1)]
+    keys = [row["dataset_id"] for row in rows]
+    for row in rows[:copies]:
+        row["presentation"] = {"duplicate_key": "a" * 64}
+    floor = relevance_cutoff(max(scores))
+    run.result.update(
+        rerank_status="applied",
+        _scores=dict(zip(keys, scores, strict=True)),
+        _relevant={k for k, s in zip(keys, scores, strict=True) if s >= floor},
+        rerank_relevance_cutoff=floor,
+    )
+    if states:
+        run.result["_condition_states"] = dict(zip(keys, states, strict=True))
+        run.result["_condition_parts"] = {
+            k: {"place" if place else "time": s}
+            for k, s in zip(keys, states, strict=True)
+        }
+    render_cards(
+        run,
+        ValidatedSearch(tuple(rows), ""),
+        20,
+        SearchHints("shoreline", exact),
+        FacetLabels(settings),
+    )
+    return run.result, [card["dataset_id"] for card in run.result["cards"]]
+
+
 class ConditionTieTests(unittest.TestCase):
+    def test_two_verified_ids_keep_their_weak_scores(self):
+        exact = [result(i, 1.0)["dataset_id"] for i in (21, 22)]
+        page, ids = _page([2.0] * 20 + [-15, -16], size=20, exact=exact)
+        self.assertEqual(exact, ids[-2:])
+        self.assertEqual(18, page["relevant_count"])
+        self.assertEqual([-15, -16], page["rerank_scores"][-2:])
+        states = ["match"] * 20 + ["unknown", "match"]
+        _, ids = _page([2.0] * 20 + [-15, -16], exact=exact, states=states)
+        self.assertNotIn(exact[0], ids)
+        self.assertIn(exact[1], ids)
+
+    def test_three_verified_ids_keep_their_places_on_a_small_page(self):
+        exact = [result(i, 1.0)["dataset_id"] for i in (20, 21, 22)]
+        page, ids = _page([2.0] * 19 + [-12, -15, -16], exact=exact)
+        self.assertEqual(exact, ids[-3:])
+        self.assertEqual(7, page["relevant_count"])
+
+    def test_confirmed_tie_at_21(self):
+        states = ["match"] * 8 + ["unknown"] * 12 + ["match"]
+        page, ids = _page([2.0] * 8 + [0.0] * 13, states=states)
+        self.assertEqual(result(21, 1.0)["dataset_id"], ids[8])
+        self.assertEqual(9, page["condition_counts"]["match"])
+
+    def test_ten_copies_leave_room_for_nine_other_cards(self):
+        page, ids = _page([2.0] * 20, copies=10)
+        expected = [result(i, 1.0)["dataset_id"] for i in (1, *range(11, 20))]
+        self.assertEqual(expected, ids)
+        self.assertEqual(10, page["relevant_count"])
+
+    def test_copies_stay_with_their_relevance_and_condition_group(self):
+        _, ids = _page([2.0] * 3 + [-12] * 4, size=4, copies=4)
+        expected = [result(i, 1.0)["dataset_id"] for i in (1, 2, 3, 4)]
+        self.assertEqual(expected, ids)
+        _, ids = _page(
+            [2.0] * 5,
+            size=3,
+            copies=3,
+            states=["match", "match", "unknown", "match", "unknown"],
+        )
+        expected = [result(i, 1.0)["dataset_id"] for i in (1, 4, 2)]
+        self.assertEqual(expected, ids)
+
+    def test_map_exchange_leaves_a_strong_card_for_load_more(self):
+        states = ["match"] * 19 + ["unknown"]
+        scores = [2 - 0.4 * i for i in range(10)] + [-12] * 10
+        page, ids = _page(scores, states=states, place="county:63000")
+        self.assertEqual(9, page["relevant_count"])
+        self.assertTrue(page["more_relevant"])
+        self.assertEqual(result(20, 1.0)["dataset_id"], ids[-1])
+        full, expanded = _page(
+            scores, size=20, states=states, place="county:63000"
+        )
+        self.assertEqual(ids[:9], expanded[:9])
+        self.assertEqual(result(10, 1.0)["dataset_id"], expanded[9])
+        self.assertEqual(10, full["relevant_count"])
+        self.assertNotIn("more_relevant", full)
+        weak, _ = _page(
+            [2.0] * 9 + [-12] * 11, states=states, place="county:63000"
+        )
+        self.assertFalse(weak["more_relevant"])
+
+    def test_map_can_still_represent_a_place_after_rank_twenty(self):
+        states = ["match"] * 20 + ["unknown"]
+        _, ids = _page([2.0] * 20 + [-12], states=states, place="county:63000")
+        self.assertEqual(result(21, 1.0)["dataset_id"], ids[-1])
+
     def test_a_map_keeps_both_groups_when_the_page_has_room(self):
         rows = [{"dataset_id": key} for key in "abc"]
         parts = {
@@ -989,15 +1104,13 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             [card["dataset_id"] for card in result["cards"]],
         )
         self.assertEqual(1, result["relevant_count"])
-        # Only the 20 best ranked, ids[30] and ids[:19], are kept and counted.
+        # Confirmed matches win the tied band before the pool is counted.
         self.assertEqual(20, result["candidate_count"])
         self.assertEqual(
-            {"match": 15, "unknown": 5, "outside": 0, "not_checked": 0},
+            {"match": 20, "unknown": 0, "outside": 0, "not_checked": 0},
             result["condition_counts"],
         )
-        self.assertEqual(
-            ["unknown_condition_results_retained"], result["warnings"]
-        )
+        self.assertEqual([], result["warnings"])
 
     async def test_all_calls_of_a_ranking_share_one_deadline(self):
         # 40 rows take two calls; a slow first call leaves the second less

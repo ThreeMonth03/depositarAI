@@ -10,6 +10,7 @@ from depositarai.conditions.query import is_map_area
 
 from .candidates import SearchHints
 from .facets import FacetLabels
+from .metadata import separate_copies
 from .pins import pin_first
 from .ranking import ordered_rows
 from .results import ValidatedSearch, add_card_facts
@@ -20,9 +21,10 @@ def _keep_map_candidates(
     rows: Sequence[Mapping[str, Any]],
     parts: Mapping[str, Mapping[str, str]],
     limit: int,
+    reserved: frozenset[str] | set[str] = frozenset(),
 ):
     """Make room for both map result groups within the returned-card limit."""
-    selected = rows[:limit]
+    selected = _reserve_ids(rows, reserved, limit)
     if limit < 2 or len(selected) < limit:
         return selected
     first = parts[selected[0]["dataset_id"]]["place"]
@@ -31,34 +33,61 @@ def _keep_map_candidates(
         None,
     )
     if other is not None and other not in selected:
-        return (*selected[:-1], other)
+        for index in reversed(range(len(selected))):
+            if selected[index]["dataset_id"] not in reserved:
+                return (*selected[:index], *selected[index + 1 :], other)
     return selected
 
 
-def render_cards(
-    run: SearchRun,
-    found: ValidatedSearch,
-    limit: int,
-    hints: SearchHints,
-    facets: FacetLabels,
+def _distinct_first(
+    rows: Sequence[Mapping[str, Any]], result: Mapping[str, Any]
 ):
-    """Count the pool up to limit before returning the top_k cards."""
-    request, result = run.request, run.result
-    pin_first(
-        request, result, found.rows, hints.literal_query, hints.exact_ids
-    )
-
-    # Place and pin promotions can change which candidates make the cut.
-    # Other tie breaks apply only within the retained set.
-    rows: Sequence[Mapping[str, Any]] = found.rows
-    promote = request.conditions.place or result.get("_pinned_first")
-    if promote:
-        rows = ordered_rows(rows, result)
-    if is_map_area(request.conditions.place):
-        rows = _keep_map_candidates(
-            rows, result["_condition_parts"], request.top_k
+    """Defer copies only within their relevance and condition group."""
+    relevant = result.get("_relevant", set())
+    states = result.get("_condition_states", {})
+    parts = result.get("_condition_parts", {})
+    groups: dict[tuple[bool, str, str], list[int]] = {}
+    for index, row in enumerate(rows):
+        key = row["dataset_id"]
+        group = (
+            key in relevant,
+            states.get(key, ""),
+            parts.get(key, {}).get("place", ""),
         )
-    rows = rows[:limit]
+        groups.setdefault(group, []).append(index)
+
+    ordered = list(rows)
+    for indices in groups.values():
+        first, copies = separate_copies(
+            ((i, rows[i].get("presentation")) for i in indices), set()
+        )
+        for slot, index in zip(indices, first + copies, strict=True):
+            ordered[slot] = rows[index]
+    return ordered
+
+
+def _reserve_ids(
+    rows: Sequence[Mapping[str, Any]],
+    ids: set[str] | frozenset[str],
+    limit: int,
+):
+    """Keep the highest ranked verified IDs and fill the other places."""
+    if not ids:
+        return rows[:limit]
+    available = max(0, limit - len(ids))
+    selected = []
+    for row in rows:
+        if row["dataset_id"] in ids:
+            selected.append(row)
+        elif available:
+            selected.append(row)
+            available -= 1
+    return selected[:limit]
+
+
+def _count_pool(
+    rows: Sequence[Mapping[str, Any]], result: dict[str, Any], limit: int
+):
     trace = current_trace.get()
     explanation = trace.explanation if trace else None
     if explanation is not None:
@@ -78,21 +107,43 @@ def render_cards(
         # First, as when conditions were counted before ranking.
         result["warnings"].insert(0, "unknown_condition_results_retained")
 
-    if not promote:
-        rows = ordered_rows(rows, result)
-    # The caller's top_k limits the cards, after counting the retained pool.
-    rows = rows[: request.top_k]
+
+def render_cards(
+    run: SearchRun,
+    found: ValidatedSearch,
+    limit: int,
+    hints: SearchHints,
+    facets: FacetLabels,
+):
+    """Count the pool up to limit before returning the top_k cards."""
+    request, result = run.request, run.result
+    reserved = pin_first(
+        request, result, found.rows, hints.literal_query, hints.exact_ids
+    )
+    rows = _distinct_first(ordered_rows(found.rows, result), result)
+    map_area = is_map_area(request.conditions.place)
+    if map_area:
+        page = _keep_map_candidates(
+            rows, result["_condition_parts"], request.top_k, reserved
+        )
+        pool = page
+    else:
+        pool = _reserve_ids(rows, reserved, limit)
+        page = _reserve_ids(pool, reserved, request.top_k)
+    _count_pool(pool, result, limit)
     if hints.literal_query is None:
         result.pop("_pinned_first", None)
     relevant = result.get("_relevant")
     if relevant is not None:
-        result["relevant_count"] = sum(
-            row["dataset_id"] in relevant for row in rows
-        )
+        shown = {row["dataset_id"] for row in page}
+        result["relevant_count"] = len(relevant & shown)
+        if map_area and request.top_k < limit:
+            # Count against the full strong set before the map exchange.
+            result["more_relevant"] = bool(relevant - shown)
 
     _label_cards(
         result,
-        ValidatedSearch(tuple(rows), found.query_sha256),
+        ValidatedSearch(tuple(page), found.query_sha256),
         facets,
         column_terms(hints.literal_query or request.query),
     )

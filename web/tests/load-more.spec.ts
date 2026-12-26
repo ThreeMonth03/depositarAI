@@ -2,8 +2,35 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import { selectTurns } from "../src/search/summary";
 import { searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+
+test("a weak map card can leave a strong result for Load more", () => {
+  const cards = sampleCards(10);
+  const view = (more_relevant: boolean, requestedTopK = 10) =>
+    selectTurns([
+      {
+        id: "map",
+        role: "assistant",
+        text: "",
+        requestedTopK,
+        result: results({
+          cards,
+          applied_conditions: {
+            time: null,
+            formats: null,
+            place: "county:63000",
+          },
+          relevant_count: 9,
+          more_relevant,
+        }),
+      },
+    ]).results.get("map")?.showMore;
+  expect(view(true)).toBe(true);
+  expect(view(false)).toBe(false);
+  expect(view(true, 20)).toBe(false);
+});
 
 const labels = {
   "zh-TW": {

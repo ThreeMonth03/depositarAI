@@ -2412,6 +2412,10 @@
         "condition_counts": {
           "$ref": "#/$defs/PublicConditionCounts"
         },
+        "more_relevant": {
+          "title": "More Relevant",
+          "type": "boolean"
+        },
         "relevant_count": {
           "anyOf": [
             {

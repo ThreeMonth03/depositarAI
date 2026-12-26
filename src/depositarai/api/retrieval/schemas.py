@@ -634,6 +634,9 @@ class RetrievalResponse(StrictModel):
     )
     filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
     condition_counts: ConditionCounts
+    more_relevant: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # Relevant cards form a prefix. The first may qualify by catalog evidence.
     # Null when no reranker scores were applied.
     relevant_count: int | None = Field(ge=0, le=MAX_TOP_K)

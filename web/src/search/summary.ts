@@ -137,8 +137,9 @@ function canLoadMore(source: SearchMessage, search: Search) {
   return (
     source.requestedTopK === DEFAULT_RESULT_LIMIT &&
     search.cards.length === DEFAULT_RESULT_LIMIT &&
-    (search.relevant_count === null ||
-      search.relevant_count >= search.cards.length)
+    (search.more_relevant ??
+      (search.relevant_count === null ||
+        search.relevant_count >= search.cards.length))
   );
 }
 

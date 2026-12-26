@@ -20625,125 +20625,141 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												var valid0 = _errs24 === errors;
 											} else var valid0 = true;
 											if (valid0) {
-												if (data.relevant_count !== void 0) {
-													let data16 = data.relevant_count;
+												if (data.more_relevant !== void 0) {
 													const _errs35 = errors;
-													const _errs36 = errors;
-													let valid9 = false;
-													const _errs37 = errors;
-													if (!(typeof data16 == "number" && !(data16 % 1) && !isNaN(data16) && isFinite(data16))) {
-														const err2 = {
-															instancePath: instancePath + "/relevant_count",
-															schemaPath: "#/properties/relevant_count/anyOf/0/type",
+													if (typeof data.more_relevant !== "boolean") {
+														validate85.errors = [{
+															instancePath: instancePath + "/more_relevant",
+															schemaPath: "#/properties/more_relevant/type",
 															keyword: "type",
-															params: { type: "integer" },
-															message: "must be integer"
-														};
-														if (vErrors === null) vErrors = [err2];
-														else vErrors.push(err2);
-														errors++;
-													}
-													if (errors === _errs37) {
-														if (typeof data16 == "number" && isFinite(data16)) {
-															if (data16 > 20 || isNaN(data16)) {
-																const err3 = {
-																	instancePath: instancePath + "/relevant_count",
-																	schemaPath: "#/properties/relevant_count/anyOf/0/maximum",
-																	keyword: "maximum",
-																	params: {
-																		comparison: "<=",
-																		limit: 20
-																	},
-																	message: "must be <= 20"
-																};
-																if (vErrors === null) vErrors = [err3];
-																else vErrors.push(err3);
-																errors++;
-															} else if (data16 < 0 || isNaN(data16)) {
-																const err4 = {
-																	instancePath: instancePath + "/relevant_count",
-																	schemaPath: "#/properties/relevant_count/anyOf/0/minimum",
-																	keyword: "minimum",
-																	params: {
-																		comparison: ">=",
-																		limit: 0
-																	},
-																	message: "must be >= 0"
-																};
-																if (vErrors === null) vErrors = [err4];
-																else vErrors.push(err4);
-																errors++;
-															}
-														}
-													}
-													var _valid1 = _errs37 === errors;
-													valid9 = valid9 || _valid1;
-													const _errs39 = errors;
-													if (data16 !== null) {
-														const err5 = {
-															instancePath: instancePath + "/relevant_count",
-															schemaPath: "#/properties/relevant_count/anyOf/1/type",
-															keyword: "type",
-															params: { type: "null" },
-															message: "must be null"
-														};
-														if (vErrors === null) vErrors = [err5];
-														else vErrors.push(err5);
-														errors++;
-													}
-													var _valid1 = _errs39 === errors;
-													valid9 = valid9 || _valid1;
-													if (!valid9) {
-														const err6 = {
-															instancePath: instancePath + "/relevant_count",
-															schemaPath: "#/properties/relevant_count/anyOf",
-															keyword: "anyOf",
-															params: {},
-															message: "must match a schema in anyOf"
-														};
-														if (vErrors === null) vErrors = [err6];
-														else vErrors.push(err6);
-														errors++;
-														validate85.errors = vErrors;
+															params: { type: "boolean" },
+															message: "must be boolean"
+														}];
 														return false;
-													} else {
-														errors = _errs36;
-														if (vErrors !== null) {
-															if (_errs36) vErrors.length = _errs36;
-															else vErrors = null;
-														}
 													}
 													var valid0 = _errs35 === errors;
 												} else var valid0 = true;
 												if (valid0) {
-													if (data.data_version !== void 0) {
-														let data17 = data.data_version;
+													if (data.relevant_count !== void 0) {
+														let data17 = data.relevant_count;
+														const _errs37 = errors;
+														const _errs38 = errors;
+														let valid9 = false;
+														const _errs39 = errors;
+														if (!(typeof data17 == "number" && !(data17 % 1) && !isNaN(data17) && isFinite(data17))) {
+															const err2 = {
+																instancePath: instancePath + "/relevant_count",
+																schemaPath: "#/properties/relevant_count/anyOf/0/type",
+																keyword: "type",
+																params: { type: "integer" },
+																message: "must be integer"
+															};
+															if (vErrors === null) vErrors = [err2];
+															else vErrors.push(err2);
+															errors++;
+														}
+														if (errors === _errs39) {
+															if (typeof data17 == "number" && isFinite(data17)) {
+																if (data17 > 20 || isNaN(data17)) {
+																	const err3 = {
+																		instancePath: instancePath + "/relevant_count",
+																		schemaPath: "#/properties/relevant_count/anyOf/0/maximum",
+																		keyword: "maximum",
+																		params: {
+																			comparison: "<=",
+																			limit: 20
+																		},
+																		message: "must be <= 20"
+																	};
+																	if (vErrors === null) vErrors = [err3];
+																	else vErrors.push(err3);
+																	errors++;
+																} else if (data17 < 0 || isNaN(data17)) {
+																	const err4 = {
+																		instancePath: instancePath + "/relevant_count",
+																		schemaPath: "#/properties/relevant_count/anyOf/0/minimum",
+																		keyword: "minimum",
+																		params: {
+																			comparison: ">=",
+																			limit: 0
+																		},
+																		message: "must be >= 0"
+																	};
+																	if (vErrors === null) vErrors = [err4];
+																	else vErrors.push(err4);
+																	errors++;
+																}
+															}
+														}
+														var _valid1 = _errs39 === errors;
+														valid9 = valid9 || _valid1;
 														const _errs41 = errors;
-														if (errors === _errs41) {
-															if (typeof data17 === "string") {
-																if (!pattern27.test(data17)) {
+														if (data17 !== null) {
+															const err5 = {
+																instancePath: instancePath + "/relevant_count",
+																schemaPath: "#/properties/relevant_count/anyOf/1/type",
+																keyword: "type",
+																params: { type: "null" },
+																message: "must be null"
+															};
+															if (vErrors === null) vErrors = [err5];
+															else vErrors.push(err5);
+															errors++;
+														}
+														var _valid1 = _errs41 === errors;
+														valid9 = valid9 || _valid1;
+														if (!valid9) {
+															const err6 = {
+																instancePath: instancePath + "/relevant_count",
+																schemaPath: "#/properties/relevant_count/anyOf",
+																keyword: "anyOf",
+																params: {},
+																message: "must match a schema in anyOf"
+															};
+															if (vErrors === null) vErrors = [err6];
+															else vErrors.push(err6);
+															errors++;
+															validate85.errors = vErrors;
+															return false;
+														} else {
+															errors = _errs38;
+															if (vErrors !== null) {
+																if (_errs38) vErrors.length = _errs38;
+																else vErrors = null;
+															}
+														}
+														var valid0 = _errs37 === errors;
+													} else var valid0 = true;
+													if (valid0) {
+														if (data.data_version !== void 0) {
+															let data18 = data.data_version;
+															const _errs43 = errors;
+															if (errors === _errs43) {
+																if (typeof data18 === "string") {
+																	if (!pattern27.test(data18)) {
+																		validate85.errors = [{
+																			instancePath: instancePath + "/data_version",
+																			schemaPath: "#/properties/data_version/pattern",
+																			keyword: "pattern",
+																			params: { pattern: "^data-[0-9a-f]{24}$" },
+																			message: "must match pattern \"^data-[0-9a-f]{24}$\""
+																		}];
+																		return false;
+																	}
+																} else {
 																	validate85.errors = [{
 																		instancePath: instancePath + "/data_version",
-																		schemaPath: "#/properties/data_version/pattern",
-																		keyword: "pattern",
-																		params: { pattern: "^data-[0-9a-f]{24}$" },
-																		message: "must match pattern \"^data-[0-9a-f]{24}$\""
+																		schemaPath: "#/properties/data_version/type",
+																		keyword: "type",
+																		params: { type: "string" },
+																		message: "must be string"
 																	}];
 																	return false;
 																}
-															} else {
-																validate85.errors = [{
-																	instancePath: instancePath + "/data_version",
-																	schemaPath: "#/properties/data_version/type",
-																	keyword: "type",
-																	params: { type: "string" },
-																	message: "must be string"
-																}];
-																return false;
 															}
-														}
-														var valid0 = _errs41 === errors;
-													} else var valid0 = true;
+															var valid0 = _errs43 === errors;
+														} else var valid0 = true;
+													}
 												}
 											}
 										}
@@ -20776,6 +20792,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"parsed_conditions": true,
 			"applied_conditions": true,
 			"condition_counts": true,
+			"more_relevant": true,
 			"relevant_count": true,
 			"data_version": true
 		},
@@ -22187,6 +22204,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												props1.parsed_conditions = true;
 												props1.applied_conditions = true;
 												props1.condition_counts = true;
+												props1.more_relevant = true;
 												props1.relevant_count = true;
 												props1.data_version = true;
 											}

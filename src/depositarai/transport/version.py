@@ -74,7 +74,8 @@ CHANGES = (
     "outside the stated period. "
     "A busy reply can mark a charged subject check. "
     "The website can offer a summary only on request. "
-    "Catalog counts answer without committing a plan or a search.",
+    "Catalog counts answer without committing a plan or a search. "
+    "A search can report more relevant results with more_relevant.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

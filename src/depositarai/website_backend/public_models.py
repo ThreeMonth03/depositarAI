@@ -337,6 +337,7 @@ class PublicSearch(PublicModel):
     parsed_conditions: PublicConditions | MISSING = MISSING
     applied_conditions: PublicConditions | None = None
     condition_counts: PublicConditionCounts | MISSING = MISSING
+    more_relevant: bool | MISSING = MISSING
     relevant_count: Annotated[int, Field(ge=0, le=MAX_TOP_K)] | None
     data_version: (
         Annotated[str, Field(pattern=r"^data-[0-9a-f]{24}$")] | MISSING

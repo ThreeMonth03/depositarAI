@@ -374,6 +374,7 @@ export type Match = number;
 export type Unknown = number;
 export type Outside = number;
 export type NotChecked = number;
+export type MoreRelevant = boolean;
 export type RelevantCount = number | null;
 export type DataVersion = string;
 export type Total = number;
@@ -759,6 +760,7 @@ export interface PublicSearch {
   parsed_conditions?: PublicConditions;
   applied_conditions?: PublicConditions | null;
   condition_counts?: PublicConditionCounts;
+  more_relevant?: MoreRelevant;
   relevant_count: RelevantCount;
   data_version?: DataVersion;
 }
