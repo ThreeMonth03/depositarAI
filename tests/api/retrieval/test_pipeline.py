@@ -225,12 +225,14 @@ class PipelineTests(unittest.TestCase):
         class Client:
             def embed(self, queries):
                 entered.set()
-                release.wait(2)
+                if not release.wait(2):
+                    raise AssertionError("embedding escaped before release")
                 return [[1.0] for _ in queries]
 
             def retrieve(self, query, conditions, branch, vector):
                 if branch == "lexical":
-                    entered.wait(2)
+                    if not entered.wait(2):
+                        raise AssertionError("embedding never started")
                     raise error
                 raise AssertionError("cancelled vector arm called the index")
 
@@ -328,7 +330,7 @@ class PipelineTests(unittest.TestCase):
                 self.check_vector_timeout(slow_branch)
 
     def check_vector_timeout(self, slow_branch):
-        entered, release = Event(), Event()
+        entered, release, escaped = Event(), Event(), Event()
         slots = BoundedSemaphore(1)
         calls = []
 
@@ -337,14 +339,18 @@ class PipelineTests(unittest.TestCase):
                 calls.append("embed")
                 if slow_branch == "embed":
                     entered.set()
-                    release.wait(3)
+                    if not release.wait(3):
+                        escaped.set()
                 return [[1.0] for _ in queries]
 
             def retrieve(self, query, conditions, branch, vector):
                 calls.append(branch)
                 if branch == "vector":
                     entered.set()
-                    release.wait(3)
+                    if not release.wait(3):
+                        escaped.set()
+                elif not entered.wait(2):
+                    raise AssertionError("vector work never started")
                 return [(branch, 1.0)]
 
         with (
@@ -369,6 +375,7 @@ class PipelineTests(unittest.TestCase):
                 release.set()
             self.assertTrue(slots.acquire(timeout=2))
             slots.release()
+        self.assertFalse(escaped.is_set())
         expected = ["embed", "lexical", "lexical"]
         if slow_branch == "vector":
             expected.append("vector")

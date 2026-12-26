@@ -734,19 +734,29 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             self.addAsyncCleanup(self.cancel_task, task)
             return task
 
+        queued = asyncio.Event()
+
+        def observe(event):
+            if event == "queue":
+                queued.set()
+
+        self.app = create_app(
+            self.settings, self.backend, queue=FairQueue(observe=observe)
+        )
         with patch.object(self.backend, "call", first_call_waits):
             first = request(asyncio.Event(), b"a" * 64)
             await asyncio.wait_for(started.wait(), 2)
             gone = asyncio.Event()
             waiting = request(gone)
-            await asyncio.sleep(0.05)
+            await asyncio.wait_for(queued.wait(), 2)
             self.assertFalse(waiting.done())
             gone.set()
             await asyncio.wait_for(waiting, 2)
             # Its place and client key were released: the same client waits
             # again instead of being rejected as already admitted.
+            queued.clear()
             again = request(asyncio.Event())
-            await asyncio.sleep(0.05)
+            await asyncio.wait_for(queued.wait(), 2)
             self.assertFalse(again.done())
             release.set()
             self.assertEqual(

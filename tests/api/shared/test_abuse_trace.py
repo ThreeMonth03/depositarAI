@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import tempfile
-import time
 import unittest
 from contextlib import (
     ExitStack,
@@ -109,19 +108,18 @@ class SlowStream(io.StringIO):
         super().__init__()
         self.loop = asyncio.get_running_loop()
         self.heartbeat = asyncio.Event()
+        self.release = Event()
         self.read_during_write = False
+        self.escaped = False
 
     def write(self, value):
-        writing = Event()
-        writing.set()
-
         def tick():
-            self.read_during_write = writing.is_set()
+            self.read_during_write = not self.release.is_set()
+            self.release.set()
             self.heartbeat.set()
 
         self.loop.call_soon_threadsafe(tick)
-        time.sleep(0.15)
-        writing.clear()
+        self.escaped = not self.release.wait(2)
         return super().write(value)
 
 
@@ -524,7 +522,9 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
                         self.assertTrue(stream.read_during_write)
                         self.assertEqual(response.status_code, 200)
                     finally:
+                        stream.release.set()
                         await asyncio.to_thread(self.drain_records)
+                    self.assertFalse(stream.escaped)
 
     async def test_closed_stderr_does_not_fail_either_service(self):
         for app in (self.api, website(self.web_settings)):

@@ -155,10 +155,12 @@ class LoopbackTransportTests(unittest.TestCase):
 
     def test_expired_dns_can_finish_without_opening_a_socket(self):
         release = threading.Event()
+        entered = threading.Event()
         finished = threading.Event()
         finish = transport._PageConnection.finish
 
         def resolve(*_args, **_kwargs):
+            entered.set()
             release.wait(2)
             return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("", 80))]
 
@@ -175,6 +177,7 @@ class LoopbackTransportTests(unittest.TestCase):
                 with self.assertRaises(MetadataSourceError) as caught:
                     ckan.fetch_page(None, 1, time.monotonic() + 0.3)
                 self.assertEqual("timeout", caught.exception.code)
+                self.assertTrue(entered.is_set())
                 self.assertFalse(finished.is_set())
             finally:
                 release.set()

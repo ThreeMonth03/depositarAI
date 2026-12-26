@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
@@ -458,16 +459,24 @@ class SecureConnectionTests(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, trust))
         deadline = CallDeadline(30)
 
-        def connected(connection):
-            deadline.bind_socket(connection)
-            threading.Timer(0.2, deadline.cancel).start()
+        read = HTTPResponse.read1
+        reading = threading.Event()
+        timer = threading.Timer(0.2, deadline.cancel)
+
+        def read_body(response, size):
+            if not reading.is_set():
+                reading.set()
+                timer.start()
+            return read(response, size)
+
+        self.enterContext(mock.patch.object(HTTPResponse, "read1", read_body))
 
         # Each byte arrives in time, but all of them take longer than the
         # timeout. Python reports the end only if the read had begun. The
         # caller checks its deadline after each reply, so it never uses a
         # part of one.
         try:
-            reply = UrllibTransport(on_connect=connected).send(
+            reply = UrllibTransport(on_connect=deadline.bind_socket).send(
                 self.request, timeout=30, max_bytes=1024
             )
         except TimeoutError:
@@ -476,6 +485,12 @@ class SecureConnectionTests(unittest.TestCase):
             pass
         else:
             self.assertLess(len(reply.body), 1000)
+        finally:
+            if reading.is_set():
+                timer.join(1)
+        self.assertFalse(timer.is_alive())
+        self.assertTrue(reading.is_set())
+        self.assertTrue(deadline.stopped.is_set())
         self.assertFalse(self.sent.is_set())
 
     def test_an_unknown_certificate_is_refused_before_any_request(self):

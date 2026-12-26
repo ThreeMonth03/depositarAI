@@ -502,7 +502,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_stalled_dns_cannot_hold_the_registry_past_deadline(self):
         release = Event()
-        resolved = Event()
+        entered, resolved = Event(), Event()
         deadline = 0.15
         clock = Mock(return_value=0.0)
         future = models.Future()
@@ -510,12 +510,14 @@ class RegistryTests(unittest.TestCase):
 
         def wait_for_dns(timeout=None):
             self.assertEqual(deadline, timeout)
+            self.assertTrue(entered.wait(2))
             try:
                 return wait(timeout)
             finally:
                 clock.return_value = deadline
 
         def resolve(*args, **kwargs):
+            entered.set()
             release.wait(2)
             resolved.set()
             return []

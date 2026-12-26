@@ -3259,7 +3259,8 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             await open_session(self.store, identity) for identity in identities
         ]
         api = cache_api()
-        api.backend.pause_on = "scope"
+        # The overflow runs scope too, but never reaches the planner.
+        api.backend.pause_on = "conversation_plan"
         queued = []
         degraded = 0
         for burst in range(4):
@@ -3294,18 +3295,33 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
     ):
         api.backend.entered.clear()
         api.backend.release.clear()
-        turns = asyncio.gather(
-            *(
-                cache_turn(api, scope, topic)
+        queued = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        admissions = 0
+
+        def observe(event):
+            nonlocal admissions
+            if event == "queue":
+                admissions += 1
+                if admissions == 4:
+                    # Measure ten milliseconds from the last admission.
+                    loop.call_later(0.01, queued.set)
+
+        with patch.object(api.slots, "observe", observe):
+            turns = [
+                asyncio.create_task(cache_turn(api, scope, topic))
                 for (_, scope), topic in zip(sessions, topics, strict=True)
-            )
-        )
-        try:
-            await asyncio.wait_for(api.backend.entered.wait(), 5)
-            await asyncio.sleep(0.02)
-        finally:
-            api.backend.release.set()
-            replies = await asyncio.wait_for(turns, 5)
+            ]
+            try:
+                async with asyncio.timeout(5):
+                    await api.backend.entered.wait()
+                    await queued.wait()
+                    overflow = await turns[-1]
+                    self.assertEqual(overflow.status, "degraded")
+                    self.assertEqual(admissions, 4)
+            finally:
+                api.backend.release.set()
+                replies = await asyncio.wait_for(asyncio.gather(*turns), 5)
         return replies
 
     def test_public_owner_sessions_share_one_key_per_process(self):

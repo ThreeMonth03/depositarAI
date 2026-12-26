@@ -113,29 +113,22 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_deadline_returns_without_blocking_the_event_loop(self):
         release, finished = threading.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        heartbeat = asyncio.Event()
 
         def adapter(_operation, _payload):
+            loop.call_soon_threadsafe(heartbeat.set)
             release.wait(20)
             finished.set()
             return {"late": True}
 
-        ticks = 0
-
-        async def ticker():
-            nonlocal ticks
-            for _ in range(5):
-                ticks += 1
-                await asyncio.sleep(0.01)
-
         try:
             with self.assertRaises(BackendTimeout):
-                await asyncio.gather(
-                    StubBackend(adapter).call("scope", {}, 0.1), ticker()
-                )
+                await StubBackend(adapter).call("scope", {}, 0.1)
+            await asyncio.wait_for(heartbeat.wait(), 0.1)
             self.assertFalse(finished.is_set())
         finally:
             release.set()
-        self.assertEqual(5, ticks)
 
     def test_retrieval_can_return_the_full_candidate_pool(self):
         reply = report("rain", count=MAX_RETRIEVED)
@@ -339,14 +332,27 @@ class SealedBundleTests(unittest.TestCase):
     def test_concurrent_first_callers_share_one_load(self):
         gate, loaded = threading.Event(), SimpleNamespace(documents=())
 
+        lock = threading.Lock()
+        contended = threading.Event()
+
+        def acquire():
+            if lock.locked():
+                contended.set()
+            return lock.acquire()
+
         def slow(*_args, **_kwargs):
-            gate.wait(5)
+            self.assertTrue(gate.wait(5))
             return loaded
 
         results = []
-        with patch.object(
-            catalog.CatalogBundle, "load", side_effect=slow
-        ) as load:
+        with (
+            patch.object(catalog, "_bundle_lock") as observed,
+            patch.object(
+                catalog.CatalogBundle, "load", side_effect=slow
+            ) as load,
+        ):
+            observed.__enter__.side_effect = acquire
+            observed.__exit__.side_effect = lambda *_: lock.release()
             threads = [
                 threading.Thread(
                     target=lambda: results.append(
@@ -357,9 +363,13 @@ class SealedBundleTests(unittest.TestCase):
             ]
             for thread in threads:
                 thread.start()
-            gate.set()
-            for thread in threads:
-                thread.join(5)
+            try:
+                self.assertTrue(contended.wait(5))
+            finally:
+                gate.set()
+                for thread in threads:
+                    thread.join(5)
+                    self.assertFalse(thread.is_alive())
         self.assertEqual([loaded] * 4, results)
         load.assert_called_once()
 
