@@ -24,7 +24,6 @@ from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations.deployment.install import (
-    LABEL,
     agents,
     catalog,
     inputs,
@@ -35,6 +34,7 @@ from depositarai.operations.deployment.refresh import reader
 from depositarai.operations.deployment.refresh.record import (
     API,
     FIRST_SLOTS,
+    FOLDER_LABEL,
     SLOT,
     STATE,
 )
@@ -476,7 +476,7 @@ def _owner(folder: Path, keys: set[str]):
     site = compact_json([str(folder), cluster, NAMESPACE, RELEASE])
     label = sha256(site).hexdigest()[:16]
     space = _get("namespace", NAMESPACE)
-    found = space and space["metadata"].get("labels", {}).get(LABEL)
+    found = space and space["metadata"].get("labels", {}).get(FOLDER_LABEL)
     _require(
         text in ("new", label) if text or found == label else not rest,
         f"{folder} must be empty, or made for this namespace and cluster",
@@ -492,7 +492,9 @@ def _claim(folder: Path, label: str, found: str | None, text: str):
     # The word `new` stays until the namespace has the label.
     inputs.write(mark, text or label)
     if not found:
-        new = {"metadata": {"name": NAMESPACE, "labels": {LABEL: label}}}
+        new = {
+            "metadata": {"name": NAMESPACE, "labels": {FOLDER_LABEL: label}}
+        }
         new = {"apiVersion": "v1", "kind": "Namespace", **new}
         # Kubernetes refuses the second one of two folders with this conflict.
         _store(folder, {"namespace": new}, f"depositarai-{label}")

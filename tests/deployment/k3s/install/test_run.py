@@ -1321,7 +1321,7 @@ def test_it_never_takes_a_namespace_with_other_things(
 
 
 def test_it_never_takes_the_site_of_another_folder(machine, folder, file):
-    other = space(**{run.LABEL: "another"})
+    other = space(**{run.FOLDER_LABEL: "another"})
     machine.objects["namespace", "depositarai"] = other
     assert "has things of others" in refused(file, machine)
     assert not list(folder.iterdir())
@@ -1338,13 +1338,16 @@ def test_two_folders_never_get_one_namespace(machine, file, exists):
         file.write_text(text)
 
     def race():
-        machine.objects[name] = space(**{run.LABEL: "another"})
-        machine.owners[run.LABEL] = "another"
+        machine.objects[name] = space(**{run.FOLDER_LABEL: "another"})
+        machine.owners[run.FOLDER_LABEL] = "another"
 
     machine.race = race
     status, _, _ = invoke(file)
     assert status == 1 and not machine.releases
-    assert machine.objects[name]["metadata"]["labels"][run.LABEL] == "another"
+    assert (
+        machine.objects[name]["metadata"]["labels"][run.FOLDER_LABEL]
+        == "another"
+    )
     assert not machine.changes
 
 

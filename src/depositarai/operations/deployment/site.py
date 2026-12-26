@@ -14,7 +14,6 @@ from typing import Any
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
-from .install import LABEL
 from .refresh import inspection, record
 from .release import commands, settings, start, verify
 
@@ -46,7 +45,9 @@ def _sites():
     # The host's own Python, which has no YAML package, can run this command.
     text = (settings.CHART / "Chart.yaml").read_text()
     chart = re.findall(r"^name: (\S+)$", text, re.MULTILINE)[0]
-    spaces = _read("kubectl", (), "get", "namespaces", "-l", LABEL)
+    spaces = _read(
+        "kubectl", (), "get", "namespaces", "-l", record.FOLDER_LABEL
+    )
     installed = {_name(row["metadata"]["name"]) for row in spaces["items"]}
     releases = _read("helm", (), "list", "--all-namespaces", "--max", "0")
     sites = {}
