@@ -177,7 +177,7 @@ class TurnEvent:
     # Set by a reply; without one, nobody has judged the question.
     log_without_question: bool = True
     # False once a reply shows a person in distress, whatever happens next.
-    recorded: bool = True
+    write_event: bool = True
     turn_version: int | None = None
     http_status: int | None = 500
     status: str = "error"
@@ -201,7 +201,7 @@ class TurnEvent:
         self.status, self.reason = result.status, result.reason
         self.log_without_question = result.log_without_question
         # Even without its words, a request ID leads to the other searches.
-        self.recorded = result.reason != "distress"
+        self.write_event = result.reason != "distress"
         for name, verdict in getattr(result, "_verdicts", {}).items():
             setattr(self, name, verdict)
         if result.plan is not None:
@@ -352,15 +352,15 @@ def observe_turn(
         event.status, event.http_status = "cancelled", None
         raise
     finally:
-        recorded = event.recorded and (
+        write_event = event.write_event and (
             not require_session or event.session_id is not None
         )
-        if recorded and require_session and event.http_status == 200:
+        if write_event and require_session and event.http_status == 200:
             mark_turn_signal(
                 event.question,
                 unsafe=event.status == "rejected" and event.reason == "unsafe",
             )
-        if recorded and sink is not None:
+        if write_event and sink is not None:
             event.duration_ms = round((time.monotonic() - started) * 1000, 3)
             sink.submit(event)
 
