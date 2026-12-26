@@ -2590,6 +2590,12 @@ def test_api_network_check_is_isolated_and_removed(machine, file):
     labels = pod["metadata"]["labels"]
     assert "app.kubernetes.io/component" not in labels
     spec = pod["spec"]
+    affinity = spec["affinity"]["nodeAffinity"]
+    required = affinity["requiredDuringSchedulingIgnoredDuringExecution"]
+    [term] = required["nodeSelectorTerms"]
+    assert term["matchFields"] == [
+        {"key": "metadata.name", "operator": "In", "values": ["node-1"]}
+    ]
     assert not spec["automountServiceAccountToken"]
     assert "volumes" not in spec
     [worker] = spec["containers"]

@@ -12,7 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from hashlib import sha256
 from io import StringIO
@@ -96,7 +96,7 @@ def check_site(file: Path, *, preview: bool):
 
 
 def install(file: Path, support: Support):
-    values, files, services, phases = check_site(file, preview=False)
+    values, files, services, _ = check_site(file, preview=False)
     support.step = "install.prepare"
     _use_site(values.get("site") or "")
     folder = Path(values["storage"]["folder"])
@@ -110,7 +110,7 @@ def install(file: Path, support: Support):
         has_refresh_journal = (folder / STATE).exists()
         _check_source(folder, has_refresh_journal)
         made, restart = _prepare(
-            folder, values, files, services, has_refresh_journal, phases[-1]
+            folder, values, files, services, has_refresh_journal
         )
         manifest = made["identity"]["embeddingManifest"]
         support.step = "install.catalog"
@@ -209,11 +209,15 @@ def _example(
     return made
 
 
-def _render_phases(values: dict[str, Any], made: dict[str, Any]):
-    """Use the installation's two sets of values, including the final index."""
+def _final(made: dict[str, Any]):
     digest = "0" * 64
     names = {"queryBinding": "binding", "queryCredentials": "credentials"}
-    final = _whole(made, digest, digest, f"bundles/{digest}", names)
+    return _whole(made, digest, digest, f"bundles/{digest}", names)
+
+
+def _render_phases(values: dict[str, Any], made: dict[str, Any]):
+    """Use the installation's two sets of values, including the final index."""
+    final = _final(made)
     phases = []
     errors = []
     diagnostics = StringIO()
@@ -313,11 +317,10 @@ def _get(kind: str, *name: str) -> Any:
 
 def _prepare(
     folder: Path,
-    values: Mapping[str, Any],
+    values: dict[str, Any],
     own: dict[str, Any],
     services: dict[str, Any],
     has_refresh_journal: bool,
-    rows: Sequence[Mapping[str, Any]],
 ):
     """Check the cluster, store the inputs, and return the values.
 
@@ -352,8 +355,15 @@ def _prepare(
     new_space = not _get("namespace", NAMESPACE)
     if new_space:
         _claim(folder, *owner)
+    node = nodes[0]["metadata"]["name"]
+
+    def probe_rows():
+        made = _example(values, own, services)
+        made["placement"]["nodeName"] = node
+        return _render(values, _final(made))
+
     installed, versions = _preflight(
-        folder, values["models"], keys, last, has_refresh_journal, rows
+        folder, values["models"], keys, last, has_refresh_journal, probe_rows
     )
     lists, missing = inputs.lists(NAMESPACE, installed)
     if not new_space:
@@ -370,7 +380,7 @@ def _prepare(
     if installed:
         refresh = installed.get("refresh", {})
         first = refresh.get("firstSlot") or "seed"
-    made = _made(values, names, services, nodes[0]["metadata"]["name"], first)
+    made = _made(values, names, services, node, first)
     # The old chart had no override. Its selectors are immutable.
     made["nameOverride"] = (
         installed.get("nameOverride", "depositarai-shadow")
@@ -413,7 +423,7 @@ def _preflight(
     keys: Mapping[str, str],
     last: Sequence[Mapping[str, Any]],
     has_refresh_journal: bool,
-    rows: Sequence[Mapping[str, Any]],
+    probe_rows: Callable[[], Sequence[Mapping[str, Any]]],
 ):
     """Test the keys before changing the site, even during recovery."""
     deployed, rollback = _recovery(last, has_refresh_journal)
@@ -422,7 +432,7 @@ def _preflight(
         target = ("--revision", rollback) if rollback else ()
         installed = _helm("get", "values", RELEASE, *target, "--all")
     versions = inputs.service_keys(folder, keys)
-    _check_models(roles, keys, versions, installed, rows)
+    _check_models(roles, keys, versions, installed, probe_rows)
     if rollback:
         _run("helm", SCOPE, "rollback", (RELEASE, rollback), timeout=300)
     return installed, versions
@@ -433,7 +443,7 @@ def _check_models(
     keys: Mapping[str, str],
     versions: Mapping[str, Any],
     installed: Mapping[str, Any],
-    rows: Sequence[Mapping[str, Any]],
+    probe_rows: Callable[[], Sequence[Mapping[str, Any]]],
 ):
     """Ask only the changed services, so a renewal can run during an outage."""
     previous = installed.get("inputs", {}).get("serviceKeys", {})
@@ -452,7 +462,7 @@ def _check_models(
         if model != old.get(role) or model.get("keySecret") in changed
     }
     if any(model.get("api") == "openai" for model in selected.values()):
-        with network.probe(SCOPE, rows) as transport:
+        with network.probe(SCOPE, probe_rows()) as transport:
             models.check(selected, keys, transport)
 
 
