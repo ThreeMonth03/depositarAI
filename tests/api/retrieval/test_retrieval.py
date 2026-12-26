@@ -67,6 +67,7 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     condition_parts,
     formats,
+    ranked_with_digests,
     report,
     result,
 )
@@ -1456,6 +1457,35 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval["manifest_sha256"] = "c" * 64
         self.assertEqual([("氣候", 1)], await ranked())
         self.assertEqual([], await ranked())
+
+    async def test_changed_model_in_one_group_keeps_only_the_old_cache(self):
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.rerank = ranked_with_digests([1])
+        await self.search()
+
+        self.backend.retrieval = report("氣候", count=2)
+        self.backend.rerank = ranked_with_digests([3])
+        self.backend.rerank["_reranker_digests"][0] = "e" * 64
+        result = await self.search()
+        self.assertEqual("fallback", result["rerank_status"])
+        self.assertEqual(["rerank_unavailable"], result["warnings"])
+        self.assertEqual(IDS[:2], [c["dataset_id"] for c in result["cards"]])
+        self.assertIsNone(result["rerank_scores"])
+        self.assertEqual(1, len(self.engine.session_cache.kinds["score"]))
+        self.assertEqual([("氣候", 1), ("氣候", 1)], self.rerank_calls())
+
+    async def test_separate_calls_must_agree_even_without_replay(self):
+        async def call(operation, payload, timeout):
+            if payload["query"] == "water":
+                return ranked_with_digests([1])
+            return ranked_with_digests([2], "e" * 64)
+
+        for scope in (None, (SESSION, "catalog")):
+            with self.subTest(scope=scope), self.assertRaises(ValueError):
+                await self.engine.reranker.rank_passages(
+                    ["water", "水"], ["river", "河"], call, float("inf"), scope
+                )
+        self.assertFalse(self.engine.session_cache.kinds["score"])
 
     async def test_a_partial_order_cannot_replace_scores_from_another_turn(
         self,

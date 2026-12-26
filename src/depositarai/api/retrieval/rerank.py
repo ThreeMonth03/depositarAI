@@ -136,12 +136,7 @@ class Reranker:
             for i, score in zip(missing, fresh, strict=True):
                 learned[keys[i]] = score, version
                 scores[i] = score
-        return (
-            sorted(range(len(scores)), key=lambda i: (-scores[i], i)),
-            scores,
-            missing,
-            versions,
-        )
+        return None, scores, missing, versions
 
     def _cached_scores(self, keys: Sequence[CacheKey], reuse: bool):
         scores: list[Any] = [None] * len(keys)
@@ -219,6 +214,7 @@ class Reranker:
 
             reuse = self.reranker_scores is True
             parts = []
+            all_versions: set[tuple[str, ...] | None] = set()
             learned: dict[CacheKey, tuple[float, tuple[str, ...] | None]] = {}
             for text, group in ranking_calls(texts):
                 _remaining(ranking_deadline)
@@ -231,6 +227,17 @@ class Reranker:
                 )
                 if record is not None:
                     record(group, payload, sent, versions)
+                # A missing digest can only agree with another missing one.
+                # Check cached and fresh scores before comparing either.
+                all_versions.update(versions)
+                if len(all_versions) > 1:
+                    raise ValueError("reranker versions disagree")
+                if order is None:
+                    assert scores is not None
+                    group_scores = scores
+                    order = sorted(
+                        range(len(scores)), key=lambda i: (-group_scores[i], i)
+                    )
                 parts.append((group, order, scores))
             _remaining(ranking_deadline)
             ranking = merged_ranking(parts, len(passages))
