@@ -11,7 +11,8 @@ Our example is 「找 2016 年臺南的水質資料，只要 CSV」, which means
 quality data of Tainan from 2016, only CSV". Two programs handle it:
 
 - The **website server** talks to the browser and remembers the search. Its code
-  is in `src/depositarai/website_backend`. Logs and older texts call it BFF.
+  is in `src/depositarai/website_backend`. In logs, `bff` stands for
+  "backend for frontend", the server that works for the page.
 - The **search API** reads the question and finds the datasets. Its code is in
   `src/depositarai/api`. Logs and older texts call it Conversation API.
 

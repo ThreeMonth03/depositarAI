@@ -19,7 +19,7 @@ import pytest
 
 from depositarai import private_io
 from depositarai.operations import cli
-from depositarai.operations.deployment import office_proxy_config
+from depositarai.operations.deployment import front_proxy_config
 from depositarai.operations.deployment.public_entry import mode
 from depositarai.operations.deployment.release import (
     commands as release_commands,
@@ -632,7 +632,7 @@ def test_the_first_html_and_outages_name_the_same_search(site, capsys):
     description = {"zh": "找 <資料>", "en": "Find & read"}
     page = {"title": title, "description": description}
     items, names, _ = site[0](capsys, page=page)
-    vm = office_proxy_config.render_vm(
+    vm = front_proxy_config.render_front_proxy(
         "https://search.example.org",
         "origin.example.org",
         "192.0.2.1",

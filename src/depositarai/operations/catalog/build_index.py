@@ -113,7 +113,7 @@ def _build(
             ca,
             admin,
             deadline=deadline,
-            shadow_index=index,
+            build_index=index,
         )
 
     result, blocked = _write(

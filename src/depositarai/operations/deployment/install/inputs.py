@@ -168,7 +168,7 @@ def _certificates(private: Path):
     authority = partial(tls.create_ca, days=opensearch_tls.CA_DAYS)
     issue = partial(tls.issue_generation, days=365)
     site = partial(issue, peers=tls.NATIVE_PEERS)
-    hop = partial(issue, peers=tls.OFFICE_HOP_PEERS)
+    hop = partial(issue, peers=tls.ENTRY_HOP_PEERS)
     for name, root, create, issue, file in (
         ("index", INDEX_CA, opensearch_tls.create_ca, index, "node.pem"),
         ("site", "site-ca/ca.pem", authority, site, "public-entry.pem"),

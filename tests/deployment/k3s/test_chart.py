@@ -49,7 +49,7 @@ LISTENER = ("-f", str(FIXTURE.with_name("values-listener.yaml")))
 ASSETS = {
     "dns_service_ip": "203.0.113.53",
     "internal_cidrs": ["203.0.113.0/25"],
-    "office_peer": "192.0.2.7",
+    "front_machine_peer": "192.0.2.7",
     "client_fingerprints": ["a" * 64],
 }
 KUBERNETES_VERSION = "1.36.0"
@@ -342,7 +342,7 @@ class AssetsTests(unittest.TestCase):
                         cluster_policy(),
                         dns_service_ip="203.0.113.53",
                         internal_cidrs=["203.0.113.0/25", "198.51.100.64/26"],
-                        office_peer=peer,
+                        front_machine_peer=peer,
                         client_fingerprints=["a" * 64],
                         namespace="site",
                     )
@@ -350,7 +350,7 @@ class AssetsTests(unittest.TestCase):
                 edge = assets["entrySettings"]["antibot-nginx.conf"]
                 self.assertIn(
                     "set $office_edge public-edge.site.svc.cluster.local:"
-                    f"{entry_settings.OFFICE_EDGE_PORT};",
+                    f"{entry_settings.ENTRY_HOP_PORT};",
                     origin,
                 )
                 self.assertIn("proxy_pass https://$office_edge;", origin)
@@ -1478,12 +1478,14 @@ class HelmTests(unittest.TestCase):
                 (units / "timers.target.wants" / unit).is_symlink()
             )
 
-    def test_archive_command_expires_only_aged_archives_in_managed_namespaces(
+    def test_archive_command_expires_only_aged_archives_in_site_namespace(
         self,
     ):
         service = (
             DEPLOY / "systemd/depositarai-k3s-expiry.service"
         ).read_text()
+        # Apply the namespace substitution from open-to-visitors.md.
+        service = service.replace("/pods/depositarai_", "/pods/library_")
         (command,) = [
             line.removeprefix("ExecStart=")
             for line in service.splitlines()
@@ -1492,11 +1494,12 @@ class HelmTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = {}
             for pod, remove in (
-                ("depositarai_api", True),
-                ("depositarai-shadow_api", True),
-                ("depositarai-metrics_prometheus", True),
-                ("depositarai-observability_alloy", True),
-                ("kube-system_traefik-test", True),
+                ("library_api", True),
+                ("depositarai_api", False),
+                ("depositarai-shadow_api", False),
+                ("depositarai-metrics_prometheus", False),
+                ("depositarai-observability_alloy", False),
+                ("kube-system_traefik-test", False),
                 ("default_foreign", False),
             ):
                 container = Path(tmp) / pod / "app"

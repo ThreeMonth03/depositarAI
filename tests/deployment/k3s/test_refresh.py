@@ -75,7 +75,7 @@ from depositarai.operations.shared import openssl, source_identity
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
-from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
+from tests.catalog.test_direct_writer import VECTOR, RecordingIndex
 from tests.catalog.test_export import saved_contents
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.sync_fixture import dataset
@@ -129,7 +129,7 @@ class RefreshFixture(unittest.TestCase):
         ):
             seed = self.sync_bundle(target)
         bundle = self.bundle
-        self.seed = ShadowIndex(bundle)
+        self.seed = RecordingIndex(bundle)
         proof = writer.write_documents(
             lambda: self.seed,
             bundle,
@@ -333,11 +333,11 @@ class RefreshFixture(unittest.TestCase):
             self.assertNotEqual(self.seed.index, index)
             return (200 if self.indexes.pop(index, None) else 404), {}
         if index not in self.indexes:
-            self.assertEqual(client._shadow_index, index)
-            shadow = ShadowIndex(self.bundle)
-            shadow.index = index
-            shadow.persist_block = self.block_candidate_writes
-            self.indexes[index] = shadow
+            self.assertEqual(client._build_index, index)
+            candidate = RecordingIndex(self.bundle)
+            candidate.index = index
+            candidate.persist_block = self.block_candidate_writes
+            self.indexes[index] = candidate
         return self.indexes[index].request(
             method, path, payload, ndjson=ndjson
         )

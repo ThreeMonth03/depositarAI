@@ -14,8 +14,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai.operations.deployment import edge_tls_cli, edge_tls_ssh
-from depositarai.operations.deployment import office_proxy_config as vm
+from depositarai.operations.deployment import (
+    edge_tls_cli,
+    edge_tls_ssh,
+    front_proxy_config,
+)
 from depositarai.operations.deployment import proxy_tls_config as edge
 from depositarai.operations.shared.paths import repository_root
 from tests.support.public_entry_images import WEB_COMMAND
@@ -116,7 +119,7 @@ class EdgeTransportTests(unittest.TestCase):
         )
 
     def test_vm_keeps_transient_statuses_out_of_maintenance(self):
-        rendered = vm.render_vm(
+        rendered = front_proxy_config.render_front_proxy(
             self.entry.public_origin,
             "origin.example.test",
             "192.0.2.20",
@@ -134,7 +137,7 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertIn(b"<p>$vm_maintenance_en</p>", rendered)
 
     def test_vm_renders_bilingual_html_and_keeps_local_gateway_json(self):
-        rendered = vm.render_vm(
+        rendered = front_proxy_config.render_front_proxy(
             self.entry.public_origin,
             "origin.example.test",
             "192.0.2.20",
@@ -277,20 +280,20 @@ class EdgeTransportTests(unittest.TestCase):
     def test_vm_limits_and_allowlist_apply_to_both_transports(self):
         cidrs = (f"{edge.LOOPBACK}/32", "192.0.2.0/24")
         for config in (
-            vm.render_vm(
+            front_proxy_config.render_front_proxy(
                 self.entry.public_origin,
                 "origin.test",
                 edge.LOOPBACK,
                 443,
                 client_cidrs=cidrs,
             ),
-            vm.render_vm(
+            front_proxy_config.render_front_proxy(
                 self.entry.public_origin,
                 "origin.test",
                 edge.LOOPBACK,
                 18443,
                 transport=edge.SSH_REVERSE,
-                vm_bind_address=edge.LOOPBACK,
+                front_bind_address=edge.LOOPBACK,
                 client_cidrs=cidrs,
             ),
         ):
@@ -344,9 +347,9 @@ class EdgeTransportTests(unittest.TestCase):
         ):
             with (
                 self.subTest(cidrs=cidrs),
-                self.assertRaises(vm.VMClientAllowlistError),
+                self.assertRaises(front_proxy_config.ClientAllowlistError),
             ):
-                vm.render_vm(
+                front_proxy_config.render_front_proxy(
                     self.entry.public_origin,
                     "origin.test",
                     edge.LOOPBACK,
@@ -413,7 +416,7 @@ class VmRunbookTests(unittest.TestCase):
                 "FIXTURE_COMPOSE": compose,
                 "FIXTURE_VM_DIR": str(vm_dir),
             }
-            marker = vm_dir / vm.VM_MAINTENANCE_FILE
+            marker = vm_dir / front_proxy_config.VM_MAINTENANCE_FILE
             for stage, missing, expected_rc, events in (
                 ("render", "max-size", 1, []),
                 ("render", "max-file", 1, []),

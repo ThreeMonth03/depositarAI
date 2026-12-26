@@ -21,7 +21,7 @@ import pytest
 
 from depositarai import private_io
 from depositarai.operations.deployment import (
-    office_proxy_config,
+    front_proxy_config,
     proxy_tls_config,
     session_redis_config,
     tls,
@@ -1058,7 +1058,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
 
     def assert_vm_maintenance_during_outage(self):
         marker = (
-            self.office.certs / "vm" / office_proxy_config.VM_MAINTENANCE_FILE
+            self.office.certs / "vm" / front_proxy_config.VM_MAINTENANCE_FILE
         )
         marker.write_text("2000-01-01T00:00:00Z\n")
         try:
@@ -1361,7 +1361,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
         published = self.compose("port", "vm-proxy", "8443").stdout.strip()
         port = int(published.rsplit(":", 1)[-1])
         marker = (
-            self.office.certs / "vm" / office_proxy_config.VM_MAINTENANCE_FILE
+            self.office.certs / "vm" / front_proxy_config.VM_MAINTENANCE_FILE
         )
         self.assertTrue(self.office.published_health(port))
         marker.write_text("2099-01-01T00:00:00Z\n")

@@ -1,3 +1,5 @@
+# For the NVIDIA device plug-in. Replace the two example site namespaces
+# in the rule below with yours before using it on another cluster.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:

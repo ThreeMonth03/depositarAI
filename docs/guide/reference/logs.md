@@ -100,8 +100,8 @@ here without some of its fields:
 }
 ```
 
-In a search event, `source` is the program that wrote it: `bff` for the website server
-and `api` for the search API. It isn't the code of a network, as in a request line. With events enabled,
+In a search event, `source` names the program that wrote it. The website server writes `bff`
+(backend for frontend), and the search API writes `api`. With events enabled,
 each program writes a `turn` for the searches it handles. A request refused before
 that point can give `turn_refused` with the HTTP status and reason, without the question. Only the website server knows what the visitor
 did afterwards, and writes `result_click` and `feedback`.
@@ -130,7 +130,8 @@ has turned a refusal into a search.
 
 ### One plan or two
 
-On the API turn, `model_calls.planner` can read
+The answer model plans the search. The API counts these calls under `model_calls.planner`,
+for example
 `{"attempts":2,"queue_ms":1400,"service_ms":3800}`. The two proposals
 together waited 1.4 seconds for a free model and held it for 3.8 seconds.
 `planner_retry_reason` says why the API asked again. It stays `null` if the

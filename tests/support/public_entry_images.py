@@ -12,8 +12,8 @@ OLD_ANUBIS_IMAGE = (
 )
 
 
-def office_vm_service():
-    """Read the listener and the pinned Nginx image of the office VM."""
+def front_proxy_service():
+    """Read the listener and the pinned Nginx image of the front proxy."""
     compose = repository_root() / "deploy/edge-tls/vm.compose.json"
     return json.loads(compose.read_bytes())["services"]["edge"]
 

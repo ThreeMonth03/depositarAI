@@ -39,7 +39,7 @@ One first question from another network can wait up to two seconds for it.
 If the wait runs out, the API returns uncharged `busy`. The subject model keeps its own limit.
 
 If you already have a topic or are browsing the catalog, the API skips step 3.
-Only the planner can tell a new topic from a follow-up. The same rule covers a
+Only the answer model can tell a new topic from a follow-up. The same rule covers a
 change in the condition bar and a search you ask for after a refusal.
 
 The page shows the results first. When one search runs at a time and the summary

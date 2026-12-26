@@ -1,5 +1,5 @@
 [Unit]
-Description=Office edge mTLS reverse SSH forwarding
+Description=Reverse SSH tunnel for the front proxy
 StartLimitIntervalSec=0
 
 [Service]

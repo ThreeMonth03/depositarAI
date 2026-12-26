@@ -1,4 +1,9 @@
-"""Normalize pinned NLSC TWD97 shapefiles and compute shared edges."""
+"""Normalize TWD97 boundaries and compute shared edges.
+
+The shapefiles come from Taiwan's National Land Surveying and Mapping
+Center (NLSC). The archive names use dates in the Republic of China
+calendar. For example, 1090820 means August 20, 2020.
+"""
 
 import argparse
 import gzip

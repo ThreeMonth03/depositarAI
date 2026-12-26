@@ -12,10 +12,13 @@ browser → machine in front (HTTPS) → listener on the machine of the site (HT
 The listener is a part of the site. It accepts only the machine in front, and knows it by its
 address and by the fingerprint of its certificate. The listener runs on the site host.
 
-**We have used this only for our own site,** with visitors from the network of an institute, and
-with certificates that weren't made with the commands below. Nobody has tried it yet with a site
-from `install`, or with visitors from the whole internet. So keep the maintenance page on until all
-checks have passed.
+The machine in front can be virtual or physical. In the names of files and checks, `vm` means this
+machine. `office-origin` is the listener on the host of the site, which takes its requests. Both
+names are old, and a new name would break the sites that use them.
+
+**Keep the maintenance page on until all checks have passed.** This setup has only been tried
+on a restricted network, with certificates made separately. It still needs a trial with a site
+from `install` and with visitors from the open internet.
 
 ## Prepare the network
 

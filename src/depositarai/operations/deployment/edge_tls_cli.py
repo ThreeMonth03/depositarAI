@@ -7,7 +7,7 @@ from pathlib import Path
 
 from depositarai.operations.deployment import (
     edge_tls_ssh,
-    office_proxy_config,
+    front_proxy_config,
     page,
 )
 from depositarai.operations.deployment import proxy_tls_config as tls
@@ -27,25 +27,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     # Remove after 2027-03-31: old runbooks use the VM names.
-    vm = commands.add_parser("render-front-machine", aliases=["render-vm"])
-    vm.add_argument("--transport", choices=tls.TRANSPORTS, default=tls.DIRECT)
-    vm.add_argument(
+    front = commands.add_parser("render-front-machine", aliases=["render-vm"])
+    front.add_argument(
+        "--transport", choices=tls.TRANSPORTS, default=tls.DIRECT
+    )
+    front.add_argument(
         "--front-machine-bind-address",
         "--vm-bind-address",
         help="IPv4 address of the machine in front in ssh-reverse mode",
     )
-    vm.add_argument("--site", type=Path)
-    vm.add_argument("--public-origin", required=True)
-    vm.add_argument(
+    front.add_argument("--site", type=Path)
+    front.add_argument("--public-origin", required=True)
+    front.add_argument(
         "--allow-client-cidr",
         action="append",
         required=True,
         help="approved client IPv4 CIDR, repeat for each range",
     )
-    _hsts_argument(vm)
-    vm.add_argument("--origin-name", required=True)
-    vm.add_argument("--origin-address", required=True)
-    vm.add_argument("--origin-port", type=int, required=True)
+    _hsts_argument(front)
+    front.add_argument("--origin-name", required=True)
+    front.add_argument("--origin-address", required=True)
+    front.add_argument("--origin-port", type=int, required=True)
     inventory = commands.add_parser(
         "inventory-front-machine",
         aliases=["inventory-vm"],
@@ -60,11 +62,11 @@ def main():
     options = parser.parse_args()
     try:
         if options.action == "inventory-front-machine":
-            return _vm_inventory(options.front_machine_dir)
+            return _front_inventory(options.front_machine_dir)
         return _operate(options)
     except (
         tls.ConnectionBudgetError,
-        office_proxy_config.VMClientAllowlistError,
+        front_proxy_config.ClientAllowlistError,
     ) as exc:
         print(exc.code, file=sys.stderr)
         return 1
@@ -78,12 +80,12 @@ def main():
         return 1
 
 
-def _vm_inventory(directory: Path):
-    from depositarai.operations.deployment import office_vm_certificates
+def _front_inventory(directory: Path):
+    from depositarai.operations.deployment import front_certificates
 
-    rows = office_vm_certificates.vm_expiry(directory)
+    rows = front_certificates.front_proxy_expiry(directory)
     sys.stdout.buffer.write(canonical_json({"tls_expiry": rows}) + b"\n")
-    return int(office_vm_certificates.worst_result(rows)[0] == "error")
+    return int(front_certificates.worst_result(rows)[0] == "error")
 
 
 def _operate(options: argparse.Namespace):
@@ -96,14 +98,14 @@ def _operate(options: argparse.Namespace):
 
         values = yaml.safe_load(options.site.read_text())
     sys.stdout.buffer.write(
-        office_proxy_config.render_vm(
+        front_proxy_config.render_front_proxy(
             options.public_origin,
             options.origin_name,
             options.origin_address,
             options.origin_port,
             title=page.read_page(values)["title"],
             transport=options.transport,
-            vm_bind_address=options.front_machine_bind_address,
+            front_bind_address=options.front_machine_bind_address,
             client_cidrs=options.allow_client_cidr,
             hsts=options.hsts,
         )

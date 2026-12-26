@@ -25,7 +25,8 @@ NATIVE_PEERS = {
     "public-entry": "peer",
     "native-gateway": "server",
 }
-OFFICE_HOP_PEERS = {"office-origin-hop": "client", "public-edge-hop": "server"}
+# These names are also the certificate filenames in the listener Secret.
+ENTRY_HOP_PEERS = {"office-origin-hop": "client", "public-edge-hop": "server"}
 MOUNT_ROOT = "/run/secrets/local-tls"
 
 
@@ -145,7 +146,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     generations = {
         "issue-native": NATIVE_PEERS,
-        "issue-front-machine-hop": OFFICE_HOP_PEERS,
+        "issue-front-machine-hop": ENTRY_HOP_PEERS,
     }
     parser.add_argument("action", choices=("create-ca", *generations))
     parser.add_argument("ca", type=Path)

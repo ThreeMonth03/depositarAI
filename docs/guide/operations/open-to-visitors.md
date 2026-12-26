@@ -8,8 +8,8 @@ Three things that you should know:
 
 - [The refresh at night](install.md#the-refresh-at-night) must be on. Without it, the site would
   still show a dataset that its owner has deleted.
-- We have opened one site this way, our own, and only to the network of our institute. Nobody has
-  tried it with visitors from the whole internet, or with a site from `install`.
+- This setup has only been tried on a restricted network. It still needs a trial with visitors
+  from the open internet and with a site from `install`.
 - If a service on the internet runs your language models, it gets every question of your visitors.
   The page **Data and privacy** [names the service](visitor-data.md#what-visitors-can-read-about-it).
 
@@ -50,7 +50,12 @@ these files have to stay small, and a full one has to be gone after two days:
     ```
 
 3. Turn on the timer that deletes the older files. The line with `sed` writes the namespace of your
-    site into it:
+    site into it. If your monitoring runs in a namespace of its own, for example `metrics`, first
+    replace the test `-path …` in the service with these two:
+
+    ```text
+    ( -path "/var/log/pods/depositarai_*/*/*" -o -path "/var/log/pods/metrics_*/*/*" )
+    ```
 
     ```sh
     cd ~/depositarAI

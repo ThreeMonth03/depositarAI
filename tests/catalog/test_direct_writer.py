@@ -156,7 +156,7 @@ class Index:
         }
 
 
-class ShadowIndex(Index):
+class RecordingIndex(Index):
     """Record the calls, and block the writes after the last one."""
 
     def __init__(self, bundle):

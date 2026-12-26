@@ -43,7 +43,7 @@ def _account(path: Path):
     return pwd.getpwuid(path.stat().st_uid)
 
 
-def _unit():
+def _config_from_unit():
     """The host has one scheduled result, owned by the refresh account."""
     directory = units.user_unit_directory()
     if not (directory / units.SERVICE).exists():
@@ -64,7 +64,9 @@ def _journal(root: Path):
         os.close(fd)
 
 
-def _day(state: Mapping[str, Any], uid: str, slot: str, manifest: str | None):
+def _serving_catalog_day(
+    state: Mapping[str, Any], uid: str, slot: str, manifest: str | None
+):
     # The selector may already have moved while the journal still says pending.
     if state.get("service_uid", uid) != uid or not manifest:
         return None
@@ -149,7 +151,9 @@ def inspect(
         report["refresh_root"] = str(folder)
     try:
         if config is None:
-            config = folder / record.SETTINGS if folder else _unit()
+            config = (
+                folder / record.SETTINGS if folder else _config_from_unit()
+            )
         root, data, owner = _binding(report, config, folder)
         _local(report, root, data, uid, manifest, owner)
     except PermissionError:
@@ -176,7 +180,9 @@ def _local(
     except FileNotFoundError:
         state = {"active": record.initial_catalog(data["seed"])}
     report["pending"] = "pending" in state
-    report["catalog_day"] = _day(state, uid, report["slot"], manifest)
+    report["catalog_day"] = _serving_catalog_day(
+        state, uid, report["slot"], manifest
+    )
     try:
         report["timer"], report["next_refresh"] = _timer(owner)
         if report["timer"] == "on" and "embedding" not in data:

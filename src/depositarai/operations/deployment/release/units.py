@@ -26,9 +26,9 @@ from depositarai.operations.deployment.release.commands import (
 )
 from depositarai.serialization import strict_json
 
-# The templates name CPUs of our own host. On a machine that doesn't have them,
-# systemd couldn't start the services.
-HOST_CPUS = 32
+# The example units pin the refresh to CPUs 30 and 31. Drop both units'
+# affinity restrictions on smaller hosts so systemd can start them.
+MIN_CPUS_FOR_AFFINITY = 32
 SERVICE = "depositarai-k3s-refresh.service"
 TIMER = "depositarai-k3s-refresh.timer"
 VISIBILITY = "depositarai-k3s-visibility.service"
@@ -82,7 +82,7 @@ def render_units(checkout: Path, python: Path, config: Path):
     units = {}
     for name in (SERVICE, VISIBILITY):
         template = (source / f"{name}.example").read_bytes().decode("utf-8")
-        if (os.cpu_count() or 1) < HOST_CPUS:
+        if (os.cpu_count() or 1) < MIN_CPUS_FOR_AFFINITY:
             template = re.sub(r"CPUAffinity=.*\n", "", template)
         _require(
             all(placeholder in template for placeholder in values),

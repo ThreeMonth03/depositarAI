@@ -12,7 +12,7 @@ from depositarai.operations.recipe_hash import published_recipes
 CHART = Path("deploy/k3s/chart/workloads.yaml")
 OBSERVABILITY = Path("deploy/charts/observability/values.yaml")
 GPU_PLUGIN = Path("deploy/k3s/gpu/device-plugin.yaml")
-OFFICE_VM_EDGE = Path("deploy/edge-tls/vm.compose.json")
+FRONT_PROXY_COMPOSE = Path("deploy/edge-tls/vm.compose.json")
 PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
 
 
@@ -69,9 +69,9 @@ def auxiliary_pins():
     yield pinned(
         "gpu-device-plugin", container["image"], GPU_PLUGIN, "          image:"
     )
-    edge = json.loads(OFFICE_VM_EDGE.read_text())["services"]["edge"]
+    edge = json.loads(FRONT_PROXY_COMPOSE.read_text())["services"]["edge"]
     yield pinned(
-        "office-vm-edge", edge["image"], OFFICE_VM_EDGE, '      "image":'
+        "office-vm-edge", edge["image"], FRONT_PROXY_COMPOSE, '      "image":'
     )
 
 

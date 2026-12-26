@@ -45,8 +45,8 @@ SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
 # live session's generation has the same expiry as its session record.
 CACHE_GENERATION = KEY_PREFIX + "cache-generation"
 TRACE_VISITORS = KEY_PREFIX + "trace-visitors"
-# The turn client caps upstream JSON at 1 MiB. Leave room for the BFF envelope
-# while also bounding allocations when replaying a compressed snapshot.
+# The turn client caps upstream JSON at 1 MiB. Leave room for the website
+# server's envelope and limit the size of a decompressed snapshot.
 MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
 # Longer than the browser waits for a turn. An abandoned turn releases
 # its claim after this interval, and only the current claimant can commit.
@@ -289,7 +289,7 @@ class _CommandTimeoutError(SessionError):
 
 
 class RedisSessions(Sessions):
-    """Share committed private-release sessions between BFF processes.
+    """Share committed sessions between website server processes.
 
     Redis owns expiry and admission indexes. Compare-and-set updates keep
     overview consumption independent of a running turn. Turn claim IDs

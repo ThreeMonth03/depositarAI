@@ -20,6 +20,8 @@ NAMESPACE = os.environ.get("SITE_NAMESPACE", LEGACY_NAMESPACE)
 FOLDER_LABEL = "depositarai-folder"
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
+# The settings key "seed" holds the first catalog even after promotion.
+# Its slot is "first" on new sites. Older selectors and journals use "seed".
 FIRST_SLOTS = ("first", "seed")
 STATE = "refresh.json"
 SETTINGS = "refresh-settings.json"
@@ -106,6 +108,7 @@ def initial_catalog(seed: Mapping[str, Any]):
 
 
 def name(slot: str):
+    """Return the API Deployment for this slot. The first has no suffix."""
     return API if slot in FIRST_SLOTS else f"{API}-{slot}"
 
 

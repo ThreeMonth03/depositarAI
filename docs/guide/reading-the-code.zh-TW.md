@@ -6,7 +6,7 @@
 
 我們用「找 2016 年臺南的水質資料，只要 CSV」當例子。處理它的有兩個程式：
 
-- **網站伺服器**負責和瀏覽器往來，並記住這次搜尋。程式碼在 `src/depositarai/website_backend`，紀錄檔和較舊的文件稱它為 BFF。
+- **網站伺服器**負責和瀏覽器往來，並記住這次搜尋。程式碼在 `src/depositarai/website_backend`，紀錄中的 `bff` 是 backend for frontend 的縮寫，指為網頁提供服務的伺服器。
 - **搜尋 API** 負責讀懂問題、找出資料集。程式碼在 `src/depositarai/api`，紀錄檔和較舊的文件稱它為 Conversation API。
 
 ### 從網頁到搜尋 API
@@ -364,4 +364,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: a4fa9f22d436 -->
+<!-- English: 41d329d6a53d -->

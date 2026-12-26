@@ -3,8 +3,8 @@
 You need this page only if the [machine in front of the site](machine-in-front.md) can't reach the
 site. Then the machine of the site, here called the host, opens an SSH connection to the machine in
 front, and keeps it. The machine in front sends its requests back through this connection. The
-certificates stay the same, so nobody else on the two machines can use the tunnel. We use this only
-for our own site.
+listener still checks the proxy's certificate. The tunnel carries the same HTTPS requests as
+a direct connection.
 
 Two SSH connections lie one in the other. The outer one uses the SSH server that the machine in front has already.
 The inner one goes to a small SSH server of the operator's own account, which allows this one tunnel

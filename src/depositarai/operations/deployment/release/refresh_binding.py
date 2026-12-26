@@ -41,7 +41,7 @@ def active_record(record: Mapping[str, Any]):
 def served_by_refresh(
     root: Path | str, *, seed: Mapping[str, Any] | None = None
 ):
-    """Return the serving catalog, before the first refresh from the seed."""
+    """Return the serving catalog, using the first one before refresh."""
     fd = private_io.open_directory(Path(root))
     try:
         record = read_record(fd)
@@ -55,7 +55,7 @@ def served_by_refresh(
 
 
 def warn_before_refresh(active: Mapping[str, Any]):
-    """Read only the serving manifest, even when the seed is older."""
+    """Read the serving manifest even if the first catalog is older."""
     if "bundle_path" not in active:
         return
     manifest = storage.bundle_manifest(

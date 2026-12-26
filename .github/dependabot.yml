@@ -73,7 +73,7 @@ updates:
       # live for one day at most, so an upgrade may start with an empty volume.
       - dependency-name: redis
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      # The office VM runs the Debian build of the same nginx version. Dependabot
+      # The front proxy runs the Debian build of the same nginx version. Dependabot
       # doesn't read deploy/edge-tls/vm.compose.json, so update both by hand.
       - dependency-name: nginx
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]

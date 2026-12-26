@@ -196,7 +196,7 @@ refresh:
   # name the Kubernetes user that needs rights to refresh the catalog.
   user: ""
   slot: ""  # Set by release. The copy of the catalog that answers searches.
-  firstSlot: ""  # Set by release. The name of the first copy.
+  firstSlot: ""  # Set by release. The name of the first copy, first or seed.
 
 # To let monitoring check when the site last looked for withdrawn
 # datasets, turn on scrapeWithdrawals there and give both names here.
@@ -268,5 +268,6 @@ prepared: false  # Set by install.
 nameOverride: ""  # Set by install.
 # The API and the website report the commit of the release.
 sourceRevision: development  # Set by release.
-# A changed file restarts the program that reads it.
+# A changed file restarts the program that reads it. office-origin takes
+# requests from the machine in front and passes them to public-edge.
 inputChecksums: {}  # Set by release. office-origin, public-edge

@@ -17,7 +17,7 @@ import pytest
 
 from depositarai.operations.deployment import (
     entry_settings,
-    office_proxy_config,
+    front_proxy_config,
     proxy_tls_config,
     tls,
 )
@@ -27,7 +27,7 @@ from depositarai.operations.deployment.public_entry.policy import (
 from depositarai.operations.image_recipes import NGINX_BASE
 from tests.integration.network_fixture import BIND_CONFLICT
 from tests.integration.public_entry.entry_fixture import reserve_port
-from tests.support.public_entry_images import office_vm_service
+from tests.support.public_entry_images import front_proxy_service
 
 pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
@@ -110,7 +110,7 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
         entry_settings.K3sEntryPolicy(PUBLIC_ORIGIN, edge_dir),
         dns_service_ip=LOOPBACK,
         internal_cidrs=[f"{ORIGIN_POD_IP}/32"],
-        office_peer=LOOPBACK,
+        front_machine_peer=LOOPBACK,
         client_fingerprints=[
             sha256(ssl.PEM_cert_to_DER_cert(vm_cert)).hexdigest()
         ],
@@ -147,7 +147,7 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
         entry["antibot-nginx.conf"]
         .replace("listen 8080;", f"listen {LOOPBACK}:{edge_port};")
         .replace(
-            f"listen {entry_settings.OFFICE_EDGE_PORT} ssl;",
+            f"listen {entry_settings.ENTRY_HOP_PORT} ssl;",
             f"listen {LOOPBACK}:{hop_port} ssl;",
         )
         .replace("127.0.0.1:9443", f"{LOOPBACK}:{gateway_port}")
@@ -165,8 +165,8 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
     return config.rstrip().removesuffix("}") + echo, origin["nginx.conf"]
 
 
-def render_vm(directory: Path, origin_port: int) -> str:
-    config = office_proxy_config.render_vm(
+def render_front_proxy(directory: Path, origin_port: int) -> str:
+    config = front_proxy_config.render_front_proxy(
         PUBLIC_ORIGIN,
         ORIGIN_HOST,
         LOOPBACK,
@@ -287,7 +287,7 @@ def issue_certificates(certs):
     )
     ca = certs / "hop-ca"
     tls.create_ca(ca)
-    tls.issue_generation(ca, certs / "hop", tls.OFFICE_HOP_PEERS)
+    tls.issue_generation(ca, certs / "hop", tls.ENTRY_HOP_PEERS)
     for name in ("office-origin-hop.pem", "office-origin-hop.key"):
         (certs / "origin" / name).symlink_to(certs / "hop" / name)
     (certs / "origin/office-hop-ca.pem").symlink_to(certs / "hop/ca.pem")
@@ -303,12 +303,12 @@ def start_proxies(stack, tmp_path, certs, edge_dir):
         certs, edge_dir, edge_port, hop_port, gateway_port
     )
     vm_dir = certs / "vm"
-    vm = render_vm(vm_dir, origin_port)
+    vm = render_front_proxy(vm_dir, origin_port)
     # Use loopback only for transport in the fixture, with a distinct source
     # address for the origin Pod and the origin's Service hop.
     service = (
         "public-edge.depositarai.svc.cluster.local:"
-        f"{entry_settings.OFFICE_EDGE_PORT}"
+        f"{entry_settings.ENTRY_HOP_PORT}"
     )
     assert f"set $office_edge {service};" in origin
     origin = origin.replace(
@@ -318,7 +318,13 @@ def start_proxies(stack, tmp_path, certs, edge_dir):
     for image, directory, config, port, listeners in (
         (NGINX_BASE, edge_dir, edge, edge_port, reservations[2:]),
         (NGINX_BASE, certs / "origin", origin, origin_port, reservations[1:2]),
-        (office_vm_service()["image"], vm_dir, vm, vm_port, reservations[:1]),
+        (
+            front_proxy_service()["image"],
+            vm_dir,
+            vm,
+            vm_port,
+            reservations[:1],
+        ),
     ):
         stack.enter_context(
             running_proxy(

@@ -13,7 +13,7 @@ from scripts.ci.images.registry import pull_images
 from tests.support.public_entry_images import (
     OLD_ANUBIS_IMAGE,
     PROBE_IMAGE,
-    office_vm_service,
+    front_proxy_service,
 )
 
 
@@ -24,7 +24,7 @@ def pull_job_images(job):
         NGINX_BASE,
         ANUBIS_IMAGE,
         PROBE_IMAGE,
-        office_vm_service()["image"],
+        front_proxy_service()["image"],
     )
     if job == "entry-policy":
         images += (OLD_ANUBIS_IMAGE,)

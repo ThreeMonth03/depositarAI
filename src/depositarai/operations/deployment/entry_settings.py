@@ -20,7 +20,8 @@ from depositarai.operations.deployment.public_entry.antibot import (
 from depositarai.operations.deployment.public_entry.policy import EntryQuotas
 
 LOOPBACK = "127.0.0.1"
-OFFICE_EDGE_PORT = 9444
+# The listener (office-origin) forwards to public-edge over mutual TLS.
+ENTRY_HOP_PORT = 9444
 
 
 @dataclass(frozen=True)
@@ -118,7 +119,7 @@ def _entry_settings(
     )
     audit_peers = "".join(f"        {cidr} 1;\n" for cidr in internal_cidrs)
     assets["antibot-nginx.conf"] = _replace(
-        _office_listener(assets["antibot-nginx.conf"], internal_cidrs),
+        _entry_hop_listener(assets["antibot-nginx.conf"], internal_cidrs),
         "geo $realip_remote_addr $entry_audit_peer {\n        default 0;\n",
         "geo $realip_remote_addr $entry_audit_peer {\n        default 0;\n"
         + audit_peers,
@@ -126,7 +127,7 @@ def _entry_settings(
     return assets
 
 
-def _office_listener(nginx: str, networks: Sequence[str]):
+def _entry_hop_listener(nginx: str, networks: Sequence[str]):
     first = "    server {\n        listen 8080;\n"
     _, server, body = nginx.rpartition(first)
     if not server or not body.endswith("    }\n}\n"):
@@ -134,7 +135,7 @@ def _office_listener(nginx: str, networks: Sequence[str]):
     mount = tls.MOUNT_ROOT
     trust = "".join(f"        set_real_ip_from {cidr};\n" for cidr in networks)
     listener = f"""    server {{
-        listen {OFFICE_EDGE_PORT} ssl;
+        listen {ENTRY_HOP_PORT} ssl;
         ssl_certificate {mount}/public-edge-hop.pem;
         ssl_certificate_key {mount}/public-edge-hop.key;
         ssl_client_certificate {mount}/office-hop-ca.pem;
@@ -148,7 +149,7 @@ def render(
     *,
     dns_service_ip: str,
     internal_cidrs: Sequence[str],
-    office_peer: str,
+    front_machine_peer: str,
     client_fingerprints: list[str],
     country_collector: str | None = None,
     namespace: str = "depositarai",
@@ -160,10 +161,10 @@ def render(
     networks = tuple(sorted(str(ip_network(cidr)) for cidr in internal_cidrs))
     origin = proxy_tls_config.render_origin(
         policy.public_origin,
-        office_peer,
+        front_machine_peer,
         client_fingerprints,
         f"public-edge.{namespace}.svc.cluster.local",
-        OFFICE_EDGE_PORT,
+        ENTRY_HOP_PORT,
         entry_dns_resolver=dns,
     )
     entry = _entry_settings(policy, networks, dns)

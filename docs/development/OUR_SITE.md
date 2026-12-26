@@ -8,6 +8,12 @@ host names and accounts are in our private notes, and never on this page.
 
 The host also builds images and runs tests. These rules keep that away from the search.
 
+### Which logs the timer deletes
+
+The [timer of the handbook](../guide/operations/open-to-visitors.md#limit-the-logs-of-the-machine)
+covers one namespace. Ours also covers the monitoring and the ingress of the cluster. Keep their
+paths when you replace the service file: compare its `ExecStart` with the installed one first.
+
 ### Who uses which CPUs
 
 The host has 32 CPUs. The Pods of k3s use only 16–31, and everything else uses 0–15. Three files in
@@ -283,6 +289,8 @@ list.
 <a id="change-the-settings-of-the-vm"></a>
 <a id="search-like-a-visitor"></a>
 <a id="use-a-tunnel"></a>
+
+We tried this setup on the institute's network, with certificates made separately.
 
 See [the machine in front of the site](../guide/operations/machine-in-front.md).
 That page has all steps for it, and [another one](../guide/operations/tunnel.md) those for the

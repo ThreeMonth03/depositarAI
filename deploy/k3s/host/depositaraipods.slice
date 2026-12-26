@@ -2,4 +2,5 @@
 Description=CPU boundary for k3s Pod sandboxes and containers
 
 [Slice]
+# Example for a shared host with 32 CPUs. Choose the CPUs for Pods here.
 AllowedCPUs=16-31

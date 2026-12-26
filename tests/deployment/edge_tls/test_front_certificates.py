@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from depositarai.operations.deployment import office_vm_certificates, tls
+from depositarai.operations.deployment import front_certificates, tls
 
 VM_ROLES = {"vm_server", "vm_client", "vm_origin_ca", "vm_office_ca"}
 KEY_BYTES = b"synthetic-private-key-fixture-do-not-report\n"
@@ -70,7 +70,7 @@ class TLSExpiryTests(unittest.TestCase):
     def rows(self):
         return {
             row["role"]: row
-            for row in office_vm_certificates.vm_expiry(self.vm)
+            for row in front_certificates.front_proxy_expiry(self.vm)
         }
 
     def assert_diagnostic(self, rows, role, code):
@@ -226,7 +226,7 @@ class TLSExpiryTests(unittest.TestCase):
             with (
                 self.subTest(days=days, seconds=seconds),
                 mock.patch.object(
-                    office_vm_certificates, "datetime", wraps=datetime
+                    front_certificates, "datetime", wraps=datetime
                 ) as clock,
             ):
                 clock.now.return_value = self.deadline - remaining
