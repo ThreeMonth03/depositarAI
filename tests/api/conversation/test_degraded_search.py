@@ -476,6 +476,30 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assert_plain(result, self.request())
         self.assertEqual(engine.plain_keys, {"b" * 64})
 
+    async def test_late_release_before_timeout_is_uncharged(self):
+        engine = self.engine(waiting=0)
+        public = engine.search.public_plain
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        queued = asyncio.Event()
+        public.observe = lambda event: (
+            queued.set() if event == "queue" else None
+        )
+        with patch.object(loop, "time", lambda: now):
+            async with engine.slots.claim("owner"):
+                async with engine.search.plain_capacity("first"):
+                    second = asyncio.create_task(
+                        engine.turn(self.request(), "second", "b", "other")
+                    )
+                    await queued.wait()
+                    now += public.wait_seconds
+                with self.assertRaises(Busy) as refused:
+                    await second
+        self.assertFalse(refused.exception.charged)
+        self.assertFalse(self.backend.calls)
+        self.assertEqual(0, public.used)
+        self.assertFalse(public.has_searches)
+
     async def test_cancel_after_plain_handoff_frees_the_next_turn(self):
         engine = self.engine(waiting=0)
         public = engine.search.public_plain
