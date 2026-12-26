@@ -8,12 +8,29 @@ const MOVES = {
   ArrowDown: [0, -STEP],
 };
 
-// If another site doesn't answer, draw() says so instead of the drawing.
+function loadMermaid() {
+  if (typeof mermaid !== "undefined") return Promise.resolve();
+  const script = document.getElementById("diagram-library");
+  return new Promise((resolve, reject) => {
+    script.addEventListener("load", resolve, { once: true });
+    script.addEventListener("error", reject, { once: true });
+  });
+}
+
+// A silent file must not leave the source and the controls on the page.
 async function load() {
-  const [elk, panzoom] = await Promise.all([
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(reject, 15_000, new Error("Diagram load timed out"));
+  });
+  const files = Promise.all([
     import("layout-elk"),
     import("panzoom"),
+    loadMermaid(),
   ]);
+  const [elk, panzoom] = await Promise.race([files, limit]).finally(() =>
+    clearTimeout(timer),
+  );
   mermaid.registerLayoutLoaders(elk.default);
   mermaid.initialize({
     startOnLoad: false,
