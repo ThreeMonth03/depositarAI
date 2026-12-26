@@ -1207,10 +1207,13 @@ def test_renewed_server_leaves_the_refresh_copy_expiring(
         capsys.readouterr()
         with (
             patch.object(refresh, "run", return_value={"status": "unchanged"}),
+            # The simulated refresh has no routed SQLite export.
+            patch.object(refresh.refresh_export, "write") as publish,
             patch.object(machine, "kubectl_", side_effect=view),
             patch.dict(os.environ, KUBECONFIG=str(server)),
         ):
             assert refresh.main([str(config), "--scheduled"]) == 0
+        publish.assert_called_once_with(config, unittest.mock.ANY)
         output = capsys.readouterr()
         report = json.loads(output.out)
         assert report["status"] == "unchanged"
