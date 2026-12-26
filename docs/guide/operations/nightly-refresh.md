@@ -150,6 +150,9 @@ old files once again after the new ones: CSV files with a single column, files w
 only a guess, and PDF files with little text. If the new text has fewer columns or is at least a tenth
 shorter, the old one stays.
 
+The refresh keeps a CSV file’s old column names without the new layout
+until the source reports a change or a reread improves the text or columns.
+
 It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
 the time of their last change. A file at another address stays unread.
 
