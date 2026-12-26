@@ -1958,7 +1958,7 @@ class WebHTTPTests(unittest.TestCase):
 
     @patch.object(FacetLabels, "supports_place", True)
     def test_place_choice_belongs_to_the_current_search(self):
-        backend = self.use_conversation_engine()
+        backend = self.use_conversation_engine(rerank_enabled=True)
         backend.plan = {**PLAN, "topic": "道路"}
         first = self.turn(query="找中正區附近 2022 年的道路，只要 CSV")
         self.assertEqual(200, first.status_code, first.text)
