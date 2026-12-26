@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 
 from depositarai.operations import cli
 from depositarai.operations.shared.paths import repository_root
+from tests.support.handbook import commands_under
 
 ROOT = repository_root()
 LAUNCHER = ROOT / "scripts/depositarai.py"
@@ -144,6 +145,22 @@ class CLIStartupTests(unittest.TestCase):
                 "source": "api",
                 "question_analysis": "private",
                 "status": "unavailable",
+                "timing_ms": {
+                    "queue": 1.5,
+                    "private text": 2,
+                    "search": "private",
+                    "total": True,
+                },
+                "model_calls": {
+                    "planner": {
+                        "attempts": 2,
+                        "queue_ms": 0,
+                        "service_ms": 42.5,
+                        "note": "private",
+                    },
+                    "private role": {"attempts": 1},
+                    "other": {"service_ms": {"note": "private"}},
+                },
             },
             {
                 "request_id": full,
@@ -182,6 +199,14 @@ class CLIStartupTests(unittest.TestCase):
                         "event": "turn",
                         "source": "api",
                         "status": "unavailable",
+                        "timing_ms": {"queue": 1.5},
+                        "model_calls": {
+                            "planner": {
+                                "attempts": 2,
+                                "queue_ms": 0,
+                                "service_ms": 42.5,
+                            }
+                        },
                     },
                     {
                         "event": "conversation_failed",
@@ -212,6 +237,56 @@ class CLIStartupTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertEqual(json.loads(result.stdout), {"status": "ambiguous"})
+
+    def test_slow_search_commands_read_the_serving_api(self):
+        for page, heading in (
+            ("alarms.md", "If one search was slow"),
+            ("alarms.zh-TW.md", "單次搜尋太慢時"),
+        ):
+            commands = commands_under(page, heading)
+            for slot in ("seed", "first", "a" * 16):
+                api = "conversation-api"
+                if len(slot) == 16:
+                    api += "-" + slot
+                script = """
+                python3() {
+                  if [[ $2 == site ]]; then
+                    printf '{"slot":"%s"}' "$slot"
+                  else
+                    "$python" "$@"
+                  fi
+                }
+                kubectl() {
+                  [[ $4 == "deployment/$api" ]] || return 1
+                  printf '{"request_id":"%s","event":"turn",' "$request_id"
+                  printf '"timing_ms":{"queue":1},'
+                  printf '"model_calls":{"planner":{"attempts":2}}}\n'
+                }
+                """
+                result = subprocess.run(
+                    ["bash", "-eu", "-o", "pipefail", "-c", script + commands],
+                    cwd=ROOT,
+                    env={
+                        **os.environ,
+                        "python": sys.executable,
+                        "slot": slot,
+                        "api": api,
+                        "request_id": "a" * 32,
+                        "SITE_NAMESPACE": "library",
+                        "from_utc": "2026-01-01T00:00:00Z",
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    json.loads(result.stdout),
+                    {
+                        "timing_ms": {"queue": 1},
+                        "model_calls": {"planner": {"attempts": 2}},
+                    },
+                )
 
     def test_previous_stage_command_uses_the_same_error_dispatch(self):
         options = cli.parser().parse_args(["sync", "--state-root", "/state"])

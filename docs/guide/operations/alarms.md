@@ -452,7 +452,7 @@ for part in office-origin/office-origin public-edge/{public-edge,antibot,public-
 done | python3 scripts/depositarai.py request "$request_id"
 ```
 
-The command never prints a question or an address. The parts stand in the order in which a request
+The command shows `omitted` for text that has no code form. The parts stand in the order in which a request
 passes them, so it usually ended at the last part that has a line. Compare `event`, `status` and
 `duration_ms`, and look up the errors in [Messages and
 codes](messages.md#the-entry-answers-with-an-error). If a line has an `upstream_request_id`, run the
@@ -472,11 +472,19 @@ command again with that number.
 
 The search worked, but took too long. In the browser, open the developer tools at **Network**, and
 search again. Copy the `X-Request-ID` of `POST /api/turn` into `request_id`. Then ask the search
-API, under the name that it has now, where the time went:
+API where the time went. Set `from_utc` as above. The command uses the slot that serves now.
+If the search used another slot, use its Pod's log instead:
 
 ```bash
-request_lines conversation-api conversation-api |
-  jq 'select(.event == "turn") | {timing_ms, model_calls}'
+slot=$(python3 scripts/depositarai.py site --json | jq -er .slot) &&
+  case "$slot" in
+    first|seed) api=conversation-api ;;
+    *) api="conversation-api-$slot" ;;
+  esac &&
+  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api" \
+    --container conversation-api --since-time "$from_utc" |
+  python3 scripts/depositarai.py request "$request_id" |
+  jq '.events[]? | select(.event == "turn") | {timing_ms, model_calls}'
 ```
 
 | In the output | What it means |

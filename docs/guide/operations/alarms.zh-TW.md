@@ -361,7 +361,7 @@ for part in office-origin/office-origin public-edge/{public-edge,antibot,public-
 done | python3 scripts/depositarai.py request "$request_id"
 ```
 
-指令不會顯示提問內容或位址。各部分依請求經過的順序排列，因此請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
+欄位內容如果不符合代碼格式，指令會顯示 `omitted`。各部分依請求經過的順序排列，因此請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
 
 - `ambiguous` 表示有兩筆請求的前 12 個字元相同，請改用完整的 32 個字元。
 - `unknown` 表示沒有任何 JSON 格式的紀錄包含這個編號。該部分仍可能收到過請求，因為 Nginx 的錯誤訊息是一般文字，因此也請查看它的紀錄。
@@ -373,11 +373,18 @@ done | python3 scripts/depositarai.py request "$request_id"
 
 ### 單次搜尋太慢時
 
-如果搜尋成功但花費的時間太長，請在瀏覽器中開啟開發人員工具的 **Network**，再搜尋一次。將 `POST /api/turn` 的 `X-Request-ID` 設為 `request_id`，再以搜尋 API 目前的名稱執行下列指令，查看時間花在哪裡：
+如果搜尋成功但花費的時間太長，請在瀏覽器中開啟開發人員工具的 **Network**，再搜尋一次。將 `POST /api/turn` 的 `X-Request-ID` 設為 `request_id`，並依上方說明設定 `from_utc`。下列指令會查詢目前提供搜尋的 slot。如果你搜尋時用的是另一個 slot，請改看當時的 Pod 紀錄：
 
 ```bash
-request_lines conversation-api conversation-api |
-  jq 'select(.event == "turn") | {timing_ms, model_calls}'
+slot=$(python3 scripts/depositarai.py site --json | jq -er .slot) &&
+  case "$slot" in
+    first|seed) api=conversation-api ;;
+    *) api="conversation-api-$slot" ;;
+  esac &&
+  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api" \
+    --container conversation-api --since-time "$from_utc" |
+  python3 scripts/depositarai.py request "$request_id" |
+  jq '.events[]? | select(.event == "turn") | {timing_ms, model_calls}'
 ```
 
 | 輸出的欄位 | 意思 |

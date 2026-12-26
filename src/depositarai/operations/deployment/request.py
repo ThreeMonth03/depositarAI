@@ -24,6 +24,28 @@ _FIELDS = (
 _CODE = re.compile(r"[a-z0-9_.-]{1,64}")
 
 
+def _measurements(values: object):
+    if not isinstance(values, dict):
+        return {}
+    return {
+        key: value
+        for key, value in values.items()
+        if _CODE.fullmatch(key)
+        and type(value) in (int, float)
+        and 0 <= value <= 10**9
+    }
+
+
+def _model_calls(values: object):
+    if not isinstance(values, dict):
+        return {}
+    return {
+        role: metrics
+        for role, calls in values.items()
+        if _CODE.fullmatch(role) and (metrics := _measurements(calls))
+    }
+
+
 def _summary(row: dict):
     # Never copy a whole record. Search events may have raw text and
     # access records may contain an address or a browser fingerprint.
@@ -37,13 +59,11 @@ def _summary(row: dict):
     upstream = row.get("upstream_request_id")
     if isinstance(upstream, str) and _ID.fullmatch(upstream):
         result["upstream_request_id"] = upstream
-    duration = row.get("duration_ms")
-    if (
-        isinstance(duration, (float, int))
-        and not isinstance(duration, bool)
-        and 0 <= duration <= 10**9
-    ):
-        result["duration_ms"] = duration
+    result.update(_measurements({"duration_ms": row.get("duration_ms")}))
+    if timing := _measurements(row.get("timing_ms")):
+        result["timing_ms"] = timing
+    if models := _model_calls(row.get("model_calls")):
+        result["model_calls"] = models
     if row.get("source") in ("api", "bff"):
         result["source"] = row["source"]
     return result
