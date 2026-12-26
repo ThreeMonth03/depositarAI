@@ -30,6 +30,7 @@ import {
 } from "./search-help";
 import {
   progressPhase,
+  RetryCountdown,
   SearchProgress,
   useRetryCountdown,
 } from "./search-progress";
@@ -371,20 +372,6 @@ function SearchNotice(props: NoticeProps) {
   );
 }
 
-function RetryCountdown({ left }: { left: number }) {
-  const m = useMessages();
-  return (
-    <>
-      <p className="retry-countdown" aria-hidden="true">
-        {left > 0 ? m.retryLater(left) : m.retryNow}
-      </p>
-      <span className="sr-only" aria-live="polite">
-        {left === 0 && m.retryNow}
-      </span>
-    </>
-  );
-}
-
 function ResetActions({
   notice,
   resetButton,
@@ -479,6 +466,7 @@ function SearchApp() {
     searchInstead,
     agent,
     setAgent,
+    filterWaiting,
     editConditions,
     retryOverview,
     expiring,
@@ -641,7 +629,12 @@ function SearchApp() {
     );
   }
 
+  function announceHelp() {
+    return !!(!isRunning && help?.isNew && (help.reply || notice));
+  }
+
   function transcript() {
+    const transcriptDisabled = composerDisabled || filterWaiting;
     return (
       <Transcript
         literal={words.literal}
@@ -652,9 +645,9 @@ function SearchApp() {
         progress={progress}
         phase={phase}
         helpReply={help?.reply}
-        announceHelp={!!(!isRunning && help?.isNew && (help.reply || notice))}
+        announceHelp={announceHelp()}
         conditionNotice={showConditionAccess ? accessNotice : undefined}
-        disabled={composerDisabled}
+        disabled={transcriptDisabled}
         fillQuery={(text) => {
           fillQuery(editQuestion(text));
         }}

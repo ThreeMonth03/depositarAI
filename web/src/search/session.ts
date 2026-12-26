@@ -27,6 +27,7 @@ import {
 } from "../api/turn";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
+import { useRetryCountdown } from "../search-progress";
 import { useAccess } from "./access";
 import type {
   Attempt,
@@ -122,6 +123,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const { messages, versions, clock, opened, epoch } = history.conversation;
   const { trace, recording, changeMessages } = history;
   const [feedback, setNotice] = useState<Notice | null>(null);
+  const [filterUntil, setFilterUntil] = useState<number | null>(null);
+  const filterWaiting = useRetryCountdown(filterUntil) > 0;
   const [reload, setReload] = useState(() => readReload());
   const hidden = useRef(false);
   const [draft, setDraft] = useState<{ text: string; clear?: string } | null>(
@@ -190,6 +193,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     traceStatus: TraceStatus | null = null,
     saved?: typeof reload,
   ) {
+    setFilterUntil(null);
     history.clear(traceStatus);
     check.end();
     setDraft(null);
@@ -414,24 +418,29 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   function canSend(message: NewAttempt) {
     if (endIfDue(message.edit ? undefined : message)) return false;
+    // An edit sends its ID or values. Its label stays in the transcript.
+    if (!message.edit && queryTooLong(message.text)) {
+      setError((m) => m.queryLength(MAX_QUERY_LENGTH));
+      return false;
+    }
+
     return !!history.current() || !(message.edit || message.searchAnyway);
+  }
+
+  function canSubmit() {
+    return !isBusy() && !disabled;
   }
 
   async function submit(
     query: LocalizedText,
     options: AttemptOptions = { agent },
-    onReject?: (message: LocalizedText) => boolean,
+    onReject?: (message: LocalizedText, until?: number | null) => boolean,
   ): Promise<false | undefined> {
     const text = localize(query);
-    if (isBusy() || disabled || !text) return undefined;
+    if (!text || !canSubmit()) return undefined;
+    if (options.edit && filterWaiting) return false;
     const message = newAttempt(text, messages, options);
     if (!canSend(message)) return undefined;
-    // An edit sends its ID or values. Its label stays in the transcript.
-    if (!message.edit && queryTooLong(text)) {
-      setError((m) => m.queryLength(MAX_QUERY_LENGTH));
-      return undefined;
-    }
-
     const turn = beginAttempt(query, message);
     try {
       await deliver(turn);
@@ -593,10 +602,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   function stoppedFailure(attempt: Attempt, error: unknown) {
     if (!requiredReset || offerRefresh(attempt, error)) return;
     const { message } = classifySearchError(error);
-    const reset = isSessionChanged(error)
+    const actions = isSessionChanged(error)
       ? { restart: requiredReset.restart }
       : requiredReset;
-    setNotice({ message, tone: "error", reset });
+    setNotice({ message, tone: "error", reset: actions });
   }
 
   function applyStopped(
@@ -655,7 +664,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   function applyFailure(
     attempt: Attempt,
     err: unknown,
-    onReject?: (message: LocalizedText) => boolean,
+    onReject?: (message: LocalizedText, until?: number | null) => boolean,
   ): false | undefined {
     const current = attempt.session;
     if (current)
@@ -672,14 +681,23 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       messages.some((item) => item.result?.search?.cards.length),
     );
     const action = offerRecovery(attempt, err, recovery);
-    if (err instanceof ApiError && onReject?.(message)) {
-      // A stale condition ID still requires a new search.
-      if (recovery === "reset")
-        setNotice({ message, tone: "error", ...action });
+    if (err instanceof ApiError && onReject?.(message, action.retry?.until)) {
+      removeRefusedEdit(attempt, action, message);
       return false;
     }
     showFailure(attempt, err, message, action);
     return undefined;
+  }
+
+  function removeRefusedEdit(
+    attempt: Attempt,
+    action: ReturnType<typeof offerRecovery>,
+    message: LocalizedText,
+  ) {
+    if (action.retry?.until) setFilterUntil(action.retry.until);
+    changeMessages((prev) => prev.filter(({ id }) => id !== attempt.id));
+    // A stale condition ID still requires a new search.
+    if (action.reset) setNotice({ message, tone: "error", ...action });
   }
 
   function showFailure(
@@ -777,6 +795,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     retryOverview: history.retryOverview,
     canExportSnapshot: history.canExportSnapshot,
     disabled,
+    filterWaiting,
     isRunning,
     drafting: work.drafting,
     alternate,
@@ -822,7 +841,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     editConditions: (
       edit: ConditionEdit,
       label: LocalizedText,
-      onReject?: (message: LocalizedText) => boolean,
+      onReject?: (message: LocalizedText, until?: number | null) => boolean,
     ) => submit(label, { edit, agent }, onReject),
   };
 }

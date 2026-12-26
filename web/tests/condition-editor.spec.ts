@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
-import { activeAlert, anonymousAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
 import { pressEnter, searchEnded } from "./ask";
 import {
   apply,
@@ -516,6 +516,45 @@ test("load more is offered once when an expanded search still returns ten", asyn
     String(expanded.result.search!.relevant_count),
   );
   await expect(more).toHaveCount(0);
+});
+
+test("a refused filter stays editable and waits before retrying", async ({
+  page,
+}) => {
+  await pauseClock(page);
+  await firstSearch(page);
+  const edits: ConditionEdit[] = [];
+  await page.route("**/api/turn", (route) => {
+    edits.push(route.request().postDataJSON().edit);
+    return edits.length > 1
+      ? route.continue()
+      : route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "80" },
+          json: { error: { code: "rate_limited" } },
+        });
+  });
+  await openList(page, "時間");
+  const form = toolbar(page).getByRole("form");
+  await form.getByLabel("起始年份").selectOption("2024");
+  const submit = byName(page, "套用");
+  await submit.click();
+  const retry = form.getByRole("button", { name: "重試這次搜尋" });
+  await expect(form.locator(".retry-countdown")).toContainText("80");
+  await expect(retry).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(page.locator(".message.user")).toHaveCount(1);
+  await page.clock.runFor(79_000);
+  await expect(submit).toBeDisabled();
+  await expect(retry).toBeDisabled();
+  expect(edits).toHaveLength(1);
+  await page.clock.runFor(1000);
+  await expect(submit).toBeEnabled();
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(form).toHaveCount(0);
+  expect(edits).toEqual([edits[0], edits[0]]);
+  await expect(page.locator(".message.user")).toHaveCount(2);
 });
 
 for (const move of [false, true]) {

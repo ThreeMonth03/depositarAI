@@ -90,6 +90,20 @@ export function SearchProgress({
   );
 }
 
+export function RetryCountdown({ left }: { left: number }) {
+  const m = useMessages();
+  return (
+    <>
+      <p className="retry-countdown" aria-hidden="true">
+        {left > 0 ? m.retryLater(left) : m.retryNow}
+      </p>
+      <span className="sr-only" aria-live="polite">
+        {left === 0 && m.retryNow}
+      </span>
+    </>
+  );
+}
+
 /** Use the same clock for the countdown and the retry button. */
 export function useRetryCountdown(until?: number | null) {
   const [now, setNow] = useState(Date.now);
