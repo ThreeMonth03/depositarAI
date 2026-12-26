@@ -30,6 +30,7 @@ from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
     OLDEST_VERSION,
+    PLACE_CHOICES_VERSION,
     SUPPORTED_CONTRACTS,
     TURN_LOCALE_VERSION,
 )
@@ -454,11 +455,51 @@ def test_requests_reach_the_frozen_reader(version):
             if version == CONVERSATION_CONTRACT_VERSION:
                 assert data == original
             if (
+                version < PLACE_CHOICES_VERSION
+                and original.get("edit", {}).get("value", {}).get("group")
+                == "place_choice"
+            ):
+                assert data["edit"] == {"op": "repeat"}
+                assert data["state"]["place"] == "county:10002"
+                assert data["state"]["place_source"] == "text"
+                assert data["state"]["topic"] == "Rivers"
+            if (
                 version == OLDEST_VERSION
                 and original.get("edit", {}).get("op") == "restore"
             ):
                 assert data["state"]["topic"] == "Rain"
                 assert data["retrieval_text"]["query"] == "Rain"
+
+
+def test_earlier_topics_alone_need_the_contract_lookup():
+    upstream = Upstream(SETTINGS)
+    payload = {"query": "Rain", "earlier_topics": ["Water"]}
+    with patch.object(
+        upstream,
+        "_version",
+        return_value={"conversation_contract_version": 32},
+    ):
+        old = asyncio.run(upstream._turn_payload(payload))
+    assert old == {"query": "Rain"}
+    assert payload["earlier_topics"] == ["Water"]
+
+
+def test_oldest_card_status_uses_only_the_remaining_conditions():
+    reply = next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse) and item.state.file_access
+    )
+    card = reply.search.cards[0]
+    card.condition_status = "unknown"
+    card.condition_parts = {"file_access": "unknown"}
+    old = _sent(reply, OLDEST_VERSION)["search"]["cards"][0]
+    assert old["condition_status"] == "not_checked"
+    assert old["condition_parts"] == {}
+    card.condition_parts = {"formats": "match", "file_access": "unknown"}
+    old = _sent(reply, OLDEST_VERSION)["search"]["cards"][0]
+    assert old["condition_status"] == "match"
+    assert old["condition_parts"] == {"formats": "match"}
 
 
 def test_an_old_api_cannot_silently_drop_a_file_access_filter():

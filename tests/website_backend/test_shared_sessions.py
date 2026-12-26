@@ -387,6 +387,18 @@ class SessionSchemaTests(unittest.TestCase):
         labels = session.previous_turn()["earlier_topics"]
         self.assertNotIn("all datasets", labels)
 
+    def test_a_version_prefix_can_also_be_a_saved_label(self):
+        session = Session(0)
+        prefix = "水" * 128
+        suffix = "河" * 64
+        for topic in (prefix + "甲" + suffix, prefix + "乙" + suffix):
+            session.advance_turn()
+            session.state = SearchState(topic=topic)
+            session.remember_search()
+        session.state = SearchState(topic=("1. " + prefix)[:128])
+        labels = session.previous_turn()["earlier_topics"]
+        self.assertEqual(labels[1], (".1. " + prefix)[:128])
+
     def test_memory_and_redis_keep_their_own_owner_formats(self):
         session = Session(0, owner="guest:" + "a" * 64)
         session.state = SearchState(topic="water")

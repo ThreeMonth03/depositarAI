@@ -9,8 +9,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation import translation
+from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.execute.search import TRANSLATION_DEADLINE_S
+from depositarai.api.conversation.message import Judged, MessageReading
+from depositarai.api.conversation.planning import CountCatalog, PlannerDecision
+from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
@@ -268,6 +272,28 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIsNotNone(result.search)
         self.assertNotIn("conversation_translate", result.timing_ms)
         self.assertEqual(["retrieve"], [op for op, *_ in self.backend.calls])
+
+    def test_a_site_step_can_supply_a_count_without_an_answer_model(self):
+        request = TurnRequest(query="How many air quality datasets?")
+        turn = TurnContext(
+            replace(
+                self.engine.settings, literal_search=True, rerank_enabled=False
+            ),
+            self.backend,
+            self.engine.search,
+            request,
+            "test",
+            arrived=0,
+            started=0,
+        )
+        read = MessageReading(request.state, (), False)
+        decision = PlannerDecision(
+            Judged(read, ("count",)), Reply(kind="count", topic="air quality")
+        )
+        _, reply = asyncio.run(CountCatalog().run(turn, decision))
+        self.assertEqual(reply.reason, "catalog_count")
+        self.assertIn("air quality", reply.message)
+        self.assertEqual(self.backend.calls, [])
 
     def test_count_waits_for_the_search_slot_before_translating(self):
         self.backend.plan = {"kind": "count", "topic": "air quality"}
