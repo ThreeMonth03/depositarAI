@@ -25,7 +25,7 @@ GUIDE = ROOT / "docs/guide/operations/alarms.md"
 EVERY_RULE = (
     "--set",
     "productNamespace=fixture-product,scrapeWithdrawals=true,"
-    "grafana.provisionAbuseAlerts=true,imageFilesystem.claimName=fixture,"
+    "grafana.provisionAbuseAlerts=true,"
     "productHealth.secretNames={fixture-tls},scrapeK3sCertificates=true",
 )
 WITH_SECRET = ("--set-string", f"grafana.healthchecks.secret={SECRET}")
@@ -147,6 +147,24 @@ class NotificationTests(unittest.TestCase):
                 # The address of a check takes nothing else.
                 self.assertRegex(rule["uid"], r"^[a-z0-9-]+$")
                 self.assertIn("runbook_url", rule["annotations"])
+
+    def test_healthchecks_fits_a_free_account(self):
+        files = self.provisioned(self.objects(*WITH_SECRET))
+        rules = sum(
+            len(group["rules"])
+            for file in files.values()
+            for group in file.get("groups", [])
+        )
+        # The sign of life is a rule. Grafana's Test button has no rule.
+        outside = GUIDE.with_name("open-to-visitors.md").read_text()
+        checks = re.findall(r"^\| `depositar-[\w-]+` \|", outside, re.M)
+        self.assertTrue(checks)
+        self.assertLessEqual(
+            rules + 1 + len(checks),
+            20,
+            "Retire a check or require a larger plan. Update both pages "
+            "of alarms-by-e-mail.md.",
+        )
 
     def test_each_rule_runs_again_before_its_message_goes_out(self):
         # After a restart of Prometheus, the first run of a rule can fail.

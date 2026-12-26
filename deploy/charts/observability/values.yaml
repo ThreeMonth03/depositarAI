@@ -10,9 +10,6 @@ productNamespace: ""
 scrapeWithdrawals: null
 # Read when the certificates of k3s end, and raise an alarm before.
 scrapeK3sCertificates: false
-# Pre-bound node-local claim on the image filesystem. Empty disables collection.
-imageFilesystem:
-  claimName: ""
 # With collectLogs, set these from the private k3s Kubernetes Service EndpointSlice.
 apiServer:
   address: ""

@@ -728,69 +728,33 @@ class ChartTests(unittest.TestCase):
         test = command("promtool", "test", "rules", str(path))
         self.assertEqual(test.returncode, 0, test.stdout + test.stderr)
 
-    def test_image_filesystem_mount_and_scrape_stay_inside_metrics_pod(self):
-        baseline = render()
-        enabled = render("--set", "imageFilesystem.claimName=fixture-imagefs")
-        self.assertEqual(baseline.returncode, 0, baseline.stderr)
-        self.assertEqual(enabled.returncode, 0, enabled.stderr)
-        items = list(kubernetes_yaml.objects(enabled.stdout))
-        schema = CHART / "schemas/{{.ResourceKind}}{{.KindSuffix}}.json"
-        schema_check = command(
-            KUBECONFORM,
-            "-strict",
-            "-schema-location",
-            str(schema),
-            input=enabled.stdout,
+    def test_old_image_claim_is_refused(self):
+        for claim in ("fixture-imagefs", ""):
+            result = render("--set", f"imageFilesystem.claimName={claim}")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("imageFilesystem", result.stderr)
+
+    def test_grafana_deletes_the_old_rules_from_its_database(self):
+        result = render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        items = list(kubernetes_yaml.objects(result.stdout))
+        _, grafana = workload(items, "grafana")
+        folder = "/etc/grafana/provisioning/alerting/"
+        (mount,) = (
+            m
+            for m in grafana["volumeMounts"]
+            if m["mountPath"] == folder + "retired-rules.yaml"
         )
-        self.assertEqual(schema_check.returncode, 0, schema_check.stderr)
-        network_kinds = {"NetworkPolicy", "Role", "RoleBinding", "Service"}
+        retired = yaml.safe_load(chart_files(items)[mount["subPath"]])
         self.assertEqual(
-            [obj for obj in items if obj["kind"] in network_kinds],
+            retired["deleteRules"],
             [
-                obj
-                for obj in kubernetes_yaml.objects(baseline.stdout)
-                if obj["kind"] in network_kinds
+                {"orgId": 1, "uid": "depositar-image-filesystem-warning"},
+                {"orgId": 1, "uid": "depositar-image-filesystem-critical"},
             ],
         )
-        pod, prometheus = workload(items, "metrics")
-        self.assertFalse(pod["automountServiceAccountToken"])
-        (probe,) = [
-            container
-            for container in pod["containers"]
-            if container["name"] == "image-filesystem"
-        ]
-        (mount,) = [
-            mount
-            for mount in probe["volumeMounts"]
-            if mount["name"] == "image-filesystem"
-        ]
-        self.assertTrue(mount["readOnly"])
-        self.assertEqual(mount["recursiveReadOnly"], "Enabled")
-        self.assertEqual(
-            probe["securityContext"]["capabilities"], {"drop": ["ALL"]}
-        )
-        (volume,) = [v for v in pod["volumes"] if v["name"] == mount["name"]]
-        self.assertEqual(
-            volume["persistentVolumeClaim"],
-            {"claimName": "fixture-imagefs", "readOnly": True},
-        )
-        config = runtime_config(
-            self,
-            items,
-            pod,
-            prometheus,
-            "--config.file",
-            "--storage.tsdb.path=/data",
-        )
-        (job,) = [
-            job
-            for job in config["scrape_configs"]
-            if job["job_name"] == "k3s-image-filesystem"
-        ]
-        self.assertEqual(
-            job["static_configs"], [{"targets": ["127.0.0.1:9808"]}]
-        )
-        self.assertNotIn("k3s-image-filesystem", baseline.stdout)
+        self.assertNotIn("k3s-image-filesystem", result.stdout)
+        self.assertNotIn("image-filesystem.py", result.stdout)
 
     def test_country_collection_restarts_only_the_collector(self):
         def items(*options):
@@ -1339,7 +1303,13 @@ class MetricsOnlyTests(unittest.TestCase):
             if obj["kind"] == "ConfigMap"
         )
         self.assertEqual(
-            set(files), {"disk.py", "prometheus.yaml", "datasources.yaml"}
+            set(files),
+            {
+                "disk.py",
+                "prometheus.yaml",
+                "datasources.yaml",
+                "retired-rules.yaml",
+            },
         )
         self.assertEqual(
             {

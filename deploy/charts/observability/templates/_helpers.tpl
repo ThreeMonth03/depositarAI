@@ -49,12 +49,8 @@ app.kubernetes.io/instance: {{ . | quote -}}
 {{- if and (include "observability.scrapeWithdrawals" .) .Values.grafana.alertRulesConfigMap -}}
   {{- fail "scrapeWithdrawals requires the bundled Grafana rule mount" -}}
 {{- end -}}
-{{- $imageClaim := .Values.imageFilesystem.claimName -}}
-{{- if or (not (kindIs "string" $imageClaim)) (and $imageClaim (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" (toString $imageClaim)))) -}}
-  {{- fail "imageFilesystem.claimName must be empty or a DNS label" -}}
-{{- end -}}
-{{- if and $imageClaim .Values.grafana.alertRulesConfigMap -}}
-  {{- fail "imageFilesystem.claimName requires the bundled Grafana rule mount" -}}
+{{- if hasKey .Values "imageFilesystem" -}}
+  {{- fail "Remove imageFilesystem and set up the depositar-disk timer" -}}
 {{- end -}}
 {{- if not (kindIs "bool" .Values.grafana.provisionAbuseAlerts) -}}
   {{- fail "grafana.provisionAbuseAlerts must be a boolean" -}}
