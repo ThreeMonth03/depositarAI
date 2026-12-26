@@ -4,10 +4,11 @@ import argparse
 import json
 import re
 import sys
-from datetime import UTC, date, datetime
+from datetime import date, datetime, timezone
 
+from depositarai.environment import trace_ttl_seconds
+from depositarai.limits import DEFAULT_TRACE_TTL
 from depositarai.serialization import strict_json
-from depositarai.website_backend.settings import trace_limits
 from depositarai.website_backend.visitor_data import (
     RecordSettings,
     read_features,
@@ -31,7 +32,7 @@ def _snapshot(namespace: str):
     return dict(
         commit=commit,
         records=settings.public(raw),
-        retention_days=trace_limits(env).ttl_seconds / 86400,
+        retention_days=trace_ttl_seconds(env, DEFAULT_TRACE_TTL) / 86400,
         **read_features(env),
     )
 
@@ -41,7 +42,7 @@ def record(namespace: str):
         facts = _snapshot(namespace)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         facts = {"unknown": True}
-    entry = dict(facts, at=datetime.now(UTC).isoformat())
+    entry = dict(facts, at=datetime.now(timezone.utc).isoformat())
     print(json.dumps({"visitor_data": entry}), flush=True)
     return int("unknown" in facts)
 

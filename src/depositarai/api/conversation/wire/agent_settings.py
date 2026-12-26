@@ -22,6 +22,7 @@ from pydantic import (
 )
 
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.environment import ONE_LINE, OWN
 from depositarai.transport.http import is_address
 
 # The site's own search. No agent can have this name.
@@ -29,13 +30,6 @@ SEARCH = "search"
 # The site's own tool. The settings can only use it.
 CATALOG_SEARCH = "catalog_search"
 MAX_TOOL_SECONDS = 30
-# The provider of a service that the operator of the site runs.
-OWN = "own"
-# One line without control characters, and without a space at either end.
-ONE_LINE = re.compile(
-    r"[^\x00-\x20\x7f-\x9f]"
-    r"(?:[^\x00-\x1f\x7f-\x9f]{0,118}[^\x00-\x20\x7f-\x9f])?"
-)
 # The names that the chart accepts.
 SECRET = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
 # For these, the chart opens the network to nothing else.

@@ -1,8 +1,17 @@
 """Check settings, and say which value is wrong without repeating text."""
 
 import re
+from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any
+
+# The provider of a service that the operator of the site runs.
+OWN = "own"
+# One line without control characters, and without a space at either end.
+ONE_LINE = re.compile(
+    r"[^\x00-\x20\x7f-\x9f]"
+    r"(?:[^\x00-\x1f\x7f-\x9f]{0,118}[^\x00-\x20\x7f-\x9f])?"
+)
 
 
 def number(text: str) -> Any:
@@ -21,3 +30,12 @@ def number_fault(value: Any, low: int, high: int):
     # A text can be a secret that somebody put into the wrong variable.
     found = {int: value, str: "text"}.get(type(value), "another type")
     return f"expected a whole number from {low} to {high}, found {found}"
+
+
+def trace_ttl_seconds(environment: Mapping[str, str], default: int):
+    """Read the retention set on the website for the release journal."""
+    raw = environment.get("WEB_TRACE_TTL_SECONDS")
+    value = number(raw) if raw is not None else default
+    if fault := number_fault(value, 1, 1073741824):
+        raise ValueError(f"ttl_seconds (WEB_TRACE_TTL_SECONDS): {fault}")
+    return value

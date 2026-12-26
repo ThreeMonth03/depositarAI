@@ -10,7 +10,7 @@ from depositarai.api.conversation.wire.agent_settings import (
     ExtensionSettings,
     read_settings,
 )
-from depositarai.environment import number
+from depositarai.environment import number, trace_ttl_seconds
 from depositarai.trace.limits import TraceLimits
 
 from .origin import validate_origin
@@ -137,8 +137,12 @@ class WebSettings:
 
 
 def trace_limits(environment: Mapping[str, str]):
-    values = {}
+    values = {
+        "ttl_seconds": trace_ttl_seconds(environment, TraceLimits.ttl_seconds)
+    }
     for item in fields(TraceLimits):
+        if item.name == "ttl_seconds":
+            continue
         raw = environment.get("WEB_TRACE_" + item.name.upper())
         if raw is not None:
             value = number(raw)
