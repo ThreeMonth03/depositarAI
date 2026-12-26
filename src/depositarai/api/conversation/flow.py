@@ -170,13 +170,17 @@ def prepare(
     begin = 1 if start else 2
     steps: dict[str, PlacedPiece[_Turn]] = {}
     mistakes: list[str] = []
+    links = {}
+    if start is None:
+        with collect_mistakes("row 1", mistakes):
+            links = _entry_links(rows[0])
     for index, row in enumerate(rows[begin - 1 :], begin):
         with collect_mistakes(f"row {index}", mistakes):
             _row(row, steps, base)
     if mistakes:
         raise SettingsError(*mistakes)
     if start is None:
-        _entries(steps, rows[0])
+        _entries(steps, links)
     elif next(iter(steps.values())).piece.Input is not start:
         raise SettingsError(
             f"row 1: class: start with Input = {start.__name__}"
@@ -196,17 +200,14 @@ def _entry_links(row: object):
                     if isinstance(key, str) and key.isidentifier()
                     else "key"
                 )
-                raise SettingsError(f"row 1: {name}: use only entry")
+                raise SettingsError(f"{name}: use only entry")
     links = row.get("entry") if isinstance(row, dict) else None
     if not isinstance(links, dict) or links.keys() != _ENTRIES.keys():
-        raise SettingsError(
-            "row 1: begin with entry: {message: STEP, edit: STEP}"
-        )
+        raise SettingsError("begin with entry: {message: STEP, edit: STEP}")
     return links
 
 
-def _entries(steps: dict[str, PlacedPiece], row: object):
-    links = _entry_links(row)
+def _entries(steps: dict[str, PlacedPiece], links: Mapping[str, Any]):
     for port, kind in _ENTRIES.items():
         name = links[port]
         if (

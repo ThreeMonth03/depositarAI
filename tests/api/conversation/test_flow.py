@@ -142,6 +142,22 @@ def test_only_entry_belongs_in_the_first_row(tmp_path, name, key):
     assert "EXAMPLE_PRIVATE_TEXT" not in str(caught.value)
 
 
+def test_old_flow_reports_entry_and_moved_class_together(tmp_path):
+    plan = rows()
+    plan[0] = {
+        "id": "dispatch",
+        "class": "depositarai.api.conversation.message.Dispatch",
+        "next": plan[0]["entry"],
+    }
+    plan[-1]["class"] = "depositarai.api.conversation.engine.PlainSearch"
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+    with pytest.raises(SettingsError) as error:
+        site_engine(tmp_path)
+    first, last = error.value.mistakes
+    assert "row 1:" in first and "entry" in first
+    assert f"row {len(plan)}:" in last and "ImportError" in last
+
+
 def test_step_for_the_wrong_list_fails_at_start():
     plan = rows()
     plan[1]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"
