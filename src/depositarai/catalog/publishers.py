@@ -141,9 +141,10 @@ def publisher_names(
         if len(labels) != 1 or len(ids) != 1 or "" in ids:
             continue
         (label,) = labels
-        if name == publisher_key(label) or _usable(name, topics):
+        is_title = name == publisher_key(label)
+        if is_title or _usable(name, topics):
             names[name] = (label,)
-            if name != publisher_key(label):
+            if not is_title:
                 additional.update(ids)
     return PublisherNames(MappingProxyType(names), len(additional), collisions)
 
