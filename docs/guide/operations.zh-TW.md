@@ -31,7 +31,7 @@ python3 scripts/depositarai.py site
 | 發行 | 將新版程式部署到網站，英文稱為 release。發行由 Helm 執行。Helm 會保留最近十個版本，稱為 revision。 |
 | 站台鎖 | 主機上的一個檔案，英文稱為 site lease。只有持有站台鎖的人可以變更網站。 |
 | Healthchecks | 外部服務，會在發生問題時寄信通知你。前置機器、主機和 Grafana 都向它回報狀態。 |
-| Grafana | 從網站內部監看搜尋、憑證和磁碟的程式。 |
+| Grafana | 從網站內部監看搜尋、模型和憑證的程式。 |
 
 各部分的作用詳見[運作方式](architecture.zh-TW.md)。
 
@@ -241,15 +241,16 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 | **立即處理** | [Search workload has unready…](operations/alarms.zh-TW.md#search-workload-has-unready-or-missing-pods) | 搜尋所需的程式尚未就緒。如果程式剛重新啟動，幾分鐘內會自行恢復。 |
 | **立即處理** | [Half or more of edge turn responses…](operations/alarms.zh-TW.md#half-or-more-of-edge-turn-responses-are-5xx) | 至少一半的搜尋回應是伺服器錯誤（5xx）。其他類型的失敗不計入。 |
 | **立即處理** | [Many searches show only plain results](operations/alarms.zh-TW.md#many-searches-show-only-plain-results) | 半小時內，至少有三次搜尋未能使用回答模型，而且占需要該模型的搜尋一半以上。模型可能停止回應，也可能是同時搜尋的人數過多。 |
+| **立即處理** | [Model call overdue or completion uncertain](operations/alarms.zh-TW.md#model-call-overdue-or-completion-uncertain) | 模型呼叫逾時，或有兩次呼叫可能仍在執行。 |
+| **當天處理** | [Model missing from GPU](operations/alarms.zh-TW.md#model-missing-from-gpu) | 請確認模型有多少載入 GPU，並檢查上下文長度。 |
 | **當天處理** | [Log collection interrupted](operations/alarms.zh-TW.md#log-collection-interrupted) | 紀錄收集程式或兩個紀錄儲存服務之一，已有五分鐘沒有運作或找不到。 |
 | **當天處理** | [Grafana](operations/alarms.zh-TW.md#grafana) | 已有 15 分鐘沒有收到 Grafana 的回報。修復之前，Grafana 的告警都不會寄出，因此須自行查看網站是否正常。 |
 | **當天處理** | [Dataset visibility check stale](operations/alarms.zh-TW.md#dataset-visibility-check-stale) | 已有三小時沒有檢查哪些資料集不再公開。 |
 | **當天處理** | [`depositar-k3s-refresh`](operations/alarms.zh-TW.md#depositar-k3s-refresh) | 最近一次每晚更新失敗、暫停等待確認、延遲或沒有執行，或是已有 50 小時沒有成功。須在下一次每晚更新於臺灣時間凌晨 3:30 開始之前查看。 |
-| **當天處理** | [`depositar-disk`](operations/alarms.zh-TW.md#depositar-disk) | 網站使用的磁碟快滿了，或主機無法檢查磁碟。 |
+| **視情況** | [`depositar-disk`](operations/alarms.zh-TW.md#depositar-disk) | 如果磁碟快滿了，或主機無法檢查磁碟，請在當天處理。如果所有代碼都以 `_warning` 結尾，請在幾天內處理。 |
 | **當天處理** | [Product certificate source unreadable](operations/alarms.zh-TW.md#product-certificate-source-unreadable) | 請檢查信中所列的 Secret 或入口。 |
 | **視情況** | [Product certificate expires…](operations/alarms.zh-TW.md#product-certificate-expires-within-30-days) | 網站的憑證即將到期。剩 30 天時，在兩週內處理。剩 7 天時，當天處理。從剩 14 天開始，就無法發行，每晚更新也會停止。 |
 | **視情況** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | k3s 本身的憑證即將到期。剩 90 天時，在幾週內安排一小時處理。剩 14 天時，在幾天內處理。到期後無法發行，每晚更新也會停止。更新或重新啟動 k3s 時，憑證會自動換新。 |
-| **視情況** | [k3s image filesystem…](operations/alarms.zh-TW.md#k3s-image-filesystem-at-75-percent) | 存放映像的磁碟空間不足。使用量達 75% 時，在幾天內處理。達 80% 時，當天處理，並且不要匯入映像或發行。 |
 | **視情況** | [Sustained public entry…](operations/alarms.zh-TW.md#sustained-public-entry-admission-rejections) | 請求過快或過多，入口已拒絕其中一部分，被拒絕的人需要自行重試。確認他們是否為真正的訪客。 |
 | **通常無須處理** | [Public entry abuse signal](operations/alarms.zh-TW.md#public-entry-abuse-signal) | 有人以異常的方式使用網站，入口已將這位訪客封鎖 10 分鐘。信中的 `rule` 說明異常的類型。 |
 
@@ -266,4 +267,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: e7293c68ffeb -->
+<!-- English: 9a2081d381ab -->

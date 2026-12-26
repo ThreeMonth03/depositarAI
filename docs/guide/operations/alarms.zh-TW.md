@@ -113,16 +113,18 @@ uptime --since                          # 在主機上：何時啟動
 
 ### depositar-disk
 
-**意思。** 網站使用的某個磁碟只剩 20% 或更少。`disk_index_blocks` 代表索引所在的磁碟空間不足。`disk_index_inodes` 代表即使還有空間，也無法再建立太多檔案。如果多個資料夾位於同一個磁碟，代碼只列出第一個。
+**意思。** 磁碟快滿了，或主機無法檢查磁碟。使用量達 80% 時，`disk_index_blocks` 表示索引所在的磁碟空間不足，`disk_index_inodes` 表示能再建立的檔案數量不多。如果多個資料夾共用一個磁碟，每種不足的情況只會列出第一個資料夾。
 
-**是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。
+**是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。如果所有代碼都以 `_warning` 結尾，你可以在幾天內處理。存放映像的磁碟使用量達 75% 時，檢查會回報 `disk_images_blocks_warning` 或 `disk_images_inodes_warning`。
 
 **首先，** 在主機上執行 `depositarai site`。`Disk` 這一行的代碼和[上方的檢查](#depositar-office-vm)使用 `check=disk` 時相同。代碼會指出是哪個資料夾：
 
 - `site`：`HEARTBEAT_STORAGE` 指定的資料夾，`index`、`sessions`、`quota` 和 `cache` 都在其中。
 - `k3s`：k3s 資料庫所在的資料夾。
-- `images`：存放映像的資料夾。請[清出空間](recovery.zh-TW.md#the-disk-with-the-images)。
+- `images`：存放映像的資料夾。
 - `status`：存放每晚更新結果的資料夾。
+
+**如果這個磁碟存放映像，** 請暫停匯入映像和發行，直到你[清出空間](recovery.zh-TW.md#the-disk-with-the-images)。如果代碼含有 `inodes`，請用 `df -i` 查看該資料夾所在的磁碟，找出存放大量小檔案的資料夾。
 
 **如果代碼以 `readonly` 結尾，** 請找出磁碟變成只能讀取的原因。常見的原因是磁碟損壞。
 
@@ -130,7 +132,7 @@ uptime --since                          # 在主機上：何時啟動
 
 **如果代碼是 `disk_config`，** 表示 `HEARTBEAT_STORAGE` 的路徑不正確。請填寫資料夾的完整路徑，不要使用符號連結。
 
-有兩種情況檢查不出來。網路資料夾會略過，請自行留意。主機重新開機後，如果有磁碟沒有掛載，留下的空資料夾看起來仍然正常。網站找不到索引就無法啟動，這時由 `check=website` 通知你。
+請自行監看網路資料夾。檢查會略過這些資料夾，如果映像存放在其中，就會回報 `disk_images_unavailable`。主機重新開機後，如果有磁碟沒有掛載，留下的空資料夾看起來仍然正常。網站找不到索引就無法啟動，這時由 `check=website` 通知你。
 
 <a id="read-both-checks"></a>
 
@@ -254,6 +256,22 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 **如果使用外部服務的模型**（`models.answer.address`），叢集中沒有這個 Pod。請查看該服務是否正常運作、金鑰是否仍然有效，以及使用額度是否已經用完。
 
+### Model call overdue or completion uncertain
+
+**意思。** 一次模型呼叫已超過時限 15 秒以上，或 API 在五分鐘內有兩次無法確認同一用途的模型呼叫是否已結束。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
+
+**首先，** 在 Grafana 查看 `role`，比較 `depositar_model_age_seconds` 和 `depositar_model_limit_seconds`，並查看 `depositar_model_unconfirmed_total` 是否增加。接著查看這個用途的模型伺服器紀錄。
+
+**如果仍未解決，** 請查看外部服務的狀態和使用額度。如果你使用本機模型，請[檢查它的 Pod](#search-workload-has-unready-or-missing-pods)，只有在模型停止回應時才重新啟動。
+
+### Model missing from GPU
+
+**意思。** Ollama 連續兩次無法確認本機的回答模型或主題模型已完整載入 GPU，且使用預期的上下文長度。
+
+**首先，** 在 `/api/ps` 中比較該模型的 `size_vram` 和 `size`，並檢查 `context_length`。回答模型應為 16384，主題模型應為 4096。
+
+**如果仍未解決，** 請[檢查 GPU 和記憶體](models.md#choose-the-card-or-the-cpu)（英文）。釋出 GPU 記憶體或調整模型使用的 GPU，再檢查一次。
+
 ## 可以稍後處理的告警
 
 k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）。
@@ -277,18 +295,6 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 **首先，** [查看哪些憑證即將到期](certificates.md#see-what-expires)，再[更換憑證](certificates.md#renew-a-certificate)。
 
 **如果仍未解決，** 代表監控仍在檢查舊的 Secret。請將新的 Secret 名稱寫入 `productHealth.secretNames`。
-
-### k3s image filesystem at 75 percent
-
-本節也適用於 80% 的告警。
-
-**意思。** 存放映像的磁碟即將用完。告警中的 `blocks` 代表空間不足，`inodes` 代表檔案數量過多。如果不處理，k3s 會刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。
-
-**是否緊急？** 達 75% 時，應在幾天內處理。達 80% 時，應在當天處理。處理完成之前，不要發行，也不要匯入映像。
-
-**首先，** 找出占用空間的內容，指令見[存放映像的磁碟](recovery.zh-TW.md#the-disk-with-the-images)。如果告警顯示 `inodes`，請找出存放大量小檔案的資料夾，並用 `df -i` 查看還能存放多少檔案。
-
-**如果仍未解決，** 代表磁碟太小，請將其他資料移到別的磁碟。
 
 ### Dataset visibility check stale
 
@@ -439,4 +445,8 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
+<<<<<<< HEAD
 <!-- English: f87469459b6f -->
+=======
+<!-- English: 113144e94b85 -->
+>>>>>>> c74f4c93 (Explain the single disk check and the change of alarms)

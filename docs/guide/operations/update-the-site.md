@@ -58,6 +58,9 @@ python3 scripts/depositarai.py install --check ~/my-site &&
   python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
+If you used `imageFilesystem`, [update the monitoring](alarms-by-e-mail.md#set-it-up) too.
+Afterwards, delete only the old probe's claim, retained volume and empty folder by hand.
+
 The [log timer](open-to-visitors.md#limit-the-logs-of-the-machine) covers only your site's
 namespace. To include monitoring in `metrics` and the Traefik ingress in `kube-system`, replace
 the `-path` test in `depositarai-k3s-expiry.service` with this group before installing it.
