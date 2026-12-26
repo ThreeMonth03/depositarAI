@@ -811,6 +811,30 @@ for (const locale of locales) {
       expect(await texts(name), name).toEqual(values);
   });
 
+  test(`an open page follows changes of provider in ${locale}`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const outside = { answer: "Example Models", scope: null };
+    let services: TracePolicy["ai_services"] = outside;
+    await page.route("**/trace-policy.json", (route) =>
+      route.fulfill({ json: { ...policy, ai_services: services } }),
+    );
+    await page.goto(`/privacy?lang=${locale}`);
+    const provider = page.getByText("Example Models").first();
+    await expect(provider).toBeAttached();
+    services = { answer: null, scope: null };
+    await page.clock.fastForward(60_000);
+    await expect(provider).toHaveCount(0);
+    services = outside;
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await expect(provider).toBeAttached();
+  });
+
   test(`a late answer still fills in the page in ${locale}`, async ({
     page,
   }) => {

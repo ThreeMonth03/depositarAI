@@ -11,7 +11,7 @@ import {
   isPublicTracePolicy,
 } from "../generated/public-validators.mjs";
 import site from "../generated/site";
-import { getSiteAddress, setSite } from "../locale";
+import { getSiteAddress } from "../locale";
 import { isMapArea } from "../map-area";
 import { fetchApi, request } from "./http";
 
@@ -120,16 +120,18 @@ export async function requestAccess(): Promise<Access> {
  */
 export const consentVersion = "search-trace-v4";
 
-export async function requestTracePolicy(): Promise<TracePolicy> {
+export async function requestTracePolicy(
+  signal: AbortSignal,
+): Promise<TracePolicy> {
   const value = await request<unknown>(
     "/trace-policy.json",
     undefined,
     undefined,
     "GET",
     10_000,
+    signal,
   );
   if (!isPublicTracePolicy(value)) throw new Error("invalid_trace_policy");
-  setSite(value.site);
   return value;
 }
 
