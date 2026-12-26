@@ -36,13 +36,34 @@ function wholeTerm(term: string) {
   return new RegExp(before + literal + after, "iu");
 }
 
-/** Prepare the topic once for all cards. Return UTF-16 slice offsets. */
-export function makeTopicHighlighter(topic: string | null) {
+function patternsFor(topic?: string | null) {
   const phrase = literalText(topic?.trim() ?? "");
-  const patterns = candidates(phrase)
+  return candidates(phrase)
     .filter((term) => worthMarking(term, term === phrase))
     .map(wholeTerm);
-  return (text: string) => {
+}
+
+type Span = { start: number; end: number };
+
+function originalSpan(
+  parts: Intl.Segments,
+  offsets: number[],
+  match: RegExpExecArray,
+) {
+  const first = parts.containing(offsets[match.index]);
+  const last = parts.containing(offsets[match.index + match[0].length - 1]);
+  if (!first || !last) return null;
+  return { start: first.index, end: last.index + last.segment.length };
+}
+
+/** Prepare both forms once. Even a partial topic match beats a translation. */
+export function makeTopicHighlighter(
+  topic: string | null,
+  translation?: string | null,
+) {
+  const patterns = [...patternsFor(topic), ...patternsFor(translation)];
+  return (text: string, visible?: (span: Span) => boolean) => {
+    if (!patterns.length) return null;
     const parts = graphemes(text);
     if (!parts) return null;
     // Compatibility forms can expand. Keep the original cluster for each
@@ -55,14 +76,9 @@ export function makeTopicHighlighter(topic: string | null) {
     }
     for (const pattern of patterns) {
       const match = pattern.exec(folded);
-      if (match) {
-        const first = parts.containing(offsets[match.index]);
-        const last = parts.containing(
-          offsets[match.index + match[0].length - 1],
-        );
-        if (!first || !last) return null;
-        return { start: first.index, end: last.index + last.segment.length };
-      }
+      if (!match) continue;
+      const span = originalSpan(parts, offsets, match);
+      if (span && (!visible || visible(span))) return span;
     }
     return null;
   };

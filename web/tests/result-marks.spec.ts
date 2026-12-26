@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { searchEnded } from "./ask";
@@ -8,6 +9,24 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+
+async function expectSameSize(card: Locator) {
+  await card.page().evaluate(() => document.fonts.ready.then(() => undefined));
+  const boxes = await card.evaluate((element) => {
+    const sizes = () =>
+      [...element.querySelectorAll(".card-title a, .excerpt")].map((node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return { width, height };
+      });
+    const marked = sizes();
+    for (const node of element.querySelectorAll("mark")) {
+      node.replaceWith(node.textContent ?? "");
+    }
+    element.normalize();
+    return { marked, plain: sizes() };
+  });
+  expect(boxes.marked).toEqual(boxes.plain);
+}
 
 test("cards use their own topic, preserve text and keep their size", async ({
   page,
@@ -58,20 +77,7 @@ test("cards use their own topic, preserve text and keep their size", async ({
   await expect(mark).toHaveCSS("text-decoration-line", "underline");
   await expect(mark).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const boxes = await card.evaluate((element) => {
-    const heights = () =>
-      [...element.querySelectorAll(".card-title, .excerpt")].map(
-        (node) => node.getBoundingClientRect().height,
-      );
-    const marked = heights();
-    for (const node of element.querySelectorAll("mark")) {
-      node.replaceWith(node.textContent ?? "");
-    }
-    element.normalize();
-    return { marked, plain: heights() };
-  });
-  expect(boxes.marked).toEqual(boxes.plain);
+  await expectSameSize(card);
 });
 
 test("excerpts use their own letters and the card's languages", async ({
@@ -117,4 +123,113 @@ test("a later search cannot mark an earlier result", async ({ page }) => {
   await searchEnded(page);
   await search(page, "rainfall");
   await expect(marks).toHaveText(["River", "rainfall"]);
+});
+
+function translatedResults(topic: string, translation: string, count = 1) {
+  const cards = sampleCards(count);
+  for (const card of cards) {
+    card.title = translation;
+    card.snippet = translation;
+    card.presentation = undefined;
+  }
+  const answer = results({ cards, relevant_count: count });
+  answer.state.topic = topic;
+  answer.search_words = {
+    your_words: topic,
+    translation,
+    also_looked_for: ["rainfall"],
+    preferred_place: ["Taipei"],
+    translation_unavailable: false,
+    missing_phrases: [],
+  };
+  return { answer, cards };
+}
+
+for (const { topic, translation, title, snippet, fragment, language } of [
+  {
+    topic: "river water quality",
+    translation: "河川水質",
+    title: "每月河川水質監測紀錄與各測站的採樣資料",
+    snippet: "湖泊水質監測。",
+    fragment: "水質",
+    language: "zho",
+  },
+  {
+    topic: "河川水質",
+    translation: "river water quality",
+    title: "Monthly river water quality measurements at each station",
+    snippet: "Water quality in lakes.",
+    fragment: "quality",
+    language: "eng",
+  },
+]) {
+  test(`the card marks the searched translation of ${topic}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const { answer, cards } = translatedResults(topic, translation, 2);
+    Object.assign(cards[0], { title, snippet, language: [language] });
+    Object.assign(cards[1], { title: "Taipei rainfall", snippet: "Taipei" });
+    await fixture(page, (route) => reply(route, answer));
+    await page.goto("/?lang=en");
+    await search(page, topic);
+
+    const card = page.locator(".result-card").first();
+    const link = card.locator(".card-title a");
+    await expect(link).toHaveAccessibleName(title);
+    await expect(link.locator("mark")).toHaveText(translation);
+    await expect(card.locator(".excerpt")).toHaveText(snippet);
+    await expect(card.locator(".excerpt mark")).toHaveText(fragment);
+    await expect(
+      page.locator(".result-card").last().locator("mark"),
+    ).toHaveCount(0);
+    await expectSameSize(card);
+  });
+}
+
+test("a hidden original word gives way to a visible translation", async ({
+  page,
+}) => {
+  const { answer, cards } = translatedResults(
+    "river water quality",
+    "河川水質",
+  );
+  cards[0].title = "河川水質 River";
+  cards[0].snippet = "河川水質\n" + "每月監測紀錄。".repeat(30) + "Quality";
+  await fixture(page, (route) => reply(route, answer));
+  await page.goto("/?lang=en");
+  await search(page);
+  const card = page.locator(".result-card").first();
+  await expect(card.locator(".card-title mark")).toHaveText("River");
+  const mark = card.locator(".excerpt mark");
+  await expect(mark).toHaveText("河川水質");
+  const toggle = card.locator(".description-toggle");
+  await toggle.click();
+  await expect(mark).toHaveText("Quality");
+  await toggle.click();
+  await expect(mark).toHaveText("河川水質");
+});
+
+test("earlier and expanded lists use the translation in their own reply", async ({
+  page,
+}) => {
+  const first = translatedResults("birds", "鳥類").answer;
+  const second = translatedResults("river", "河川", 10).answer;
+  const expanded = translatedResults("river", "河流", 11).answer;
+  await fixture(page, (route) => {
+    const { version, edit } = route.request().postDataJSON();
+    return reply(route, edit ? expanded : version ? second : first);
+  });
+  await page.goto("/?lang=en");
+  await search(page, "birds");
+  await searchEnded(page);
+  await search(page, "river");
+  const current = page.locator(".results").last();
+  await expect(current.locator(".card-title mark").first()).toHaveText("河川");
+  await current.getByRole("button", { name: "Load more results" }).click();
+  await expect(current.locator(".card-title mark")).toHaveCount(11);
+  await expect(current.locator(".card-title mark").last()).toHaveText("河流");
+  const earlier = page.locator("details.previous-results").first();
+  await earlier.locator("summary").first().click();
+  await expect(earlier.locator(".card-title mark")).toHaveText("鳥類");
 });

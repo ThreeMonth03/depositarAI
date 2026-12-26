@@ -1,5 +1,13 @@
 import type { ReactNode } from "react";
-import { createContext, Fragment, useContext, useId, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import type {
   Card,
@@ -330,12 +338,11 @@ function textLanguage(
 
 function MarkedText({
   text,
-  matchTopic,
+  span,
 }: {
   text: string;
-  matchTopic?: TopicHighlighter;
+  span: ReturnType<TopicHighlighter> | undefined;
 }) {
-  const span = matchTopic?.(text);
   if (!span) return <>{text}</>;
   return (
     <>
@@ -360,7 +367,7 @@ function CardTitle({
   const source = useSourceField("title");
   return title ? (
     <span lang={textLanguage(card, title)} {...source}>
-      <MarkedText {...{ matchTopic }} text={title} />
+      <MarkedText text={title} span={matchTopic?.(title)} />
     </span>
   ) : (
     datasetTitle(card.title, url, m)
@@ -484,6 +491,27 @@ function CardCoverage({
   );
 }
 
+// The clamp hides lines without removing their text. A match can cross
+// the text nodes on either side of the previous mark after a resize.
+function visibleMatch(excerpt: HTMLElement, start: number, end: number) {
+  const range = document.createRange();
+  const nodes = document.createTreeWalker(excerpt, NodeFilter.SHOW_TEXT);
+  let offset = 0;
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    const next = offset + (node.textContent ?? "").length;
+    if (start >= offset && start < next) range.setStart(node, start - offset);
+    if (end <= next) {
+      range.setEnd(node, end - offset);
+      const box = range.getBoundingClientRect();
+      return (
+        box.height > 0 && box.bottom <= excerpt.getBoundingClientRect().bottom
+      );
+    }
+    offset = next;
+  }
+  return false;
+}
+
 function CardDescription({
   card,
   matchTopic,
@@ -496,10 +524,32 @@ function CardDescription({
   const description = useId();
   const source = useSourceField("description");
   const lang = textLanguage(card, card.snippet);
+  const excerpt = useRef<HTMLParagraphElement>(null);
+  const clamped = !expanded && card.snippet.length > 120;
+  const [preview, setPreview] = useState(() => matchTopic(card.snippet));
+  useEffect(() => {
+    const element = excerpt.current;
+    if (!element || !clamped) return undefined;
+    const measure = () => {
+      setPreview(
+        matchTopic(card.snippet, ({ start, end }) =>
+          visibleMatch(element, start, end),
+        ),
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    document.fonts.addEventListener("loadingdone", measure);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", measure);
+    };
+  }, [card.snippet, clamped, matchTopic]);
+  const span = clamped ? preview : matchTopic(card.snippet);
   if (card.snippet.length <= 120)
     return card.snippet ? (
       <p className="excerpt" lang={lang} {...source}>
-        <MarkedText {...{ matchTopic }} text={card.snippet} />
+        <MarkedText text={card.snippet} span={span} />
       </p>
     ) : null;
   const action = card.snippet_truncated ? m.expandExcerpt : m.expandDescription;
@@ -507,11 +557,12 @@ function CardDescription({
     <>
       <p
         {...source}
+        ref={excerpt}
         id={description}
         className={expanded ? "excerpt" : "excerpt clamped"}
         lang={lang}
       >
-        <MarkedText {...{ matchTopic }} text={card.snippet} />
+        <MarkedText text={card.snippet} span={span} />
       </p>
       <button
         type="button"

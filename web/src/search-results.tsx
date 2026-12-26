@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Component, useEffect, useId, useRef, useState } from "react";
+import { Component, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type {
@@ -323,6 +323,7 @@ function ResultList({
   source,
   cards,
   topic,
+  words,
   sections,
   applied,
   report,
@@ -336,6 +337,7 @@ function ResultList({
 }: {
   cards: Card[];
   topic: string | null;
+  words: TurnResult["search_words"];
   sections: ResultSections;
   applied: AppliedConditions;
   report?: ReportInteraction;
@@ -352,7 +354,11 @@ function ResultList({
   const [selected, setSelected] = useState<number[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
   const { relevant } = sections;
-  const matchTopic = makeTopicHighlighter(topic);
+  const translation = words?.translation;
+  const matchTopic = useMemo(
+    () => makeTopicHighlighter(topic, translation),
+    [topic, translation],
+  );
   const selectable = canCompare && cards.length > 1;
 
   function toggle(index: number) {
@@ -939,6 +945,7 @@ export function Results({
         key={anchor}
         cards={cards}
         topic={topic}
+        words={result.search_words}
         sections={sections}
         applied={result.search.applied_conditions}
         report={report}
