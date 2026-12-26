@@ -95,28 +95,35 @@ class _Picture:
         """Draw one list of steps, with a thick line along the usual way."""
         title = f"<b>{self.say(_sentence(base))}</b> · {base.__name__}"
         self.lines.append(f'    subgraph {prefix}s["{title}"]')
+        usual = {}
+        while main in steps:
+            port, target = next(iter(steps[main].targets.items()))
+            usual[main] = port
+            main = target
         for file, names in _by_file(steps):
-            self.frame(file, prefix, {name: steps[name] for name in names})
+            self.frame(
+                file, prefix, {name: steps[name] for name in names}, usual
+            )
         self.lines.append("    end")
         self.styles.append(
             f"    style {prefix}s fill:#fbfbfd,stroke:#d2d2d7,color:#1d1d1f"
         )
         for name, step in steps.items():
             node = f"{prefix}_{name}"
-            usual = next(iter(step.targets)) if name == main else ""
-            if usual:
-                main = step.targets[usual]
-            arrows = _arrows(step)
+            first = usual.get(name)
+            arrows = _arrows(step, first)
             for port, target in arrows:
-                named = port != usual and len(arrows) > 1
+                named = len(arrows) > 1 and (port != first or target == "end")
                 self.arrow(
                     node,
                     end if target == "end" else f"{prefix}_{target}",
                     self.outcome(port) if named else "",
-                    thick=port == usual,
+                    thick=port == first,
                 )
 
-    def frame(self, file: Path, prefix: str, steps: Steps):
+    def frame(
+        self, file: Path, prefix: str, steps: Steps, usual: Mapping[str, str]
+    ):
         number, self.frames = self.frames, self.frames + 1
         dark, light = _COLORS[number % len(_COLORS)]
         package = Path(__file__).parent
@@ -127,9 +134,8 @@ class _Picture:
         self.lines.append(f'        subgraph file{number}["{title}"]')
         for name, step in steps.items():
             node = f"{prefix}_{name}"
-            self.lines.append(
-                f'            {node}["{self.box(step)}"]:::color{number}'
-            )
+            box = self.box(step, usual.get(name))
+            self.lines.append(f'            {node}["{box}"]:::color{number}')
             if ours:
                 link = _SOURCE + str(file.relative_to(package.parents[2]))
                 self.styles.append(f'    click {node} href "{link}" _blank')
@@ -139,12 +145,12 @@ class _Picture:
             f"    style file{number} fill:{light},stroke:{light},color:{dark}",
         ]
 
-    def box(self, step: PlacedPiece):
+    def box(self, step: PlacedPiece, usual: str | None):
         piece = step.piece
         lines = [f"<b>{type(piece).__name__}</b>"]
         if what := _sentence(type(piece)):
             lines.append(self.say(what))
-        drawn = {port for port, _ in _arrows(step)}
+        drawn = {port for port, _ in _arrows(step, usual)}
         lines += [
             self.say("Can end here: {}").format(self.outcome(port))
             for port in step.targets
@@ -159,8 +165,10 @@ class _Picture:
         return self.say(port.replace("_", " "))
 
 
-def _arrows(step: PlacedPiece):
-    """List the outcomes with an arrow. A box names its early ends instead."""
+def _arrows(step: PlacedPiece, usual: str | None):
+    """Keep an end on the usual path visible even beside continuing arrows."""
+    if usual and step.targets[usual] == "end":
+        return list(step.targets.items())
     later = [row for row in step.targets.items() if row[1] != "end"]
     return later or list(step.targets.items())
 

@@ -1297,6 +1297,28 @@ def _check_rejected_overview(monkeypatch, backend, request):
     assert not reply.sentences
 
 
+def test_previous_site_picture_follows_the_first_outcome(monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    site = site_engine(SITE_FLOW.parent / "previous_site").extensions
+    for words, refused in (
+        (None, "refused"),
+        (yaml.safe_load(CHINESE_WORDS.read_text()), "拒絕回答"),
+    ):
+        shown = picture(site.steps, site.summary, words)
+        assert "step_judge ==> step_plan" in shown
+        assert f"step_plan ==>|{refused}| reply" in shown
+        assert "step_plan -->" in shown
+        assert "step_apply ==>" not in shown
+
+
+def test_the_picture_follows_the_path_even_with_an_earlier_target_row():
+    site = extensions_from_environment()
+    steps = dict(reversed(site.steps.items()))
+    shown = picture(steps, site.summary)
+    assert "step_read ==> step_judge" in shown
+    assert "step_search ==> reply" in shown
+
+
 def test_the_picture_leads_from_a_message_to_the_summary():
     site = extensions_from_environment()
     shown = picture(site.steps, site.summary)
