@@ -1,4 +1,4 @@
-"""Report office VM certificate expiry and private key file metadata."""
+"""Report machine in front certificate expiry and private key file metadata."""
 
 from __future__ import annotations
 

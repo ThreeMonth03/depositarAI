@@ -166,7 +166,7 @@ spec:
   ingress:
     - from:
         - ipBlock:
-            cidr: {{ .Values.entry.proxy.vmCIDR | quote }}
+            cidr: {{ .Values.entry.proxy.frontMachineCIDR | quote }}
       ports:
         - {port: 8443, protocol: TCP}
 {{- end }}

@@ -468,7 +468,7 @@ doesn't need them.
   than 80% full. All images together have about 12 GB, and if one of them is missing on the node,
   there must be room for all of them below these 80%.
 - If the registry answers 403, the package isn't public or doesn't exist yet.
-- The release checks no signature for `images.office-origin`, because it comes from your values.
+- The release checks no signature for `images.frontMachineListener`, because it comes from your values.
   Check this digest yourself when you set it.
 
 **On a host without a refresh,** the refresh root is empty, and the release runs as you. Set

@@ -10,7 +10,7 @@
 # A unittest suite is the dotted name of tests that run inside an image.
 
 [jobs.lint]
-suites = ["node/office-smoke"]
+suites = ["node/public-entry-smoke"]
 workflow = "ci"
 job = "lint"
 step = "Run the lint checks"

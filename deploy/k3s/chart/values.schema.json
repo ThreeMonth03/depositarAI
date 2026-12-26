@@ -90,7 +90,7 @@
       "properties": {
         "namespace": {},
         "release": {},
-        "entrySettings": {"x-owner": "office"}
+        "entrySettings": {"x-owner": "frontMachine"}
       }
     },
     "placement": {
@@ -173,11 +173,11 @@
         "queryCredentials": {"x-owner": "install"},
         "eligibility": {"x-owner": "install"},
         "notice": {"x-owner": "install"},
-        "sessionsSettings": {"x-owner": "office"},
+        "sessionsSettings": {"x-owner": "frontMachine"},
         "sessionsCredentials": {"x-owner": "install"},
-        "gatewaySettings": {"x-owner": "office"},
+        "gatewaySettings": {"x-owner": "frontMachine"},
         "gatewayTLS": {"x-owner": "install"},
-        "entrySettings": {"x-owner": "office"},
+        "entrySettings": {"x-owner": "frontMachine"},
         "entryCredentials": {"x-owner": "install"},
         "entryTLS": {"x-owner": "install"},
         "entryMode": {"x-owner": "install"},
@@ -304,7 +304,7 @@
             "enabled": {"type": "boolean"},
             "bindAddress": {},
             "bindPort": {},
-            "vmCIDR": {},
+            "frontMachineCIDR": {},
             "clientFingerprints": {},
             "settings": {"x-owner": "release"},
             "tls": {}
@@ -368,7 +368,7 @@
       "properties": {
         "conversation-api": {"x-owner": "release"},
         "filtered-embedding": {"x-owner": "release"},
-        "office-origin": {},
+        "frontMachineListener": {},
         "opensearch-search": {"x-owner": "release"},
         "public-edge": {"x-owner": "release"},
         "reranker": {"x-owner": "release"},

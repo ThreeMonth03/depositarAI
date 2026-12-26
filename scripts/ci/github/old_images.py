@@ -27,7 +27,7 @@ KEEP_RELEASES = timedelta(days=30)
 KEEP_NEWEST = 5
 # A queued CI job, or a release that is not recorded yet, can still need these.
 KEEP_YOUNG = timedelta(days=14)
-# The office listener runs an image that a person pins for months.
+# The listener runs an image that a person pins for months.
 PINNED_BY_HAND = "public-edge"
 # Commits before the rename have the package in the folder "search". Keep both
 # names until no release in use is older than the rename, at least 30 days.

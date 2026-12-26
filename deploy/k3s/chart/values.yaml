@@ -95,7 +95,7 @@ site:
 # docs/guide/operations/another-ckan-site.md.
 page: {}
 # Published digests of the images that we build.
-# Pin images.office-origin separately so edge releases leave its listener up.
+# Pin images.frontMachineListener separately so edge releases leave its listener up.
 # Set by release. conversation-api, filtered-embedding, opensearch-search,
 # Set by release. public-edge, reranker, resource-extractor, scope-model,
 # Set by release. session-redis, web, web-nginx
@@ -135,7 +135,7 @@ agents:
 # them, the site answers only through kubectl port-forward on 127.0.0.1:18083.
 publicEntry:
   enabled: true
-# With an office entry, the release renders entrySettings, gatewaySettings,
+# With a machine in front, the release renders entrySettings, gatewaySettings,
 # sessionsSettings and entry.proxy.settings from its commit, and sets the
 # names above. docs/guide/reference/limits.md#quotas explains the quotas.
 # abuse_allowlist has the address ranges of your own tests, and
@@ -188,7 +188,7 @@ entry:
     enabled: false
     bindAddress: ""
     bindPort: ""
-    vmCIDR: ""
+    frontMachineCIDR: ""
     # SHA-256 of the client certificate of the machine in front, or of the old and the new one.
     clientFingerprints: []
     settings: ""  # Set by release.

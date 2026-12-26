@@ -40,7 +40,7 @@
 {{- end -}}
 {{- if and (not .Values.publicEntry.enabled) (or $country.namespace .Values.entry.proxy.enabled .Values.entry.proxy.precheck) -}}
 {{- $_ := set $.faults (cat
-    "the office entry and countryCollector require"
+    "the machine in front and countryCollector require"
     "publicEntry.enabled=true") true -}}
 {{- end -}}
 {{- include "depositarai.checkEntry" . }}
@@ -92,12 +92,12 @@
     "entry.proxy.bindAddress needs an IPv4 address other than"
     "0.0.0.0") true -}}
 {{- end -}}
-{{- if not (regexMatch (printf "^%s/32$" $ipv4) $.Values.entry.proxy.vmCIDR) -}}
+{{- if not (regexMatch (printf "^%s/32$" $ipv4) $.Values.entry.proxy.frontMachineCIDR) -}}
 {{- $_ := set $.faults
-    "entry.proxy.vmCIDR must be one IPv4 address with /32" true -}}
+    "entry.proxy.frontMachineCIDR must be one IPv4 address with /32" true -}}
 {{- end -}}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $.Values.entry.proxy.bindPort))) (gt (int $.Values.entry.proxy.bindPort) 65535) -}}
-{{- $_ := set $.faults "office entry requires a valid bind port" true -}}
+{{- $_ := set $.faults "entry.proxy.bindPort must be a port from 1 to 65535" true -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -213,7 +213,7 @@ timeoutSeconds: 5
 
 {{- define "depositarai.resources" -}}
 {{- $root := .root -}}
-{{- $name := .name -}}
+{{- $name := ternary "frontMachineListener" .name (eq .name "office-origin") -}}
 {{- $c := .contract }}
 {{- range $resource, $quantity := default dict (get $root.Values.limits $name) }}
 {{- $_ := set $c $resource $quantity }}

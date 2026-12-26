@@ -16,7 +16,11 @@ from depositarai.operations.deployment.release.retired_settings import migrate
         ("cutover.office.enabled", "entry.proxy.enabled", False),
         ("cutover.office.bindAddress", "entry.proxy.bindAddress", "192.0.2.1"),
         ("cutover.office.bindPort", "entry.proxy.bindPort", 9443),
-        ("cutover.office.vmCIDR", "entry.proxy.vmCIDR", "192.0.2.2/32"),
+        (
+            "cutover.office.vmCIDR",
+            "entry.proxy.frontMachineCIDR",
+            "192.0.2.2/32",
+        ),
         (
             "cutover.office.clientFingerprints",
             "entry.proxy.clientFingerprints",
@@ -57,6 +61,17 @@ def test_each_old_name_moves_its_value_and_names_a_conflict(old, new, value):
     with pytest.raises(ValueError) as error:
         migrate(combined)
     assert str(error.value) == f"{old} and {new} disagree"
+
+
+def test_listener_keeps_the_pin_and_the_address_of_the_machine_in_front():
+    old = {
+        "images": {"office-origin": "pin"},
+        "entry": {"proxy": {"vmCIDR": "192.0.2.7/32"}},
+    }
+    assert migrate(old) == {
+        "images": {"frontMachineListener": "pin"},
+        "entry": {"proxy": {"frontMachineCIDR": "192.0.2.7/32"}},
+    }
 
 
 def test_partial_proxy_and_equal_values():

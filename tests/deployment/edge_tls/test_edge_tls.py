@@ -1,4 +1,4 @@
-"""Check the office VM listener configuration and shared mTLS assets."""
+"""Check the machine in front listener configuration and shared mTLS assets."""
 
 import io
 import json
@@ -175,7 +175,7 @@ class EdgeTransportTests(unittest.TestCase):
         cli = [
             str(edge.ASSETS.parents[1] / "scripts/depositarai.py"),
             "edge-tls",
-            "render-vm",
+            "render-front-machine",
             "--public-origin",
             self.entry.public_origin,
             "--origin-name",
@@ -191,6 +191,14 @@ class EdgeTransportTests(unittest.TestCase):
         self.assertNotEqual(missing.returncode, 0)
         self.assertEqual(missing.stdout, b"")
         self.assertIn(b"--allow-client-cidr", missing.stderr)
+        old = [*cli]
+        old[2] = "render-vm"
+        result = subprocess.run(
+            [*python, *old, "--origin-address", edge.LOOPBACK],
+            capture_output=True,
+            check=False,
+        )
+        self.assertIn(b"--allow-client-cidr", result.stderr)
         cli.extend(("--allow-client-cidr", f"{edge.LOOPBACK}/32"))
         render = subprocess.run(
             [
@@ -234,7 +242,7 @@ class EdgeTransportTests(unittest.TestCase):
             *cli,
             "--transport",
             "ssh-reverse",
-            "--vm-bind-address",
+            "--front-machine-bind-address",
             "192.0.2.20",
         ]
         output = io.BytesIO()
@@ -365,7 +373,7 @@ class VmRunbookTests(unittest.TestCase):
         )
         reverse_deploy = blocks(f"{guide}/tunnel.md", "Set it up")[-1]
         # The guide lets people look. Our own site has a script for it.
-        [open_vm] = blocks("development/OUR_SITE.md", "The office VM")
+        [open_vm] = blocks("development/OUR_SITE.md", "The machine in front")
         for path, recipe, generation in (
             ("direct deploy", direct_deploy, "initial VM"),
             ("reverse deploy", reverse_deploy, "reverse VM"),
@@ -400,7 +408,7 @@ class VmRunbookTests(unittest.TestCase):
                 "EDGE_TLS_VM_DIR": str(root / "initial VM"),
                 "direct_vm_dir": str(root / "direct VM"),
                 "reverse_vm_dir": str(root / "reverse VM"),
-                "office_client_cidrs_file": str(cidrs),
+                "front_machine_client_cidrs_file": str(cidrs),
                 "office_retention_steps": str(checks),
                 "FIXTURE_COMPOSE": compose,
                 "FIXTURE_VM_DIR": str(vm_dir),

@@ -4,6 +4,6 @@ entry:
     enabled: true
     bindAddress: 192.0.2.7
     bindPort: 9443
-    vmCIDR: 192.0.2.8/32
+    frontMachineCIDR: 192.0.2.8/32
     settings: office
     tls: office-tls

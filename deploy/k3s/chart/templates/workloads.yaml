@@ -45,7 +45,7 @@
 {{- $_ := set $web.env "WEB_SUMMARY_MODE_FILE" "/etc/depositar-public-entry-mode/current/summary" }}
 {{- end }}
 {{- range $name, $_ := .Values.requests }}
-{{- if not (hasKey $contracts $name) }}
+{{- if not (or (hasKey $contracts $name) (eq $name "frontMachineListener")) }}
 {{- $reason := printf "requests names the unknown container %s" $name }}
 {{- $_ := set $faults $reason true }}
 {{- end }}
@@ -219,7 +219,7 @@ spec:
         {{- if eq $name "public-edge" }}
         {{- $_ := set $contract "probeHost" (get (urlParse $.Values.entry.origin) "host") }}
         {{- else if eq $name "office-origin" }}
-        {{- $_ := set $contract "image" (required "office origin needs its own image pin" (get $.Values.images $name)) }}
+        {{- $_ := set $contract "image" (required "set images.frontMachineListener to the pinned listener image" $.Values.images.frontMachineListener) }}
         {{- if $proxy.enabled }}
         {{- $_ := set $contract "hostPort" (int $proxy.bindPort) }}
         {{- end }}
@@ -263,11 +263,11 @@ spec:
         {{- if eq $key "officeOriginSettings" }}
         - name: office-origin-settings
           configMap:
-            name: {{ required "office origin ConfigMap required" $proxy.settings | quote }}
+            name: {{ required "entry.proxy.settings must name the listener ConfigMap" $proxy.settings | quote }}
         {{- else if eq $key "officeOriginTLS" }}
         - name: office-origin-tls
           secret:
-            secretName: {{ required "office origin TLS Secret required" $proxy.tls | quote }}
+            secretName: {{ required "entry.proxy.tls must name the listener TLS Secret" $proxy.tls | quote }}
             defaultMode: 288
         {{- else if hasSuffix "ModelKey" $key }}
         {{- $source := get (get $.Values.models (trimSuffix "ModelKey" $key)) "keySecret" }}
@@ -310,7 +310,7 @@ metadata:
 spec:
   {{- if eq $group "public-edge" }}
   type: ClusterIP
-  # Keep the office origin on one edge's local limits during a rollout.
+  # Keep the listener on one edge's local limits during a rollout.
   sessionAffinity: ClientIP
   sessionAffinityConfig:
     clientIP:

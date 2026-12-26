@@ -11,13 +11,22 @@ const {
   localTempBase,
   parseOptions,
   probeInteractionRoute,
-} = require("../scripts/operations/office-smoke.cjs");
+} = require("../scripts/operations/public-entry-smoke.cjs");
+
+test("the previous filename still runs the same command", () => {
+  const old = require("../scripts/operations/office-smoke.cjs");
+  assert.equal(old.parseOptions, parseOptions);
+  assert.equal(
+    old.runCommand,
+    require("../scripts/operations/public-entry-smoke.cjs").runCommand,
+  );
+});
 
 const entry = new URL(`https://${randomUUID()}/`);
 
 function fixtureDirectory(t) {
   const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "test-office-smoke-"),
+    path.join(os.tmpdir(), "test-public-entry-smoke-"),
   );
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   return directory;

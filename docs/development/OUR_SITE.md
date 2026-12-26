@@ -270,7 +270,7 @@ file. **Without a copy, we can't build our site again as it was.** So keep one o
 [What can't come back](../guide/operations/recovery.md#what-cant-come-back) has the rest of the
 list.
 
-## The office VM
+## The machine in front
 
 <a id="how-a-request-reaches-the-site"></a>
 <a id="prepare-the-network"></a>
@@ -284,13 +284,13 @@ list.
 <a id="search-like-a-visitor"></a>
 <a id="use-a-tunnel"></a>
 
-This is our name for [the machine in front of the site](../guide/operations/machine-in-front.md).
+See [the machine in front of the site](../guide/operations/machine-in-front.md).
 That page has all steps for it, and [another one](../guide/operations/tunnel.md) those for the
 tunnel.
 
 `office_retention_steps` is a Bash script in our private notes. It makes the checks under
 [Take the maintenance page off](../guide/operations/machine-in-front.md#take-the-maintenance-page-off),
-and ends with an error if one fails. So on our VM, take the page off with this:
+and ends with an error if one fails. So on the machine in front, take the page off with this:
 
 ```bash
 bash -se < "$office_retention_steps" && rm -- "$EDGE_TLS_VM_DIR/maintenance"
@@ -330,7 +330,7 @@ The workflow keeps:
 - the images and CI image of every Git tag that starts with `v`, however old
 - the images of all commits on `main` since the oldest release that the site may still need: those
   of the last 30 days, and always the running one and the one before
-- all versions of `public-edge`, because `images.office-origin` can stay on an old one for months
+- all versions of `public-edge`, because `images.frontMachineListener` can stay on an old one for months
 - the CI image of `main`, and the signature of every image that stays
 
 ## Leftovers

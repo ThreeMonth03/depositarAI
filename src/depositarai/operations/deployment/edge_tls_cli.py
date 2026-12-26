@@ -1,4 +1,4 @@
-"""Configure and verify the office VM TLS listener."""
+"""Configure and verify the machine in front TLS listener."""
 
 import argparse
 import os
@@ -26,10 +26,13 @@ def _hsts_argument(command: argparse.ArgumentParser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    vm = commands.add_parser("render-vm")
+    # Remove after 2027-03-31: old runbooks use the VM names.
+    vm = commands.add_parser("render-front-machine", aliases=["render-vm"])
     vm.add_argument("--transport", choices=tls.TRANSPORTS, default=tls.DIRECT)
     vm.add_argument(
-        "--vm-bind-address", help="office IPv4 in ssh-reverse mode"
+        "--front-machine-bind-address",
+        "--vm-bind-address",
+        help="IPv4 address of the machine in front in ssh-reverse mode",
     )
     vm.add_argument("--site", type=Path)
     vm.add_argument("--public-origin", required=True)
@@ -44,15 +47,20 @@ def main():
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)
     inventory = commands.add_parser(
-        "inventory-vm", help="report VM certificate expiry and key metadata"
+        "inventory-front-machine",
+        aliases=["inventory-vm"],
+        help="check certificates and keys on the machine in front",
     )
-    inventory.add_argument("--vm-dir", type=Path, required=True)
+    inventory.set_defaults(action="inventory-front-machine")
+    inventory.add_argument(
+        "--front-machine-dir", "--vm-dir", type=Path, required=True
+    )
     reverse = commands.add_parser("run-reverse")
     reverse.add_argument("--settings", type=Path, required=True)
     options = parser.parse_args()
     try:
-        if options.action == "inventory-vm":
-            return _vm_inventory(options.vm_dir)
+        if options.action == "inventory-front-machine":
+            return _vm_inventory(options.front_machine_dir)
         return _operate(options)
     except (
         tls.ConnectionBudgetError,
@@ -95,7 +103,7 @@ def _operate(options: argparse.Namespace):
             options.origin_port,
             title=page.read_page(values)["title"],
             transport=options.transport,
-            vm_bind_address=options.vm_bind_address,
+            vm_bind_address=options.front_machine_bind_address,
             client_cidrs=options.allow_client_cidr,
             hsts=options.hsts,
         )

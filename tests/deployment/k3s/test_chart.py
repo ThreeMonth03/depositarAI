@@ -954,7 +954,7 @@ class HelmTests(unittest.TestCase):
         schema = json.loads((CHART / "values.schema.json").read_text())
         values = yaml.safe_load((CHART / "values.yaml").read_text())
         # A value without an owner is for the operator of the site.
-        owners = {"install", "release", "office", "command", "retired"}
+        owners = {"install", "release", "frontMachine", "command", "retired"}
 
         def check(field, default, path):
             children = schema_properties(field, schema["definitions"])
@@ -1025,14 +1025,14 @@ class HelmTests(unittest.TestCase):
             },
             set(targets),
         )
-        self.assertNotIn("x-owner", images["office-origin"])
+        self.assertNotIn("x-owner", images["frontMachineListener"])
         workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
         read = {
             workload.get("imageKey", name)
             for name, workload in workloads.items()
             if "image" not in workload
         }
-        self.assertEqual({*read, "office-origin"}, set(images))
+        self.assertEqual({*read, "frontMachineListener"}, set(images))
         # A stored digest that no container runs would mislead the operator.
         for name in ("antibot", "quota-redis"):
             with self.subTest(name=name):
@@ -2666,13 +2666,13 @@ class SiteChartTests(unittest.TestCase):
         for setting, message in (
             ("precheck=true", "precheck and enabled can't both be true"),
             ("bindAddress=0.0.0.0", "entry.proxy.bindAddress"),
-            ("vmCIDR=192.0.2.0/24", "entry.proxy.vmCIDR"),
+            ("frontMachineCIDR=192.0.2.0/24", "entry.proxy.frontMachineCIDR"),
         ):
             with self.subTest(setting=setting):
                 result = helm(*LISTENER, "--set", f"entry.proxy.{setting}")
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(message, result.stderr)
-                if setting.startswith("vmCIDR"):
+                if setting.startswith("frontMachineCIDR"):
                     self.assertIn("with /32", result.stderr)
 
 

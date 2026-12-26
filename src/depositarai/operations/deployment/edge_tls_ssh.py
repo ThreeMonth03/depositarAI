@@ -100,7 +100,7 @@ def command(directory: Path, settings: Mapping[str, Any], origin_port: int):
 
 
 def reverse_command(settings_path: Path):
-    """Build the office tunnel from a private origin selection."""
+    """Build the tunnel to the machine in front."""
     directory = settings_path.parent
     fd = private_io.open_directory(directory)
     try:

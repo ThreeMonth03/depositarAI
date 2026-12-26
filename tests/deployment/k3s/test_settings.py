@@ -40,7 +40,7 @@ VALUES = {
     "entry": {
         "origin": "https://office.example.test",
         "proxy": {
-            "vmCIDR": "192.0.2.7/32",
+            "frontMachineCIDR": "192.0.2.7/32",
             "enabled": True,
             "clientFingerprints": ["a" * 64],
         },
@@ -66,7 +66,7 @@ def folder(tmp_path):
     images = {
         "installed": {
             "web": "web:old",
-            "office-origin": "own",
+            "frontMachineListener": "own",
             "api": "a@1",
             "retired": "old",
         },
@@ -708,7 +708,7 @@ def test_the_changes_are_shown_before_a_release(site, capsys):
     assert "- web: web:old\n+ web: web:new\n" in shown
     assert "Settings that" in shown
     assert "- retired: old\n+ retired: none" in shown
-    assert "office-origin:" not in shown
+    assert "frontMachineListener:" not in shown
     assert {item["kind"] for item in items.values()} == {"ConfigMap"}
     # Before a release, the same list appears, and the cluster stays as it is.
     assert site[0](capsys, "--pull-only") == (
@@ -723,7 +723,7 @@ def test_a_site_without_visitors_gets_the_inner_settings(site, capsys):
     named = render(capsys)[1]["inputs"]
     inputs = {"entryTLS": "entry-tls"}
     items, values, shown = render(capsys, inputs=inputs, entry={})
-    # They are the same as those of a site with an office VM.
+    # They are the same as those of a site with a machine in front.
     del named["entrySettings"]
     assert values == {"inputs": named}
     assert set(named.values()) == set(items)
@@ -815,7 +815,7 @@ def failure(folder, monkeypatch, values):
 
 
 ORIGIN = "entry.origin: expected https:// and the name of the site"
-VM = "entry.proxy.vmCIDR: expected one IPv4 address with /32"
+VM = "entry.proxy.frontMachineCIDR: expected one IPv4 address with /32"
 FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
 
 
@@ -825,9 +825,17 @@ FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
         ("https://office.example.test/", {}, ORIGIN),
         ("https://Office.example.test", {}, ORIGIN),
         ("http://office.example.test", {}, ORIGIN),
-        ("https://office.example.test", {"vmCIDR": "192.0.2.0/24"}, VM),
-        ("https://office.example.test", {"vmCIDR": "192.0.2.7"}, VM),
-        ("https://office.example.test", {"vmCIDR": "vm.example.test/32"}, VM),
+        (
+            "https://office.example.test",
+            {"frontMachineCIDR": "192.0.2.0/24"},
+            VM,
+        ),
+        ("https://office.example.test", {"frontMachineCIDR": "192.0.2.7"}, VM),
+        (
+            "https://office.example.test",
+            {"frontMachineCIDR": "vm.example.test/32"},
+            VM,
+        ),
         *(
             (
                 "https://office.example.test",
@@ -839,8 +847,8 @@ FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
         ),
         (
             "",
-            {"vmCIDR": ""},
-            "set entry.origin, entry.proxy.vmCIDR",
+            {"frontMachineCIDR": ""},
+            "set entry.origin, entry.proxy.frontMachineCIDR",
         ),
     ],
 )
@@ -871,7 +879,7 @@ def test_listener_reports_all_bad_fields_before_reading_secrets(
     site, folder, monkeypatch
 ):
     proxy = VALUES["entry"]["proxy"] | {
-        "vmCIDR": "private",
+        "frontMachineCIDR": "private",
         "clientFingerprints": ["private"],
     }
     values = VALUES | {"entry": {"origin": "private", "proxy": proxy}}
@@ -935,7 +943,7 @@ def test_helm_merges_the_options(tmp_path):
     assert settings.merged_values("site", options) == {
         "entryPolicy": {"quota_global": 900, "session_per_guest": 60}
     }
-    # Without an office entry, the site keeps the names that it has.
+    # Without a machine in front, the site keeps the names that it has.
     settings.main("site", tmp_path, *options)
     assert (tmp_path / "settings.json").read_text() == "{}"
     assert not (tmp_path / "objects.json").exists()
@@ -958,7 +966,7 @@ def test_release_checks_only_the_site_before_merging(tmp_path):
         "prepared: true\n"
         "cutover: {nodeName: fixture, office: {tls: own}}\n"
         "inputs: {entryTLS: own, gatewaySettings: own, catalogDownload: c}\n"
-        "images: {office-origin: pin}\n"
+        "images: {frontMachineListener: pin}\n"
     )
     settings.main(*options)
     with given.open("a") as file:

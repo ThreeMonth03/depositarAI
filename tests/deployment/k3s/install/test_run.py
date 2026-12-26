@@ -649,7 +649,9 @@ def test_visitors_need_only_the_settings_of_their_page(
         visitors |= yaml.safe_load(text)
     office = visitors["entry"]["proxy"]
     office |= {"clientFingerprints": ["a" * 64], "tls": "office-tls"}
-    visitors["images"]["office-origin"] = RELEASE["images"]["office-origin"]
+    visitors["images"]["frontMachineListener"] = RELEASE["images"][
+        "frontMachineListener"
+    ]
     values = yaml.safe_load(file.read_text()) | visitors
     file.write_text(yaml.safe_dump(values))
     installed(file)
@@ -674,7 +676,9 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
     values["entry"]["proxy"].update(
         clientFingerprints=["a" * 64], tls="office-tls"
     )
-    values["images"]["office-origin"] = RELEASE["images"]["office-origin"]
+    values["images"]["frontMachineListener"] = RELEASE["images"][
+        "frontMachineListener"
+    ]
     file.write_text(yaml.safe_dump(values))
     runner = release.Release("depositarai", "depositarai", "")
     work = tmp_path / "release"
@@ -1626,7 +1630,7 @@ def test_old_names_and_empty_values_stop_together(machine, file):
         settings_file.write(
             "cutover: {refreshSlot: null, office: {settings: private}}\n"
             "inputs: {catalogTLS: '', catalogDownload: cache}\n"
-            "images: {web: private, office-origin: pin}\n"
+            "images: {web: private, frontMachineListener: pin}\n"
             "onlyIndex: false\n"
         )
     error = refused(file, machine)
@@ -1639,7 +1643,7 @@ def test_old_names_and_empty_values_stop_together(machine, file):
     ):
         assert f"{path}: " in error
     assert "private" not in error
-    assert "office-origin" not in error
+    assert "frontMachineListener" not in error
     assert "catalogDownload" not in error
 
 

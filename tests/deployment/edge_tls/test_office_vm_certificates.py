@@ -1,4 +1,4 @@
-"""Exercise the office VM certificate inventory with local fixtures."""
+"""Exercise the machine in front certificate inventory with local fixtures."""
 
 import io
 import json
@@ -176,8 +176,8 @@ class TLSExpiryTests(unittest.TestCase):
                 "-B",
                 "scripts/depositarai.py",
                 "edge-tls",
-                "inventory-vm",
-                "--vm-dir",
+                "inventory-front-machine",
+                "--front-machine-dir",
                 str(self.vm),
             ],
             capture_output=True,
@@ -200,7 +200,7 @@ class TLSExpiryTests(unittest.TestCase):
         self.assertEqual(row["expires_at"], self.deadline.isoformat())
         self.assertEqual(row["key_code"], "tls_key_unsafe_mode")
 
-    def test_folder_without_the_office_ca_is_an_error(self):
+    def test_folder_without_the_front_machine_ca_is_an_error(self):
         self.write_vm(self.vm)
         row = self.run_inventory(expected_exit=0)["vm_office_ca"]
         self.assertGreater(row["remaining_days"], 80)

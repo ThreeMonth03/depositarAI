@@ -153,7 +153,7 @@ def render(
     country_collector: str | None = None,
     namespace: str = "depositarai",
 ):
-    """Render ConfigMap data using the Pod CIDRs for the office proxy hop."""
+    """Render ConfigMap data for the machine in front using the Pod CIDRs."""
     if not internal_cidrs:
         raise ValueError("k3s_pod_network_required")
     dns = str(IPv4Address(dns_service_ip))

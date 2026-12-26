@@ -16,7 +16,7 @@ images:
   resource-extractor: depositarai-resource-extractor@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   session-redis: depositar-session-redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   public-edge: depositar-public-edge@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-  office-origin: depositar-public-edge@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+  frontMachineListener: depositar-public-edge@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
   web-nginx: depositar-search-web-nginx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   opensearch-search: depositar-opensearch-catalog@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 inputs:

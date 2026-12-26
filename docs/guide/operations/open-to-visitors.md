@@ -72,7 +72,7 @@ these files have to stay small, and a full one has to be gone after two days:
 Only the machine in front may reach the machine of the site. [Close the
 ports](install.md#close-the-ports) stops everybody else at the ports of Kubernetes, 6443 and 10250
 (TCP) and 8472 (UDP). But `ufw` doesn't close the port of the site, because Kubernetes forwards it
-past those rules. There, the chart lets in only the address in `vmCIDR`. A firewall in front of the
+past those rules. There, the chart lets in only the address in `frontMachineCIDR`. A firewall in front of the
 machine should stop everybody else at this port too.
 
 The chart lets each part of the site ask only the services that it needs. There is one way to the
@@ -123,11 +123,11 @@ machine of the site itself may reach it, with certificates for a test:
       origin: https://search.example.org
       proxy:
         precheck: true
-        vmCIDR: 127.0.0.1/32
+        frontMachineCIDR: 127.0.0.1/32
         clientFingerprints: [the SHA-256 of the test certificate of the client]
         tls: the name of the Secret with the test certificates
     images:
-      office-origin: the image from step 2
+      frontMachineListener: the image from step 2
     ```
 
 4. Start `install` again, and open a way to the listener:
@@ -161,7 +161,7 @@ has passed, nobody may come in, and nothing may collect logs except for the test
         enabled: true
         bindAddress: 192.0.2.10
         bindPort: 18443
-        vmCIDR: 192.0.2.7/32
+        frontMachineCIDR: 192.0.2.7/32
         clientFingerprints: [the SHA-256 of the certificate of the machine in front]
         tls: the name of the Secret with the certificates
     ```

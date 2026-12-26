@@ -2,17 +2,17 @@
 
 You need this page only if the [machine in front of the site](machine-in-front.md) can't reach the
 site. Then the machine of the site, here called the host, opens an SSH connection to the machine in
-front, here called the VM, and keeps it. The VM sends its requests back through this connection. The
+front, and keeps it. The machine in front sends its requests back through this connection. The
 certificates stay the same, so nobody else on the two machines can use the tunnel. We use this only
 for our own site.
 
-Two SSH connections lie one in the other. The outer one uses the SSH server that the VM has already.
+Two SSH connections lie one in the other. The outer one uses the SSH server that the machine in front has already.
 The inner one goes to a small SSH server of the operator's own account, which allows this one tunnel
 and nothing else. `loopback_ipv4` is the loopback address in numbers.
 
 ## Set it up
 
-1. **Set up the SSH server on the VM,** in the checkout. `sshd_bin` is the path of `sshd`:
+1. **Set up the SSH server on the machine in front,** in the checkout. `sshd_bin` is the path of `sshd`:
 
     ```sh
     umask 077
@@ -27,8 +27,8 @@ and nothing else. `loopback_ipv4` is the loopback address in numbers.
 
 2. **Make two keys on the host,** `transport_id` and `id`, in `~/.config/depositar-edge-tls/` with
     `ssh-keygen -t ed25519 -f`. The folder has the mode 0700, and the files 0600. Copy the public
-    halves to the VM, and compare their fingerprints. The first line goes into
-    `~/.ssh/authorized_keys` of the VM, and the second one into `tunnel_authorized_keys` in
+    halves to the machine in front, and compare their fingerprints. The first line goes into
+    `~/.ssh/authorized_keys` of the machine in front, and the second one into `tunnel_authorized_keys` in
     `~/.config/depositar-edge-tls/`:
 
     ```text
@@ -37,13 +37,13 @@ and nothing else. `loopback_ipv4` is the loopback address in numbers.
     ```
 
 3. **Write two files on the host,** in the same folder. `known_hosts` has one line for the SSH
-    server of the VM, and one for the name `depositar-edge-tls-inner` with the new `host_key.pub`.
-    `reverse.json` has the ports. `forward_port` is a free port of the VM, and `k3s_origin_port` is
+    server of the machine in front, and one for the name `depositar-edge-tls-inner` with the new `host_key.pub`.
+    `reverse.json` has the ports. `forward_port` is a free port of the machine in front, and `k3s_origin_port` is
     the port of the listener on the host:
 
     ```json
     {
-      "ssh_target": "<user>@<VM>",
+      "ssh_target": "<user>@<front-machine>",
       "ssh_port": 22,
       "forward_port": 18443,
       "k3s_origin_port": 29443
@@ -73,25 +73,25 @@ and nothing else. `loopback_ipv4` is the loopback address in numbers.
     inner -N -R ".config/depositar-edge-tls/denied.sock:$loopback_ipv4:22" -- "$inner_target"
     ```
 
-    On the VM, `"$sshd_bin" -T -f "$vm_ssh/sshd.conf"` must show `allowtcpforwarding remote`,
+    On the machine in front, `"$sshd_bin" -T -f "$vm_ssh/sshd.conf"` must show `allowtcpforwarding remote`,
     `allowstreamlocalforwarding no`, `gatewayports no`, `maxsessions 0`, `clientaliveinterval 5` and
     `clientalivecountmax 3`.
 
-5. **Make the settings of the VM.** Do [Set up the machine](machine-in-front.md#set-up-the-machine)
-    up to the functions, with a new folder in `reverse_vm_dir`, and fill the list `office_allow` as
+5. **Make the settings of the machine in front.** Do [Set up the machine](machine-in-front.md#set-up-the-machine)
+    up to the functions, with a new folder in `reverse_vm_dir`, and fill the list `front_machine_allow` as
     there. Docker Compose must know `!reset`, as the versions 5.5.0 and 5.6.0 do:
 
     ```bash
     umask 077
     export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
     export EDGE_TLS_VM_DIR="$reverse_vm_dir" EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
-    python3 scripts/depositarai.py edge-tls render-vm --transport ssh-reverse \
-      --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
+    python3 scripts/depositarai.py edge-tls render-front-machine --transport ssh-reverse \
+      --public-origin "$public_origin" --front-machine-bind-address "$EDGE_TLS_VM_BIND" \
       --origin-name "$origin_dns" --origin-address "$loopback_ipv4" \
-      --origin-port "$forward_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
-    office_vm_compose config --format json |
+      --origin-port "$forward_port" "${front_machine_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
+    front_machine_compose config --format json |
       jq -e '.services.edge | .network_mode == "host" and (.ports // [] | length == 0)' &&
-    office_vm_compose pull
+    front_machine_compose pull
     ```
 
 6. **Install the service on the host.** Its checkout must stay where it is, and its account needs
@@ -115,25 +115,25 @@ and nothing else. `loopback_ipv4` is the loopback address in numbers.
     ss -ltn
     ```
 
-    On the host, the port of the listener must be open only on the loopback address. On the VM, the
+    On the host, the port of the listener must be open only on the loopback address. On the machine in front, the
     same must be true for the port of the tunnel. **Stop the service at once if** one of them shows
-    another address. Otherwise start the VM:
+    another address. Otherwise start the machine in front:
 
     ```bash
-    EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_closed office_vm_compose
+    EDGE_TLS_VM_DIR="$reverse_vm_dir" front_machine_start_closed front_machine_compose
     ```
 
 8. [Take the maintenance page off](machine-in-front.md#take-the-maintenance-page-off), and [check
    the machine](machine-in-front.md#check-the-machine-in-front). Then stop the service for a moment.
-   Visitors must see the error page of the VM, and the site must come back with the service.
+   Visitors must see the error page of the machine in front, and the site must come back with the service.
 
 ## If the tunnel breaks
 
-The service starts it again after five seconds. If the port on the VM is still in use, an old session
-holds it. The VM closes such a session after half a minute at most. `journalctl --user -u
+The service starts it again after five seconds. If the port on the machine in front is still in use, an old session
+holds it. The machine in front closes such a session after half a minute at most. `journalctl --user -u
 depositar-edge-tls-reverse.service` shows the log.
 
 ## Change between a tunnel and a direct connection
 
 First give the listener the values for the new way. Then switch as in step 7, to the other folder
-and with its own function. The tunnel must be up before the VM needs it.
+and with its own function. The tunnel must be up before the machine in front needs it.

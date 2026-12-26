@@ -1,9 +1,4 @@
 {
-  "../scripts/operations/office-smoke.cjs": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "acceptance/private-runtime.spec.ts": {
     "complexity": {
       "count": 1

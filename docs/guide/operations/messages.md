@@ -126,7 +126,7 @@ error page. A program gets JSON with `error.code`:
 | Status and code | Who answers | What it means, and what to do |
 | --- | --- | --- |
 | 403 `challenge_required` | Browser check | The browser hasn't passed the check yet. The page does this by itself, but a program can't. |
-| 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `vmCIDR` in `entry.proxy`. |
+| 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `frontMachineCIDR` in `entry.proxy`. |
 | 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
 | 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |

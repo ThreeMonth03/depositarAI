@@ -1,6 +1,9 @@
 # The values that a release takes over from the last one. The chart refuses names
 # that it doesn't read, and older values contain some.
-.images |= ((. // {}) | with_entries(select(.key == "office-origin")))
+# Remove the old image key after 2027-03-31.
+.images |= ((. // {}) | with_entries(
+  select(.key == "frontMachineListener" or .key == "office-origin")
+))
 # Remove after 2027-03-31: every site has released without them. The install
 # command replaces the first, and `refresh.user` the last three. settings.py stops
 # if the operator hasn't set it.

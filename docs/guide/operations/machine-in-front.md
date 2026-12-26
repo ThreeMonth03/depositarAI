@@ -10,8 +10,7 @@ browser → machine in front (HTTPS) → listener on the machine of the site (HT
 ```
 
 The listener is a part of the site. It accepts only the machine in front, and knows it by its
-address and by the fingerprint of its certificate. Commands and settings call this machine `vm` or
-`office`, because ours is a small virtual machine in an office.
+address and by the fingerprint of its certificate. The listener runs on the site host.
 
 **We have used this only for our own site,** with visitors from the network of an institute, and
 with certificates that weren't made with the commands below. Nobody has tried it yet with a site
@@ -91,11 +90,11 @@ The listener is the Deployment `office-origin`. Fill in `entry.proxy` in the val
 | Value | What it is |
 | --- | --- |
 | `bindAddress`, `bindPort` | The address and port on which the listener waits. With a [tunnel](tunnel.md), the loopback address and `k3s_origin_port`. |
-| `vmCIDR` | The address from which the requests arrive, with `/32`. With a tunnel, the address of the site's machine in the network of the Pods: `ip -4 address show cni0` |
+| `frontMachineCIDR` | The address from which the requests arrive, with `/32`. With a tunnel, the address of the site's machine in the network of the Pods: `ip -4 address show cni0` |
 | `clientFingerprints` | The SHA-256 of the certificate of the machine in front: `openssl x509 -in client.crt -outform DER \| sha256sum` |
 | `tls` | The Secret with the certificates, here `listener-tls` |
 
-Also set `images.office-origin` to the full name of the `public-edge` image with its digest. [Turn
+Also set `images.frontMachineListener` to the full name of the `public-edge` image with its digest. [Turn
 on the entry](open-to-visitors.md#turn-on-the-entry) shows how you find it, and has an example. A
 release never changes this image by itself. Only one listener can hold the port, so the entry is
 down for a moment whenever the listener gets a new Pod.
@@ -119,11 +118,11 @@ make a second Secret, in the same way as the real one.
       proxy:
         precheck: true
         enabled: false
-        vmCIDR: 127.0.0.1/32
+        frontMachineCIDR: 127.0.0.1/32
         clientFingerprints: [<SHA-256 of the test client certificate>]
         tls: <name of the test Secret>
     images:
-      office-origin: <the full name of the public-edge image, with its digest>
+      frontMachineListener: <the full name of the public-edge image, with its digest>
     ```
 
 2. Look at which cluster you are going to change. **Stop if** this isn't the right one. Then
@@ -177,21 +176,21 @@ commit that the site runs, and a new folder for each set of files. Set these nam
 | `public_origin` | The address in the browser, for example `https://search.example.org` |
 | `origin_address`, `origin_port` | The address and port of the listener |
 | `origin_dns` | The name in the listener's certificate, here `listener.example.org` |
-| `office_ca` | The path of `office-ca.crt` |
-| `office_client_cidrs_file` | A file with the networks that may come in, one in each line, such as `192.0.2.0/24` |
+| `front_machine_ca` | The path of `office-ca.crt` |
+| `front_machine_client_cidrs_file` | A file with the networks that may come in, one in each line, such as `192.0.2.0/24` |
 
 First define these functions. The last one puts up the maintenance page, starts the container, and
 checks that its log stays small:
 
 ```bash
-office_vm_direct_compose() {
+front_machine_direct_compose() {
   docker compose -f deploy/edge-tls/vm.compose.json "$@"
 }
-office_vm_compose() {
+front_machine_compose() {
   docker compose -f deploy/edge-tls/vm.compose.json \
     -f deploy/edge-tls/vm.ssh-reverse.compose.yaml "$@"
 }
-office_vm_start_closed() (
+front_machine_start_closed() (
   set -o pipefail
   : "${EDGE_TLS_VM_DIR:?}" &&
   umask 077 &&
@@ -214,7 +213,7 @@ the page from its own folder, so `running_vm_dir` is the folder of the proxy tha
 
 ```sh
 echo unknown > "$running_vm_dir/maintenance"
-curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" |
+curl --cacert "$front_machine_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" |
   grep -Eic '^HTTP/[0-9.]+ 503|^X-DepositAR-Maintenance: planned'
 ```
 
@@ -225,16 +224,16 @@ curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-heade
 umask 077
 export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
 export EDGE_TLS_VM_DIR EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
-mapfile -t office_client_cidrs < "$office_client_cidrs_file"
-office_allow=()
-for cidr in "${office_client_cidrs[@]}"; do
-  office_allow+=(--allow-client-cidr "$cidr")
+mapfile -t front_machine_client_cidrs < "$front_machine_client_cidrs_file"
+front_machine_allow=()
+for cidr in "${front_machine_client_cidrs[@]}"; do
+  front_machine_allow+=(--allow-client-cidr "$cidr")
 done
-python3 scripts/depositarai.py edge-tls render-vm --public-origin "$public_origin" \
+python3 scripts/depositarai.py edge-tls render-front-machine --public-origin "$public_origin" \
   --origin-name "$origin_dns" --origin-address "$origin_address" \
-  --origin-port "$origin_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
-office_vm_direct_compose pull &&
-office_vm_start_closed office_vm_direct_compose
+  --origin-port "$origin_port" "${front_machine_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
+front_machine_direct_compose pull &&
+front_machine_start_closed front_machine_direct_compose
 ```
 
 ### Take the maintenance page off
@@ -288,7 +287,7 @@ bash scripts/ci/install/install-npm.sh web
 Then ask two questions for which your catalog has results. `evidence_dir` is a private folder:
 
 ```sh
-node scripts/operations/office-smoke.cjs --entry "$public_origin" --output "$evidence_dir" \
+node scripts/operations/public-entry-smoke.cjs --entry "$public_origin" --output "$evidence_dir" \
   'river water quality' 'air quality in 2024'
 ```
 
@@ -306,7 +305,7 @@ the names and define the functions as in [Set up the machine](#set-up-the-machin
 the function that started the running proxy:
 
 ```bash
-vm_compose=office_vm_direct_compose    # with a tunnel: office_vm_compose
+vm_compose=front_machine_direct_compose    # with a tunnel: front_machine_compose
 docker inspect --format \
   '{{range .Mounts}}{{if eq .Destination "/run/edge-tls"}}{{.Source}}{{end}}{{end}}' \
   "$("$vm_compose" ps -q edge)"
@@ -321,7 +320,7 @@ file.
     cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.before"
     ```
 
-2. Make the new one with the same `render-vm` command as at the start, but write it to
+2. Make the new one with the same `render-front-machine` command as at the start, but write it to
     `nginx.conf.new`. With a tunnel, this is the command with `--transport ssh-reverse`. Then look
     at the difference. **Go on only if** nothing else has changed than what you wanted:
 
@@ -341,7 +340,7 @@ file.
 4. Look at the answer of the site. This must print `2`, or `1` for a name with `--no-hsts`:
 
     ```sh
-    curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/healthz" |
+    curl --cacert "$front_machine_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/healthz" |
       grep -Eic '^HTTP/[0-9.]+ 200|^Strict-Transport-Security: max-age=86400'
     ```
 
@@ -358,7 +357,8 @@ This shows how long the certificates on the machine in front are still valid. Ru
 `EDGE_TLS_VM_DIR` is the folder of the running proxy:
 
 ```sh
-python3 scripts/depositarai.py edge-tls inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
+python3 scripts/depositarai.py edge-tls inventory-front-machine \
+  --front-machine-dir "$EDGE_TLS_VM_DIR"
 ```
 
 `status` is `warning` with 21 days or less left, and `error` with 7 days or less or if a file can't
@@ -383,11 +383,11 @@ folder](#go-back-to-the-old-folder) at once. So check before that its certificat
 A folder works only with the listener that it was made for. If the listener has other values than
 before, first [put the old ones back](release.md#change-a-setting). With the order above, this isn't
 necessary. Then define the functions of [Set up the machine](#set-up-the-machine), export its names,
-and start the old folder with the function for its kind of connection, `office_vm_direct_compose` or
-`office_vm_compose`:
+and start the old folder with the function for its kind of connection, `front_machine_direct_compose` or
+`front_machine_compose`:
 
 ```bash
-EDGE_TLS_VM_DIR="$old_vm_dir" office_vm_start_closed "$old_compose"
+EDGE_TLS_VM_DIR="$old_vm_dir" front_machine_start_closed "$old_compose"
 ```
 
 At last, [take the maintenance page off](#take-the-maintenance-page-off), in this folder, and

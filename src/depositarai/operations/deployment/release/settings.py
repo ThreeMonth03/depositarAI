@@ -73,7 +73,7 @@ FORMS = {
         "https:// and the name of the site in small letters, without a slash "
         "at the end, such as https://search.example.org",
     ),
-    "entry.proxy.vmCIDR": (
+    "entry.proxy.frontMachineCIDR": (
         vm_address,
         "one IPv4 address with /32, such as 192.0.2.7/32",
     ),
@@ -179,7 +179,7 @@ def site_overrides(
         owners.add("install")
     # A site without the listener may have its own ConfigMaps.
     if install or _uses_listener(_proxy(given)):
-        owners.add("office")
+        owners.add("frontMachine")
     paths = sorted(_reserved_paths(given, schema, owners))
     if paths:
         lines = [
@@ -272,13 +272,15 @@ def installed_inputs(folder: str | Path):
 
 
 def show_images(folder: str | Path):
-    """Print the images that change. The office origin has its own pin."""
+    """Print the images that change. The listener has its own pin."""
     installed, new = (
         strict_json(Path(folder, name).read_bytes()).get("images") or {}
         for name in ("installed.json", "images.json")
     )
     print("Images that change (- installed, + new):")
-    for name in sorted({*installed, *new} - {"office-origin"}):
+    # Remove the old key after 2027-03-31.
+    pins = {"frontMachineListener", "office-origin"}
+    for name in sorted({*installed, *new} - pins):
         if installed.get(name) != new.get(name):
             print(f"- {name}: {installed.get(name, 'none')}")
             print(f"+ {name}: {new.get(name, 'none')}")
@@ -291,7 +293,7 @@ def require_listener(values: Mapping[str, Any]):
         "inputs.entryTLS": (values.get("inputs") or {}).get("entryTLS"),
         "entryPolicy": values.get("entryPolicy"),
         "entry.origin": entry.get("origin"),
-        "entry.proxy.vmCIDR": office.get("vmCIDR"),
+        "entry.proxy.frontMachineCIDR": office.get("frontMachineCIDR"),
         "entry.proxy.clientFingerprints": office.get("clientFingerprints"),
     }
     missing = [name for name, value in given.items() if not value]
@@ -368,7 +370,7 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
             )
             .decode()
             .split(),
-            office_peer=vm_address(office["vmCIDR"]),
+            office_peer=vm_address(office["frontMachineCIDR"]),
             client_fingerprints=office["clientFingerprints"],
             country_collector=collector,
             namespace=namespace,
@@ -378,7 +380,7 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
 
 
 def render_inner(namespace: str, entry_tls: str):
-    """Return the files that a site without an office entry needs too."""
+    """Return the files that a site without a machine in front needs too."""
     with NamedTemporaryFile() as file:
         file.write(secret_key(namespace, entry_tls, "public-entry.pem"))
         file.flush()
