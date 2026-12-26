@@ -281,6 +281,10 @@ def as_shown(result: TurnResponse):
     First come the relevant cards that meet every condition, then the other
     relevant ones, then the copies that the page folds. Weaker cards follow,
     and their copies come last.
+
+    If only the first of five relevant cards has an unconfirmed format,
+    the page shows cards 2, 3, 4, 5, 1. The next question uses that saved
+    order, so "the second one" means card 3 of the original reply.
     """
     if (search := result.search) is None:
         return result
