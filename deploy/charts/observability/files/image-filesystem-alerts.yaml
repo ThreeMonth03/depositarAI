@@ -15,15 +15,19 @@ groups:
           - refId: A
             datasourceUid: observability-metrics
             relativeTimeRange: {from: 300, to: 0}
-            model:
+            model: &instant
               refId: A
               instant: true
               range: false
-              expr: depositar_image_filesystem_used_percent >= bool 75
+              expr: >-
+                label_replace(depositar_image_filesystem_used_percent >= bool 75,
+                "resource", "blocks", "node", ".*")
+                or label_replace(depositar_image_filesystem_inodes_used_percent >= bool 75,
+                "resource", "inodes", "node", ".*")
         labels:
           severity: warning
         annotations:
-          summary: Inspect k3s image filesystem consumers and reclaim eligible scratch.
+          summary: k3s image filesystem {{ $labels.resource }} reached 75 percent. Check disk use.
           runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#k3s-image-filesystem-at-75-percent
       - uid: depositar-image-filesystem-critical
         title: k3s image filesystem at 80 percent
@@ -36,12 +40,14 @@ groups:
             datasourceUid: observability-metrics
             relativeTimeRange: {from: 300, to: 0}
             model:
-              refId: A
-              instant: true
-              range: false
-              expr: depositar_image_filesystem_used_percent >= bool 80
+              <<: *instant
+              expr: >-
+                label_replace(depositar_image_filesystem_used_percent >= bool 80,
+                "resource", "blocks", "node", ".*")
+                or label_replace(depositar_image_filesystem_inodes_used_percent >= bool 80,
+                "resource", "inodes", "node", ".*")
         labels:
           severity: critical
         annotations:
-          summary: Pause image imports and Helm rollouts until usage drops below 80 percent.
+          summary: k3s image filesystem {{ $labels.resource }} reached 80 percent. Pause imports and releases.
           runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#k3s-image-filesystem-at-75-percent

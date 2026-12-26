@@ -296,6 +296,30 @@ async function openPage(
   await expect(page.locator("h2#all-data")).toBeVisible();
 }
 
+for (const locale of locales)
+  test(`literal searches stay on the site in ${locale}`, async ({ page }) => {
+    await openPage(
+      page,
+      {
+        ...withoutSharing,
+        ai_services: undefined,
+        features: {
+          ...withoutSharing.features,
+          literal_search: true,
+          ai_summary: false,
+        },
+      },
+      locale,
+    );
+    await expect(
+      page.locator('[data-promise="no-outside-service"]'),
+    ).toBeVisible();
+    await expect(
+      page.locator('[data-promise="distress-left-out"]'),
+    ).toHaveCount(0);
+    await expect(page.locator("h2#ai-services")).toHaveCount(0);
+  });
+
 /** Read the rows of the only table in a section. */
 const cells = (page: Page, section: string) =>
   page

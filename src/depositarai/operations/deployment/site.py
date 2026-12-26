@@ -9,7 +9,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
@@ -90,31 +90,213 @@ def _since(scope: Sequence[str], release: str):
     return None
 
 
-def _live(scope: Sequence[str], selector: Mapping[str, str]):
-    # Reject a mixed rollout instead of choosing the first Pod in the list.
+def _ready(pod: Mapping[str, Any]):
+    for condition in pod.get("status", {}).get("conditions", ()):
+        if condition.get("type") == "Ready":
+            return {"True": True, "False": False}.get(condition.get("status"))
+    return None
+
+
+def _component(pods: Sequence[Mapping[str, Any]], name: str):
+    """Report mixed results as unknown."""
+    states = {
+        _ready(pod)
+        for pod in pods
+        if pod["metadata"].get("labels", {}).get("app.kubernetes.io/component")
+        == name
+    }
+    return states.pop() if len(states) == 1 else None
+
+
+def _live(
+    scope: Sequence[str], selector: Mapping[str, str], report: dict[str, Any]
+):
+    # The API selector includes a catalog slot. The other components don't.
+    label = "app.kubernetes.io/name"
     if not selector:
         raise ValueError
-    rows = _read(
-        "kubectl", scope, "get", "pods", "-l", verify._labels(selector)
-    )
-    versions = set()
-    for pod in verify._active_pods(rows["items"]):
-        if not any(
-            c["type"] == "Ready" and c["status"] == "True"
-            for c in pod["status"]["conditions"]
-        ):
-            continue
-        api = commands.api_container(pod)
-        env = {entry["name"]: entry.get("value") for entry in api["env"]}
-        versions.add(
-            (env["SOURCE_REVISION"], env["SEARCH_API_MANIFEST_SHA256"])
+    match = {label: selector[label]} if label in selector else selector
+    rows = _read("kubectl", scope, "get", "pods", "-l", verify._labels(match))
+    pods = verify._active_pods(rows["items"])
+    health = report["health"]
+    if label in selector:
+        web = _component(pods, "web")
+        nginx = _component(pods, "web-nginx")
+        health["website"] = False if False in (web, nginx) else web and nginx
+        health["web"] = web
+        health["web-nginx"] = nginx
+    routed = [
+        pod
+        for pod in pods
+        if all(
+            pod["metadata"].get("labels", {}).get(k) == v
+            for k, v in selector.items()
         )
-    [(commit, manifest)] = versions
+    ]
+    return _api(routed, pods, health)
+
+
+def _api(
+    routed: Sequence[Mapping[str, Any]],
+    pods: Sequence[Mapping[str, Any]],
+    health: dict[str, Any],
+):
+    # Reject a mixed rollout instead of guessing which Pod answers.
+    if len(routed) != 1:
+        raise ValueError
+    [pod] = routed
+    health["api"] = _ready(pod)
+    if not health["api"]:
+        raise ValueError
+    api = commands.api_container(pod)
+    env = {entry["name"]: entry.get("value") for entry in api["env"]}
+    commit = env["SOURCE_REVISION"]
+    manifest = env["SEARCH_API_MANIFEST_SHA256"]
     if not re.fullmatch("[0-9a-f]{40}", commit) or not re.fullmatch(
         "[0-9a-f]{64}", manifest
     ):
         raise ValueError
+    health["words"] = _component(pods, "opensearch-search")
+    if not env.get("SEARCH_API_EMBEDDING_ADDRESS"):
+        health["meaning"] = _component(pods, "filtered-embedding")
+    literal = env.get("SEARCH_API_LITERAL_SEARCH", "0")
+    if literal not in ("0", "1"):
+        return commit, manifest
+    health["literal_search"] = literal == "1"
+    if not health["literal_search"]:
+        _language_models(pods, env, health)
+    enabled = "0" if literal == "1" else env.get("SEARCH_API_RERANK_ENABLED")
+    if enabled in ("0", "1"):
+        health["enabled"] = enabled == "1"
+        if enabled == "0":
+            health["reranker"] = False
+        elif not env.get("SEARCH_API_RERANKER_ADDRESS"):
+            health["reranker"] = _component(pods, "reranker")
     return commit, manifest
+
+
+def _language_models(
+    pods: Sequence[Mapping[str, Any]],
+    env: Mapping[str, Any],
+    health: dict[str, Any],
+):
+    if not env.get("SEARCH_API_ANSWER_ADDRESS"):
+        health["answer"] = _component(pods, "answer-model")
+    if not env.get("SEARCH_API_SCOPE_USE") and not env.get(
+        "SEARCH_API_SCOPE_ADDRESS"
+    ):
+        health["scope"] = _component(pods, "scope-model")
+    if not env.get("SEARCH_API_SUMMARY_ADDRESS"):
+        health["summary"] = health["answer"]
+
+
+def _health():
+    return dict.fromkeys(
+        (
+            "website",
+            "web",
+            "web-nginx",
+            "answer",
+            "scope",
+            "summary",
+            "api",
+            "words",
+            "meaning",
+            "enabled",
+            "reranker",
+            "literal_search",
+        )
+    )
+
+
+def _methods(health: Mapping[str, Any]):
+    if health.get("api") is False:
+        return "API unavailable. Check conversation-api."
+    if health.get("words") is False:
+        return "unavailable. Check opensearch-search."
+    parts = []
+    for name in ("words", "meaning", "reranker"):
+        if health.get(name) is True:
+            parts.append(name)
+        elif health.get(name) is None:
+            parts.append(f"{name} Unknown")
+    if not any(
+        health.get(k) is not None for k in ("words", "meaning", "reranker")
+    ):
+        return "Unknown"
+    line = ", ".join(parts)
+    if health.get("literal_search"):
+        line += " (literal search)"
+    return line
+
+
+def _search(health: Mapping[str, Any]):
+    line = _methods(health)
+    checks = {
+        "meaning": "filtered-embedding",
+        "answer": "answer-model",
+        "scope": "scope-model",
+    }
+    failed = [pod for key, pod in checks.items() if health.get(key) is False]
+    if failed:
+        line = f"{line.rstrip('.')}. Check {', '.join(failed)}."
+    return line
+
+
+def _summary(health: Mapping[str, Any]):
+    if health.get("literal_search"):
+        return "off (models.answer: null)"
+    setting = "models.reranker.enabled"
+    if health.get("enabled") is False:
+        return f"off ({setting}=false)"
+    if any(health.get(k) is False for k in ("website", "api", "words")):
+        if health.get("enabled") is True:
+            return f"unavailable ({setting}=true)"
+        return "unavailable"
+    if health.get("summary") is False and health.get("enabled") is True:
+        return f"unavailable ({setting}=true). Check answer-model."
+    if health.get("reranker") is False:
+        return f"off ({setting}=true). Check the reranker."
+    if (
+        health.get("reranker") is True
+        and health.get("summary") is True
+        and health.get("api") is True
+        and health.get("words") is True
+    ):
+        return f"on ({setting}=true)"
+    if health.get("enabled") is True:
+        if health.get("reranker") is None:
+            return f"Unknown ({setting}=true). Check the reranker."
+        return f"Unknown ({setting}=true)"
+    return "Unknown"
+
+
+def show_health(
+    health: Mapping[str, Any], *, step: str = "", stream: TextIO | None = None
+):
+    """Show the same three lines after installation and in site."""
+    failed = [
+        name for name in ("web", "web-nginx") if health.get(name) is False
+    ]
+    state = {
+        True: "reachable (web and web-nginx ready)",
+        False: f"unavailable. Check {', '.join(failed)}.",
+        None: "Unknown",
+    }
+    print(f"Site: {step or state[health.get('website')]}", file=stream)
+    print(f"Search: {_search(health)}", file=stream)
+    print(f"Summary: {_summary(health)}", file=stream)
+
+
+def installed(scope: Sequence[str]):
+    """Read only existing checks. A failed read can't undo an installation."""
+    report: dict[str, Any] = {"health": _health()}
+    try:
+        service = _read("kubectl", scope, "get", "service", record.API)
+        _live(scope, service["spec"]["selector"], report)
+    except ERRORS:
+        pass
+    show_health(report["health"])
 
 
 @contextmanager
@@ -153,6 +335,7 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
         )
     )
     report.update(namespace=namespace, release=release, method=method)
+    report["health"] = _health()
     scope = ("--namespace", namespace)
     values = _read("helm", scope, "get", "values", release, "--all")
     folder = values.get("storage", {}).get("folder")
@@ -172,7 +355,8 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
     with _optional_read(report):
         enabled = values["models"]["reranker"]["enabled"]
         if isinstance(enabled, bool):
-            report["summaries"] = enabled
+            answer = values["models"].get("answer")
+            report["summaries"] = enabled and bool(answer)
     with _optional_read(report):
         service = _read("kubectl", scope, "get", "service", record.API)
         _serving(report, scope, service, values, config, root)
@@ -193,12 +377,30 @@ def _serving(
         report["slot"] = slot
     manifest = None
     with _optional_read(report):
-        report["commit"], manifest = _live(scope, selector)
+        report["commit"], manifest = _live(scope, selector, report)
         if report["commit"] == values.get("sourceRevision"):
             report["since"] = _since(scope, report["release"])
     inspection.inspect(
         report, config, root, service["metadata"]["uid"], manifest
     )
+
+
+def _show_last_refresh(last: Mapping[str, Any] | None):
+    if not last:
+        print("Last refresh unknown")
+        return
+    print(f"Last refresh {last['status']}  Ended {last['ended_at']}")
+    if since := last.get("download_failed_since"):
+        print(
+            f"Catalog download failed at {since}. "
+            "Check the hourly retry and disk space."
+        )
+    if reason := last.get("reason"):
+        print(f"Reason {reason}")
+        if since := last.get("files_since"):
+            print(f"File reading stopped at {since}.")
+        if action := refresh_policy.next_step(last).get("next_step"):
+            print(action)
 
 
 def _show(report: Mapping[str, Any]):
@@ -221,23 +423,16 @@ def _show(report: Mapping[str, Any]):
     print(f"Catalog {field('slot')}  Day {field('catalog_day')}")
     if report["pending"]:
         print("Refresh interrupted or in progress. A slot is pending.")
-    last = report["last_refresh"]
-    if last:
-        print(f"Last refresh {last['status']}  Ended {last['ended_at']}")
-        if reason := last.get("reason"):
-            print(f"Reason {reason}")
-            if action := refresh_policy.next_step(last).get("next_step"):
-                print(action)
-    else:
-        print("Last refresh unknown")
+    _show_last_refresh(report["last_refresh"])
     if report["timer"] == "off":
         print("Timer off")
     else:
         print(f"Timer {field('timer')}  Next {field('next_refresh')}")
-    summaries = {True: "on", False: "off", None: "unknown"}[
-        report["summaries"]
-    ]
-    print(f"Public entry {field('entry')}  Summaries {summaries}")
+    print(f"Public entry {field('entry')}")
+    health = report["health"]
+    if health["api"] is False and report["summaries"] is not None:
+        health = {**health, "enabled": report["summaries"]}
+    show_health(health)
     if report["hint"]:
         print(report["hint"])
 
@@ -309,5 +504,6 @@ def main(argv: Sequence[str] | None = None):
     else:
         for site in report.get("sites", []):
             print(f"Namespace {site['namespace']}  Release {site['release']}")
+        show_health({})
         print(report["hint"])
     return int("method" not in report)

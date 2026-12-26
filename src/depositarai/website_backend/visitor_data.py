@@ -55,6 +55,8 @@ def read_services(environment: Mapping[str, str]):
     doesn't claim that no question leaves the site. Only the summary needs
     none, because the answer model then writes it.
     """
+    if switch(environment, "WEB_LITERAL_SEARCH"):
+        return {}
     providers = {}
     roles = ["answer", "scope"]
     if "WEB_SUMMARY_PROVIDER" in environment:
@@ -104,6 +106,9 @@ def read_features(environment: Mapping[str, str]):
         "public_entry": switch(environment, "WEB_PUBLIC_ENTRY", "1"),
         "sharing": switch(environment, "WEB_SHARING", "1"),
     }
+    if switch(environment, "WEB_LITERAL_SEARCH"):
+        # No judgment clears the words for a shared record.
+        features.update(literal_search=True, ai_summary=False, sharing=False)
     return {} if all(features.values()) else {"features": features}
 
 

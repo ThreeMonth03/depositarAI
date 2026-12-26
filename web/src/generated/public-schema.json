@@ -1921,6 +1921,11 @@
           "title": "Ai Summary",
           "type": "boolean"
         },
+        "literal_search": {
+          "const": true,
+          "title": "Literal Search",
+          "type": "boolean"
+        },
         "catalog_file": {
           "title": "Catalog File",
           "type": "boolean"

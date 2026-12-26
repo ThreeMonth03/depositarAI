@@ -16,9 +16,10 @@ import {
   counted,
   ifShared,
   ifSummarized,
-  onlyForAgents,
+  maySend,
   providers,
 } from "./facts";
+import { sentCell } from "./inputs";
 import { english as searchLinks } from "./links";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
@@ -54,23 +55,31 @@ const records = (facts: Facts) => ({
   content: (
     <>
       {account(facts)}
-      {maskedInShort(facts.keepsOriginals)}
-      <p>
-        While a search is active, the server also holds the original words of
-        your question. They expire after <Limit name="searchMinutes" />.
-      </p>
+      {!facts.features.literal_search && maskedInShort(facts.keepsOriginals)}
+      {!facts.features.literal_search && (
+        <p>
+          While a search is active, the server also holds the original words of
+          your question. They expire after <Limit name="searchMinutes" />.
+        </p>
+      )}
       {ofAgents.answers(facts)}
-      <p data-promise="distress-left-out">
-        When the site recognizes that you write about hurting yourself, it keeps
-        no search record of that message. It can miss this. If it can’t tell, it
-        still keeps a record, but without the words of your message.
-      </p>
+      {facts.features.literal_search ? (
+        <p>
+          The search log omits your search words. It can include your filters.
+        </p>
+      ) : (
+        <p data-promise="distress-left-out">
+          When the site recognizes that you write about hurting yourself, it
+          keeps no search record of that message. It can miss this. If it can’t
+          tell, it still keeps a record, but without the words of your message.
+        </p>
+      )}
     </>
   ),
 });
 
 function account({ keepsAddresses, features }: Facts) {
-  const recorded = `We record your questions, the filters that you change, ${features.ai_summary ? "what happened to the AI summary, " : ""}the datasets that you open and your feedback, in order to improve the search.`;
+  const recorded = `We record your ${features.literal_search ? "searches" : "questions"}, the filters that you change, ${features.ai_summary ? "what happened to the AI summary, " : ""}the datasets that you open and your feedback, in order to improve the search.`;
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -130,14 +139,22 @@ const deletion = (facts: Facts) => ({
       <DeletionOnRequest
         facts={facts}
         reason="Because the records contain no account and no IP address, we usually can’t confirm which of them are yours. For this reason, we don’t normally delete single records. "
-        request={(address) => (
-          <>
-            If your question contains something that identifies you, you can
-            write to {address} and ask us to delete it. Please give the words of
-            the question and the approximate time. We will tell you within 30
-            days whether we delete it.
-          </>
-        )}
+        request={(address) =>
+          facts.features.literal_search ? (
+            <>
+              If you want us to delete one, you can write to {address}. Please
+              give the approximate time and the filters that you set. We will
+              tell you within 30 days whether we delete it.
+            </>
+          ) : (
+            <>
+              If your question contains something that identifies you, you can
+              write to {address} and ask us to delete it. Please give the words
+              of the question and the approximate time. We will tell you within
+              30 days whether we delete it.
+            </>
+          )
+        }
       />
       {facts.features.sharing && (
         <p data-promise="shared-record-can-go">
@@ -282,15 +299,15 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 );
 
 const forQuestions = {
-  gets: "the original words of your question, the subject and the filters of your search",
-  sent: "The original words of your question; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files",
+  gets: "the original words of your question, the subject and the filters of your search, and public information about datasets",
+  sent: sentCell("question", "en"),
 };
 const outside = {
   search: "The search runs on servers that we manage. ",
   searchAndSummary:
     "The search and the AI summary run on servers that we manage. ",
   inShort: (provider: string, { use, gets }: Work) =>
-    `The site also uses the AI service of ${provider} to ${use}. This service gets ${gets}, and public information about datasets.`,
+    `The site also uses the AI service of ${provider} to ${use}. This service gets ${gets}.`,
   agents: ofAgents.service,
   works: {
     answer: {
@@ -305,15 +322,15 @@ const outside = {
     },
     summary: {
       use: "write the AI summary",
-      gets: "the original words of your question, or the subject and filters of your search",
+      gets: "the original words of your question, or the subject of your search with a place that you named, and public information about datasets",
       purpose: "Writing the AI summary",
-      sent: "The original words of your question, or the subject and filters of your search so far; public information about the datasets found, including parts of their files",
+      sent: sentCell("summary", "en"),
     },
     scope: {
       use: "check whether your question is about data",
-      gets: "the original words of your question, the subject of your search",
+      gets: "the original words of your question, the subject of your search and any dataset IDs found in your question",
       purpose: "Checking whether your question is about data",
-      sent: "The original words of your question; the subject of your search so far; public information about datasets",
+      sent: sentCell("scope", "en"),
     },
   },
 };
@@ -343,7 +360,7 @@ function sharing(facts: Facts) {
         {facts.services && (
           <p data-promise="sent-outside-anyway">
             In both cases, your questions{" "}
-            {onlyForAgents(facts.services) ? "can be" : "are"} sent to{" "}
+            {maySend(facts.services) ? "can be" : "are"} sent to{" "}
             <a href="#ai-services">{ofAgents.outside(facts.services)}</a>. If a
             record is withdrawn or deleted here, that deletes nothing there.
           </p>
@@ -527,20 +544,25 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
   content: (
     <>
       <p>
-        The site adds a record each time you ask a question, change a filter,
-        open a result or give feedback
+        The site adds a record each time you{" "}
+        {features.literal_search ? "search" : "ask a question"}, change a
+        filter, open a result or give feedback
         {features.ai_summary &&
           ", and each time the page asks for an AI summary"}
         . We use the records to study how good the search is.
       </p>
-      {masked(keepsOriginals)}
+      {!features.literal_search && masked(keepsOriginals)}
       <Details label="What is recorded, and where">
         <Table
           head={["When", "What is recorded"]}
           rows={[
             [
-              "You ask a question or change a filter",
-              "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
+              features.literal_search
+                ? "You search or change a filter"
+                : "You ask a question or change a filter",
+              features.literal_search
+                ? "Time, filters, results, processing time, status and identifiers"
+                : "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
             ],
             ...ifSummarized({ features }, [
               "The page asks for an AI summary",
@@ -548,7 +570,7 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
             ]),
             [
               "You open a result or give feedback",
-              "The time; whether you opened a result, rated the answer as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback",
+              `The time; whether you opened a result, rated ${features.literal_search ? "the results" : "the answer"} as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback`,
             ],
           ]}
         />
@@ -595,16 +617,26 @@ const activeSearch = ({ features }: Facts) => ({
   heading: "The active search",
   content: (
     <>
+      {features.literal_search ? (
+        <p>
+          The server holds the topic of your search, your filters, the results
+          and its latest reply, so that you get your results back after a lost
+          connection.
+        </p>
+      ) : (
+        <p>
+          The server holds your current filters, the results, its latest reply
+          and the original words of your latest search, so that you can go on
+          asking and get your results back after a lost connection. If you ask
+          about one dataset, it may hold that question too.
+        </p>
+      )}
       <p>
-        The server holds your current filters, the results, its latest reply and
-        the original words of your latest search, so that you can go on asking
-        and get your results back after a lost connection. If you ask about one
-        dataset, it may hold that question too.
-      </p>
-      <p>
-        So that you can return to earlier results, it also holds the topics,
-        filters and translations of your last searches, at most five. “New
-        search” clears them
+        So that you can return to earlier results, it also holds the topics
+        {features.literal_search
+          ? " and filters"
+          : ", filters and translations"}{" "}
+        of your last searches, at most five. “New search” clears them
         {features.sharing && ", and so does deleting a shared record"}.
       </p>
       <p data-promise="search-expires">
@@ -622,8 +654,8 @@ const activeSearch = ({ features }: Facts) => ({
           {features.sharing
             ? "If you share a search, the website keeps it in memory until it expires or the website restarts. Other searches are in a private database, called Redis."
             : "Your search is in a private database, called Redis."}{" "}
-          The program that searches also keeps translations and scores in memory
-          until your search expires.
+          {!features.literal_search &&
+            "The program that searches also keeps translations and scores in memory until your search expires."}
         </p>
         <p>
           Redis has a second copy in a file on disk. When it works normally, it
@@ -655,7 +687,7 @@ const services = ({ services: known, ...facts }: Facts) => ({
       <p data-promise="outside-without-address">
         Your IP address, your cookies and the version of your browser are not
         sent. The question isn’t masked first, so any email address or phone
-        number in it {onlyForAgents(known) ? "can be" : "is"} sent too.
+        number in it {maySend(known) ? "can be" : "is"} sent too.
       </p>
       <p data-promise="rules-of-the-service">
         {rulesOf(known)} If a record of this site is deleted, that deletes
@@ -910,12 +942,16 @@ const metrics = ({ days, features }: Facts) => ({
       </p>
       <Details label="What is counted, and for how long it is kept">
         <p>
-          There are also counts of outcomes, refusals, requests for
-          clarification, later questions, filters by place and records that
-          could not be written, and the share of searches with no results or
-          only weak ones
-          {features.ai_summary && ", of AI summaries by outcome"}, and of second
-          requests to the language model by reason.
+          There are also counts of outcomes,{" "}
+          {features.literal_search
+            ? ""
+            : "refusals, requests for clarification, later questions, "}
+          filters by place and records that could not be written, and the share
+          of searches with no results or only weak ones
+          {features.ai_summary && ", of AI summaries by outcome"}
+          {!features.literal_search &&
+            ", and of second requests to the language model by reason"}
+          .
           {features.public_entry &&
             " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
         </p>

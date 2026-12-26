@@ -87,10 +87,15 @@ class Extensions:
                 yield f"Missing from {name}: {', '.join(ids)}"
 
 
-def extensions_from_environment() -> Extensions:
+def extensions_from_environment(*, literal: bool = False) -> Extensions:
     """:raises SettingsError: naming what is wrong in the file."""
     path = os.environ.get(VARIABLE)
-    return load(read_settings(path), Path(path).parent if path else None)
+    folder = Path(path).parent if path else None
+    if literal:
+        _add_folder(folder)
+        steps, summary, overrides = _load_flow(folder, literal=True)
+        return Extensions("", {}, {}, steps, summary, overrides)
+    return load(read_settings(path), folder)
 
 
 def load(
@@ -100,9 +105,7 @@ def load(
 
     :raises SettingsError: naming each class that can't be used.
     """
-    if folder:
-        # At the end, so that no file there can replace a module of Python.
-        sys.path.append(str(folder.resolve()))  # noqa: TID251
+    _add_folder(folder)
     services, mistakes = {}, []
     for name, service in settings.services.items():
         with collect_mistakes(f"services.{name}", mistakes):
@@ -150,33 +153,53 @@ def load(
     )
 
 
-def _load_flow(folder: Path | None):
-    path = DEFAULT
+def _add_folder(folder: Path | None):
     if folder:
-        if (folder / "flow.yml").exists():
-            raise SettingsError("flow.yml: use flow.yaml")
-        candidate = folder / "flow.yaml"
-        if candidate.exists() or candidate.is_symlink():
-            path = candidate
+        # At the end, so that no file there can replace a module of Python.
+        sys.path.append(str(folder.resolve()))  # noqa: TID251
+
+
+def _flow_path(folder: Path | None):
+    if folder is None:
+        return DEFAULT
+    if (folder / "flow.yml").exists():
+        raise SettingsError("flow.yml: use flow.yaml")
+    candidate = folder / "flow.yaml"
+    if candidate.exists() or candidate.is_symlink():
+        return candidate
+    return DEFAULT
+
+
+def _load_flow(folder: Path | None, *, literal: bool = False):
+    path = _flow_path(folder)
     ours = read_yaml(DEFAULT, None)
     plan = ours if path == DEFAULT else read_yaml(path, None)
     if not isinstance(plan, dict) or not plan or plan.keys() - ours.keys():
-        raise SettingsError(f"{path.name}: use the lists message and summary")
+        raise SettingsError(
+            f"{path.name}: use the lists message, literal or summary"
+        )
     # A site only writes down the list that it changes.
     overrides = plan.keys() if path != DEFAULT else ()
     plan = ours | plan
-    steps = _prepare(
-        path if "message" in overrides else DEFAULT, "message", plan["message"]
-    )
-    summary = _prepare(
-        path if "summary" in overrides else DEFAULT, "summary", plan["summary"]
-    )
-    effective = {"message": steps, "summary": summary}
+    name = "literal" if literal else "message"
+    steps = _prepare(path if name in overrides else DEFAULT, name, plan[name])
+    summary = {}
+    effective = {name: steps}
+    if not literal:
+        if "literal" in overrides:
+            _prepare(path, "literal", plan["literal"])
+        summary = _prepare(
+            path if "summary" in overrides else DEFAULT,
+            "summary",
+            plan["summary"],
+        )
+        effective["summary"] = summary
     missing = {
         name: tuple(
             row["id"] for row in ours[name] if row["id"] not in effective[name]
         )
         for name in overrides
+        if name in effective
     }
     return steps, summary, missing
 

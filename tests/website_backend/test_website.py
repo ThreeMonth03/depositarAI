@@ -77,6 +77,11 @@ from depositarai.website_backend import site_notice
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.boundary import WebBoundary
 from depositarai.website_backend.identity import EdgeIdentity
+from depositarai.website_backend.interactions import (
+    CardInteraction,
+    interaction_proofs,
+    record_interaction,
+)
 from depositarai.website_backend.origin import (
     NATIVE_PUBLIC_PREFIX,
     OPERATOR_PREFIX,
@@ -94,7 +99,7 @@ from depositarai.website_backend.sessions import (
     Sessions,
 )
 from depositarai.website_backend.settings import WebSettings
-from depositarai.website_backend.turn import _commit_catalog_turn
+from depositarai.website_backend.turn import _commit_catalog_turn, _settle
 from depositarai.website_backend.upstream import (
     Upstream,
     UpstreamError,
@@ -2964,6 +2969,93 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_literal_search_filters_and_opens_a_card(self):
+        from tests.api.conversation.test_catalog_counts import in_memory
+
+        store = Sessions()
+        token = store.create()
+        session = store.get(token)
+        backend = ConversationFixture()
+        settings = Settings(
+            "a" * 40,
+            "b" * 64,
+            Path("/catalog"),
+            Path("/unused"),
+            literal_search=True,
+        )
+        engine = ConversationEngine(settings, backend)
+        call = backend.call
+
+        async def catalog_only(operation, payload, timeout):
+            assert operation in {"retrieve", "condition_states"}
+            return await call(operation, payload, timeout)
+
+        backend.call = catalog_only
+        context = {
+            "reference_time": "2026-09-18T00:00:00Z",
+            "timezone": "Asia/Taipei",
+        }
+
+        async def turn(**body):
+            payload = user_turn({"version": session.version, **body})
+            request = upstream_turn(payload, session, store, context)
+            result = await engine.turn(request, "test")
+            self.assertEqual(result.status, "ok")
+            _settle(session, result, request)
+            self.assertIsNone(session.overview)
+            return result
+
+        with patch.object(asyncio, "to_thread", in_memory):
+            first = await turn(query="氣候")
+            self.assertTrue(first.log_without_question)
+            csv = await turn(
+                edit={
+                    "op": "add",
+                    "value": {
+                        "group": "formats_include",
+                        "mode": "any",
+                        "values": ["CSV"],
+                    },
+                },
+            )
+            self.assertEqual(csv.state.formats.include, ["CSV"])
+            self.assertFalse(csv.log_without_question)
+            year = await turn(
+                edit={
+                    "op": "add",
+                    "value": {
+                        "group": "time",
+                        "start_year": 2022,
+                        "end_year": 2022,
+                    },
+                },
+            )
+            self.assertEqual(year.state.topic, "氣候")
+            self.assertEqual(year.state.time.start, "2022-01-01")
+            self.assertEqual(year.state.formats.include, ["CSV"])
+            card = year.search.cards[0]
+            self.assertEqual(card.dataset_id, IDS[1])
+            self.assertIn("氣候", card.title)
+            proofs = interaction_proofs(session, year.model_dump())
+            click = CardInteraction(
+                version=session.version,
+                action="result_click",
+                rank=1,
+                dataset_id=card.dataset_id,
+                proof=proofs["cards"][0],
+            )
+            await record_interaction(None, store, token, None, click, "test")
+            new = await turn(query="CSV only")
+            self.assertEqual(new.state, SearchState(topic="CSV only"))
+        self.assertEqual(
+            [
+                body["query"]
+                for op, body, _ in backend.calls
+                if op == "retrieve"
+            ],
+            ["氣候", "氣候", "氣候", "CSV only"],
+        )
+
     async def test_cancelled_turn_releases_session_and_its_place(self):
         store, upstream = Sessions(), FakeUpstream()
         entered, release = asyncio.Event(), asyncio.Event()

@@ -46,17 +46,53 @@ _BUILD = (
     "If this change is right, build a new index "
     f"(see {_PAGE}#when-the-index-must-be-built-again)"
 )
+_JOURNAL = {
+    "k3s_refresh_journal_missing": (
+        "Rollback needs refresh.json in the refresh root. Check the root and "
+        "the running catalog before restoring a copy of the journal."
+    ),
+    "k3s_refresh_revision_mismatch": (
+        "The checkout revision differs from the one recorded for the active "
+        "catalog. Compare the running release and the refresh checkout "
+        "(see docs/guide/operations/release.md#finish)."
+    ),
+}
 # The other reasons, such as too little time, need nobody.
-_FILES_NOT_READ = {
-    "reader_failed",
-    "reader_not_started",
-    "source_refused",
-    "step_failed",
+FILE_REASONS = {
+    "files_reader_failed",
+    "files_reader_not_started",
+    "files_source_refused",
+    "files_step_failed",
 }
 _FILES = (
     "The refresh worked, but it couldn't read the files of new datasets. If "
     f"this stays for several nights, see {_PAGE}#files-of-new-datasets"
 )
+_NEXT_STEPS = {
+    **dict.fromkeys(FILE_REASONS, _FILES),
+    "refresh_unconfirmed_missing": (
+        "Check whether the source works. The refresh tries again next night."
+    ),
+    **_JOURNAL,
+    "k3s_refresh_slot_pending": (
+        "Finish the interrupted refresh before trying again "
+        "(see docs/guide/operations/recovery.md"
+        "#finish-an-interrupted-refresh)"
+    ),
+    "refresh_recipe_changed": (
+        "The previous catalog has an older or unknown recipe. Check both "
+        "catalogs with k3s-difference before you let the refresh delete it "
+        f"(see {_PAGE}#it-has-paused)."
+    ),
+    "k3s_visibility_blocked": _LOOK_UP,
+    "catalog_rejected": (
+        "Check the source and serving catalog. When safe, run "
+        "k3s-refresh CONFIG --resume "
+        "(see docs/guide/operations/recovery.md#leave-a-wrong-catalog)."
+    ),
+    **dict.fromkeys(ACCEPTABLE, _ACCEPT),
+    **dict.fromkeys(_NEEDS_NEW_INDEX, _BUILD),
+}
 
 
 def next_step(result: Mapping[str, Any]):
@@ -66,57 +102,17 @@ def next_step(result: Mapping[str, Any]):
     A night that worked can still have a problem with the files.
     """
     code = result.get("error_code") or result.get("reason")
-    if code == "k3s_refresh_journal_missing":
-        return {
-            "next_step": (
-                "Rollback needs refresh.json in the refresh root. "
-                "Check the root and the running catalog before restoring "
-                "a copy of the journal."
-            )
-        }
-    if code == "k3s_refresh_revision_mismatch":
-        return {
-            "next_step": (
-                "The checkout revision differs from the one recorded for "
-                "the active catalog. Compare the running release and the "
-                "refresh checkout (see docs/guide/operations/"
-                "release.md#finish)."
-            )
-        }
-    if code == "k3s_refresh_slot_pending" or result.get("stage") == "commit":
-        return {
-            "next_step": (
-                "Finish the interrupted refresh before trying again "
-                "(see docs/guide/operations/recovery.md"
-                "#finish-an-interrupted-refresh)"
-            )
-        }
-    if code == "refresh_recipe_changed":
-        return {
-            "next_step": (
-                "The previous catalog has an older or unknown recipe. "
-                "Check both catalogs with k3s-difference before you let "
-                f"the refresh delete it (see {_PAGE}#it-has-paused)."
-            )
-        }
-    if code in ACCEPTABLE:
-        return {"next_step": _ACCEPT}
-    if code == "k3s_visibility_blocked":
-        return {"next_step": _LOOK_UP}
-    if code == "catalog_rejected":
-        return {
-            "next_step": (
-                "Check the source and serving catalog. When safe, run "
-                "k3s-refresh CONFIG --resume (see docs/guide/operations/"
-                "recovery.md#leave-a-wrong-catalog)."
-            )
-        }
-    if code in _NEEDS_NEW_INDEX:
-        return {"next_step": _BUILD}
+    if result.get("stage") == "commit" and code not in _JOURNAL:
+        code = "k3s_refresh_slot_pending"
     stopped_by = (result.get("files") or {}).get("stopped_by")
-    if code is None and stopped_by in _FILES_NOT_READ:
-        return {"reason": f"files_{stopped_by}", "next_step": _FILES}
-    return {}
+    if code is None and f"files_{stopped_by}" in FILE_REASONS:
+        code = f"files_{stopped_by}"
+    if code not in _NEXT_STEPS:
+        return {}
+    advice = {"next_step": _NEXT_STEPS[code]}
+    if code in FILE_REASONS:
+        advice["reason"] = code
+    return advice
 
 
 def review(

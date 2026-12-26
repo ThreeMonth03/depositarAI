@@ -2,25 +2,19 @@
 # Stand in for the programs that k3s-release.sh runs, and log each command.
 command="${0##*/} $*"
 case $command in
-  *release.commands\ *)
-    PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@"
-    ;;
-  'k3s --version')
-    printf '%s\n' "${K3S_VERSION-}"; exit
-    ;;
-  'helm version --short')
-    printf '%s\n' "${HELM_VERSION-}"; exit
-    ;;
-  'nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits')
-    printf '%s\n' "${CARDS-}"; exit
-    ;;
-  *) ;; # The log has the other commands.
+  *release.commands\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
+  'k3s --version') version=${K3S_VERSION-} ;;
+  'helm version --short') version=${HELM_VERSION-} ;;
+  'nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits') version=${CARDS-} ;;
+  *) ;;
 esac
+if [[ -v version ]]; then
+  printf '%s\n' "$version"
+  exit
+fi
 printf '%s\n' "$command" >> "${COMMAND_LOG:?}"
 case $command in
-  'git status --porcelain --untracked-files=normal')
-    printf '%s' "${LOCAL_CHANGES-}"
-    ;;
+  'git status --porcelain --untracked-files=normal') printf '%s' "${LOCAL_CHANGES-}" ;;
   'git merge-base --is-ancestor '*' refs/remotes/origin/main') exit "${NOT_ON_MAIN:-0}" ;;
   'git rev-parse HEAD') echo "${REVISION:?}" ;;
   'git archive '*) tar -c -T /dev/null ;;
@@ -54,8 +48,7 @@ case $command in
     ;;
   *--check-refresh-units*) exit "${REFRESH_RUNS:-0}" ;;
   *--active-refresh-slot*)
-    echo '{"slot": "0123456789abcdef"}'
-    exit "${PENDING:-0}"
+    echo '{"slot": "0123456789abcdef"}'; exit "${PENDING:-0}"
     ;;
   *--release-tls*) exit "${EXPIRED:-0}" ;;
   *'image-filesystem.py reserve '*) exit "${NO_SPACE:-0}" ;;
@@ -75,17 +68,14 @@ case $command in
     fi
     ;;
   'kubectl create '*) cat "${!#}" > "$COMMAND_LOG.pod" ;;
-  'kubectl delete '*)
-    [[ ! -e $COMMAND_LOG.pod ]] || exit "${CLEANUP_FAILS:-0}"
-    ;;
+  'kubectl delete '*) [[ ! -e $COMMAND_LOG.pod ]] || exit "${CLEANUP_FAILS:-0}" ;;
   'kubectl wait '*) exit "${PULL_FAILS:-0}" ;;
   *release.run\ shadow*)
     printf '%s\n' "${K3S_RELEASE_REVISION-} after ${K3S_INCUMBENT_REVISION-}" \
       "${KUBECONFIG-}"
     ;;
   'id -u')
-    echo "${CALLER_UID:-1000}"
-    exit "${ID_FAILS:-0}"
+    echo "${CALLER_UID:-1000}"; exit "${ID_FAILS:-0}"
     ;;
   *release.start\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
   'sudo '*) exec "$@" ;;

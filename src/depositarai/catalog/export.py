@@ -37,7 +37,7 @@ CREATE TABLE files (
   canonical_format TEXT);
 CREATE TABLE file_contents (
   dataset_id TEXT, file_id TEXT, file TEXT, kind TEXT, columns TEXT,
-  text TEXT);
+  header_complete INTEGER CHECK (header_complete IN (0, 1)), text TEXT);
 CREATE TABLE labels (dataset_id TEXT, kind TEXT, value TEXT);
 CREATE TABLE field_use (field TEXT PRIMARY KEY, datasets INTEGER);
 CREATE INDEX files_dataset ON files (dataset_id);
@@ -55,6 +55,23 @@ def read_records(path: str | Path):
                 yield record
 
 
+def _complete_header(item: Mapping[str, Any], names: list[str]) -> bool | None:
+    context = item["context"]
+    # The refresh masks email tokens before the export removes contacts.
+    if item.get("truncated") or names != context["columns"]:
+        return False
+    if any("[email removed]" in name for name in names):
+        return False
+    layout = context.get("csv_layout")
+    if not layout or item.get("truncated") is not False:
+        return None
+    return (
+        layout["certain"]
+        and len(names) == layout["column_count"]
+        and layout["positions"] == list(range(1, len(names) + 1))
+    )
+
+
 def read_contents(path: str | Path):
     """Yield what the refresh read from CSV and PDF files."""
     with gzip.open(path, "rt", encoding="utf-8") as lines:
@@ -62,16 +79,17 @@ def read_contents(path: str | Path):
             record = json.loads(line)
             for item in record["resources"]:
                 context = item["context"]
-                columns = text = None
+                columns = text = complete = None
                 if context["format"] == "CSV":
-                    columns = json.dumps(
-                        public_value(context["columns"]), ensure_ascii=False
-                    )
+                    names = public_value(context["columns"])
+                    complete = _complete_header(item, names)
+                    columns = json.dumps(names, ensure_ascii=False)
                 else:
                     text = public_value(item["index_text"])
                 yield (
                     context["format"],
                     columns,
+                    complete,
                     text,
                     record["dataset_id"],
                     context["resource_id"],
@@ -212,7 +230,9 @@ def export(
     records: Iterable[Mapping[str, Any]],
     output: str | Path,
     site: str = SITE.address,
-    contents: Iterable[tuple[str, str | None, str | None, str, str]] = (),
+    contents: Iterable[
+        tuple[str, str | None, bool | None, str | None, str, str]
+    ] = (),
 ):
     """Write the file, and replace an older one only on success.
 
@@ -232,7 +252,7 @@ def export(
                 count += 1
             database.executemany(
                 "INSERT INTO file_contents SELECT dataset_id, id, name, ?, ?,"
-                " ? FROM files WHERE dataset_id = ? AND id = ?",
+                " ?, ? FROM files WHERE dataset_id = ? AND id = ?",
                 contents,
             )
             facts = {

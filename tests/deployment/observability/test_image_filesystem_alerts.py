@@ -34,11 +34,43 @@ SPEC.loader.exec_module(image_filesystem)
 
 def reading(available):
     return SimpleNamespace(
-        f_blocks=1000, f_bavail=available, f_bfree=900, f_frsize=1_000_000_000
+        f_blocks=1000,
+        f_bavail=available,
+        f_bfree=900,
+        f_frsize=1_000_000_000,
+        f_files=0,
+        f_favail=0,
     )
 
 
 class ImageFilesystemGuardTests(unittest.TestCase):
+    def test_inode_pressure_uses_available_slots_only_if_total_known(self):
+        fs = reading(900)
+        fs.f_files, fs.f_favail, fs.f_ffree = 100, 5, 60
+        with patch.object(image_filesystem.os, "statvfs", return_value=fs):
+            sample = image_filesystem.metrics(Path(), "fixture-node")
+            self.assertIn(
+                b"depositar_image_filesystem_inodes_used_percent"
+                b'{node="fixture-node"} 95.0\n',
+                sample,
+            )
+            fs.f_files = 0
+            self.assertNotIn(
+                b"inodes", image_filesystem.metrics(Path(), "fixture-node")
+            )
+
+    def test_both_thresholds_consider_inodes(self):
+        rules = yaml.safe_load(
+            (CHART / "files/image-filesystem-alerts.yaml").read_text()
+        )["groups"][0]["rules"]
+        for rule, limit in zip(rules, (75, 80), strict=True):
+            expr = rule["data"][0]["model"]["expr"]
+            self.assertIn(
+                "depositar_image_filesystem_inodes_used_percent "
+                f">= bool {limit}",
+                expr,
+            )
+
     def test_blocks_at_eighty_percent_and_prints_the_measured_usage(self):
         for available, code, usage in ((201, 0, "79.9%"), (200, 1, "80.0%")):
             with self.subTest(available=available):
@@ -162,7 +194,13 @@ class ImageFilesystemAlertTests(unittest.TestCase):
                                 {
                                     "series": series,
                                     "values": " ".join([*values, "stale"]),
-                                }
+                                },
+                                {
+                                    "series": (
+                                        f"{image_filesystem.INODES}{{{node}}}"
+                                    ),
+                                    "values": "80 0 75 74 80 0 stale",
+                                },
                             ],
                             "promql_expr_test": checks,
                         }
@@ -185,7 +223,23 @@ class ImageFilesystemAlertTests(unittest.TestCase):
             {
                 "expr": expr,
                 "eval_time": f"{minute}m",
-                "exp_samples": [{"labels": f"{{{node}}}", "value": value}],
+                "exp_samples": [
+                    {
+                        "labels": f'{{{node},resource="blocks"}}',
+                        "value": value,
+                    },
+                    {
+                        "labels": f'{{{node},resource="inodes"}}',
+                        "value": int(
+                            (80, 0, 75, 74, 80, 0)[minute]
+                            >= (
+                                75
+                                if rule["labels"]["severity"] == "warning"
+                                else 80
+                            )
+                        ),
+                    },
+                ],
             }
             for minute, value in enumerate(values)
         ] + [{"expr": expr, "eval_time": "6m", "exp_samples": []}]

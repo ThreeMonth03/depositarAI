@@ -139,6 +139,8 @@ class SearchTrace:
         self.settings, self.sink = settings, sink
 
     def unavailable_reason(self, store: Sessions, *, public: bool):
+        if self.settings.literal_search:
+            return "unavailable"
         if public and self.settings.operator is None:
             return "deletion_contact_missing"
         if self.settings.trace_root is None or (
@@ -264,6 +266,11 @@ class SearchTrace:
 
     def begin(self, session: Session, data: Mapping[str, Any]):
         if not session.capture_enabled or session.trace_paused:
+            return None
+        if self.settings.literal_search:
+            # Keep withdrawal available for a record from before the switch.
+            session.trace_paused = True
+            session.capture_status = "unavailable"
             return None
         session.trace_attempt += 1
         return {

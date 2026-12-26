@@ -7,15 +7,19 @@ import { address, choiceTexts, wholeUnits } from "./facts";
 export const labels = { find: "搜尋資料", catalog: "下載完整目錄" };
 
 // Only a browser knows the address that the link needs.
-export const usage = (example?: string) => ({
+export const usage = (example?: string, literal?: boolean) => ({
   id: "usage",
   heading: "搜尋資料",
   content: (
     <>
-      <p>
-        請直接輸入想找的資料。主題、時間、地區和檔案格式可以寫在同一句話裡
-        {example ? "，例如：" : "。"}
-      </p>
+      {literal ? (
+        <p>請輸入想找的主題{example ? "，例如：" : "。"}</p>
+      ) : (
+        <p>
+          請直接輸入想找的資料。主題、時間、地區和檔案格式可以寫在同一句話裡
+          {example ? "，例如：" : "。"}
+        </p>
+      )}
       {example && (
         <p className="page-example">
           <strong>{example}</strong>
@@ -24,10 +28,17 @@ export const usage = (example?: string) => ({
           </a>
         </p>
       )}
-      <p>
-        網站會辨識句子中的條件，並同時搜尋以中文和英文撰寫的資料集。看到結果後，可以繼續輸入條件，例如「只看
-        2022 年」，也可以使用結果上方的條件列。需要更換主題時，請按「新搜尋」。
-      </p>
+      {literal ? (
+        <p>
+          搜尋後，你可以在結果上方選擇期間，或在地圖上框選地區。重新搜尋時，這些條件會清除。這個網站不會翻譯你輸入的文字，也不會回答問題。
+        </p>
+      ) : (
+        <p>
+          網站會辨識句子中的條件，並同時搜尋以中文和英文撰寫的資料集。看到結果後，可以繼續輸入條件，例如「只看
+          2022
+          年」，也可以使用結果上方的條件列。需要更換主題時，請按「新搜尋」。
+        </p>
+      )}
       <p>點選資料集的標題，即可前往原始資料頁，並下載其中提供的檔案。</p>
     </>
   ),
@@ -76,7 +87,7 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
   ),
 });
 
-export const noResults = (site: string) => ({
+export const noResults = (site: string, literal?: boolean) => ({
   id: "no-results",
   heading: "找不到合適的結果",
   content: (
@@ -90,7 +101,9 @@ export const noResults = (site: string) => ({
       </p>
       <p data-promise="searches-only-this-catalog">
         本網站只搜尋 {site}{" "}
-        上公開的資料集，依據是目錄中的標題和說明，以及部分檔案的欄位名稱和開頭文字。因此可以詢問「哪裡有水溫資料」，但無法詢問「昨天的水溫是幾度」。
+        上公開的資料集，依據是目錄中的標題和說明，以及部分檔案的欄位名稱和開頭文字。
+        {!literal &&
+          "因此可以詢問「哪裡有水溫資料」，但無法詢問「昨天的水溫是幾度」。"}
       </p>
     </>
   ),
@@ -132,7 +145,7 @@ export const summary = {
   ),
 };
 
-export const results = {
+export const results = (literal?: boolean) => ({
   id: "results",
   heading: "下載與分享",
   content: (
@@ -142,12 +155,16 @@ export const results = {
         JSON，收合的結果也包含在內。按資料集旁的「引用」，可以下載引用資料，再匯入
         Zotero 等書目管理軟體。
       </p>
-      <p>
-        「複製連結」會分享你的第一個問題。「複製目前搜尋」會把主題和篩選條件寫成新問題。複製前，你可以確認問題，頁面也會列出未包含的條件。對方開啟連結後，可以先修改問題再送出，搜尋結果也可能不同。
-      </p>
+      {literal ? (
+        <p>「複製連結」會分享你搜尋的文字，不包含條件。</p>
+      ) : (
+        <p>
+          「複製連結」會分享你的第一個問題。「複製目前搜尋」會把主題和篩選條件寫成新問題。複製前，你可以確認問題，頁面也會列出未包含的條件。對方開啟連結後，可以先修改問題再送出，搜尋結果也可能不同。
+        </p>
+      )}
     </>
   ),
-};
+});
 
 export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
   id: "limits",

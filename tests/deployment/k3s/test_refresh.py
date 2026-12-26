@@ -1,6 +1,7 @@
 """Offline cutover regressions for the daily k3s refresh."""
 
 import gzip
+import hashlib
 import json
 import sqlite3
 import subprocess
@@ -239,6 +240,9 @@ class RefreshFixture(unittest.TestCase):
         self.use_patch(refresh_export, "time", self.time)
         self.use_patch(refresh_status, "time", self.time)
         self.use_patch(refresh_status, "datetime", self.clock)
+        self.use_patch(
+            refresh_status, "STATUS_FILE", self.root / "last-run.json"
+        )
         self.use_patch(refresh_export, "datetime", self.clock)
         self.use_patch(difference, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
@@ -1549,10 +1553,74 @@ class RefreshTests(RefreshFixture):
 
     def test_success_writes_the_routed_catalog_for_download(self):
         self.set_window()
-        code, result = self.run_cli()
+        with patch.object(
+            subprocess, "check_output", wraps=subprocess.check_output
+        ) as run:
+            code, result = self.run_cli()
         self.assertEqual((0, "refreshed"), (code, result["status"]))
         count = self.state()["active"]["documents"]
         self.assertEqual(count, len(self.downloaded()))
+        commands = [
+            call.args[0][4]
+            for call in run.call_args_list
+            if str(call.args[0][3]).endswith("/previous/catalog.py")
+        ]
+        self.assertEqual(["search", "show"], commands)
+
+    def test_incompatible_files_are_never_offered(self):
+        self.set_window()
+        original = refresh_export.export.export
+
+        def incompatible(*args, **kwargs):
+            count = original(*args, **kwargs)
+            with closing(sqlite3.connect(args[1])) as db, db:
+                db.execute("ALTER TABLE files DROP COLUMN canonical_format")
+            return count
+
+        with (
+            patch.object(refresh_export.export, "export", incompatible),
+            redirect_stderr(StringIO()) as stderr,
+        ):
+            _, result = self.run_cli()
+        self.assertEqual("refreshed", result["status"])
+        self.assertFalse(refresh_export.offered(self.root).exists())
+        self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
+
+    def test_quiet_night_rebuilds_a_damaged_archive(self):
+        self.set_window()
+        self.run_cli()
+        path = refresh_export.offered(self.root)
+        expected = self.downloaded()
+        data = path.read_bytes()
+        path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        self.set_window(day=16)
+        self.assertEqual("unchanged", self.run_cli()[1]["status"])
+        self.assertEqual(expected, self.downloaded())
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertEqual(
+            digest, path.with_name("made-from").read_text().split()[-1]
+        )
+
+    def test_quiet_night_keeps_the_download_until_the_revision_changes(self):
+        self.set_window()
+        self.run_cli()
+        path = refresh_export.offered(self.root)
+        before = path.read_bytes()
+        stamp = path.stat().st_mtime_ns
+        self.set_window(day=16)
+        self.assertEqual("unchanged", self.run_cli()[1]["status"])
+        self.assertEqual(stamp, path.stat().st_mtime_ns)
+        self.assertEqual(before, path.read_bytes())
+
+        routed = watchdog.routed_inputs
+
+        def upgraded(*args, **kwargs):
+            active, name = routed(*args, **kwargs)
+            return {**active, "revision": "2" * 40}, name
+
+        with patch.object(watchdog, "routed_inputs", upgraded):
+            refresh_export.replace_outdated(self.root / "config.json")
+        self.assertNotEqual(before, path.read_bytes())
 
     def test_a_dataset_withdrawn_by_hand_stays_out_of_the_file(self):
         withdrawn = self.rows[0]["id"]
@@ -1677,6 +1745,42 @@ class RefreshTests(RefreshFixture):
         self.assertFalse(file.exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
+    def test_busy_export_leaves_the_download_and_alarm_alone(self):
+        self.set_window()
+        self.run_cli()
+        path = refresh_export.offered(self.root)
+        before = path.read_bytes()
+        with (
+            private_io.locked_directory(self.root),
+            patch.object(refresh_status, "record_download") as alarm,
+            redirect_stderr(StringIO()) as stderr,
+        ):
+            refresh_export.replace_outdated(self.root / "config.json")
+        self.assertEqual(before, path.read_bytes())
+        alarm.assert_not_called()
+        self.assertEqual("", stderr.getvalue())
+
+    def test_export_failure_removes_the_file_before_releasing_the_lock(self):
+        self.set_window()
+        self.run_cli()
+        path = refresh_export.offered(self.root)
+        original = Path.unlink
+
+        def remove(file, **kwargs):
+            if file == path:
+                with self.assertRaises(BlockingIOError):
+                    with private_io.locked_directory(self.root):
+                        pass
+            original(file, **kwargs)
+
+        with (
+            patch.object(Path, "unlink", remove),
+            patch.object(watchdog, "routed_inputs", side_effect=OSError),
+            redirect_stderr(StringIO()),
+        ):
+            refresh_export.replace_outdated(self.root / "config.json")
+        self.assertFalse(path.exists())
+
     def test_an_outdated_download_is_gone_before_export_begins(self):
         self.set_window()
         self.run_cli()
@@ -1690,7 +1794,8 @@ class RefreshTests(RefreshFixture):
             return original(*args, **kwargs)
 
         with patch.object(module.export, "export", side_effect=export):
-            module._write(self.cfg, keep_current=True)
+            with private_io.locked_directory(self.root) as fd:
+                module._write(self.cfg, fd, keep_current=True)
         self.assertTrue(file.exists())
 
     def test_the_download_includes_the_text_of_public_files(self):
@@ -1704,10 +1809,13 @@ class RefreshTests(RefreshFixture):
             patch.object(
                 module.export,
                 "read_contents",
-                return_value=[("PDF", None, "Water", record["id"], "file")],
+                return_value=[
+                    ("PDF", None, None, "Water", record["id"], "file")
+                ],
             ),
         ):
-            module._write(self.cfg, keep_current=False)
+            with private_io.locked_directory(self.root) as fd:
+                module._write(self.cfg, fd, keep_current=False)
         with (
             gzip.open(module.offered(self.root)) as stream,
             closing(sqlite3.connect(":memory:")) as db,
@@ -1736,7 +1844,8 @@ class RefreshTests(RefreshFixture):
             patch.object(Path, "write_bytes", interrupt),
             self.assertRaises(OSError),
         ):
-            module._write(self.cfg, keep_current=False)
+            with private_io.locked_directory(self.root) as fd:
+                module._write(self.cfg, fd, keep_current=False)
         self.assertFalse(file.exists())
 
     def test_a_late_refresh_leaves_no_time_for_the_file(self):
@@ -1783,6 +1892,7 @@ class RefreshTests(RefreshFixture):
 
     def test_a_failed_catalog_file_keeps_the_refresh_result(self):
         exporter = refresh_export.export
+        original = exporter.export
         self.use_patch(exporter, "export", side_effect=OSError)
         self.set_window()
         stderr = StringIO()
@@ -1791,6 +1901,23 @@ class RefreshTests(RefreshFixture):
         self.assertEqual((0, "refreshed"), (code, result["status"]))
         record = json.loads((self.root / "last-run.json").read_bytes())
         self.assertEqual("refreshed", record["status"])
+        with patch.object(
+            refresh_status, "STATUS_FILE", self.root / "last-run.json"
+        ):
+            self.assertEqual(
+                "refresh_catalog_file_failed", refresh_status.check()
+            )
+            since = refresh_status.last_refresh()["download_failed_since"]
+            self.advance(3600)
+            with redirect_stderr(StringIO()):
+                refresh_export.replace_outdated(self.root / "config.json")
+            self.assertEqual(
+                since, refresh_status.last_refresh()["download_failed_since"]
+            )
+            exporter.export.side_effect = original
+            refresh_export.replace_outdated(self.root / "config.json")
+            self.assertTrue(refresh_export.offered(self.root).exists())
+            self.assertEqual("ok", refresh_status.check())
         self.assertEqual(
             "k3s_refresh_catalog_file_failed OSError\n", stderr.getvalue()
         )

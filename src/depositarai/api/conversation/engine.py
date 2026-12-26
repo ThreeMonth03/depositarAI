@@ -63,7 +63,9 @@ class ConversationEngine:
         self.settings, self.backend = settings, backend
         self.search = RetrievalEngine(backend, settings)
         self.slots = slots if slots is not None else FairQueue()
-        self.extensions = extensions or extensions_from_environment()
+        self.extensions = extensions or extensions_from_environment(
+            literal=settings.literal_search
+        )
         # Admission keys with a plain search running: one each, so one
         # network or client cannot hold every plain search.
         self.plain_keys = set()
@@ -109,7 +111,8 @@ class ConversationEngine:
             reply = await self._run_with_deadline(turn)
         # Nothing of a search belongs to the answer of an agent.
         if (
-            turn.crowded
+            self.settings.literal_search
+            or turn.crowded
             or reply.status == "degraded"
             or reply.answer
             or reply.reason == "catalog_count"
@@ -136,6 +139,7 @@ class ConversationEngine:
             request = turn.request
             if (
                 require_slot
+                or self.settings.literal_search
                 or isinstance(request, ConditionEditRequest)
                 or request.scope_override
                 # Only the planner can distinguish a new topic from a

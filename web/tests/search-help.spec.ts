@@ -1,11 +1,43 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
+import startSite from "../src/generated/site";
+import { examplesFor, getMessages, setSite } from "../src/locale";
 import { anonymousAccess, privateAccess } from "./access-fixture";
+
+test("literal examples follow the catalog and its page settings", () => {
+  try {
+    setSite({ ...startSite, address: "https://example.org" });
+    const m = getMessages();
+    expect(examplesFor(m, true)).toEqual([]);
+    m.searchExamples = [{ label: "Tides", query: "Tides" }];
+    expect(examplesFor(m, true)).toEqual(m.searchExamples);
+  } finally {
+    setSite(startSite);
+  }
+});
+
+test("literal help and recovery describe a search without follow-ups", () => {
+  try {
+    setSite(startSite, true);
+    const m = getMessages();
+    const sections = m.helpPage({ literal: true, usesTaiwan: true })[0]
+      .sections;
+    const help = sections.map(({ content }) => renderToStaticMarkup(content));
+    expect(help.join(" ")).toMatch(/map|地圖/);
+    expect(help.join(" ")).toContain(m.copyLink);
+    expect(
+      [m.resumedSearch, m.turnResultMissing, m.siteDescription].join(" "),
+    ).not.toMatch(/follow|asking|提問|追問/);
+  } finally {
+    setSite(startSite);
+  }
+});
 
 const allowance = "每位訪客每 2 小時最多可以提問 173 次";
 const accessWithAllowance = {
@@ -206,6 +238,7 @@ test("help leaves out the summary and the file of a site without them", async ({
 }) => {
   const features = {
     ai_summary: true,
+    literal_search: undefined as true | undefined,
     catalog_file: true,
     public_entry: true,
     sharing: true,
@@ -243,6 +276,19 @@ test("help leaves out the summary and the file of a site without them", async ({
   await expect(tabs).toBeHidden();
   await expect(summary).toBeVisible();
   await expect(page.locator("h2#usage")).toBeVisible();
+
+  await open({ literal_search: true, ai_summary: false, sharing: false });
+  await expect(page.locator("h2#contents, h2#conditions")).toHaveCount(0);
+  await expect(page.locator(".page-example")).toContainText("水質");
+  await page.goto("/?lang=en");
+  await expect(
+    page.getByRole("textbox", {
+      name: "Search dataset titles and descriptions",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Water quality/ }),
+  ).toBeVisible();
 });
 
 test("the example opens a search in a new tab, ready to send", async ({

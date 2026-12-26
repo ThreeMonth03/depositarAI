@@ -76,6 +76,8 @@ class TurnContext(Generic[_Request]):
             return True
         if isinstance(self.request, ConditionEditRequest):
             return False
+        if self.settings.literal_search:
+            return True
         if self.request.scope_override:
             return (
                 not self.request.judged

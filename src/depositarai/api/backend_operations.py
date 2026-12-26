@@ -3,11 +3,15 @@
 import json
 import os
 import time
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.errors import UnsafeQueryError
+from depositarai.catalog.query import HAN, normalize_query
 from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
@@ -207,6 +211,57 @@ def _check_model(role: str, name: str, digest: str):
         )
 
 
+def _probe_title(title: str):
+    """Use short, single-script phrases that survive query normalization."""
+    if not 4 <= len(title) <= 80:
+        return None
+    try:
+        query = normalize_query(title)
+    except UnsafeQueryError:
+        return None
+    if len(query) > 80:
+        return None
+    if len(query) >= 4 and all(HAN.fullmatch(c) for c in query):
+        return "Chinese", query
+    if (
+        query.isascii()
+        and query.replace(" ", "").isalpha()
+        and len(query.split()) >= 2
+        and len(query) >= 8
+    ):
+        return "English", query
+    return None
+
+
+def _check_titles(bundle: CatalogBundle, settings: Settings):
+    from .retrieval.index import IndexClient
+
+    withdrawn = withdrawals(settings).ids
+    titles = [
+        (doc["dataset_id"], probe)
+        for doc in bundle.documents
+        if doc["dataset_id"] not in withdrawn
+        and (probe := _probe_title(doc["title"]))
+    ]
+    counts = Counter(title.casefold() for _, (_, title) in titles)
+    chosen: dict[str, tuple[str, str]] = {}
+    for key, (language, title) in titles:
+        if counts[title.casefold()] != 1:
+            continue
+        previous = chosen.get(language, ("", ""))[1]
+        if len(title) > len(previous):
+            chosen[language] = key, title
+    if not chosen:
+        return
+    client = IndexClient(bundle, withdrawn)
+    for language, (key, _) in chosen.items():
+        if not client.has_dataset(key):
+            raise setup_errors.SetupError(
+                f"Dataset with a {language} title missing from the index. "
+                "Check the index."
+            )
+
+
 def _ready(settings: Settings):
     """Check required catalog and models before optional reranker health."""
     from .retrieval.index import retrieve
@@ -227,10 +282,12 @@ def _ready(settings: Settings):
             raise setup_errors.SetupError(
                 "required vector recall unavailable, check the embedding"
             )
-    if not checked_by_answer_model():
-        scope = OllamaScopeClassifier
-        _check_model("scope", scope.model, scope.model_digest)
-    _check_model("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST)
+    _check_titles(bundle, settings)
+    if not settings.literal_search:
+        if not checked_by_answer_model():
+            scope = OllamaScopeClassifier
+            _check_model("scope", scope.model, scope.model_digest)
+        _check_model("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST)
     result = {"ready": True, "documents": len(bundle.documents)}
     if settings.rerank_enabled:
         result["reranker_ready"] = False

@@ -107,6 +107,22 @@ test("shared names use datasets, not duplicate files or preview gaps", () => {
     expect(notes).toContain("Daily averages");
     expect(notes).toContain(file.one_row);
     expect(notes).not.toContain(file.url);
+    cards[1].resource_context = [{ ...file, columns: ["Date"] }];
+    const repeated = comparisonRows(cards, m);
+    expect(shared(repeated)?.values[0]).toContain(
+      "Date" + m.listSeparator + "Date",
+    );
+    const preview = repeated.find(({ label }) => label === m.csvExcerpt);
+    expect(preview?.values[0]).toContain(m.comparison.repeated);
+    expect(preview?.values[1]).not.toContain(m.comparison.repeated);
+    cards[1].resource_context = [{ ...file, columns: ["ＰＨ", "ph"] }];
+    const widths = comparisonRows(cards, m);
+    const csv = widths.find(({ label }) => label === m.csvExcerpt);
+    expect(csv?.values[1]).toContain(
+      language === en
+        ? "Some columns have the same name, or names that differ only in capital letters."
+        : "有些欄位名稱相同，或只有大小寫不同。",
+    );
     cards[1].resource_context = [{ ...file, columns: ["date"] }];
   }
 });

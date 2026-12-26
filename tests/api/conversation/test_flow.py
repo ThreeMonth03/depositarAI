@@ -9,11 +9,13 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
 import yaml
 
+from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.agents import load
 from depositarai.api.conversation.agents.load import (
     DEFAULT,
@@ -111,6 +113,66 @@ def test_step_for_the_wrong_list_fails_at_start():
     plan[0]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"
     with pytest.raises(SettingsError, match="row 1.*MessagePiece"):
         prepare(plan, MessagePiece)
+
+
+def test_literal_search_pins_public_identifiers(monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    index = {
+        IDS[0]: (IDS[0], "uuid"),
+        "https://example.org/dataset/river-water": (IDS[1], "slug"),
+        "water": (IDS[1], "slug"),
+    }
+    monkeypatch.setattr(catalog_answers, "public_keys", lambda _: index)
+    monkeypatch.setattr(
+        catalog_answers, "withdrawals", lambda _: SimpleNamespace(ids=set())
+    )
+    settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
+    backend = ConversationFixture()
+    engine = ConversationEngine(settings, backend)
+    for query, expected in (
+        (IDS[0], [IDS[0]]),
+        ("https://example.org/dataset/river-water", [IDS[1]]),
+        ("water", None),
+    ):
+        reply = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+        assert reply.status == "ok"
+        operation, payload, _ = backend.calls.pop()
+        assert operation == "retrieve"
+        assert payload.get("exact_ids") == expected
+    assert not backend.calls and not backend.opinion_calls
+
+
+def test_literal_search_has_no_summary_or_overflow_to_the_judge():
+    from depositarai.api.shared.admission import Busy, FairQueue
+
+    settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
+    backend = ConversationFixture()
+    slots = FairQueue(waiting=0)
+    engine = ConversationEngine(settings, backend, slots=slots)
+    assert list(engine.extensions.steps) == [
+        "dispatch",
+        "topic",
+        "edit",
+        "search",
+    ]
+    assert not engine.extensions.summary
+
+    async def ask():
+        async with slots.claim("holder"):
+            with pytest.raises(Busy):
+                await engine.turn(TurnRequest(query="water"), "test", "guest")
+        overview = OverviewEngine(settings, backend)
+        request = OverviewRequest(
+            query="water",
+            dataset_ids=[IDS[0]],
+            catalog_manifest_sha256="b" * 64,
+        )
+        assert (await overview.overview(request, "test")).status == "none"
+
+    asyncio.run(ask())
+    assert not backend.calls and not backend.opinion_calls
 
 
 def test_without_count_the_original_planner_browses_by_format(monkeypatch):
@@ -317,6 +379,28 @@ def test_the_handbook_shows_the_running_flow(monkeypatch):
             page.split("```mermaid\n")[1].split("```")[0]
             == picture(site.steps, site.summary) + "\n"
         )
+
+
+def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    file = tmp_path / "extensions.json"
+    file.write_text("{}")
+    monkeypatch.setenv(VARIABLE, str(file))
+    monkeypatch.setenv("PYTHONPATH", str(repository_root() / "src"))
+    monkeypatch.setenv("SEARCH_API_LITERAL_SEARCH", "1")
+    source = DEFAULT.read_text().replace(": topic", ": subject")
+    (tmp_path / "flow.yaml").write_text(source)
+    assert "judge" in extensions_from_environment().steps
+    site = extensions_from_environment(literal=True)
+    assert "subject" in site.steps and not site.summary
+    shown = subprocess.check_output(
+        [sys.executable, "-m", "depositarai.api.conversation.show_flow"],
+        text=True,
+    )
+    assert "step_subject[LiteralTopic]" in shown
+    assert "JudgeMessage" not in shown
+    assert "overview" not in shown
+    assert "full, first search" not in shown
 
 
 def test_the_diagram_names_missing_summary_rows(tmp_path, monkeypatch):
@@ -899,7 +983,7 @@ def test_summary_errors_name_the_row_and_repair(
     file = tmp_path / "extensions.json"
     file.write_text("{}")
     monkeypatch.setenv(VARIABLE, str(file))
-    plan = yaml.safe_load(DEFAULT.read_bytes())
+    plan = {"summary": yaml.safe_load(DEFAULT.read_bytes())["summary"]}
     row = plan["summary"][index]
     row.update(change)
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan))
@@ -930,7 +1014,7 @@ def test_the_api_uses_the_sites_writer_and_translator(tmp_path, monkeypatch):
     file.write_text("{}")
     monkeypatch.setenv(VARIABLE, str(file))
     shutil.copy(SITE_FLOW / "site_summary.py", tmp_path)
-    plan = yaml.safe_load(DEFAULT.read_bytes())
+    plan = {"summary": yaml.safe_load(DEFAULT.read_bytes())["summary"]}
     plan["summary"][1:2] = [
         {
             "id": "write",

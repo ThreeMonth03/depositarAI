@@ -89,8 +89,14 @@ def _outcome():
         "status": last["status"],
         "ended_at": ended.astimezone(timezone.utc).isoformat(),
     }
-    if "reason" in last:
-        result["reason"] = last["reason"]
+    for key in (
+        "reason",
+        "download_failed_since",
+        "files_since",
+        "files_nights",
+    ):
+        if key in last:
+            result[key] = last[key]
     return result
 
 

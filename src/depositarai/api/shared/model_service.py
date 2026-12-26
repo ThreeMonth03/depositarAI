@@ -94,6 +94,7 @@ class ModelService:
     model: str = ""
     effort: str = ""
     key: str = field(default="", repr=False)
+    require_wrapper: bool = False
 
     @classmethod
     def from_environment(cls, role: str):
@@ -195,8 +196,11 @@ class ModelService:
             usage = value.get("usage") or {}
             if type(text) is not str:
                 raise TypeError("the content is no text")
-            if "anyOf" in asked["format"]:
-                text = _unpacked(text)
+            if (
+                "anyOf" in asked["format"]
+                and choice["finish_reason"] == "stop"
+            ):
+                text = _unpacked(text, self.require_wrapper)
             return json.dumps(
                 {
                     "model": asked["model"],
@@ -241,12 +245,22 @@ def _pause(address: str, model: str, wait: int, reason: str):
 def _refusal(response: HTTPResponse):
     """Return the reason in words and the seconds that we have to wait."""
     reason = _REFUSALS.get(response.status, "failed")
+    if response.status in (400, 404) and _missing_model(response.body):
+        reason = "has no such model"
     reason = f"the service {reason} (HTTP {response.status})"
     headers = {name.lower(): value for name, value in response.headers}
     wait = _wait(headers.get("retry-after", ""), headers.get("date", ""))
     if wait is None:
         return reason, 0
     return f"{reason} and says to wait {wait} s", wait
+
+
+def _missing_model(body: bytes):
+    """Only a structured error can distinguish a model from a missing URL."""
+    try:
+        return strict_json(body)["error"]["code"] == "model_not_found"
+    except (ValueError, LookupError, TypeError, RecursionError):
+        return False
 
 
 def _wait(value: str, now: str) -> int | None:
@@ -300,12 +314,16 @@ def _closed(node: object):
     return node
 
 
-def _unpacked(text: str):
-    """Undo the object around a choice. The caller judges anything else."""
+def _unpacked(text: str, required: bool):
+    """Keep the planner's retry for bad replies during a search."""
     try:
         value = strict_json(text.encode())
     except ValueError:
+        if required:
+            raise
         return text
     if type(value) is dict and set(value) == {"reply"}:
         return json.dumps(value["reply"], ensure_ascii=False)
+    if required:
+        raise ValueError("missing reply wrapper")
     return text

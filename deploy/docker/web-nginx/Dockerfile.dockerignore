@@ -27,6 +27,7 @@
 !web/src/generated/map-areas.json
 !web/src/help/*.ts
 !web/src/help/*.tsx
+!web/src/privacy/*.json
 !web/src/privacy/*.ts
 !web/src/privacy/*.tsx
 !web/src/search/*.ts

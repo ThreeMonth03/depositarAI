@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
@@ -17,6 +19,7 @@ from django.test import RequestFactory
 from rest_framework.request import Request
 
 from depositarai import site
+from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.website_backend import app, catalog_page
 from tests.catalog.test_export import package, rows, write
 from tests.support.web_support import SETTINGS
@@ -75,7 +78,7 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
         package(2, resources=[{"id": "c", "format": "text/csv"}]),
         package(3, resources=[{"id": "d", "format": "PDF"}]),
     )
-    archive.write_bytes(gzip.compress(database.read_bytes()))
+    refresh_export._compress(database, archive).replace(archive)
     monkeypatch.setattr(catalog_page, "FILE", archive)
     [page] = [url for url in Links(home(archive)).links if url]
     assert page == "/catalog"
@@ -90,7 +93,10 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
     assert "2 個資料集" in html and "2 datasets" in html
     archive.unlink()
     assert page not in Links(home(archive)).links
-    assert request(SETTINGS, page).status_code == 404
+    missing = request(SETTINGS, page)
+    assert missing.status_code == 404
+    assert "Keep your copy and try again tomorrow." in missing.content.decode()
+    assert "請你保留手上的檔案，明天再試。" in missing.content.decode()
 
 
 def test_disabled_even_with_a_leftover_file(tmp_path, monkeypatch):
@@ -105,7 +111,14 @@ def test_disabled_even_with_a_leftover_file(tmp_path, monkeypatch):
 
 def test_site_and_hash(tmp_path, monkeypatch):
     archive = tmp_path / ARCHIVE[1:]
-    archive.write_bytes(b"data")
+    database = write(tmp_path, package(1))
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "UPDATE site SET value = ? WHERE key = 'built'",
+            ("2025-02-03T23:59:59+00:00",),
+        )
+    refresh_export._compress(database, archive).replace(archive)
+    size = archive.stat().st_size
     os.utime(archive, (0, 0))
     monkeypatch.setattr(catalog_page, "FILE", archive)
     source = replace(
@@ -119,15 +132,18 @@ def test_site_and_hash(tmp_path, monkeypatch):
     html = response.content.decode()
     assert "河川" in html and "Rivers &lt;/script&gt;" in html
     assert "depositar" not in html
-    assert "4 位元組 / bytes" in html
-    assert "1970-01-01" in html
+    assert f"{size:,} 位元組 / bytes" in html
+    assert "File built" in html and "檔案建立日期" in html
+    assert "<time>2025-02-03</time> UTC" in html
+    assert "Version 2" in html and "第 2 版" in html
+    assert "Keep your copy and try again tomorrow." in html
     [script] = re.findall(
         r'<script type="application/ld\+json">(.*?)</script>', html, re.S
     )
     data = json.loads(script)
     assert data["@type"] == "Dataset"
-    assert data["dateModified"] == "1970-01-01"
-    assert data["distribution"]["contentSize"] == "4 bytes"
+    assert data["dateModified"] == "2025-02-03"
+    assert data["distribution"]["contentSize"] == f"{size} bytes"
     assert data["isBasedOn"] == source.address
     assert data["publisher"]["name"] == source.title
     assert data["distribution"]["contentUrl"] == SETTINGS.origin + ARCHIVE
@@ -166,6 +182,30 @@ def test_skill_is_shipped_and_guarded(path, mime):
     assert f"default_type {mime};" in block
     assert (ROOT / path[1:]).is_file()
     assert path in (ROOT / "web/src/help/facts.ts").read_text()
+
+
+def test_download_limits_match_the_public_entry(tmp_path, monkeypatch):
+    archive = tmp_path / ARCHIVE[1:]
+    refresh_export._compress(write(tmp_path, package(1)), archive).replace(
+        archive
+    )
+    monkeypatch.setattr(catalog_page, "FILE", archive)
+    html = request(SETTINGS, "/catalog").content.decode()
+    entry = ROOT / "deploy/config/public-entry/antibot/nginx.conf.template"
+    config = entry.read_text()
+    block = config.split(f"location = {ARCHIVE} {{")[1].split("\n        }")[0]
+    [rate] = re.findall(r"zone=catalog_ip:\S+ rate=(\d+)r/m;", config)
+    [burst] = re.findall(r"zone=catalog_ip burst=(\d+)", block)
+    [per_ip] = re.findall(r"limit_conn catalog_downloads_ip (\d+);", block)
+    [total] = re.findall(r"limit_conn catalog_downloads (\d+);", block)
+    assert f"{rate} requests per minute" in html
+    assert f"{burst} extra at once" in html
+    assert f"{per_ip} at a time" in html
+    assert f"{total} at a time per pod" in html
+    assert f"每分鐘 {rate} 次" in html
+    assert f"一次可多送 {burst} 次" in html
+    assert f"同時只能下載 {per_ip} 份" in html
+    assert f"每個 Pod 同時最多 {total} 份" in html
 
 
 def test_nginx_routes_the_page_through_the_website():

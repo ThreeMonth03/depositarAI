@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.robotparser
@@ -29,6 +30,7 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations.documents import enrichment, extractor
 from depositarai.operations.metadata_sync import transport
+from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
@@ -93,7 +95,7 @@ class StoppedError(Exception):
     """The reading ends early. The message is the reason for the result."""
 
 
-def _fingerprint(resource: Mapping[str, Any]):
+def fingerprint(resource: Mapping[str, Any]):
     """Name this version of a file, or None if it can't be in the catalog."""
     identity = enrichment.carry_identity(resource)
     if (
@@ -225,18 +227,18 @@ def waiting(
             True: [],
         }
         for identifier, resource in entries.items():
-            fingerprint = _fingerprint(resource)
-            if not fingerprint:
+            current = fingerprint(resource)
+            if not current:
                 continue
             again = _priority(
                 known.get(identifier),
                 tried.get(identifier, {}),
-                fingerprint,
+                current,
                 today,
             )
             if again is not None and (reread or not again):
                 due[again].append(
-                    (_changed_at(resource), dataset_id, resource, fingerprint)
+                    (_changed_at(resource), dataset_id, resource, current)
                 )
         found.extend(_turns(due, known, byte_limit))
     found.sort(key=lambda item: item[2][0], reverse=True)
@@ -314,6 +316,11 @@ def _entry(
         attempt["page_count"] = report["page_count"]
         attempt["may_require_ocr"] = report["may_require_ocr"]
     if report["status"] in {"unsupported_format", "parse_error"}:
+        attempt["reason"] = (
+            "protected"
+            if report.get("password_required")
+            else report["status"]
+        )
         return "unreadable", None
     text = normalize.resource_profile_content(
         file_format,
@@ -351,22 +358,120 @@ def _entry(
     }
 
 
+def _http_reason(status: int):
+    if type(status) is not int or not 100 <= status <= 599:
+        raise ValueError
+    if status in (404, 410):
+        return "not-found"
+    if status in (401, 403, 429):
+        return "refused"
+    return "http"
+
+
+def _download_failure(error: Exception, attempt: dict[str, Any]):
+    """Keep only fixed observations, never the source's words or address."""
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if not isinstance(error, MetadataSourceError):
+        return (
+            "connection"
+            if isinstance(error, (OSError, HTTPException))
+            else "download"
+        )
+    status = error.http_status
+    if type(status) is int and 100 <= status <= 599:
+        attempt["http_status"] = status
+        return _http_reason(status)
+    return {
+        "timeout": "timeout",
+        "source_page_limit": "size",
+        "source_http_headers": "headers",
+        "source_connection_failed": "connection",
+    }.get(error.code, "download")
+
+
+def _reader_failure(error: Exception):
+    if isinstance(error, TimeoutError) or (
+        isinstance(error, MetadataSourceError)
+        and (error.code == "timeout" or error.http_status == 504)
+    ):
+        return "reader-timeout"
+    return "reader"
+
+
+def read_memory(fd: int) -> dict[str, Any]:
+    """Read the private list under the caller's lock without repairing it."""
+    raw = private_io.read_file(
+        fd, MEMORY, mode=0o600, max_bytes=MAX_MEMORY_BYTES
+    )
+    memory = strict_json(raw)
+    for entry in memory["tried"].values():
+        _validate_attempt(entry)
+    return memory
+
+
+def _validate_reason(entry: Mapping[str, Any]):
+    status = entry["status"]
+    cause = entry.get("reason")
+    if "http_status" in entry:
+        if status != "failed" or cause != _http_reason(entry["http_status"]):
+            raise ValueError
+    elif cause is not None and cause not in {
+        "failed": {
+            "timeout",
+            "connection",
+            "size",
+            "headers",
+            "download",
+            "reader",
+            "reader-timeout",
+            "interrupted",
+        },
+        "unreadable": {"protected", "unsupported_format", "parse_error"},
+    }.get(status, ()):
+        raise ValueError
+
+
+def attempt_count(entry: Mapping[str, Any]):
+    """Older terminal entries may have reached the ceiling on the first try."""
+    if "attempts" in entry:
+        return entry["attempts"]
+    if entry["status"] == "failed" or entry["tries"] < NO_MORE_TRIES:
+        return entry["tries"]
+    return None
+
+
+def _validate_attempt(entry: Mapping[str, Any]):
+    if not re.fullmatch(r"[0-9a-f]{64}", entry["fingerprint"]):
+        raise ValueError
+    if date.fromisoformat(entry["day"]).isoformat() != entry["day"]:
+        raise ValueError
+    if entry["status"] not in {
+        "read",
+        "empty",
+        "failed",
+        "unreadable",
+        "unknown_columns",
+    }:
+        raise ValueError
+    for field in ("tries", "attempts", "reader_version"):
+        number = entry.get(field, 1)
+        if field == "attempts" and number is None:
+            continue
+        if type(number) is not int or number < 1:
+            raise ValueError
+    if "tries" not in entry or entry["tries"] > NO_MORE_TRIES:
+        raise ValueError
+    pages = entry.get("page_count", 1)
+    if type(pages) is not int or pages < 0:
+        raise ValueError
+    _validate_reason(entry)
+
+
 def _load(fd: int) -> dict[str, Any]:
     """Read files.json. The list starts again if the file is damaged."""
     try:
-        raw = private_io.read_file(
-            fd, MEMORY, mode=0o600, max_bytes=MAX_MEMORY_BYTES
-        )
-        memory = strict_json(raw)
-        for entry in memory["tried"].values():
-            # This raises an error for an entry of another shape.
-            _is_due(entry, entry["fingerprint"], date.max)
-            version = entry.get("reader_version", 1)
-            if type(version) is not int or version < 1:
-                raise ValueError
-            pages = entry.get("page_count", 1)
-            if type(pages) is not int or pages < 0:
-                raise ValueError
+        return read_memory(fd)
     except FileNotFoundError:
         return {"tried": {}}
     except _DAMAGED as error:
@@ -374,7 +479,6 @@ def _load(fd: int) -> dict[str, Any]:
         print(f"k3s_refresh_files_list_damaged {detail}", file=sys.stderr)
         os.replace(MEMORY, MEMORY + ".damaged", src_dir_fd=fd, dst_dir_fd=fd)
         return {"tried": {}}
-    return memory
 
 
 @contextmanager
@@ -529,7 +633,7 @@ class PendingExtraction:
             for entries in files.values()
             for key, resource in entries.items()
             if key in tried
-            and tried[key]["fingerprint"] == _fingerprint(resource)
+            and tried[key]["fingerprint"] == fingerprint(resource)
         }
 
     def _wait_for_reader(self, site: _Site):
@@ -564,14 +668,10 @@ class PendingExtraction:
             most -= 1
             rereads_left -= int(again)
             self.counts["waiting"] -= 1
-            reason = "source_refused"
-            try:
-                raw = site.get(resource["url"])
-                reason = "reader_failed"
-                self.counts["reread"] += int(again)
-                dataset = corpus[dataset_id]
-                self._add(raw, resource, dataset, texts, manifest_sha256)
-            except _ERRORS:
+            reason = self._try_file(
+                site, resource, corpus[dataset_id], texts, manifest_sha256
+            )
+            if reason:
                 self.counts["failed"] += 1
                 failures += 1
             else:
@@ -579,20 +679,48 @@ class PendingExtraction:
             if failures == FAILURES_IN_A_ROW:
                 raise StoppedError(reason)
 
+    def _try_file(
+        self,
+        site: _Site,
+        resource: Mapping[str, Any],
+        dataset: Mapping[str, Any],
+        texts: dict[str, list[dict[str, Any]]],
+        manifest_sha256: str,
+    ):
+        entry = self.memory["tried"][resource["id"]]
+        try:
+            raw = site.get(resource["url"])
+        except _ERRORS as error:
+            entry["reason"] = _download_failure(error, entry)
+            return "source_refused"
+        self.counts["reread"] += int(entry["reread"])
+        try:
+            self._add(raw, resource, dataset, texts, manifest_sha256)
+        except _ERRORS as error:
+            entry["reason"] = _reader_failure(error)
+            return "reader_failed"
+        return None
+
     def _write_down(self, identifier: str, fingerprint: str, reread: bool):
         """Count a try before it starts, in case it ends this program."""
         before = self.memory["tried"].get(identifier, {})
-        again = (
-            bool(before) and before.get("reader_version", 1) == READER_VERSION
+        same = before.get("fingerprint") == fingerprint
+        # Even a successful read spends a try when its catalog fails.
+        retry = same and (
+            before.get("reader_version", 1) == READER_VERSION
+            or (before.get("status") == "failed" and not reread)
         )
-        if before.get("status") == "failed" and not reread:
-            again = True
+        # A terminal result sets tries to NO_MORE_TRIES even on its first
+        # night. The actual count belongs to the observation, not the queue.
+        attempts = attempt_count(before) if same else 0
         self.memory["tried"][identifier] = {
             "fingerprint": fingerprint,
             "reader_version": READER_VERSION,
             "reread": reread,
             "status": "failed",
-            "tries": before["tries"] + 1 if again else 1,
+            "reason": "interrupted",
+            "attempts": attempts + 1 if attempts is not None else None,
+            "tries": before["tries"] + 1 if retry else 1,
             "day": self.today.isoformat(),
         }
         self.memory["catalog"] = self.manifest_sha256
@@ -608,6 +736,7 @@ class PendingExtraction:
     ):
         """Add a text, or raise the error that would stop the whole build."""
         entry = self.memory["tried"][resource["id"]]
+        entry.pop("reason")
         encoding = _encoding(raw, resource["format"].strip().upper())
         entry["encoding"] = encoding
         entry["guessed"] = encoding == "cp950" or (

@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import type { Access } from "./api/endpoints";
 import { featuresOf } from "./features";
 import { helpFor } from "./help/facts";
-import { useMessages, usesTaiwan } from "./locale";
+import { examplesFor, useMessages, usesTaiwan } from "./locale";
 import { restoreCard, visibleCard } from "./search-position";
 import { siteHref } from "./site-chrome";
 import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
@@ -143,17 +143,22 @@ export function SearchHelp({
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const m = useMessages();
+  const features = featuresOf(access?.trace_policy);
+  const examples = examplesFor(m, features.literal_search);
   return (
     <TabbedPage
       title={m.help}
       hasSearch={hasSearch}
       returnToSearch={returnToSearch}
       groups={helpFor(
-        featuresOf(access?.trace_policy),
+        features,
         m.helpPage({
+          literal: features.literal_search,
           clock: clock && m.calendarDate(clock),
           allowance: allowance(access),
-          example: m.searchExamples[1]?.query ?? m.searchExamples[0]?.query,
+          example: features.literal_search
+            ? examples[0]?.query
+            : (examples[1]?.query ?? examples[0]?.query),
           usesTaiwan: usesTaiwan(),
         }),
       )}

@@ -28,10 +28,10 @@ Some things don't work yet, so this site is for trying and not for visitors:
 
 | Part | Amount |
 | --- | --- |
-| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough only if the language models run on another machine. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
+| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough if the language models run elsewhere or you leave them out. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
 | Disk | 60 GB free on the disk of the site folder at the first `install`, which refuses less. The programs take about 15 GB of it. If the images of Kubernetes are on another disk, that one must be less than 80% full after 12 GB more. |
 | Rights | An ordinary account that may use `sudo` |
-| Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama). |
+| Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama), or [do without a language model](models.md#search-without-a-language-model). |
 | Catalog | A CKAN site with at most 10,000 public datasets, which this machine can reach over `https` |
 
 For local models, see [the memory and disk space for two cards](models.md#use-two-cards-in-one-machine).
@@ -271,11 +271,16 @@ it again isn't enough, because it keeps the first copy.
 After that, `Computing` shows how far the vectors have come. If nothing new appears for some
 minutes, the machine is downloading images, or it waits for the index.
 
-The first time, and after each change under `models`, the command says where the questions of
-visitors will go, and whether there will be an AI summary. Then it asks each service one invented
-question. If a reply doesn't follow a JSON schema, it stops, and your site gets none of the new
-settings. It skips service addresses in the cluster. With [two cards](models.md#use-two-cards-in-one-machine),
-it checks the answer model after the release, on each run.
+The first time, and after you change a service or its key, the command says where the questions of
+visitors will go, and asks that service one invented question. It asks from a Pod that it starts
+for this and removes again. The Pod has the same network rules as the search, so a service that
+passes this test can also be reached by your site. The answer model has to plan a search for
+datasets about rain. A service that only checks the subject or writes the summary gets a simpler
+question.
+
+If the test fails, a site that already runs keeps its settings. [Messages and
+codes](messages.md#the-installation-stops) says what to do. With [two cards](models.md#use-two-cards-in-one-machine), it checks the local
+answer model after each release.
 
 Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
 catalog, computes the vectors and starts the site. If it stops for any reason, start it again: it
@@ -287,10 +292,16 @@ don't start.
 
 ```text
 The site reads its catalog again every day at 19:30 UTC.
-The site runs. To open it, keep this running:
+Site: reachable (web and web-nginx ready)
+Search: words, meaning
+Summary: off (models.reranker.enabled=false)
+To open it, keep this running:
   kubectl --namespace depositarai port-forward --address=127.0.0.1 deployment/web-nginx 18083:8080
 Then go to http://127.0.0.1:18083 on this machine.
 ```
+
+To see these three lines again later, run `python3 scripts/depositarai.py site`. [What works
+now](messages.md#what-works-now) explains them.
 
 ## Open the site
 

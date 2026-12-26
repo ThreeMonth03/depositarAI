@@ -12,9 +12,22 @@ from pydantic import ValidationError
 from depositarai.trace.contract import CaptureChoice
 from depositarai.website_backend.public_models import PublicConditionIds
 from depositarai.website_backend.public_reply import public_reply
+from depositarai.website_backend.visitor_data import read_features
 
 
 class PublicModelTests(unittest.TestCase):
+    def test_literal_search_reaches_the_public_policy(self):
+        policy = {
+            "available": False,
+            "consent_version": "search-trace-v3",
+            "retention_days": 7.0,
+            **read_features({"WEB_LITERAL_SEARCH": "1"}),
+        }
+        reply = public_reply("tracePolicy", policy)
+        self.assertTrue(reply["features"]["literal_search"])
+        self.assertFalse(reply["features"]["ai_summary"])
+        self.assertNotIn("ai_services", reply)
+
     def test_open_page_can_continue_after_sharing_is_refused(self):
         old = {"capture": True, "notice_version": "search-trace-v3"}
         choice = CaptureChoice.model_validate(old)

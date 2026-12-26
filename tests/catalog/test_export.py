@@ -2,6 +2,7 @@
 
 import contextlib
 import gzip
+import hashlib
 import json
 import re
 import sqlite3
@@ -13,6 +14,13 @@ from depositarai.catalog.public_values import public_value
 from depositarai.operations.shared.paths import repository_root
 
 SKILL = repository_root() / "skills/ckan-catalog/SKILL.md"
+
+
+def test_previous_reader_matches_the_saved_copy():
+    reader = SKILL.parent / "previous/catalog.py"
+    assert hashlib.sha256(reader.read_bytes()).hexdigest() == (
+        "66b2f3f35300addfa66dfa0c91e7f1c4a11eee83a393204a665381e09baa3fb5"
+    )
 
 
 def package(number, **fields):
@@ -289,12 +297,13 @@ def test_contents_stand_beside_the_file_they_come_from(tmp_path):
     )
 
     assert rows(output, "SELECT * FROM file_contents ORDER BY file_id") == [
-        ("id-0001", "a", "Stations", "CSV", '["Site", "水溫"]', None),
+        ("id-0001", "a", "Stations", "CSV", '["Site", "水溫"]', None, None),
         (
             "id-0001",
             "b",
             "Report",
             "PDF",
+            None,
             None,
             "Depth 10 cm. Tel [phone number removed]",
         ),

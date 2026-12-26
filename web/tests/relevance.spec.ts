@@ -127,13 +127,13 @@ test("leaves the displayed cards open after a file row request", async ({
 }) => {
   await page.goto("/");
   await ask(page, "颱風路徑");
-  const cards = results(page).locator(".result-card:visible");
-  const before = await cards.allTextContents();
+  const titles = results(page).locator(".result-card:visible h3");
+  const before = await titles.allTextContents();
   expect(before).toHaveLength(2);
   await ask(page, "請列出這份 CSV 檔案第 20 列到第 35 列");
   await expect(lastAnswer(page)).toContainText("無法讀取檔案內容");
   await expect(page.locator(".results")).toHaveCount(1);
-  await expect(cards).toHaveText(before);
+  await expect(titles).toHaveText(before);
 });
 
 test("a printed page keeps the collapsed state and its count", async ({

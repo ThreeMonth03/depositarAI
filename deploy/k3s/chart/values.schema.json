@@ -109,7 +109,7 @@
     "models": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["answer", "scope", "reranker", "embedding"],
+      "required": ["scope", "reranker", "embedding"],
       "properties": {
         "answer": {
           "allOf": [{"$ref": "#/definitions/languageModel"}],

@@ -28,7 +28,7 @@ contactPoints:
               (or (eq .Value "queue") (eq .Value "planner")) -}}
               {{ .Value }}
               {{ end }}{{
-              if match "^(edge|key|rule|secret|workload)$" .Name -}}
+              if match "^(edge|key|resource|rule|secret|workload)$" .Name -}}
               {{ .Name }}: {{ .Value }}
               {{ end }}{{ end -}}
               {{ .Annotations.runbook_url }}

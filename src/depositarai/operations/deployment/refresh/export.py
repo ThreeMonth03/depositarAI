@@ -2,10 +2,14 @@
 
 import gzip
 import hashlib
+import json
 import shutil
+import sqlite3
+import subprocess
 import sys
 import time
 from collections.abc import Mapping
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -13,9 +17,11 @@ from typing import Any
 from depositarai import eligibility, private_io
 from depositarai.catalog import export
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
+from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 
 from . import cluster as refresh_cluster
+from . import status
 from .record import start_on
 
 # systemd stops the refresh after 76 minutes. The file takes less than a
@@ -33,20 +39,22 @@ def offered(root: Path | str):
 
 
 def write(config: Path, result: Mapping[str, Any]):
-    """Replace the file after a refresh, also if the catalog is unchanged.
+    """Check the download after a refresh, even on an unchanged night.
 
     The withdrawal list can have changed nevertheless. The result is recorded
     and printed before this.
     """
     if result["status"] in {"refreshed", "unchanged"}:
-        _attempt(config, LATEST_START)
+        _attempt(
+            config, LATEST_START, keep_current=result["status"] == "unchanged"
+        )
 
 
 def replace_outdated(config: Path):
     """Write the file if it is missing or doesn't fit the present state.
 
-    That is the routed catalog and its withdrawal list. They can change
-    without a new file, for example by a crash or an older release.
+    The routed catalog, withdrawal list or revision can change without a
+    new file, for example after a crash or an older release.
     """
     _attempt(config, keep_current=True)
 
@@ -58,66 +66,118 @@ def _attempt(
     keep_current: bool = False,
 ):
     settings = strict_json(config.read_bytes())
-    try:
-        now = datetime.now(timezone.utc)
-        if latest_start and now >= start_on(now) + latest_start:
-            raise TimeoutError
-        _write(settings, keep_current=keep_current)
-    except Exception as error:  # noqa: BLE001
-        # An older file can have datasets that the source has deleted since.
-        # The hourly visibility check writes a new one.
-        detail = type(error).__name__
+    root = Path(settings["root"])
+    with ExitStack() as lock:
         try:
-            offered(settings["root"]).unlink(missing_ok=True)
-        except OSError as refused:
-            detail += f" older_file_not_deleted {type(refused).__name__}"
-        print(f"k3s_refresh_catalog_file_failed {detail}", file=sys.stderr)
+            fd = lock.enter_context(private_io.locked_directory(root))
+        except BlockingIOError:
+            return
+        except OSError as error:
+            _failed(type(error).__name__)
+            return
+
+        try:
+            now = datetime.now(timezone.utc)
+            if latest_start and now >= start_on(now) + latest_start:
+                raise TimeoutError
+            _write(settings, fd, keep_current=keep_current)
+        except Exception as error:  # noqa: BLE001
+            # An older file can include a dataset that is now withdrawn.
+            detail = type(error).__name__
+            try:
+                offered(root).unlink(missing_ok=True)
+            except OSError as refused:
+                detail += f" older_file_not_deleted {type(refused).__name__}"
+            _failed(detail)
+        else:
+            status.record_download(failed=False)
 
 
-def _write(config: Mapping[str, Any], *, keep_current: bool):
+def _failed(detail: str):
+    print(f"k3s_refresh_catalog_file_failed {detail}", file=sys.stderr)
+    status.record_download(failed=True)
+
+
+def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     # The hourly check also imports this module.
     from depositarai.operations.deployment.refresh import visibility
 
     root = Path(config["root"])
     target, plain = offered(root), root / "catalog.sqlite"
     record = target.with_name("made-from")
-    # A withdrawal waits for the lock, so this can't bring back its dataset.
-    with private_io.locked_directory(root) as fd:
-        cluster = refresh_cluster.Cluster(config, time.monotonic() + 60)
-        active, name = visibility.routed_inputs(cluster, config, fd)
-        listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
-        withdrawn = eligibility.parse(listed.encode("ascii")).ids
-        digest = hashlib.sha256(listed.encode("ascii")).hexdigest()
-        made_from = f"{active['bundle_id']} {digest}\n".encode("ascii")
-        if keep_current:
-            files = target.exists() and record.exists()
-            if files and record.read_bytes() == made_from:
-                return
-            target.unlink(missing_ok=True)
-        bundle = Path(active["bundle_path"])
-        records = export.read_records(bundle / "source.jsonl.gz")
-        try:
-            export.export(
-                (r for r in records if r["id"].lower() not in withdrawn),
-                plain,
-                contents=export.read_contents(bundle / RESOURCE_CONTEXT_NAME),
-            )
-            part = _compress(plain, target)
-        finally:
-            plain.unlink(missing_ok=True)
-        # In this order, a crash never leaves a file with a wrong record.
+    cluster = refresh_cluster.Cluster(config, time.monotonic() + 60)
+    active, name = visibility.routed_inputs(cluster, config, fd)
+    listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
+    withdrawn = eligibility.parse(listed.encode("ascii")).ids
+    digest = hashlib.sha256(listed.encode("ascii")).hexdigest()
+    # A new release can change what the exporter publishes.
+    revision = active["revision"]
+    inputs = f"{active['bundle_id']} {digest} {revision} "
+    if keep_current:
+        files = target.exists() and record.exists()
+        if files and record.read_bytes() == _receipt(inputs, target):
+            return
         target.unlink(missing_ok=True)
-        record.write_bytes(made_from)
-        part.replace(target)
+    bundle = Path(active["bundle_path"])
+    records = export.read_records(bundle / "source.jsonl.gz")
+    try:
+        count = export.export(
+            (r for r in records if r["id"].lower() not in withdrawn),
+            plain,
+            contents=export.read_contents(bundle / RESOURCE_CONTEXT_NAME),
+        )
+        _check_reader(plain, count)
+        part = _compress(plain, target)
+    finally:
+        plain.unlink(missing_ok=True)
+    # In this order, a crash never leaves a file with a wrong record.
+    target.unlink(missing_ok=True)
+    record.write_bytes(_receipt(inputs, part))
+    part.replace(target)
+
+
+def _receipt(inputs: str, archive: Path):
+    with archive.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    return f"{inputs}{digest}\n".encode("ascii")
+
+
+def _check_reader(plain: Path, count: int):
+    """Run the saved reader on the exact file about to be compressed."""
+    program = repository_root() / "skills/ckan-catalog/previous/catalog.py"
+
+    def read(*args: str):
+        result = subprocess.check_output(
+            [sys.executable, "-I", "-B", program, *args, "--json"],
+            cwd=plain.parent,
+            stdin=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+        return json.loads(result)
+
+    result = read("search", "--limit", "1")
+    if result["matched"] != count:
+        raise ValueError
+    if count:
+        [item] = result["items"]
+        if read("show", item["ref"])["ref"] != item["ref"]:
+            raise ValueError
 
 
 def _compress(plain: Path, target: Path):
+    # Carry the SQLite build time in the gzip header for the catalog page.
+    with closing(sqlite3.connect(plain)) as db:
+        (built,) = db.execute(
+            "SELECT value FROM site WHERE key = 'built'"
+        ).fetchone()
+    timestamp = int(datetime.fromisoformat(built).timestamp())
     target.parent.mkdir(mode=0o700, exist_ok=True)
     part = target.with_suffix(".part")
     with (
         plain.open("rb") as source,
         part.open("wb") as output,
-        gzip.GzipFile(plain.name, "wb", 6, output) as packed,
+        gzip.GzipFile(plain.name, "wb", 6, output, mtime=timestamp) as packed,
     ):
         shutil.copyfileobj(source, packed, 1 << 20)
     return part

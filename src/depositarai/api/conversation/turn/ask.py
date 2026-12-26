@@ -413,7 +413,7 @@ def read_reply(
         allowed=reading.allowed,
         query=query if ranked else "",
     )
-    if not _matches(raw, schema):
+    if not matches_schema(raw, schema):
         raise ValueError("the reply does not match the schema")
     kind, topic = raw["kind"], raw["topic"]
     # After "Which dataset do you mean?", the winter one is no new search.
@@ -534,10 +534,10 @@ def _related(words: Sequence[str], others: Sequence[str]):
     )
 
 
-def _matches(value: Any, schema: Mapping[str, Any]):
+def matches_schema(value: Any, schema: Mapping[str, Any]):
     """Check a value against the parts of JSON Schema that are used here."""
     if "anyOf" in schema:
-        return any(_matches(value, option) for option in schema["anyOf"])
+        return any(matches_schema(value, option) for option in schema["anyOf"])
     if type(value) is not _JSON_TYPES[schema["type"]]:
         return False
     if "enum" in schema:
@@ -547,7 +547,7 @@ def _matches(value: Any, schema: Mapping[str, Any]):
     fields = schema.get("properties", {})
     return value is None or (
         value.keys() == fields.keys()
-        and all(_matches(value[name], fields[name]) for name in fields)
+        and all(matches_schema(value[name], fields[name]) for name in fields)
     )
 
 
@@ -656,7 +656,7 @@ def read_list(
     """
     raw = strict_json(text.encode())
     schema = list_request(query, topic, earlier_topics).reply_schema
-    if not _matches(raw, schema):
+    if not matches_schema(raw, schema):
         raise ValueError("a reply in another form")
     words, subject = (raw["words"] or "").strip(), raw["list"]
     page = topic or EVERY_DATASET

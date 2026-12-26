@@ -120,6 +120,21 @@ class ReviewTests(unittest.TestCase):
             refresh_policy.review(report, 0, 0, explicit_profiles=True),
         )
 
+    def test_every_pause_has_a_next_step(self):
+        for reason in refresh_policy.PAUSE_REASONS:
+            with self.subTest(reason=reason):
+                result = refresh_policy.next_step({"reason": reason})
+                self.assertTrue(result.get("next_step"))
+
+    def test_file_reasons_have_the_same_advice_in_both_forms(self):
+        for reason in refresh_policy.FILE_REASONS:
+            direct = refresh_policy.next_step({"reason": reason})
+            nested = refresh_policy.next_step(
+                {"files": {"stopped_by": reason.removeprefix("files_")}}
+            )
+            self.assertEqual(nested, {**direct, "reason": reason})
+            self.assertTrue(direct["next_step"])
+
     def test_skip_receipt_is_fresh_and_has_a_fixed_reason(self):
         expected = {
             "schema_version": 1,

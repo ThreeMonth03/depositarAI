@@ -45,6 +45,32 @@ It gives the step, outcome, commit, local k3s and Helm versions, and the number
 and size of the graphics cards in MiB. A `?` means the value was unavailable.
 Keep the other lines private.
 
+## What works now
+
+`python3 scripts/depositarai.py site` says which parts of your site work. `install` ends with the
+same lines:
+
+```text
+Site: reachable (web and web-nginx ready)
+Search: words, meaning
+Summary: off (models.reranker.enabled=false)
+```
+
+- **Site** says whether the two Pods of the website, `web` and `web-nginx`, are ready. It doesn't
+  test the way in for visitors, so also open the address yourself. If the installation stopped,
+  this line names the last step.
+- **Search** lists the ways of searching that are ready: by words, by meaning, and with the
+  reranker, which puts the results in order. If something is missing, the line names the Pod to
+  look at.
+  `literal search` means that the site works [without a language
+  model](models.md#search-without-a-language-model).
+- **Summary** says whether visitors get an AI summary, and which setting decides that. It needs
+  [the reranker](models.md#use-your-own-card-for-the-reranker) and the model that writes it.
+
+`Unknown` means that the command can't tell, for example while Pods start or when a model runs
+outside the cluster. The command itself asks no model, so [look at the
+Pods](../operations.md#is-the-site-well) and try a search.
+
 ## The installation stops
 
 The last lines of [`install`](install.md) say why it stopped. You can always start it again, because
@@ -60,7 +86,9 @@ it goes on where it was. If it stops with the same message, look here:
 | `storage.folder must name a folder of this machine` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
 | `the Secret … has no …` | [Store the key](install.md#store-the-key) again, with the name that stands in the settings. If the name begins with `catalogtls-`, somebody deleted a Secret of the site that runs. Then remove the programs with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`, and start again. The data stays. With the [nightly refresh](install.md#the-refresh-at-night) on, [make the catalog anew](update-the-site.md#make-the-catalog-anew) instead. |
 | `the key in the Secret … isn't one word` | [Replace the key](models.md#replace-the-key-of-a-model-service) with one line of ASCII without spaces. |
-| `the test of models.… failed: …` | After `refused the key`, [correct the named Secret](models.md#replace-the-key-of-a-model-service). If the service needs a key, set `keySecret`. After `can't reach the service` or `has no such address or model`, correct your settings. After `refused the model or the form of the request` or `doesn't follow the JSON schema`, take another model or service, because this one can't do the work. |
+| `the test of models.… failed: …` | Check the named role. For `can't reach the service`, check `address` and the route from the search API. For `has no such model`, check `model`. A plain 404 can also mean the address is wrong. For `refused the key`, [replace the key](models.md#replace-the-key-of-a-model-service). |
+| `Check the model test Pod`, `the API check returned no result` | Check whether Kubernetes can create a Pod and network policies, run a command in the Pod and delete both. Check the disk for images. |
+| `Check the published conversation-api image` | Check that the workflow on main published and signed the image of your checkout. Then start again. |
 | `every account of this machine may change …` | Your account runs the files of the agents. Take this right away from the others: `chmod o-w` with the path in the message. |
 | `agents check found the mistakes above` | Each line that starts with `wrong:` names one. Correct it in the folder of your agents, and [try the files](your-own-agents.md#try-it) before you start again. |
 | `… can't go to the site with the agents` | The folder of the agents may have only files, and their names only the letters A to Z, digits, `.`, `_` and `-`. Move everything else to another place. |
@@ -97,6 +125,14 @@ it goes on where it was. If it stops with the same message, look here:
 | `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](update-the-site.md#make-the-catalog-anew) when nobody needs the search for some hours. |
 | `the nightly refresh has lost its refresh.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
+
+The test of a model can also fail because of its reply:
+
+- **The reply is incomplete:** the service allows too few output tokens. Raise its limit.
+- **It isn't in the OpenAI format, or doesn't follow the JSON schema:** this service or model
+  can't do the work. Take one that supports strict JSON schemas.
+- **It gives no usable search:** the form is right, but the model didn't understand the question.
+  [Try another model](models.md#test-the-models).
 
 ### The folder of a site on a new Kubernetes
 

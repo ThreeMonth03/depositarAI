@@ -24,6 +24,7 @@ import org.apache.commons.csv.CSVRecord;
 import org.apache.commons.io.ByteOrderMark;
 import org.apache.commons.io.input.BOMInputStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.tika.Tika;
 import org.apache.tika.mime.MediaType;
 import org.codelibs.fess.crawler.entity.ExtractData;
@@ -461,7 +462,18 @@ public final class Main {
             }
             return result;
         } catch (Exception error) {
-            return empty("parse_error", mime, digest);
+            Map<String, Object> result = empty("parse_error", mime, digest);
+            // Fess can wrap the PDFBox failure. Never send exception text.
+            Throwable cause = error;
+            for (int i = 0; cause != null && i < 16; i++) {
+                if (cause instanceof InvalidPasswordException
+                        && mime.equals("application/pdf")) {
+                    result.put("password_required", true);
+                    break;
+                }
+                cause = cause.getCause();
+            }
+            return result;
         }
     }
 

@@ -1,9 +1,14 @@
 """Compare what `install` says when it stops with the pages about it."""
 
 import ast
+import json
 import re
+import shutil
+import subprocess
+import sys
 import textwrap
 from itertools import chain
+from pathlib import Path
 
 import pytest
 
@@ -196,3 +201,27 @@ def test_the_command_names_the_page_and_the_page_exists():
     run = (SOURCE / "operations/deployment/install/run.py").read_text()
     [page] = re.findall(r"docs/guide/\S+\.md", run)
     assert (ROOT / page) == GUIDE / "operations/messages.md"
+
+
+def test_hosted_images_work_for_the_installer_offline(tmp_path: Path):
+    setup = Path(__file__).with_name("setup.sh")
+    shutil.copytree(SOURCE, tmp_path / "src/depositarai")
+    shutil.copytree(ROOT / "deploy", tmp_path / "deploy")
+    image = "example.org/api:base@sha256:" + "a" * 64
+    images = {"conversation-api": image}
+    (tmp_path / "images.json").write_text(json.dumps({"images": images}))
+    env = {"HOME": str(tmp_path), "PYTHONPATH": "src"}
+    subprocess.run(
+        ["bash", "-c", 'source "$1" && stand_in_registry', "bash", setup],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        timeout=30,
+    )
+    subprocess.run(
+        [sys.executable, "-B", setup.with_name("check_base_image.py"), image],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+        timeout=30,
+    )

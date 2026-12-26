@@ -30,7 +30,7 @@ function OpenFile({ file }: { file: CsvResourceContext }) {
   const m = useMessages();
   const layout = file.csv_layout;
   if (!layout) return null;
-  const examples = importExamples(layout);
+  const examples = importExamples(layout, m);
   if (!examples || !layout.separator) return null;
   return (
     <details>

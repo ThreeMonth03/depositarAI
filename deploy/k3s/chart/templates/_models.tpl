@@ -1,6 +1,13 @@
 {{/* Refuse settings in "models" that can't work together. */}}
 {{- define "depositarai.checkModels" -}}
 {{- $models := .Values.models -}}
+{{- if not $models.answer -}}
+{{- if or $models.scope.address $models.summary .Values.agents.folder .Values.inputs.agents .Values.agents.services -}}
+{{- $_ := set $.faults (cat
+    "With models.answer: null, leave out agents, models.scope.address"
+    "and models.summary") true -}}
+{{- end -}}
+{{- end -}}
 {{- range $role := list "answer" "scope" "summary" -}}
 {{- with $model := get $models $role -}}
 {{- if eq $model.api "openai" -}}
@@ -25,6 +32,9 @@
 {{- $named := "" -}}
 {{- $counted := "" -}}
 {{- range $role, $model := $models -}}
+{{- if and (not $models.answer) (ne $role "embedding") -}}
+{{- continue -}}
+{{- end -}}
 {{- $device := toString (get $model "device") -}}
 {{- if and (eq $role "reranker") (not $model.enabled) -}}
 {{- continue -}}
@@ -110,7 +120,22 @@ Without a setting, both stay as they are.
 {{- $api := get $contracts "conversation-api" -}}
 {{- $web := get $contracts "web" -}}
 {{- $containers := dict "answer" "answer-model" "scope" "scope-model" "reranker" "reranker" "embedding" "filtered-embedding" -}}
+{{- /* Helm removes a default key when the operator supplies null. */ -}}
+{{- if not .models.answer -}}
+{{- range $role := list "answer" "scope" "reranker" -}}
+{{- $_ := unset $groups (get $containers $role) -}}
+{{- end -}}
+{{- $_ := set $api.env "SEARCH_API_LITERAL_SEARCH" "1" -}}
+{{- $_ := set $api.env "SEARCH_API_RERANK_ENABLED" "0" -}}
+{{- $_ := set $web.env "WEB_LITERAL_SEARCH" "1" -}}
+{{- $_ := set $web.env "WEB_AI_SUMMARY" "0" -}}
+{{- $_ := unset $web.env "WEB_ANSWER_PROVIDER" -}}
+{{- $_ := unset $web.env "WEB_SCOPE_PROVIDER" -}}
+{{- end -}}
 {{- range $role, $model := .models -}}
+{{- if and (not $.models.answer) (ne $role "embedding") -}}
+{{- continue -}}
+{{- end -}}
 {{- $container := get $containers $role -}}
 {{- $contract := get $contracts $container -}}
 {{- $device := toString (get $model "device") -}}

@@ -37,6 +37,7 @@ TOPICS = {
     "海龜": "海龜目擊",
     "railway": "railway noise",
     "fireflies": "firefly habitats",
+    "rain": "rain",
 }
 OFF_TOPIC = {
     "颱風": "颱風夜",
@@ -82,7 +83,10 @@ class Model(Service):
     def kind(self, text, schema, **plan):
         asked = {"reply_schema": schema, "message": text}
         plan = {"kind": "new_search", "topic": topic(text), **plan}
-        return completion(planner_reply(asked, plan)["reply"])
+        text = planner_reply(asked, plan)["reply"]
+        if "anyOf" in schema:
+            return said({"reply": json.loads(text)})
+        return completion(text)
 
     def topic(self, text, _schema):
         if text.isascii():

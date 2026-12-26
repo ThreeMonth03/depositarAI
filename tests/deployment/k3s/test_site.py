@@ -37,6 +37,9 @@ class Site:
         self.enabled = True
         self.denied = False
         self.deny_pods = False
+        self.health = {"answer-model": True, "scope-model": True}
+        self.model_env = {}
+        self.literal = False
         self.extra = False
         self.chart = yaml.safe_load(
             (settings.CHART / "Chart.yaml").read_bytes()
@@ -119,7 +122,10 @@ class Site:
         return {
             "sourceRevision": COMMIT,
             "storage": {"folder": str(self.root) if self.install else ""},
-            "models": {"reranker": {"enabled": not self.install}},
+            "models": {
+                "answer": {"api": "ollama"},
+                "reranker": {"enabled": not self.install},
+            },
             "publicEntry": {"enabled": not self.install},
             "inputs": {"entryMode": "switch"},
             "operator": {"email": SECRET},
@@ -142,20 +148,37 @@ class Site:
         if "service" in words:
             return {
                 "metadata": {"uid": "route"},
-                "spec": {"selector": {record.SLOT: self.slot}},
+                "spec": {
+                    "selector": {
+                        record.SLOT: self.slot,
+                        "app.kubernetes.io/name": "site",
+                        "app.kubernetes.io/component": record.API,
+                    }
+                },
             }
         if "configmap" in words:
             return {"data": {"previous": "normal", "extra": SECRET}}
-        assert "pods" in words and f"{record.SLOT}={self.slot}" in words
+        assert "pods" in words and "app.kubernetes.io/name=site" in words
         env = {
             "SOURCE_REVISION": COMMIT,
             "SEARCH_API_MANIFEST_SHA256": "c" * 64
             if self.slot in ("first", "seed")
             else "e" * 64,
             "OTHER": SECRET,
+            **self.model_env,
+            "SEARCH_API_RERANK_ENABLED": str(int(not self.install)),
         }
+        if self.literal:
+            env["SEARCH_API_LITERAL_SEARCH"] = "1"
+            env["SEARCH_API_RERANK_ENABLED"] = "0"
         pod = {
-            "metadata": {},
+            "metadata": {
+                "labels": {
+                    "app.kubernetes.io/name": "site",
+                    "app.kubernetes.io/component": record.API,
+                    record.SLOT: self.slot,
+                }
+            },
             "status": {
                 "phase": "Running",
                 "conditions": [{"type": "Ready", "status": "True"}],
@@ -171,7 +194,20 @@ class Site:
                 ]
             },
         }
-        return {"items": [pod]}
+        pods = [pod]
+        for name, ready in self.health.items():
+            labels = {
+                "app.kubernetes.io/name": "site",
+                "app.kubernetes.io/component": name,
+            }
+            condition = {"type": "Ready", "status": str(ready)}
+            pods.append(
+                {
+                    "metadata": {"labels": labels},
+                    "status": {"conditions": [condition]},
+                }
+            )
+        return {"items": pods}
 
 
 @pytest.fixture
@@ -222,6 +258,36 @@ def test_install_without_unit(site, capsys):
     assert result["summaries"] is False
     assert result["timer"] == "off" and result["next_refresh"] is None
     assert "settings enable the refresh" in result["hint"]
+
+
+def test_literal_search_has_no_summary_even_with_reranker_defaults(
+    site, capsys, monkeypatch
+):
+    site.install = False
+    original = site.helm
+
+    def values(words):
+        result = original(words)
+        if "values" in words:
+            del result["models"]["answer"]
+        return result
+
+    monkeypatch.setattr(site, "helm", values)
+    site.literal = True
+    site.health = {
+        "web-nginx": True,
+        "opensearch-search": True,
+        "filtered-embedding": True,
+        "reranker": True,
+    }
+    data = report(capsys)
+    assert data["summaries"] is False
+    assert data["health"]["literal_search"] is True
+    assert data["health"]["reranker"] is False
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Search: words, meaning (literal search)" in out
+    assert "Summary: off (models.answer: null)" in out
 
 
 def test_releases_from_service(site, capsys):
@@ -417,3 +483,144 @@ def test_site_only_shows_known_pause_reasons(site, capsys, reason, expected):
     )
     result = report(capsys)
     assert result["last_refresh"].get("reason") == expected
+
+
+def test_status_uses_the_serving_pods_without_asking_models(site, capsys):
+    site.install = False
+    site.health = {
+        "web": True,
+        "web-nginx": True,
+        "opensearch-search": True,
+        "filtered-embedding": True,
+        "reranker": False,
+    }
+    assert cli.main(["site"]) == 0
+    out, err = capsys.readouterr()
+    assert not err and SECRET not in out
+    assert "Site: reachable" in out
+    assert "Search: words, meaning" in out
+    assert "Summary: off" in out and "models.reranker" in out
+
+
+def test_an_unreadable_route_cannot_prove_a_search(site, capsys):
+    site.deny_pods = True
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Site: Unknown" in out
+    assert "Search: Unknown" in out
+    assert "Summary: Unknown" in out
+
+
+def test_words_only_and_the_live_reranker_setting(site, capsys):
+    site.health = {
+        "web-nginx": True,
+        "opensearch-search": True,
+        "filtered-embedding": False,
+        "reranker": True,
+    }
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Search: words. Check filtered-embedding." in out
+    assert "Summary: off (models.reranker.enabled=false)" in out
+
+
+def test_unavailable_search_blocks_summary_even_with_reranker(site, capsys):
+    site.install = False
+    site.health = {
+        "web-nginx": True,
+        "opensearch-search": False,
+        "reranker": True,
+    }
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Search: unavailable" in out
+    assert "Summary: unavailable (models.reranker.enabled=true)" in out
+
+
+def test_ready_reranker_and_unknown_embedding(site, capsys):
+    site.install = False
+    site.health.update(reranker=True, **{"opensearch-search": True})
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Site: Unknown" in out
+    assert "Search: words, meaning Unknown, reranker" in out
+    assert "Summary: on (models.reranker.enabled=true)" in out
+
+
+def test_site_reports_missing_catalog_download(site, capsys):
+    ended = "2026-01-03T20:00:00+00:00"
+    site.write(status.STATUS_FILE, {"status": "refreshed", "ended_at": ended})
+    status.STATUS_FILE.with_name("download-failed").write_text(ended)
+    assert report(capsys)["last_refresh"]["download_failed_since"] == ended
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert "Catalog download" in output
+    assert ended in output
+
+
+def test_site_reports_when_file_reading_stopped(site, capsys):
+    since = "2026-01-01T20:00:00+00:00"
+    site.write(
+        status.STATUS_FILE,
+        {
+            "status": "unchanged",
+            "reason": "files_reader_failed",
+            "ended_at": "2026-01-03T20:00:00Z",
+            "files_nights": 3,
+            "files_since": since,
+        },
+    )
+    assert report(capsys)["last_refresh"]["files_since"] == since
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert since in output
+    assert "files_reader_failed" in output
+    assert "files-of-new-datasets" in output
+
+
+@pytest.mark.parametrize("web, expected", [(False, False), (None, None)])
+def test_nginx_alone_cannot_serve_the_website(site, capsys, web, expected):
+    site.health["web-nginx"] = True
+    if web is not None:
+        site.health["web"] = web
+    assert report(capsys)["health"]["website"] is expected
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Site: reachable" not in out
+    if web is False:
+        assert "Check web." in out
+
+
+@pytest.mark.parametrize("model", ["answer-model", "scope-model"])
+def test_unready_model_is_named_for_its_task(site, capsys, model):
+    site.install = False
+    site.health.update(
+        {"opensearch-search": True, "reranker": True, model: False}
+    )
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    search, summary = out.split("Summary: ")
+    assert model in search
+    if model == "answer-model":
+        assert model in summary
+        assert "on (" not in summary
+    else:
+        assert model not in summary
+
+
+def test_separate_summary_and_shared_scope(site, capsys):
+    site.install = False
+    site.health.update(
+        {"opensearch-search": True, "reranker": True, "answer-model": False}
+    )
+    site.model_env = {
+        "SEARCH_API_SCOPE_USE": "answer",
+        "SEARCH_API_SUMMARY_ADDRESS": "https://example.org/v1",
+    }
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    search, summary = out.split("Summary: ")
+    assert "answer-model" in search
+    assert "scope-model" not in search
+    assert "answer-model" not in summary
+    assert "Unknown" in summary

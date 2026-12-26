@@ -1,9 +1,24 @@
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { topicLink } from "../src/copy-link";
+import type { SearchMessage } from "../src/search/messages";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
+
+test("literal links belong only to typed messages without help", () => {
+  const typed: SearchMessage = { id: "1", role: "user", text: "rain" };
+  const edit: SearchMessage = {
+    id: "2",
+    role: "user",
+    text: "CSV",
+    localizedText: () => "CSV",
+  };
+  expect(topicLink(typed)).not.toBeNull();
+  expect(topicLink(edit)).toBeNull();
+  expect(topicLink({ ...typed, text: "suicide rates" })).toBeNull();
+});
 
 const texts = {
   "zh-TW": {

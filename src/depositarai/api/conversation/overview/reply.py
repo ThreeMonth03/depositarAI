@@ -51,6 +51,13 @@ class OverviewEngine:
         )
 
     async def overview(self, request: OverviewRequest, request_id: str):
+        if self.settings.literal_search:
+            return OverviewResponse(
+                status="none",
+                sentences=[],
+                revision=self.settings.revision,
+                timing_ms={},
+            )
         # A turn can own the slot before its first model call. Decline
         # before starting work so the website can keep the summary request.
         if self.turns is not None and self.turns.has_searches:

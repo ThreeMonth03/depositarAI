@@ -1,9 +1,21 @@
 import { useState } from "react";
 
 import type { TurnResult } from "./api/endpoints";
+import { bringsHelp } from "./crisis-lines";
 import { useMessages } from "./locale";
 import { currentQuestion } from "./search/current-question";
 import { linkToSearch } from "./search/link";
+import type { SearchMessage } from "./search/messages";
+
+export function topicLink(source: SearchMessage, reply?: SearchMessage) {
+  if (
+    source.role !== "user" ||
+    source.localizedText ||
+    bringsHelp(source, reply)
+  )
+    return null;
+  return <CopyLink question={source.text} />;
+}
 
 function selectAll(field: HTMLInputElement | null) {
   field?.focus();

@@ -141,6 +141,7 @@ def _validate_fields(value: Mapping[str, Any]):
         _REPORT_KEYS,
         _REPORT_KEYS | {"csv_read"},
         _REPORT_KEYS | {"page_count", "pages_with_text"},
+        _REPORT_KEYS | {"password_required"},
     ):
         raise ExtractorError(error)
     if (
@@ -287,6 +288,8 @@ def validate_report(
     mime, columns, rows = _validate_fields(value)
     status = value["status"]
     _validate_content(value, status, mime, columns, rows)
+    if "password_required" in value:
+        _validate_password_error(value, expected_format)
     if header_policy == "absent" and columns:
         raise ExtractorError(error)
     if expected_format is not None and status in {"ok", "empty_text"}:
@@ -301,6 +304,16 @@ def validate_report(
     if "csv_read" in value:
         result["csv_read"] = _csv_read(value, columns)
     return result
+
+
+def _validate_password_error(value: Mapping[str, Any], expected: str | None):
+    if (
+        value["password_required"] is not True
+        or value["status"] != "parse_error"
+        or value["detected_mime"] != "application/pdf"
+        or expected == "CSV"
+    ):
+        raise ExtractorError("document_extractor_report_invalid")
 
 
 def _run(

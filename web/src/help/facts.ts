@@ -6,6 +6,7 @@ import type * as zhTW from "./zh-tw";
 /** What the texts of Help have to know about this site and this search. */
 export type HelpFacts = {
   site: string;
+  literal?: boolean;
   example?: string;
   usesTaiwan: boolean;
   /** The day that a search takes as today, already written as a date. */
@@ -17,17 +18,17 @@ export type HelpFacts = {
 /** The sections of Help in their order. The texts come from one language. */
 export const helpPage = (
   texts: typeof zhTW,
-  { site, example, usesTaiwan, clock, allowance }: HelpFacts,
+  { site, literal, example, usesTaiwan, clock, allowance }: HelpFacts,
 ): PageGroup[] => [
   {
     label: texts.labels.find,
     sections: [
-      texts.usage(example),
-      texts.conditions(usesTaiwan, clock),
-      texts.noResults(site),
-      texts.contents,
+      texts.usage(example, literal),
+      ...(literal ? [] : [texts.conditions(usesTaiwan, clock)]),
+      texts.noResults(site, literal),
+      ...(literal ? [] : [texts.contents]),
       texts.summary,
-      texts.results,
+      texts.results(literal),
       texts.searchLimits(allowance),
     ],
   },

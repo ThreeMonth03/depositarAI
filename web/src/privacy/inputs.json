@@ -1,0 +1,19 @@
+{
+  "scope": {
+    "scope": ["question", "topic", "identifier"]
+  },
+  "question": {
+    "conversation_second_opinion": ["question", "topic"],
+    "conversation_plan": ["question", "topic", "filter", "dataset", "earlier"],
+    "conversation_translate": ["topic"],
+    "conversation_catalog_answer": ["question", "dataset"],
+    "conversation_file_quotes": ["question", "dataset"]
+  },
+  "summary": {
+    "conversation_overview": ["question or topic", "dataset"]
+  },
+  "agents": {
+    "conversation_choose_agent": ["question", "previous", "topic"],
+    "conversation_agent": ["question", "previous", "topic"]
+  }
+}

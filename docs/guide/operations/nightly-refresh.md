@@ -173,7 +173,7 @@ tries at most. `files` in the log says what came out:
 | `kept` | Those of them that keep their old text, also because nothing has changed |
 | `empty` | Files without any text, such as scans |
 | `unknown_columns` | CSV files with data in which the column names can't be told |
-| `unreadable` | Files that aren't what their format says |
+| `unreadable` | Files that aren't what their format says, or that have a mistake inside |
 | `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
 | `waiting` | Files for later nights |
 
@@ -195,6 +195,20 @@ version of the program may read more. The list of these files is `files.json` in
 ask for all of them again, for example after three nights that failed for another reason, delete it.
 If the refresh can't read it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
 `files.json.damaged` and starts a new list.
+
+Some files fail for a reason that only their publisher can repair. This lists them by publisher:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py file-problems "$REFRESH_CONFIG" --cause not-found
+```
+
+For each file you see the page of the dataset, the address, what the server said, the day of the
+last try and the number of tries. Without `--cause not-found`, you get the number of files for each
+cause, also for addresses that can't be right. With `--json`, a program can read the list.
+
+The command reads only what the refresh has saved and asks no server. So a file that was missing
+that night may be back. If the reading of files is off, the list has only the earlier tries and the
+wrong addresses.
 
 `k3s_refresh_reader_failed` in the log means that the refresh couldn't start or stop the Pod
 `resource-extractor`. If it still runs in the morning, the next night stops it, unless you turn the
@@ -383,9 +397,14 @@ start `install` again. On another site, do it in a [release](release.md). `CACHE
 make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
 ```
 
-The refresh writes the file at its end, and withdrawn datasets are not in it. If that fails, the
-refresh still counts as done, the log says `k3s_refresh_catalog_file_failed`, and the address
-answers 404. The hourly check writes the file again when it is missing or no longer right.
+The refresh writes the file at its end, without the withdrawn datasets. If nothing has changed since
+the last night, the file stays as it is, and nobody has to download it again. Before the site offers
+a new file, the refresh opens it with the previous version of the search program, because people may
+still use that one.
+
+If writing or this test fails, the refresh still counts as done, the log says
+`k3s_refresh_catalog_file_failed`, and the address answers 404. The hourly check writes the file
+again when it is missing or no longer right.
 
 In version 2, `site` gives the `schema_version` and a fresh `snapshot_id` for each copy.
 The program uses that ID to detect old references. In `files`, `canonical_format` gives

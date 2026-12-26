@@ -46,6 +46,10 @@ class WebSettings:
     extensions: ExtensionSettings = field(default_factory=ExtensionSettings)
     features: dict[str, dict[str, bool]] = field(default_factory=dict)
 
+    @property
+    def literal_search(self):
+        return self.features.get("features", {}).get("literal_search", False)
+
     def summary_on_request(self):
         """Read the live switch for each turn and each summary request."""
         if self.summary_mode_file is None:

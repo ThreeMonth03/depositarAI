@@ -455,6 +455,7 @@ class PublicFeatures(PublicModel):
     """What a site can do without, and whether this one has it."""
 
     ai_summary: bool
+    literal_search: Literal[True] | MISSING = MISSING
     catalog_file: bool
     # The human check, the cookies and the limits for each visitor.
     public_entry: bool

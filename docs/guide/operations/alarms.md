@@ -111,6 +111,8 @@ shows how to read the log.
 | --- | --- |
 | `refresh_space` | The disk has no room for a new catalog. `next_step` in the result says how much is missing. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
+| `refresh_catalog_file_failed` | The refresh couldn't write the [file for downloads](nightly-refresh.md#offer-the-catalog-as-a-file). It tries again every hour. If it goes on, look at the space on the disk. `depositarai site` says since when. |
+| `files_` followed by a reason | The reading of files has stopped early for three nights. The word after `files_` is the [reason of the last night](nightly-refresh.md#files-of-new-datasets). `depositarai site` says since when. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
 | `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](nightly-refresh.md#the-folder-for-the-result) belongs to the account of the refresh. |
@@ -319,14 +321,16 @@ at the old Secret. Write the new name into `productHealth.secretNames`.
 
 This is also for the alarm at 80 percent.
 
-**What it means.** The disk with the images gets full. If nobody does anything, k3s deletes images
-that no Pod uses, and you need those to go back.
+**What it means.** The disk with the images gets full. The alarm says `blocks` if the space runs
+out, and `inodes` if there are too many files. If nobody does anything, k3s deletes images that no
+Pod uses, and you need those to go back.
 
 **Is it urgent?** At 75 percent, do it in the next days. At 80 percent, do it today. Until then,
 don't release and don't import images.
 
 **First,** find out what is on the disk. [The disk with the
-images](recovery.md#the-disk-with-the-images) has the commands.
+images](recovery.md#the-disk-with-the-images) has the commands. For `inodes`, look for folders with
+very many small files, and see with `df -i` how many files still fit.
 
 **If that doesn't help,** the disk is too small. Move something else away from it.
 

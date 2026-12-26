@@ -10,7 +10,7 @@ Which way you take depends on the site. Most programs need the first one:
 
 | You want to | Use |
 | --- | --- |
-| Work with the datasets in your own program | The whole catalog as one file, `/catalog.sqlite.gz` on the site. No key is needed. The operator decides whether the site [offers this file](../operations/nightly-refresh.md#offer-the-catalog-as-a-file); without it, the address answers 404. A new one comes with each refresh, usually every night. The [skill][skill] explains its tables. |
+| Work with the datasets in your own program | The whole catalog as one file, `/catalog.sqlite.gz` on the site. No key is needed. The operator decides whether the site [offers this file](../operations/nightly-refresh.md#offer-the-catalog-as-a-file); without it, the address answers 404. A new one comes after a night in which the catalog has changed. The [skill][skill] explains its tables. |
 | Search on a site that you run yourself | The [interface of the website](website-api.md), from the machine of the site. No puzzle is needed there. |
 | Search on somebody else's site | The page in a browser. Programs can't get in, because the entry asks each browser to solve a puzzle. |
 

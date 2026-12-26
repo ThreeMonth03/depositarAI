@@ -106,7 +106,14 @@ const en = (site: string, siteTitle: string): Messages => ({
   csvSettings: (encoding: string, separator: string, line: number) =>
     `The reader used ${encoding} with a ${separator} separator ` +
     `and found the header on line ${String(line)}.`,
-  csvInstructions: "Save the file as data.csv to preview five rows as text.",
+  csvInstructions:
+    "Save the file as data.csv to preview its first five rows as text.",
+  csvRows: (count: string) => `First ${count} rows`,
+  csvReadError:
+    "The file can’t be read this way. Check that it is the file from the catalog.",
+  csvWidthError:
+    "The file has another number of columns than the catalog says.",
+  csvShortError: "The file has fewer than two rows of data.",
   copyCode: (language: string) => `Copy ${language}`,
   codeCopied: "Copied",
   copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
@@ -138,6 +145,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     noCsv: "No CSV listed",
     shared: "Column names shared with other datasets",
     noShared: "No shared column names in the preview",
+    repeated:
+      "Some columns have the same name, or names that differ only in capital letters.",
     version: "Version",
     identifier: "Dataset ID",
     save: "Download comparison (.txt)",
@@ -620,6 +629,14 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This message didn’t change the search. To return to earlier results, select “Go back to this search” beside them.",
   previousResults: (label: string) => `View these results (${label})`,
   fillExample: (label: string) => `${label}: use this example`,
+  literal: {
+    label: "Search dataset titles and descriptions",
+    resumedSearch: "You can return to an earlier search.",
+    turnResultMissing: "The results are no longer here. Please search again.",
+    siteDescription: `Search ${site} datasets.`,
+    linkCopied: "Link copied. It contains the words you searched for.",
+    examples: [{ label: "Water quality", query: "water quality" }],
+  },
   searchExamples: [
     {
       label: "Northern Taiwan soil temperature (CSV)",

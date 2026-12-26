@@ -17,7 +17,11 @@ import pytest
 
 from depositarai import eligibility, private_io
 from depositarai.operations import withdrawals
-from depositarai.operations.deployment.refresh import candidate, difference
+from depositarai.operations.deployment.refresh import (
+    candidate,
+    difference,
+    status,
+)
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
@@ -35,6 +39,11 @@ CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))
 class VisibilityTests(unittest.TestCase):
     def setUp(self):
         self.root = self.enterContext(TemporaryDirectory())
+        self.enterContext(
+            patch.object(
+                status, "STATUS_FILE", Path(self.root) / "last-run.json"
+            )
+        )
         self.configmap = {
             "metadata": {
                 "name": "eligibility-fixture",
@@ -237,9 +246,9 @@ class VisibilityTests(unittest.TestCase):
             file.touch()
             self.assertEqual(0, run(watchdog.CHECK))
             self.assertTrue(file.exists())
-            self.write_file.assert_called_once_with(
-                {"root": root}, keep_current=True
-            )
+            [write] = self.write_file.call_args_list
+            self.assertEqual({"root": root}, write.args[0])
+            self.assertEqual({"keep_current": True}, write.kwargs)
             # The file goes first, also if the new list can't be stored.
             self.cluster.call = lambda *_args, **_kwargs: self.fail()
             with self.assertRaises(AssertionError):
@@ -714,6 +723,7 @@ NOT_FOUND = "Error from server (NotFound): the server could not find it"
 @pytest.fixture
 def withdraw(tmp_path, monkeypatch, capsys):
     """Return a function that breaks one thing and runs the command."""
+    monkeypatch.setattr(status, "STATUS_FILE", tmp_path / "last-run.json")
     root, tools = tmp_path / "root", tmp_path / "bin"
     root.mkdir(mode=0o700)
     tools.mkdir()

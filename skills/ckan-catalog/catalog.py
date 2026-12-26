@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import unicodedata
 import urllib.request
 import zlib
 from collections import Counter, defaultdict
@@ -25,7 +26,8 @@ BROKEN = "Check the catalog and download it again."
 REF = "Use a ref from search_datasets."
 YEAR = "Use a year such as 2024 for 民國113年, or a range such as 2020–2024."
 FILES = """
-SELECT f.dataset_id, f.name, f.link, f.format, c.kind, c.columns, c.text
+SELECT f.dataset_id, f.name, f.link, {format} AS format, c.kind, c.columns,
+       {complete} AS header_complete, c.text
 FROM files f LEFT JOIN file_contents c
 ON f.dataset_id = c.dataset_id AND f.id = c.file_id
 ORDER BY f.dataset_id, f.id
@@ -38,7 +40,16 @@ FROM datasets ORDER BY id
 LABELS = "SELECT dataset_id, kind, value FROM labels"
 FIELDS = ("publisher", "licence", "language", "data_type")
 EVIDENCE = ("title", "labels", "description", "name", "columns", "pdf")
-SUMMARY = ("ref", "title", "link", "publisher", "period", "years", "licence")
+SUMMARY = (
+    "ref",
+    "id",
+    "title",
+    "link",
+    "publisher",
+    "period",
+    "years",
+    "licence",
+)
 
 
 def digest(path):
@@ -67,14 +78,23 @@ def metadata(db):
     return site
 
 
+def files_query(site):
+    if site.get("schema_version", 1) == 1:
+        return FILES.format(
+            format="coalesce(c.kind, f.format)", complete="NULL"
+        )
+    return FILES.format(
+        format="coalesce(f.canonical_format, f.format)",
+        complete="c.header_complete",
+    )
+
+
 def validate(path):
     with closing(connect(path)) as db:
         site = metadata(db)
         db.execute("SELECT field, datasets FROM field_use LIMIT 0")
-        for query in (FILES, DATASETS, LABELS):
+        for query in (files_query(site), DATASETS, LABELS):
             db.execute(query + " LIMIT 0")
-        if site.get("schema_version") == 2:
-            db.execute("SELECT canonical_format FROM files LIMIT 0")
         count = db.execute("SELECT count(*) FROM datasets").fetchone()[0]
         check = db.execute("PRAGMA quick_check").fetchone()
         if count != site.get("datasets") or check != ("ok",):
@@ -103,11 +123,15 @@ def download(site):
             ):
                 shutil.copyfileobj(stream, out)
             validate(path)
-            cache = Path(folder) / ETAG
-            tag = response.headers.get("ETag")
-            cache.write_text(json.dumps([url, digest(path), tag]))
+            # A validator belongs only to the file it was made for.
+            ETAG.unlink(missing_ok=True)
             path.replace(DB)
-            cache.replace(ETAG)
+            tag = response.headers.get("ETag")
+            if tag:
+                with suppress(OSError):
+                    cache = Path(folder) / ETAG
+                    cache.write_text(json.dumps([url, digest(DB), tag]))
+                    cache.replace(ETAG)
     except HTTPError as error:
         if error.code == 304 and request.has_header("If-none-match"):
             return "Catalog unchanged."
@@ -130,10 +154,21 @@ def fold(value):
     return str(value or "").strip().casefold()
 
 
+def search_name(value):
+    return fold(unicodedata.normalize("NFKC", str(value or "")))
+
+
+def collisions(columns):
+    positions = defaultdict(list)
+    for index, column in enumerate(columns, 1):
+        positions[search_name(column)].append(index)
+    return [group for group in positions.values() if len(group) > 1]
+
+
 def hits(terms, **fields):
     result = {}
     for field, values in fields.items():
-        found = [t for t in terms if any(t in fold(v) for v in values)]
+        found = [t for t in terms if any(t in search_name(v) for v in values)]
         if found:
             result[field] = found
     return result
@@ -147,15 +182,12 @@ def read_catalog():
         for key, kind, value in db.execute(LABELS):
             labels[key][kind].append(value)
         files = defaultdict(list)
-        query = FILES
-        if site.get("schema_version") == 2:
-            fmt = "coalesce(f.canonical_format, f.format) AS format"
-            query = FILES.replace("f.format", fmt)
         db.row_factory = sqlite3.Row
-        for row in db.execute(query):
+        for row in db.execute(files_query(site)):
             file = dict(row)
             file["format"] = file["format"] or file["kind"]
             file["columns_seen"] = json.loads(file.pop("columns") or "[]")
+            file["column_collisions"] = collisions(file["columns_seen"])
             file["unknown"] = unknown(file)
             files[file.pop("dataset_id")].append(file)
         items = []
@@ -205,8 +237,10 @@ def unknown(file):
         return "header_missing"
     if fmt == "pdf" and not file["text"]:
         return "text_missing"
-    if len(file["columns_seen"]) >= 32:
-        return "columns_truncated"
+    if file["columns_seen"] and file["header_complete"] != 1:
+        if file["header_complete"] == 0:
+            return "header_incomplete"
+        return "header_unknown"
     return None
 
 
@@ -217,11 +251,12 @@ def check_handle(value, snapshot, message):
         raise ValueError(CHANGED)
 
 
-def inspect_dataset(ref, read=read_catalog):
+def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
     built, snapshot, items = read()
-    check_handle(ref, snapshot, REF)
+    if not allow_id:
+        check_handle(ref, snapshot, REF)
     for item in items:
-        if item["ref"] == ref:
+        if item["ref"] == ref or (allow_id and item["id"] == ref):
             item = dict(item, built=built)
             item["unknown"] = [
                 k
@@ -235,6 +270,10 @@ def inspect_dataset(ref, read=read_catalog):
                 for file in item["files"]
             ]
             return item
+    if allow_id:
+        if ":" in ref:
+            check_handle(ref, snapshot, REF)
+        raise ValueError("Use a dataset ID or ref from this catalog.")
     raise ValueError(REF)
 
 
@@ -276,7 +315,8 @@ def file_filters(file, query, parent):
     if query.get("format") and fmt and fmt != query["format"]:
         return None
     columns = file["columns_seen"]
-    matched = [c for c in columns if fold(c) in query.get("columns_any", ())]
+    wanted = query.get("columns_any", ())
+    matched = [c for c in columns if search_name(c) in wanted]
     if "columns_any" in query and not matched:
         if file["kind"] == "PDF" or fmt not in ("", "csv"):
             return None
@@ -287,7 +327,8 @@ def file_filters(file, query, parent):
     )
     if (terms and not (found or parent)) or (not fmt and "format" in query):
         return reason
-    evidence = {key: file[key] for key in ("name", "link", "format")}
+    fields = ("name", "link", "format", "column_collisions")
+    evidence = {key: file[key] for key in fields}
     return dict(evidence, hits=found, columns_matched=matched)
 
 
@@ -343,7 +384,7 @@ def normalize(name, value):
             isinstance(v, str) and v.strip() for v in value
         ):
             raise ValueError("Use a list of nonempty words for " + name)
-        return sorted({fold(v) for v in value})
+        return sorted({search_name(v) for v in value})
     if name not in (*FIELDS, "format"):
         raise ValueError("Use only the filters in search_datasets.")
     if not isinstance(value, str) or not value.strip():
@@ -352,12 +393,14 @@ def normalize(name, value):
 
 
 def page(items, snapshot, cursor, limit, query):
-    data = json.dumps(query, sort_keys=True).encode()
+    # A newer reader can rank the same search differently on the same file.
+    refs = [item["ref"] for item in items]
+    data = json.dumps([query, refs], sort_keys=True).encode()
     token = hashlib.sha256(data).hexdigest()[:16]
-    keys = [item["ref"] + ":" + token for item in items]
+    keys = [ref + ":" + token for ref in refs]
     start = 0
     if cursor is not None:
-        message = "Use the cursor from the same search."
+        message = "Repeat the search and use its new cursor."
         check_handle(cursor, snapshot, message)
         if cursor not in keys:
             raise ValueError(message)
@@ -448,6 +491,10 @@ TOOLS = [
     tool("inspect_dataset", "Read saved columns.", {"ref": STRING}, ["ref"]),
 ]
 METHODS = {"initialize", "server/discover", "tools/list", "tools/call", "ping"}
+# Both 2025 revisions use initialize and support structured tool results.
+# Earlier revisions lack structuredContent. The stateless 2026-07-28
+# revision uses server/discover and resultType instead of a session.
+SESSION_VERSIONS = ("2025-11-25", "2025-06-18")
 
 
 def call(params, read=read_catalog):
@@ -464,7 +511,14 @@ def call(params, read=read_catalog):
 def respond(method, params, read=read_catalog):
     info = {"name": "ckan-catalog", "version": "2"}
     if method in ("initialize", "server/discover"):
-        version = "2025-11-25" if method == "initialize" else "2026-07-28"
+        version = "2026-07-28"
+        if method == "initialize":
+            requested = params.get("protocolVersion")
+            version = (
+                requested
+                if requested in SESSION_VERSIONS
+                else SESSION_VERSIONS[0]
+            )
         hello = {"protocolVersion": version, "serverInfo": info}
         return dict(hello, capabilities={"tools": {}})
     if method == "tools/list":
@@ -506,6 +560,7 @@ def mcp():
 
 def print_item(item):
     print(item["ref"], item["title"], item["link"])
+    print("ID", item["id"])
     period = " – ".join(str(v or "?") for v in item["period"])
     print("Publisher", item["publisher"] or "?", "Period", period)
     print("Licence", item["licence"] or "?")
@@ -514,6 +569,8 @@ def print_item(item):
             print(" ", field, item[field])
     for file in item["files"]:
         print(" ", file["name"], file["format"], file["link"])
+        for group in file["column_collisions"]:
+            print("  Saved names", *group, "match. Check the original header.")
         for field in (
             "columns_seen",
             "columns_matched",
@@ -553,7 +610,7 @@ def main():
     commands.add_parser("download").add_argument("site")
     commands.add_parser("mcp")
     show = commands.add_parser("show")
-    show.add_argument("ref")
+    show.add_argument("ref", help="dataset ID or ref from this catalog")
     search = commands.add_parser("search")
     for command in (show, search):
         command.add_argument("--json", action="store_true")
@@ -576,8 +633,10 @@ def main():
     if args.get("year") and len(args["year"]) == 1:
         args["year"] = args["year"][0]
     values = {k: v for k, v in args.items() if v is not None}
-    function = search_datasets if command == "search" else inspect_dataset
-    result = function(**values)
+    if command == "show":
+        result = inspect_dataset(**values, allow_id=True)
+    else:
+        result = search_datasets(**values)
     if as_json:
         print(json.dumps(result, ensure_ascii=False))
     else:

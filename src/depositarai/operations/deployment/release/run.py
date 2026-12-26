@@ -14,12 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
-from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh.record import (
     API,
     FIRST_SLOTS,
-    MAX_BYTES,
     SLOT,
     as_owner,
     candidate_spec,
@@ -838,34 +836,6 @@ def _print_receipt(**fields: str | int | bool):
     print(json.dumps({"release_receipt": fields}))
 
 
-def _refresh_settings(config: Path, *, bounded: bool):
-    try:
-        raw = (
-            read_bounded(config, MAX_BYTES) if bounded else config.read_bytes()
-        )
-    except FileNotFoundError:
-        raise ReleaseError(
-            "the refresh settings file is missing. Check REFRESH_CONFIG "
-            "and the path in the installed refresh service"
-        ) from None
-    return strict_json(raw)
-
-
-def _check_refresh_units(refresh_root: str):
-    """Refuse a running refresh, and name the units that will change."""
-    with as_owner(refresh_root):
-        python, config = release_units.installed_refresh()
-        release_units.require_absolute_paths(
-            _refresh_settings(config, bounded=True)
-        )
-        release_units.require_stopped_refresh()
-        drift = release_units.unit_drift(
-            release_units.user_unit_directory(),
-            release_units.render_units(Path.cwd(), python, config),
-        )
-    print(json.dumps({"refresh_unit_drift": drift}))
-
-
 def _release_refresh_units(*paths: str | Path):
     checkout = Path.cwd()
     if len(paths) < 2:
@@ -873,7 +843,7 @@ def _release_refresh_units(*paths: str | Path):
     python, config, *comparison = map(Path, paths)
     rendered = release_units.render_units(checkout, python, config)
     _require(python.is_file() and os.access(python, os.X_OK), "refresh Python")
-    binding = _refresh_settings(config, bounded=False)
+    binding = release_units.refresh_settings(config, bounded=False)
     release_units.require_absolute_paths(binding)
     directory = release_units.user_unit_directory()
     revision = source_identity.require_clean_revision(checkout)
@@ -896,7 +866,7 @@ def main():
         args = sys.argv[1:]
         mode = args[0] if args else ""
         if mode == "--check-refresh-units":
-            _check_refresh_units(*args[1:])
+            release_units.check_refresh_units(*args[1:])
         elif mode == "--refresh-units":
             _release_refresh_units(*args[1:])
         else:

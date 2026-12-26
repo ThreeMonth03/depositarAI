@@ -24,9 +24,10 @@ UNUSED_IMPORTS = {
     }
 }
 # Nothing in the image imports these modules. The API gets them with a whole
-# package. show_flow is a program that a developer starts.
+# package. The installer starts check_model_service, a developer show_flow.
 UNUSED_MODULES = {
     "conversation-api": {
+        "depositarai.api.check_model_service",
         "depositarai.api.conversation.show_flow",
         "depositarai.catalog.export",
         "depositarai.pinned_directories",
@@ -63,6 +64,21 @@ def _modules_of_the_flow() -> set[str]:
         for steps in flows.values()
         for step in steps
     }
+
+
+def test_the_web_image_gets_every_source_of_the_page():
+    # A missing source stops the build, which only runs in hosted CI.
+    unused = {
+        "web/src/assets/search-logo.svg",
+        "web/src/generated/public-schema.json",
+    }
+    sources = {
+        path
+        for path in image_recipes.tracked_files()
+        if path.startswith("web/src/")
+    }
+    shipped = set(image_recipes.reviewed_recipes()["web-nginx"]["inputs"])
+    assert sources - shipped == unused
 
 
 def _entry_module(image: str) -> str:

@@ -101,7 +101,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   csvSeparators: { ",": "逗號", ";": "分號", "\t": "定位字元" },
   csvSettings: (encoding: string, separator: string, line: number) =>
     `讀取時使用 ${encoding} 編碼，以${separator}分隔，欄名在第 ${String(line)} 行。`,
-  csvInstructions: "你可以將檔案存成 data.csv，以文字預覽前五列。",
+  csvInstructions: "將檔案存成 data.csv 後，可以用文字預覽前五列。",
+  csvRows: (count: string) => `前 ${count} 列`,
+  csvReadError: "無法這樣讀取檔案，請確認是目錄中的那個檔案。",
+  csvWidthError: "檔案的欄位數量和目錄記錄的不同。",
+  csvShortError: "檔案的資料少於兩列。",
   copyCode: (language: string) => `複製 ${language} 程式碼`,
   codeCopied: "已複製",
   copyCodeByHand: "無法自動複製，請選取程式碼後自行複製。",
@@ -132,6 +136,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     noCsv: "未列出 CSV 檔案",
     shared: "與其他資料集相同的欄名",
     noShared: "預覽中沒有相同欄名",
+    repeated: "有些欄位名稱相同，或只有大小寫不同。",
     version: "版本",
     identifier: "資料集識別碼",
     save: "下載比較結果（文字檔）",
@@ -555,6 +560,14 @@ const zhTW = (site: string, siteTitle: string) => ({
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
   previousResults: (label: string) => `查看這次的結果（${label}）`,
   fillExample: (label: string) => `${label}：填入搜尋範例`,
+  literal: {
+    label: "搜尋資料集的標題和說明",
+    resumedSearch: "你可以回到先前的搜尋。",
+    turnResultMissing: "結果已經無法取回，請重新搜尋。",
+    siteDescription: `搜尋 ${site} 的資料集。`,
+    linkCopied: "已複製連結，內容包含你搜尋的文字。",
+    examples: [{ label: "水質", query: "水質" }],
+  },
   searchExamples: [
     {
       label: "北部土壤溫度（CSV）",

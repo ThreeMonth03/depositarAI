@@ -3,7 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
-import { CopyLink } from "./copy-link";
+import { CopyLink, topicLink } from "./copy-link";
 import { bringsHelp, HelpLines, HelpNote, helpText } from "./crisis-lines";
 import {
   describeSearch,
@@ -27,11 +27,12 @@ function copyControls(
   source: SearchMessage,
   { messages, latest, latestResult }: TranscriptProps["turns"],
   helpReply?: SearchMessage,
+  literal?: boolean,
 ) {
   const first = messages[0];
   if (first.role === "user" && bringsHelp(first, messages[1])) return null;
-  if (source === first && source.role === "user")
-    return <CopyLink question={source.text} />;
+  if (source === first) return topicLink(source);
+  if (literal) return topicLink(source, messages[messages.indexOf(source) + 1]);
   if (source !== latestResult || helpReply || inDistress(latest?.result))
     return null;
   return currentLink(source.result);
@@ -308,6 +309,7 @@ function TurnBody({
 }
 
 type TranscriptProps = Actions & {
+  literal?: boolean;
   operatorEmail?: string;
   turns: ReturnType<typeof selectTurns>;
   setOpenResults: Dispatch<SetStateAction<Set<string>>>;
@@ -324,6 +326,7 @@ type TranscriptProps = Actions & {
 };
 
 export function Transcript({
+  literal,
   operatorEmail,
   turns,
   setOpenResults,
@@ -451,7 +454,7 @@ export function Transcript({
       .some(({ result }) => result?.search);
     const needsInput = source.result?.status === "clarification_required";
     const extra = needsInput ? " state-notice clarification" : "";
-    const copyLink = copyControls(source, turns, helpReply);
+    const copyLink = copyControls(source, turns, helpReply, literal);
     const view = results.get(source.id);
     return (
       <Fragment key={source.id}>

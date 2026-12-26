@@ -12,7 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from hashlib import sha256
 from io import StringIO
@@ -23,11 +23,13 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
+from depositarai.operations.deployment import site
 from depositarai.operations.deployment.install import (
     agents,
     catalog,
     inputs,
     models,
+    network,
     nightly,
 )
 from depositarai.operations.deployment.refresh import reader
@@ -162,7 +164,8 @@ def install(file: Path, support: Support):
         if models.local_answer(values["models"]):
             support.step = "install.warm"
             _warm_answer()
-    print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
+    site.installed(SCOPE)
+    print(f"To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
 
 
@@ -206,11 +209,15 @@ def _example(
     return made
 
 
-def _render_phases(values: dict[str, Any], made: dict[str, Any]):
-    """Use the installation's two sets of values, including the final index."""
+def _final(made: dict[str, Any]):
     digest = "0" * 64
     names = {"queryBinding": "binding", "queryCredentials": "credentials"}
-    final = _whole(made, digest, digest, f"bundles/{digest}", names)
+    return _whole(made, digest, digest, f"bundles/{digest}", names)
+
+
+def _render_phases(values: dict[str, Any], made: dict[str, Any]):
+    """Use the installation's two sets of values, including the final index."""
+    final = _final(made)
     phases = []
     errors = []
     diagnostics = StringIO()
@@ -230,6 +237,10 @@ def _render_phases(values: dict[str, Any], made: dict[str, Any]):
 def _render(values: dict[str, Any], made: dict[str, Any]):
     import yaml
 
+    # Helm has removed the key. Preserve the explicit null across the
+    # second merge, which would otherwise restore the chart's answer model.
+    if "answer" not in values["models"]:
+        values = {**values, "models": {**values["models"], "answer": None}}
     with NamedTemporaryFile() as site, NamedTemporaryFile() as generated:
         site.write(compact_json(values))
         site.flush()
@@ -239,10 +250,14 @@ def _render(values: dict[str, Any], made: dict[str, Any]):
         manifest = _run(
             "helm", SCOPE, "template", (RELEASE, CHART, *options), timeout=60
         )
+    return [row for row in yaml.safe_load_all(manifest) if row]
+
+
+def _programs(rows: Sequence[Mapping[str, Any]]):
     programs = sorted(
         row["metadata"]["name"]
-        for row in yaml.safe_load_all(manifest)
-        if row and row["kind"] in {"Deployment", "StatefulSet"}
+        for row in rows
+        if row["kind"] in {"Deployment", "StatefulSet"}
     )
     return ", ".join(programs)
 
@@ -302,7 +317,7 @@ def _get(kind: str, *name: str) -> Any:
 
 def _prepare(
     folder: Path,
-    values: Mapping[str, Any],
+    values: dict[str, Any],
     own: dict[str, Any],
     services: dict[str, Any],
     has_refresh_journal: bool,
@@ -335,11 +350,20 @@ def _prepare(
             missing <= 0,
             f"Need {missing} bytes more for install. Make room.",
         )
+    # A lost connection can leave the model check in this namespace.
+    _claim(folder, *owner)
+    network.remove_old(SCOPE)
+    node = nodes[0]["metadata"]["name"]
+
+    def probe_rows():
+        made = _example(values, own, services)
+        made["placement"]["nodeName"] = node
+        return _render(values, _final(made))
+
     installed, versions = _preflight(
-        folder, values["models"], keys, last, has_refresh_journal
+        folder, values["models"], keys, last, has_refresh_journal, probe_rows
     )
     lists, missing = inputs.lists(NAMESPACE, installed)
-    _claim(folder, *owner)
     inputs.make_files(folder)
     if models.local_answer(values["models"]):
         models.prepare_answer(folder)
@@ -352,7 +376,7 @@ def _prepare(
     if installed:
         refresh = installed.get("refresh", {})
         first = refresh.get("firstSlot") or "seed"
-    made = _made(values, names, services, nodes[0]["metadata"]["name"], first)
+    made = _made(values, names, services, node, first)
     # The old chart had no override. Its selectors are immutable.
     made["nameOverride"] = (
         installed.get("nameOverride", "depositarai-shadow")
@@ -395,6 +419,7 @@ def _preflight(
     keys: Mapping[str, str],
     last: Sequence[Mapping[str, Any]],
     has_refresh_journal: bool,
+    probe_rows: Callable[[], Sequence[Mapping[str, Any]]],
 ):
     """Test the keys before changing the site, even during recovery."""
     deployed, rollback = _recovery(last, has_refresh_journal)
@@ -403,7 +428,7 @@ def _preflight(
         target = ("--revision", rollback) if rollback else ()
         installed = _helm("get", "values", RELEASE, *target, "--all")
     versions = inputs.service_keys(folder, keys)
-    _check_models(roles, keys, versions, installed)
+    _check_models(roles, keys, versions, installed, probe_rows)
     if rollback:
         _run("helm", SCOPE, "rollback", (RELEASE, rollback), timeout=300)
     return installed, versions
@@ -414,6 +439,7 @@ def _check_models(
     keys: Mapping[str, str],
     versions: Mapping[str, Any],
     installed: Mapping[str, Any],
+    probe_rows: Callable[[], Sequence[Mapping[str, Any]]],
 ):
     """Ask only the changed services, so a renewal can run during an outage."""
     previous = installed.get("inputs", {}).get("serviceKeys", {})
@@ -423,15 +449,17 @@ def _check_models(
         if name not in versions
         or versions[name]["metadata"]["name"] != previous.get(name)
     }
+    if not roles.get("answer"):
+        return
     old = installed.get("models", {})
-    models.check(
-        {
-            role: model
-            for role, model in roles.items()
-            if model != old.get(role) or model.get("keySecret") in changed
-        },
-        keys,
-    )
+    selected = {
+        role: model
+        for role, model in roles.items()
+        if model != old.get(role) or model.get("keySecret") in changed
+    }
+    if any(model.get("api") == "openai" for model in selected.values()):
+        with network.probe(SCOPE, probe_rows()) as pod:
+            models.check(selected, keys, pod)
 
 
 def _store_inputs(
@@ -488,6 +516,8 @@ def _owner(folder: Path, keys: set[str]):
 
 def _claim(folder: Path, label: str, found: str | None, text: str):
     """Let this folder and the namespace belong together."""
+    if found and text == label:
+        return
     mark = folder / "mark"
     # The word `new` stays until the namespace has the label.
     inputs.write(mark, text or label)
@@ -673,6 +703,7 @@ def main():
         _run_install(parser, support)
     except SystemExit as stopped:
         if stopped.code and "--check" not in sys.argv:
+            site.show_health({}, step=support.step, stream=sys.stderr)
             support.report(int(stopped.code))
         raise
 
@@ -692,7 +723,8 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
             raise ReleaseError("helm template failed")
         if options.check:
             with redirect_stdout(sys.stderr):
-                _, _, _, phases = check_site(file, preview=True)
+                _, _, _, rows = check_site(file, preview=True)
+                phases = [_programs(phase) for phase in rows]
             print(f"Would install {phases[0]}, then {phases[1]}.")
             return
         # The Pods run as this user, and nobody else needs the files.

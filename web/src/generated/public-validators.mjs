@@ -1442,27 +1442,38 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		var valid11 = _errs48 === errors;
 																	} else var valid11 = true;
 																	if (valid11) {
-																		if (data14.catalog_file !== void 0) {
+																		if (data14.literal_search !== void 0) {
+																			let data16 = data14.literal_search;
 																			const _errs50 = errors;
-																			if (typeof data14.catalog_file !== "boolean") {
+																			if (typeof data16 !== "boolean") {
 																				validate23.errors = [{
-																					instancePath: instancePath + "/features/catalog_file",
-																					schemaPath: "#/$defs/PublicFeatures/properties/catalog_file/type",
+																					instancePath: instancePath + "/features/literal_search",
+																					schemaPath: "#/$defs/PublicFeatures/properties/literal_search/type",
 																					keyword: "type",
 																					params: { type: "boolean" },
 																					message: "must be boolean"
 																				}];
 																				return false;
 																			}
+																			if (true !== data16) {
+																				validate23.errors = [{
+																					instancePath: instancePath + "/features/literal_search",
+																					schemaPath: "#/$defs/PublicFeatures/properties/literal_search/const",
+																					keyword: "const",
+																					params: { allowedValue: true },
+																					message: "must be equal to constant"
+																				}];
+																				return false;
+																			}
 																			var valid11 = _errs50 === errors;
 																		} else var valid11 = true;
 																		if (valid11) {
-																			if (data14.public_entry !== void 0) {
+																			if (data14.catalog_file !== void 0) {
 																				const _errs52 = errors;
-																				if (typeof data14.public_entry !== "boolean") {
+																				if (typeof data14.catalog_file !== "boolean") {
 																					validate23.errors = [{
-																						instancePath: instancePath + "/features/public_entry",
-																						schemaPath: "#/$defs/PublicFeatures/properties/public_entry/type",
+																						instancePath: instancePath + "/features/catalog_file",
+																						schemaPath: "#/$defs/PublicFeatures/properties/catalog_file/type",
 																						keyword: "type",
 																						params: { type: "boolean" },
 																						message: "must be boolean"
@@ -1472,12 +1483,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																				var valid11 = _errs52 === errors;
 																			} else var valid11 = true;
 																			if (valid11) {
-																				if (data14.sharing !== void 0) {
+																				if (data14.public_entry !== void 0) {
 																					const _errs54 = errors;
-																					if (typeof data14.sharing !== "boolean") {
+																					if (typeof data14.public_entry !== "boolean") {
 																						validate23.errors = [{
-																							instancePath: instancePath + "/features/sharing",
-																							schemaPath: "#/$defs/PublicFeatures/properties/sharing/type",
+																							instancePath: instancePath + "/features/public_entry",
+																							schemaPath: "#/$defs/PublicFeatures/properties/public_entry/type",
 																							keyword: "type",
 																							params: { type: "boolean" },
 																							message: "must be boolean"
@@ -1486,6 +1497,22 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																					}
 																					var valid11 = _errs54 === errors;
 																				} else var valid11 = true;
+																				if (valid11) {
+																					if (data14.sharing !== void 0) {
+																						const _errs56 = errors;
+																						if (typeof data14.sharing !== "boolean") {
+																							validate23.errors = [{
+																								instancePath: instancePath + "/features/sharing",
+																								schemaPath: "#/$defs/PublicFeatures/properties/sharing/type",
+																								keyword: "type",
+																								params: { type: "boolean" },
+																								message: "must be boolean"
+																							}];
+																							return false;
+																						}
+																						var valid11 = _errs56 === errors;
+																					} else var valid11 = true;
+																				}
 																			}
 																		}
 																	}
@@ -1505,16 +1532,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													} else var valid0 = true;
 													if (valid0) {
 														if (data.agents !== void 0) {
-															let data19 = data.agents;
-															const _errs56 = errors;
-															if (errors === _errs56) {
-																if (Array.isArray(data19)) {
-																	const len1 = data19.length;
+															let data20 = data.agents;
+															const _errs58 = errors;
+															if (errors === _errs58) {
+																if (Array.isArray(data20)) {
+																	const len1 = data20.length;
 																	for (let i1 = 0; i1 < len1; i1++) {
-																		const _errs58 = errors;
-																		if (!validate28(data19[i1], {
+																		const _errs60 = errors;
+																		if (!validate28(data20[i1], {
 																			instancePath: instancePath + "/agents/" + i1,
-																			parentData: data19,
+																			parentData: data20,
 																			parentDataProperty: i1,
 																			rootData,
 																			dynamicAnchors
@@ -1522,7 +1549,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			vErrors = vErrors === null ? validate28.errors : vErrors.concat(validate28.errors);
 																			errors = vErrors.length;
 																		}
-																		if (!(_errs58 === errors)) break;
+																		if (!(_errs60 === errors)) break;
 																	}
 																} else {
 																	validate23.errors = [{
@@ -1535,11 +1562,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	return false;
 																}
 															}
-															var valid0 = _errs56 === errors;
+															var valid0 = _errs58 === errors;
 														} else var valid0 = true;
 														if (valid0) {
 															if (data.deletion_contact !== void 0) {
-																const _errs59 = errors;
+																const _errs61 = errors;
 																if (typeof data.deletion_contact !== "string") {
 																	validate23.errors = [{
 																		instancePath: instancePath + "/deletion_contact",
@@ -1550,11 +1577,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	}];
 																	return false;
 																}
-																var valid0 = _errs59 === errors;
+																var valid0 = _errs61 === errors;
 															} else var valid0 = true;
 															if (valid0) {
 																if (data.unavailable_reason !== void 0) {
-																	const _errs61 = errors;
+																	const _errs63 = errors;
 																	if (typeof data.unavailable_reason !== "string") {
 																		validate23.errors = [{
 																			instancePath: instancePath + "/unavailable_reason",
@@ -1565,7 +1592,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		}];
 																		return false;
 																	}
-																	var valid0 = _errs61 === errors;
+																	var valid0 = _errs63 === errors;
 																} else var valid0 = true;
 															}
 														}
@@ -7852,27 +7879,38 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		var valid11 = _errs48 === errors;
 																	} else var valid11 = true;
 																	if (valid11) {
-																		if (data14.catalog_file !== void 0) {
+																		if (data14.literal_search !== void 0) {
+																			let data16 = data14.literal_search;
 																			const _errs50 = errors;
-																			if (typeof data14.catalog_file !== "boolean") {
+																			if (typeof data16 !== "boolean") {
 																				validate52.errors = [{
-																					instancePath: instancePath + "/features/catalog_file",
-																					schemaPath: "#/$defs/PublicFeatures/properties/catalog_file/type",
+																					instancePath: instancePath + "/features/literal_search",
+																					schemaPath: "#/$defs/PublicFeatures/properties/literal_search/type",
 																					keyword: "type",
 																					params: { type: "boolean" },
 																					message: "must be boolean"
 																				}];
 																				return false;
 																			}
+																			if (true !== data16) {
+																				validate52.errors = [{
+																					instancePath: instancePath + "/features/literal_search",
+																					schemaPath: "#/$defs/PublicFeatures/properties/literal_search/const",
+																					keyword: "const",
+																					params: { allowedValue: true },
+																					message: "must be equal to constant"
+																				}];
+																				return false;
+																			}
 																			var valid11 = _errs50 === errors;
 																		} else var valid11 = true;
 																		if (valid11) {
-																			if (data14.public_entry !== void 0) {
+																			if (data14.catalog_file !== void 0) {
 																				const _errs52 = errors;
-																				if (typeof data14.public_entry !== "boolean") {
+																				if (typeof data14.catalog_file !== "boolean") {
 																					validate52.errors = [{
-																						instancePath: instancePath + "/features/public_entry",
-																						schemaPath: "#/$defs/PublicFeatures/properties/public_entry/type",
+																						instancePath: instancePath + "/features/catalog_file",
+																						schemaPath: "#/$defs/PublicFeatures/properties/catalog_file/type",
 																						keyword: "type",
 																						params: { type: "boolean" },
 																						message: "must be boolean"
@@ -7882,12 +7920,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																				var valid11 = _errs52 === errors;
 																			} else var valid11 = true;
 																			if (valid11) {
-																				if (data14.sharing !== void 0) {
+																				if (data14.public_entry !== void 0) {
 																					const _errs54 = errors;
-																					if (typeof data14.sharing !== "boolean") {
+																					if (typeof data14.public_entry !== "boolean") {
 																						validate52.errors = [{
-																							instancePath: instancePath + "/features/sharing",
-																							schemaPath: "#/$defs/PublicFeatures/properties/sharing/type",
+																							instancePath: instancePath + "/features/public_entry",
+																							schemaPath: "#/$defs/PublicFeatures/properties/public_entry/type",
 																							keyword: "type",
 																							params: { type: "boolean" },
 																							message: "must be boolean"
@@ -7896,6 +7934,22 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																					}
 																					var valid11 = _errs54 === errors;
 																				} else var valid11 = true;
+																				if (valid11) {
+																					if (data14.sharing !== void 0) {
+																						const _errs56 = errors;
+																						if (typeof data14.sharing !== "boolean") {
+																							validate52.errors = [{
+																								instancePath: instancePath + "/features/sharing",
+																								schemaPath: "#/$defs/PublicFeatures/properties/sharing/type",
+																								keyword: "type",
+																								params: { type: "boolean" },
+																								message: "must be boolean"
+																							}];
+																							return false;
+																						}
+																						var valid11 = _errs56 === errors;
+																					} else var valid11 = true;
+																				}
 																			}
 																		}
 																	}
@@ -7915,16 +7969,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													} else var valid0 = true;
 													if (valid0) {
 														if (data.agents !== void 0) {
-															let data19 = data.agents;
-															const _errs56 = errors;
-															if (errors === _errs56) {
-																if (Array.isArray(data19)) {
-																	const len1 = data19.length;
+															let data20 = data.agents;
+															const _errs58 = errors;
+															if (errors === _errs58) {
+																if (Array.isArray(data20)) {
+																	const len1 = data20.length;
 																	for (let i1 = 0; i1 < len1; i1++) {
-																		const _errs58 = errors;
-																		if (!validate57(data19[i1], {
+																		const _errs60 = errors;
+																		if (!validate57(data20[i1], {
 																			instancePath: instancePath + "/agents/" + i1,
-																			parentData: data19,
+																			parentData: data20,
 																			parentDataProperty: i1,
 																			rootData,
 																			dynamicAnchors
@@ -7932,7 +7986,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			vErrors = vErrors === null ? validate57.errors : vErrors.concat(validate57.errors);
 																			errors = vErrors.length;
 																		}
-																		if (!(_errs58 === errors)) break;
+																		if (!(_errs60 === errors)) break;
 																	}
 																} else {
 																	validate52.errors = [{
@@ -7945,11 +7999,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	return false;
 																}
 															}
-															var valid0 = _errs56 === errors;
+															var valid0 = _errs58 === errors;
 														} else var valid0 = true;
 														if (valid0) {
 															if (data.deletion_contact !== void 0) {
-																const _errs59 = errors;
+																const _errs61 = errors;
 																if (typeof data.deletion_contact !== "string") {
 																	validate52.errors = [{
 																		instancePath: instancePath + "/deletion_contact",
@@ -7960,11 +8014,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	}];
 																	return false;
 																}
-																var valid0 = _errs59 === errors;
+																var valid0 = _errs61 === errors;
 															} else var valid0 = true;
 															if (valid0) {
 																if (data.unavailable_reason !== void 0) {
-																	const _errs61 = errors;
+																	const _errs63 = errors;
 																	if (typeof data.unavailable_reason !== "string") {
 																		validate52.errors = [{
 																			instancePath: instancePath + "/unavailable_reason",
@@ -7975,7 +8029,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		}];
 																		return false;
 																	}
-																	var valid0 = _errs61 === errors;
+																	var valid0 = _errs63 === errors;
 																} else var valid0 = true;
 															}
 														}

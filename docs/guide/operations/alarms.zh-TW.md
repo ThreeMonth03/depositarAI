@@ -86,6 +86,8 @@ uptime --since                          # 在主機上：何時啟動
 | --- | --- |
 | `refresh_space` | 磁碟空間不足，無法建立新的資料集目錄。結果中的 `next_step` 說明還差多少。請在下一次每晚更新之前[清出空間](nightly-refresh.md#make-room-on-the-disk)。 |
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
+| `refresh_catalog_file_failed` | 每晚更新無法寫入[供下載的目錄檔案](nightly-refresh.md#offer-the-catalog-as-a-file)，之後每小時會再試一次。如果持續失敗，請檢查磁碟空間。執行 `depositarai site` 可以查看從何時開始失敗。 |
+| `files_` 開頭的原因 | 檔案讀取已連續三晚提前停止。`files_` 後面的文字是[最近一晚的原因](nightly-refresh.md#files-of-new-datasets)。執行 `depositarai site` 可以查看從何時開始。 |
 | `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表每晚更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行每晚更新的帳號。 |
@@ -249,11 +251,11 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 
 本節也適用於 80% 的告警。
 
-**意思。** 存放映像的磁碟即將用完。如果不處理，k3s 會刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。
+**意思。** 存放映像的磁碟即將用完。告警中的 `blocks` 代表空間不足，`inodes` 代表檔案數量過多。如果不處理，k3s 會刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。
 
 **是否緊急？** 達 75% 時，應在幾天內處理。達 80% 時，應在當天處理。處理完成之前，不要發行，也不要匯入映像。
 
-**首先，** 找出占用空間的內容，指令見[存放映像的磁碟](recovery.zh-TW.md#the-disk-with-the-images)。
+**首先，** 找出占用空間的內容，指令見[存放映像的磁碟](recovery.zh-TW.md#the-disk-with-the-images)。如果告警顯示 `inodes`，請找出存放大量小檔案的資料夾，並用 `df -i` 查看還能存放多少檔案。
 
 **如果仍未解決，** 代表磁碟太小，請將其他資料移到別的磁碟。
 
@@ -406,4 +408,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 2247d0c6555b -->
+<!-- English: 21e105323ed9 -->

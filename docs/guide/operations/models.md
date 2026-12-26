@@ -13,6 +13,28 @@ site, you say where each of them runs. This is what you can use today:
 The chart starts our own models by default. We haven't published the file for the subject check,
 so set `scope: {use: answer}` or give it a service of its own.
 
+## Search without a language model
+
+If you have neither a graphics card nor a model service, your site can still search. Replace the
+whole `models` section of `site.yaml` with this, and remove `agents`:
+
+```yaml
+models: {answer: null}
+```
+
+The site then searches for what a visitor types, by the words and by their meaning. The visitor
+chooses a year, a format and other conditions in the filter bar. A new search clears them.
+
+A site like this doesn't have:
+
+- translation of the topic, or conditions that a visitor writes into the sentence
+- answers about datasets, and the AI summary
+- searches that visitors share with you to improve the site
+- the check for messages of people who want to hurt themselves. They get a search like any other.
+
+The log of searches has the chosen filters but not the words, because no model checks which
+messages must not be kept.
+
 ## Use two cards in one machine
 
 Start with [Install the site](install.md). At **Write the settings**, follow steps 1 and 2 there.

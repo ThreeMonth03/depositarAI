@@ -239,6 +239,8 @@ async def send_turn_and_update_session(
             )
         )
         event.returned(result)
+        # During an upgrade the API may still report a judged question.
+        event.log_without_question |= trace.settings.literal_search
         if result.status == "degraded":
             mark_event("degraded")
         if result.status == "unavailable":

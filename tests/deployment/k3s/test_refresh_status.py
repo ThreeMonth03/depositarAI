@@ -198,6 +198,41 @@ def test_duplicate_start_keeps_a_failure_from_the_same_night(site):
     assert site.check(night=1) == "refresh_failed"
 
 
+@pytest.mark.parametrize(
+    "reason",
+    ["reader_failed", "reader_not_started", "source_refused", "step_failed"],
+)
+def test_third_actionable_night_alerts_until_recovery(site, reason):
+    def stopped(why):
+        return {"status": "unchanged", "files": {"stopped_by": why}}
+
+    site.refresh(stopped("reader_failed"))
+    site.refresh(stopped("step_failed"), night=1)
+    site.refresh(DUPLICATE, night=1)
+    assert site.check(night=1) == "ok"
+    site.refresh(stopped(reason), night=2)
+    assert site.check(night=2) == f"files_{reason}"
+    last = refresh_status.last_refresh()
+    assert last["files_since"] == (START + RUN).isoformat()
+    assert last["files_nights"] == 3
+    site.refresh({"status": "refreshed", "files": {"read": 1}}, night=3)
+    assert site.check(night=3) == "ok"
+    site.refresh(stopped(reason), night=4)
+    assert site.check(night=4) == "ok"
+    assert refresh_status.last_refresh()["files_nights"] == 1
+
+
+@pytest.mark.parametrize("files", [{"failed": 1}, {"stopped_by": "time_up"}])
+def test_an_ordinary_file_failure_breaks_the_streak(site, files):
+    stopped = {"status": "unchanged", "files": {"stopped_by": "reader_failed"}}
+    site.refresh(stopped)
+    site.refresh(stopped, night=1)
+    site.refresh({"status": "unchanged", "files": files}, night=2)
+    site.refresh(stopped, night=3)
+    assert site.check(night=3) == "ok"
+    assert refresh_status.last_refresh()["files_nights"] == 1
+
+
 @pytest.mark.parametrize("quiet", [{"status": "deferred"}, DUPLICATE])
 def test_second_quiet_night_in_a_row_alerts(site, quiet):
     site.refresh({"status": "refreshed"})

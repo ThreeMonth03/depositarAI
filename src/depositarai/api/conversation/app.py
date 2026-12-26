@@ -81,7 +81,6 @@ from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
 from depositarai.transport.version import TURN_LOCALE_VERSION
 
-from .agents.load import extensions_from_environment
 from .conversation_backend import ConversationBackend
 from .engine import ConversationEngine
 from .explain import ExplainRequest, explain
@@ -653,7 +652,6 @@ def create_app(
         settings,
         backend,
         slots=slots,
-        extensions=extensions_from_environment(),
     )
     if isinstance(backend, ConversationBackend):
         backend.summary = engine.extensions.summary

@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 METRIC = "depositar_image_filesystem_used_percent"
+INODES = "depositar_image_filesystem_inodes_used_percent"
 
 
 def _usage(path: Path):
@@ -21,15 +22,14 @@ def _usage(path: Path):
     return 100 * (fs.f_blocks - fs.f_bavail) / fs.f_blocks, fs
 
 
-def used_percent(path: Path) -> float:
-    return _usage(path)[0]
-
-
 def metrics(mount: Path, node: str) -> bytes:
-    percent = used_percent(mount)
-    return (
-        f"# TYPE {METRIC} gauge\n"
-        f"{METRIC}{{node={json.dumps(node)}}} {percent}\n"
+    percent, fs = _usage(mount)
+    usage = {METRIC: percent}
+    if fs.f_files > 0 and 0 <= fs.f_favail <= fs.f_files:
+        usage[INODES] = 100 * (fs.f_files - fs.f_favail) / fs.f_files
+    return "".join(
+        f"# TYPE {name} gauge\n{name}{{node={json.dumps(node)}}} {value}\n"
+        for name, value in usage.items()
     ).encode()
 
 
