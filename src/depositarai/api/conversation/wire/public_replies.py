@@ -6,6 +6,7 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stage_contract import OverviewDecision
+from depositarai.api.shared.stages import MAX_OVERVIEW_INPUTS
 from depositarai.query_text import checked_query
 from depositarai.site import BUILT_IN, SITE
 
@@ -14,7 +15,7 @@ from .types import DatasetId
 
 OverviewLanguage = Literal["zh-TW", "en"]
 
-MAX_OVERVIEW_DATASETS = 5
+MAX_OVERVIEW_DATASETS = MAX_OVERVIEW_INPUTS
 MAX_OVERVIEW_SENTENCE_CHARS = 400
 
 

@@ -42,7 +42,7 @@ def render_cards(
     hints: SearchHints,
     facets: FacetLabels,
 ):
-    """Count retained candidates before cutting the list to the page size."""
+    """Count the pool up to limit before returning the top_k cards."""
     request, result = run.request, run.result
     pin_first(
         request, result, found.rows, hints.literal_query, hints.exact_ids
@@ -80,6 +80,7 @@ def render_cards(
 
     if not promote:
         rows = ordered_rows(rows, result)
+    # The caller's top_k limits the cards, after counting the retained pool.
     rows = rows[: request.top_k]
     if hints.literal_query is None:
         result.pop("_pinned_first", None)

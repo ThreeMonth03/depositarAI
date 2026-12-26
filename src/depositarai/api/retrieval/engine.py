@@ -95,13 +95,14 @@ class RetrievalEngine:
         result = run.result
         plain = _PLAIN.get()
         slots = self.plain_slots if plain else self.retrieval_slots
-        # Fusion can hide a strong hit from just one branch. Give the
-        # reranker twice the pool we will retain, but keep the fused
-        # order and its original bound for a plain search.
-        limit = request.top_k
+        # With reranking enabled, keep at least the configured pool even
+        # for a plain search so its counts cover the same fused window.
+        pool_limit = request.top_k
         if self.settings.rerank_enabled:
-            limit = max(limit, self.settings.rerank_candidates)
+            pool_limit = max(pool_limit, self.settings.rerank_candidates)
         rank = self.settings.rerank_enabled and not plain
+        # A hit high in just one branch can fall below the pool in fusion.
+        recall_limit = 2 * pool_limit if rank else pool_limit
         try:
             async with slots.claim():
                 with observe_stage("retrieval"):
@@ -109,7 +110,7 @@ class RetrievalEngine:
                         result["parsed_conditions"]
                     )
                     found = await retrieve(
-                        run, conditions, 2 * limit if rank else limit, hints
+                        run, conditions, recall_limit, hints
                     )
         except Busy:
             raise
@@ -143,5 +144,5 @@ class RetrievalEngine:
         except EligibilityError:
             eligibility_unavailable(result)
             return run.finish()
-        render_cards(run, found, limit, hints, self.facets)
+        render_cards(run, found, pool_limit, hints, self.facets)
         return run.finish()

@@ -204,6 +204,7 @@ def _overview_cards(search: RetrievalResponse):
 def _overview_request(
     search: RetrievalResponse, query: str, submitted_query: str
 ):
+    # The summary takes up to five relevant cards after the publisher cap.
     cards = _overview_cards(search)[:MAX_OVERVIEW_DATASETS]
     confirmed = None
     # A retrieval reply labels every card for the same applied conditions.

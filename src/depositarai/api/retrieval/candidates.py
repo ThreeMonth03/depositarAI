@@ -40,14 +40,14 @@ def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
 async def retrieve(
     run: SearchRun,
     conditions: dict[str, Any],
-    maximum: int,
+    recall_limit: int,
     hints: SearchHints,
 ):
     """Exclude withdrawals at recall and again before verifying conditions."""
     request = run.request
     payload = {
         "query": normalize_query(request.query),
-        "top_k": maximum,
+        "top_k": recall_limit,
         "conditions": conditions,
         "withdrawn": sorted(withdrawals(run.settings).ids),
     }
@@ -63,7 +63,7 @@ async def retrieve(
         envelope,
         conditions=conditions,
         manifest_sha256=run.settings.manifest_sha256,
-        maximum=maximum,
+        maximum=recall_limit,
     )
     if found.vector_fallback:
         run.result["warnings"].append("vector_recall_unavailable")
