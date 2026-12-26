@@ -252,14 +252,11 @@ class PublicEntryUpdatesRuntimeFixture(PublicEntryRuntimeFixture):
         ).read_text(encoding="utf-8")
         cls.compose("exec", "--no-TTY", "probe", "python", "-c", script)
 
-    def assert_quotas_retained(self, fresh_guest):
-        # A rejection at the network rule still increments the visitor
-        # counter. Use a fresh guest to reach the network rule at every step.
-        self.assertEqual(self.probe("verify", fresh_guest)["status"], 200)
-        self.assertEqual(self.probe("session", fresh_guest)["status"], 200)
+    def assert_quotas_retained(self):
+        # The same refused guest must still reach the network rule.
         for account, code in (
             ("alice", "guest_quota_exceeded"),
-            (fresh_guest, "pool_quota_exceeded"),
+            ("carol", "pool_quota_exceeded"),
         ):
             rejected = self.probe(
                 "turn", account, {"query": "氣候", "version": 0}
@@ -283,7 +280,8 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
                     )["status"],
                     200,
                 )
-        self.assert_quotas_retained("initial-guest")
+        self.open_guest_session("carol")
+        self.assert_quotas_retained()
         original = self.runtime(*DEPENDENCIES)
         old = self.assert_pair(self.old_pair)
         self.assert_entrance()
@@ -305,13 +303,13 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
         updated = self.assert_pair(self.new_pair, replaced=old)
         self.assert_entrance()
         self.assert_dependencies(original, entry_restarted=True)
-        self.assert_quotas_retained("updated-guest")
+        self.assert_quotas_retained()
 
         self.replace_pair(self.old_pair)
         self.assert_pair(self.old_pair, replaced=updated)
         self.assert_entrance()
         self.assert_dependencies(original, entry_restarted=True)
-        self.assert_quotas_retained("rolled-back-guest")
+        self.assert_quotas_retained()
 
         with self.assertRaisesRegex(
             AssertionError, "isolated runtime command failed"
@@ -333,7 +331,7 @@ class PublicEntryUpdatesRuntimeTests(PublicEntryUpdatesRuntimeFixture):
         self.assert_pair(self.old_pair)
         self.assert_entrance()
         self.assert_dependencies(original, entry_restarted=True)
-        self.assert_quotas_retained("recovered-guest")
+        self.assert_quotas_retained()
 
 
 class PublicEntryModeRuntimeTests(PublicEntryUpdatesRuntimeFixture):

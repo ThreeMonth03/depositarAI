@@ -33,6 +33,10 @@ package.loaded["resty.redis"] = {
             "set_keepalive"}) do
             client[name] = function(_, ...)
                 redis_calls[#redis_calls + 1] = {name, ...}
+                if name == "eval" and redis_failures.lost_reply then
+                    redis_failures.committed = redis_failures.committed + 1
+                    return nil, "timeout"
+                end
                 if redis_failures[name] then return nil, "fixture " .. name end
                 return "OK"
             end
@@ -40,9 +44,14 @@ package.loaded["resty.redis"] = {
         return client
     end,
 }
-local timers = {}
+local timers, counts = {}, {}
 _G.ngx = setmetatable({
     header = {}, status = 200,
+    shared = {depositar_defense_counts = {
+        incr = function(_, name, amount, initial)
+            counts[name] = (counts[name] or initial) + amount
+        end,
+    }},
     timer = {at = function(delay, callback, ...)
         timers[#timers + 1] = {delay = delay, callback = callback, args = {...}}
         return true
@@ -94,6 +103,9 @@ local function respond(ctx, status, value, settings)
     assert(ngx.header["X-Depositar-Quota-Refund"] == nil)
     timers = {}
     plugin.log(settings or conf, ctx)
+    local scheduled = #timers
+    plugin.log(settings or conf, ctx)
+    assert(#timers == scheduled)
     return #timers
 end
 
@@ -138,6 +150,13 @@ for _, case in ipairs({
     assert(respond(unarmed, 429, proof) == 0)
 end
 
+-- A new rule number in the native prefix invalidates the reconstruction.
+local mismatches = counts.refund_key_mismatch or 0
+local changed = admit(native(prefix .. "3:" .. global))
+assert(changed.depositar_quota_refund == nil)
+assert(respond(changed, 429, proof) == 0)
+assert(counts.refund_key_mismatch == mismatches + 1)
+
 -- Only a 429 with the website's proof of this request's nonce is released.
 local proven = admit(native(prefix .. global), nonce_bytes)
 assert(proven.depositar_quota_refund.nonce == nonce)
@@ -175,6 +194,46 @@ for index, key in ipairs(expected) do assert(calls[4][index + 3] == key) end
 reused = 1
 assert(release(false) == "set_timeouts,connect,eval,set_keepalive")
 reused = 0
+
+-- A denial ends access before the refund plugin can issue a nonce.
+local function denied(scope, key, outcome)
+    local ctx = {
+        var = request_var("20000"),
+        depositar_admission_rejection = outcome or "quota",
+        depositar_quota_scope = scope,
+    }
+    ctx.var.rate_limiting_info = native(key)
+    return respond(ctx, 429, nil)
+end
+
+local individual = expected[1]:sub(#namespace - #prefix + 1)
+local network = expected[2]:sub(#namespace - #prefix + 1)
+for _, case in ipairs({
+    {"network", individual, 1}, {"network", network, 1},
+    {"global", network, 2}, {"global", prefix .. global, 2},
+}) do
+    assert(denied(case[1], case[2]) == 1, case[1])
+    timer = timers[1]
+    names, calls = release(false)
+    assert(names == "set_timeouts,connect,auth,eval,set_keepalive", names)
+    assert(calls[4][3] == case[3])
+    for index = 1, case[3] do
+        assert(calls[4][index + 3] == expected[index])
+    end
+end
+assert(denied("individual", individual) == 0)
+assert(denied(nil, network) == 0)
+assert(denied("network", network, "rate_limit") == 0)
+assert(denied("global", individual) == 0)
+assert(denied("network", prefix .. "1:" .. individual:sub(#prefix + 1)) == 0)
+
+-- Redis may already have committed the release when its reply is lost.
+redis_failures = {lost_reply = true, committed = 0}
+local unconfirmed = counts.refund_unconfirmed or 0
+assert(release(false) == "set_timeouts,connect,auth,eval,close")
+assert(redis_failures.committed == 1)
+assert(counts.refund_unconfirmed == unconfirmed + 1)
+redis_failures = {}
 
 -- Each request releases its own network's key and each rule's own window.
 -- The adapter names a network by an HMAC, so no address reaches Redis.

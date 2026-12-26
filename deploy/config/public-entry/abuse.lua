@@ -17,6 +17,7 @@ local _M = {
 local admission_events = { ["limit-req"] = "rate_limit", ["limit-count"] = "quota" }
 local defense_events = {
     "quota_individual", "quota_network", "quota_global", "quota_unknown",
+    "refund_key_mismatch", "refund_unconfirmed",
     "entry_rate_network", "entry_rate_address",
 }
 

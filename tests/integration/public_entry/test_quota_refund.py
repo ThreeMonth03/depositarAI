@@ -92,7 +92,7 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
                     result.stdout, rf"(?m)^\s*priority\s*=\s*{priority}\b"
                 )
 
-    def test_real_lua_releases_only_proven_busy_reservations(self):
+    def test_real_lua_releases_shared_refusals_and_proven_busy_turns(self):
         config = SimpleNamespace(
             quota_per_network=60,
             quota_global=300,

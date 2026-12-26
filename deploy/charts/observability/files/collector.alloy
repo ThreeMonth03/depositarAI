@@ -523,7 +523,11 @@ loki.process "defense_metrics" {
     }
 
     stage.match {
-      selector = "{event=\"defense_count\",defense!~\"edge_rate|blocked_requests|challenge_(failed|issued|passed|rejected|retry|error)|anubis_rate|edge_unavailable|quota_(individual|network|global|unknown)|entry_rate_(network|address)\"}"
+      selector = "{event=\"defense_count\",defense!~\"" +
+        "edge_rate|blocked_requests|anubis_rate|edge_unavailable|" +
+        "challenge_(failed|issued|passed|rejected|retry|error)|" +
+        "quota_(individual|network|global|unknown)|" +
+        "entry_rate_(network|address)|refund_(key_mismatch|unconfirmed)\"}"
       action = "drop"
     }
 

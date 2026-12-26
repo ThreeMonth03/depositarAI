@@ -654,7 +654,6 @@ http {
     def calls(self):
         return self.probe("counter")["value"]["calls"]
 
-
     def counter_snapshot(self):
         return {
             key: value
@@ -854,6 +853,7 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
 
 
 class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
+    counter_observer = True
     quota_per_guest = 2
     quota_per_network = 4
 
@@ -989,6 +989,19 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
         # Bob used the last site-wide turn after Redis came back. Use a
         # different network so the network limit cannot mask a lost counter.
         self.assert_site_quota_denies_fresh_guest("source-4-after-redis")
+        for _ in range(self.quota_per_guest):
+            rejected = self.probe(
+                "turn", "source-4-after-redis", {"query": "氣候", "version": 0}
+            )
+            self.assertEqual(rejected["status"], 429)
+            self.assertEqual(
+                rejected["value"]["error"]["code"], "global_quota_exceeded"
+            )
+        self.wait_for_turn_counts(
+            individual=[0] + [2] * 7 + [4],
+            network=[0] + [4] * 4,
+            global_counts=[19],
+        )
 
         self.compose("restart", "--timeout", "2", "quota-redis", timeout=15)
         self.wait_for_redis()
@@ -1012,6 +1025,7 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
 
 
 class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
+    counter_observer = True
     quota_per_guest = 2
     quota_per_network = 4
     burst_fixture = True
@@ -1090,7 +1104,8 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         self.assert_site_quota_denies_fresh_guest("source-4-after-burst")
 
     def test_guest_bursts_keep_individual_network_and_session_caps(self):
-        for account in ("alice", "bob", "carol", "dave"):
+        guests = ("alice", "bob", "carol", "dave")
+        for account in guests:
             self.assertEqual(self.probe("verify", account)["status"], 200)
             self.assertEqual(self.probe("session", account)["status"], 200)
         self.assertEqual(self.calls(), 0)
@@ -1107,7 +1122,8 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         self.assertEqual(self.calls(), 0)
         admissions = Counter({"alice": 1})
 
-        alice = self.turn_admissions(self.burst("turn", ["alice"] * 4))
+        first = self.burst("turn", ["alice"] * 4)
+        alice = self.turn_admissions(first)
         self.assertEqual(alice, Counter({"alice": 1}))
         admissions.update(alice)
         self.assertEqual(self.calls(), 1)
@@ -1115,9 +1131,8 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         # Refill the shared edge bucket, then race twelve requests for the
         # two remaining source-network admissions.
         time.sleep(2)
-        others = self.turn_admissions(
-            self.burst("turn", ["bob", "carol", "dave"] * 4)
-        )
+        results = self.burst("turn", ["bob", "carol", "dave"] * 4)
+        others = self.turn_admissions(results)
         self.assertEqual(sum(others.values()), 2)
         admissions.update(others)
         self.assertEqual(sum(admissions.values()), 4)
@@ -1127,14 +1142,28 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
         self.assertLessEqual(calls, 3)
         # Version failures count as admitted HTTP requests. Comparing only
         # successful model calls would let a failed reply hide overshoot.
-        for account in ("alice", "bob", "carol", "dave"):
+        personal = Counter(
+            r["account"]
+            for r in first + results
+            if r["code"] == "guest_quota_exceeded"
+        )
+        spent = admissions + personal
+        self.wait_for_turn_counts(
+            individual=sorted(spent[guest] for guest in guests),
+            network=[1 + len(first) + len(results) - personal.total()],
+            global_counts=[admissions.total()],
+        )
+        for account in guests:
             rejected = self.probe(
                 "turn", account, {"query": "氣候", "version": 0}
             )
             self.assertEqual(rejected["status"], 429)
-            self.assertEqual(
-                rejected["value"]["error"]["code"], "guest_quota_exceeded"
+            expected = (
+                "guest_quota_exceeded"
+                if spent[account] >= self.quota_per_guest
+                else "pool_quota_exceeded"
             )
+            self.assertEqual(rejected["value"]["error"]["code"], expected)
         self.assertEqual(self.calls(), calls)
 
         # A new session ends Alice's oldest idle one, so only the counter of
@@ -1186,6 +1215,8 @@ class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
 
 
 class PublicEntryGuestAccessTests(PublicEntryRuntimeFixture):
+    counter_observer = True
+
     def test_guest_identity_network_limits_and_durable_quotas(self):
         self.assertEqual(self.probe("verify", "visitor-one")["status"], 200)
         first = self.probe("access", "visitor-one")
@@ -1238,14 +1269,14 @@ class PublicEntryGuestAccessTests(PublicEntryRuntimeFixture):
         self.assertEqual(
             rejected["value"]["error"]["code"], "pool_quota_exceeded"
         )
+        self.wait_for_turn_counts(
+            individual=[0, 1, 2], network=[3], global_counts=[2]
+        )
         self.assertEqual(self.calls(), 2)
         self.compose("restart", "public-entry", timeout=30)
         self.wait_ready()
-        # A fresh guest reaches the network rule before its own budget binds.
-        self.assertEqual(self.probe("verify", "visitor-four")["status"], 200)
-        self.assertEqual(self.probe("session", "visitor-four")["status"], 200)
         rejected = self.probe(
-            "turn", "visitor-four", {"query": "氣候", "version": 0}
+            "turn", "visitor-three", {"query": "氣候", "version": 0}
         )
         self.assertEqual(rejected["status"], 429)
         self.assertEqual(
@@ -1260,6 +1291,7 @@ class PublicEntryGuestAccessTests(PublicEntryRuntimeFixture):
 
 
 class PublicEntryNetworkConcurrencyTests(PublicEntryRuntimeFixture):
+    counter_observer = True
     burst = PublicEntryConcurrencyTests.burst
     turn_admissions = PublicEntryConcurrencyTests.turn_admissions
     burst_fixture = True
@@ -1281,6 +1313,28 @@ class PublicEntryNetworkConcurrencyTests(PublicEntryRuntimeFixture):
             2,
         )
         self.assertEqual(self.calls(), 2)
+        self.wait_for_turn_counts(
+            individual=[0, 0, 1, 1], network=[4], global_counts=[2]
+        )
+        self.race_for_last_network_place()
+
+    def race_for_last_network_place(self):
+        guests = ["source-1-first", "source-1-second"]
+        for account in guests:
+            self.open_guest_session(account)
+        self.spend_turns_on_source_networks([1])
+        before = self.calls()
+        results = self.burst("turn", guests)
+        self.assertCountEqual(
+            [(r["status"], r["code"]) for r in results],
+            [(200, None), (429, "pool_quota_exceeded")],
+        )
+        self.assertEqual(self.calls(), before + 1)
+        self.wait_for_turn_counts(
+            individual=[0, 0, 0, 1, 1, 1, 1],
+            network=[3, 4],
+            global_counts=[4],
+        )
 
 
 class PublicEntrySpeedTests(PublicEntryRuntimeFixture):
