@@ -145,6 +145,8 @@ def check(file: Path, settings: ExtensionSettings, extensions: Extensions):
             "flow.yaml" if name in extensions.flow_overrides else "built-in"
         )
         print(f"{name} ({source}): {', '.join(steps)}")
+    for line in extensions.missing_rows():
+        print(line)
     for name, tool in extensions.tools.items():
         fields = ", ".join(tool.form["properties"])
         print(f"tool {name}: {tool.code.purpose}")

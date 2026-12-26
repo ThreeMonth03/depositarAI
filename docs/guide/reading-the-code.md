@@ -54,7 +54,8 @@ version. A site without agents still needs `extensions.yaml`, with only `{}` in 
 For example, use `MessagePiece[PlannedSearch]` to add `search_words` for retrieval.
 The saved topic stays intact. Use `turn.locale` for the page language.
 
-To turn off catalog counts, remove the `count` row and set `plan`’s `planned` outcome to `apply`.
+To turn off catalog counts, copy the whole `message` list, remove the row `count`, and let the
+outcome `planned` of `plan` go to `apply`.
 
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
 in distress, the steps after it never see it. If the queue is full, a first question goes only as far
@@ -70,6 +71,7 @@ PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 
 For a `flow.yaml` of your own, there is no `install` that makes the JSON file. So put an
 `extensions.json` with `{}` beside it, and set `SEARCH_API_EXTENSIONS_FILE` to its path.
+Comments below the picture name the steps of ours that your list leaves out.
 
 ```mermaid
 flowchart TD

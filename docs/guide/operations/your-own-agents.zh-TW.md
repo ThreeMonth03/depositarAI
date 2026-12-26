@@ -113,7 +113,7 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 | `agents ask extensions.yaml "3 feet in metres?"` | 以你的模型服務回答一則訊息 |
 | `agents choose extensions.yaml messages.yaml` | 統計模型選對代理的次數。`messages.yaml` 為每個代理列出一組訊息，另有一組屬於 `search`。 |
 
-請先看 `message` 和 `summary` 兩列，其中依序列出實際執行的步驟，以及每個步驟出自哪個檔案。如果類別無法啟動，終端機會顯示類別的名稱和錯誤訊息。網站的紀錄只有類別名稱和錯誤種類。
+請先看 `message` 和 `summary` 兩列，其中依序列出實際執行的步驟，以及每個步驟出自哪個檔案。如果出現 `Missing from message: count` 之類的文字，表示你的清單沒有列出某個內建步驟。如果類別無法啟動，終端機會顯示檔名、類別名稱和錯誤訊息。網站的紀錄只有類別名稱和錯誤種類。
 
 採用 `chooser: model` 之前，以及每次增加代理之前，請為每一類準備至少 20 則訊息並統計結果。代理誤收搜尋，比漏掉一則訊息的影響更大。
 
@@ -195,4 +195,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由你的 `Agent` 子類別拒絕：若它的 `answer` 引發 `ValueError`，訊息會交給搜尋。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
 
-<!-- English: 7dbb63eaf771 -->
+<!-- English: c31997cb0e9e -->

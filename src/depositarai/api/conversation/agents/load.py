@@ -33,7 +33,7 @@ from depositarai.api.shared.model_service import read_key
 from depositarai.extension import Agent, Service, Tool
 
 from .catalog_search import CatalogSearch
-from .classes import collect_mistakes, create
+from .classes import check_call, collect_mistakes, create
 from .foreign_code import ForeignCode
 from .remote_tool import RemoteTool
 from .yaml_settings import read_yaml
@@ -76,9 +76,15 @@ class Extensions:
     tools: dict[str, LoadedTool]
     steps: dict[str, PlacedPiece[TurnContext]]
     summary: dict[str, PlacedPiece["Summary"]]
-    flow_overrides: frozenset[str]
+    # For each replaced list, the built-in IDs that the site left out.
+    flow_overrides: dict[str, tuple[str, ...]]
     # Gets what failed, and why. Only the command of the operator prints it.
     explain: Callable[[str, BaseException], None] = _tell_nobody
+
+    def missing_rows(self):
+        for name, ids in self.flow_overrides.items():
+            if ids:
+                yield f"Missing from {name}: {', '.join(ids)}"
 
 
 def extensions_from_environment() -> Extensions:
@@ -105,11 +111,11 @@ def load(
     tools = {CATALOG_SEARCH: _checked(CatalogSearch(), None)}
     for name, tool in settings.tools.items():
         with collect_mistakes(f"tools.{name}", mistakes):
-            code = (
-                RemoteTool(tool)
-                if isinstance(tool, McpTool)
-                else create(tool.path, Tool)
-            )
+            if isinstance(tool, McpTool):
+                code = RemoteTool(tool)
+            else:
+                code = create(tool.path, Tool)
+                check_call(tool.path, code.run, "run", "request")
             code.services = {
                 each: services[each]
                 for each in tool.services
@@ -126,11 +132,13 @@ def load(
         ]
         with collect_mistakes(f"agents.{name}", mistakes):
             handler = create(agent.path, Agent) if agent.path else Agent()
+            if agent.path:
+                check_call(agent.path, handler.answer, "answer", "turn")
             agents[name] = LoadedAgent(agent, handler)
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]
             )
-    steps, summary, overrides = {}, {}, frozenset()
+    steps, summary, overrides = {}, {}, {}
     try:
         steps, summary, overrides = _load_flow(folder)
     except SettingsError as error:
@@ -155,21 +163,22 @@ def _load_flow(folder: Path | None):
     if not isinstance(plan, dict) or not plan or plan.keys() - ours.keys():
         raise SettingsError(f"{path.name}: use the lists message and summary")
     # A site only writes down the list that it changes.
-    overrides = frozenset(plan) if path != DEFAULT else frozenset()
+    overrides = plan.keys() if path != DEFAULT else ()
     plan = ours | plan
-    return (
-        _prepare(
-            path if "message" in overrides else DEFAULT,
-            "message",
-            plan["message"],
-        ),
-        _prepare(
-            path if "summary" in overrides else DEFAULT,
-            "summary",
-            plan["summary"],
-        ),
-        overrides,
+    steps = _prepare(
+        path if "message" in overrides else DEFAULT, "message", plan["message"]
     )
+    summary = _prepare(
+        path if "summary" in overrides else DEFAULT, "summary", plan["summary"]
+    )
+    effective = {"message": steps, "summary": summary}
+    missing = {
+        name: tuple(
+            row["id"] for row in ours[name] if row["id"] not in effective[name]
+        )
+        for name in overrides
+    }
+    return steps, summary, missing
 
 
 @cache

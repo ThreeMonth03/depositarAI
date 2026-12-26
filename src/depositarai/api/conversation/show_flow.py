@@ -65,3 +65,5 @@ def _edges(steps: dict[str, PlacedPiece], prefix: str, end: str):
 if __name__ == "__main__":
     site = extensions_from_environment()
     print(picture(site.steps, site.summary))
+    for line in site.missing_rows():
+        print(f"%% {line}")

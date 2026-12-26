@@ -140,8 +140,9 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 | `agents choose extensions.yaml messages.yaml` | Counts how often the model chooses the right agent. `messages.yaml` has a list of messages for each agent, and one for `search`. |
 
 Look at the rows `message` and `summary` first. They name the steps that run, in this order, and the
-file that each comes from. If a class can't start, the terminal shows its name and the error. The log
-of the site has only the name and the kind of the error.
+file that each comes from. A line such as `Missing from message: count` names a step of ours that
+your list leaves out. If a class can't start, the terminal shows its file, its name and the error.
+The log of the site has only the name and the kind of the error.
 
 Before you use `chooser: model`, and before you add an agent, count with at least 20 messages of each
 kind. An agent that takes searches away does more harm than one that misses a message.

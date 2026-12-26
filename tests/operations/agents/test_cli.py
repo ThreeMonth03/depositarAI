@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 import tomllib
+import yaml
 
 from depositarai.api.conversation.agents import answer, ask
+from depositarai.api.conversation.agents.load import DEFAULT
 from depositarai.operations.agents import cli
 from depositarai.operations.shared.paths import repository_root
 
@@ -63,9 +65,64 @@ def test_check_names_the_effective_steps_and_agents(folder, run, name):
     assert "summary (built-in)" in shown
     if name == "flow.yaml":
         assert "message (flow.yaml): hours" in shown
+        assert "Missing from message: dispatch, read, judge, agents" in shown
+        assert "Missing from summary" not in shown
     else:
         assert "message (built-in): dispatch, read" in shown
         assert "flows.yaml" not in shown
+        assert "Missing from" not in shown
+
+
+def test_check_compares_only_the_replaced_list_by_id(folder, run):
+    rows = yaml.safe_load(DEFAULT.read_bytes())["message"]
+    message = [row for row in rows if row["id"] != "count"]
+    plan = next(row for row in message if row["id"] == "plan")
+    plan["next"]["planned"] = "apply"
+    (folder / "flow.yaml").write_text(yaml.safe_dump({"message": message}))
+    status, shown = run("check")
+    assert status == 0
+    assert [line for line in shown.splitlines() if "Missing from" in line] == [
+        "Missing from message: count"
+    ]
+
+
+def test_check_names_the_file_class_and_missing_argument(folder, run):
+    (folder / "my_code.py").write_text(
+        "from depositarai.extension import Agent, Tool\n"
+        "class Measure(Tool):\n"
+        "    purpose = 'Count.'\n"
+        "    def run(self, request, locale): pass\n"
+        "class Today(Tool):\n"
+        "    def __init__(self, clock): pass\n"
+        "class Counter(Agent):\n"
+        "    def answer(self, turn, *, region): pass\n"
+    )
+    status, shown = run("check")
+    assert status == 1
+    tool, constructor, agent = shown.splitlines()
+    assert "my_code.py" in tool and "Measure.run(request)" in tool
+    assert "locale" in tool
+    assert "my_code.py" in constructor and "Today()" in constructor
+    assert "clock" in constructor
+    assert "my_code.py" in agent and "Counter.answer(turn)" in agent
+    assert "region" in agent
+
+
+def test_check_names_the_argument_of_a_step(folder, run):
+    (folder / "my_code.py").write_text(
+        "from depositarai.api.conversation.flow import Piece\n"
+        "class Stop(Piece):\n"
+        "    async def run(self, turn, value, clock): pass\n"
+    )
+    (folder / "extensions.yaml").write_text("{}")
+    (folder / "flow.yaml").write_text(
+        "message: [{id: stop, class: my_code.Stop, next: {}}]"
+    )
+    status, shown = run("check")
+    assert status == 1
+    assert "flow.yaml: message: row 1" in shown
+    assert "my_code.py" in shown and "Stop.run(turn, value)" in shown
+    assert "clock" in shown
 
 
 def test_constructor_errors_name_the_class_and_row(folder, run):

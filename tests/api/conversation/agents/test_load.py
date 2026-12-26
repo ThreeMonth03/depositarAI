@@ -114,6 +114,61 @@ def test_without_a_file_nothing_is_added(monkeypatch):
     assert load.extensions_from_environment().agents == {}
 
 
+@pytest.mark.parametrize(
+    ("base", "method", "definition"),
+    [
+        ("Tool", "run", "async def run(self, request): pass"),
+        ("Agent", "answer", "async def answer(self, turn): pass"),
+        ("Tool", "run", "def run(self, *, request): pass"),
+        ("Agent", "answer", "def answer(self): pass"),
+        ("Tool", "run", "run = None"),
+        ("Agent", "answer", "answer = None"),
+    ],
+)
+def test_a_bad_call_stops_the_api_before_a_turn(
+    tmp_path, monkeypatch, base, method, definition
+):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv(load.VARIABLE, str(tmp_path / "extensions.json"))
+    (tmp_path / "bad_calls.py").write_text(
+        "from depositarai.extension import Agent, Tool\n"
+        f"class Broken({base}):\n"
+        "    purpose = 'Work.'\n"
+        f"    {definition}\n"
+    )
+    settings = {"tools": {"shout": {"class": "bad_calls.Broken"}}}
+    if base == "Agent":
+        agent = {**AGENT, "tools": [], "class": "bad_calls.Broken"}
+        settings = {"agents": {"helper": agent}}
+    (tmp_path / "extensions.json").write_text(json.dumps(settings))
+    try:
+        with pytest.raises(
+            SettingsError, match=rf"bad_calls.py: Broken\.{method}\("
+        ):
+            load.extensions_from_environment()
+    finally:
+        sys.modules.pop("bad_calls", None)
+
+
+def test_the_call_can_take_an_optional_argument_or_a_different_name():
+    class Optional(Shout):
+        def run(self, value, /, locale="en"):
+            return locale
+
+    class Named(Agent):
+        def answer(self, message, *, locale=None):
+            return message.reply
+
+    module = sys.modules[HERE]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "Optional", Optional, raising=False)
+        patch.setattr(module, "Named", Named, raising=False)
+        loaded(
+            tools={"shout": {"class": f"{HERE}.Optional"}},
+            agents={"helper": {**AGENT, "class": f"{HERE}.Named"}},
+        )
+
+
 def test_a_tool_gets_only_its_own_services(monkeypatch, tmp_path):
     monkeypatch.setattr(model_service, "KEYS", tmp_path)
     key = tmp_path / "bank_service_key"

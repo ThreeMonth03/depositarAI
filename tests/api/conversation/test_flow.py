@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 import shutil
+import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -284,6 +285,24 @@ def test_the_handbook_shows_the_running_flow(monkeypatch):
             page.split("```mermaid\n")[1].split("```")[0]
             == picture(site.steps, site.summary) + "\n"
         )
+
+
+def test_the_diagram_names_missing_summary_rows(tmp_path, monkeypatch):
+    file = tmp_path / "extensions.json"
+    file.write_text("{}")
+    monkeypatch.setenv(VARIABLE, str(file))
+    monkeypatch.setenv("PYTHONPATH", str(repository_root() / "src"))
+    shutil.copy(SITE_FLOW / "no_summary.py", tmp_path)
+    (tmp_path / "flow.yaml").write_text(
+        "summary: [{id: skip, class: no_summary.Skip, next: {reply: end}}]"
+    )
+    shown = subprocess.check_output(
+        [sys.executable, "-m", "depositarai.api.conversation.show_flow"],
+        text=True,
+    )
+    assert "summary_skip[Skip]" in shown
+    assert "%% Missing from summary: collect, write, check" in shown
+    assert "Missing from message" not in shown
 
 
 @pytest.fixture
@@ -667,7 +686,7 @@ def test_failed_step_logs_only_the_contract(caplog, returned, expected):
     [
         ("pass", "method run"),
         ("def run(self, turn, value): pass", "async def run"),
-        ("async def run(self, turn): pass", "take"),
+        ("async def run(self, turn): pass", "too many positional arguments"),
         (
             "async def run(self, turn, value): pass\n"
             "    possible_model = ('summary',)",

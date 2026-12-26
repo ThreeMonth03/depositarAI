@@ -1,6 +1,5 @@
 """Define, check and run the steps of a message or summary."""
 
-import inspect
 import re
 from abc import ABC, abstractmethod
 from types import UnionType
@@ -8,7 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, TypeVar
 
 from depositarai.api.shared.model_slots import CHAT_ROLES
 
-from .agents.classes import collect_mistakes, create
+from .agents.classes import check_call, collect_mistakes, create
 from .context import Request, TurnContext
 from .wire.agent_settings import SettingsError
 from .wire.turn_replies import TurnResponse
@@ -66,7 +65,9 @@ _ROLES = sorted(CHAT_ROLES | {"embedding", "reranker"})
 
 
 def _piece(path: object, base: type[Piece[_Turn]]) -> Piece[_Turn]:
-    if not isinstance(path, str) or not path:
+    if not isinstance(path, str) or not all(
+        part.isidentifier() for part in path.split(".")
+    ):
         raise SettingsError("class: use module.Class for a Piece")
     try:
         piece = create(path, Piece)
@@ -74,6 +75,7 @@ def _piece(path: object, base: type[Piece[_Turn]]) -> Piece[_Turn]:
             piece, base
         ):
             raise SettingsError(f"use {base.__name__} for this list")
+        check_call(path, piece.run, "run", "turn", "value", asynchronous=True)
         _check_piece(piece)
     except SettingsError as error:
         raise SettingsError(f"class: {error}") from None
@@ -87,14 +89,6 @@ def _piece(path: object, base: type[Piece[_Turn]]) -> Piece[_Turn]:
 
 
 def _check_piece(piece: Piece):
-    if not callable(getattr(piece, "run", None)):
-        raise SettingsError("define async run(turn, value)")
-    if not inspect.iscoroutinefunction(piece.run):
-        raise SettingsError("use async def run(self, turn, value)")
-    try:
-        inspect.signature(piece.run).bind(None, None)
-    except (TypeError, ValueError):
-        raise SettingsError("run must take (turn, value)") from None
     _check_types(piece)
     if hasattr(piece, "models") or hasattr(piece, "possible_model"):
         raise SettingsError("use possible_models")
