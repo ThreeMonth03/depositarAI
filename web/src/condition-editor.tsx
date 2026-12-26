@@ -284,13 +284,7 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
 
 const searchForm = (text: string) => text.normalize("NFKC").toLowerCase();
 
-function DelayedCount({
-  lookup,
-  message,
-}: {
-  lookup: string;
-  message: string;
-}) {
+function DelayedCount({ message }: { message: string }) {
   const [settled, setSettled] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -299,7 +293,7 @@ function DelayedCount({
     return () => {
       clearTimeout(timer);
     };
-  }, [lookup, message]);
+  }, [message]);
   return settled;
 }
 
@@ -317,7 +311,7 @@ function FacetStatus({
   return (
     <span className="sr-only facet-status" role="status" aria-atomic="true">
       {matches && lookup ? (
-        <DelayedCount lookup={lookup} message={message} />
+        <DelayedCount key={lookup} message={message} />
       ) : (
         message
       )}
