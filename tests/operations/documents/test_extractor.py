@@ -133,6 +133,27 @@ class FakeDocker:
 
 
 class ReportContractTests(unittest.TestCase):
+    def test_password_required_only_describes_a_pdf_parse_error(self):
+        value = report()
+        value.update(
+            status="parse_error",
+            detected_mime="application/pdf",
+            columns=[],
+            text="",
+            rows_observed=None,
+            password_required=True,
+        )
+        self.assertEqual(value, extractor.validate_report(value))
+        for changes in (
+            {"password_required": 1},
+            {"detected_mime": "text/csv"},
+            {"status": "unsupported_format"},
+        ):
+            with self.assertRaises(extractor.ExtractorError):
+                extractor.validate_report({**value, **changes})
+        with self.assertRaises(extractor.ExtractorError):
+            extractor.validate_report(value, expected_format="CSV")
+
     def test_empty_last_header_keeps_its_position(self):
         value = report(b"site,depth,\nA,1,\nB,2,\n")
         value.update(

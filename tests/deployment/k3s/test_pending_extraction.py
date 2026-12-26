@@ -479,6 +479,68 @@ class BadNightTests(PendingExtractionFixture):
         self.assertEqual(stopped_by, result["files"].get("stopped_by"))
         self.assertEqual(0, self.reader_scales[-1])
 
+    def test_last_download_and_actual_tries_survive_the_retry_limit(self):
+        file = file_entry(1)
+        self.add_files(file)
+        self.contents[file["url"]] = MetadataSourceError(
+            "private", code="source_http_status", http_status=404
+        )
+        self.night(15)
+        entry = self.tried()[file["id"]]
+        self.assertEqual(
+            ("not-found", 404, 1),
+            (entry["reason"], entry["http_status"], entry["attempts"]),
+        )
+        self.assertNotIn("private", json.dumps(entry))
+        self.contents[file["url"]] = b"scan"
+        self.answer = lambda raw: report_of(
+            raw, status="empty_text", may_require_ocr=True
+        )
+        self.night(16)
+        entry = self.tried()[file["id"]]
+        self.assertEqual("empty", entry["status"])
+        self.assertEqual(2, entry["attempts"])
+        self.assertEqual(3, entry["tries"])
+        self.assertNotIn("http_status", entry)
+
+    def test_the_reader_is_not_the_publisher(self):
+        file = file_entry(1)
+        self.add_files(file)
+
+        def refused(raw):
+            raise MetadataSourceError(
+                "private", code="source_http_status", http_status=404
+            )
+
+        self.answer = refused
+        self.night()
+        entry = self.tried()[file["id"]]
+        self.assertEqual("reader", entry["reason"])
+        self.assertNotIn("http_status", entry)
+
+    def test_reader_distinguishes_format_password_and_parse_errors(self):
+        files = [file_entry(n) for n in range(3)]
+        self.add_files(*files)
+        answers = {
+            self.contents[files[0]["url"]]: {
+                "status": "unsupported_format",
+                "detected_mime": "text/html",
+            },
+            self.contents[files[1]["url"]]: {
+                "status": "parse_error",
+                "password_required": True,
+            },
+            self.contents[files[2]["url"]]: {"status": "parse_error"},
+        }
+        self.answer = lambda raw: report_of(raw, **answers[raw])
+        self.night()
+        tried = self.tried()
+        self.assertEqual(
+            ["unsupported_format", "protected", "parse_error"],
+            [tried[file["id"]]["reason"] for file in files],
+        )
+        self.assertEqual({1}, {entry["attempts"] for entry in tried.values()})
+
     def test_a_file_that_breaks_the_reader_changes_nothing(self):
         def raises(error):
             def answer(raw):
@@ -795,6 +857,9 @@ class NextNightTests(PendingExtractionFixture):
             self.night()
         # A killed program can't clean up any more.
         memory.write_bytes(self.left_behind)
+        [entry] = self.tried().values()
+        self.assertEqual("interrupted", entry["reason"])
+        self.assertEqual(1, entry["attempts"])
 
         expected = self.without_files()
         result, _ = self.night(16)
@@ -844,10 +909,15 @@ class NextNightTests(PendingExtractionFixture):
                 asked.setdefault(url, []).append(day)
         self.assertEqual({scan["url"]: [1], broken["url"]: [1, 2, 9]}, asked)
         self.assertEqual("empty", self.tried()[scan["id"]]["status"])
+        self.assertEqual(3, self.tried()[broken["id"]]["attempts"])
+        self.assertEqual(
+            "reader-timeout", self.tried()[broken["id"]]["reason"]
+        )
 
         scan["last_modified"] = "2026-12-20T00:00:00"
         self.night(13)
         self.assertEqual(scan["url"], self.requests[1][0])
+        self.assertEqual(1, self.tried()[scan["id"]]["attempts"])
 
 
 def test_a_failed_download_still_stops_the_reader(monkeypatch, tmp_path):
@@ -979,7 +1049,7 @@ def test_only_suspicious_old_results_wait_for_the_new_reader():
     for n, signals in ((1, {"guessed": True}), (5, {"page_count": 2})):
         resource = file_entry(n, format="CSV" if n == 1 else "PDF")
         tried[resource["id"]] = {
-            "fingerprint": pending_extraction._fingerprint(resource),
+            "fingerprint": pending_extraction.fingerprint(resource),
             "reader_version": 1,
             **signals,
         }
