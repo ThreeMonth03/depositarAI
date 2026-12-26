@@ -66,6 +66,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     condition_document,
+    csv_context,
     facet_bundle,
     formats,
     ranked_with_digests,
@@ -1807,14 +1808,12 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
         backend.retrieval = report(topic, count=1)
         row = backend.retrieval["results"][0]
         row["resource_context"] = [
-            {
-                "resource_id": IDS[0],
-                "name": "readings.csv",
-                "format": "CSV",
-                "url": row["url"] + "/resource/" + IDS[0],
-                "columns": ["station", "waterTempC", "水溫", "Flow (m3/s)"],
-                "excerpt": "",
-            }
+            csv_context(
+                row["url"],
+                IDS[0],
+                "readings.csv",
+                ["station", "waterTempC", "水溫", "Flow (m3/s)"],
+            )
         ]
         first = await engine.turn(
             TurnRequest(query=topic), "first", session=session
@@ -2423,14 +2422,12 @@ class ConversationConditionRegressionTests(unittest.TestCase):
 
     def test_year_followup_preserves_topic_and_dataset_coverage(self):
         row = self.backend.rows[0]
-        context = {
-            "resource_id": IDS[6],
-            "name": "Observations published in 2020",
-            "format": "CSV",
-            "url": row["url"] + "/resource/" + IDS[6],
-            "columns": ["2020 reference", "temperature"],
-            "excerpt": "",
-        }
+        context = csv_context(
+            row["url"],
+            IDS[6],
+            "Observations published in 2020",
+            ["2020 reference", "temperature"],
+        )
         row["resource_context"] = [context]
         first = self.turn(
             "找 2020 到 2025 年的氣候資料",

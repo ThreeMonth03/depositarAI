@@ -66,6 +66,7 @@ from tests.support.dataset_fixtures import (
     RetrievalFixture,
     browse_bundle,
     condition_parts,
+    csv_context,
     formats,
     ranked_with_digests,
     report,
@@ -640,14 +641,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.backend.retrieval = report(request.query)
                 row = self.backend.retrieval["results"][4]
                 row["resource_context"] = [
-                    {
-                        "resource_id": IDS[6],
-                        "name": "sample.csv",
-                        "format": "CSV",
-                        "url": row["url"] + "/resource/" + IDS[6],
-                        "columns": headers,
-                        "excerpt": "",
-                    }
+                    csv_context(row["url"], IDS[6], "sample.csv", headers)
                 ]
                 result = await self.engine.search(
                     request, "test", hints=SearchHints(literal_query=literal)
@@ -738,14 +732,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             ["日期", "stationary"],
         ]
         row["resource_context"] = [
-            {
-                "resource_id": identifier,
-                "name": name,
-                "format": "CSV",
-                "url": row["url"] + "/resource/" + identifier,
-                "columns": headers,
-                "excerpt": "",
-            }
+            csv_context(row["url"], identifier, name, headers)
             for identifier, name, headers in zip(
                 IDS[4:7],
                 ["a.csv", "b.csv", "c.csv"],

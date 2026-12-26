@@ -436,6 +436,15 @@ def test_empty_search_offers_reach_contract_38_and_later(group, count):
         )
 
 
+def _page(sent, *, current=False):
+    value = {
+        "version": 1,
+        "result": sent,
+        "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
+    }
+    return browser_turn(value, SETTINGS.key_file, current=current)["result"]
+
+
 def _with_alternatives():
     return next(
         item
@@ -455,18 +464,13 @@ def test_alternatives_reach_only_readers_that_know_them():
             if version >= ALTERNATIVES_VERSION
             else None
         )
-    value = {
-        "version": 1,
-        "result": reply.model_dump(),
-        "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
-    }
+    data = reply.model_dump()
     for current in (False, True):
-        public = browser_turn(value, SETTINGS.key_file, current=current)
-        shown = public["result"]["search"]
+        shown = _page(data, current=current)["search"]
         assert shown.get("alternatives") == (
             reply.search.alternatives if current else None
         )
-        assert shown["facets"] == value["result"]["search"]["facets"]
+        assert shown["facets"] == data["search"]["facets"]
 
 
 def test_tight_reply_keeps_cards_and_selected_labels_before_alternatives():
@@ -514,14 +518,8 @@ def test_four_offers_reach_only_the_new_page():
     ):
         conditions.update(place="county:10002", language={"include": ["eng"]})
     reply = TurnResponse.model_validate(result)
-    value = {
-        "version": 1,
-        "result": reply.model_dump(),
-        "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
-    }
     for current in (False, True):
-        public = browser_turn(value, SETTINGS.key_file, current=current)
-        shown = public["result"]["search"]
+        shown = _page(reply.model_dump(), current=current)["search"]
         assert shown.get("filter_suggestions") == (
             search["filter_suggestions"] if current else None
         )
@@ -576,13 +574,8 @@ def test_recovery_checks_only_offers_with_examples(eligible):
 
 
 def test_result_note_reaches_only_readers_that_know_it():
-    reply = next(
-        item
-        for item in _replies()
-        if isinstance(item, TurnResponse) and item.search
-    )
     note = "Two publishers"
-    data = reply.model_dump()
+    data = full_search_reply().model_dump()
     data["result_note"] = note
     reply = TurnResponse.model_validate(data)
     for version in SUPPORTED_CONTRACTS:
@@ -592,18 +585,7 @@ def test_result_note_reaches_only_readers_that_know_it():
             assert "result_note" not in sent
         else:
             assert sent["result_note"] == note
-            projected = browser_turn(
-                {
-                    "version": 1,
-                    "result": sent,
-                    "context_used": {
-                        "reference_date": "2026-01-01",
-                        "timezone": "UTC",
-                    },
-                },
-                SETTINGS.key_file,
-            )
-            assert projected["result"]["result_note"] == note
+            assert _page(sent)["result_note"] == note
 
 
 def test_search_words_only_reach_the_new_page():
@@ -622,17 +604,7 @@ def test_search_words_only_reach_the_new_page():
         sent = _sent(reply, version)
         _validate(version, "TurnResponse", sent)
         assert sent.get("search_words") == (words if version >= 38 else None)
-    page = browser_turn(
-        {
-            "version": 1,
-            "result": sent,
-            "context_used": {
-                "reference_date": "2026-01-01",
-                "timezone": "UTC",
-            },
-        },
-        SETTINGS.key_file,
-    )["result"]
+    page = _page(sent)
     assert page["search_words"] == words
     assert "retrieval_text" not in page
     assert "ranking_query" not in page

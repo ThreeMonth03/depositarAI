@@ -254,21 +254,27 @@ def test_a_wrong_setting_is_reported(server, run, monkeypatch, site, code):
     assert server.pings == [(f"/{PING_ID}/fail", code)]
 
 
-def test_warning_keeps_the_website_up_until_the_urgent_window(
-    run, monkeypatch, tmp_path
-):
-    monkeypatch.setenv("HEARTBEAT_SITE", "site")
-    monkeypatch.setenv("EDGE_TLS_VM_DIR", str(tmp_path))
-    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
-    pings = []
+@pytest.fixture
+def pings(monkeypatch):
+    sent = []
 
     def fetch(url, method="GET", body=None, ca=None):
         if method == "GET":
             return PAGES[url.removeprefix("site") or "/"]
-        pings.append((url, json.loads(body)["code"]))
+        assert method == "POST"
+        sent.append((url, json.loads(body)))
         return 200, "text/plain", b"OK"
 
+    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
     monkeypatch.setattr(heartbeat, "fetch", fetch)
+    return sent
+
+
+def test_warning_keeps_the_website_up_until_the_urgent_window(
+    run, monkeypatch, tmp_path, pings
+):
+    monkeypatch.setenv("HEARTBEAT_SITE", "site")
+    monkeypatch.setenv("EDGE_TLS_VM_DIR", str(tmp_path))
     end = front_certificates.datetime.now(
         front_certificates.timezone.utc
     ) + front_certificates.timedelta(days=20)
@@ -279,27 +285,23 @@ def test_warning_keeps_the_website_up_until_the_urgent_window(
         )
     result = run("website")
     assert result.status == 0
-    assert pings == [(PING_URL, "warning:tls_certificate_expiring:vm_server")]
+    assert pings == [
+        (PING_URL, {"code": "warning:tls_certificate_expiring:vm_server"})
+    ]
     (tmp_path / "client.crt").unlink()
     assert run("website").status == 1
     assert pings[-1] == (
         PING_URL + "/fail",
-        "tls_certificate_missing:vm_client",
+        {"code": "tls_certificate_missing:vm_client", "help": heartbeat.HELP},
     )
     monkeypatch.setitem(PAGES, "/healthz", (502, "", b""))
     assert run("website").code == "health_failed"
 
 
-def test_an_expiring_copy_reaches_healthchecks(run, monkeypatch, tmp_path):
+def test_an_expiring_copy_reaches_healthchecks(
+    run, monkeypatch, tmp_path, pings
+):
     monkeypatch.setattr(refresh_status, "STATUS_FILE", tmp_path / "result")
-    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
-    pings = []
-
-    def fetch(url, method, body):
-        pings.append((url, method, json.loads(body)))
-        return 200, "text/plain", b"OK"
-
-    monkeypatch.setattr(heartbeat, "fetch", fetch)
     code = "refresh_certificate_expiring"
     refresh_status.record(
         {"status": "unchanged", "kubeconfig": {"code": code, "days_left": 30}}
@@ -313,26 +315,18 @@ def test_an_expiring_copy_reaches_healthchecks(run, monkeypatch, tmp_path):
         "delivered",
     )
     assert pings == [
-        (PING_URL + "/fail", "POST", {"code": code, "help": heartbeat.HELP})
+        (PING_URL + "/fail", {"code": code, "help": heartbeat.HELP})
     ]
 
 
-def test_a_shared_token_file_warns_without_an_alarm(run, monkeypatch):
-    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
+def test_a_shared_token_file_warns_without_an_alarm(run, monkeypatch, pings):
     monkeypatch.setattr(
         refresh_status,
         "check_certificate",
         lambda: "refresh_token_unsafe_mode",
     )
-    pings = []
-
-    def fetch(url, method, body):
-        pings.append((url, json.loads(body)["code"]))
-        return 200, "text/plain", b"OK"
-
-    monkeypatch.setattr(heartbeat, "fetch", fetch)
     assert run("refresh-certificate").status == 0
-    assert pings == [(PING_URL, "warning:refresh_token_unsafe_mode")]
+    assert pings == [(PING_URL, {"code": "warning:refresh_token_unsafe_mode"})]
 
 
 @pytest.fixture
@@ -355,27 +349,20 @@ def mount(number, path, device, kind="ext4"):
 
 
 def test_the_first_fault_after_a_warning_gets_a_new_alarm(
-    tmp_path, monkeypatch, run
+    tmp_path, monkeypatch, run, pings
 ):
     monkeypatch.setenv("HEARTBEAT_URL_FILE", str(tmp_path / "disk.url"))
-    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
-    pings = []
-
-    def fetch(url, method, body):
-        pings.append(json.loads(body)["code"])
-        return 200, "text/plain", b"OK"
-
-    monkeypatch.setattr(heartbeat, "fetch", fetch)
     warning = "disk_images_blocks_warning"
     fault = warning + ",disk_index_blocks"
     for code in (warning, fault, fault, warning, "ok"):
         monkeypatch.setitem(heartbeat.CHECKS, "disk", lambda: code)
         assert run("disk").delivery == "delivered"
-    assert pings == [warning, "ok", fault, fault, warning, "ok"]
+    expected = [warning, "ok", fault, fault, warning, "ok"]
+    assert [body["code"] for _, body in pings] == expected
 
 
 def test_second_disk_and_bind_mounts_reach_healthchecks_once(
-    disk, monkeypatch, run
+    disk, monkeypatch, run, pings
 ):
     root, mounts = disk
     mounts.write_text(
@@ -400,14 +387,6 @@ def test_second_disk_and_bind_mounts_reach_healthchecks_once(
         storage, "bounded_io", lambda action, timeout: action()
     )
     monkeypatch.setattr(storage, "read_capacity", read)
-    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
-    pings = []
-
-    def fetch(url, method, body):
-        pings.append((url, json.loads(body)))
-        return 200, "text/plain", b"OK"
-
-    monkeypatch.setattr(heartbeat, "fetch", fetch)
     result = run("disk")
     code = (
         "disk_images_blocks_warning,disk_images_inodes_warning,"

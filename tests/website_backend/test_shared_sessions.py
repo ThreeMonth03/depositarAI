@@ -94,12 +94,9 @@ def full_search_reply():
     card = _card(dataset_fixtures.result(1, 1.0), 1)
     identifier = "11111111-1111-4111-8111-111111111111"
     context = {
-        "resource_id": identifier,
-        "name": "water.csv",
-        "format": "CSV",
-        "url": card["url"] + "/resource/" + identifier,
-        "columns": ["station", "date"],
-        "excerpt": "",
+        **dataset_fixtures.csv_context(
+            card["url"], identifier, "water.csv", ["station", "date"]
+        ),
         "csv_layout": {
             "encoding": "utf-8",
             "separator": ",",

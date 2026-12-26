@@ -237,10 +237,14 @@ class VisibilityTests(unittest.TestCase):
                     checked, self.configmap["data"][eligibility.CHECKED_AT]
                 )
 
-    def test_withdrawal_syncs_the_download_folder_before_the_patch(self):
+    def existing_download(self):
         archive = refresh_export.offered(self.root)
         archive.parent.mkdir(parents=True, mode=0o700)
         archive.touch()
+        return archive
+
+    def test_withdrawal_syncs_the_download_folder_before_the_patch(self):
+        archive = self.existing_download()
         events = []
         unlink, sync = os.unlink, os.fsync
 
@@ -271,9 +275,7 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(events[0][1], events[1][1])
 
     def test_failed_directory_sync_blocks_patch_and_retry_syncs_again(self):
-        archive = refresh_export.offered(self.root)
-        archive.parent.mkdir(parents=True, mode=0o700)
-        archive.touch()
+        archive = self.existing_download()
         sync = os.fsync
 
         def fail(fd):
@@ -298,9 +300,7 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(1, len(self.calls))
 
     def test_nightly_withdrawal_retries_directory_sync_before_publishing(self):
-        archive = refresh_export.offered(self.root)
-        archive.parent.mkdir(parents=True, mode=0o700)
-        archive.touch()
+        archive = self.existing_download()
 
         def withdraw():
             watchdog.publish_missing(
@@ -324,13 +324,11 @@ class VisibilityTests(unittest.TestCase):
             publish.assert_called_once()
 
     def test_a_changed_list_replaces_the_file_for_download(self):
-        root = self.enterContext(TemporaryDirectory())
-        file = refresh_export.offered(root)
-        file.parent.mkdir(parents=True)
+        file = self.existing_download()
 
         def run(command, *arguments):
-            config = Path(root) / "config.json"
-            config.write_text(json.dumps({"root": root}))
+            config = Path(self.root) / "config.json"
+            config.write_text(json.dumps({"root": self.root}))
             argv = ["withdrawals", str(config), command, *arguments]
             with (
                 patch.object(sys, "argv", argv),
@@ -342,11 +340,10 @@ class VisibilityTests(unittest.TestCase):
         with patch.object(
             visibility, "public_names", return_value=set(CATALOG.values())
         ):
-            file.touch()
             self.assertEqual(0, run(watchdog.CHECK))
             self.assertTrue(file.exists())
             [write] = self.write_file.call_args_list
-            self.assertEqual({"root": root}, write.args[0])
+            self.assertEqual({"root": self.root}, write.args[0])
             self.assertEqual({"keep_current": True}, write.kwargs)
             # The file goes first, also if the new list can't be stored.
             self.cluster.call = lambda *_args, **_kwargs: self.fail()
