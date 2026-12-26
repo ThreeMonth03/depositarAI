@@ -765,6 +765,14 @@ h1[tabindex="-1"]:focus,
   inset-block-end: calc(var(--conversation-inset) + var(--keyboard-inset, 0px));
 }
 
+/* The progress panel reserves room for an empty input. A multiline draft
+   can grow past that space and cover Stop waiting. */
+.has-conversation
+  .viewport:has(.search-progress)
+  .composer-area:has(textarea:not(:placeholder-shown)) {
+  position: static;
+}
+
 /* A sticky input can cover what the keyboard reaches, even when the browser
    considers it in view. A click or the page itself, which focuses the heading
    of a new answer, must not take the input away. A short viewport also needs
@@ -1660,8 +1668,12 @@ figure.resource-context,
 }
 
 .resource-name > span {
-  flex: none;
   font-size: var(--text-xs);
+}
+
+/* An unlinked file is a span too. Only the format keeps its width. */
+.resource-name > span:first-child:not(:last-child) {
+  flex: none;
 }
 
 .resource-context a {
@@ -1912,6 +1924,14 @@ figure.resource-context,
 .overview-cite:hover {
   background: var(--action);
   color: var(--on-action);
+}
+
+@media (forced-colors: active) {
+  /* Keep the ring inside the clipped line, clear of the one-pixel border. */
+  .overview-cite:focus-visible {
+    outline-color: Highlight;
+    outline-offset: -4px;
+  }
 }
 
 .overview-status {
@@ -2607,5 +2627,49 @@ figure.resource-context,
 
   .condition-action.tucked {
     display: revert;
+  }
+}
+
+@media print {
+  .app-shell:has(.results)
+    :is(
+      button,
+      .header-actions,
+      .composer-area,
+      .copy-link,
+      .result-export,
+      .compare-choice,
+      .answer-feedback,
+      .card-feedback
+    ) {
+    display: none;
+  }
+
+  /* Keep the count of omitted results without the button or arrow. */
+  .app-shell:has(.results) .more-results-toggle[aria-expanded="false"] {
+    display: contents;
+    color: var(--ink);
+  }
+
+  .more-results-toggle > span {
+    display: none;
+  }
+
+  .card-title {
+    break-inside: avoid;
+    break-after: avoid;
+    text-wrap: wrap;
+  }
+
+  .card-title a {
+    display: block;
+  }
+
+  .card-title a::after {
+    display: block;
+    content: attr(href);
+    overflow-wrap: anywhere;
+    font-size: var(--text-sm);
+    font-weight: normal;
   }
 }

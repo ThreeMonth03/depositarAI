@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import site from "../src/generated/site";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 const texts = {
@@ -82,6 +83,64 @@ for (const language of ["zh-TW", "en"] as const)
     );
     await expect(bylines(page)).toContainText(terms);
   });
+
+test("long titles, publishers and file names fit at 320px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  const word = "Hydrometeorological".repeat(5);
+  const title = "河川 " + word + " 2024";
+  const publisher = "https://example.test/" + word;
+  const url = site.address + "/dataset/water-0";
+  const name = word + ".csv";
+  await show(page, "en", [
+    {
+      title,
+      organization_title: publisher,
+      url,
+      matched_resources: [
+        { name, format: "CSV", url: url + "/resource/observations" },
+        { name, format: "CSV", url: publisher },
+      ],
+    },
+    {},
+  ]);
+  const card = page.locator(".result-card").first();
+  const link = card.getByRole("link", { name: title, exact: true });
+  await expect(link).toBeVisible();
+  await expect(card.locator(".card-source")).toContainText(publisher);
+  const files = card.locator(".resource-name");
+  await expect(files).toHaveCount(2);
+  await expect(files.first().getByRole("link")).toContainText(name);
+  await expect(files.last().getByRole("link")).toHaveCount(0);
+  await expect(files.last()).toContainText(name);
+
+  const fields = [link, bylines(page).first(), ...(await files.all())];
+  for (const size of ["100%", "200%"]) {
+    await page.addStyleTag({ content: `:root { font-size: ${size} }` });
+    await page.evaluate(() => document.fonts.ready);
+    for (const field of fields) {
+      const layout = await field.evaluate((node) => {
+        const bounds = node.closest(".result-card")!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const pieces = [...range.getClientRects()].filter((r) => r.width);
+        return {
+          lines: new Set(pieces.map((r) => r.top)).size,
+          outside: pieces.filter(
+            (r) => r.left < bounds.left - 1 || r.right > bounds.right + 1,
+          ).length,
+        };
+      });
+      expect.soft(layout.lines, size).toBeGreaterThan(1);
+      expect.soft(layout.outside, size).toBe(0);
+    }
+    const width = await page.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    expect.soft(width, size).toBe(320);
+  }
+});
 
 test("a long publisher wraps but its file count stays together", async ({
   page,

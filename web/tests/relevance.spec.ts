@@ -1,7 +1,15 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import site from "../src/generated/site";
 import { ask } from "./ask";
+import {
+  fixture,
+  reply as replyWithCards,
+  results as sample,
+  sampleCards,
+  search,
+} from "./english-fixture";
 
 // The CI fixture reranker scores "火星探測影像" below the relevance floor for
 // every result, and "颱風路徑" above it for the first two results only.
@@ -136,18 +144,65 @@ test("leaves the displayed cards open after a file row request", async ({
   await expect(titles).toHaveText(before);
 });
 
+test("print follows each linked title with its dataset address", async ({
+  page,
+}) => {
+  const cards = sampleCards(2);
+  const url = site.address + "/dataset/" + "observations".repeat(20);
+  cards[0].url = url;
+  await fixture(page, (route) => replyWithCards(route, sample({ cards })));
+  await page.goto("/?lang=en");
+  await search(page);
+  const link = results(page).locator(".card-title a");
+  await expect(link).toHaveAttribute("href", url);
+  const citation = results(page).locator(".overview-cite");
+  await expect(citation).toBeVisible();
+  const controls = page.locator(
+    ".composer-area, .copy-link, .result-export, .card-feedback, " +
+      ".answer-feedback, .compare-choice, .description-toggle, .cite",
+  );
+  await expect(controls.first()).toBeVisible();
+  const address = () =>
+    link.evaluate((node) => {
+      const style = getComputedStyle(node, "::after");
+      return { content: style.content, display: style.display };
+    });
+  expect((await address()).content).toBe("none");
+  await page.emulateMedia({ media: "print" });
+  await expect(link).toBeVisible();
+  expect(await address()).toEqual({
+    content: JSON.stringify(url),
+    display: "block",
+  });
+  await expect(link).toHaveCSS("overflow-wrap", "anywhere");
+  expect(
+    await citation.evaluate(
+      (node) => getComputedStyle(node, "::after").content,
+    ),
+  ).toBe("none");
+  await expect(page.locator("button:visible")).toHaveCount(0);
+  await expect(controls.and(page.locator(":visible"))).toHaveCount(0);
+  await expect(results(page).locator(".card-title").last()).toHaveText(
+    cards[1].title,
+  );
+});
+
 test("a printed page keeps the collapsed state and its count", async ({
   page,
 }) => {
   await page.goto("/");
   await ask(page, "颱風路徑");
   await page.emulateMedia({ media: "print" });
-  const toggle = results(page).getByRole("button", {
-    name: "查看其他 3 筆可能相關的結果",
-  });
+  const toggle = results(page).locator(".more-results-toggle");
+  await expect(toggle).toContainText("查看其他 3 筆可能相關的結果");
+  await expect(toggle).toHaveCSS("display", "contents");
   await expect(toggle).toBeVisible();
+  await expect(toggle.locator("span")).toBeHidden();
   await expect(results(page).locator(".result-card:visible")).toHaveCount(2);
+  await page.emulateMedia({ media: "screen" });
   await toggle.click();
+  await page.emulateMedia({ media: "print" });
+  await expect(toggle).toBeHidden();
   await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
 });
 

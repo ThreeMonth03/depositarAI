@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { questionTexts } from "../src/search/question-texts";
@@ -379,6 +379,53 @@ test("load more rebinds every source and download to the new order", async ({
     })),
   );
 });
+
+async function expectUncovered(button: Locator) {
+  await expect(button).toBeInViewport({ ratio: 1 });
+  const blocked = await button.evaluate((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    const points = [
+      [(left + right) / 2, (top + bottom) / 2],
+      [left + 4, top + 4],
+      [right - 4, top + 4],
+      [left + 4, bottom - 4],
+      [right - 4, bottom - 4],
+    ];
+    return points.filter(
+      ([x, y]) => !element.contains(document.elementFromPoint(x, y)),
+    );
+  });
+  expect(blocked).toEqual([]);
+}
+
+for (const width of [320, 768, 1280]) {
+  test(`Stop waiting stays uncovered at ${width}px with a draft`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const gate = hold();
+    await fixture(page, async (route) => {
+      if (route.request().postDataJSON().version) await gate.wait;
+      return reply(route);
+    });
+    await page.goto("/?lang=en");
+    await search(page);
+    await expect(page.locator(".overview-text")).toBeVisible();
+    await searchEnded(page);
+    try {
+      await search(page, "Find recent observations");
+      const stop = page.getByRole("button", { name: "Stop waiting" });
+      await expectUncovered(stop);
+      // A growing draft can reach past the space reserved for an empty box.
+      await advance(page).fill("River stations\n".repeat(7));
+      await expectUncovered(stop);
+      await stop.click();
+      await expect(stop).toHaveCount(0);
+    } finally {
+      gate.release();
+    }
+  });
+}
 
 test("only a fresh Enter sends the draft after the answer", async ({
   page,
