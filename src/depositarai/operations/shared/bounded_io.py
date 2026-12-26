@@ -1,4 +1,4 @@
-"""Read model storage that may hang, without waiting for a stuck read."""
+"""Read storage that may hang, without waiting for a stuck read."""
 
 import contextlib
 import json
@@ -12,10 +12,6 @@ from typing import Any
 from depositarai.serialization import canonical_json
 
 _WORKER_BYTES = 4096
-
-
-class ModelIntegrityError(ValueError):
-    """Model storage could not be read in time."""
 
 
 def _close_other_descriptors(keep: int):
@@ -49,16 +45,16 @@ def _read_worker(read_fd: int, timeout: float):
     poll = select.poll()
     poll.register(read_fd, select.POLLIN)
     if not poll.poll(max(0, int(timeout * 1000))):
-        raise ModelIntegrityError("product_model_source_timeout")
+        raise TimeoutError
     data = os.read(read_fd, _WORKER_BYTES)
     if data:
         readable, result = json.loads(data)
         if readable:
             return result
-    raise ModelIntegrityError("product_model_tree_unreadable")
+    raise OSError
 
 
-def bounded_model_io(action: Callable[[], Any], *, timeout: float):
+def bounded_io(action: Callable[[], Any], *, timeout: float):
     """Run blocking source IO without joining a stuck worker on timeout."""
     read_fd, write_fd = os.pipe()
     try:

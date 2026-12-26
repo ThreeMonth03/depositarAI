@@ -20,8 +20,8 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
 ## Checks from outside
 
 Every five minutes, the machine in front opens the website. The host looks at how the last nightly
-refresh ended, and at how long its certificate is still valid. Healthchecks gets all three results,
-and a sign of life from Grafana.
+refresh ended, how long its certificate is valid and how much room is left on the disks.
+Healthchecks gets all four results and a sign of life from Grafana.
 
 ### depositar-office-vm
 
@@ -136,13 +136,31 @@ can start.
 
 The alarm ends after the next night, because only a scheduled refresh writes down the date.
 
+### depositar-disk
+
+**What it means.** In `disk_index_blocks`, the disk of the index has at most 20% free.
+With `inodes`, at most 20% of the slots for files are free. The host checks each local
+filesystem once, so the name is the first folder it found on that disk.
+
+**Is it urgent?** Today. A full disk can stop searches or the next refresh.
+
+**First,** read the last result with the [commands above](#depositar-office-vm), using
+`check=disk` on the host. `site` means the folder in `HEARTBEAT_STORAGE`, and `sessions`,
+`quota`, `index` and `cache` are folders in it. For `k3s`, check the disk of its database.
+For `images`, [make room for images](recovery.md#the-disk-with-the-images).
+
+**If the code ends in `timeout` or `unavailable`,** check the mount and its permissions
+first. The check skips network filesystems. For `disk_config`, check the absolute path in
+`HEARTBEAT_STORAGE`.
+
 <a id="read-both-checks"></a>
 
-### Read the three checks
+### Read the four checks
 
 Do this after a release, a repair or a restart. On the machine in front, use the commands of
-[depositar-office-vm](#depositar-office-vm). On the host, use the same ones twice, once beginning
-with `check=refresh` and once with `check=refresh-certificate`. Each time, wait for a line that is
+[depositar-office-vm](#depositar-office-vm). On the host, use the same ones three times, beginning
+with `check=refresh`, with `check=refresh-certificate` and with `check=disk`. Each time, wait for a
+line that is
 newer than your work. It should end like this:
 
 ```json

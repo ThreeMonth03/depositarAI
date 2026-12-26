@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.refresh import status as refresh_status
 from scripts.operations import heartbeat
 
@@ -257,6 +258,131 @@ def test_an_expiring_copy_reaches_healthchecks(run, monkeypatch, tmp_path):
     ]
 
 
+@pytest.fixture
+def disk(monkeypatch, tmp_path):
+    root = tmp_path / "private folder"
+    root.mkdir()
+    monkeypatch.setenv("HEARTBEAT_STORAGE", str(root))
+    monkeypatch.setattr(storage, "K3S", root / "k3s")
+    monkeypatch.setattr(storage, "REFRESH_STATUS", root / "status")
+    mounts = tmp_path / "mountinfo"
+    monkeypatch.setattr(storage, "MOUNTS", mounts)
+    return root, mounts
+
+
+def mount(number, path, device, kind="ext4"):
+    point = str(path).replace(" ", r"\040")
+    return f"{number} 1 {device} / {point} rw - {kind} fixture rw\n"
+
+
+def test_second_disk_and_bind_mounts_reach_healthchecks_once(
+    disk, monkeypatch, run
+):
+    root, mounts = disk
+    mounts.write_text(
+        mount(1, "/", "8:1")
+        + mount(2, root / "index", "8:2")
+        + mount(3, root / "sessions", "8:2")
+        + mount(4, root / "quota", "8:3")
+        + mount(5, root / "cache", "8:4", "nfs4")
+    )
+    readings = {
+        Path("/"): (21, 21),
+        root / "index": (0, 21),
+        root / "quota": (21, 20),
+    }
+    calls = []
+
+    def read(point):
+        calls.append(point.path)
+        blocks, files = readings[point.path]
+        return [100, blocks, 100, files]
+
+    monkeypatch.setattr(
+        storage, "bounded_io", lambda action, timeout: action()
+    )
+    monkeypatch.setattr(storage, "read_capacity", read)
+    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
+    pings = []
+
+    def fetch(url, method, body):
+        pings.append((url, json.loads(body)))
+        return 200, "text/plain", b"OK"
+
+    monkeypatch.setattr(heartbeat, "fetch", fetch)
+    result = run("disk")
+    code = "disk_cache_unavailable,disk_index_blocks,disk_quota_inodes"
+    assert (result.status, result.code, result.delivery) == (
+        1,
+        code,
+        "delivered",
+    )
+    assert pings == [
+        (PING_URL + "/fail", {"code": code, "help": heartbeat.HELP})
+    ]
+    assert calls == list(readings)
+
+
+def test_hanging_disk_does_not_hide_the_next_one(disk, monkeypatch):
+    root, mounts = disk
+    mounts.write_text(
+        mount(1, "/", "8:1")
+        + mount(2, root / "cache", "8:2")
+        + mount(3, root / "index", "8:3")
+    )
+    monkeypatch.setattr(storage, "TIMEOUT", 0.2)
+
+    def read(point):
+        if point.path == root / "cache":
+            signal.pause()
+        return [100, 0 if point.path == root / "index" else 90, 0, 0]
+
+    monkeypatch.setattr(storage, "read_capacity", read)
+    assert heartbeat.CHECKS["disk"]() == "disk_cache_timeout,disk_index_blocks"
+
+
+def test_network_parent_is_never_probed(disk, monkeypatch):
+    root, mounts = disk
+    mounts.write_text(
+        mount(1, "/", "8:1")
+        + mount(2, root / "cache", "8:2", "autofs")
+        + mount(3, root / "k3s/server", "8:3", "cifs")
+        + mount(4, root / "k3s/server/db", "8:4")
+    )
+
+    def measure(point):
+        assert point.path == Path("/")
+        return []
+
+    monkeypatch.setattr(storage, "measure", measure)
+    assert heartbeat.CHECKS["disk"]() == (
+        "disk_k3s_unavailable,disk_cache_unavailable"
+    )
+
+
+def test_capacity_uses_a_pinned_directory(disk, monkeypatch):
+    root, _ = disk
+    fd = os.open(root, os.O_PATH)
+    try:
+        info = Path(f"/proc/self/fdinfo/{fd}").read_text()
+    finally:
+        os.close(fd)
+    number = re.search(r"mnt_id:\s*(\d+)", info)[1]
+    point = storage.Mount(root, number, "8:1", "ext4")
+    monkeypatch.setattr(
+        os,
+        "fstatvfs",
+        lambda fd: SimpleNamespace(
+            f_blocks=100, f_bavail=20, f_files=100, f_favail=0
+        ),
+    )
+    assert storage.measure(point) == ["blocks", "inodes"]
+    alias = root.with_name("alias")
+    alias.symlink_to(root)
+    with pytest.raises(OSError):
+        storage.measure(storage.Mount(alias, number, "8:1", "ext4"))
+
+
 def test_the_refresh_result_is_reported(server, run, monkeypatch, tmp_path):
     status_file = tmp_path / "last-run.json"
     monkeypatch.setattr(refresh_status, "STATUS_FILE", status_file)
@@ -348,8 +474,7 @@ def test_the_url_file_must_be_private(server, run, url_file):
 
 
 @pytest.mark.parametrize("name", heartbeat.CHECKS)
-@pytest.mark.usefixtures("server")
-def test_the_installed_unit_runs_each_check(url_file, name):
+def test_the_installed_unit_runs_each_check(url_file, name, monkeypatch):
     """Use the unit's own interpreter options, without site packages."""
     unit = configparser.ConfigParser(interpolation=None)
     unit.optionxform = str
@@ -365,6 +490,8 @@ def test_the_installed_unit_runs_each_check(url_file, name):
     assert service["TimeoutStartSec"] == "2min"
     assert heartbeat.CHECK_SECONDS + heartbeat.REPORT_SECONDS < 120
     # Another process can't reach the test's ping service, so stop it earlier.
+    monkeypatch.delenv("HEARTBEAT_STORAGE", raising=False)
+    monkeypatch.delenv("HEARTBEAT_SITE", raising=False)
     url_file.write_text(PING_URL + "?", encoding="utf-8")
     result = subprocess.run(
         [
@@ -381,5 +508,8 @@ def test_the_installed_unit_runs_each_check(url_file, name):
     assert result.stderr == ""
     report = json.loads(result.stdout)
     assert report["delivery"] == "ValueError"
-    assert re.fullmatch("ok|refresh_[a-z_]+", report["code"])
+    if name == "website":
+        assert report["code"] == "KeyError"
+    else:
+        assert re.fullmatch("ok|refresh_[a-z_]+|disk_config", report["code"])
     assert PING_ID not in result.stdout

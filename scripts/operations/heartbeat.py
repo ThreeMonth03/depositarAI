@@ -85,10 +85,14 @@ def check_website():
     return "ok"
 
 
-def _refresh_status():
+def _host_source():
     source = Path(__file__).resolve().parents[2] / "src"
     # A timer starts this file from any folder, without an install.
     sys.path.insert(0, str(source))  # noqa: TID251
+
+
+def _refresh_status():
+    _host_source()
     from depositarai.operations.deployment.refresh import (
         status as refresh_status,
     )
@@ -105,7 +109,15 @@ def check_certificate():
     return _refresh_status().check_certificate()
 
 
+def check_disk():
+    _host_source()
+    from depositarai.operations.deployment import storage
+
+    return storage.check(os.environ.get("HEARTBEAT_STORAGE", ""))
+
+
 CHECKS = {
+    "disk": check_disk,
     "refresh": check_refresh,
     "refresh-certificate": check_certificate,
     "website": check_website,

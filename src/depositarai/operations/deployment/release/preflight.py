@@ -18,6 +18,7 @@ from depositarai.operations.deployment import certificate_check, opensearch_tls
 from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release.affinity import check_affinity
 from depositarai.operations.shared import persistent_usage
+from depositarai.operations.shared.bounded_io import bounded_io
 from depositarai.operations.shared.gpu_identity import GPU_UUID
 from depositarai.operations.shared.paths import paths_overlap
 from depositarai.private_files import is_private_directory, is_private_file
@@ -252,8 +253,6 @@ def _space(cache: Mapping[str, Any], now: int):
 
 
 def measure(root: Path, identity: tuple[int, int]):
-    from depositarai.operations.model_integrity import bounded_model_io
-
     def scan():
         with persistent_usage._usage_directory(root) as fd:
             info = os.fstat(fd)
@@ -273,7 +272,7 @@ def measure(root: Path, identity: tuple[int, int]):
             )
             return use, volume.f_bavail * volume.f_frsize, volume.f_favail
 
-    used, available, inodes = bounded_model_io(scan, timeout=5)
+    used, available, inodes = bounded_io(scan, timeout=5)
     return used, Space(available, inodes)
 
 

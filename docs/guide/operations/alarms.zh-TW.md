@@ -15,7 +15,7 @@
 
 ## 從外部進行的檢查
 
-前置機器每五分鐘開啟一次網站。主機每五分鐘查看最近一次每晚更新的結果，以及更新所用憑證的剩餘效期。這三項結果都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
+前置機器每五分鐘開啟一次網站。主機每五分鐘查看最近一次每晚更新的結果，以及更新所用憑證的剩餘效期，並檢查磁碟空間。這四項結果都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
 
 ### depositar-office-vm
 
@@ -109,11 +109,21 @@ uptime --since                          # 在主機上：何時啟動
 
 只有排定的每晚更新會記下到期日，因此告警要到下一晚更新之後才會解除。
 
+### depositar-disk
+
+**意思。** `disk_index_blocks` 代表索引所在的磁碟剩下 20% 或更少的空間。若代碼以 `inodes` 結尾，代表可供新增檔案的 inode 剩下 20% 或更少。主機只檢查每個本機檔案系統一次，所以代碼只列出該磁碟上第一個檢查的資料夾。
+
+**是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。
+
+**首先，** 在主機上使用[上方的指令](#depositar-office-vm)，將第一行改為 `check=disk`，查看最新結果。`site` 代表 `HEARTBEAT_STORAGE` 指定的資料夾，`sessions`、`quota`、`index` 和 `cache` 都在其中。若是 `k3s`，請檢查其資料庫所在的磁碟。若是 `images`，請[清出存放映像的空間](recovery.zh-TW.md#the-disk-with-the-images)。
+
+**如果代碼以 `timeout` 或 `unavailable` 結尾，** 請先確認掛載狀態和權限。檢查會略過網路檔案系統。若是 `disk_config`，請確認 `HEARTBEAT_STORAGE` 中的絕對路徑。
+
 <a id="read-both-checks"></a>
 
-### 查看三項檢查的結果
+### 查看四項檢查的結果
 
-發行、修復或重新啟動之後，請查看這三項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，並執行兩次：第一次將第一行改為 `check=refresh`，第二次改為 `check=refresh-certificate`。每次都等到出現比你的工作更新的一行，它的結尾應為：
+發行、修復或重新啟動之後，請查看這四項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，執行三次，將第一行分別改為 `check=refresh`、`check=refresh-certificate` 和 `check=disk`。每次都等到出現比你的工作更新的一行，它的結尾應為：
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -416,4 +426,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 21e105323ed9 -->
+<!-- English: 951b2aea2632 -->

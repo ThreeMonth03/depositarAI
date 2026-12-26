@@ -21,6 +21,7 @@ from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.deployment import opensearch_tls, tls
 from depositarai.operations.deployment.certificate_check import RENEW, RENEW_CA
 from depositarai.operations.deployment.release.settings import get, stored
+from depositarai.operations.deployment.storage import VOLUMES
 from depositarai.operations.metadata_sync import cache
 from depositarai.operations.models.preparation import import_embedding
 from depositarai.operations.shared.openssl import expiry
@@ -40,8 +41,6 @@ LISTS = {
     "entryMode": "entry-mode",
 }
 INDEX_CA = "index-ca/root-ca.pem"
-VOLUMES = ("models", "catalog", "cache", "dictionary", "index", "sessions")
-VOLUMES += ("quota",)
 # The inputs of the chart that are Secrets, and their files in `private`.
 SECRETS = {
     "catalogTLS": [

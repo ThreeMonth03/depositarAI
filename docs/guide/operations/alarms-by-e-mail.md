@@ -4,19 +4,19 @@ This page is for the operator who sets up the monitoring. What to do when an ala
 [Alarms](alarms.md).
 
 Grafana reports its alarms to Healthchecks, which already has the
-[three checks from outside](open-to-visitors.md#set-up-the-checks-from-outside) and writes the
+[four checks from outside](open-to-visitors.md#set-up-the-checks-from-outside) and writes the
 e-mails. Until you set this up, the alarms show only in Grafana.
 
 Each alarm gets its own check, because Healthchecks writes only when a check changes. With one check
 for all, a certificate that ends in 30 days would hide everything after it. A free account has 20
-checks. This takes 16, and the checks from outside take 3.
+checks. This takes 16, and the checks from outside take 4.
 
 ## Set it up
 
 Set the [names in the commands](../operations.md#names-in-the-commands), and `OBS_SITE_VALUES` to
 the file with your settings of the monitoring.
 
-1. In Healthchecks, open the project with the three checks, and then **Settings**. Under **API
+1. In Healthchecks, open the project with the four checks, and then **Settings**. Under **API
    Access**, create the **API key** and the **ping key**. The API key can change every check, and
    you need it only for the next step. With the ping key, Grafana can only report.
 2. Create the checks. First type this line alone, paste the API key, which doesn't show, and press
