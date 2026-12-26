@@ -12,6 +12,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { observeLateReply } from "./late-reply";
 
 function hold() {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -105,6 +106,47 @@ test("a late summary belongs only to its own open results", async ({
     "id",
     target!.slice(1),
   );
+});
+
+test("a late failure leaves the newer answer and draft alone", async ({
+  page,
+}) => {
+  const first = hold();
+  const read = await observeLateReply(page, "POST", "/api/overview");
+  await fixture(page, (route) => {
+    const lake = route.request().postDataJSON().version === 1;
+    const cards = sampleCards(1);
+    cards[0].title = lake ? "Lake" : "River";
+    return reply(route, results({ cards, relevant_count: 1 }));
+  });
+  await page.route("**/api/overview", async (route) => {
+    if (route.request().postDataJSON().version === 2)
+      return summary(route, "Lakes.", [1]);
+    await first.wait;
+    return route.fulfill({
+      status: 429,
+      json: { error: { code: "rate_limited" } },
+    });
+  });
+  await page.goto("/?lang=en");
+  const requested = page.waitForRequest("**/api/overview");
+  await search(page, "Rivers");
+  await requested;
+  await search(page, "Lakes");
+  await expect(page.locator(".overview-text")).toHaveText(/Lakes/);
+  await page.locator(".previous-results > summary").click();
+  const box = page.getByRole("textbox", { name: "Search or ask a follow-up" });
+  await box.fill("Next question");
+  first.release();
+  await read();
+  await expect(page.locator(".previous-results .overview")).toHaveCount(0);
+  await expect(page.locator(".result-card").last()).toContainText("Lake");
+  await expect(page.locator(".overview-note")).toHaveCount(1);
+  await expect(page.locator(".overview-retry, .overview-status")).toHaveCount(
+    0,
+  );
+  await expect(box).toHaveValue("Next question");
+  await expect(box).toBeFocused();
 });
 
 test("load more rebinds every source and download to the new order", async ({

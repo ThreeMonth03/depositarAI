@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
@@ -15,17 +15,20 @@ import type { Messages } from "./locale-zh-tw";
 import { loadLaterParts } from "./preload";
 import { conditionChanges } from "./result-conditions";
 import { TurnNotice } from "./result-notices";
-import { DEFAULT_RESULT_LIMIT } from "./search/attempt";
 import type { ResultExportSnapshot } from "./search/export";
 import type { SearchMessage } from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
-import type { ResultSections, selectTurns } from "./search/summary";
+import type { ResultSections, ResultView, selectTurns } from "./search/summary";
 import { mapCounts } from "./search/summary";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import { Results } from "./search-results";
 
-function canCopy(source: SearchMessage, reply?: SearchMessage) {
-  return source.role === "user" && !bringsHelp(source, reply);
+function canCopy(source: SearchMessage, messages: SearchMessage[]) {
+  return (
+    source === messages[0] &&
+    source.role === "user" &&
+    !bringsHelp(source, messages[1])
+  );
 }
 
 function shortQuery(text: string): string {
@@ -94,9 +97,9 @@ function announcementFor(
   return result?.quotes ? m.turnQuotes(result.quotes.length) : m.turnNewReply;
 }
 
-function announce({ latest, sections }: TranscriptProps["turns"], m: Messages) {
+function announce({ latest, results }: TranscriptProps["turns"], m: Messages) {
   if (latest?.role !== "assistant") return "";
-  const text = announcementFor(latest, m, sections.get(latest.id));
+  const text = announcementFor(latest, m, results.get(latest.id)?.sections);
   // The new list can have the same number of strong matches.
   if (latest.expandedResults)
     return `${m.sentenceEnd(m.moreResultsLoaded)} ${text}`;
@@ -110,18 +113,6 @@ function headingLabel(source: SearchMessage, m: Messages) {
   if (source.result?.status === "clarification_required")
     return m.turnClarification;
   return m.turnReply;
-}
-
-function canLoadMore(source: SearchMessage, conditionTurn?: SearchMessage) {
-  const search = source.result?.search;
-  return (
-    source === conditionTurn &&
-    source.result?.status === "ok" &&
-    source.requestedTopK === DEFAULT_RESULT_LIMIT &&
-    search?.cards.length === DEFAULT_RESULT_LIMIT &&
-    (search.relevant_count === null ||
-      search.relevant_count >= search.cards.length)
-  );
 }
 
 type Actions = {
@@ -266,6 +257,7 @@ function TurnBody({
 
 type TranscriptProps = Actions & {
   turns: ReturnType<typeof selectTurns>;
+  setOpenResults: Dispatch<SetStateAction<Set<string>>>;
   versions: number[];
   progress: ReactNode;
   phase: string;
@@ -280,6 +272,7 @@ type TranscriptProps = Actions & {
 
 export function Transcript({
   turns,
+  setOpenResults,
   versions,
   progress,
   phase,
@@ -296,10 +289,7 @@ export function Transcript({
   searchAnyway,
 }: TranscriptProps) {
   const m = useMessages();
-  const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
-  const { messages, latest, latestResult, conditionTurn, sections, replaced } =
-    turns;
-  const latestOverview = turns.visibleOverview(openResults);
+  const { messages, latest, latestResult, conditionTurn, results } = turns;
   const goesBack = (source: SearchMessage) =>
     source !== latestResult && versions.includes(source.searchVersion ?? 0);
 
@@ -316,27 +306,21 @@ export function Transcript({
       return next;
     });
   }
-  function currentResults(source: SearchMessage) {
-    const result = source.result;
-    if (!result) return null;
+  function currentResults(source: SearchMessage, view: ResultView) {
     const tools = conditionTurn?.conditionEditor;
     const state = conditionTurn?.result?.state;
     return (
       <Results
-        sections={sections.get(source.id)}
-        result={result}
+        view={view}
         report={source.reportInteraction}
-        canCompare
         exportSnapshot={source.exportSnapshot ?? null}
         canExportSnapshot={canExportSnapshot}
         anchor={source.id}
         overview={source.overview}
-        announceOverview={source === latest}
-        showOverviewNote={source === latestOverview}
         disabled={disabled}
         canRestore={messages.some(goesBack)}
         onRelax={() => {
-          fillQuery(result.state.topic);
+          fillQuery(view.result.state.topic);
         }}
         onRetryOverview={() => {
           retryOverview(source.id);
@@ -350,35 +334,32 @@ export function Transcript({
                 disabled,
                 notice: conditionNotice,
                 onEdit: editCurrent,
-                canChoosePlace: source === conditionTurn,
+                canChoosePlace: view.canChoosePlace,
               }
             : undefined
         }
-        isSettled={source === latest && result.status === "ok"}
-        showMore={canLoadMore(source, conditionTurn)}
       />
     );
   }
 
   function resultsFor(source: SearchMessage) {
-    if (source === latestResult) return currentResults(source);
-    if (!source.result?.search && !source.savedSearch)
-      return <AnswerFeedback />;
+    const view = results.get(source.id);
+    if (view?.current) return currentResults(source, view);
+    if (!view && !source.savedSearch) return <AnswerFeedback />;
     const available = goesBack(source);
-    const expanded = replaced.has(source.id);
-    if (!available && expanded) return <AnswerFeedback />;
-    return previousResults(source, available, expanded);
+    if (!available && view?.replaced) return <AnswerFeedback />;
+    return previousResults(source, available, view);
   }
 
   function previousResults(
     source: SearchMessage,
     available: boolean,
-    expanded: boolean,
+    view?: ResultView,
   ) {
     return (
       <EarlierResults
         source={source}
-        count={sections.get(source.id)?.countLabel}
+        count={view?.sections.countLabel}
         available={available}
         disabled={disabled}
         onEdit={editConditions}
@@ -386,14 +367,12 @@ export function Transcript({
           toggleResults(source.id, open);
         }}
       >
-        {source.result && !expanded && (
+        {view && !view.replaced && (
           <Results
-            sections={sections.get(source.id)}
-            result={source.result}
+            view={view}
             report={source.reportInteraction}
             anchor={source.id}
             overview={source.overview}
-            showOverviewNote={source === latestOverview}
           />
         )}
       </EarlierResults>
@@ -415,7 +394,8 @@ export function Transcript({
       .some(({ result }) => result?.search);
     const needsInput = source.result?.status === "clarification_required";
     const extra = needsInput ? " state-notice clarification" : "";
-    const copyLink = position === 0 && canCopy(source, messages[1]);
+    const copyLink = canCopy(source, messages);
+    const sections = results.get(source.id)?.sections;
     return (
       <Fragment key={source.id}>
         <div
@@ -424,7 +404,7 @@ export function Transcript({
         >
           <TurnBody
             source={source}
-            sections={sections.get(source.id)}
+            sections={sections}
             current={current}
             copyLink={copyLink}
             earlier={earlier}

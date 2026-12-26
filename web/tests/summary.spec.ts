@@ -119,21 +119,57 @@ test("views share one grouping and keep distinct newest turns", () => {
   const reply = { id: "3", text: "Reply", role: "assistant" as const };
   const latest = { id: "4", text: "Next", role: "user" as const };
   const messages = [first, second, reply, latest];
-  const view = selectTurns(messages);
+  const view = selectTurns(messages, new Set(["1"]));
   expect(visits).toBe(2);
   expect(view.latest).toBe(latest);
   expect(view.conditionTurn).toBe(reply);
   expect(view.latestResult).toBe(second);
-  expect(view.visibleOverview(new Set(["1"]))).toBe(first);
-  const sections = view.sections.get("1")!;
+  expect(view.results.get("1")).toMatchObject({
+    showNote: true,
+    announce: false,
+    canRetry: false,
+  });
+  expect(view.results.get("2")).toMatchObject({
+    showNote: false,
+    announce: false,
+    canRetry: false,
+  });
+  const sections = view.results.get("1")!.sections;
   expect(sections.primary).toEqual([0, 1]);
   expect(sections.countLabel).toBe("2 " + getMessages().resultCountGeneral(2));
-  expect(view.sections.get("2")!.primary).toEqual([0]);
+  expect(view.results.get("2")!.sections.primary).toEqual([0]);
   const expanded = { ...second, expandedResults: true };
   expect(
-    selectTurns([first, expanded]).visibleOverview(new Set(["1"])),
-  ).toBeUndefined();
-  expect(view.visibleOverview(new Set())).toBeUndefined();
+    selectTurns([first, expanded], new Set(["1"])).results.get("1"),
+  ).toMatchObject({ replaced: true, showNote: false });
+  expect(selectTurns(messages).results.get("1")?.showNote).toBe(false);
+  const ready = { ...second, overview: first.overview };
+  const both = selectTurns([first, ready], new Set(["1"]));
+  expect(both.results.get("1")?.showNote).toBe(false);
+  expect(both.results.get("2")).toMatchObject({
+    showNote: true,
+    announce: true,
+  });
+});
+
+test("only the current version can retry a failed summary", () => {
+  const first = {
+    id: "1",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+    overview: { state: "failed" as const, retry: true, message: "" },
+  };
+  const second = { ...first, id: "2" };
+  const user = { id: "3", role: "user" as const, text: "Next" };
+  const view = selectTurns([first, second, user], new Set(["1"]));
+  expect(view.results.get("1")?.canRetry).toBe(false);
+  expect(view.results.get("2")).toMatchObject({
+    canRetry: true,
+    announce: false,
+    showNote: false,
+  });
+  expect(selectTurns([first, second]).results.get("2")?.announce).toBe(true);
 });
 
 test("a missing filter blocks overview and explains the browse", async () => {

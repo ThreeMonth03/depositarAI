@@ -66,16 +66,14 @@ function OverviewFooter({
   if (overview.state !== "failed")
     return (
       <div className="overview-footer">
-        {overview.state === "ready" && showNote && (
-          <p className="overview-note">{m.overviewNote}</p>
-        )}
+        {showNote && <p className="overview-note">{m.overviewNote}</p>}
         <AnswerFeedback />
       </div>
     );
   return (
     <p className="overview-status">
       {localize(overview.message, m)}
-      {overview.retry && onRetry && (
+      {onRetry && (
         <>
           {" "}
           <button

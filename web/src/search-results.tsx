@@ -25,7 +25,7 @@ import {
   serializeResultExport,
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
-import type { ResultSections } from "./search/summary";
+import type { ResultSections, ResultView } from "./search/summary";
 import { mapCounts } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
 import { topicMatcher } from "./topic-match";
@@ -346,8 +346,7 @@ function ResultHeader({
   anchor,
   overview,
   onRetryOverview,
-  announceOverview,
-  showOverviewNote,
+  view,
   primary,
   countLabel,
   duration,
@@ -359,8 +358,7 @@ function ResultHeader({
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
-  announceOverview?: boolean;
-  showOverviewNote?: boolean;
+  view: ResultView;
   primary: number;
   countLabel: string;
   duration?: number;
@@ -376,9 +374,9 @@ function ResultHeader({
           overview={overview}
           cards={cards}
           anchor={anchor}
-          onRetry={onRetryOverview}
-          announce={Boolean(announceOverview)}
-          showNote={Boolean(showOverviewNote)}
+          onRetry={view.canRetry ? onRetryOverview : undefined}
+          announce={view.announce}
+          showNote={view.showNote}
         />
       )}
       <div className="result-note">
@@ -547,43 +545,31 @@ function ResultFeedback({ overview }: { overview?: OverviewView }) {
 }
 
 export function Results({
-  sections,
-  result,
   report,
   exportSnapshot,
   canExportSnapshot,
   anchor,
   overview,
   onRetryOverview,
-  announceOverview,
-  showOverviewNote,
-  showMore,
+  view,
   canRestore,
-  canCompare,
-  isSettled,
   conditionEditor,
   onRelax,
   disabled,
 }: {
-  sections: ResultSections | undefined;
-  result: TurnResult;
   report?: ReportInteraction;
   exportSnapshot?: ResultExportSnapshot | null;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
-  announceOverview?: boolean;
-  showOverviewNote?: boolean;
-  showMore?: boolean;
+  view: ResultView;
   canRestore?: boolean;
-  canCompare?: boolean;
-  isSettled?: boolean;
   onRelax?: () => void;
   disabled?: boolean;
   conditionEditor?: ConditionEditor;
 }) {
-  if (!result.search || !sections) return null;
+  const { result, sections } = view;
   const { cards } = result.search;
   const { label: countLabel, primary } = sections;
   const keywordOnly = result.search.warnings.includes(
@@ -612,8 +598,7 @@ export function Results({
         anchor={anchor}
         overview={overview}
         onRetryOverview={onRetryOverview}
-        announceOverview={announceOverview}
-        showOverviewNote={showOverviewNote}
+        view={view}
         primary={primary.length}
         countLabel={countLabel}
         duration={result.timing_ms.total}
@@ -645,13 +630,13 @@ export function Results({
         applied={result.search.applied_conditions}
         report={report}
         anchor={anchor}
-        canCompare={canCompare}
+        canCompare={view.current}
         feedback={<ResultFeedback overview={overview} />}
       >
         <ListEnd
           hasCards={cards.length > 0}
-          showMore={Boolean(showMore)}
-          isSettled={Boolean(isSettled)}
+          showMore={view.showMore}
+          isSettled={view.isSettled}
           keywordOnly={keywordOnly}
           conditionEditor={conditionEditor}
         />

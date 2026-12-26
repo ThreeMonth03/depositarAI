@@ -402,7 +402,8 @@ function SearchApp() {
   } = useSearchSession(showHelp, () => composer.current?.getText() ?? "");
 
   const { info: accessInfo, verification } = access;
-  const turns = selectTurns(messages);
+  const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
+  const turns = selectTurns(messages, openResults);
   const focus = useSearchFocus(
     composer,
     draft,
@@ -561,6 +562,7 @@ function SearchApp() {
     return (
       <Transcript
         turns={turns}
+        setOpenResults={setOpenResults}
         versions={versions}
         progress={progress}
         phase={phase}
