@@ -223,12 +223,7 @@ class PlainSearch(MessagePiece[NoPlan]):
             if turn.request.state.has_search:
                 return "reply", turn.response("unavailable", UNAVAILABLE)
             reason = "plan_unavailable"
-        return "reply", await self._plain(turn, reason)
-
-    async def _plain(
-        self, turn: TurnContext, reason: Literal["none", "plan_unavailable"]
-    ):
-        """Search for the literal text on the CPU, without conditions."""
+        # Search for the literal text on the CPU, without conditions.
         turn.stage = "plain_search"
         text, previous = turn.request.query, turn.request.state
         state = SearchState(topic=text)
@@ -241,11 +236,11 @@ class PlainSearch(MessagePiece[NoPlan]):
         search = RetrievalResponse.model_validate(result)
         turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
         if search.status != "ok":
-            return retrieval_failure(turn, search)
+            return "reply", retrieval_failure(turn, search)
         with observe_stage("Commit"):
             dropped = [field for field, *_ in conditions(previous)]
             record_commit(Action.NEW_SEARCH, previous, state, dropped)
-        return turn.response(
+        return "reply", turn.response(
             "degraded",
             MESSAGES["degraded" if reason == "none" else reason],
             state=state,

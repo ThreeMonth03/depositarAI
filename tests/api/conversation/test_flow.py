@@ -92,26 +92,39 @@ def rows():
         ("judge", {"next": {"judged": "agents", "other": "end"}}, "next"),
         ("read", {"next": {"read": "agents"}}, "MessageReading.*judge"),
         ("read", {"next": {"read": "read"}}, "later"),
-        ("read", {"next": {"read": "dispatch"}}, "later"),
+        ("read", {"next": {"read": "missing"}}, "later"),
         ("read", {"next": {"read": "end"}}, "TurnResponse"),
-        (
-            "dispatch",
-            {"next": {"message": "read", "edit": "end"}},
-            "TurnResponse",
-        ),
+        ("plan", {"next": {"planned": "apply"}}, "next"),
+        ("edit", {"next": {"edited": "end"}}, "TurnResponse"),
     ],
 )
 def test_bad_edges_fail_before_a_turn(name, change, error):
     plan = rows()
-    next(row for row in plan if row["id"] == name).update(change)
+    next(row for row in plan if row.get("id") == name).update(change)
     with pytest.raises(ValueError, match=f"row .*{error}"):
+        prepare(plan, MessagePiece)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"message": "read"},
+        {"message": "edit", "edit": "read"},
+        {"message": "read", "edit": "missing"},
+        {"message": "read", "edit": []},
+    ],
+)
+def test_bad_entries_fail_at_start(entry):
+    plan = rows()
+    plan[0]["entry"] = entry
+    with pytest.raises(SettingsError, match="row 1: entry"):
         prepare(plan, MessagePiece)
 
 
 def test_step_for_the_wrong_list_fails_at_start():
     plan = rows()
-    plan[0]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"
-    with pytest.raises(SettingsError, match="row 1.*MessagePiece"):
+    plan[1]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"
+    with pytest.raises(SettingsError, match="row 2.*MessagePiece"):
         prepare(plan, MessagePiece)
 
 
@@ -152,7 +165,6 @@ def test_literal_search_has_no_summary_or_overflow_to_the_judge():
     slots = FairQueue(waiting=0)
     engine = ConversationEngine(settings, backend, slots=slots)
     assert list(engine.extensions.steps) == [
-        "dispatch",
         "topic",
         "edit",
         "search",
@@ -192,14 +204,54 @@ def test_a_full_queue_without_a_subject_model_returns_busy(monkeypatch):
     assert not backend.calls and not backend.opinion_calls
 
 
+def test_ordinary_search_visits_only_the_five_working_steps(monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    engine = ConversationEngine(SETTINGS, ConversationFixture())
+    visited = []
+    for step in engine.extensions.steps.values():
+        original = step.piece.run
+
+        async def visit(turn, value, run=original):
+            visited.append(turn.step)
+            return await run(turn, value)
+
+        monkeypatch.setattr(step.piece, "run", visit)
+    reply = asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
+    assert reply.status == "ok"
+    assert visited == ["read", "judge", "plan", "apply", "search"]
+
+
+def test_previous_site_keeps_counting_after_its_rewrite(monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    folder = SITE_FLOW.parent / "previous_site"
+    engine = site_engine(folder)
+    monkeypatch.setattr(
+        "depositarai.api.conversation.execute.periods.sealed_bundle",
+        lambda _: browse_bundle(),
+    )
+    try:
+        engine.backend.plan = {"kind": "count"}
+        request = TurnRequest(query="How many  datasets?")
+        result = asyncio.run(engine.turn(request, "test"))
+        assert result.reason == "catalog_count"
+        assert (
+            engine.backend.calls[0][1]["literal_query"] == "How many datasets?"
+        )
+    finally:
+        sys.modules.pop("old_step", None)
+
+
 def test_without_count_the_original_planner_browses_by_format(monkeypatch):
     from .test_catalog_counts import in_memory
 
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
-    plan = [row for row in rows() if row["id"] != "count"]
-    next(row for row in plan if row["id"] == "plan")["next"]["planned"] = (
-        "apply"
-    )
+    plan = [row for row in rows() if row.get("id") != "count"]
+    del next(row for row in plan if row.get("id") == "plan")["next"]["count"]
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
     engine.extensions = replace(
@@ -221,25 +273,41 @@ def test_without_count_the_original_planner_browses_by_format(monkeypatch):
 @pytest.mark.parametrize("extra", [False, True])
 def test_a_judged_flow_requires_one_plain_step(extra):
     plan = rows()
-    planner = next(row for row in plan if row["id"] == "plan")
+    planner = next(row for row in plan if row.get("id") == "plan")
     if extra:
         plan.append({**plan[-1], "id": "second"})
         planner["class"] = f"{__name__}.TwoFallbacks"
         planner["next"]["other"] = "second"
     else:
-        plan = plan[:4] + plan[-3:-1]
-        plan[3]["class"] = f"{__name__}.NoFallback"
-        plan[3]["next"] = {"answered": "end"}
+        plan = plan[:3] + plan[-3:-1]
+        plan[2]["class"] = f"{__name__}.NoFallback"
+        plan[2]["next"] = {"judged": "stop"}
+        plan.insert(
+            3,
+            {
+                "id": "stop",
+                "class": f"{__name__}.Stop",
+                "next": {"answered": "end"},
+            },
+        )
     with pytest.raises(SettingsError, match="NoPlan"):
         prepare(plan, MessagePiece)
 
 
-class NoFallback(MessagePiece):
+class Stop(MessagePiece):
     Input = Judged
     Output: ClassVar = {"answered": TurnResponse}
 
     async def run(self, turn, value):
         return "answered", turn.response("unavailable", UNAVAILABLE)
+
+
+class NoFallback(MessagePiece):
+    Input = MessageReading
+    Output: ClassVar = {"judged": Judged}
+
+    async def run(self, turn, value):
+        return "judged", Judged(value, KINDS)
 
 
 class TwoFallbacks(PlanSearch):
@@ -415,6 +483,7 @@ def test_full_flow_copy_and_literal_diagram(tmp_path, monkeypatch):
         text=True,
     )
     assert "step_subject[LiteralTopic]" in shown
+    assert "queue -->|edit| step_edit" in shown
     assert "JudgeMessage" not in shown
     assert "overview" not in shown
     assert "full, first search" not in shown
@@ -448,7 +517,7 @@ def operator(tmp_path, monkeypatch):
     plan = rows()
     plan[1]["next"]["read"] = "review"
     plan[2]["class"] = "site_steps.Decide"
-    del plan[2]["next"]["refused"]
+    plan[2]["next"] = {"judged": "agents"}
     plan.insert(
         2,
         {
@@ -532,7 +601,7 @@ def test_operator_flow_keeps_evidence_checks(operator, case, method):
     case(method).debug()
 
 
-@pytest.mark.parametrize("name", [row["id"] for row in rows()])
+@pytest.mark.parametrize("name", [row["id"] for row in rows()[1:]])
 def test_each_piece_can_be_replaced(name, monkeypatch):
     from .test_catalog_counts import in_memory
 
@@ -548,6 +617,11 @@ def test_each_piece_can_be_replaced(name, monkeypatch):
                 "state": {"topic": "水質"},
             }
         )
+    if name == "agents":
+        engine.extensions = Site({"answer": "Open"}, agent="search").extensions
+        step = engine.extensions.steps[name]
+    if name == "count":
+        backend.plan = {"kind": "count", "topic": "氣候"}
     if name == "answer":
         backend.plan = {"kind": "record_question", "record": 1}
         request = TurnRequest(
@@ -590,8 +664,6 @@ def test_each_piece_can_be_replaced(name, monkeypatch):
 
 async def _substitute(name, turn, value):
     request = turn.request
-    if name == "dispatch":
-        return "message", value
     if name == "read":
         return "read", MessageReading(value.state, (), False)
     if name == "judge":
@@ -602,7 +674,7 @@ async def _substitute(name, turn, value):
     if name == "plan":
         return "planned", PlannerDecision(value, Reply("new_search", "氣候"))
     if name == "count":
-        return "search", value
+        return "search", value._replace(plan=Reply("new_search", "氣候"))
     if name in {"apply", "edit"}:
         plan = executed_plan(
             request.state, SearchState(topic="氣候"), "new_search"
@@ -876,7 +948,7 @@ def test_duplicate_keys_fail_at_start(tmp_path, monkeypatch, name):
         else "      judged: nowhere"
     )
     source = DEFAULT.read_text().replace(
-        "      judged: agents", line + "\n      judged: agents"
+        "      judged: plan", line + "\n      judged: plan"
     )
     if name == "class":
         source = DEFAULT.read_text().replace(
@@ -902,7 +974,7 @@ def test_duplicate_keys_fail_at_start(tmp_path, monkeypatch, name):
 )
 def test_piece_answer_checks_arguments_immediately(fields, wrong):
     engine = ConversationEngine(SETTINGS, ConversationFixture())
-    step = engine.extensions.steps["dispatch"]
+    step = engine.extensions.steps["read"]
 
     class Hours(Piece):
         Input = step.piece.Input
@@ -919,7 +991,7 @@ def test_piece_answer_checks_arguments_immediately(fields, wrong):
                 turn.answer(**(given | fields))
             return "reply", turn.answer(**given)
 
-    engine.extensions.steps["dispatch"] = step._replace(
+    engine.extensions.steps["read"] = step._replace(
         piece=Hours(), targets={"reply": "end"}
     )
     reply = asyncio.run(engine.turn(TurnRequest(query="Hours?"), "test"))
@@ -931,7 +1003,7 @@ def test_read_uses_the_message_it_receives(monkeypatch):
 
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     engine = ConversationEngine(SETTINGS, ConversationFixture())
-    step = engine.extensions.steps["dispatch"]
+    step = engine.extensions.steps["read"]
 
     class Rewrite(Piece):
         Input = step.piece.Input
@@ -940,7 +1012,8 @@ def test_read_uses_the_message_it_receives(monkeypatch):
         async def run(self, turn, value):
             return "message", TurnRequest(query="只要 CSV")
 
-    engine.extensions.steps["dispatch"] = step._replace(
+    engine.extensions.steps["read"] = step._replace(entry="")
+    engine.extensions.steps["rewrite"] = step._replace(
         piece=Rewrite(), targets={"message": "read"}
     )
     original = TurnRequest(query="氣候", locale="en")
@@ -1015,9 +1088,9 @@ def test_duplicate_summary_key_names_its_row(tmp_path, monkeypatch):
     file = tmp_path / "extensions.json"
     file.write_text("{}")
     monkeypatch.setenv(VARIABLE, str(file))
-    line = "      drafts: check"
+    line = "drafts: check"
     (tmp_path / "flow.yaml").write_text(
-        DEFAULT.read_text().replace(line, f"{line}\n{line}")
+        DEFAULT.read_text().replace(line, f"{line}, {line}")
     )
     with pytest.raises(
         SettingsError, match="flow.yaml: summary: row 2: line .*next"
@@ -1108,7 +1181,7 @@ def test_judge_before_a_site_answer(reason):
             )
 
     steps = site.extensions.steps
-    steps["judge"].targets["judged"] = "hours"
+    steps["judge"].targets["agents"] = "hours"
     steps["hours"] = steps["agents"]._replace(
         piece=Hours(), targets={"reply": "end"}
     )
@@ -1206,7 +1279,19 @@ def test_picture_shares_the_judge_and_plain_search():
     site = extensions_from_environment()
     graph = picture(site.steps, site.summary)
     assert graph.count("PlainSearch<br>may ask embedding") == 1
-    assert "step_judge -->|full, allowed| step_plain" in graph
+    assert "step_judge -.->|full, allowed| step_plain" in graph
+    assert "step_judge ==>|judged| step_plan" in graph
+    assert "step_plan ==>|planned| step_apply" in graph
+    assert "step_plan -.->|count| step_count" in graph
+    assert "step_count -.->|search| step_apply" in graph
+    assert "step_edit -.-> step_search" in graph
+    ordered = yaml.safe_load(yaml.safe_dump(rows()))
+    assert (
+        picture(prepare(ordered, MessagePiece), site.summary).count(
+            "==>|planned| step_apply"
+        )
+        == 1
+    )
     assert "AskAgents<br>may ask answer, embedding, reranker" in graph
     assert "CountCatalog<br>may ask answer" in graph
     assert "scope, answer in parallel" in graph

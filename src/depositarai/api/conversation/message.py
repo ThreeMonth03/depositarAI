@@ -18,7 +18,7 @@ from depositarai.http_server.request_audit import log_diagnostic
 from . import catalog_answers, scope, second_opinion
 from .agents import answer as agents
 from .agents.catalog_search import SEARCH_MODELS
-from .context import Request, TurnContext
+from .context import TurnContext
 from .flow import MessagePiece
 from .turn.mentions import (
     Mention,
@@ -29,9 +29,6 @@ from .turn.mentions import (
 from .turn.roles import (
     KINDS,
     OVERRULED_KINDS,
-)
-from .wire.condition_edits import (
-    ConditionEditRequest,
 )
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import TurnResponse
@@ -61,21 +58,6 @@ class Judged(NamedTuple):
     exact_ids: Sequence[str] = ()
     # If the planner fails, keep the original refusal of an overruled check.
     refusal_if_no_plan: str | None = None
-
-
-class Dispatch(MessagePiece[Request]):
-    """Distinguish a message from an edit in the condition row."""
-
-    Input = Request
-    Output: ClassVar[dict[str, type]] = {
-        "message": TurnRequest,
-        "edit": ConditionEditRequest,
-    }
-
-    async def run(self, turn: TurnContext, value: Request):
-        if isinstance(value, ConditionEditRequest):
-            return "edit", value
-        return "message", value
 
 
 class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
@@ -154,13 +136,17 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
     Input = MessageReading
     Output: ClassVar[dict[str, type]] = {
         "judged": Judged,
+        "agents": Judged,
         "refused": TurnResponse,
     }
 
+    optional = ("agents",)
+
     def __init__(self):
         self._answer_only = checked_by_answer_model()
+        self.parallel = not self._answer_only
         self.possible_models = (
-            ("answer",) if self._answer_only else ("scope", "answer")
+            ("scope", "answer") if self.parallel else ("answer",)
         )
 
     async def run(self, turn: TurnContext[TurnRequest], value: MessageReading):
@@ -171,6 +157,9 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
         if isinstance(decision, TurnResponse):
             return "refused", decision
         turn.let_through = bool(decision.allowed_kinds)
+        site = turn.extensions
+        if "agents" in self.connected and site and site.agents:
+            return "agents", decision
         return "judged", decision
 
     async def _crowded(

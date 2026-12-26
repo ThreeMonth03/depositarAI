@@ -397,9 +397,12 @@ def test_the_checker_counts_the_site_judge(tmp_path, monkeypatch, capsys):
     from depositarai.api.conversation.agents.load import DEFAULT
 
     (tmp_path / "flow.yaml").write_text(
-        DEFAULT.read_text().replace(
+        DEFAULT.read_text()
+        .replace(
             "depositarai.api.conversation.message.JudgeMessage", "judge.Refuse"
         )
+        .replace("      agents: agents\n", "")
+        .replace("judged: plan", "judged: agents")
     )
 
     class Models(ConversationFixture):

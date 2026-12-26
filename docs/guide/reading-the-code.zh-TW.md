@@ -37,7 +37,11 @@
 
 例如，可以用 `MessagePiece[PlannedSearch]` 加入搜尋詞 `search_words`，搜尋的主題不會改變。頁面語言由 `turn.locale` 取得。
 
-若要停用資料集統計，請複製整份 `message` 清單，刪除 `count` 這一列，並將 `plan` 的 `planned` 指向 `apply`。
+`message` 或 `literal` 的第一列會指定兩個起點。例如 `entry: {message: read, edit: edit}` 會把訊息交給 `ReadMessage`，把篩選列上的條件變更交給 `EditConditions`。如果第一個步驟接受 `Request`，你仍可直接從這個步驟開始。
+
+粗箭頭表示一般搜尋的路徑。如果你的網站有代理，`JudgeMessage` 可以把訊息交給 `AskAgents`。如果規劃結果是統計資料集數量，`CountCatalog` 可以直接回答，也可以把搜尋交給 `ApplyPlan`。若要停用統計，請刪除 `count` 這一列和 `plan` 的 `count` 結果。規劃時就只會提供其餘選項。
+
+API 仍可讀取舊版的 `Dispatch` 這一列。更新清單時，請用 `entry` 取代這一列，保留原來的兩個起點。在 `JudgeMessage` 中，將 `judged` 指向 `plan`，將 `agents` 指向 `agents`。在 `plan` 中，將 `planned` 指向 `apply`，將 `count` 指向 `count`。
 
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
@@ -51,52 +55,49 @@ PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 
 ```mermaid
 flowchart TD
-    queue[Queue and deadline] -->|admitted| step_dispatch
-    queue -->|full, first search with room| step_dispatch
-    queue -->|otherwise full| busy[Busy]
-    end_reply[Reply]
-    step_dispatch[Dispatch]
-    step_dispatch -->|message · TurnRequest| step_read
-    step_dispatch -->|edit · ConditionEditRequest| step_edit
+    queue[Queue and deadline] -.-> queue_busy[Busy]
     step_read[ReadMessage]
-    step_read -->|read · MessageReading| step_judge
+    queue -->|message or full, first search with room| step_read
+    step_read ==> step_judge
     step_judge[JudgeMessage<br>may ask scope, answer in parallel]
-    step_judge -->|judged · Judged| step_agents
-    step_judge -->|refused · TurnResponse| end_reply
+    step_judge ==>|judged| step_plan
+    step_judge -.->|agents| step_agents
+    step_judge -.->|refused| step_judge_refused[Reply]
+    step_judge -.->|full, no check| step_judge_busy[Busy]
+    step_judge -.->|full, allowed| step_plain
     step_agents[AskAgents<br>may ask answer, embedding, reranker]
-    step_agents -->|answered · TurnResponse| end_reply
-    step_agents -->|search · Judged| step_plan
+    step_agents -.->|search| step_plan
+    step_agents -.->|answered| step_agents_answered[Reply]
     step_plan[PlanSearch<br>may ask answer]
-    step_plan -->|refused · TurnResponse| end_reply
-    step_plan -->|about_a_dataset · Question| step_answer
-    step_plan -->|planned · PlannerDecision| step_count
-    step_plan -->|no_plan · NoPlan| step_plain
+    step_plan ==>|planned| step_apply
+    step_plan -.->|refused| step_plan_refused[Reply]
+    step_plan -.->|about_a_dataset| step_answer
+    step_plan -.->|count| step_count
+    step_plan -.->|no_plan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
-    step_answer -->|answered · TurnResponse| end_reply
+    step_answer -.-> step_answer_answered[Reply]
     step_count[CountCatalog<br>may ask answer]
-    step_count -->|answered · TurnResponse| end_reply
-    step_count -->|search · PlannerDecision| step_apply
+    step_count -.->|search| step_apply
+    step_count -.->|answered| step_count_answered[Reply]
     step_apply[ApplyPlan]
-    step_apply -->|needs_topic · TurnResponse| end_reply
-    step_apply -->|committed · PlannedSearch| step_search
+    step_apply ==>|committed| step_search
+    step_apply -.->|needs_topic| step_apply_needs_topic[Reply]
     step_edit[EditConditions]
-    step_edit -->|edited · PlannedSearch| step_search
+    queue -->|edit| step_edit
+    step_edit -.-> step_search
     step_search[Search<br>may ask answer, embedding, reranker]
-    step_search -->|reply · TurnResponse| end_reply
+    step_search ==> step_search_reply[Reply]
     step_plain[PlainSearch<br>may ask embedding]
-    step_plain -->|reply · TurnResponse| end_reply
-    step_judge -->|full, no check| busy
-    step_judge -->|full, allowed| step_plain
-    overview[Overview slot and deadline] -->|admitted| summary_collect
-    overview -->|busy| busy
-    summary_reply[Overview reply]
+    step_plain -.-> step_plain_reply[Reply]
+    overview[Overview and deadline] -.-> overview_busy[Busy]
     summary_collect[CollectRecords]
-    summary_collect -->|records · SummaryRecords| summary_write
+    overview -->|admitted| summary_collect
+    summary_collect ==> summary_write
     summary_write[WriteDrafts<br>may ask summary]
-    summary_write -->|incomplete · SummaryReply| summary_reply
-    summary_write -->|drafts · SummaryDrafts| summary_check
+    summary_write ==>|drafts| summary_check
+    summary_write -.->|incomplete| summary_write_incomplete[Reply]
     summary_check[CheckSentences]
-    summary_check -->|reply · SummaryReply| summary_reply
+    summary_check ==> summary_check_reply[Reply]
 ```
 
 ### 從句子到條件

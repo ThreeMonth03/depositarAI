@@ -69,8 +69,8 @@ class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):
 
     Input = PlannerDecision
     Output: ClassVar[dict[str, type]] = {
-        "needs_topic": TurnResponse,
         "committed": PlannedSearch,
+        "needs_topic": TurnResponse,
     }
 
     async def run(

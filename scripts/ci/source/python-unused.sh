@@ -39,8 +39,8 @@ called_by_name=(
   "__getattr__"                                                                   # Python, for a missing name of a module
   "publisher_shape"                                                               # where tests of the shape rules start
   # Classes loaded by name from flow.yaml.
-  "Dispatch,ReadMessage,JudgeMessage,AskAgents,PlanSearch"
-  "AnswerAboutDataset,ApplyPlan,EditConditions,Search,PlainSearch"
+  "ReadMessage,JudgeMessage,AskAgents,PlanSearch"
+  "AnswerAboutDataset,CountCatalog,ApplyPlan,EditConditions,Search,PlainSearch"
   "LiteralTopic,LiteralSearch"
   "CollectRecords,WriteDrafts,CheckSentences"
 )

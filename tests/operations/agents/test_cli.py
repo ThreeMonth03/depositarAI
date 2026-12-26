@@ -65,19 +65,19 @@ def test_check_names_the_effective_steps_and_agents(folder, run, name):
     assert "summary (built-in)" in shown
     if name == "flow.yaml":
         assert "message (flow.yaml): hours" in shown
-        assert "Missing from message: dispatch, read, judge, agents" in shown
+        assert "Missing from message: read, judge, agents" in shown
         assert "Missing from summary" not in shown
     else:
-        assert "message (built-in): dispatch, read" in shown
+        assert "message (built-in): read" in shown
         assert "flows.yaml" not in shown
         assert "Missing from" not in shown
 
 
 def test_check_compares_only_the_replaced_list_by_id(folder, run):
     rows = yaml.safe_load(DEFAULT.read_bytes())["message"]
-    message = [row for row in rows if row["id"] != "count"]
-    plan = next(row for row in message if row["id"] == "plan")
-    plan["next"]["planned"] = "apply"
+    message = [row for row in rows if row.get("id") != "count"]
+    plan = next(row for row in message if row.get("id") == "plan")
+    del plan["next"]["count"]
     (folder / "flow.yaml").write_text(yaml.safe_dump({"message": message}))
     status, shown = run("check")
     assert status == 0

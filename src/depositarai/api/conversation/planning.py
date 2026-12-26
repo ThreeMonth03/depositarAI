@@ -165,11 +165,13 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
 
     Input = Judged
     Output: ClassVar[dict[str, type]] = {
+        "planned": PlannerDecision,
         "refused": TurnResponse,
         "about_a_dataset": Question,
-        "planned": PlannerDecision,
+        "count": PlannerDecision,
         "no_plan": NoPlan,
     }
+    optional = ("count",)
     possible_models = ("answer",)
 
     async def run(self, turn: TurnContext[TurnRequest], value: Judged):
@@ -187,15 +189,12 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                 reason="file_contents_unavailable",
                 followup_notice=MESSAGES["file_contents_unavailable"],
             )
-        if value.allowed_kinds == KINDS and turn.extensions:
-            steps = turn.extensions.steps
-            target = steps[turn.step].targets["planned"]
-            if isinstance(steps[target].piece, CountCatalog):
-                value = value._replace(
-                    allowed_kinds=catalog_kinds(
-                        state, request.previous_dataset_ids
-                    )
+        if value.allowed_kinds == KINDS and "count" in self.connected:
+            value = value._replace(
+                allowed_kinds=catalog_kinds(
+                    state, request.previous_dataset_ids
                 )
+            )
         records = await asyncio.to_thread(
             catalog_answers.shown_records, turn.settings, request
         )
@@ -227,7 +226,8 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         if reply.kind == "record_question" or about_files:
             rank = cues.stated_rank(request.query) or reply.record
             return "about_a_dataset", Question(records, rank)
-        return "planned", PlannerDecision(value, reply)
+        outcome = "count" if reply.kind in COUNT_KINDS else "planned"
+        return outcome, PlannerDecision(value, reply)
 
     async def _reply(
         self,
@@ -449,8 +449,6 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
     async def run(
         self, turn: TurnContext[TurnRequest], value: PlannerDecision
     ):
-        if value.plan.kind not in COUNT_KINDS:
-            return "search", value
         read, reply = value.judged.read, value.plan
         lang = int(
             turn.locale == "en"

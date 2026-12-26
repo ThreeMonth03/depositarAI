@@ -226,7 +226,7 @@ class CollectRecords(SummaryPiece[OverviewRequest]):
 
 class WriteDrafts(SummaryPiece[SummaryRecords]):
     Input = SummaryRecords
-    Output: ClassVar = {"incomplete": SummaryReply, "drafts": SummaryDrafts}
+    Output: ClassVar = {"drafts": SummaryDrafts, "incomplete": SummaryReply}
     possible_models = ("summary",)
 
     async def run(self, turn: Summary, value: SummaryRecords):

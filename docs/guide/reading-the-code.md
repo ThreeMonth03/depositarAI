@@ -55,8 +55,19 @@ version. A site without agents still needs `extensions.yaml`, with only `{}` in 
 For example, use `MessagePiece[PlannedSearch]` to add `search_words` for retrieval.
 The saved topic stays intact. Use `turn.locale` for the page language.
 
-To turn off catalog counts, copy the whole `message` list, remove the row `count`, and let the
-outcome `planned` of `plan` go to `apply`.
+The first line of `message` or `literal` names two starting steps. For example,
+`entry: {message: read, edit: edit}` sends a message to `ReadMessage` and a change in the
+filter bar to `EditConditions`. With a single step that takes `Request`, you can still
+start with that step.
+
+The thick arrows show an ordinary search. If your site has agents, `JudgeMessage` can send
+a message to `AskAgents`. If the planner asks for a count, `CountCatalog` can answer or
+pass the search to `ApplyPlan`. To turn off counts, remove the `count` row and the `count`
+outcome from `plan`. The planner then offers only the remaining choices.
+
+The API still reads the old `Dispatch` row. When you update your list, replace that row
+with `entry` and keep its two destinations. In `JudgeMessage`, send `judged` to `plan` and
+`agents` to `agents`. In `plan`, send `planned` to `apply` and `count` to `count`.
 
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
 in distress, the steps after it never see it. If the queue is full, a first question goes only as far
@@ -76,52 +87,49 @@ Comments below the picture name the steps of ours that your list leaves out.
 
 ```mermaid
 flowchart TD
-    queue[Queue and deadline] -->|admitted| step_dispatch
-    queue -->|full, first search with room| step_dispatch
-    queue -->|otherwise full| busy[Busy]
-    end_reply[Reply]
-    step_dispatch[Dispatch]
-    step_dispatch -->|message · TurnRequest| step_read
-    step_dispatch -->|edit · ConditionEditRequest| step_edit
+    queue[Queue and deadline] -.-> queue_busy[Busy]
     step_read[ReadMessage]
-    step_read -->|read · MessageReading| step_judge
+    queue -->|message or full, first search with room| step_read
+    step_read ==> step_judge
     step_judge[JudgeMessage<br>may ask scope, answer in parallel]
-    step_judge -->|judged · Judged| step_agents
-    step_judge -->|refused · TurnResponse| end_reply
+    step_judge ==>|judged| step_plan
+    step_judge -.->|agents| step_agents
+    step_judge -.->|refused| step_judge_refused[Reply]
+    step_judge -.->|full, no check| step_judge_busy[Busy]
+    step_judge -.->|full, allowed| step_plain
     step_agents[AskAgents<br>may ask answer, embedding, reranker]
-    step_agents -->|answered · TurnResponse| end_reply
-    step_agents -->|search · Judged| step_plan
+    step_agents -.->|search| step_plan
+    step_agents -.->|answered| step_agents_answered[Reply]
     step_plan[PlanSearch<br>may ask answer]
-    step_plan -->|refused · TurnResponse| end_reply
-    step_plan -->|about_a_dataset · Question| step_answer
-    step_plan -->|planned · PlannerDecision| step_count
-    step_plan -->|no_plan · NoPlan| step_plain
+    step_plan ==>|planned| step_apply
+    step_plan -.->|refused| step_plan_refused[Reply]
+    step_plan -.->|about_a_dataset| step_answer
+    step_plan -.->|count| step_count
+    step_plan -.->|no_plan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
-    step_answer -->|answered · TurnResponse| end_reply
+    step_answer -.-> step_answer_answered[Reply]
     step_count[CountCatalog<br>may ask answer]
-    step_count -->|answered · TurnResponse| end_reply
-    step_count -->|search · PlannerDecision| step_apply
+    step_count -.->|search| step_apply
+    step_count -.->|answered| step_count_answered[Reply]
     step_apply[ApplyPlan]
-    step_apply -->|needs_topic · TurnResponse| end_reply
-    step_apply -->|committed · PlannedSearch| step_search
+    step_apply ==>|committed| step_search
+    step_apply -.->|needs_topic| step_apply_needs_topic[Reply]
     step_edit[EditConditions]
-    step_edit -->|edited · PlannedSearch| step_search
+    queue -->|edit| step_edit
+    step_edit -.-> step_search
     step_search[Search<br>may ask answer, embedding, reranker]
-    step_search -->|reply · TurnResponse| end_reply
+    step_search ==> step_search_reply[Reply]
     step_plain[PlainSearch<br>may ask embedding]
-    step_plain -->|reply · TurnResponse| end_reply
-    step_judge -->|full, no check| busy
-    step_judge -->|full, allowed| step_plain
-    overview[Overview slot and deadline] -->|admitted| summary_collect
-    overview -->|busy| busy
-    summary_reply[Overview reply]
+    step_plain -.-> step_plain_reply[Reply]
+    overview[Overview and deadline] -.-> overview_busy[Busy]
     summary_collect[CollectRecords]
-    summary_collect -->|records · SummaryRecords| summary_write
+    overview -->|admitted| summary_collect
+    summary_collect ==> summary_write
     summary_write[WriteDrafts<br>may ask summary]
-    summary_write -->|incomplete · SummaryReply| summary_reply
-    summary_write -->|drafts · SummaryDrafts| summary_check
+    summary_write ==>|drafts| summary_check
+    summary_write -.->|incomplete| summary_write_incomplete[Reply]
     summary_check[CheckSentences]
-    summary_check -->|reply · SummaryReply| summary_reply
+    summary_check ==> summary_check_reply[Reply]
 ```
 
 ### From the sentence to the conditions
