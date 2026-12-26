@@ -253,14 +253,12 @@ def _check_titles(bundle: CatalogBundle, settings: Settings):
             chosen[language] = key, title
     if not chosen:
         return
-    # The existing topic phrase search uses the index, without an embedding.
     client = IndexClient(bundle, withdrawn)
-    for language, (key, title) in chosen.items():
-        hits = client.retrieve(title, {}, "topic", None)
-        if not any(identifier == key for identifier, _ in hits[:10]):
+    for language, (key, _) in chosen.items():
+        if not client.has_dataset(key):
             raise setup_errors.SetupError(
-                f"{language} title missing from the first ten results. "
-                "Check the index and its analyzers."
+                f"Dataset with a {language} title missing from the index. "
+                "Check the index."
             )
 
 

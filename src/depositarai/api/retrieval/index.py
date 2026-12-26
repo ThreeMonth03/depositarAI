@@ -347,25 +347,7 @@ class IndexClient:
             topic_forms=topic_forms,
             dataset_filter=self.dataset_filter,
         )
-        body["_source"] = [
-            "dataset_id",
-            "url",
-            "role",
-            "label",
-            "virtual_host",
-            "depositar_document_sha256",
-            "resource_context",
-            filters.FIELD,
-        ]
-        response = self._search(body)
-        hits = validate_hits(
-            response,
-            self.bundle,
-            self.binding["index"],
-            conditions,
-            self.excluded,
-            area_ids=self.area_ids,
-        )
+        hits = self._checked_hits(body, conditions)
         if in_area_only and any(key not in self.area_ids for key, _ in hits):
             raise ValueError("in-area hits disagree with the sealed catalog")
         if branch == "exact":
@@ -384,6 +366,46 @@ class IndexClient:
                 "unknown-area hits disagree with the sealed catalog"
             )
         return hits
+
+    def has_dataset(self, key: str):
+        """Check the sealed document by ID without depending on its rank."""
+        body = {
+            "size": 1,
+            "timeout": "10s",
+            "query": {
+                "bool": {
+                    "filter": [
+                        catalog_filter(self.bundle.bundle_id),
+                        one_of([key]),
+                    ]
+                }
+            },
+        }
+        hits = self._checked_hits(body, {})
+        return len(hits) == 1 and hits[0][0] == key
+
+    def _checked_hits(
+        self, body: dict[str, Any], conditions: Mapping[str, Any]
+    ):
+        body["_source"] = [
+            "dataset_id",
+            "url",
+            "role",
+            "label",
+            "virtual_host",
+            "depositar_document_sha256",
+            "resource_context",
+            filters.FIELD,
+        ]
+        response = self._search(body)
+        return validate_hits(
+            response,
+            self.bundle,
+            self.binding["index"],
+            conditions,
+            self.excluded,
+            area_ids=self.area_ids,
+        )
 
     def exact_recall(self, query: str, conditions: Mapping[str, Any]):
         return self._recall(query, conditions, "exact", None)

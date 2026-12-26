@@ -346,6 +346,24 @@ class IndexBoundaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             index.IndexClient.area_members(client, {})
 
+    def test_readiness_lookup_checks_the_sealed_dataset_by_id(self):
+        client = object.__new__(index.IndexClient)
+        client.bundle = self.bundle
+        client.binding = BINDING
+        client.excluded = frozenset()
+        with patch.object(
+            client, "_search", return_value=self.response
+        ) as search:
+            self.assertTrue(client.has_dataset(IDS[0]))
+            body = search.call_args.args[0]
+            filters = body["query"]["bool"]["filter"]
+            self.assertIn({"ids": {"values": [IDS[0]]}}, filters)
+            self.assertIn(index.catalog_filter(self.bundle.bundle_id), filters)
+            self.assertFalse(client.has_dataset(IDS[1]))
+            client.excluded = frozenset([IDS[0]])
+            with self.assertRaises(ValueError):
+                client.has_dataset(IDS[0])
+
     def test_exact_recall_must_return_the_named_dataset(self):
         client = object.__new__(index.IndexClient)
         client.bundle = self.bundle

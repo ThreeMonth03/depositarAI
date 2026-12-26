@@ -330,7 +330,19 @@ class WorkerReadinessTests(unittest.TestCase):
         )
         self.peer.assert_called_once_with("reranker", 8001)
 
-    def test_readiness_requires_each_distinct_title_in_the_first_ten(self):
+    def test_stop_words_and_rank_cannot_block_a_present_dataset(self):
+        self.bundle.return_value.documents = [
+            {"dataset_id": "en", "title": "To be or not to be"}
+        ]
+        client = self.patch("depositarai.api.retrieval.index.IndexClient")
+        client.return_value.retrieve.return_value = []
+        client.return_value.has_dataset.return_value = True
+        result = backend_operations.run("ready", {}, self.settings)
+        self.assertTrue(result["ready"])
+        client.return_value.has_dataset.assert_called_once_with("en")
+        client.return_value.retrieve.assert_not_called()
+
+    def test_readiness_requires_each_distinct_title_by_id(self):
         titles = {
             "hidden": "臺灣海岸年度水質觀測資料",
             "zh": "海岸水質觀測",
@@ -344,17 +356,13 @@ class WorkerReadinessTests(unittest.TestCase):
             "depositarai.api.backend_operations.withdrawals"
         ).return_value = SimpleNamespace(ids={"hidden"})
         client = self.patch("depositarai.api.retrieval.index.IndexClient")
-        recall = client.return_value.retrieve
-        other = [("other", 1.0)] * 9
-        recall.side_effect = [
-            [*other, ("zh", 1.0)],
-            [*other, ("other", 1.0), ("en", 1.0)],
-        ]
+        lookup = client.return_value.has_dataset
+        lookup.side_effect = [True, False]
         with self.assertRaisesRegex(SetupError, "English"):
             backend_operations.run("ready", {}, self.settings)
         self.assertEqual(
-            [c.args[0] for c in recall.call_args_list],
-            [titles["zh"], titles["en"]],
+            [c.args[0] for c in lookup.call_args_list],
+            ["zh", "en"],
         )
         self.assertEqual(self.query.call_count, 2)
         self.models.assert_not_called()
@@ -367,10 +375,10 @@ class WorkerReadinessTests(unittest.TestCase):
             {"dataset_id": "d", "title": "海" * 512},
         ]
         client = self.patch("depositarai.api.retrieval.index.IndexClient")
-        recall = client.return_value.retrieve
-        recall.return_value = [("c", 1.0)]
+        lookup = client.return_value.has_dataset
+        lookup.return_value = True
         backend_operations.run("ready", {}, self.settings)
-        recall.assert_called_once_with("海岸水質觀測", {}, "topic", None)
+        lookup.assert_called_once_with("c")
         self.assertEqual(self.query.call_count, 2)
 
     def test_three_datasets_need_only_the_available_languages(self):
@@ -380,13 +388,11 @@ class WorkerReadinessTests(unittest.TestCase):
             {"dataset_id": "3", "title": "Map"},
         ]
         client = self.patch("depositarai.api.retrieval.index.IndexClient")
-        recall = client.return_value.retrieve
-        recall.return_value = [("2", 1.0), ("1", 0.5)]
+        lookup = client.return_value.has_dataset
+        lookup.return_value = True
         result = backend_operations.run("ready", {}, self.settings)
         self.assertEqual(result["documents"], 3)
-        recall.assert_called_once_with(
-            "River water observations", {}, "topic", None
-        )
+        lookup.assert_called_once_with("1")
         self.assertEqual(self.query.call_count, 2)
 
     def test_a_model_elsewhere_is_not_asked_so_no_quota_is_used(self):
