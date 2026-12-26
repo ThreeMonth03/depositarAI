@@ -3,7 +3,11 @@ import type { ReactNode } from "react";
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { chinese as ofAgents } from "./agents";
-import { chinese as browser } from "./browser";
+import {
+  chinese as browser,
+  clearSearchStorage,
+  searchStorage,
+} from "./browser";
 import { consent as consents } from "./consent";
 import { chinese as countries } from "./countries";
 import type { Facts, Service } from "./facts";
@@ -623,9 +627,9 @@ const cookies = {
           ],
           ["語言偏好", "以你選擇的語言顯示網站", "到你清除為止"],
           [
-            "這次搜尋的憑證和到期時間、已關閉的公告、上次前往驗證和自動重新載入的時間",
-            "重新整理後接著提問，避免重複顯示公告或重複離開頁面",
-            "到你關閉分頁為止。你回到搜尋頁、搜尋重新載入、開始新搜尋，或搜尋頁發現搜尋已到期時，會提前刪除憑證和到期時間。",
+            "最近一次完成的搜尋的憑證和到期時間、已關閉的公告、上次前往驗證和自動重新載入的時間",
+            searchStorage.zh + "其他項目用來避免重複顯示公告或重複離開頁面。",
+            "到你關閉分頁為止。" + clearSearchStorage.zh,
           ],
           [
             "驗證前的提問和尚未送出的文字",

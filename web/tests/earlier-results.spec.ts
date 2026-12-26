@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { readReload } from "../src/search/reload";
 import { anonymousAccess } from "./access-fixture";
 import {
   advance,
@@ -337,6 +338,47 @@ test("reload uses the server’s searches and a reset clears them", async ({
 
 const handle = (page: Page) =>
   page.evaluate(() => sessionStorage.getItem("depositar.search"));
+test("reading an expired key removes it even without a reload", () => {
+  const stored = new Map([["depositar.search", "1:expired"]]);
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key),
+      removeItem: (key: string) => stored.delete(key),
+    },
+  });
+  try {
+    expect(readReload()).toBeUndefined();
+    expect(stored.size).toBe(0);
+  } finally {
+    Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
+});
+
+test("discard during a follow-up keeps searches", async ({ page }) => {
+  await earlier(page);
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/turn", async (route) => {
+    await gate.promise;
+    await route.abort().catch(() => {});
+  });
+  const sent = page.waitForRequest("**/api/turn");
+  await search(page, "New question");
+  await sent;
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  try {
+    expect(await handle(page)).toMatch(/^\d+:english-fixture$/);
+    await page.reload();
+    await expect(action(page, 2)).toBeVisible();
+    expect(await handle(page)).toBeNull();
+  } finally {
+    gate.resolve();
+  }
+});
+
 test("a turn finishing while hidden survives discard without a second POST", async ({
   page,
 }) => {

@@ -586,7 +586,13 @@ for (const locale of locales) {
     expect(browser[5].join(" ")).toContain(
       locale === "en" ? "hide the search page" : "搜尋頁隱藏",
     );
+    const expired =
+      locale === "en" ? "when it reads an expired key" : "讀到已過期的憑證時";
+    expect(browser[5].join(" ")).toContain(expired);
     await openPage(page, withoutEntry, locale);
+    await expect(
+      page.locator('[data-promise="kept-in-the-browser"]'),
+    ).toContainText(expired);
     await expect(
       page.locator('[data-promise="kept-in-the-browser"]'),
     ).toContainText(

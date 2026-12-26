@@ -251,6 +251,17 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     };
   }, [reload]);
 
+  function canSave() {
+    // A turn can advance the version, but the same token reads its history.
+    const operation = work.current();
+    return (
+      versions.length > 0 &&
+      !mustReset &&
+      !trace.isBlocked &&
+      (!operation || operation.kind === "turn")
+    );
+  }
+
   const save = useEffectEvent((leaving: boolean) => {
     if (reload) {
       // A hidden page must not consume the handle while another page reads it.
@@ -258,14 +269,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       rememberForReload(reload);
       return;
     }
-    // A question that still runs ends with the page, but not the search.
-    const available =
-      versions.length > 0 &&
-      !mustReset &&
-      !trace.isBlocked &&
-      work.current()?.kind !== "reset";
     rememberForReload(
-      available && opened
+      canSave() && opened
         ? { token: opened.session.token, expiresAt: opened.expiresAt }
         : undefined,
     );
