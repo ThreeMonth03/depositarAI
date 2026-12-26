@@ -332,7 +332,7 @@ async function retryInterruptedTurn(
   let turnFailure = firstFailure;
   let pending = false;
 
-  while (isCurrent() && remaining() > 0) {
+  async function lookUp() {
     const hint = busyRetryAfter(failure) ?? 0;
     const delayMs = withJitter(Math.max(backoffMs, hint * 1000));
     const canResend = resend !== null && delayMs < remaining();
@@ -341,37 +341,30 @@ async function retryInterruptedTurn(
       canResend ? delayMs : Math.min(delayMs, remaining() / 2),
       signal,
     );
-    if (!isCurrent() || remaining() === 0) break;
+    if (!isCurrent() || remaining() === 0) return null;
     backoffMs = Math.min(backoffMs * 2, SWITCH_RETRY_MAX_MS);
 
-    let checked: TurnReconciliation;
     try {
-      checked = await reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure);
+      const checked = await reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure);
+      return { checked, canResend };
     } catch (error) {
       failure = error;
       if (busyRetryAfter(error) !== null) pending = true;
       else if (!isLookupInterruption(error)) {
         pending = false;
-        break;
+        return null;
       }
-      if (delayMs >= remaining()) break;
-      continue;
+      if (delayMs >= remaining()) return null;
+      return undefined;
     }
-    if (!isCurrent()) return null;
-    if (!("uncommitted" in checked)) return checked;
-    if (!canResend || !checked.neverAdmitted || remaining() === 0)
-      return {
-        ...checked,
-        trace:
-          checked.trace ??
-          (turnFailure instanceof ApiError ? turnFailure.trace : undefined),
-      };
+  }
 
+  async function resendTurn(send: () => Promise<TurnResponse>) {
     onWait(null);
     pending = false;
     const started = performance.now();
     try {
-      return await resend();
+      return await send();
     } catch (error) {
       if (!isCurrent()) return null;
       if (!isSwitchFailure(error) && busyRetryAfter(error) === null) {
@@ -390,22 +383,40 @@ async function retryInterruptedTurn(
       deadline += performance.now() - started;
       turnFailure = failure = error;
       onWait({ kind: "reconnect" });
+      return undefined;
     }
   }
-  if (!isCurrent()) return null;
-  if (pending) {
-    onWait(null);
-    return reconcileWhileBusy(
-      reconcile,
-      isCurrent,
-      onWait,
-      turnFailure,
-      pending,
-      signal,
-    );
+
+  while (isCurrent() && remaining() > 0) {
+    const lookup = await lookUp();
+    if (lookup === null) break;
+    if (!lookup) continue;
+    if (!isCurrent()) return null;
+    const { checked, canResend } = lookup;
+    if (!("uncommitted" in checked)) return checked;
+    if (!resend || !canResend || !checked.neverAdmitted || remaining() === 0)
+      return checked;
+    const sent = await resendTurn(resend);
+    if (sent !== undefined) return sent;
   }
-  if (isSearchLost(failure)) throw failure;
-  throw new Error("turn_reconciliation_failed", { cause: turnFailure });
+  return finishLookup();
+
+  function finishLookup() {
+    if (!isCurrent()) return null;
+    if (pending) {
+      onWait(null);
+      return reconcileWhileBusy(
+        reconcile,
+        isCurrent,
+        onWait,
+        turnFailure,
+        pending,
+        signal,
+      );
+    }
+    if (isSearchLost(failure)) throw failure;
+    throw new Error("turn_reconciliation_failed", { cause: turnFailure });
+  }
 }
 
 /**
@@ -522,7 +533,11 @@ export async function sendTurn(
     ];
     const checked = await lookup(timeoutMs, candidates);
     if ("uncommitted" in checked && turnFailure instanceof ApiError)
-      return { ...checked, requestId: turnFailure.requestId };
+      return {
+        ...checked,
+        requestId: turnFailure.requestId,
+        trace: checked.trace ?? turnFailure.trace,
+      };
     return checked;
   };
   try {

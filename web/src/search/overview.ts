@@ -116,9 +116,17 @@ export function useOverviews(
           : empty,
       );
     } catch (err) {
+      reportFailure(err);
+    }
+
+    function reportFailure(err: unknown) {
       if (!isCurrent()) return;
-      if (!currentVersion() || superseded(err)) {
-        show(id, manual && currentVersion() ? empty : undefined);
+      if (!currentVersion()) {
+        show(id);
+        return;
+      }
+      if (superseded(err)) {
+        show(id, manual ? empty : undefined);
         return;
       }
       const failure = failureOf(err);

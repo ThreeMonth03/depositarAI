@@ -29,9 +29,6 @@
     },
     "complexity": {
       "count": 4
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
     }
   },
   "src/condition-editor.tsx": {
