@@ -115,6 +115,11 @@ def withdrawal_list(spec: Mapping[str, Any]):
     return volume["configMap"]["name"]
 
 
+def check_withdrawals(active: Mapping[str, Any], target: Mapping[str, Any]):
+    """Require both deployments to mount the same withdrawal list."""
+    check(withdrawal_list(target) == withdrawal_list(active))
+
+
 def remaining(deadline: float, limit: float):
     seconds = min(deadline - time.monotonic(), limit)
     if seconds <= 0:

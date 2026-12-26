@@ -31,6 +31,7 @@ from . import status as refresh_status
 from .cluster import (
     APIStatusError,
     Cluster,
+    check_withdrawals,
     inspect_kubeconfig,
 )
 from .preflight import (
@@ -39,7 +40,7 @@ from .preflight import (
     run_preflight,
 )
 from .prepare import prepare
-from .previous import check_withdrawals, use_previous
+from .previous import use_previous
 from .promotion import promote
 from .record import (
     MAX_BYTES,
@@ -91,7 +92,8 @@ def refresh_once(
         candidate = state["pending"]
         cluster.probe(cluster.target(candidate)[1], candidate, retry=False)
         row = cluster.get("deployment", name(candidate["slot"]))
-        check_withdrawals(cluster, state["active"], row["spec"])
+        active = cluster.get("deployment", name(state["active"]["slot"]))
+        check_withdrawals(active["spec"], row["spec"])
         service = cluster.service(state["service_uid"])
         deadline = promotion_deadline(schedule, deadline)
     except BaseException as error:

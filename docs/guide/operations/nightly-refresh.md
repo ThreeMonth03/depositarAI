@@ -9,8 +9,8 @@ the searches to it. Such a copy is called a slot. Until the last step, visitors 
 **After a failed night, the site normally runs on with the old catalog,** so nobody has to get up
 for it. **But see the same day whether [a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh),** also if the searches work. With one, no
-refresh and no release starts, and the hourly check stops too. You can still [take out a
-dataset](withdraw-a-dataset.md) yourself.
+refresh and no release starts. The hourly check can still take datasets out if both slots use the
+same list. You can still [take out a dataset](withdraw-a-dataset.md) yourself.
 
 ## What happens at night
 

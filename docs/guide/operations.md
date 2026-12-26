@@ -93,7 +93,8 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 If `site` shows `interrupted`, the refresh started but left no result. Check the log for that day.
 If `site` shows a pending slot after the service ends, [finish the interrupted
-refresh](operations/recovery.md#finish-an-interrupted-refresh) today. Until then, releases and both checks stop.
+refresh](operations/recovery.md#finish-an-interrupted-refresh) today. Until then, releases and
+nightly refreshes stop. The hourly check can still take datasets out if both slots use the same list.
 
 ## What runs when
 

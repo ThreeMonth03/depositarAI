@@ -795,6 +795,17 @@ class RefreshFixture(unittest.TestCase):
             file.deserialize(packed.read())
             return {row for (row,) in file.execute("SELECT id FROM datasets")}
 
+    def check_public(self):
+        names = {row["name"] for row in self.rows}
+
+        with (
+            patch.object(watchdog, "time", self.time),
+            patch.object(watchdog.withdrawals, "time", self.time),
+            patch.object(visibility, "public_names", return_value=names),
+            patch.object(visibility, "dataset_state", return_value="public"),
+        ):
+            return watchdog.run(self.cfg, watchdog.CHECK)
+
     def assert_rolled_back(self):
         state = self.state()
         self.assertEqual("seed", state["active"]["slot"])
@@ -1173,6 +1184,7 @@ class NightlyCuts(RefreshFixture):
                 self.routed,
                 self.manifests,
                 self.standbys,
+                self.withdrawn,
                 self.objects,
                 self.indexes,
                 self.users,
@@ -1188,6 +1200,7 @@ class NightlyCuts(RefreshFixture):
             self.routed,
             self.manifests,
             self.standbys,
+            self.withdrawn,
             self.objects,
             self.indexes,
             self.users,
@@ -1283,12 +1296,22 @@ class NightlyCuts(RefreshFixture):
         hidden = eligibility.parse(data[eligibility.FILE_NAME].encode()).ids
         self.assertIn(self.hidden, index.documents)
         self.assertNotIn(self.hidden, index.documents.keys() - hidden)
+        self.assertIn(self.automatic, index.documents)
+        self.assertIn(self.automatic, hidden)
         if refresh_export.offered(self.root).exists():
-            self.assertNotIn(self.hidden, self.downloaded(during_write=True))
+            downloaded = self.downloaded(during_write=True)
+            self.assertNotIn(self.hidden, downloaded)
+            self.assertNotIn(self.automatic, downloaded)
 
     def check_cut(self, old, incumbent, newest):
         state = self.state()
         self.check_page(newest if self.routed == newest["slot"] else incumbent)
+        report = self.check_public()
+        self.assertEqual(1, report["waiting_for_refresh"])
+        self.assertEqual(
+            "incomplete" if "pending" in state else "checked", report["status"]
+        )
+        self.assertIn(self.automatic, self.withdrawn)
         if "pending" in state:
             self.assertEqual(
                 "rolled_back", refresh.run(self.cfg, rollback=True)["status"]
@@ -1322,6 +1345,13 @@ class NightlyCuts(RefreshFixture):
         self.copies = Path(self.enterContext(TemporaryDirectory()))
         self.cuts = []
         self.hidden = self.rows[0]["id"]
+        self.automatic = self.rows[1]["id"]
+        self.time.time.side_effect = lambda: self.wall.timestamp()
+        self.use_patch(scan_pair, "operator_time", self.time.time)
+        self.withdrawn[self.automatic] = {
+            "evidence": "private",
+            "observed_at": "2026-12-15T18:00:00Z",
+        }
         self.withdrawn[self.hidden] = {
             "evidence": "manual",
             "observed_at": "2026-12-15T18:00:00Z",
@@ -1333,6 +1363,10 @@ class NightlyCuts(RefreshFixture):
         old, incumbent = self.state()["previous"], self.state()["active"]
         for kind in ("configmap", "secret"):
             self.objects[kind, record.name(old["slot"])] = {}
+        # A second withdrawal falls between the two comparisons. The
+        # newest catalog will have fresh text but the way back won't.
+        self.withdrawn[self.automatic]["observed_at"] = "2026-12-16T21:00:00Z"
+        self.rows[1]["notes"] = "New public description"
         self.extent(EXTENT_B)
         self.set_window(day=17)
         self.trace_night()
@@ -1550,21 +1584,10 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("refreshed", self.run_window()["status"])
         lookup.assert_not_called()
 
-    def check_public(self):
-        names = {row["name"] for row in self.rows}
-
-        with (
-            patch.object(watchdog, "time", self.time),
-            patch.object(watchdog.withdrawals, "time", self.time),
-            patch.object(visibility, "public_names", return_value=names),
-            patch.object(visibility, "dataset_state", return_value="public"),
-        ):
-            return watchdog.run(self.cfg, watchdog.CHECK)
-
-    def check_return(self, expected, *, waiting=0):
+    def check_return(self, expected, *, waiting=0, status="checked"):
         key = self.rows[0]["id"]
         result = self.check_public()
-        self.assertEqual("checked", result["status"])
+        self.assertEqual(status, result["status"])
         self.assertEqual(expected, key in self.withdrawn)
         self.assertEqual(waiting, result["waiting_for_refresh"])
 
@@ -2104,8 +2127,10 @@ class RefreshTests(RefreshFixture):
         routed = watchdog.routed_inputs
 
         def upgraded(*args, **kwargs):
-            active, name, standby = routed(*args, **kwargs)
-            return {**active, "revision": "2" * 40}, name, standby
+            inputs = routed(*args, **kwargs)
+            return replace(
+                inputs, active={**inputs.active, "revision": "2" * 40}
+            )
 
         with patch.object(watchdog, "routed_inputs", upgraded):
             refresh_export.replace_outdated(self.root / "config.json")
@@ -2147,7 +2172,7 @@ class RefreshTests(RefreshFixture):
         (self.root / record.STATE).write_text(json.dumps(journal))
         key = self.rows[0]["id"]
         with self.assertRaises(record.SlotPendingError):
-            watchdog.run(self.cfg, watchdog.CHECK)
+            watchdog.run(self.cfg, watchdog.RESTORE, key)
         with (
             patch.object(watchdog, "time", self.time),
             patch.object(watchdog, "publish") as publish,
@@ -2156,6 +2181,162 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("withdrawn", result["status"])
         self.assertEqual("manual", publish.call_args.args[3][key]["evidence"])
         self.assertEqual(journal, self.state())
+
+    def pending_switch(self):
+        self.withdraw_first()
+        self.run_cli()
+        journal = self.state()
+        journal["pending"] = journal["active"]
+        journal["active"] = journal.pop("previous")
+        journal["active"]["fetched_at"] = self.wall.timestamp()
+        (self.root / record.STATE).write_bytes(canonical_json(journal))
+        return journal
+
+    def test_hourly_additions_on_either_side_of_a_pending_switch(self):
+        journal = self.pending_switch()
+        first, second = self.rows[:2]
+        names = {row["name"] for row in self.rows} - {second["name"]}
+        for side in ("active", "pending"):
+            with self.subTest(side=side):
+                self.routed = journal[side]["slot"]
+                with (
+                    patch.object(watchdog, "time", self.time),
+                    patch.object(watchdog.withdrawals, "time", self.time),
+                    patch.object(
+                        visibility, "public_names", return_value=names
+                    ),
+                    patch.object(
+                        visibility,
+                        "dataset_state",
+                        side_effect=["private", "public"],
+                    ),
+                    patch.object(watchdog, "publish") as publish,
+                ):
+                    result = watchdog.run(self.cfg, watchdog.CHECK)
+                self.assertEqual("incomplete", result["status"])
+                self.assertIsNone(publish.call_args.kwargs["checked_at"])
+                self.assertEqual(1, result["waiting_for_refresh"])
+                listed = publish.call_args.args[3]
+                self.assertEqual({first["id"], second["id"]}, listed.keys())
+                self.assertEqual("private", listed[second["id"]]["evidence"])
+                self.assertEqual(journal, self.state())
+                with self.assertRaises(record.SlotPendingError):
+                    watchdog.run(self.cfg, watchdog.RESTORE, first["id"])
+
+    def test_hourly_check_refuses_different_lists_on_either_route(self):
+        journal = self.pending_switch()
+        pod = self.standbys[record.API]["spec"]["template"]["spec"]
+        for item in pod["volumes"]:
+            if item["name"] == "eligibility":
+                item["configMap"]["name"] = "old-list"
+        with patch.object(watchdog, "publish") as publish:
+            for side in ("active", "pending"):
+                self.routed = journal[side]["slot"]
+                with self.assertRaisesRegex(ValueError, "verification_failed"):
+                    watchdog.run(self.cfg, watchdog.CHECK)
+            publish.assert_not_called()
+
+    def test_hourly_check_before_the_pending_deployment_exists(self):
+        journal = self.pending_switch()
+        self.routed = journal["active"]["slot"]
+        del self.standbys[record.name(journal["pending"]["slot"])]
+        self.check_return(True, waiting=1, status="incomplete")
+
+    def test_hourly_check_covers_a_dataset_only_in_the_rollback_slot(self):
+        removed = self.rows.pop()
+        with patch.object(visibility, "dataset_state", return_value="private"):
+            journal = self.pending_switch()
+        self.routed = journal["active"]["slot"]
+        names = {row["name"] for row in self.rows}
+        data = {
+            eligibility.CHECKED_AT: "123",
+            eligibility.FILE_NAME: eligibility.encode(
+                1, self.withdrawn
+            ).decode(),
+        }
+        configmap = {
+            "metadata": {
+                "name": "eligibility-fixture",
+                "uid": "uid",
+                "resourceVersion": "1",
+            },
+            "data": data,
+        }
+        call = self.cluster.call
+
+        def patch_list(verb, kind, *args, **options):
+            if kind != "configmap":
+                return call(verb, kind, *args, **options)
+            if verb == "get":
+                return configmap
+            with self.assertRaises(BlockingIOError):
+                with private_io.locked_directory(self.root):
+                    self.fail("The hourly check lost its lock")
+            for item in options["body"]:
+                if item["op"] != "test":
+                    data[item["path"].split("/")[-1]] = item["value"]
+            self.withdrawn = eligibility.parse(
+                data[eligibility.FILE_NAME].encode()
+            ).datasets
+            return None
+
+        with (
+            patch.object(self.cluster, "call", patch_list),
+            patch.object(watchdog, "time", self.time),
+            patch.object(watchdog.withdrawals, "time", self.time),
+            patch.object(visibility, "public_names", return_value=names),
+            patch.object(
+                visibility, "dataset_state", side_effect=["private", "public"]
+            ),
+        ):
+            result = watchdog.run(self.cfg, watchdog.CHECK)
+        self.assertEqual("incomplete", result["status"])
+        self.assertEqual("123", data[eligibility.CHECKED_AT])
+        listed = eligibility.parse(data[eligibility.FILE_NAME].encode())
+        self.assertEqual({self.rows[0]["id"], removed["id"]}, listed.ids)
+        self.assertFalse(refresh_export.offered(self.root).exists())
+        self.assertEqual(journal, self.state())
+        # The original selector patch arrives after the hourly check.
+        self.routed = journal["pending"]["slot"]
+        self.assertEqual(
+            "rolled_back", refresh.run(self.cfg, rollback=True)["status"]
+        )
+        self.assertEqual(journal["active"]["slot"], self.routed)
+        self.assertIn(removed["id"], self.seed.documents)
+        self.assertIn(removed["id"], self.withdrawn)
+        refresh_export.replace_outdated(self.root / "config.json")
+        self.assertNotIn(removed["id"], self.downloaded())
+
+    def test_pending_return_keeps_the_old_description_hidden(self):
+        self.withdraw_first()
+        key = self.rows[0]["id"]
+        self.rows[0]["notes"] = "New public description"
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        journal = self.state()
+        journal.update(pending=journal["previous"], returning=1)
+        (self.root / record.STATE).write_bytes(canonical_json(journal))
+        old = journal["pending"]
+        catalog = CatalogBundle.load(
+            Path(old["bundle_path"]),
+            expected_manifest_sha256=old["manifest"],
+        )
+        self.assertEqual(
+            "Public dataset metadata", catalog.by_id[key]["notes"]
+        )
+        for side in ("active", "pending"):
+            with self.subTest(side=side):
+                self.routed = journal[side]["slot"]
+                self.check_return(True, waiting=1, status="incomplete")
+                self.assertEqual(journal, self.state())
+        self.assertEqual(
+            "rolled_back", refresh.run(self.cfg, rollback=True)["status"]
+        )
+        self.check_return(True, waiting=1)
+        self.assertEqual(
+            "restored", self.run_cli("--use-previous")[1]["status"]
+        )
+        self.assertEqual(old["slot"], self.routed)
+        self.assertNotIn(key, self.downloaded())
 
     def test_retirement_waits_for_the_index_to_disappear(self):
         self.run_window()
@@ -2195,7 +2376,7 @@ class RefreshTests(RefreshFixture):
                 with patch.object(self.cluster, field, return_value=answer):
                     with self.assertRaises(ValueError):
                         watchdog.routed_inputs(self.cluster, self.cfg, fd)
-            active, _, _ = watchdog.routed_inputs(self.cluster, self.cfg, fd)
+            active = watchdog.routed_inputs(self.cluster, self.cfg, fd).active
         with self.assertRaises(ValueError):
             watchdog.catalog_datasets({**active, "bundle_id": "other"})
 

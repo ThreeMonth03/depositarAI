@@ -17,7 +17,7 @@ from . import status as refresh_status
 from .cluster import (
     Cluster,
     check,
-    withdrawal_list,
+    check_withdrawals,
 )
 from .preflight import verify_index
 from .promotion import promote
@@ -58,18 +58,9 @@ def previous_target(
     spec = row["spec"]
     check(spec["selector"]["matchLabels"][SLOT] == slot)
     check(spec["replicas"] in (0, 1))
-    check_withdrawals(cluster, state["active"], spec)
+    active = cluster.get("deployment", name(state["active"]["slot"]))
+    check_withdrawals(active["spec"], spec)
     return row
-
-
-def check_withdrawals(
-    cluster: Cluster,
-    active: Mapping[str, Any],
-    target: Mapping[str, Any],
-):
-    """Require both deployments to mount the same withdrawal list."""
-    row = cluster.get("deployment", name(active["slot"]))
-    check(withdrawal_list(target) == withdrawal_list(row["spec"]))
 
 
 def use_previous(

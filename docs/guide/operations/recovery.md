@@ -133,9 +133,9 @@ when the searches have moved. After a failure, it first checks that the old slot
 removes the note too.
 
 If this check also fails, or if the refresh is cut off, the note stays. Until you clear it, no
-refresh and no release starts, and the hourly check stops too. You can still take out a dataset by
-hand, as long as the command can tell which slot serves the searches. This shows whether there is a
-note:
+refresh and no release starts. If both slots use the same list, the hourly check still takes out
+private or deleted datasets. Restorations wait. You can still take out a dataset by hand if the
+command can tell which slot serves the searches. Check the record:
 
 ```sh
 sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.slot, pending: .pending.slot}' \

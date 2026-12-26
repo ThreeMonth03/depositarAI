@@ -77,7 +77,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 如果 `site` 顯示 `interrupted`，表示每晚更新已開始，但沒有留下結果。請查看當天的紀錄。
 
-如果更新服務已停止，而 `site` 仍顯示有待處理的 slot，請在當天[完成中斷的更新](operations/recovery.zh-TW.md#finish-an-interrupted-refresh)。在此之前，發行和兩項檢查都會停止。
+如果更新服務已停止，而 `site` 仍顯示有待處理的 slot，請在當天[完成中斷的更新](operations/recovery.zh-TW.md#finish-an-interrupted-refresh)。在此之前，發行和每晚更新都會停止。兩個 slot 使用同一份清單時，每小時的檢查仍可移除資料集。
 
 <a id="what-runs-when"></a>
 

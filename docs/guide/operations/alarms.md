@@ -100,8 +100,8 @@ the catalog of the last good night.
 **Is it urgent?** Today, also if the searches work. The next refresh starts at 19:30 UTC, which is
 3:30 in Taiwan. Before that, [see whether a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh). With one, no refresh and no release starts,
-and the hourly check stops too. You can still take out a dataset by hand, as long as the command
-can tell which slot serves the searches.
+and the hourly check can only take datasets out if both slots use the same list. You can still take
+out a dataset by hand, as long as the command can tell which slot serves the searches.
 
 **First,** read **Last refresh** in `site`. If it paused, follow **Reason**.
 [Did the nightly refresh work?](../operations.md#did-the-nightly-refresh-work)
