@@ -1,6 +1,7 @@
 import type { TurnResult } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
 import { namesSubject, searchHasHelp } from "../crisis-lines";
+import type { Messages } from "../locale-zh-tw";
 import type { NewAttempt } from "./attempt";
 import type { SearchMessage } from "./messages";
 import { canLoadMore } from "./result-limits";
@@ -111,6 +112,40 @@ export function selectTurns(
     replaced = Boolean(message.expandedResults);
   }
   return { messages, latest, announcing, latestResult, conditionTurn, results };
+}
+
+function ordinaryList(result: TurnResult) {
+  return (
+    result.status === "ok" &&
+    !result.answer &&
+    !result.catalog_count &&
+    !result.comparison_visible_count &&
+    !result.version_resource &&
+    !result.catalog_sources?.length &&
+    !result.quotes?.length
+  );
+}
+
+function hasColumns(card: Search["cards"][number]) {
+  if (card.rank !== undefined && card.rank !== 1) return false;
+  return card.resource_context.some(
+    (file) => file.format === "CSV" && file.columns.some((name) => name.trim()),
+  );
+}
+
+export function followUpPlaceholder(
+  { latest, results }: ReturnType<typeof selectTurns>,
+  m: Messages,
+) {
+  const view = latest && results.get(latest.id);
+  if (
+    view?.current &&
+    ordinaryList(view.result) &&
+    view.sections.primary[0] === 0 &&
+    hasColumns(view.result.search.cards[0])
+  )
+    return m.firstColumnsQuestion;
+  return m.followUpPlaceholder;
 }
 
 /** A filter button supplies a label, not a question. A reloaded search

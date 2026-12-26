@@ -833,6 +833,27 @@ h1[tabindex="-1"]:focus,
   max-height: var(--target);
 }
 
+/* TextareaAutosize measures the placeholder when empty. Keep the longer
+   hint's wrapping space even when a draft replaces it. */
+.composer[data-hint] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.composer[data-hint]::before {
+  content: attr(data-hint);
+  visibility: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--text-base);
+  padding: var(--space-2) 0 var(--space-2) var(--space-2);
+  grid-area: 1 / 1;
+}
+
+.composer[data-hint] textarea {
+  grid-area: 1 / 1;
+  min-height: 100%;
+}
+
 .composer button {
   border: 0;
   background: var(--action);

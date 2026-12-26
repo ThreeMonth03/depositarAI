@@ -671,6 +671,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   turnClarification: "補充搜尋條件",
   turnReply: "回覆",
   followUpPlaceholder: "繼續追問…",
+  firstColumnsQuestion: "第一筆有哪些欄位？",
   editPreviousQuestion: "編輯上一個問題",
   editDraft: "編輯草稿",
   searchPlaceholder: "想研究什麼？",

@@ -21,7 +21,7 @@ import { examplesFor, localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/question-link";
 import { MAX_QUERY_LENGTH, questionStatus } from "./search/question-texts";
 import { useSearchSession } from "./search/session";
-import { selectTurns } from "./search/turn-views";
+import { followUpPlaceholder, selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import {
   followMovedChapter,
@@ -61,6 +61,7 @@ function SearchComposer({
   disabled,
   drafting,
   placeholder,
+  reserveHint,
   onSubmit,
 }: {
   control: RefObject<Composer | null>;
@@ -69,6 +70,7 @@ function SearchComposer({
   disabled: boolean;
   drafting: Search["drafting"];
   placeholder: string;
+  reserveHint?: string;
   onSubmit: (text: string) => void;
 }) {
   const m = useMessages();
@@ -108,6 +110,7 @@ function SearchComposer({
       )}
       <form
         className="composer"
+        data-hint={reserveHint}
         role="search"
         aria-label={m.composerRegion}
         onMouseDown={(event) => {
@@ -266,10 +269,18 @@ function useSearchFocus(
   };
 }
 
-function searchWords(m: ReturnType<typeof useMessages>, access: Access | null) {
+function searchWords(
+  m: ReturnType<typeof useMessages>,
+  access: Access | null,
+  turns: ReturnType<typeof selectTurns>,
+) {
   const literal = siteFeaturesOf(access?.trace_policy).literal_search;
   return {
     literal,
+    placeholder: turns.latest
+      ? followUpPlaceholder(turns, m)
+      : m.searchPlaceholder,
+    reserveHint: turns.latest && !literal ? m.firstColumnsQuestion : undefined,
     subtitle: literal ? m.literal.label : m.homeSubtitle,
     label: literal ? m.literal.label : undefined,
     examples: examplesFor(m, literal),
@@ -313,7 +324,7 @@ function SearchBox({
     if (drafting === "turn") return "";
     if (label) return label;
     if (asked) return m.agentPlaceholder(titleOf(asked.title));
-    return hasConversation ? m.followUpPlaceholder : m.searchPlaceholder;
+    return words.placeholder;
   }
   const area = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -341,6 +352,7 @@ function SearchBox({
           label={label}
           disabled={disabled}
           drafting={drafting}
+          reserveHint={asked ? undefined : words.reserveHint}
           placeholder={prompt()}
           onSubmit={(text) => void submit(text)}
         />
@@ -514,9 +526,9 @@ function SearchApp() {
   );
 
   const { info: accessInfo, verification } = access;
-  const words = searchWords(m, accessInfo);
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const turns = selectTurns(messages, openResults);
+  const words = searchWords(m, accessInfo, turns);
   const focus = useSearchFocus(
     composer,
     draft,

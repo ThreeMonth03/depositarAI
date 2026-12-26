@@ -730,6 +730,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnClarification: "Refine your search",
   turnReply: "Reply",
   followUpPlaceholder: "Ask a follow-up…",
+  firstColumnsQuestion: "Which columns does the first dataset have?",
   editPreviousQuestion: "Edit previous question",
   editDraft: "Edit draft",
   searchPlaceholder: "What are you looking for?",

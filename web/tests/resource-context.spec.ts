@@ -24,8 +24,14 @@ import type {
 } from "../src/generated/public-types";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
+import { followUpPlaceholder, selectTurns } from "../src/search/turn-views";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { results, sampleCards } from "./english-fixture";
+import {
+  reply as sendReply,
+  response as textReply,
+  results,
+  sampleCards,
+} from "./english-fixture";
 
 const csv: ResourceContext = {
   resource_id: "11111111-1111-4111-8111-111111111111",
@@ -43,6 +49,56 @@ const pdf: ResourceContext = {
   columns: [],
   excerpt: "河川水質採樣摘要。<script>alert(1)</script>",
 };
+
+test("the hint follows the newest visible first card", () => {
+  const m = en("", "");
+  const cards = sampleCards(2);
+  cards[0].resource_context = [pdf, csv];
+  const first = {
+    id: "1",
+    role: "assistant" as const,
+    text: "",
+    result: results({ cards }),
+  };
+  const hint = "Which columns does the first dataset have?";
+  const view = selectTurns([first]);
+  expect(followUpPlaceholder(view, m)).toBe(hint);
+  expect(followUpPlaceholder(view, zhTW("", ""))).toBe("第一筆有哪些欄位？");
+
+  const changed = { ...first, id: "2", result: results() };
+  const expanded = { ...first, id: "3", expandedResults: "added" as const };
+  const restored = { ...first, id: "4" };
+  const turns = [first, changed, expanded];
+  expect(followUpPlaceholder(selectTurns([first, changed]), m)).toBe(
+    m.followUpPlaceholder,
+  );
+  expect(followUpPlaceholder(selectTurns(turns), m)).toBe(hint);
+  for (const reply of [
+    { ...first.result, search: null, catalog_count: true as const },
+    { ...first.result, search: null, status: "rejected" as const },
+    { ...first.result, status: "degraded" as const },
+    { ...first.result, comparison_visible_count: 2 },
+    results({ cards: [], relevant_count: null }),
+    results({ cards, relevant_count: 0 }),
+    results({
+      cards: [{ ...cards[0], condition_status: "unknown" }, cards[1]],
+    }),
+    results({ cards: [cards[1], cards[0]] }),
+    results({ cards: [{ ...cards[0], rank: 2 }] }),
+    results({ cards: [{ ...cards[0], resource_context: [pdf] }] }),
+    results({
+      cards: [{ ...cards[0], resource_context: [{ ...csv, columns: [] }] }],
+    }),
+  ]) {
+    const latest = { ...changed, result: reply };
+    expect(followUpPlaceholder(selectTurns([first, latest]), m)).toBe(
+      m.followUpPlaceholder,
+    );
+    expect(followUpPlaceholder(selectTurns([first, latest, restored]), m)).toBe(
+      hint,
+    );
+  }
+});
 
 test("the preview counts all columns beyond the first three", () => {
   if (csv.format !== "CSV") throw new Error("Expected a CSV");
@@ -668,6 +724,43 @@ async function ask(page: Page, query = "河川水質") {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
   await page.getByRole("button", { name: "送出搜尋" }).click();
 }
+
+test("the hint fits an empty box and a late reply keeps the draft", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await mockSearch(page, [csv]);
+  await page.goto("/?lang=en");
+  await page.addStyleTag({ content: "html { font-size: 200%; }" });
+  const box = page.getByRole("textbox", { name: "Search or ask a follow-up" });
+  await box.fill("Water quality");
+  await box.press("Enter");
+  const hint = "Which columns does the first dataset have?";
+  await expect(box).toHaveAttribute("placeholder", hint);
+  await expect(box).toHaveValue("");
+  const size = () =>
+    box.evaluate((field) => [field.clientHeight, field.scrollHeight]);
+  const [height, content] = await size();
+  expect(content).toBe(height);
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/turn", async (route) => {
+    await pending.promise;
+    await sendReply(route, {
+      ...textReply("ok", "Two datasets"),
+      catalog_count: true,
+    });
+  });
+  await box.fill("How many datasets?");
+  await box.press("Enter");
+  await expect(box).toHaveAttribute("placeholder", "Draft your next question…");
+  expect(await size()).toEqual([height, height]);
+  await box.fill("My next question");
+  pending.resolve();
+  await expect(box).toHaveAttribute("placeholder", "Ask a follow-up…");
+  await expect(box).toHaveValue("My next question");
+  await box.clear();
+  expect(await size()).toEqual([height, height]);
+});
 
 test("CSV columns and PDF excerpts keep one dataset card and escape source text", async ({
   page,
