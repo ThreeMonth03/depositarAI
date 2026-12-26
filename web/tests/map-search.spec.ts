@@ -113,7 +113,7 @@ test("a release after the first result takes no part of the page away", async ({
   ).toBeVisible();
 });
 
-for (const state of ["complete", "interactive"])
+for (const state of ["complete", "interactive", "saving data"])
   test(`a missing map leaves the results of a page that is ${state}`, async ({
     page,
   }) => {
@@ -124,6 +124,13 @@ for (const state of ["complete", "interactive"])
       if (request.isNavigationRequest()) loads++;
     });
     await pauseClock(page);
+    const saving = state === "saving data";
+    if (saving)
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "connection", {
+          value: { saveData: true },
+        });
+      });
     await page.addInitScript(() => {
       // A failed stylesheet can prevent the map module itself from loading.
       let handled = 0;
@@ -146,23 +153,30 @@ for (const state of ["complete", "interactive"])
     await query(page, "北部的地圖土壤樣本");
     const card = latest(page).locator(".result-card").first();
     await expect(card).toBeVisible();
-    // The page asks for these files before anybody opens the map.
     await page.clock.runFor(1000);
-    await expect.poll(() => missing.size).toBe(3);
-    await expect(page.locator("html")).toHaveAttribute("data-failures", "2");
+    if (!saving) {
+      await expect.poll(() => missing.size).toBe(3);
+      await expect(page.locator("html")).toHaveAttribute("data-failures", "2");
+    }
     await expect
       .poll(() => page.evaluate(() => document.readyState))
-      .toBe(state);
+      .toBe(state === "interactive" ? "interactive" : "complete");
     // A page that takes itself for broken loads again within three seconds.
     await page.clock.runFor(3500);
     expect(loads).toBe(1);
     await expect(page.locator(".start-notice")).toBeHidden();
+    // With Save-Data the release happens before the first request for a map.
+    if (saving) expect(missing.size).toBe(0);
 
     await page.clock.resume();
     await pressEnter(area(page));
     await expect(panel(page).locator(".map-load-status")).toHaveText(
       "地圖無法載入。仍可選縣市或輸入座標。",
     );
+    if (saving) {
+      expect([...missing].some((url) => url.includes("map-canvas"))).toBe(true);
+      expect([...missing].some((url) => url.includes("locale-en"))).toBe(false);
+    }
     await expect(
       panel(page).getByRole("button", { name: "使用目前顯示的範圍" }),
     ).toBeDisabled();
