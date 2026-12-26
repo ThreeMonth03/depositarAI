@@ -990,6 +990,23 @@ class ChartTests(unittest.TestCase):
         self.assertIn('has_search = "to_string(has_search)"', collector)
         self.assertIn('search_kind = "search_kind"', collector)
 
+    def test_crowded_hour_uses_four_distinct_counts(self):
+        panels = json.loads(self.files["product.json"])["panels"]
+        panel = next(p for p in panels if p["id"] == 12)
+        selectors = (
+            'depositar_defense_requests_count{defense="quota_network"}',
+            'depositar_defense_requests_count{defense="quota_global"}',
+            'depositar_app_defense_requests_total{defense="busy"}',
+            'depositar_turns_total{search_kind="plain"}',
+        )
+        for target, selector in zip(panel["targets"], selectors, strict=True):
+            expr = target["expr"]
+            self.assertIn(f"increase({selector}[1h])", expr)
+            self.assertNotIn("fair_queue_rate", expr)
+            if "_total" in selector:
+                self.assertIn(f"unless {selector} offset 1h", expr)
+        self.assertEqual(len({t["refId"] for t in panel["targets"]}), 4)
+
     def test_quality_shares_exclude_old_samples_and_unmeasured_searches(self):
         panels = json.loads(self.files["product.json"])["panels"]
         panel = next(p for p in panels if p["id"] == 4)

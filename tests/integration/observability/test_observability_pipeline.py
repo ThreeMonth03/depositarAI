@@ -434,6 +434,29 @@ class ProductDashboardTests(unittest.TestCase):
         ]
         self.check_queries(series, checks, counts=True)
 
+    def test_crowded_hour_counts_each_source_once(self):
+        series = [
+            ("defense_requests_count", 'defense="quota_network"', "0+2x60"),
+            ("defense_requests_count", 'defense="quota_global"', "0+1x60"),
+            ("defense_requests_count", 'defense="quota_individual"', "0+3x60"),
+            ("app_defense_requests_total", 'defense="busy"', "_x59 1"),
+            (
+                "app_defense_requests_total",
+                'defense="fair_queue_rate"',
+                "0+1x60",
+            ),
+            ("turns_total", 'search_kind="plain"', "_x57 1x2"),
+            ("turns_total", 'search_kind="text"', "0+1x60"),
+        ]
+        self.check_queries(
+            series,
+            [
+                (12, index, [("{}", count)])
+                for index, count in enumerate((120, 60, 1, 1))
+            ],
+            counts=True,
+        )
+
     def test_quality_shares_exclude_old_and_unmeasured_samples(self):
         series = [
             ("turns_total", 'quality="results"', "0+10x60"),
