@@ -424,6 +424,17 @@ class VisibilityTests(unittest.TestCase):
         self.check(CATALOG.values(), [visibility.PUBLIC])
         self.assertEqual({IDS[0]: "manual"}, self.listed())
 
+    def test_repeated_confirmation_keeps_the_list_and_download(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
+        self.check(["second", "third"], [visibility.PRIVATE])
+        original = self.configmap["data"][eligibility.FILE_NAME]
+        for clock.return_value in (200, 300, 400):
+            self.check(["second", "third"], [visibility.PRIVATE])
+            self.assertEqual(
+                original, self.configmap["data"][eligibility.FILE_NAME]
+            )
+
     def test_hidden_again_resets_the_time_needed_for_restoration(self):
         clock = self.enterContext(patch.object(withdrawals.time, "time"))
         clock.return_value = 100

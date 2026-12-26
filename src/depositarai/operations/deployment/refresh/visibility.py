@@ -39,6 +39,7 @@ OLD_ACTIONS = {
     RESTORE: "restore-dataset",
 }
 RESUME = "visibility_resume"
+OBSERVED = "visibility_observed"
 # What stopped the command, by the step that it reached. The section
 # "If it can't be taken out" of withdraw-a-dataset.md has an answer for each.
 CAUSES = {
@@ -127,6 +128,25 @@ def catalog_datasets(active: Mapping[str, Any]):
     return {row["dataset_id"]: row["name"] for row in bundle.documents}
 
 
+def _last_observations(
+    previous: eligibility.Withdrawals, data: Mapping[str, str]
+):
+    """Use later confirmations without changing the list read by the API."""
+    if OBSERVED not in data:
+        return previous
+    times = strict_json(data.get(OBSERVED, "{}").encode())
+    if not isinstance(times, dict):
+        raise ValueError("withdrawal_observations_invalid")
+    entries = {
+        key: {
+            **entry,
+            "observed_at": max(entry["observed_at"], times.get(key, "")),
+        }
+        for key, entry in previous.datasets.items()
+    }
+    return eligibility.parse(eligibility.encode(previous.version, entries))
+
+
 def publish(
     cluster: refresh.Cluster,
     configmap: Mapping[str, Any],
@@ -136,7 +156,10 @@ def publish(
     checked_at: int | None,
     resume: str | None = None,
 ):
-    changed = datasets != previous.datasets
+    # Manual changes can replace an automatic withdrawal for the same ID.
+    changed = datasets.keys() != previous.datasets.keys() or (
+        resume is None and datasets != previous.datasets
+    )
     value = previous
     metadata = configmap["metadata"]
     patch = [
@@ -152,6 +175,18 @@ def publish(
                 "path": "/data/" + eligibility.FILE_NAME,
                 "value": raw.decode("ascii"),
             }
+        )
+    # Retain the last definite withdrawal even if the same ID was
+    # already hidden. The API and download only need the list itself.
+    observations = {
+        key: entry["observed_at"]
+        for key, entry in datasets.items()
+        if entry["observed_at"] != value.datasets[key]["observed_at"]
+    }
+    observed = json.dumps(observations, sort_keys=True, separators=(",", ":"))
+    if observed != configmap.get("data", {}).get(OBSERVED, "{}"):
+        patch.append(
+            {"op": "add", "path": "/data/" + OBSERVED, "value": observed}
         )
     if checked_at is not None:
         patch.append(
@@ -264,7 +299,9 @@ def run(
             report, datasets, checked_at, resume = plan_changes(
                 manual,
                 catalog,
-                previous,
+                _last_observations(previous, configmap["data"])
+                if manual is None
+                else previous,
                 cluster.deadline - 10,
                 root=config["root"],
                 fetched_at=active.get("fetched_at"),
@@ -293,7 +330,7 @@ def run(
                 "eligibility": previous.report(),
                 "limit": eligibility.MAX_DATASETS,
             }
-        if datasets != previous.datasets:
+        if datasets.keys() != previous.datasets.keys():
             # A withdrawn dataset must not stay in the file for download.
             refresh_export.offered(config["root"]).unlink(missing_ok=True)
         return {
