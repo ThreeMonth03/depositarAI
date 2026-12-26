@@ -23,7 +23,7 @@ from redis.exceptions import (
     TimeoutError as RedisTimeoutError,
 )
 
-from depositarai.api.conversation.app import Turn
+from depositarai.api.conversation.app import _turn_response_data
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -133,15 +133,13 @@ class SessionSchemaTests(unittest.TestCase):
                 },
             }
         )
-        api = Turn()
-        api.request = SimpleNamespace(headers={TURN_CONTRACT_HEADER: "34"})
-        self.assertNotIn(
-            "filter_suggestions", api.response_data(reply)["search"]
-        )
-        api.request.headers[TURN_CONTRACT_HEADER] = str(
-            CONVERSATION_CONTRACT_VERSION
-        )
-        search = api.response_data(reply)["search"]
+        headers = {TURN_CONTRACT_HEADER: "34"}
+        old = _turn_response_data(reply, reply.model_dump(), headers)
+        self.assertNotIn("filter_suggestions", old["search"])
+        headers[TURN_CONTRACT_HEADER] = str(CONVERSATION_CONTRACT_VERSION)
+        search = _turn_response_data(reply, reply.model_dump(), headers)[
+            "search"
+        ]
         public = PublicSearch.model_validate(search).model_dump()
         self.assertEqual([suggestion], public["filter_suggestions"])
         for invalid in (

@@ -29,7 +29,7 @@ import httpx
 
 from depositarai import eligibility
 from depositarai.api.conversation.actions import EditConditions
-from depositarai.api.conversation.app import Turn
+from depositarai.api.conversation.app import _turn_response_data
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.engine import ConversationEngine
@@ -3811,16 +3811,16 @@ class TransportTests(unittest.TestCase):
                     {**old, "log_without_question": flag}
                 )
 
-        api = Turn()
-        api.request = SimpleNamespace(
-            headers={"X-Depositar-Overview-Publishers": "1"}
-        )
-        reply = api.response_data(result)
+        headers = {"X-Depositar-Overview-Publishers": "1"}
+        reply = _turn_response_data(result, result.model_dump(), headers)
         self.assertTrue(reply["private"])
         self.assertNotIn("log_without_question", reply)
         self.assertEqual(reply["search"]["api_version"], "1-draft")
-        api.request.headers[TURN_CONTRACT_HEADER] = "34"
-        self.assertEqual(api.response_data(result), result.model_dump())
+        headers[TURN_CONTRACT_HEADER] = "34"
+        self.assertEqual(
+            _turn_response_data(result, result.model_dump(), headers),
+            result.model_dump(),
+        )
 
     def test_current_search_response_passes_the_bff_boundary(self):
         value = self.search_response()
