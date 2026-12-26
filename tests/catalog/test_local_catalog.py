@@ -197,6 +197,7 @@ def test_all_columns_in_one_file(catalog, tmp_path):
         package(2, resources=[file("stations"), file("dates")]),
         package(3, resources=[file("partial")]),
         package(4, resources=[file("unread")]),
+        package(5, resources=[file("complete")]),
         contents=[
             (
                 "CSV",
@@ -217,22 +218,41 @@ def test_all_columns_in_one_file(catalog, tmp_path):
             ),
             ("CSV", '["date"]', True, None, "id-0002", "dates"),
             ("CSV", '["station_id"]', False, None, "id-0003", "partial"),
+            (
+                "CSV",
+                '["date","station_id"]',
+                True,
+                None,
+                "id-0005",
+                "complete",
+            ),
         ],
     )
     search = catalog["search_datasets"]
     names = [" ＳＴＡＴＩＯＮ＿ＩＤ ", "date", "DATE"]
+    base = search(format="CSV", include_uncertain=True)
     result = search(format="CSV", columns_all=names, include_uncertain=True)
-    assert (result["matched"], result["uncertain"]) == (1, 2)
-    first, partial, unread = result["items"]
-    assert first["id"] == "id-0001"
+    assert (result["matched"], result["uncertain"]) == (2, 2)
+    before = [item["id"] for item in base["items"]]
+    assert before == [f"id-{n:04d}" for n in range(1, 6)]
+    first, second, partial, unread = result["items"]
+    # File 2 has the names in different files. The two uncertain entries
+    # follow both confirmed matches, in their original relative order.
+    assert [item["id"] for item in result["items"]] == [
+        before[0],
+        before[4],
+        before[2],
+        before[3],
+    ]
+    assert second["files"][0]["columns_matched"] == ["date", "station_id"]
     [daily] = first["files"]
     assert daily["link"] == SITE + "/daily"
     assert daily["columns_matched"] == ["Station_ID", "Station_ID", "Date"]
     assert daily["column_collisions"] == [[1, 2]]
     assert partial["unknown"] == ["header_incomplete"]
     assert unread["unknown"] == ["header_missing"]
-    assert search(columns_any=names)["matched"] == 3
-    assert search(columns_all=["station_id"])["matched"] == 3
+    assert search(columns_any=names)["matched"] == 4
+    assert search(columns_all=["station_id"])["matched"] == 4
     assert search(terms=["other"], columns_all=names)["matched"] == 0
 
 

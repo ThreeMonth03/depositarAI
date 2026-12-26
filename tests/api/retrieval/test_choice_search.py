@@ -8,9 +8,9 @@ import asyncio
 import json
 import unittest
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
 from unittest.mock import patch
 
 from depositarai.api.conversation.engine import ConversationEngine
@@ -18,23 +18,23 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.retrieval import index
-from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
-from depositarai.catalog import steps
+from depositarai.catalog import embedding, steps
 from depositarai.catalog.build import identity
 from depositarai.catalog.choices import CKAN_CHOICES
 from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.resources import publisher_url
-from depositarai.conditions import index_fields
+from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import ConversationFixture, formats
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
-    evaluate,
+    indexed_documents,
+    search_index,
 )
 
 # The licence of each dataset, and whether the site calls it open.
@@ -49,39 +49,36 @@ LICENCES = {
 
 
 class IndexServer(index.IndexClient):
-    requests: ClassVar[list] = []
+    embedding_transport = object()
 
-    def __init__(self, bundle, excluded):
+    def __init__(self, bundle, excluded, *, recorder):
         self.bundle, self.excluded = bundle, excluded
         self.binding = {"index": catalog_index(bundle.bundle_id)}
-        self.by_id = {row["dataset_id"]: row for row in bundle.documents}
+        self.by_id = bundle.by_id
+        self.recorder = recorder
 
-    def embed(self, queries):
-        return [[0.1] * 768 for _ in queries]
+    def json_request(
+        self, transport, url, payload=None, *, authorization=None
+    ):
+        if url.endswith("/api/tags"):
+            return {
+                "models": [
+                    {"name": embedding.MODEL, "digest": embedding.MODEL_DIGEST}
+                ]
+            }
+        assert url.endswith("/api/embed")
+        inputs = payload["input"]
+        self.recorder.embeddings.append(inputs)
+        return {
+            "model": embedding.MODEL,
+            "embeddings": [[0.1] * embedding.DIMENSIONS for _ in inputs],
+        }
 
     def _search(self, body):
-        self.requests.append(body)
-        outer = body["query"]["bool"]
-        filters = [*outer["filter"]]
-        if vector := outer.get("must", [{}])[0].get("nested"):
-            knn = vector["query"]["knn"][index_fields.VECTOR_FIELD]
-            filters.append(knn["filter"])
-        hits = []
-        for key, row in self.by_id.items():
-            metadata = self.bundle.condition_metadata[key]
-            fields = index_fields.metadata(metadata, self.bundle.bundle_id)
-            source = json.loads(json.dumps(dict(row), default=list))
-            flat = {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
-            flat |= {**source, "_id": key}
-            if all(evaluate(query, flat) for query in filters):
-                source[index_fields.FIELD] = fields
-                hit = {"_index": self.binding["index"], "_source": source}
-                hits.append(hit | {"_score": 1.0})
-        return {
-            "timed_out": False,
-            "_shards": {"total": 1, "successful": 1, "failed": 0},
-            "hits": {"hits": hits[: body["size"]]},
-        }
+        self.recorder.requests.append(body)
+        return search_index(
+            body, indexed_documents(self.bundle), self.binding["index"]
+        )
 
 
 class RealRetrieval(ConversationFixture):
@@ -94,53 +91,31 @@ class RealRetrieval(ConversationFixture):
     def __init__(self, settings):
         super().__init__()
         self.worker = RetrievalBackend(settings=settings)
+        self.requests = []
+        self.embeddings = []
 
     async def call(self, operation, payload, timeout):
-        if operation in self.operations:
-            self.record(operation, payload, timeout)
-            return self.worker.dispatch(operation, payload)
-        return await super().call(operation, payload, timeout)
+        if operation not in self.operations and operation != "rerank":
+            return await super().call(operation, payload, timeout)
+        self.record(operation, payload, timeout)
+        if operation == "rerank":
+            return rank_scores([1.0] * len(payload["passages"]))
+        return self.worker._exchange(operation, json.dumps(payload).encode())
 
 
-def test_second_publisher_uses_the_same_filtered_index_requests():
-    records = [
-        _record(i, name)
-        | {
-            "title": title,
-            "organization": {"title": name, "id": name, "name": name},
-        }
-        for i, (name, title) in enumerate(
-            [("bay", "Rain"), ("hill", "Rain"), ("city", "Sun")], 1
-        )
-    ]
-    built = SealedCatalogFixture(records)
-    try:
-        settings = Settings(
-            "a" * 40, built.manifest_sha256, built.path, Path("unused"), False
-        )
-        backend = RealRetrieval(settings)
-        engine = RetrievalEngine(backend, settings)
-        engine.facets.bundle = built.bundle
-        request = RetrievalRequest(
-            query="Rain", conditions={"publisher": formats(["bay"])}
-        )
-        with (
-            patch.object(index, "IndexClient", IndexServer),
-            patch.object(IndexServer, "requests", []),
-        ):
-            reply = asyncio.run(engine.search(request, "a" * 32))
-            assert len(IndexServer.requests) == 2
-        assert [op for op, _, _ in backend.calls] == [
-            "retrieve",
-            "condition_states",
-        ]
-        assert reply["facets"]["publisher"] == [{"value": "bay", "count": 1}]
-        assert reply["alternatives"]["publisher"] == ["hill"]
-    finally:
-        built.close()
+class SealedSearch(unittest.TestCase):
+    settings = Settings(
+        "a" * 40, "b" * 64, Path("catalog"), Path("key"), True, 20
+    )
 
+    def setUp(self):
+        super().setUp()
 
-class ChoiceSearchTests(ConversationHTTPCase):
+        async def in_memory(function, *args, **kwargs):
+            return function(*args, **kwargs)
+
+        self.enterContext(patch("asyncio.to_thread", in_memory))
+
     def publish(self, records, *, recipe=identity.RECIPE_VERSION):
         """Search these CKAN records from now on."""
         rows = [
@@ -160,7 +135,55 @@ class ChoiceSearchTests(ConversationHTTPCase):
             manifest_sha256=built.manifest_sha256,
         )
         self.backend = RealRetrieval(self.settings)
-        self.enterContext(patch.object(index, "IndexClient", IndexServer))
+        self.enterContext(
+            patch.object(
+                index,
+                "IndexClient",
+                partial(IndexServer, recorder=self.backend),
+            )
+        )
+        self.enterContext(
+            patch.object(index, "service_address", return_value="")
+        )
+        self.engine = ConversationEngine(self.settings, self.backend)
+        self.engine.search.facets.bundle = built.bundle
+        self.requests = self.backend.requests
+        self.addCleanup(index.area_members.cache_clear)
+
+
+class AlternativeTests(SealedSearch):
+    def test_a_second_publisher_costs_no_further_index_request(self):
+        def dataset(name, title):
+            return {
+                "title": title,
+                "organization": {"title": name, "id": name, "name": name},
+            }
+
+        self.publish(
+            {
+                "one": dataset("bay", "Rain"),
+                "two": dataset("hill", "Rain"),
+                "three": dataset("city", "Sun"),
+            }
+        )
+        request = RetrievalRequest(
+            query="Rain", conditions={"publisher": formats(["bay"])}
+        )
+        reply = asyncio.run(self.engine.search.search(request, "a" * 32))
+        self.assertEqual(2, len(self.requests))
+        operations = [op for op, _, _ in self.backend.calls]
+        self.assertEqual(
+            ["retrieve", "condition_states", "rerank"], operations
+        )
+        self.assertEqual(
+            [{"value": "bay", "count": 1}], reply["facets"]["publisher"]
+        )
+        self.assertEqual(["hill"], reply["alternatives"]["publisher"])
+
+
+class ChoiceSearchTests(SealedSearch, ConversationHTTPCase):
+    def publish(self, records, *, recipe=identity.RECIPE_VERSION):
+        super().publish(records, recipe=recipe)
         # The labels of the catalog are loaded here.
         self.client = self.facet_test_client()
 
@@ -365,26 +388,99 @@ class ChoiceSearchTests(ConversationHTTPCase):
                 )
 
 
-class FilterSuggestionTests(unittest.TestCase):
-    def publish(self, records):
-        built = SealedCatalogFixture(
-            _record(number, name) | record
-            for number, (name, record) in enumerate(records.items(), 1)
-        )
-        self.addCleanup(built.close)
-        settings = Settings(
-            "a" * 40, built.manifest_sha256, built.path, Path("key"), True, 20
-        )
-        self.backend = RealRetrieval(settings)
-        self.engine = ConversationEngine(settings, self.backend)
-        self.enterContext(patch.object(index, "IndexClient", IndexServer))
+MAP = "bbox:121.0000000,24.0000000,122.0000000,25.0000000"
 
-        async def in_memory(function, *args, **kwargs):
-            return function(*args, **kwargs)
 
-        self.enterContext(patch("asyncio.to_thread", in_memory))
-        self.requests = []
-        self.enterContext(patch.object(IndexServer, "requests", self.requests))
+class FilterSuggestionTests(SealedSearch):
+    def test_each_condition_only_removes_proven_misses_before_ranking(self):
+        inside = {
+            "start_time": "2020",
+            "end_time": "2020",
+            "spatial": {"type": "Point", "coordinates": [121.5, 24.5]},
+            "language": ["eng"],
+        }
+        self.publish(
+            {
+                "first": inside,
+                "outside": {
+                    "start_time": "2017",
+                    "end_time": "2017",
+                    "spatial": {"type": "Point", "coordinates": [130, 24.5]},
+                    "language": ["zho"],
+                    "organization": {
+                        "id": "bay",
+                        "name": "bay",
+                        "title": "Bay",
+                    },
+                    "license_id": "cc-zero",
+                    "license_title": "CC0",
+                    "resources": [
+                        {"format": "PDF", "url": "https://example.org/a.pdf"}
+                    ],
+                },
+                "second": inside,
+                "unknown": {
+                    "organization": None,
+                    "license_id": "notspecified",
+                    "license_title": "",
+                    "resources": [{"name": "readings", "format": ""}],
+                },
+            }
+        )
+        ranker = self.engine.search.reranker
+        with patch.object(
+            ranker, "rerank_candidates", wraps=ranker.rerank_candidates
+        ) as rank:
+            state = {"topic": "water"}
+            baseline = self.search(state)["cards"]
+            keys = [card["dataset_id"] for card in baseline]
+            self.assertEqual([_record(n, "")["id"] for n in range(1, 5)], keys)
+            # The last record has no publisher and is known to have no
+            # downloadable file. Its other facts are unconfirmed.
+            for field, value, last in (
+                ("formats", formats(["CSV"]), "unknown"),
+                ("time", {"start": "2020", "end": "2020"}, "unknown"),
+                ("place", MAP, "unknown"),
+                ("publisher", formats(["研究室"]), "outside"),
+                ("licence", formats(["cc-by"]), "unknown"),
+                ("language", formats(["eng"]), "unknown"),
+                ("file_access", formats(["none"]), "match"),
+            ):
+                with self.subTest(field):
+                    self.requests.clear()
+                    cards = self.search({**state, field: value})["cards"]
+                    if field == "place":
+                        lookups = [
+                            b for b in self.requests if b["_source"] is False
+                        ]
+                        self.assertEqual(1, len(lookups))
+                    expected = [keys[0], keys[2]]
+                    statuses = ["match", "match"]
+                    if last != "outside":
+                        expected.append(keys[3])
+                        statuses.append(last)
+                    rows = rank.call_args.args[1].rows
+                    # Map recall reads the unlocated rows first, then the
+                    # in-area list. Both lists preserve their own order.
+                    before_rank = (
+                        expected[-1:] + expected[:-1]
+                        if field == "place"
+                        else expected
+                    )
+                    self.assertEqual(
+                        before_rank, [r["dataset_id"] for r in rows]
+                    )
+                    self.assertEqual(
+                        expected, [c["dataset_id"] for c in cards]
+                    )
+                    self.assertEqual(
+                        statuses,
+                        [card["condition_status"] for card in cards],
+                    )
+                    self.assertEqual(
+                        [{field: c["condition_status"]} for c in cards],
+                        [c["condition_parts"] for c in cards],
+                    )
 
     def search(self, state, **kwargs):
         request = ConditionEditRequest(

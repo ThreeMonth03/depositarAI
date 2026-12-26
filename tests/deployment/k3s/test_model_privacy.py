@@ -33,7 +33,6 @@ from depositarai.website_backend.visitor_data import (
 from tests.api.conversation.agents.test_answer import DONE, Site
 from tests.api.conversation.test_catalog_counts import in_memory
 from tests.api.conversation.test_conversation_backend import OurModel
-from tests.api.conversation.test_conversation_retrieval import RecordingIndex
 from tests.api.conversation.test_file_quotes import PONDS, entry
 from tests.api.shared.test_model_service import completion
 from tests.catalog.test_verify_projection import make_bundle
@@ -165,14 +164,13 @@ INDEX = index.IndexClient
 
 
 def fixture_index(bundle, _excluded, models):
-    client = RecordingIndex(list(bundle.documents))
+    client = INDEX.__new__(INDEX)
+    client.by_id = bundle.by_id
     client.excluded = _excluded
     client.bundle = bundle
     client.embedding_transport = models
     client.retrieve = lambda *_args: [(PONDS, 1.0)]
     client._recall = lambda *_args, **_kwargs: []
-    client.embed = INDEX.embed.__get__(client)
-    client.json_request = INDEX.json_request
     return client
 
 

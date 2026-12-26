@@ -107,6 +107,27 @@ def test_one_more_choice_filters_without_a_new_index(
 
     assert left_out(include=["radar"]) == {"other"}
     assert left_out(exclude=["radar"]) == {"declared", "derived"}
+    # The site's choice has no dedicated index field. The ID exclusion
+    # and the independent verification must agree before ranking.
+    verification = invented("depositarai.api.retrieval.retrieval_backend")
+    with mock.patch.object(
+        verification, "sealed_bundle", return_value=catalog
+    ):
+        before = list(rows)
+        conditions = {"sensor": formats(["radar"])}
+        excluded = search.outside_choices(
+            catalog, search.validate_conditions(conditions)
+        )
+        kept = [key for key in before if key not in excluded]
+        checked = verification._condition_states(
+            {"ids": kept, "conditions": conditions}, None
+        )
+    assert kept == ["declared", "derived", "without"]
+    assert checked["states"] == {
+        "declared": "match",
+        "derived": "match",
+        "without": "unknown",
+    }
 
 
 def test_a_publisher_link_must_name_one_organization():
