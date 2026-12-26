@@ -45,18 +45,53 @@ class ShortScanTests(unittest.TestCase):
         ):
             fetch = pace.return_value.fetch
             fetch.side_effect = [visibility.PRIVATE, visibility.NOT_FOUND]
-            self.assertTrue(difference._confirmed_missing({"a", "b"}, 1))
+            self.assertEqual(
+                {"a": visibility.PRIVATE, "b": visibility.NOT_FOUND},
+                difference._confirmed_missing({"a", "b"}, 1),
+            )
             self.assertFalse(difference._confirmed_missing({"a", "b", "c"}, 1))
             fetch.side_effect = [visibility.PUBLIC, True, visibility.UNKNOWN]
             self.assertFalse(difference._confirmed_missing({"a", "b"}, 1))
             fetch.side_effect = [visibility.PUBLIC, True]
-            self.assertTrue(difference._confirmed_missing({"a"}, 1))
+            self.assertEqual({}, difference._confirmed_missing({"a"}, 1))
             fetch.side_effect = [visibility.UNKNOWN, True]
             self.assertFalse(difference._confirmed_missing({"a"}, 1))
             self.assertEqual(8, fetch.call_count)
             with patch.object(ckan, "SITE", SimpleNamespace(filter="")):
                 fetch.side_effect = [visibility.PUBLIC]
                 self.assertFalse(difference._confirmed_missing({"a"}, 1))
+
+    def test_two_hundred_changes_and_one_confirmed_removal(self):
+        diff = {
+            "status": "review_required",
+            "added": [],
+            "changed": [
+                {"dataset_id": str(i), "after_state": "a" * 64}
+                for i in range(200)
+            ],
+            "missing": ["gone"],
+            "review_reasons": [],
+        }
+        with (
+            patch.object(difference, "accepted", return_value=set()),
+            patch.object(
+                difference, "_listed", return_value=({}, eligibility.EMPTY)
+            ),
+            patch.object(difference.transport, "Pace") as pace,
+            patch.object(watchdog, "publish_missing") as publish,
+        ):
+            pace.return_value.fetch.return_value = visibility.NOT_FOUND
+            result = difference.review(
+                SimpleNamespace(deadline=1),
+                {"root": "fixture"},
+                {},
+                diff,
+                None,
+            )
+            self.assertEqual("changed", result["status"])
+            self.assertEqual(
+                {"gone": visibility.NOT_FOUND}, publish.call_args.args[-1]
+            )
 
     def test_an_approval_cannot_confirm_an_absence(self):
         diff = {
@@ -69,9 +104,11 @@ class ShortScanTests(unittest.TestCase):
         cluster = SimpleNamespace(deadline=1)
         with (
             patch.object(difference, "accepted", return_value={("a", None)}),
-            patch.object(difference, "confirmed_gone", return_value=set()),
             patch.object(
-                difference, "_confirmed_missing", return_value=False
+                difference, "_listed", return_value=({}, eligibility.EMPTY)
+            ),
+            patch.object(
+                difference, "_confirmed_missing", return_value=None
             ) as confirm,
         ):
             result = difference.review(
@@ -90,7 +127,17 @@ class ShortScanTests(unittest.TestCase):
         }
         with (
             patch.object(difference, "accepted", return_value=set()),
-            patch.object(difference, "confirmed_gone", return_value={"a"}),
+            patch.object(
+                difference,
+                "_listed",
+                return_value=(
+                    {},
+                    SimpleNamespace(
+                        ids={"a"},
+                        datasets={"a": {"evidence": visibility.PRIVATE}},
+                    ),
+                ),
+            ),
             patch.object(difference, "_confirmed_missing") as confirm,
         ):
             cluster = SimpleNamespace(deadline=1)

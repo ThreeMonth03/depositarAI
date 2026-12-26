@@ -192,6 +192,8 @@ class RefreshFixture(unittest.TestCase):
         self.scale_error = None
         self.users = {}
         self.withdrawn = {}
+        self.withdrawal_data = {}
+        self.withdrawal_version = 1
         self.probes = []
         self.patches = []
         self.embedding_inputs = []
@@ -348,7 +350,9 @@ class RefreshFixture(unittest.TestCase):
             method, path, payload, ndjson=ndjson
         )
 
-    def kube_call(self, verb, kind, *args, **_):
+    def kube_call(self, verb, kind, *args, **options):
+        if kind == "configmap" and args[0] == "eligibility-fixture":
+            return self.withdrawal_map(verb, options.get("body", []))
         if verb == "rollout":
             self.assertEqual("status", kind)
             self.assertNotEqual(
@@ -404,12 +408,38 @@ class RefreshFixture(unittest.TestCase):
             return {"items": self.standby_pods(record.name(slot))}
         if args[0] == "filtered-embedding":
             return self.deployment("seed")
-        if args[0] == "eligibility-fixture":
-            listed = eligibility.encode(1, self.withdrawn).decode()
-            return {"data": {eligibility.FILE_NAME: listed}}
         if "--ignore-not-found" in args:
             return self.standbys.get(args[0])
         return json.loads(json.dumps(self.standbys[args[0]]))
+
+    def withdrawal_map(self, verb, patch):
+        listed = eligibility.encode(self.withdrawal_version, self.withdrawn)
+        config = {
+            "metadata": {
+                "name": "eligibility-fixture",
+                "uid": "fixture",
+                "resourceVersion": str(self.withdrawal_version),
+            },
+            "data": {
+                **self.withdrawal_data,
+                eligibility.FILE_NAME: listed.decode(),
+            },
+        }
+        if verb == "get":
+            return config
+        self.assertEqual("patch", verb)
+        for change in patch:
+            _, section, key = change["path"].split("/")
+            if change["op"] == "test":
+                self.assertEqual(config[section][key], change["value"])
+            else:
+                config[section][key] = change["value"]
+        data = config["data"]
+        saved = eligibility.parse(data.pop(eligibility.FILE_NAME).encode())
+        self.withdrawn = {k: dict(v) for k, v in saved.datasets.items()}
+        self.withdrawal_version = saved.version
+        self.withdrawal_data = data
+        return config
 
     def target(self, slot):
         self.assertEqual(1, self.replicas[slot])
@@ -1187,6 +1217,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("paused", result["status"])
         self.assertEqual("refresh_unconfirmed_missing", result["reason"])
         self.assertEqual(missing, lookup.call_args.args[0])
+        self.assertFalse(self.withdrawn)
         self.assertFalse(self.patches)
 
     def test_short_scans_keep_public_datasets_until_confirmed(self):
@@ -1237,6 +1268,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("paused", self.run_window()["status"])
         query.return_value = {"count": 0, "results": []}
         self.assertEqual("refreshed", self.run_window(16)["status"])
+        self.assertFalse(self.withdrawn)
         params = parse_qs(urlsplit(query.call_args.args[0].full_url).query)
         self.assertEqual(
             [f"organization:parks AND id:{missing['id']}"], params["fq"]
@@ -1255,14 +1287,9 @@ class RefreshTests(RefreshFixture):
     def check_public(self):
         names = {row["name"] for row in self.rows}
 
-        def publish(_cluster, _map, _previous, datasets, **_options):
-            self.withdrawn = datasets
-            return {"count": len(datasets)}
-
         with (
             patch.object(watchdog, "time", self.time),
             patch.object(watchdog.withdrawals, "time", self.time),
-            patch.object(watchdog, "publish", side_effect=publish),
             patch.object(visibility, "public_names", return_value=names),
             patch.object(visibility, "dataset_state", return_value="public"),
         ):
@@ -1283,6 +1310,58 @@ class RefreshTests(RefreshFixture):
             "evidence": "private",
             "observed_at": "2026-12-15T18:00:00Z",
         }
+
+    def test_night_hour_and_return_keep_a_private_dataset_hidden(self):
+        self.set_window()
+        key = self.rows.pop()["id"]
+        lookup = self.use_patch(
+            visibility, "dataset_state", return_value=visibility.PRIVATE
+        )
+        self.assertFalse(self.withdrawn)
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        self.assertEqual(key, lookup.call_args.args[0])
+        self.assertNotIn(key, self.downloaded())
+        self.assertEqual("checked", self.check_public()["status"])
+        self.assertEqual(
+            "restored", self.run_cli("--use-previous")[1]["status"]
+        )
+        self.assertNotIn(key, self.downloaded())
+        self.assertEqual("private", self.withdrawn[key]["evidence"])
+
+    def test_failed_withdrawal_stops_before_switching(self):
+        self.set_window()
+        self.rows.pop()
+        self.use_patch(
+            visibility, "dataset_state", return_value=visibility.NOT_FOUND
+        )
+        with patch.object(watchdog, "publish", side_effect=OSError):
+            self.assertEqual("failed", self.run_cli()[1]["status"])
+        self.assertEqual("seed", self.routed)
+        self.assertFalse(self.patches)
+
+    def test_resume_and_repeat_keep_the_first_withdrawal(self):
+        self.set_window()
+        removed, manual = (self.rows.pop()["id"] for _ in range(2))
+        self.withdrawn[manual] = {
+            "evidence": "manual",
+            "observed_at": "2026-12-15T18:00:00Z",
+        }
+        self.withdrawal_data[eligibility.CHECKED_AT] = "1"
+        lookup = self.use_patch(
+            visibility, "dataset_state", return_value=visibility.NOT_FOUND
+        )
+        with patch.object(prepare, "build_candidate", side_effect=OSError):
+            self.assertEqual("failed", self.run_cli()[1]["status"])
+        self.assertEqual("seed", self.routed)
+        self.assertEqual("manual", self.withdrawn[manual]["evidence"])
+        self.assertEqual("not_found", self.withdrawn[removed]["evidence"])
+        self.assertEqual("1", self.withdrawal_data[eligibility.CHECKED_AT])
+        self.assertEqual("resumed", self.run_cli("--resume")[1]["status"])
+        self.set_window(16)
+        self.assertEqual("refreshed", self.run_cli()[1]["status"])
+        self.assertEqual(2, self.withdrawal_version)
+        self.assertEqual(3, lookup.call_count)
+        self.assertNotIn(removed, self.downloaded())
 
     def test_return_to_previous_cannot_show_withdrawn_text(self):
         self.withdraw_first()

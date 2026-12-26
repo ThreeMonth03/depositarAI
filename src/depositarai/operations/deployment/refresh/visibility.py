@@ -233,6 +233,33 @@ def publish(
     return value.report()
 
 
+def publish_missing(
+    cluster: refresh_cluster.Cluster,
+    root: Path | str,
+    configmap: Mapping[str, Any],
+    previous: eligibility.Withdrawals,
+    confirmed: Mapping[str, str],
+):
+    """Hide new withdrawals before the incumbent can become a standby."""
+    new = confirmed.keys() - previous.ids
+    if not new:
+        return
+    data = configmap["data"]
+    datasets = dict(_last_observations(previous, data).datasets)
+    now = withdrawals.observed_at(time.time())
+    for key in new:
+        datasets[key] = {"evidence": confirmed[key], "observed_at": now}
+    refresh_export.offered(root).unlink(missing_ok=True)
+    publish(
+        cluster,
+        configmap,
+        previous,
+        datasets,
+        checked_at=None,
+        waiting=withdrawal_status.waiting_ids(previous, data),
+    )
+
+
 def _check(
     catalog: Mapping[str, str],
     previous: eligibility.Withdrawals,
