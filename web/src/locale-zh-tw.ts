@@ -643,6 +643,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   feedbackReported: "已回報",
   feedbackIrrelevant: "回報不相關",
   mapBox: "地圖框選",
+  boxChange: (label: string, bounds: string) => `${label}（${bounds}）`,
   mapBoxLongitudeRange: "西界經度和東界經度須介於 −180° 與 180°。",
   mapBoxLatitudeRange: "南界緯度和北界緯度須介於 −90° 與 90°。",
   mapBoxLongitudeOrder: "西界經度須小於東界經度，範圍不可跨越換日線。",

@@ -244,6 +244,9 @@ test("preview removing and restoring the same box before each search", async ({
   await expect(
     latest(page).getByRole("link", { name: "臺北土壤樣本" }),
   ).toBeVisible();
+  await expect(page.locator(".message.user").last()).toContainText(
+    "移除條件：地圖框選",
+  );
   expect(requests[0]).toMatchObject({
     edit: { op: "remove", id: expect.any(String) },
   });

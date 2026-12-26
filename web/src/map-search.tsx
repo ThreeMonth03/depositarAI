@@ -7,8 +7,10 @@ import type { Bounds } from "./map-area";
 import {
   areaLabel,
   areas,
+  boxCoordinates,
   boxIssue,
   boxKey,
+  coordinates,
   isMapArea,
   MAX_BOX_DEGREES,
 } from "./map-area";
@@ -27,7 +29,6 @@ function MissingMap({ onReady }: { onReady: (status: "error") => void }) {
 }
 
 const counties = Object.entries(areas).filter(([code]) => code.length === 5);
-const coordinates = ["west", "south", "east", "north"] as const;
 
 function MapViewport({
   message,

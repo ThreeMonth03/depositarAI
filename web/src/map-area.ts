@@ -3,6 +3,19 @@ import areaData from "./generated/map-areas.json" with { type: "json" };
 import type { Messages } from "./locale-zh-tw";
 import { regionLabel } from "./search/notices";
 
+export const coordinates = ["west", "south", "east", "north"] as const;
+
+export function boxCoordinates(area: string, messages: Messages) {
+  return area
+    .slice(5)
+    .split(",")
+    .map((value, index) => {
+      const label = messages.mapCoordinates[coordinates[index]];
+      return `${label} ${String(Number(value))}`;
+    })
+    .join(" · ");
+}
+
 export type Bounds = [west: number, south: number, east: number, north: number];
 
 export const areas: Record<string, { name: string; neighbors: string[] }> =

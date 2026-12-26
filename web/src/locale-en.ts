@@ -712,6 +712,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   feedbackReported: "Reported",
   feedbackIrrelevant: "Report as not relevant",
   mapBox: "Map selection",
+  boxChange: (label, bounds) => `${label} (${bounds})`,
   mapBoxLongitudeRange:
     "West and east longitudes must be between −180° and 180°.",
   mapBoxLatitudeRange:

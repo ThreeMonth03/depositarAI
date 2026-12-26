@@ -6,6 +6,8 @@ import type {
   PublicConditionSet,
 } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
+import { getLocale, setLocale } from "../src/locale";
+import { conditionChanges } from "../src/result-conditions";
 import {
   fixture,
   reply as sendReply,
@@ -92,6 +94,36 @@ test("the announcement includes each refused place exclusion once", async ({
     "Found 2 strong matches. Not applied: exclude Taipei.",
   );
   await expect(page.locator(".place-exclusion-notice")).toHaveCount(1);
+});
+
+test("replacing a box distinguishes both sets of coordinates", async () => {
+  const previous = getLocale();
+  const result = results();
+  result.changes = {
+    removed: {
+      ...NONE,
+      place: "bbox:120.0000000,23.0000000,121.0000000,24.0000000",
+    },
+    added: {
+      ...NONE,
+      place: "bbox:121.0000000,24.0000000,122.0000000,25.0000000",
+    },
+    kept: NONE,
+  };
+  try {
+    await setLocale("en");
+    expect(conditionChanges(result)).toContain(
+      "Added: Map selection (West longitude 121",
+    );
+    expect(conditionChanges(result)).toContain(
+      "Removed: Map selection (West longitude 120",
+    );
+    await setLocale("zh-TW");
+    expect(conditionChanges(result)).toContain("新增：地圖框選（西界經度 121");
+    expect(conditionChanges(result)).toContain("移除：地圖框選（西界經度 120");
+  } finally {
+    await setLocale(previous);
+  }
 });
 
 test("the count, omitted filter and map coverage share one announcement", async ({

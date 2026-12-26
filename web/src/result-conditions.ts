@@ -14,7 +14,7 @@ import type {
 import { catalogFields } from "./api/endpoints";
 import type { ConditionChip } from "./condition-editor";
 import { getLocale, getMessages } from "./locale";
-import { areaLabel, isAreaPreference } from "./map-area";
+import { areaLabel, boxCoordinates, isAreaPreference } from "./map-area";
 
 const languageNames = new Map<string, Intl.DisplayNames>();
 
@@ -444,13 +444,17 @@ const MAX_NAMED_CONDITIONS = 4;
 function conditionNames(
   conditions: ConditionSet,
   missing: SearchConditionChip[] = [],
+  showBounds = false,
 ): string[] {
   const m = getMessages();
   const lunar = conditions.unapplied_time;
   return [
     ...conditionChips(conditions).map((chip) => {
       const omitted = missing.find(({ group }) => group === chip.group);
-      return (omitted ?? chip).label();
+      const label = (omitted ?? chip).label();
+      if (showBounds && chip.group === "place")
+        return m.boxChange(label, boxCoordinates(chip.value, m));
+      return label;
     }),
     ...(lunar ? [m.searchedAsText(lunar.text)] : []),
   ];
@@ -469,8 +473,11 @@ export function conditionChanges(result: TurnResult): string {
   if (!changes) return "";
   const m = getMessages();
   const missing = unappliedChips(result);
-  const added = conditionNames(changes.added, missing);
-  const removed = conditionNames(changes.removed);
+  const replacedBox = [changes.added, changes.removed].every(({ place }) =>
+    place?.startsWith("bbox:"),
+  );
+  const added = conditionNames(changes.added, missing, replacedBox);
+  const removed = conditionNames(changes.removed, [], replacedBox);
   const kept = conditionNames(changes.kept, missing);
   // The condition row has every condition, except for the removed ones.
   if (!added.length && !removed.length) {

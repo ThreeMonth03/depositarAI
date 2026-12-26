@@ -11,6 +11,7 @@ import { catalogFields, commonFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
 import type { LocalizedText } from "./locale";
 import { localize, useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
 import MapSearch from "./map-search";
 import { valueLabel } from "./result-conditions";
 
@@ -555,11 +556,22 @@ export function ConditionToolbar({
           ? { op: "update", id: editor.id, value }
           : { op: "add", value };
     if (!edit) return;
-    const applied = await onEdit(edit, editorLabel(editor));
+    const label = submissionLabel(editor, value);
+    const applied = await onEdit(edit, label);
     if (applied !== false && form.current === submittedForm) close();
   }
 
-  function editorLabel(target: Editor): LocalizedText {
+  function submissionLabel(target: Editor, value: Draft): LocalizedText {
+    if (
+      value === "remove" &&
+      target.group === "place" &&
+      state.place?.startsWith("bbox:")
+    )
+      return (messages) => messages.removeCondition(messages.mapBox);
+    return editorLabel(target);
+  }
+
+  function editorLabel(target: Editor): (messages: Messages) => string {
     if (target.source === "chip") {
       const label = chips.find(
         (chip) => chip.group === target.group && chip.id === target.id,
