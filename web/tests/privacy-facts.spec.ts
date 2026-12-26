@@ -372,7 +372,7 @@ for (const locale of locales) {
           }
         : {
             "originals-kept": "保存提問的原文，不會遮蔽任何內容",
-            "masked-and-original-kept": "保存提問的原文",
+            "masked-and-original-kept": "提問遮蔽前的原文也會保存",
             "records-can-lead-to-address": "可以透過連線紀錄查到 IP 位址",
             "address-kept": "可以查出某次搜尋來自哪個 IP 位址",
             "logs-without-questions": "不包含完整網址、提問和 Cookie",
