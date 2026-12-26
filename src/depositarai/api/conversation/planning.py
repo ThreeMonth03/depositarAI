@@ -90,6 +90,7 @@ class PlanUnavailableError(Exception):
 
 
 class PlannerRetry(StrEnum):
+    POSSIBLE_SEARCH = "place and period without a subject"
     UNREADABLE = "unreadable reply"
     NO_CHANGE = "refinement without a change"
     FOREIGN_TOPIC = "topic from elsewhere"
@@ -106,6 +107,8 @@ class _Try:
 
 
 def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
+    if doubt == PlannerRetry.POSSIBLE_SEARCH:
+        return _Try(titles)
     if doubt == PlannerRetry.NO_CHANGE:
         return _Try(titles, note="unchanged")
     if doubt == PlannerRetry.UNREADABLE:
@@ -126,6 +129,8 @@ def _doubt(
     """Return why a reply isn't used at once, or nothing."""
     if reply.foreign_topic:
         return PlannerRetry.FOREIGN_TOPIC
+    if reply.reread:
+        return PlannerRetry.POSSIBLE_SEARCH
     # Only the message can get itself refused, not a title.
     if reply.kind == "unsafe" and any(asked.shown.values()):
         return PlannerRetry.REFUSED_WITH_TITLES
@@ -143,7 +148,10 @@ def _spare(reply: Reply | None, doubt: str, asked: _Try):
 
     A title may have steered its kind and its roles as well as its topic.
     """
-    harmless = doubt == PlannerRetry.NO_CHANGE or not any(asked.shown.values())
+    harmless = doubt in {
+        PlannerRetry.NO_CHANGE,
+        PlannerRetry.POSSIBLE_SEARCH,
+    } or not any(asked.shown.values())
     return reply if harmless else None
 
 
@@ -303,7 +311,7 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                 if not spare:
                     raise
                 return spare
-            if reply and not doubt:
+            if reply and (not doubt or doubt == PlannerRetry.POSSIBLE_SEARCH):
                 return reply
             spare = spare or _spare(reply, doubt, second)
         if spare:

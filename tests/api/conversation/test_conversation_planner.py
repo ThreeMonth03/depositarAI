@@ -320,6 +320,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 "kind": "record_question",
                 "roles": {"1": "include", "2": "include"},
             },
+            {
+                "kind": "new_search",
+                "topic": "橋梁",
+                "roles": {"1": "include", "2": "include"},
+            },
             shown=(CENSUS, "水鳥分布"),
             earlier_topics=["降雨"],
         )
@@ -768,6 +773,97 @@ class PlanningBoundaryTests(unittest.TestCase):
         )
         self.backend = ConversationFixture()
         self.engine = ConversationEngine(self.settings, self.backend)
+
+    def scripted_turn(self, query, *plans):
+        from .test_catalog_counts import in_memory
+
+        request = TurnRequest(query=query, context=CLOCK, state=WATERBIRDS)
+        shown = [
+            ShownRecord(rank=1, dataset_id=IDS[0], title=CENSUS),
+            ShownRecord(rank=2, dataset_id=IDS[1], title="水鳥"),
+        ]
+        call, left = self.backend.call, list(plans)
+
+        async def answer(operation, payload, timeout):
+            if operation == "conversation_plan":
+                self.backend.plan = left.pop(0)
+            return await call(operation, payload, timeout)
+
+        with (
+            patch("asyncio.to_thread", in_memory),
+            patch(SHOWN_RECORDS, return_value=shown),
+            patch.object(self.backend, "call", answer),
+            patch(
+                "depositarai.api.conversation.file_quotes.answer",
+                return_value=None,
+            ),
+        ):
+            result = asyncio.run(self.engine.turn(request, "test"))
+        self.assertEqual([], left)
+        return result
+
+    @patch.object(FacetLabels, "supports_place", True)
+    def test_a_correction_keeps_the_subject_and_format(self):
+        for query in (
+            "剛剛說錯了，是台北市2020年",
+            "Sorry, Taipei 2020",
+            "改成台北市2020年的，謝謝你",
+            "narrow it down to Taipei in 2020",
+        ):
+            with self.subTest(query=query):
+                plan = {
+                    "kind": "refine",
+                    "roles": {"1": "include", "2": "include"},
+                }
+                result = self.scripted_turn(query, plan, plan)
+                state = result.state.model_dump()
+                self.assertEqual("水鳥", state["topic"])
+                self.assertEqual(["CSV"], state["formats"]["include"])
+                self.assertEqual("2020", state["time"]["start"])
+                self.assertTrue(state["place"].endswith(":63000"))
+
+    def test_a_question_about_a_record_stays_a_question(self):
+        plan = {
+            "kind": "record_question",
+            "roles": {"1": "include", "2": "include"},
+        }
+        first = {**plan, "kind": "refine"}
+        result = self.scripted_turn("哪一筆有台北市2020年的資料", first, plan)
+        self.assertIsNone(result.search)
+        self.assertEqual("水鳥", result.state.model_dump()["topic"])
+        self.assertEqual(
+            ["CSV"], result.state.model_dump()["formats"]["include"]
+        )
+        self.assertEqual("ask_about_identified_record", result.plan.action)
+
+    @patch.object(FacetLabels, "supports_place", True)
+    def test_a_failed_reread_keeps_the_first_correction(self):
+        plan = {"kind": "refine", "roles": {"1": "include", "2": "include"}}
+        result = self.scripted_turn(
+            "Sorry, Taipei 2020", plan, {"error": "planner_incomplete"}
+        )
+        self.assertEqual("水鳥", result.state.topic)
+        self.assertEqual(["CSV"], result.state.formats.include)
+        self.assertEqual("2020", result.state.time.start)
+
+    @patch.object(FacetLabels, "supports_place", True)
+    def test_open_periods_get_a_second_read(self):
+        for query, topic in (
+            ("Tainan rain since 2014", "rain"),
+            ("臺南 2014 年以後的雨量", "雨量"),
+        ):
+            with self.subTest(query=query):
+                roles = {"1": "include", "2": "from"}
+                result = self.scripted_turn(
+                    query,
+                    {"kind": "record_question", "roles": roles},
+                    {"kind": "new_search", "roles": roles, "topic": topic},
+                )
+                state = result.state.model_dump()
+                self.assertEqual(topic, state["topic"])
+                self.assertEqual("prefer:67000", state["place"])
+                self.assertEqual({"start": "2014", "end": None}, state["time"])
+                self.assertIsNone(state["formats"])
 
     def year_change(self, query, subject, topic=None, kind="refine"):
         self.backend.calls.clear()

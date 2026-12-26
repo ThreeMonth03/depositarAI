@@ -838,17 +838,17 @@ def test_a_linked_subject_keeps_the_limits(old, query, topic, kind):
 
 
 @pytest.mark.parametrize(
-    ("kind", "topic"),
+    ("kind", "topic", "expected"),
     [
-        ("record_question", None),
-        ("record_question", "橋梁"),
-        ("clarify", None),
-        ("refine", None),
-        ("new_search", None),
-        (REPLACE, None),
+        ("record_question", None, "record_question"),
+        ("record_question", "橋梁", "record_question"),
+        ("clarify", None, "clarify"),
+        ("refine", None, "refine"),
+        ("new_search", None, "new_search"),
+        (REPLACE, None, "refine"),
     ],
 )
-def test_a_complete_question_searches_independently(kind, topic):
+def test_leftover_words_do_not_decide_the_kind(kind, topic, expected):
     query = "臺南 2021 年的橋梁資料"
     reply = replied(
         query,
@@ -858,17 +858,8 @@ def test_a_complete_question_searches_independently(kind, topic):
         record=None,
         roles=["include", "include"],
     )
-    assert reply.kind == "new_search"
-    applied = apply_roles(
-        IBIS, read_mentions(query), reply.roles, reply.topic, reply.kind
-    )
-    assert not applied.needs_topic
-    assert "橋梁" in applied.state.topic
-    assert "朱鷺" not in applied.state.topic
-    assert applied.state.place == "prefer:67000"
-    assert applied.state.time
-    assert applied.state.time.start == applied.state.time.end == "2021"
-    assert applied.state.formats is None
+    assert reply.kind == expected
+    assert reply.topic is None
 
 
 @pytest.mark.parametrize(

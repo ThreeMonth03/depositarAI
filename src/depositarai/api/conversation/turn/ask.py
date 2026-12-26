@@ -243,6 +243,8 @@ class Reply:
     # The planner's topic came from a shown title or from the planner itself.
     # The topic here is what the message says.
     foreign_topic: bool = False
+    # A place and a period can belong to a correction or a record question.
+    reread: bool = False
 
 
 Values = Sequence[str | int]
@@ -429,10 +431,11 @@ def read_reply(
     if kind in COUNT_KINDS:
         return Reply(kind, topic, roles, raw.get("record"))
     # After "Which dataset do you mean?", the winter one is no new search.
+    reread = False
     if not reading.open_question:
-        kind, topic = _question(raw, query, state, mentions)
+        kind, reread = _question(raw, query, state, mentions)
     if kind not in _SEARCHES:
-        return Reply(kind, None, roles, raw.get("record"))
+        return Reply(kind, None, roles, raw.get("record"), reread=reread)
     topic = checked_query(topic) if topic and not reading.own_topic else None
     foreign = _is_foreign(topic, query, state.topic, shown)
     if reading.own_topic or foreign:
@@ -443,7 +446,7 @@ def read_reply(
         kind = _subject_change(
             kind, topic, state.topic, query, mentions, roles
         )
-    return Reply(kind, topic, roles, raw.get("record"), foreign)
+    return Reply(kind, topic, roles, raw.get("record"), foreign, reread)
 
 
 def _question(
@@ -452,38 +455,30 @@ def _question(
     state: SearchState,
     mentions: Sequence[Mention],
 ):
-    """A subject with its own place and period can stand alone.
-
-    A missing topic mustn't turn it into a question about a shown record,
-    a browse by conditions alone or an edit of the previous subject.
-    """
     kind, topic = raw["kind"], raw["topic"]
-    if kind == "unsafe" or stated_rank(query):
-        return kind, topic
-    if kind == "record_question" and raw.get("record"):
-        return kind, topic
+    if kind == "unsafe" or raw.get("record") or stated_rank(query):
+        return kind, False
     if kind in _SEARCHES and topic:
-        return kind, topic
-    words = _words(topic or "")
-    named = words and not _new(words, _words(query))
+        return kind, False
     if _complete(query, mentions):
-        if not named:
-            topic = _own_topic(raw["roles"], query, mentions)
-        return "new_search", topic
-    if kind == "record_question" and named:
-        kind = "refine" if state.has_search else "new_search"
-    return kind, topic
+        return kind, True
+    if kind == "record_question" and topic:
+        words = _words(topic)
+        if words and not _new(words, _words(query)):
+            kind = "refine" if state.has_search else "new_search"
+    return kind, False
 
 
 def _complete(query: str, mentions: Sequence[Mention]):
-    """Require a named place, a period and words beyond the conditions.
+    """A possible independent search warrants a second read.
 
-    A catalog without area labels can still search for a place by name.
+    The words left over can be an apology or a question about a record.
     """
     fields = {
         item.field
         for item in mentions[:MAX_MENTIONS]
-        if (item.values or names_place(item)) and item.cue in {"", "only"}
+        if (item.values or names_place(item))
+        and item.cue in {"", "only", "from", "until", "start", "end"}
     }
     return {"place", "time"} <= fields and bool(own_words(query, mentions))
 
