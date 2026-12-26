@@ -93,21 +93,31 @@ def _reply(event: Mapping[str, Any], number: int, manifest: str):
         raise ValueError("trace_quality_identity_mismatch")
     version = output.pop("version")
     output["revision"] = event["identities"]["backend_revision"]
-    return {"version": version, "result": output, **_rerank_evidence(event)}
+    return {"version": version, "result": output, **_ranking_evidence(event)}
 
 
-def _rerank_evidence(event: Mapping[str, Any]):
+def _ranking_evidence(event: Mapping[str, Any]):
     stages = event["stages"]
     if stages is None:
         return {}
-    return {
-        "stages": {
-            "status": {"rerank": stages["status"]["rerank"]},
-            "rerank": [
-                {"dataset_id": row["dataset_id"]} for row in stages["rerank"]
-            ],
-        }
+
+    def ids(rows: Sequence[Mapping[str, Any]]):
+        return [{"dataset_id": row["dataset_id"]} for row in rows]
+
+    evidence: dict[str, Any] = {
+        "status": {
+            name: stages["status"][name]
+            for name in ("bm25", "vector", "rrf", "rerank")
+        },
+        "rrf": ids(stages["rrf"]),
+        "rerank": stages["rerank"],
     }
+    for branch in ("bm25", "vector"):
+        evidence[branch] = [
+            {"form": form["form"], "candidates": ids(form["candidates"])}
+            for form in stages[branch]
+        ]
+    return {"stages": evidence}
 
 
 def capture(

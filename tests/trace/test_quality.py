@@ -44,6 +44,29 @@ class QualityTests(unittest.TestCase):
             ),
         )
 
+    def test_capture_keeps_recall_and_fusion_without_recall_scores(self):
+        recorded = event(manifest=self.manifest)
+        stages = recorded["stages"]
+        stages["status"].update(
+            bm25="executed", vector="executed", rrf="executed"
+        )
+        hits = [{"dataset_id": DATASET, "score": 1.0}]
+        stages["bm25"] = [{"form": 0, "candidates": hits}]
+        stages["vector"] = [{"form": 1, "candidates": hits}]
+        stages["rrf"] = hits
+        store = TraceStore(self.base / "recall")
+        store.append(recorded)
+        store.append(event(2, manifest=self.manifest))
+        self.assertTrue(store.seal(IDENTIFIER))
+        value = self.convert(exported=store.export(IDENTIFIER))
+        row = value["cases"][0]["turns"][0]["response"]["stages"]
+        expected = [{"dataset_id": DATASET}]
+        self.assertEqual(expected, row["bm25"][0]["candidates"])
+        self.assertEqual(expected, row["vector"][0]["candidates"])
+        self.assertEqual(1, row["vector"][0]["form"])
+        self.assertEqual(expected, row["rrf"])
+        self.assertEqual(stages["rerank"], row["rerank"])
+
     def test_independent_two_turn_plan_matches_sealed_metadata(self):
         value = self.convert()
         report = evaluate(value, plan())

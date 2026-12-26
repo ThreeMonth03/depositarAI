@@ -9,6 +9,7 @@ from statistics import fmean
 from typing import Any
 
 from depositarai.api.retrieval.metadata import separate_copies
+from depositarai.api.retrieval.schemas import relevance_cutoff
 
 from .contract import bind_plan, plan_digest, review_judgments, validate_cases
 from .evaluator import check_turn, ranked_ids, relevance_prefix
@@ -24,6 +25,9 @@ class Ranking:
     visible: set[str]
     scored: bool
     reviewed: bool
+    stages: Mapping[str, Any]
+    cutoff: float | None
+    count: int | None
 
     @property
     def ids(self) -> list[str]:
@@ -67,6 +71,9 @@ def _ranking(turn: Mapping[str, Any], report: Mapping[str, Any]) -> Ranking:
         _visible(result, count),
         scored=count is not None,
         reviewed=turn.get("relevance_review") is not None,
+        stages=turn["response"].get("stages") or {},
+        cutoff=search.get("rerank_relevance_cutoff"),
+        count=count,
     )
 
 
@@ -298,6 +305,61 @@ def _question(
     }
 
 
+def _recall_loss(stages: Mapping[str, Any], key: str):
+    status = stages.get("status", {})
+    if status.get("rrf") != "executed" or "rrf" not in stages:
+        return "unknown"
+    for branch in ("bm25", "vector"):
+        for form in stages.get(branch, ()):
+            if any(row["dataset_id"] == key for row in form["candidates"]):
+                return "fusion"
+    # A skipped vector branch is normal. Failed or incomplete evidence
+    # cannot prove that no branch found the dataset.
+    if (
+        status.get("bm25") == "executed"
+        and status.get("vector") in {"executed", "skipped"}
+        and all(branch in stages for branch in ("bm25", "vector"))
+    ):
+        return "not_found"
+    return "unknown"
+
+
+def _first_loss(ranking: Ranking, key: str):
+    if key in ranking.visible:
+        return "shown"
+    if key in ranking.cards:
+        if (
+            ranking.count is not None
+            and ranking.cards.index(key) >= ranking.count
+        ):
+            return "reranking"
+        return "page"
+    stages = ranking.stages
+    if not any(row["dataset_id"] == key for row in stages.get("rrf", ())):
+        return _recall_loss(stages, key)
+    return _rank_loss(stages, key, ranking.cutoff)
+
+
+def _rank_loss(stages: Mapping[str, Any], key: str, cutoff: float | None):
+    status = stages.get("status", {}).get("rerank")
+    if status == "skipped":
+        return "page"
+    if status != "executed" or "rerank" not in stages:
+        return "unknown"
+    # The trace records all the scores, but omits the private cutoff.
+    if cutoff is None and stages["rerank"]:
+        scores = [row.get("score") for row in stages["rerank"]]
+        if all(type(score) in (int, float) for score in scores):
+            cutoff = relevance_cutoff(max(scores))
+    for row in stages["rerank"]:
+        if row["dataset_id"] == key:
+            score = row.get("score")
+            if score is not None and cutoff is not None and score < cutoff:
+                return "reranking"
+            return "page"
+    return "reranking"
+
+
 def _conversation(
     case: Mapping[str, Any],
     baseline: dict[tuple[str, int], Ranking],
@@ -322,6 +384,14 @@ def _conversation(
                 "turn": number,
                 **asdict(score),
                 **_strong_outcomes(before, after, pool),
+                "baseline_first_loss": {
+                    key: _first_loss(before, key)
+                    for key in sorted(pool.relevant)
+                },
+                "candidate_first_loss": {
+                    key: _first_loss(after, key)
+                    for key in sorted(pool.relevant)
+                },
                 "baseline_top10": _top10(
                     before.ids, pool.verdicts, totals["baseline"]
                 ),
