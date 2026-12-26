@@ -175,22 +175,6 @@ def place_spans(text: str) -> Iterable[_Hit]:
         yield start, end, kind, tuple(map(current_place_code, codes))
 
 
-def unique_parent(name: str, code: str) -> bool:
-    """Do all the entries starting with this stem belong to one township?"""
-    _, trie = _gazetteer()
-    for char in name:
-        trie = trie.get(char, {})
-    pending = [trie]
-    while pending:
-        node = pending.pop()
-        for char, child in node.items():
-            if char:
-                pending.append(child)
-            elif any(current_place_code(c) != code for c in child[1]):
-                return False
-    return bool(trie)
-
-
 def _spans(text: str, *, description: bool):
     for sentence in _SENTENCE.split(text):
         if _CONTACT.search(sentence):
