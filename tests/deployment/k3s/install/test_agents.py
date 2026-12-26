@@ -216,7 +216,7 @@ def test_only_the_named_services_can_be_reached(
         (
             lambda f: (f / "my_words.py").write_text("import httpx"),
             "agents check found",
-            "wrong: tools.place: the site has no module httpx",
+            "wrong: tools.place: imports a missing dependency httpx",
         ),
         (lambda f: f.chmod(0o777), "may change /", ""),
         (

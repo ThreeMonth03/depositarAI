@@ -272,7 +272,7 @@ def test_the_form_has_all_fields_and_no_reference():
     [
         (
             "no_such_module.Tool",
-            "tools.a: the site has no module no_such_module",
+            "tools.a: missing module no_such_module",
         ),
         (f"{HERE}.Missing", "tools.a: ImportError: .*Missing"),
         (f"{HERE}.Careful", "tools.a: .*Careful is no subclass of Tool"),

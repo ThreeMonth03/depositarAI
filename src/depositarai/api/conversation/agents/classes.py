@@ -34,8 +34,6 @@ def collect_mistakes(place: str, mistakes: list[str]):
         yield
     except (SettingsError, SetupError) as error:
         mistakes.append(f"{place}: {error}")
-    except ModuleNotFoundError as error:
-        mistakes.append(f"{place}: the site has no module {error.name}")
     except Exception as error:  # noqa: BLE001
         # The code of an operator can raise anything.
         mistakes.append(f"{place}: {type(error).__name__}: {error}")
@@ -72,12 +70,26 @@ def check_call(
         raise SettingsError(f"{call}: {error}") from None
 
 
+def _missing_import(path: str, name: str | None, piece: bool) -> str:
+    # Only the operator's command can show values from flow.yaml.
+    if piece and not _diagnostics.get():
+        return "cannot import a Piece (ModuleNotFoundError). Use module.Class"
+    if not name or not all(part.isidentifier() for part in name.split(".")):
+        return "cannot import the class. A module is missing"
+    module = path.rpartition(".")[0]
+    if name == module or module.startswith(name + "."):
+        return f"missing module {name}"
+    return f"imports a missing dependency {name}"
+
+
 def create(path: str, base: type[_Code]) -> _Code:
     """Create an object of a class in the code of the operator."""
     piece = inspect.isabstract(base)
     label = "the class" if piece else path
     try:
         found = import_string(path)
+    except ModuleNotFoundError as error:
+        raise SettingsError(_missing_import(path, error.name, piece)) from None
     except SettingsError:
         if not piece:
             raise
