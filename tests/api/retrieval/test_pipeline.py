@@ -30,6 +30,31 @@ class PipelineTests(unittest.TestCase):
                     case["expected"], [[row.id, row.score] for row in rows]
                 )
 
+    def test_translations_keep_each_leader_in_fused_order(self):
+        legs = [
+            [(str(i), 1.0) for i in range(start, start + 20)]
+            for start in range(0, 80, 20)
+        ]
+        for shared in (19, 20):
+            alternate = [
+                leg[:shared] + [(str(100 + n), 1.0)] * (20 - shared)
+                for n, leg in enumerate(legs[2:])
+            ]
+            lists = legs + alternate
+            full = pipeline._reciprocal_rank_fusion(lists, None)
+            self.assertEqual(2 * shared, [h.id for h in full].index("0"))
+            pool = pipeline._fuse(lists, 40, None)
+            self.assertEqual(40, len(pool))
+            self.assertLessEqual({"0", "20", "40", "60"}, {h.id for h in pool})
+            self.assertEqual(pool, [h for h in full if h in pool])
+            if shared == 20:
+                self.assertEqual(2, len(set(full[:40]) - set(pool)))
+
+    def test_leaders_follow_id_and_area_reservations(self):
+        lists = [[(key, 1.0) for key in "abcde"], [("f", 1.0)]]
+        pool = pipeline._fuse(lists, 3, frozenset("d"), exact_ids=("e",))
+        self.assertEqual(["a", "d", "e"], [hit.id for hit in pool])
+
     def test_exact_only_hit_reaches_reranking_in_fused_order(self):
         # Both ordinary branches agree on every hit, so an exact-only record
         # would fall past the candidate cutoff even with its own RRF vote.

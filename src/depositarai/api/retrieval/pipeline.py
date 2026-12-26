@@ -249,9 +249,8 @@ def _fuse(
     reserve_unknown: bool = False,
     exact_ids: Sequence[str] = (),
 ):
-    preserve = area_ids or exact_ids
-    ranked = _reciprocal_rank_fusion(rankings, None if preserve else top_k)
-    if not preserve:
+    ranked = _reciprocal_rank_fusion(rankings, None)
+    if len(ranked) <= top_k:
         return ranked
 
     reserved = set([hit.id for hit in ranked if hit.id in exact_ids][:top_k])
@@ -262,6 +261,13 @@ def _fuse(
         if reserve_unknown and top_k > 1:
             outside = [hit.id for hit in ranked if hit.id not in area_ids]
             reserved.update(outside[: min(reserve, top_k - len(reserved))])
+    # Repeated translations can outvote even the original first hit.
+    # A shared leader needs only one slot. Fill and emit in fused order.
+    for ranking in rankings:
+        if len(reserved) == top_k:
+            break
+        if ranking:
+            reserved.add(ranking[0][0])
     remaining = [hit.id for hit in ranked if hit.id not in reserved]
     selected = reserved.union(remaining[: top_k - len(reserved)])
     return [hit for hit in ranked if hit.id in selected]
