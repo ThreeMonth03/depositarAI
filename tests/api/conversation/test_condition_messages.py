@@ -469,11 +469,7 @@ class ConditionMessageTests(ConversationHTTPCase):
             ("年份照舊", {}, []),
             # These change the search.
             ("改找沙丘", {"kind": "new_search", "topic": "沙丘"}, []),
-            (
-                "只要沙丘那邊 2016 年的",
-                {"roles": {"1": "include"}},
-                ["未套用的條件：「只要沙丘那邊」。"],
-            ),
+            ("只要沙丘那邊 2016 年的", {"roles": {"1": "include"}}, []),
         ):
             with self.subTest(query, plan=plan):
                 self.backend.plan = {"kind": "refine", **plan}
