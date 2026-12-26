@@ -22,9 +22,10 @@ export function shortQuery(text: string) {
 // Keep the last character and all following punctuation with the citation.
 export function citationStart(text: string) {
   const parts = graphemes(text);
+  if (!parts) return text.length - (Array.from(text).at(-1)?.length ?? 0);
   let start = text.length;
   while (start > 0) {
-    const part = parts?.containing(start - 1);
+    const part = parts.containing(start - 1);
     if (!part) return 0;
     start = part.index;
     if (!/^\p{P}/u.test(part.segment)) break;

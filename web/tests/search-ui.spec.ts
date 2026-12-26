@@ -134,6 +134,25 @@ test("a citation takes the last grapheme and trailing punctuation", () => {
   expect(citationStart("…")).toBe(0);
 });
 
+test("a citation can wrap on a narrow screen without Intl.Segmenter", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.addInitScript(() => {
+    Object.defineProperty(Intl, "Segmenter", { value: undefined });
+  });
+  await previewFixture(page);
+  const text = "觀測資料".repeat(20) + "𠮷";
+  await citationFixture(page, [{ text, sources: [1] }]);
+  await page.goto("/");
+  await search(page, "颱風路徑");
+  const summary = overview(page).locator(".overview-text");
+  await expect(summary.locator(".overview-citation-tail")).toHaveText("𠮷1");
+  expect(await summary.evaluate((p) => p.scrollWidth <= p.clientWidth)).toBe(
+    true,
+  );
+});
+
 test("the citation stays with the whole last character and punctuation", async ({
   page,
 }) => {
