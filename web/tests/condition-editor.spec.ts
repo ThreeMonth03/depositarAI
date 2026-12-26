@@ -472,7 +472,7 @@ test("a different follow-up keeps the earlier search results available", async (
   await expect(cards.first()).toBeVisible();
 
   await page.getByRole("button", { name: "載入更多結果" }).click();
-  await expect(page.getByText("已載入更多結果")).toBeVisible();
+  await expect(page.getByText("已載入更多結果", { exact: true })).toBeVisible();
   await expect(summary).toHaveText(caption);
   await expect(cards.first()).toBeVisible();
 });
