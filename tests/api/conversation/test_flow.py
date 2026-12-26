@@ -263,8 +263,7 @@ def test_ordinary_search_visits_only_the_five_working_steps(monkeypatch):
 def test_main_wiring_cannot_send_ordinary_plans_to_count(tmp_path):
     plan = rows()
     plan[2]["next"] = {"judged": "agents", "refused": "end"}
-    plan[4]["next"]["planned"] = "count"
-    del plan[4]["next"]["count"]
+    plan[4]["next"] |= {"planned": "count", "count": "apply"}
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
     with pytest.raises(
         SettingsError, match=r"row 5: next\.planned.*CountCatalog"

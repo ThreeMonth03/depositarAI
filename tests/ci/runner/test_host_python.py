@@ -93,10 +93,13 @@ def host_programs():
                 re.findall(LAUNCHER + " [a-z][a-z0-9-]+", text),
             )
     # The launcher needs a command. The others have packages: shared-searches
-    # environment of its own, agents the tools of the install page, and the
-    # test of the models the Pod of the search API.
+    # environment of its own, agents the tools of the install page, the test
+    # of the models the Pod of the search API, and the comparisons of models
+    # the environment of the tests.
     others = {LAUNCHER, f"{LAUNCHER} agents", f"{LAUNCHER} shared-searches"}
     others.add("depositarai.operations.shared.check_models")
+    for name in ("model_swap", "planner_trials"):
+        others.add(f"depositarai.operations.evaluation.{name}")
     return sorted(programs - others)
 
 

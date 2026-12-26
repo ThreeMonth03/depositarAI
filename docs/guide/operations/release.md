@@ -416,12 +416,20 @@ Release the image on its own. For the answer model or reranker, record the same 
 twice on the old image and twice on the new one. Use a fresh model process and a new private file
 for each start. Keep the weights, requests, case order and settings fixed. Avoid cached replies.
 
+The two programs below need Python 3.13 and the packages of the search API. Install the packages
+once, into a new folder:
+
+```sh
+tools=/absolute/private/comparison
+bash scripts/ci/install/packages.sh "$tools" release
+```
+
 For the pinned answer model, forward the port to the model and set `SEARCH_API_ANSWER_ADDRESS`
 to it. Run this once per start, with the full image digest (64 hex digits), a unique start ID
 and one of `old1.jsonl`, `old2.jsonl`, `new1.jsonl` and `new2.jsonl`:
 
 ```sh
-PYTHONPATH=src python3 -m depositarai.operations.evaluation.planner_trials \
+PYTHONPATH=src "$tools/release/bin/python" -m depositarai.operations.evaluation.planner_trials \
   --image-digest "$digest" --start-id "$start" "$file"
 ```
 
@@ -434,7 +442,7 @@ the actual `decision`. In `ranking`, map each dataset ID to its score in `scores
 in descending score order in `order`, and the IDs shown to the visitor in order in `shown`.
 
 ```sh
-PYTHONPATH=src python3 -m depositarai.operations.evaluation.model_swap \
+PYTHONPATH=src "$tools/release/bin/python" -m depositarai.operations.evaluation.model_swap \
   old1.jsonl old2.jsonl new1.jsonl new2.jsonl
 ```
 

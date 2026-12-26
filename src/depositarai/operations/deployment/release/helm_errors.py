@@ -1,5 +1,7 @@
 """Turn Helm errors into instructions without quoting their input."""
 
+from __future__ import annotations
+
 import re
 import sys
 from collections.abc import Iterator, Mapping
