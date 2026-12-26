@@ -52,6 +52,127 @@ def paired(before, after, judgments):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_first_card_all_gains_or_all_losses(self):
+        pool = {"reed": "relevant", "moss": "irrelevant"}
+        before = capture(*(survey(["moss"], pool, n) for n in range(1, 5)))
+        after = capture(*(survey(["reed"], None, n) for n in range(1, 5)))
+        plan = plan_for(before)
+        ids = [{"case": "climate", "turn": n} for n in range(1, 5)]
+        for old, new, direction in (
+            (before, after, "gains"),
+            (after, before, "losses"),
+        ):
+            first = compare(old, new, plan)["first_card"]
+            self.assertEqual(ids, first[direction])
+            self.assertEqual(4, first["compared"])
+            self.assertEqual(0, first["unchanged"])
+            self.assertEqual(2 / 16, first["p_value"])
+
+    def test_first_card_equal_totals_hide_swaps(self):
+        pool = {"reed": "relevant", "moss": "irrelevant"}
+        before = capture(survey(["reed", "reed"], pool))
+        after = capture(survey(["moss"], None))
+        for run, ids in (
+            (before, ["moss", "reed", "moss"]),
+            (after, ["reed", "reed", "moss"]),
+        ):
+            for name, key in zip(["gain", "hit", "miss"], ids, strict=True):
+                run["cases"].append(
+                    {"id": name, "turns": [survey([key], pool)]}
+                )
+        after["cases"].reverse()
+        first = compare(before, after, plan_for(before))["first_card"]
+        self.assertEqual(4, first["compared"])
+        self.assertEqual(2, first["baseline"])
+        self.assertEqual(2, first["candidate"])
+        self.assertEqual(2, first["unchanged"])
+        self.assertEqual([{"case": "gain", "turn": 1}], first["gains"])
+        self.assertEqual([{"case": "climate", "turn": 1}], first["losses"])
+        self.assertEqual(1, first["p_value"])
+
+    def test_first_card_counts_both_tails_of_an_uneven_split(self):
+        pool = {"reed": "relevant", "moss": "irrelevant"}
+        old = ["moss", "moss", "moss", "moss", "reed"]
+        new = ["reed", "reed", "reed", "reed", "moss"]
+        before = capture(*(survey([k], pool, n) for n, k in enumerate(old, 1)))
+        after = capture(*(survey([k], None, n) for n, k in enumerate(new, 1)))
+        first = compare(before, after, plan_for(before))["first_card"]
+        self.assertEqual(2 * (1 + 5) / 32, first["p_value"])
+
+    def test_duplicate_question_cannot_vote_twice(self):
+        run = capture(survey(["reed"], {"reed": "relevant"}))
+        plan = plan_for(run)
+        run["cases"].append(run["cases"][0])
+        with self.assertRaises(ValueError):
+            compare(run, run, plan)
+
+    def test_missing_follow_up_names_the_turn(self):
+        before = capture(survey(["reed"], None), survey(["reed"], None, 2))
+        after = capture(survey(["reed"], None))
+        with self.assertRaisesRegex(ValueError, "climate.*2"):
+            compare(before, after, plan_for(before))
+
+    def test_first_card_excludes_missing_and_unjudged_answers(self):
+        pool = {"reed": "relevant", "moss": "undetermined"}
+        before = capture(
+            survey([], pool),
+            survey(["reed"], pool, 2),
+            survey(["moss"], pool, 3),
+            survey(["reed", "moss"], pool, 4),
+        )
+        after = capture(
+            survey(["reed"], None),
+            survey([], None, 2),
+            survey(["reed"], None, 3),
+            survey(["reed"], None, 4),
+        )
+        first = compare(before, after, plan_for(before))["first_card"]
+        self.assertEqual(
+            [{"case": "climate", "turn": 1}], first["missing_baseline"]
+        )
+        self.assertEqual(
+            [{"case": "climate", "turn": 2}], first["missing_candidate"]
+        )
+        self.assertEqual([{"case": "climate", "turn": 3}], first["unknown"])
+        self.assertEqual(1, first["compared"])
+        self.assertEqual(1, first["unchanged"])
+        self.assertEqual(1, first["p_value"])
+
+    def test_first_card_skips_questions_without_a_right_dataset(self):
+        first = paired(["moss"], ["moss"], {"moss": "irrelevant"})[
+            "first_card"
+        ]
+        self.assertEqual(0, first["compared"])
+        self.assertEqual(0, first["unchanged"])
+
+    def test_cli_names_different_questions_without_printing_queries(self):
+        before = capture(survey(["reed"], {"reed": "relevant"}))
+        after = capture(survey(["moss"], {"moss": "irrelevant"}))
+        after["cases"][0]["id"] = "pond"
+        with tempfile.TemporaryDirectory() as directory:
+            args = []
+            for option, value in (
+                ("--plan", plan_for(before)),
+                ("--input", before),
+                ("--compare", after),
+            ):
+                path = Path(directory) / option
+                path.write_text(json.dumps(value))
+                args.extend([option, str(path)])
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(2, quality.main(args))
+        report = json.loads(output.getvalue())
+        self.assertEqual("invalid_input", report["status"])
+        self.assertEqual(
+            [{"case": "pond", "turn": 1}], report["missing_baseline"]
+        )
+        self.assertEqual(
+            [{"case": "climate", "turn": 1}], report["missing_candidate"]
+        )
+        self.assertNotIn("找氣候資料", output.getvalue())
+        self.assertNotIn("first_card", report)
+
     def test_first_loss_of_each_answer_on_both_sides(self):
         keys = ["miss", "fusion", "weak", "page", "shown"]
         before = survey(
@@ -414,6 +535,10 @@ class ComparisonTests(unittest.TestCase):
                 report = json.loads(output.getvalue())
                 self.assertEqual("compared", report["status"])
                 self.assertEqual(verdict, report["verdict"])
+                first_card = report["first_card"]
+                self.assertEqual(1, first_card["baseline"])
+                self.assertEqual(1 - code, first_card["candidate"])
+                self.assertEqual(code, len(first_card["losses"]))
                 losses = report["cases"][0]["turns"][0]["baseline_first_loss"]
                 expected = {sha256(b"reed").hexdigest(): "shown"}
                 self.assertEqual(expected, losses)
@@ -447,3 +572,8 @@ class ComparisonTests(unittest.TestCase):
                     self.assertEqual(code, quality.main(args))
                 self.assertNotIn("reed", output.getvalue())
                 self.assertNotIn("different", output.getvalue())
+                if value["cases"][0]["turns"][0]["query"] == "different":
+                    self.assertEqual(
+                        [{"case": "climate", "turn": 1}],
+                        json.loads(output.getvalue())["changed_questions"],
+                    )

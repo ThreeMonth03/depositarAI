@@ -104,6 +104,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = _report(
             input_path, candidate_path, plan_path, bundle_path, manifest
         )
+    except comparison.QuestionMismatchError as error:
+        print(
+            json.dumps(
+                {
+                    "status": "invalid_input",
+                    "error": "question_set_mismatch",
+                    **error.details,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        )
+        return 2
     except (
         BundleError,
         OSError,

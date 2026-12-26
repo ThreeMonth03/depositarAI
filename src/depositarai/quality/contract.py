@@ -243,18 +243,28 @@ def plan_digest(plan: Mapping[str, Any]) -> str:
     return hashlib.sha256(compact_json(plan)).hexdigest()
 
 
+def question_index(
+    run: Mapping[str, Any],
+) -> dict[tuple[str, int], dict[str, Any]]:
+    """Index the plan fields of each validated turn by case and position."""
+    return {
+        (case["id"], number): {key: turn[key] for key in ("query", "expected")}
+        for case in run["cases"]
+        for number, turn in enumerate(case["turns"], 1)
+    }
+
+
 def bind_plan(capture: Mapping[str, Any], plan: Mapping[str, Any]):
     """Reject changed expectations while retaining
     missing turns in the denominator.
     """
-    validate_cases(plan)
-    planned = {case["id"]: case for case in plan["cases"]}
-    for case in capture["cases"]:
-        expected_case = planned.get(case["id"])
-        if expected_case is None or len(case["turns"]) > len(
-            expected_case["turns"]
-        ):
+    planned = question_index(validate_cases(plan))
+    if {case["id"] for case in capture["cases"]} - {
+        case["id"] for case in plan["cases"]
+    }:
+        raise ValueError("unplanned case or turn")
+    for key, actual in question_index(capture).items():
+        if key not in planned:
             raise ValueError("unplanned case or turn")
-        for actual, expected in zip(case["turns"], expected_case["turns"]):
-            if {key: actual[key] for key in ("query", "expected")} != expected:
-                raise ValueError("query or expectation differs from plan")
+        if actual != planned[key]:
+            raise ValueError("query or expectation differs from plan")
