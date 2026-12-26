@@ -53,12 +53,12 @@ function definitionsForValidators() {
 }
 
 async function standaloneModule() {
-  const ajv = new Ajv({ code: { source: true } });
+  const ajv = new Ajv({ code: { source: true }, inlineRefs: false });
   addFormats(ajv);
-  const $defs = definitionsForValidators();
+  ajv.addSchema({ $defs: definitionsForValidators() }, "replies");
   const exports = Object.fromEntries(
     names.map((name) => {
-      ajv.addSchema({ $defs, $ref: `#/$defs/${name}` }, name);
+      ajv.addSchema({ $ref: `replies#/$defs/${name}` }, name);
       return [`is${name}`, name];
     }),
   );
