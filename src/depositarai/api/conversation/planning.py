@@ -426,8 +426,6 @@ def _independent_count(
     request: TurnRequest, read: MessageReading, reply: Reply
 ):
     """A complete question can set its own scope without changing the page."""
-    if not read.state.has_search:
-        return False
     query = cues.literal_text(request.query)
     if _WHOLE_CATALOG.search(query):
         return True
