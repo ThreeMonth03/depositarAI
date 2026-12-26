@@ -691,13 +691,21 @@ def _builders(manifest: str):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Install or update a site on this machine.",
+        epilog=(
+            "Environment: SITE_NAMESPACE, HELM_RELEASE, KUBECONFIG, "
+            "DEPOSITAR_SITE, K3S_IMAGE_STORE."
+        ),
+    )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="check both steps without installing",
+        help="render both Helm steps without installing",
     )
-    parser.add_argument("settings", type=Path, help="the settings of the site")
+    parser.add_argument(
+        "settings", type=Path, help="site.yaml or its folder with --check"
+    )
     support = Support("install.settings")
     try:
         _run_install(parser, support)
@@ -726,6 +734,7 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
                 _, _, _, rows = check_site(file, preview=True)
                 phases = [_programs(phase) for phase in rows]
             print(f"Would install {phases[0]}, then {phases[1]}.")
+            print("Check the cluster, disk space and access to the models.")
             return
         # The Pods run as this user, and nobody else needs the files.
         os.umask(0o077)

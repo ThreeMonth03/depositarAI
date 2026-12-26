@@ -1767,8 +1767,9 @@ def test_check_renders_both_phases_without_touching_the_site(
     before = file.read_bytes()
     status, out, err = invoke(file.parent if directory else file, "--check")
     assert (status, err) == (0, "")
-    assert len(out.splitlines()) == 1
-    first, last = out.split(", then ")
+    preview, reminder = out.splitlines()
+    assert all(word in reminder for word in ("cluster", "disk", "models"))
+    first, last = preview.split(", then ")
     assert "filtered-embedding" in first and "web" not in first
     assert "web" in last and "conversation-api" in last
     assert file.read_bytes() == before

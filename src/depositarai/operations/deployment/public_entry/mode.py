@@ -220,10 +220,24 @@ def _write(
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "close      Close public entry.\n"
+            "open       Reopen with the previous quotas.\n"
+            "limit      Tighten quotas.\n"
+            "normal     Restore normal quotas.\n"
+            "manual     Wait for a click before summarizing.\n"
+            "automatic  Request summaries automatically.\n\n"
+            "Set SITE_NAMESPACE and HELM_RELEASE. Kubectl uses KUBECONFIG.\n"
+            "Set REFRESH_ROOT if the release has no storage.folder."
+        ),
+    )
     parser.add_argument(
         "action",
         choices=("close", "open", "limit", "normal", "manual", "automatic"),
+        metavar="action",
     )
     action = parser.parse_args().action
     for name in ("SITE_NAMESPACE", "HELM_RELEASE"):
