@@ -1,0 +1,57 @@
+message:
+- id: dispatch
+  class: depositarai.api.conversation.message.Dispatch
+  next:
+    message: tidy
+    edit: edit
+- id: tidy
+  class: old_step.Tidy
+  next:
+    ready: read
+- id: read
+  class: depositarai.api.conversation.message.ReadMessage
+  next:
+    read: judge
+- id: judge
+  class: depositarai.api.conversation.message.JudgeMessage
+  next:
+    judged: agents
+    refused: end
+- id: agents
+  class: depositarai.api.conversation.message.AskAgents
+  next:
+    answered: end
+    search: plan
+- id: plan
+  class: depositarai.api.conversation.planning.PlanSearch
+  next:
+    refused: end
+    about_a_dataset: answer
+    planned: count
+    no_plan: plain
+- id: answer
+  class: depositarai.api.conversation.planning.AnswerAboutDataset
+  next:
+    answered: end
+- id: count
+  class: depositarai.api.conversation.planning.CountCatalog
+  next:
+    answered: end
+    search: apply
+- id: apply
+  class: depositarai.api.conversation.actions.ApplyPlan
+  next:
+    needs_topic: end
+    committed: search
+- id: edit
+  class: depositarai.api.conversation.actions.EditConditions
+  next:
+    edited: search
+- id: search
+  class: depositarai.api.conversation.execute.search.Search
+  next:
+    reply: end
+- id: plain
+  class: depositarai.api.conversation.engine.PlainSearch
+  next:
+    reply: end

@@ -1,0 +1,10 @@
+chooser: model
+tools:
+  convert: {class: old_tools.Convert}
+agents:
+  units:
+    title: {zh: 單位換算, en: Unit converter}
+    when: The visitor gives a length and wants it in another unit.
+    prompt: You convert lengths. Use convert for every number.
+    tools: [convert]
+    class: old_agent.Careful
