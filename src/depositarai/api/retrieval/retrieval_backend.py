@@ -170,7 +170,7 @@ def blocked_by_filter(payload: Mapping[str, Any], settings: Settings):
     )
     # The unfiltered topic lookup has one branch and no reranker.
     # Take its leading ranks before checking the conditions.
-    for rank, hit in enumerate(_reciprocal_rank_fusion([hits], None), 1):
+    for rank, hit in enumerate(_reciprocal_rank_fusion([hits]), 1):
         key = hit.id
         row, metadata = bundle.by_id[key], bundle.condition_metadata[key]
         labels = [row["title"], *row["tags"], *metadata["keywords"]]
