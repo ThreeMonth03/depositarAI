@@ -68,7 +68,7 @@ If the workflow fails, the old pages stay, and an Issue tells you. Open the fail
 and choose **Re-run all jobs**. **Re-run failed jobs** can publish older pages, because it doesn't
 build them again.
 
-## Take the pictures of the README
+## Take the picture of the README
 
 ```sh
 bash scripts/ci/install/install-npm.sh web
@@ -77,6 +77,6 @@ node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/guide/images "$DEMO_
 ```
 
 Choose a question that shows cards and a summary, and that isn't in your
-[questions for measuring](../guide/reference/quality.md). The script writes `home.png` and
-`results.png`, and stops if one has more than 300 KB. Look at both for private data before you
-commit them.
+[questions for measuring](../guide/reference/quality.md). The script writes
+`results.png` and stops if it reaches 300 KB. Look for private data in the picture before you
+commit it.

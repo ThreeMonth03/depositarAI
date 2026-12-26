@@ -44,7 +44,6 @@ try {
   });
   await expect(language).toHaveAttribute("lang", lang);
   await expect(composer).toBeEditable({ timeout: 30_000 });
-  const home = await page.screenshot(shot);
 
   await composer.fill(query.trim());
   await page.getByRole("button", { name: text.submit, exact: true }).click();
@@ -60,16 +59,11 @@ try {
   await expect(language).toHaveAttribute("lang", lang);
   const result = await page.screenshot(shot);
 
-  const screenshots = [
-    ["home.png", home],
-    ["results.png", result],
-  ];
+  const name = "results.png";
   await mkdir(outputDir, { recursive: true });
-  for (const [name, png] of screenshots) {
-    await writeFile(join(outputDir, name), png);
-    console.log(`${name} (${png.length} bytes)`);
-  }
-  if (screenshots.some(([, png]) => png.length >= maxBytes)) {
+  await writeFile(join(outputDir, name), result);
+  console.log(`${name} (${result.length} bytes)`);
+  if (result.length >= maxBytes) {
     throw new Error("Each PNG must be under 300 KB.");
   }
 } finally {
