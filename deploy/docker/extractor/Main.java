@@ -152,22 +152,28 @@ public final class Main {
         return "";
     }
 
-    private static List<CSVRecord> sample(String body, char delimiter)
+    // Three notes, the header and two records to identify it.
+    private static final int HEADER_SAMPLE = 6;
+
+    private record Sample(List<CSVRecord> rows, boolean malformed) {}
+
+    private static Sample sample(String body, char delimiter)
             throws Exception {
         CSVFormat format = CSVFormat.DEFAULT.builder()
                 .setDelimiter(delimiter).get();
         List<CSVRecord> records = new ArrayList<>();
         try (CSVParser parser = format.parse(new StringReader(body))) {
-            // Three notes, the header, and up to five data records.
+            // Up to three more records can rule out a certain layout.
             for (CSVRecord record : parser) {
                 records.add(record);
                 if (records.size() == 9) break;
             }
         } catch (UncheckedIOException malformed) {
-            // A quote can be valid with a different delimiter.
-            return List.of();
+            // A late quotation error cannot erase the first six records.
+            if (records.size() < HEADER_SAMPLE) records.clear();
+            return new Sample(records, true);
         }
-        return records;
+        return new Sample(records, false);
     }
 
     private static int width(CSVRecord row) {
@@ -201,6 +207,13 @@ public final class Main {
 
     private static CSVRecord candidate(List<CSVRecord> records) {
         if (records.isEmpty()) return null;
+        // A lone quoted block of lines is no evidence of a header.
+        if (records.size() == 1 && records.get(0).size() == 1) {
+            String first = records.get(0).get(0);
+            if (first.indexOf('\n') >= 0 || first.indexOf('\r') >= 0) {
+                return null;
+            }
+        }
         int index = 0;
         while (index < records.size() && filled(records.get(index)) == 1) {
             index++;
@@ -249,13 +262,17 @@ public final class Main {
         Header selected = null;
         for (int i = 0; i < delimiters.length(); i++) {
             char separator = delimiters.charAt(i);
-            List<CSVRecord> records = sample(body, separator);
+            Sample sample = sample(body, separator);
+            List<CSVRecord> rows = sample.rows();
+            List<CSVRecord> records = rows.subList(0,
+                    Math.min(HEADER_SAMPLE, rows.size()));
             CSVRecord candidate = candidate(records);
             if (candidate != null && width(candidate) > 1) {
                 // Keep the reader's first choice but flag competing layouts.
                 selected = selected == null
                         ? new Header(candidate, String.valueOf(separator),
-                                confirmed(records, candidate))
+                                !sample.malformed()
+                                        && confirmed(rows, candidate))
                         : new Header(selected.row(), selected.separator(),
                                 false);
             }

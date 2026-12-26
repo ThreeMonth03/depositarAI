@@ -324,12 +324,33 @@ class ExtractorRuntimeTests(unittest.TestCase):
                     titles.splitlines()[0].strip('"'), absent["text"]
                 )
 
+    def test_csv_late_footer_changes_certainty_only(self):
+        for notes, separator, rows, footer in (
+            ("Survey\n", ",", 5, "Source"),
+            ("Survey\n", ",", 6, "Source,Lab,2025"),
+            ("Survey\nDraft\n", ";", 4, "Source"),
+            ("Survey\nDraft\n", ";", 5, "A;unknown;extra"),
+            ("Survey\nDraft\nApril\n", "\t", 2, "Source"),
+            ("Survey\nDraft\nApril\n", ",", 3, "Source,Lab,2025"),
+            ("Survey\nDraft\nApril\n", ",", 4, "Source"),
+            ('"Survey\nDraft"\n', ",", 5, "Source"),
+            ("水質調查\n", ",", 5, "資料來源"),
+            ("Survey\n", ",", 5, '"Source, Lab"'),
+        ):
+            with self.subTest(notes=notes, rows=rows, footer=footer):
+                table = notes + f"site{separator}depth\n"
+                table += f"A{separator}1\n" * rows
+                raw = (table + footer + "\n").encode()
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual(["site", "depth"], report["columns"])
+                self.assertFalse(report["csv_read"]["certain"])
+
     def test_csv_first_row_can_have_numbers_or_no_data(self):
         for raw, expected in (
             (b"site,2020,2021\nA,1,2\nB,3,4", ["site", "2020", "2021"]),
             (b"No.,name,%", ["No.", "name", "%"]),
             (b"name,0-4,5-9\nA,1,2\nB,3", ["name", "0-4", "5-9"]),
-            (b"Survey,\nsite,depth,\nA,1\nB,2,", ["site", "depth"]),
+            (b"Survey,\nsite,depth,\nA,1\nB,2,", ["site", "depth", ""]),
             (
                 b"Survey\nsite,date\nA,2024-01-01\nB,2024-02-29",
                 ["site", "date"],
