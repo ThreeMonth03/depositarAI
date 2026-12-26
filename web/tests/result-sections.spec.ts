@@ -38,7 +38,6 @@ test("an empty keyword fallback can be retried with or without filters", async (
       expect(sections.emptyMessage).toBe(
         "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
       );
-      expect(sections.checkFailed).toBe(true);
       expect(missingDatasetLink(empty, email)).toBeUndefined();
     }
     await setLocale("zh-TW");

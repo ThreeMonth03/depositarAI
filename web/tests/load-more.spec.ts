@@ -452,9 +452,13 @@ for (const [warning, text] of [
     const sent = page.waitForRequest("**/api/turn");
     await answer.getByRole("button", { name: "Try this search again" }).click();
     expect((await sent).postDataJSON().edit).toEqual({ op: "repeat" });
-    await expect(
-      page.locator(".results").last().locator(".result-card").first(),
-    ).toBeVisible();
+    const refreshed = page.locator(".results").last();
+    await expect(refreshed.locator(".result-card").first()).toBeVisible();
+    await expect(refreshed.locator(".conditions")).toContainText("CSV");
+    await expect(refreshed.locator(".conditions")).toContainText("2020–2025");
+    await expect(page.locator(".turn-announcement")).toContainText(
+      "Results updated",
+    );
   });
 
 test("a search without results has no list that could end", async ({
