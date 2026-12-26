@@ -16,10 +16,10 @@ Suppose that somebody writes:
    of them takes it for a search, it goes on. In the next step, the answer model reads it more
    closely and can still find that it isn't one. Then the site asks for a description of the data.
    A smaller site leaves this check to one model.
-2. **It takes the sentence apart.** A program finds the parts that can be a filter: "2024",
-   "Taipei City" and "CSV". A large language model, the answer model, then says what each part
-   is for, and what the topic is. Here, the year and the format are required, and data from
-   Taipei should come first.
+2. **It takes the sentence apart.** A program finds the parts that can be a filter: years, places,
+   formats, and names of publishers in the catalog. Here these are "2024", "Taipei City" and "CSV".
+   A large language model, the answer model, then says what each part is for, and what the topic
+   is. Here, the year and the format are required, and data from Taipei should come first.
 3. **It translates the topic.** Many datasets are described only in Chinese or only in
    English. So the site looks for "river water quality" and also for its Chinese name.
 4. **It searches in two ways.** One search looks for the same words. The other compares the

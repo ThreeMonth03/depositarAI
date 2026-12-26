@@ -146,6 +146,19 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIn("不明 1 筆", reply.message)
         self.assertNotIn("2023", reply.message)
 
+    def test_publisher_is_the_group_not_the_subject(self):
+        self.rows[0]["publisher"] = ["A"]
+        reply = self.ask("哪個發布者的資料集最多？", "top_publisher", "發布者")
+        self.assertIn("整份資料集目錄", reply.message)
+        self.assertIn("最多的是 A", reply.message)
+
+    def test_count_uses_the_subject_without_the_dataset_noun(self):
+        for doc in self.bundle.documents:
+            doc.update(title="河川水質", notes="")
+        reply = self.ask("有幾筆河川水質資料？", "count", "河川水質資料")
+        self.assertIn("含「河川水質」", reply.message)
+        self.assertIn("確認符合 5 筆", reply.message)
+
     def test_more_than_ten_leaders_are_explicitly_truncated(self):
         for index, row in enumerate(self.rows):
             row["publisher"] = [f"P{index}{n}" for n in range(3)]

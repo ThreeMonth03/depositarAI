@@ -107,8 +107,16 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
         state: SearchState,
     ):
         clock = request.context.model_dump() if request.context else None
+        records = turn.retrieval.facets.metadata or {}
         mentions = read_mentions(
-            request.query, clock, committed_year(state.time)
+            request.query,
+            clock,
+            committed_year(state.time),
+            publisher_labels=(
+                label
+                for record in records.values()
+                for label in record.get("publisher", ())
+            ),
         )
         found = [
             name

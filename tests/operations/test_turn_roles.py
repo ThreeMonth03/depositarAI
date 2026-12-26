@@ -91,6 +91,25 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     assert sent[1]["shown"] == {"1": "Otter sightings"}
 
 
+def test_publisher_replay_uses_only_the_labels_of_this_turn(tmp_path):
+    query = "tides published by Bay Lab"
+    catalog = {"publisher": ["Bay Lab", "Bay Lab East", "Private label"]}
+    reply = {"kind": "new_search", "topic": "tides", "roles": {"1": "include"}}
+    planner = FakePlanner(*[("ok", json.dumps(reply))] * 2)
+    first, second = run(
+        tmp_path,
+        [{"query": query, "catalog": catalog}, {"query": query}],
+        planner,
+    )
+    assert first["state"]["publisher"]["include"] == ["Bay Lab"]
+    assert first["mentions"]["1"]["placed"] == "state"
+    assert "publisher" not in second["state"]
+    assert second["mentions"]["1"]["placed"] == "notice"
+    sent = planner.requests[0][0]
+    assert sent["conditions"]["1"]["phrase"] == "published by Bay Lab"
+    assert "Private label" not in json.dumps(planner.requests)
+
+
 def test_order_comes_from_the_raw_reply_including_roles(tmp_path, capsys):
     reply = {
         "topic": "水獺",

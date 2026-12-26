@@ -120,6 +120,24 @@ def test_only_the_unapplied_condition_is_named(query, extra):
     assert extra not in "".join(notices)
 
 
+@pytest.mark.parametrize(
+    ("query", "label"),
+    [
+        ("tides not published by Bay Lab", "Bay Lab"),
+        ("潮位，不要臺南市政府發布的", "臺南市政府"),
+    ],
+)
+def test_a_publisher_refusal_cannot_become_an_inclusion(query, label):
+    found = read_mentions(query, publisher_labels=[label])
+    state = SearchState()
+    (item,) = found
+    assert "include" not in allowed_roles(item, state)
+    result = apply_roles(state, found, {"1": "exclude"}, "潮位", "new_search")
+    assert result.state.publisher.exclude == [label]
+    assert result.state.publisher.include == []
+    assert result.placed == {"1": "state"}
+
+
 def test_a_future_quarter_does_not_use_this_year():
     applied = run("明年第一季", ["include"] * 2, state={"topic": "水質"})
     assert applied.state.time is None

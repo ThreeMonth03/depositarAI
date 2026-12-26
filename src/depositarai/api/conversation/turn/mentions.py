@@ -5,6 +5,7 @@ something that the committed state cannot hold.
 """
 
 import re
+from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from itertools import batched, pairwise
@@ -49,6 +50,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.catalog.policy import catalog_label
 from depositarai.catalog.query import HAN, MAX_QUERY_CHARS
 from depositarai.query_text import checked_query
 
@@ -101,6 +103,7 @@ from .wording import (
     lifted_fields,
     lifts_value,
     plain_forms,
+    publisher_name,
     publishers,
     refusal,
     replaces_others,
@@ -187,6 +190,8 @@ def read_mentions(
     query: str,
     context: dict[str, str] | None = None,
     year: str | None = None,
+    *,
+    publisher_labels: Iterable[str] = (),
 ) -> tuple[Mention, ...]:
     """Read every recognized condition in written order.
 
@@ -194,11 +199,12 @@ def read_mentions(
     may have its own role; a repeated place name gets one. The context is
     the caller's verified clock. Without it, a relative period has no values.
     The year is the one in force, which 第二季 or 3月 refers to.
+    Only a publisher phrase can use the current catalog labels.
     """
     query = checked_query(query)
     text = places.with_traditional_names(query)
     text, origin = _with_civil_dates(text, context, year)
-    found = _found(text, context)
+    found = _found(text, context, publisher_labels)
     if (paired := paired_fields(text)) and not _is_one_period(found):
         found = [
             item._replace(values=()) if item.field in paired else item
@@ -246,7 +252,9 @@ def _is_one_period(found: Sequence[Found]):
     )
 
 
-def _found(text: str, context: dict[str, str] | None):
+def _found(
+    text: str, context: dict[str, str] | None, publisher_labels: Iterable[str]
+):
     operands = written_operands(text)
     unquoted = cues._without_quoted_text(text)
     files = [item for item in operands if item.field != "time"]
@@ -264,7 +272,8 @@ def _found(text: str, context: dict[str, str] | None):
     found = [item for item in found if item.values or _unread([item], kept)]
     conditions = [*found, *chosen, *places_named, *kept]
     found += _unread(
-        [*chosen, *_other_conditions(unquoted, conditions)], found
+        [*chosen, *_other_conditions(unquoted, conditions, publisher_labels)],
+        found,
     )
     named = _unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
@@ -309,7 +318,9 @@ def _without_owned_doubt(text: str, item: Found, found: Sequence[Found]):
     return item._replace(cue="") if owned else item
 
 
-def _other_conditions(text: str, conditions: Sequence[Found]):
+def _other_conditions(
+    text: str, conditions: Sequence[Found], publisher_labels: Iterable[str]
+):
     for span in latest_words(text):
         yield Found(span, "other", cue="latest")
     # "In English" can also look like a place with no catalog value.
@@ -320,8 +331,62 @@ def _other_conditions(text: str, conditions: Sequence[Found]):
     )
     for span, codes in language_values(text, spans):
         yield Found(span, "language", codes)
-    for span in publishers(text):
-        yield Found(span, "other")
+    phrases = _unread(
+        (Found(span, "other") for span in publishers(text)), conditions
+    )
+    if phrases:
+        labels = _publisher_names(publisher_labels)
+        for item in phrases:
+            yield _publisher(text[slice(*item.span)], item, labels)
+
+
+def _publisher_key(name: str):
+    return places.with_traditional_names(name).replace("臺", "台").lower()
+
+
+def _publisher_spellings(label: str):
+    name = _publisher_key(label)
+    yield name
+    for suffix in ("股份有限公司", "有限公司"):
+        if name.endswith(suffix):
+            if short := name.removesuffix(suffix).rstrip():
+                yield short
+            break
+
+
+def _publisher_names(labels: Iterable[str]):
+    names: dict[str, set[str]] = defaultdict(set)
+    for label in set(labels):
+        if catalog_label(label):
+            for key in _publisher_spellings(label):
+                names[key].add(label)
+    return names
+
+
+def _publisher(phrase: str, item: Found, names: Mapping[str, set[str]]):
+    """Keep the notice unless a whole name identifies one catalog value."""
+    name = _publisher_key(publisher_name(phrase))
+    for start in range(len(name)):
+        if values := names.get(name[start:]):
+            prefix = name[:start]
+            if len(values) != 1 or not _publisher_lead(prefix):
+                return item
+            # 不要臺南市政府發布 includes the refusal in the notice span.
+            return item._replace(
+                field="publisher",
+                values=tuple(values),
+                cue=_choice_refusal(prefix, ""),
+            )
+    return item
+
+
+def _publisher_lead(prefix: str):
+    """Allow connecting words before the name, but never a partial word."""
+    return (
+        not re.search(r"[a-z0-9_]$", prefix)
+        and is_connecting(prefix)
+        and not separates_values(prefix)
+    )
 
 
 def _named_places(text: str, unquoted: str):
@@ -679,8 +744,10 @@ def _with_directions(text: str, found: Sequence[Found]):
             last = start is None or bool(DATE_CLAUSE.search(between))
             before = text[end : item.span[0]]
             after = between if last else ""
-            cue = _choice_refusal(before, after) or _direction(
-                text, item, end, ends=last
+            cue = (
+                item.cue
+                or _choice_refusal(before, after)
+                or _direction(text, item, end, ends=last)
             )
             yield item._replace(cue=cue)
         else:

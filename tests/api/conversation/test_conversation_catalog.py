@@ -7,15 +7,93 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from depositarai.api.conversation.wire.types import SearchState
+import pytest
+
+from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.message import ReadMessage
+from depositarai.api.conversation.turn.apply import apply_roles
+from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared import catalog
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import STAGE_TRACE_HEADER
 from depositarai.catalog.choices import CATALOG_FIELDS
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
-from tests.support.dataset_fixtures import IDS, KEY, PLAN, REFUSAL_CALLS
+from tests.support.dataset_fixtures import (
+    IDS,
+    KEY,
+    PLAN,
+    REFUSAL_CALLS,
+    ConversationFixture,
+)
 from tests.support.dataset_fixtures import formats as format_state
+
+
+def test_publisher_from_facets_changes_only_the_publisher(tmp_path):
+    settings = Settings("a" * 40, "b" * 64, tmp_path, tmp_path / "key")
+    retrieval = RetrievalEngine(None, settings)
+    retrieval.facets.metadata = {
+        "one": {"publisher": ("Bay Lab",)},
+        "two": {"publisher": ("Bay Lab East",)},
+    }
+    state = SearchState(
+        topic="tides",
+        publisher=format_state(["Bay Lab"]),
+        formats=format_state(["CSV"]),
+    )
+    request = TurnRequest(query="published by Bay Lab East", state=state)
+    turn = TurnContext(
+        settings, None, retrieval, request, "test", arrived=0, started=0
+    )
+    _, read = asyncio.run(ReadMessage().run(turn, request))
+    assert read.edits_only
+    (item,) = read.condition_mentions
+    assert "only" in allowed_roles(item, state)
+    applied = apply_roles(
+        state, read.condition_mentions, {"1": "only"}, None, "refine"
+    )
+    assert applied.state == state.updated(
+        {"publisher": format_state(["Bay Lab East"])}
+    )
+    assert applied.placed == {"1": "state"}
+    assert not applied.notices
+
+
+@pytest.mark.parametrize(
+    ("query", "role", "field"),
+    [
+        ("tides published by Bay Lab", "include", "include"),
+        ("tides not published by Bay Lab", "exclude", "exclude"),
+        ("tides published by Unknown", "include", None),
+    ],
+)
+def test_publisher_decision_reaches_retrieval(query, role, field, monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    backend = ConversationFixture()
+    engine = ConversationEngine(backend.retrieval_settings, backend)
+    engine.search.facets.metadata = {"one": {"publisher": ("Bay Lab",)}}
+    backend.plan = {
+        "kind": "new_search",
+        "topic": "tides",
+        "roles": {"1": role},
+    }
+    reply = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+    assert reply.status == "ok"
+    payload = next(p for op, p, _ in backend.calls if op == "retrieve")
+    if field:
+        assert getattr(reply.state.publisher, field) == ["Bay Lab"]
+        assert payload["conditions"]["publisher"][field] == ["Bay Lab"]
+    else:
+        assert reply.state.publisher is None
+        assert "publisher" not in payload["conditions"]
+        assert any(
+            "published by Unknown" in notice for notice in reply.notices
+        )
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

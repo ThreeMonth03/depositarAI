@@ -1,7 +1,8 @@
 """Replay recorded turns through the numbered-mention planner path.
 
 Each input line is a JSON object with a query and optional id, state, context
-and shown records. Other keys, such as expected results, are not read.
+and shown records. For publisher phrases, catalog.publisher lists the exact
+labels for this turn. Other keys, such as expected results, are not read.
 
 Compare two versions by the number of right states. The output has the changes
 that the page shows, so only an error outside them goes unnoticed.
@@ -65,7 +66,7 @@ from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
-from depositarai.query_text import checked_query
+from depositarai.query_text import checked_message
 from depositarai.serialization import strict_json
 
 
@@ -75,6 +76,7 @@ class RecordedTurn(StrictModel):
     state: SearchState = Field(default_factory=SearchState)
     context: QueryContext | None = None
     shown: list[ShownRecord] = Field(default_factory=list, max_length=20)
+    catalog: dict[str, list[str]] | None = None
 
 
 def rotated(places: int, values: Values) -> Values:
@@ -247,10 +249,15 @@ def replay(
     hints: bool = False,
 ) -> dict[str, Any]:
     """Replay the first answer or the decision with retries and overrides."""
-    query = checked_query(turn.query)
+    query = checked_message(turn.query)
     context = turn.context.model_dump() if turn.context else None
     year = committed_year(turn.state.time)
-    mentions = read_mentions(query, context, year)
+    mentions = read_mentions(
+        query,
+        context,
+        year,
+        publisher_labels=(turn.catalog or {}).get("publisher", ()),
+    )
     if production:
         read = MessageReading(
             turn.state, mentions, only_conditions(query, mentions)

@@ -15,6 +15,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
+from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.policy import catalog_label
 from depositarai.http_server.request_audit import log_diagnostic
 
@@ -327,6 +328,19 @@ _REFUSAL = (
 )
 
 
+def _count_topic(topic: str, kind: str):
+    """Count by the subject, leaving the grouping field out of the text."""
+    if kind == "top_publisher":
+        label = next(
+            choice.label for choice in CHOICES if choice.name == "publisher"
+        )
+        if literal_text(topic) in map(literal_text, label):
+            return ""
+    if topic.endswith("資料") and topic != "資料":
+        return topic.removesuffix("資料").rstrip()
+    return topic
+
+
 def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
     """Require an independent question with every filter accounted for."""
     if (
@@ -341,6 +355,7 @@ def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
         or literal_text(topic) not in literal_text(request.query)
     ):
         return None
+    topic = _count_topic(topic, reply.kind)
     mentions = read.condition_mentions
     if not mentions:
         return SearchState(topic=topic)

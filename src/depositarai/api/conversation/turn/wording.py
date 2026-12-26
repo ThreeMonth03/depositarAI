@@ -372,9 +372,9 @@ _CONNECTING = re.compile(
     re.I,
 )
 _PUBLISHER = re.compile(
-    r"(?:由\s*)?[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
-    r"|公司|大[學学]|[協协學学]?[會会])所?(?:[發发][布佈]|提供|出版)"
-    r"|\b(?:published|released|issued|provided)\s+by\s+[^,;.]+?"
+    r"(?:由\s*)?(?P<zh>[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
+    r"|公司|大[學学]|[協协學学]?[會会]))所?(?:[發发][布佈]|提供|出版)"
+    r"|\b(?:published|released|issued|provided)\s+by\s+(?P<en>[^,;.]+?)"
     r"(?=\s+(?:since|from|in|after|before|on|about)\b|[,;.]|$)",
     re.I,
 )
@@ -742,10 +742,18 @@ def replaces_others(before: str):
 
 
 def publishers(query: str):
-    """Find publishers, which the committed state cannot hold yet."""
+    """Find the whole phrase, including the verb that gives it its role."""
     for match in _PUBLISHER.finditer(query):
         named = _ASKING.sub("", match[0], count=1)
         yield match.end() - len(named), match.end()
+
+
+def publisher_name(phrase: str):
+    """Read the name inside a surviving span, without its lead-in or verb."""
+    match = _PUBLISHER.fullmatch(phrase)
+    if match:
+        return match["zh"] or match["en"].rstrip("?!？！ ")
+    return ""
 
 
 def unknown_limits(query: str):
