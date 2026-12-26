@@ -21,7 +21,8 @@ function unfold(id: string) {
 }
 
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
-  if (overview.state === "loading" && overview.retry) return m.overviewRetrying;
+  if (overview.state === "loading" && overview.manual)
+    return overview.manual === "retry" ? m.overviewRetrying : m.overviewLoading;
   if (overview.state === "ready") return m.overviewReady;
   if (overview.state === "failed") return localize(overview.message, m);
   return "";

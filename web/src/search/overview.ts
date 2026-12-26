@@ -69,14 +69,22 @@ export function useOverviews(
 ) {
   // Only the current version can offer a retry. Earlier requests can still
   // finish and attach a summary to their own cards.
-  const offer = useRef<{ id: string; target: OverviewTarget } | null>(null);
+  const offer = useRef<{
+    id: string;
+    target: OverviewTarget;
+    action: "offer" | "retry";
+  } | null>(null);
 
   // The website allows one overview per turn. It runs beside the next turn,
   // so it never sets the turn's busy flag; a reset or expiry discards it.
-  async function load(id: string, target: OverviewTarget, retry = false) {
+  async function load(
+    id: string,
+    target: OverviewTarget,
+    manual?: "offer" | "retry",
+  ) {
     const locale = getLocale();
     const isCurrent = () => isOpen(target.session);
-    show(id, { state: "loading", retry });
+    show(id, { state: "loading", manual });
     try {
       const sent = await retryWhileBusy(
         () => {
@@ -85,7 +93,11 @@ export function useOverviews(
             throw new Error("overview_superseded");
           return request<unknown>(
             "/api/overview",
-            { version: target.version, locale, manual: retry || undefined },
+            {
+              version: target.version,
+              locale,
+              manual: manual ? true : undefined,
+            },
             target.session.token,
             "POST",
             55_000,
@@ -109,7 +121,7 @@ export function useOverviews(
         return;
       }
       const failure = failureOf(err);
-      if (failure.retry) offer.current = { id, target };
+      if (failure.retry) offer.current = { id, target, action: "retry" };
       show(id, failure);
     }
   }
@@ -117,7 +129,7 @@ export function useOverviews(
   return {
     request(id: string, target: OverviewTarget, onRequest: boolean) {
       if (onRequest) {
-        offer.current = { id, target };
+        offer.current = { id, target, action: "offer" };
         show(id, { state: "offered" });
         return;
       }
@@ -127,7 +139,7 @@ export function useOverviews(
       const pending = offer.current;
       if (pending?.id !== id) return;
       offer.current = null;
-      void load(id, pending.target, true);
+      void load(id, pending.target, pending.action);
     },
     advance(version: number) {
       const pending = offer.current;

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { ask } from "./ask";
+import { fixture, reply, results } from "./english-fixture";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
 // one overview sentence citing both; "摘要失敗" makes the overview model fail.
@@ -46,6 +47,27 @@ test("a manual summary waits for a click and expires with the turn", async ({
   expect(requests).toEqual([
     expect.objectContaining({ version: 2, manual: true }),
   ]);
+});
+
+test("the first requested summary announces its start", async ({ page }) => {
+  await fixture(page, (route) =>
+    reply(route, results(), {}, { "X-Search-Summary": "manual" }),
+  );
+  const hold = Promise.withResolvers<void>();
+  await page.route("**/api/overview", async (route) => {
+    await hold.promise;
+    await route.fallback();
+  });
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "颱風路徑");
+  await overview(page).getByRole("button", { name: "產生 AI 摘要" }).click();
+  await expect(overview(page).locator("[aria-live]")).toHaveText(
+    "正在整理相關資料的重點…",
+  );
+  hold.resolve();
+  await expect(overview(page).locator("[aria-live]")).toHaveText(
+    "AI 摘要已就緒。",
+  );
 });
 
 test("summarizes relevant results with citations to their cards", async ({

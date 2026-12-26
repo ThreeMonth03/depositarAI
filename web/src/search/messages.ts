@@ -10,7 +10,7 @@ import type { ResultExportSnapshot } from "./export";
 
 export type OverviewView =
   | { state: "offered" }
-  | { state: "loading"; retry?: boolean }
+  | { state: "loading"; manual?: "offer" | "retry" }
   | { state: "ready"; sentences: OverviewSentence[] }
   | {
       state: "failed";
