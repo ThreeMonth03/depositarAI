@@ -159,7 +159,7 @@ def page_title(value: Any) -> str:
     return value
 
 
-def read_site(raw: bytes) -> Site:
+def read_site(raw: bytes, *, built_in: bool = False) -> Site:
     """Read a site file, and name each key and value that isn't right.
 
     An address can contain a password, so no message repeats a value. It shows
@@ -200,15 +200,20 @@ def read_site(raw: bytes) -> Site:
             raise ValueError("; ".join(wrong))
     except (ValueError, TypeError) as error:
         raise SiteError(f"site file: {error}") from None
-    if "title" not in given and site.address != DEFAULT_ADDRESS:
+    if (
+        not built_in
+        and "title" not in given
+        and site.address != DEFAULT_ADDRESS
+    ):
         return replace(site, title=site.name["en"])
     return site
 
 
 # The page is built with this address and these names.
-_default = Path(__file__).with_name("site.json").read_bytes()
-DEFAULT_ADDRESS = strict_json(_default)["address"]
-BUILT_IN = read_site(_default)
+BUILT_IN = read_site(
+    Path(__file__).with_name("site.json").read_bytes(), built_in=True
+)
+DEFAULT_ADDRESS = BUILT_IN.address
 _given = os.environ.get("DEPOSITAR_SITE")
 SITE = read_site(_given.encode()) if _given else BUILT_IN
 if _title := os.environ.get("DEPOSITAR_PAGE_TITLE"):
