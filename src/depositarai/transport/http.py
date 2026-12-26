@@ -79,9 +79,12 @@ class HTTPResponse:
         ]
         if not lengths:
             return True
-        if len(lengths) != 1 or not re.fullmatch("[0-9]+", lengths[0]):
+        if len(lengths) != 1:
             return False
-        return (lengths[0].lstrip("0") or "0") == str(len(self.body))
+        length = lengths[0].strip(" \t")
+        if not re.fullmatch("[0-9]+", length):
+            return False
+        return (length.lstrip("0") or "0") == str(len(self.body))
 
 
 class ResponseLengthError(OSError):

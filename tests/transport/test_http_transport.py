@@ -142,6 +142,24 @@ class SharedHTTPTransportTests(unittest.TestCase):
                 )
                 self.assertEqual(body, result.body)
 
+    def test_only_http_whitespace_may_surround_one_length(self):
+        response = self.response()
+        response.headers["Content-Length"] = " \t002\t "
+        reply = self.transport(response).send(
+            self.request, timeout=1, max_bytes=64
+        )
+        self.assertEqual(b"{}", reply.body)
+        for value in ("\n2", "2\u00a0", "0 2", "2,2"):
+            headers = (("Content-Length", value),)
+            self.assertFalse(
+                http.HTTPResponse(200, headers, b"{}", "").length_matches()
+            )
+        self.assertFalse(
+            http.HTTPResponse(
+                200, reply.headers * 2, b"{}", ""
+            ).length_matches()
+        )
+
     def test_at_the_limit_the_next_byte_decides(self):
         for tail in (b"", b"x"):
             response = self.response()
