@@ -252,9 +252,9 @@ def test_entry_reports_summary_mode_and_availability(
         mode._apply(
             ("--namespace", "site"), VALUES | {"models": models}, action
         )
-    assert capsys.readouterr().out == (
-        f"Summary mode: {action}. Summaries {state}.\n"
-    )
+    out = capsys.readouterr().out
+    assert out.startswith(f"Summary mode: {action}.\n")
+    assert ("writes no summaries" in out) == (state == "off")
 
 
 def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):

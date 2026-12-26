@@ -186,9 +186,9 @@ def _apply(scope: tuple[str, str], values: Mapping[str, Any], action: str):
     except (ReleaseError, OSError, KeyError, TypeError, ValueError):
         raise ReleaseError(UNCONFIRMED) from None
     if expected in ("manual", "automatic"):
-        enabled = settings.summaries_enabled(values)
-        state = {True: "on", False: "off", None: "unknown"}[enabled]
-        print(f"Summary mode: {expected}. Summaries {state}.")
+        print(f"Summary mode: {expected}.")
+        if settings.summaries_enabled(values) is False:
+            print("This site writes no summaries: its settings turn them off.")
         return
     print(
         {
@@ -235,8 +235,8 @@ def main():
             "open       Open it again, with the quotas from before.\n"
             "limit      Use the smaller quotas (tightened_quotas).\n"
             "normal     Go back to the normal quotas.\n"
-            "manual     Wait for a visitor to request a summary.\n"
-            "automatic  Summarize eligible results automatically.\n\n"
+            "manual     Write a summary only when a visitor asks for it.\n"
+            "automatic  Write a summary for each search with good results.\n\n"
             "Set SITE_NAMESPACE and HELM_RELEASE. Kubectl uses KUBECONFIG.\n"
             "Set REFRESH_ROOT if the release has no storage.folder."
         ),

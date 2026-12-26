@@ -24,7 +24,7 @@ COMMAND = inspection.COMMAND
 CLUSTER_HINT = f"sudo env KUBECONFIG={start.KUBECONFIG} {COMMAND}"
 SUMMARY_MODES = {
     "manual": ", when a visitor asks for one",
-    "automatic": ", automatically for eligible results",
+    "automatic": ", for each search with good results",
     "unknown": ", mode unknown",
 }
 
