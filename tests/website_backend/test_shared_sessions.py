@@ -1468,6 +1468,30 @@ class SharedSessionsTests(SharedSessionsFixture):
         await self.store_a.clear(token, None, bool)
         self.assertIsNone(await self.store_b.redis.get(key))
 
+    async def test_distress_is_read_once_across_workers_without_a_commit(self):
+        self.upstream_a.status, self.upstream_a.reason = "rejected", "distress"
+        self.upstream_a.log_without_question = True
+        for protected in (False, True):
+            token = await self.start(self.a)
+            key = self.store_a._key(token)
+            before = await self.store_a.redis.get(key)
+            reply = await self.turn(
+                self.a, token, 0, attempt="a" * 32, protected=protected
+            )
+            self.assertEqual(200, reply.status_code)
+            self.assertEqual(before, await self.store_b.redis.get(key))
+            self.assertEqual(
+                204,
+                (await self.reconcile(token, attempt="b" * 32)).status_code,
+            )
+            reads = await asyncio.gather(
+                self.reconcile(token), self.reconcile(token)
+            )
+            self.assertEqual([200, 204], sorted(r.status_code for r in reads))
+            saved = next(r for r in reads if r.status_code == 200)
+            self.assertEqual(reply.json(), saved.json())
+            self.assertNotIn("interaction", saved.json())
+
     async def test_failed_attempts_are_fenced_across_bffs(self):
         token = await self.start(self.a)
         first, second, fresh = (digit * 32 for digit in "abc")

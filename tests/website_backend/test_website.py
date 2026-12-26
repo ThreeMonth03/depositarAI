@@ -1832,14 +1832,24 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(1, reply["version"])
         self.assertNotIn("interaction", reply)
         after = vars(self.store.get(self.token))
-        moving = {"expires", "last_seen", "busy", "upstream_busy"}
+        moving = {
+            "expires",
+            "last_seen",
+            "busy",
+            "upstream_busy",
+            "help_reply",
+            "help_expires",
+        }
         self.assertEqual(
             {k: v for k, v in before.items() if k not in moving},
             {k: v for k, v in after.items() if k not in moving},
         )
-        # The page can ask again for a reply that got lost.
         lost = self.client.get("/api/session", headers=self.headers)
-        self.assertEqual("not_admitted", lost.headers["X-Search-Turn-Status"])
+        self.assertEqual(reply, lost.json())
+        self.assertEqual(
+            204,
+            self.client.get("/api/session", headers=self.headers).status_code,
+        )
 
     def test_search_anyway_rejects_a_stale_refusal(self):
         backend = self.use_conversation_engine()
@@ -3174,6 +3184,62 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 **headers,
             },
         )
+
+    async def test_distress_reply_is_read_once_by_the_sending_attempt(self):
+        self.upstream.status, self.upstream.reason = "rejected", "distress"
+        self.upstream.log_without_question = True
+        for prefix in ("", "v2:"):
+            with self.subTest(prefix=prefix):
+                token = self.store.create()
+                attempt = "0:" + "a" * 32
+                reply = await self.turn(
+                    token, **{"X-Search-Turn": prefix + attempt}
+                )
+                self.assertEqual(200, reply.status_code, reply.text)
+                self.assertTrue(reply.json()["result"]["search_anyway"])
+                session = self.store.get(token)
+                self.assertEqual(0, session.version)
+                self.assertEqual((), session.history)
+                self.assertNotIn("氣候", repr(session))
+                self.assertIsNone(session.saved_reply)
+                headers = {
+                    "Origin": ORIGIN,
+                    "Authorization": "Bearer " + token,
+                }
+                for lookup, expected in (
+                    ("0:" + "b" * 32, 204),
+                    (attempt, 200),
+                    (attempt, 204),
+                ):
+                    recovered = await self.client.get(
+                        "/api/session",
+                        headers={**headers, "X-Search-Turn": lookup},
+                    )
+                    self.assertEqual(expected, recovered.status_code)
+                    if expected == 200:
+                        self.assertEqual(reply.json(), recovered.json())
+                        self.assertNotIn("interaction", recovered.json())
+                self.assertFalse(session.admitted_attempts)
+
+    async def test_help_expires_without_retiring_the_previous_reply(self):
+        now = 0
+        self.store.clock = lambda: now
+        token = self.store.create()
+        prior = "a" * 32
+        await self.turn(token, **{"X-Search-Turn": "0:" + prior})
+        self.upstream.status, self.upstream.reason = "rejected", "distress"
+        now = 1
+        attempt = "b" * 32
+        await self.turn(token, 1, **{"X-Search-Turn": "1:" + attempt})
+        _, status, saved = await self.store.reconcile(token, None, 0, [prior])
+        self.assertEqual("committed", status)
+        self.assertIsNotNone(saved)
+        now = self.store.get(token).help_expires
+        _, status, saved = await self.store.reconcile(
+            token, None, 1, [attempt]
+        )
+        self.assertEqual("not_admitted", status)
+        self.assertIsNone(saved)
 
     async def test_private_calls_share_the_turn_budget(self):
         from tests.api.conversation.test_catalog_counts import in_memory

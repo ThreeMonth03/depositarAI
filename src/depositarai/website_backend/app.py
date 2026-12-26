@@ -187,6 +187,27 @@ def _record_turn(
             judged=not upstream_result.log_without_question,
         )
     if session.version == payload.version:
+        if attempt is not None and result["reason"] == "distress":
+            # The reply is fixed. Keep neither the question nor the state,
+            # which the reader can take from the unchanged conversation.
+            fields = (
+                "status",
+                "reason",
+                "message",
+                "notice_details",
+                "search_anyway",
+                "timing_ms",
+                "notices",
+                "search",
+            )
+            session.help_reply = (
+                attempt[1],
+                SavedReply(
+                    revision=revision,
+                    result={k: result[k] for k in fields if k in result},
+                    context_used=response.data["context_used"],
+                ),
+            )
         add_turn_metadata(
             response, session, sessions, revision, operator=operator
         )

@@ -147,6 +147,9 @@ class Session:
     snapshot_id: str | None = None
     saved_reply: SavedReply | None = None
     reply_expires: float = 0.0
+    # A single-use reply, separate from the last committed snapshot.
+    help_reply: tuple[str, SavedReply] | None = None
+    help_expires: float = 0.0
     # Server-owned identity used for owner-less admission and cache scoping.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
     cache_generation: int = 0
@@ -375,6 +378,8 @@ class Sessions:
             session = self.items[token]
             if session.reply_expires <= now:
                 session.saved_reply = None
+            if session.help_expires <= now:
+                session.help_reply = None
             if session.expires <= now and not (
                 session.owner is not None and session.busy
             ):
@@ -605,6 +610,11 @@ class Sessions:
             busy=session.busy,
             admitted_attempts=session.admitted_attempts,
         )
+        if status == "not_admitted" and session.help_reply is not None:
+            attempt, reply = session.help_reply
+            if attempt == attempts[0]:
+                session.help_reply = None
+                return session, "help", reply
         return (
             session,
             status,
@@ -649,15 +659,15 @@ class Sessions:
                 raise SessionError(410, "session_expired")
         finally:
             if session.version != version:
+                session.help_reply = None
                 session.admitted_attempts.clear()
                 if session.saved_reply is not None:
                     session.reply_expires = self.clock() + SNAPSHOT_TTL_SECONDS
-            elif (
-                session.upstream_busy
-                and attempt is not None
-                and protect_attempt
-            ):
-                session.admitted_attempts.discard(attempt)
+            elif session.upstream_busy and attempt is not None:
+                if protect_attempt:
+                    session.admitted_attempts.discard(attempt)
+                if session.help_reply and session.help_reply[0] == attempt:
+                    session.help_expires = self.clock() + SNAPSHOT_TTL_SECONDS
             session.upstream_busy = False
             session.busy = False
 

@@ -62,6 +62,36 @@ for (const [language, copy] of Object.entries(languages)) {
   }
 }
 
+test("a stopped distress reply still gives help and the original choice", async ({
+  page,
+}) => {
+  await page.goto("/?lang=zh-TW");
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/turn",
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      ready.resolve();
+      await release.promise;
+      await route.abort().catch(() => {});
+    },
+    { times: 1 },
+  );
+  await page.getByRole("textbox").fill("求助測試");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await ready.promise;
+  await page.getByRole("button", { name: "停止等待" }).click();
+  release.resolve();
+  await page.getByRole("button", { name: "查看搜尋結果" }).click();
+  await expect(numbers(lastReply(page))).toHaveText(NUMBERS);
+  await expect(
+    page.getByRole("button", { name: "我是要找資料集" }),
+  ).toBeEnabled();
+  await expect(page.locator(".answer-feedback")).toHaveCount(0);
+});
+
 test("the click carries help even when the words name nothing", () => {
   const click: SearchMessage = {
     id: "1",
