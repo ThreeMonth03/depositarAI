@@ -10,6 +10,16 @@ exclude_docs: "*.zh-TW.md"
 extra_css: [extra.css]
 extra:
   home_title: "depositar AI: find public datasets in your own words"
+  # The buttons of a diagram. See docs/theme/diagram.js.
+  diagram:
+    enlarge: Enlarge
+    shrink: Shrink
+    reset: Show all
+    full: Full screen
+    help: >-
+      Drag to move. Hold Ctrl and turn the wheel to zoom. On the keyboard, use the
+      arrow keys, + and −.
+    touch: Pinch to zoom. In full screen, drag to move.
   # The theme shows its place for a language button. Our alternate.html fills it.
   alternate: true
   other_language:
@@ -95,7 +105,8 @@ markdown_extensions:
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
-          class: mermaid
+          # Another name than "mermaid", which the theme would draw itself.
+          class: diagram
           format: !!python/name:pymdownx.superfences.fence_code_format
   - sane_lists
   # A Chinese heading gets an address with its words, the same as on GitHub.

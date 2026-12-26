@@ -12,9 +12,25 @@
   {% if page and page.meta and page.meta.untranslated %}
     <meta name="robots" content="noindex">
   {% endif %}
-  {#- The theme would load any 11.x. A browser runs this one only if it is unchanged. -#}
-  {% if page and page.content and '<pre class="mermaid">' in page.content %}
-    <script src="https://unpkg.com/mermaid@11.17.2/dist/mermaid.min.js" integrity="sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2" crossorigin="anonymous"></script>
+  {#- A browser runs these files of others only if they are unchanged. -#}
+  {% if page and page.content and '<pre class="diagram">' in page.content %}
+    <script type="importmap">
+      {
+        "imports": {
+          "layout-elk": "https://unpkg.com/@mermaid-js/layout-elk@0.2.1/dist/mermaid-layout-elk.esm.min.mjs",
+          "panzoom": "https://unpkg.com/@panzoom/panzoom@4.6.2/dist/panzoom.es.js"
+        },
+        "integrity": {
+          "https://unpkg.com/@mermaid-js/layout-elk@0.2.1/dist/mermaid-layout-elk.esm.min.mjs": "sha384-hshK0i7wMK42vwMPWLJPIcbhxZ01LwxLQV+gg89LLN2yOdnyHSrqNGE2KmY6sPzk",
+          "https://unpkg.com/@mermaid-js/layout-elk@0.2.1/dist/chunks/mermaid-layout-elk.esm.min/chunk-SP2CHFBE.mjs": "sha384-4u/55YQqYu4r82l3QSG2BuK71vzbS71A5BaqSgNzcAI4q0Vr/wW1QxkYuOYxHoZa",
+          "https://unpkg.com/@mermaid-js/layout-elk@0.2.1/dist/chunks/mermaid-layout-elk.esm.min/render-T6MDALS3.mjs": "sha384-T81uL/d6rMza9mkw9UXGjHNEEpKONScM/eV3RBwClZO/xaEWnAfFzSb9FIt09BAT",
+          "https://unpkg.com/@panzoom/panzoom@4.6.2/dist/panzoom.es.js": "sha384-B7LQv/1fcyJRhhtbHQBxAKD5HIzWWs8ifKcJbDVBnVhsQsBbCI9me6SKfq5YdMPx"
+        }
+      }
+    </script>
+    <script defer src="https://unpkg.com/mermaid@11.17.2/dist/mermaid.min.js" integrity="sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2" crossorigin="anonymous"></script>
+    <script type="application/json" id="diagram-words">{{ config.extra.diagram | tojson }}</script>
+    <script type="module" src="{{ 'diagram.js' | url }}"></script>
   {% endif %}
 {% endblock %}
 

@@ -81,6 +81,10 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
+    files: ["docs/theme/*.js"],
+    languageOptions: { globals: { ...globals.browser, mermaid: "readonly" } },
+  },
+  {
     files: [kinds, "{acceptance,scripts,tests}/**/" + kinds],
     languageOptions: { globals: globals.node },
   },

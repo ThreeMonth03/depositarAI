@@ -9,7 +9,7 @@ can do. Two tables have the limits that visitors and operators ask about most:
 ## When many people search
 
 ```mermaid
-flowchart LR
+flowchart TB
     V[Visitor] --> W[Website server]
     W --> Q[Line in the search API]
     Q -->|a place is free| G[Search with the models]
