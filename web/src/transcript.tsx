@@ -10,6 +10,7 @@ import {
   EarlierResults,
   RestoreSearch,
 } from "./earlier-results";
+import { shortQuery } from "./graphemes";
 import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { loadLaterParts } from "./preload";
@@ -40,11 +41,6 @@ function copyControls(
 
 function currentLink(result: SearchMessage["result"]) {
   return result?.status === "ok" ? <CopyLink current={result} /> : null;
-}
-
-function shortQuery(text: string): string {
-  const characters = Array.from(text);
-  return characters.length > 24 ? `${characters.slice(0, 24).join("")}…` : text;
 }
 
 function topicOf(message?: SearchMessage) {

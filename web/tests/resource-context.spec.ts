@@ -496,6 +496,10 @@ test("an answer shows each passage from the files as a quote", async ({
   await page.getByRole("button", { name: "送出搜尋" }).click();
   const figures = page.getByRole("figure");
   await expect(figures).toHaveCount(2);
+  await expect(page.getByRole("blockquote").first()).toHaveCSS(
+    "text-autospace",
+    "normal",
+  );
   await expect(page.getByRole("blockquote")).toHaveText([
     attack,
     "欄位名稱：測站、水溫",

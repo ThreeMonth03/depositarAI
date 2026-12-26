@@ -1,3 +1,5 @@
+import { graphemes } from "../graphemes";
+
 /**
  * A link to a search carries the question behind the "#", because browsers
  * keep that part of an address to themselves. So the question gets into no log
@@ -17,5 +19,20 @@ export function takeLinkedQuestion(maxLength: number): string | null {
   if (question === null) return null;
   history.replaceState(history.state, "", location.pathname + location.search);
   // Anybody can write a link, so it can't fill in more than a search may have.
-  return Array.from(question).slice(0, maxLength).join("");
+  if (question.length <= maxLength) return question;
+  const parts = graphemes(question);
+  if (!parts) {
+    // Without segmentation, only a question that fits in full is safe.
+    return question.length <= 2 * maxLength &&
+      Array.from(question).length <= maxLength
+      ? question
+      : "";
+  }
+  let remaining = maxLength;
+  for (const { index, segment } of parts) {
+    if (segment.length > 2 * remaining) return question.slice(0, index);
+    remaining -= Array.from(segment).length;
+    if (remaining < 0) return question.slice(0, index);
+  }
+  return question;
 }

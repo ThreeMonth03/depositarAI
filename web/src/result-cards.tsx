@@ -158,8 +158,18 @@ function CardSource({ card }: { card: Card }) {
   if (licence !== undefined)
     facts.push(licence ? licenceText(licence, m) : m.noLicence);
   // Without a file to open, the number would mislead.
-  if (files !== undefined && !lacksFiles(card)) facts.push(m.fileCount(files));
-  return <span className="card-source">{facts.join("\u00a0· ")}</span>;
+  const showCount = files !== undefined && !lacksFiles(card);
+  return (
+    <span className="card-source">
+      {facts.join("\u00a0· ")}
+      {showCount && (
+        <>
+          {"\u00a0· "}
+          <span className="card-file-count">{m.fileCount(files)}</span>
+        </>
+      )}
+    </span>
+  );
 }
 
 /** What the table of conditions says about a dataset, such as "not public". */
@@ -248,13 +258,12 @@ function AreaCoverage({
 }
 
 /**
- * Name the language of a title, so that a screen reader uses the right voice.
- * The card tells the language of the data. Without letters that fit to it, the
- * title can be in another one.
+ * A title and its description can be in different languages. Check the
+ * letters of each passage against the languages of the data.
  */
-function titleLanguage({ title, language, inferred_language }: Card) {
+function textLanguage({ language, inferred_language }: Card, text: string) {
   const languages = language?.length ? language : [inferred_language];
-  const letters = title.replace(/\P{L}/gu, "");
+  const letters = text.replace(/\P{L}/gu, "");
   if (/^\p{Script=Latin}+$/u.test(letters))
     return languages.every((code) => code === "eng") ? "en" : undefined;
   // Japanese and Korean titles can also have only Chinese characters.
@@ -297,7 +306,7 @@ function CardTitle({
 }) {
   const title = card.title.trim();
   return title ? (
-    <span lang={titleLanguage(card)}>
+    <span lang={textLanguage(card, title)}>
       <MarkedText {...{ matchTopic }} text={title} />
     </span>
   ) : (
@@ -425,16 +434,21 @@ function CardDescription({
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const description = useId();
+  const lang = textLanguage(card, card.snippet);
   if (card.snippet.length <= 120)
     return card.snippet ? (
-      <p className="excerpt">
+      <p className="excerpt" lang={lang}>
         <MarkedText {...{ matchTopic }} text={card.snippet} />
       </p>
     ) : null;
   const action = card.snippet_truncated ? m.expandExcerpt : m.expandDescription;
   return (
     <>
-      <p id={description} className={expanded ? "excerpt" : "excerpt clamped"}>
+      <p
+        id={description}
+        className={expanded ? "excerpt" : "excerpt clamped"}
+        lang={lang}
+      >
         <MarkedText {...{ matchTopic }} text={card.snippet} />
       </p>
       <button
@@ -498,7 +512,7 @@ function CardDetails({
           <strong className="summary-source">
             {m.summarySources[summary.source]}
           </strong>{" "}
-          {summary.text}
+          <span lang={textLanguage(card, summary.text)}>{summary.text}</span>
         </p>
       )}
       {card.presentation?.file_descriptions?.map(({ name, text }) => (
@@ -506,14 +520,16 @@ function CardDetails({
           <strong className="summary-source">
             {m.summarySources.resource_description} {name}
           </strong>{" "}
-          {text}
+          <span lang={textLanguage(card, text)}>{text}</span>
         </p>
       ))}
       <CardDescription {...{ card, matchTopic }} />
       {process && (
         <details className="process-step">
           <summary>{m.processStep}</summary>
-          <p className="excerpt">{process}</p>
+          <p className="excerpt" lang={textLanguage(card, process)}>
+            {process}
+          </p>
         </details>
       )}
       <CardResources card={card} reportClick={reportClick} />

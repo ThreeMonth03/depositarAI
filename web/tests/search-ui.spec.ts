@@ -5,6 +5,7 @@ import type { Locator, Page, Response, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Overview, Reply } from "../src/api/endpoints";
+import { citationStart } from "../src/graphemes";
 import { activeAlert, privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 
@@ -115,14 +116,35 @@ async function previewFixture(
   });
 }
 
-async function citationFixture(page: Page) {
+async function citationFixture(page: Page, sentences = citationSentences) {
   // The server's line is shared with the other tests and can be full.
   await page.route("**/api/overview", async (route) => {
     const { version } = route.request().postDataJSON();
-    const summary: Overview = { status: "ok", sentences: citationSentences };
+    const summary: Overview = { status: "ok", sentences };
     await route.fulfill({ json: { version, overview: summary } });
   });
 }
+
+test("a citation takes the last grapheme and trailing punctuation", () => {
+  for (const end of ["𠮷", "禰\u{E0100}", "e\u0301", "🇹🇼", "👩‍🔬"]) {
+    const text = "資料" + end + "。」";
+    expect(text.slice(citationStart(text))).toBe(end + "。」");
+  }
+  expect(citationStart("")).toBe(0);
+  expect(citationStart("…")).toBe(0);
+});
+
+test("the citation stays with the whole last character and punctuation", async ({
+  page,
+}) => {
+  const ending = "👩‍🔬。」";
+  await previewFixture(page);
+  await citationFixture(page, [{ text: "觀測員" + ending, sources: [1] }]);
+  await page.goto("/");
+  await search(page, "颱風路徑");
+  const tail = overview(page).locator(".overview-citation-tail");
+  await expect(tail).toHaveText(ending + "1");
+});
 
 async function search(page: Page, query: string) {
   await textbox(page).fill(query);

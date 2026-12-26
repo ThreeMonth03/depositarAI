@@ -322,6 +322,20 @@ test("a link fills in at most what a search may have, and only as text", async (
   await expect(page).not.toHaveTitle("run");
 });
 
+test("a link keeps only whole characters within 512 code points", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  for (const end of ["禰\u{E0100}", "e\u0301", "🇹🇼", "👩‍🔬"]) {
+    const prefix = "𠮷".repeat(511);
+    await page.goto(linkTo(prefix + end));
+    await expect(box(page)).toHaveValue(prefix);
+    const fits = "水".repeat(512 - Array.from(end).length) + end;
+    await page.goto(linkTo(fits + "質"));
+    await expect(box(page)).toHaveValue(fits);
+  }
+});
+
 test("a link that is opened in a tab with a search fills the box there", async ({
   page,
 }) => {

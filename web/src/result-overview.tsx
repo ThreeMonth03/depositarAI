@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 
 import type { Card } from "./api/endpoints";
+import { citationStart } from "./graphemes";
 import { localize, useMessages } from "./locale";
 import { cardAnchor } from "./result-cards";
 import type { OverviewView } from "./search/messages";
@@ -179,14 +180,12 @@ export function OverviewPanel({
             >
               {overview.sentences.map((sentence, index) => {
                 const text = sentence.text.trimEnd();
-                // A sentence has at most 400 characters.
-                // eslint-disable-next-line sonarjs/super-linear-regex
-                const ending = /\S\p{M}*\p{P}*$/u.exec(text)?.[0] ?? text;
+                const start = citationStart(text);
                 return (
                   <Fragment key={index}>
-                    {text.slice(0, text.length - ending.length)}
+                    {text.slice(0, start)}
                     <span className="overview-citation-tail">
-                      {ending}
+                      {text.slice(start)}
                       <span className="overview-citations">
                         {sentence.sources.map((rank) => (
                           <a
