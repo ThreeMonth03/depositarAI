@@ -9,7 +9,6 @@ from depositarai.operations.evaluation import planner_trials
 from depositarai.operations.evaluation.planner_cases import Expected, groups
 from depositarai.operations.evaluation.turn_roles import RecordedTurn, replay
 
-
 ROLES = ("include",) * 6 + ("remove", "remove", "exclude", "only", "only")
 
 

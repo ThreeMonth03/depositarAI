@@ -12,7 +12,6 @@ from typing import Any, Optional
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.catalog import spatial
 from depositarai.catalog.choices import CHOICES
-from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.policy import INFERRED_LANGUAGES
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.resources import (
@@ -21,6 +20,7 @@ from depositarai.catalog.resources import (
     publisher_url,
 )
 from depositarai.ckan_ids import CKAN_UUID
+from depositarai.serialization import mutable_json
 
 from .metadata import (
     add_row_descriptions,
@@ -380,7 +380,7 @@ def catalog_card(
         "licence": card_licence(document, metadata),
         "temporal_coverage": card_coverage(metadata),
         "language": list(metadata.get("language", ())),
-        "resource_context": _json_wire_copy(document["resource_context"]),
+        "resource_context": mutable_json(document["resource_context"]),
     }
     if inferred := metadata.get("inferred_language"):
         row["inferred_language"] = inferred

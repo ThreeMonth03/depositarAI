@@ -4218,11 +4218,12 @@ class TransportTests(unittest.TestCase):
             "remarks": "以每月觀測值彙整",
             "resources": [
                 {
+                    "id": "climate-2021",
                     "name": "climate-2021.csv",
                     "description": "",
                     "url": "https://archive.example.test/climate-2021.csv",
                 },
-                {"name": "原始觀測紀錄", "description": ""},
+                {"id": "records", "name": "原始觀測紀錄", "description": ""},
             ],
         }
         bundle = SimpleNamespace(
@@ -4328,7 +4329,10 @@ class TransportTests(unittest.TestCase):
         branches = dict.fromkeys(("lexical", "vector"), documents)
         display = {
             key: {
-                "resources": [{"name": "無連結來源", "description": ""}] * 256,
+                "resources": [
+                    {"id": "file", "name": "無連結來源", "description": ""}
+                ]
+                * 256,
                 "citation": {"author": "𠀀" * 512, "version": "版" * 512},
             }
             for key in documents

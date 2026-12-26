@@ -13,13 +13,13 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.policy import SHA256_RE
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import chunks, schema, verify_projection
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import MAX_REQUEST_BYTES
+from depositarai.serialization import mutable_json
 from depositarai.transport.http import UrllibTransport
 
 from .transport import OpenSearchClient
@@ -59,10 +59,10 @@ def source_fields(
     county = metadata.get("inferred_county")
     return {
         spatial.PROVENANCE: extent["provenance"],
-        **({spatial.FIELD: _json_wire_copy(shape)} if shape else {}),
+        **({spatial.FIELD: mutable_json(shape)} if shape else {}),
         **({spatial.TOWNSHIPS: list(codes)} if codes else {}),
         **({spatial.INFERRED_COUNTY: county} if county else {}),
-        **{key: _json_wire_copy(document[key]) for key in DOCUMENT_FIELDS},
+        **{key: mutable_json(document[key]) for key in DOCUMENT_FIELDS},
         "depositar_bundle_id": bundle.bundle_id,
         "depositar_document_sha256": digest,
         "content_chunk_status": "done",

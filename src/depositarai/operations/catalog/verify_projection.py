@@ -16,11 +16,11 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import valid_catalog_index
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import chunks
+from depositarai.serialization import mutable_json
 
 from .transport import OpenSearchClient
 
@@ -329,7 +329,7 @@ def _inventory(
             )
             if not same_json(
                 source.get("resource_context"),
-                _json_wire_copy(document["resource_context"]),
+                mutable_json(document["resource_context"]),
             ):
                 raise ProjectionError(
                     "catalog_projection_resource_context_changed"

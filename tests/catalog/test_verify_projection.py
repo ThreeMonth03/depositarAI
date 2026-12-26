@@ -13,12 +13,12 @@ from pathlib import Path
 from depositarai import private_io
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import catalog_index
 from depositarai.conditions import index_fields as filters
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import classify_parts
 from depositarai.operations.catalog import chunks, verify_projection
+from depositarai.serialization import mutable_json
 from tests.metadata_sync.sync_fixture import dataset
 
 INDEX = catalog_index("a" * 64)
@@ -117,9 +117,7 @@ class ProjectionClient:
                         {"vector": [1.0] + [0.0] * 767} for _ in content
                     ],
                     "depositar_embedding_reused": False,
-                    "resource_context": _json_wire_copy(
-                        row["resource_context"]
-                    ),
+                    "resource_context": mutable_json(row["resource_context"]),
                     filters.FIELD: filters.metadata(
                         bundle.condition_metadata[row["dataset_id"]],
                         bundle.bundle_id,

@@ -12,9 +12,8 @@ from typing import Any, Optional
 from urllib.parse import quote, unquote
 
 from depositarai.ckan_ids import CKAN_UUID
+from depositarai.serialization import mutable_json
 from depositarai.site import SITE
-
-from .codec import _json_wire_copy
 
 MAX_RESOURCES = 3
 MAX_COLUMNS = 32
@@ -253,7 +252,7 @@ def validate_resource_context(
 def card_resources(value: Any) -> list[dict[str, Any]]:
     """Read a sealed document or a card without sharing nested containers."""
     if isinstance(value, tuple):
-        value = _json_wire_copy(value)
+        value = mutable_json(value)
     return validate_resource_context(value, card=True)
 
 

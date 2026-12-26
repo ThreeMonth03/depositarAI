@@ -33,7 +33,6 @@ from depositarai.api.shared.stages import RankedHit, current_trace
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
-from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.index_name import (
     scoped_query_user,
@@ -59,7 +58,7 @@ from depositarai.conditions.query import (
 )
 from depositarai.private_files import is_private_file
 from depositarai.secrets import read_secret
-from depositarai.serialization import strict_json
+from depositarai.serialization import mutable_json, strict_json
 from depositarai.transport.http import (
     HTTPRequest,
     HTTPTransport,
@@ -511,7 +510,7 @@ def validate_hits(
             or source.get("url") != document["url"]
             or source.get("depositar_document_sha256")
             != document["depositar_document_sha256"]
-            or context != _json_wire_copy(document["resource_context"])
+            or context != mutable_json(document["resource_context"])
             or source.get(filters.FIELD) != expected
             or any(
                 source.get(k) != list(document[k])
@@ -685,10 +684,10 @@ def _result_rows(
     )
     for hit in fused:
         document = documents[hit.id]
-        row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
+        row = {k: mutable_json(document[k]) for k in METADATA_FIELDS}
         metadata = conditions[hit.id]
         coverage = card_coverage(metadata)
-        contexts = _json_wire_copy(document["resource_context"])
+        contexts = mutable_json(document["resource_context"])
         if display := display_metadata.get(hit.id):
             add_row_descriptions(contexts, display["resources"])
             if presentation := card_presentation(
