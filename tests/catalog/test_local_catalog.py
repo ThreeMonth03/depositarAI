@@ -190,6 +190,114 @@ def test_search_names(catalog, tmp_path):
     assert search(columns_any=["absent"])["uncertain"] == 0
 
 
+def test_all_columns_in_one_file(catalog, tmp_path):
+    write(
+        tmp_path,
+        package(1, resources=[file("daily"), file("other")]),
+        package(2, resources=[file("stations"), file("dates")]),
+        package(3, resources=[file("partial")]),
+        package(4, resources=[file("unread")]),
+        contents=[
+            (
+                "CSV",
+                '["Station_ID","Station_ID","Date"]',
+                True,
+                None,
+                "id-0001",
+                "daily",
+            ),
+            ("CSV", '["date"]', True, None, "id-0001", "other"),
+            (
+                "CSV",
+                '["station_id","station_id"]',
+                True,
+                None,
+                "id-0002",
+                "stations",
+            ),
+            ("CSV", '["date"]', True, None, "id-0002", "dates"),
+            ("CSV", '["station_id"]', False, None, "id-0003", "partial"),
+        ],
+    )
+    search = catalog["search_datasets"]
+    names = [" ＳＴＡＴＩＯＮ＿ＩＤ ", "date", "DATE"]
+    result = search(format="CSV", columns_all=names, include_uncertain=True)
+    assert (result["matched"], result["uncertain"]) == (1, 2)
+    first, partial, unread = result["items"]
+    assert first["id"] == "id-0001"
+    [daily] = first["files"]
+    assert daily["link"] == SITE + "/daily"
+    assert daily["columns_matched"] == ["Station_ID", "Station_ID", "Date"]
+    assert daily["column_collisions"] == [[1, 2]]
+    assert partial["unknown"] == ["header_incomplete"]
+    assert unread["unknown"] == ["header_missing"]
+    assert search(columns_any=names)["matched"] == 3
+    assert search(columns_all=["station_id"])["matched"] == 3
+    assert search(terms=["other"], columns_all=names)["matched"] == 0
+
+
+def test_all_columns_on_cli_and_mcp(catalog):
+    names = ["日期", "水溫"]
+    args = ["search", "--format", "CSV", "--columns-all", *names]
+    output = subprocess.check_output(
+        [sys.executable, PROGRAM, *args, "--json"], timeout=30
+    )
+    params = {
+        "name": "search_datasets",
+        "arguments": {"format": "CSV", "columns_all": names},
+    }
+    reply = catalog["respond"]("tools/call", params)
+    result = json.loads(output)
+    assert result == reply["structuredContent"]
+    [item] = result["items"]
+    [daily] = item["files"]
+    assert daily["columns_matched"] == names
+    assert daily["link"] == SITE + "/daily"
+
+
+def test_column_modes_are_exclusive(catalog):
+    params = {
+        "name": "search_datasets",
+        "arguments": {"columns_any": ["x"], "columns_all": ["y"]},
+    }
+    reply = catalog["respond"]("tools/call", params)
+    assert reply["isError"]
+    message = reply["content"][0]["text"]
+    assert "columns_any" in message and "columns_all" in message
+    error = subprocess.run(
+        [
+            sys.executable,
+            PROGRAM,
+            "search",
+            "--columns-any",
+            "x",
+            "--columns-all",
+            "y",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert error.returncode == 1
+    assert "--columns-any" in error.stderr and "--columns-all" in error.stderr
+
+
+def test_column_examples_in_tools_list(catalog):
+    search, _ = catalog["respond"]("tools/list", {})["tools"]
+    fields = search["inputSchema"]["properties"]
+    for mode in ("any", "all"):
+        key = "columns_" + mode
+        field = fields[key]
+        assert field["type"] == "array"
+        description = field["description"].lower()
+        assert mode in description and "same file" in description
+        assert "uncertain" in description and "header" in description
+        [names] = field["examples"]
+        assert len(names) == 2
+        catalog["search_datasets"](**{key: names})
+
+
 def test_collisions_use_saved_positions(catalog, tmp_path, capsys):
     names = [f"field{i}" for i in range(40)]
     names[-2:] = ["Straße", "STRASSE"]
@@ -392,6 +500,92 @@ def test_locations_and_empty_search(catalog):
     )
 
 
+def test_individual_counts_when_no_removal_helps(catalog, tmp_path, capsys):
+    write(
+        tmp_path,
+        package(1, title="River", organization={"title": "A"}),
+        package(2, organization={"title": "B"}, resources=[file("table")]),
+        package(3, title="River", organization={"title": "A"}),
+        package(4, resources=[file("unread")]),
+        contents=[("CSV", '["level"]', True, None, "id-0002", "table")],
+    )
+    search = catalog["search_datasets"]
+    filters = {"terms": ["river"], "publisher": "C", "columns_any": ["level"]}
+    result = search(**filters)
+    assert result["matched"] == 0
+    assert result["without"] == {}
+    assert result["alone"] == {
+        "terms": {"matched": 2, "uncertain": 0},
+        "publisher": {"matched": 0, "uncertain": 1},
+        "columns_any": {"matched": 1, "uncertain": 1},
+    }
+    catalog["human"](result)
+    assert "Alone terms Matches 2 Uncertain 0" in capsys.readouterr().out
+    assert search(**filters, year=2024)["alone"]["year"] == {
+        "matched": 0,
+        "uncertain": 4,
+    }
+    assert search(**filters, year=2024, format="CSV")["alone"] == {}
+
+
+def test_individual_counts_reuse_removals(catalog, monkeypatch):
+    search = catalog["search_datasets"]
+    original = search.__globals__["match"]
+    calls = []
+
+    def record(row, query):
+        calls.append(tuple(query))
+        return original(row, query)
+
+    monkeypatch.setitem(search.__globals__, "match", record)
+    rows = len(catalog["read_catalog"]()[2])
+    result = search(terms=["river"])
+    assert result["alone"] == {}
+    assert len(calls) == rows
+    calls.clear()
+    result = search(terms=["absent"])
+    assert result["without"] == {"terms": rows}
+    assert result["alone"] == {}
+    assert len(calls) == 2 * rows
+    calls.clear()
+    result = search(terms=["absent"], columns_all=["x", "y"])
+    assert result["without"] == {}
+    assert result["alone"] == {
+        "terms": {"matched": 0, "uncertain": 0},
+        "columns_all": {"matched": 0, "uncertain": 2},
+    }
+    assert len(calls) == 3 * rows
+
+
+def test_exact_title_in_each_group_before_paging(catalog, tmp_path):
+    write(
+        tmp_path,
+        package(1, title="River flow map", start_time="2024", end_time="2024"),
+        package(
+            2, title="ＲＩＶＥＲ Flow", start_time="2024", end_time="2024"
+        ),
+        package(3, title="River flow daily"),
+        package(4, title="river flow"),
+    )
+    search = catalog["search_datasets"]
+    query = {"terms": ["river flow"], "year": 2024, "include_uncertain": True}
+    ids, cursor = [], None
+    for _ in range(4):
+        result = search(**query, limit=1, cursor=cursor)
+        assert (result["matched"], result["uncertain"]) == (2, 2)
+        assert result["by_evidence"] == {"title": 2}
+        ids.append(result["items"][0]["id"])
+        cursor = result["next"]
+    assert ids == ["id-0002", "id-0001", "id-0004", "id-0003"]
+    assert cursor is None
+    # The previous order broke both title ties by dataset ID.
+    _, snapshot, rows = catalog["read_catalog"]()
+    scope = [{"terms": ["river flow"], "year": [2024, 2024]}, True]
+    _, old = catalog["page"](rows, snapshot, None, 1, scope)
+    with pytest.raises(ValueError, match="Repeat the search"):
+        search(**query, limit=1, cursor=old)
+
+
 def test_evidence_order_and_counts_across_pages(catalog, tmp_path):
     write(
         tmp_path,
@@ -463,7 +657,7 @@ def test_reordered_results_require_a_new_search(catalog, tmp_path):
     search = catalog["search_datasets"]
     query = {"terms": ["river"], "limit": 2}
     with pytest.MonkeyPatch.context() as patch:
-        patch.setitem(search.__globals__, "rank", lambda _: (0, 0))
+        patch.setitem(search.__globals__, "rank", lambda *_: (0, 0, True))
         first = search(**query)
     with pytest.raises(ValueError, match="Repeat the search"):
         search(**query, cursor=first["next"])

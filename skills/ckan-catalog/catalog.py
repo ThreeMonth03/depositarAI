@@ -39,6 +39,7 @@ FROM datasets ORDER BY id
 """
 LABELS = "SELECT dataset_id, kind, value FROM labels"
 FIELDS = ("publisher", "licence", "language", "data_type")
+COLUMN_MODES = ("columns_any", "columns_all")
 EVIDENCE = ("title", "labels", "description", "name", "columns", "pdf")
 SUMMARY = (
     "ref",
@@ -174,6 +175,26 @@ def hits(terms, **fields):
     return result
 
 
+def read_files(db, site):
+    files = defaultdict(list)
+    db.row_factory = sqlite3.Row
+    for row in db.execute(files_query(site)):
+        file = dict(row)
+        record = json.loads(file.pop("raw") or "{}")
+        file["last_modified"] = (
+            record.get("last_modified") if isinstance(record, dict) else None
+        )
+        for key in ("description", "size", "last_modified"):
+            if file[key] in (None, ""):
+                del file[key]
+        file["format"] = file["format"] or file["kind"]
+        file["columns_seen"] = json.loads(file.pop("columns") or "[]")
+        file["column_collisions"] = collisions(file["columns_seen"])
+        file["unknown"] = unknown(file)
+        files[file.pop("dataset_id")].append(file)
+    return files
+
+
 def read_catalog():
     with closing(connect(DB)) as db:
         site = metadata(db)
@@ -181,24 +202,7 @@ def read_catalog():
         labels = defaultdict(lambda: defaultdict(list))
         for key, kind, value in db.execute(LABELS):
             labels[key][kind].append(value)
-        files = defaultdict(list)
-        db.row_factory = sqlite3.Row
-        for row in db.execute(files_query(site)):
-            file = dict(row)
-            record = json.loads(file.pop("raw") or "{}")
-            file["last_modified"] = (
-                record.get("last_modified")
-                if isinstance(record, dict)
-                else None
-            )
-            for key in ("description", "size", "last_modified"):
-                if file[key] in (None, ""):
-                    del file[key]
-            file["format"] = file["format"] or file["kind"]
-            file["columns_seen"] = json.loads(file.pop("columns") or "[]")
-            file["column_collisions"] = collisions(file["columns_seen"])
-            file["unknown"] = unknown(file)
-            files[file.pop("dataset_id")].append(file)
+        files = read_files(db, site)
         items = []
         for index, row in enumerate(db.execute(DATASETS), 1):
             item = dict(row)
@@ -318,15 +322,29 @@ def dataset_filters(item, query):
     return missing
 
 
+def matching_columns(columns, query):
+    wanted = query.get("columns_all", query.get("columns_any", ()))
+    if not wanted:
+        return []
+    matched, seen = [], set()
+    for column in columns:
+        name = search_name(column)
+        if name in wanted:
+            matched.append(column)
+            seen.add(name)
+    if not matched or ("columns_all" in query and len(seen) < len(wanted)):
+        return None
+    return matched
+
+
 def file_filters(file, query, parent):
     reason = file["unknown"]
     fmt = fold(file["format"])
     if query.get("format") and fmt and fmt != query["format"]:
         return None
     columns = file["columns_seen"]
-    wanted = query.get("columns_any", ())
-    matched = [c for c in columns if search_name(c) in wanted]
-    if "columns_any" in query and not matched:
+    matched = matching_columns(columns, query)
+    if matched is None:
         if file["kind"] == "PDF" or fmt not in ("", "csv"):
             return None
         return reason
@@ -356,7 +374,7 @@ def match(item, query):
             matches.append(result)
         elif result:
             reasons.add(result)
-    required = "format" in query or "columns_any" in query
+    required = "format" in query or not query.keys().isdisjoint(COLUMN_MODES)
     if not matches and required:
         if not reasons:
             return None
@@ -367,13 +385,25 @@ def match(item, query):
     return dict(summary, hits=parent, files=matches, unknown=sorted(missing))
 
 
-def rank(item):
+def rank(item, phrase):
     locations = [item["hits"], *(file["hits"] for file in item["files"])]
     for level, field in enumerate(EVIDENCE):
         words = {word for hits in locations for word in hits.get(field, ())}
         if words:
-            return level, -len(words)
-    return len(EVIDENCE), 0
+            exact = level == 0 and phrase == search_name(item["title"])
+            return level, -len(words), not exact
+    return len(EVIDENCE), 0, True
+
+
+def order(matches, uncertain, terms):
+    phrase = terms[0] if len(terms) == 1 else None
+
+    def key(item):
+        return rank(item, phrase)
+
+    matches.sort(key=key)
+    uncertain.sort(key=key)
+    return Counter(EVIDENCE[key(item)[0]] for item in matches)
 
 
 def year_range(value):
@@ -387,7 +417,7 @@ def year_range(value):
 def normalize(name, value):
     if name == "year":
         return year_range(value)
-    if name in ("terms", "columns_any"):
+    if name in ("terms", *COLUMN_MODES):
         valid = isinstance(value, list) and value
         if not valid or not all(
             isinstance(v, str) and v.strip() for v in value
@@ -418,18 +448,31 @@ def page(items, snapshot, cursor, limit, query):
     return items[start:end], keys[end - 1] if end < len(items) else None
 
 
+def counts_for(rows, query):
+    counts = {"matched": 0, "uncertain": 0}
+    for row in rows:
+        if item := match(row, query):
+            counts["uncertain" if item["unknown"] else "matched"] += 1
+    return counts
+
+
 def alternatives(rows, query):
-    without = {}
+    without, alone = {}, {}
     for name in query:
         shorter = {k: v for k, v in query.items() if k != name}
-        count = sum(
-            not item["unknown"]
-            for row in rows
-            if (item := match(row, shorter))
-        )
-        if count:
-            without[name] = count
-    return without
+        counts = counts_for(rows, shorter)
+        if counts["matched"]:
+            without[name] = counts["matched"]
+        # With two filters, removing one already tests the other alone.
+        if len(shorter) == 1:
+            (only,) = shorter
+            alone[only] = counts
+    if without or len(query) > 4:
+        return without, {}
+    if len(query) != 2:
+        for name, value in query.items():
+            alone[name] = counts_for(rows, {name: value})
+    return without, alone
 
 
 def search_datasets(limit=5, cursor=None, include_uncertain=False, **filters):
@@ -441,6 +484,11 @@ def search(read, /, limit=5, cursor=None, include_uncertain=False, **filters):
         raise ValueError("Use a limit from 1 to 10.")
     if type(include_uncertain) is not bool:
         raise ValueError("Use true or false for include_uncertain.")
+    if all(name in filters for name in COLUMN_MODES):
+        raise ValueError(
+            "Use either columns_any (--columns-any) "
+            "or columns_all (--columns-all)."
+        )
     query = {name: normalize(name, value) for name, value in filters.items()}
     built, snapshot, rows = read()
     matches, uncertain = [], []
@@ -449,15 +497,13 @@ def search(read, /, limit=5, cursor=None, include_uncertain=False, **filters):
         if item := match(row, query):
             (uncertain if item["unknown"] else matches).append(item)
             reasons.update(item["unknown"])
-    counts = Counter()
-    if "terms" in query:
-        matches.sort(key=rank)
-        uncertain.sort(key=rank)
-        counts.update(EVIDENCE[rank(item)[0]] for item in matches)
+    counts = (
+        order(matches, uncertain, query["terms"]) if "terms" in query else {}
+    )
     results = matches + uncertain if include_uncertain else matches
     scope = [query, include_uncertain]
     items, more = page(results, snapshot, cursor, limit, scope)
-    without = alternatives(rows, query) if not matches else {}
+    without, alone = alternatives(rows, query) if not matches else ({}, {})
     return {
         "matched": len(matches),
         "by_evidence": dict(counts),
@@ -468,6 +514,7 @@ def search(read, /, limit=5, cursor=None, include_uncertain=False, **filters):
         "items": items,
         "next": more,
         "without": without,
+        "alone": alone,
     }
 
 
@@ -478,7 +525,22 @@ YEAR_RANGE = {"type": "array", "items": INTEGER, "minItems": 2, "maxItems": 2}
 PROPERTIES = {
     **dict.fromkeys((*FIELDS, "format", "cursor"), STRING),
     "terms": dict(WORDS, description="Any phrase in metadata or files."),
-    "columns_any": dict(WORDS, description="Any exact CSV column name."),
+    "columns_any": dict(
+        WORDS,
+        description=(
+            "Match any exact CSV column name in the same file, "
+            "with uncertain results for missing names in incomplete headers."
+        ),
+        examples=[["水溫", "temperature"]],
+    ),
+    "columns_all": dict(
+        WORDS,
+        description=(
+            "Match all exact CSV column names in the same file, "
+            "with uncertain results for missing names in incomplete headers."
+        ),
+        examples=[["station_id", "date"]],
+    ),
     "year": {"oneOf": [INTEGER, YEAR_RANGE]},
     "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
     "include_uncertain": {"type": "boolean"},
@@ -582,20 +644,24 @@ def print_item(item):
         if item.get(field):
             print(" ", field, item[field])
     for file in item["files"]:
-        print(" ", file["name"], file["format"], file["link"])
-        for field in ("description", "size", "last_modified"):
-            if field in file:
-                print("  ", field, file[field])
-        for group in file["column_collisions"]:
-            print("  Saved names", *group, "match. Check the original header.")
-        for field in (
-            "columns_seen",
-            "columns_matched",
-            "hits",
-            "unknown",
-        ):
-            if file.get(field):
-                print("  ", field, file[field])
+        print_file(file)
+
+
+def print_file(file):
+    print(" ", file["name"], file["format"], file["link"])
+    for field in ("description", "size", "last_modified"):
+        if field in file:
+            print("  ", field, file[field])
+    for group in file["column_collisions"]:
+        print("  Saved names", *group, "match. Check the original header.")
+    for field in (
+        "columns_seen",
+        "columns_matched",
+        "hits",
+        "unknown",
+    ):
+        if file.get(field):
+            print("  ", field, file[field])
 
 
 def human(result):
@@ -609,6 +675,15 @@ def human(result):
             print(" ", reason, count)
         for name, count in result["without"].items():
             print("Without", name, count, "datasets.")
+        for name, counts in result["alone"].items():
+            print(
+                "Alone",
+                name,
+                "Matches",
+                counts["matched"],
+                "Uncertain",
+                counts["uncertain"],
+            )
     for item in result.get("items", [result]):
         print_item(item)
     if result.get("next"):
@@ -633,8 +708,8 @@ def main():
         command.add_argument("--json", action="store_true")
     for name in (*FIELDS, "format", "cursor"):
         search.add_argument("--" + name.replace("_", "-"))
-    for name in ("--terms", "--columns-any"):
-        search.add_argument(name, nargs="+")
+    for name in ("terms", *COLUMN_MODES):
+        search.add_argument("--" + name.replace("_", "-"), nargs="+")
     search.add_argument("--year", nargs="+", type=year_number, help=YEAR)
     search.add_argument("--limit", type=int)
     search.add_argument("--include-uncertain", action="store_true")
