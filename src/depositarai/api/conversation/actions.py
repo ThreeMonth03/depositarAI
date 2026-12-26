@@ -86,7 +86,9 @@ class ApplyPlan(Piece):
         return "committed", PlannedSearch(
             plan,
             previous,
-            turn_notices(request.query, previous, mentions, applied),
+            turn_notices(
+                request.query, previous, mentions, applied, kind=reply.kind
+            ),
             omitted,
             latest_first="order" in applied.placed.values(),
             exact_ids=value.judged.exact_ids,

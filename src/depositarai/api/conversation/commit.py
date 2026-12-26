@@ -17,7 +17,8 @@ from .dates.calendar import corrected_range_notice, reading_notices
 from .dates.civil_dates import compares_quantities
 from .format_wording import split_clauses
 from .turn.apply import Applied
-from .turn.mentions import Mention, says_more
+from .turn.mentions import Mention, lost_qualifier, says_more, words_beside
+from .turn.wording import keeps_value
 from .wire.catalog_edits import GROUP_EDITS
 from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
@@ -57,6 +58,8 @@ def turn_notices(
     previous: SearchState,
     mentions: tuple[Mention, ...],
     applied: Applied,
+    *,
+    kind: str = "refine",
 ) -> list[str]:
     """Name what the search left out and how it read the rest."""
     kept = [
@@ -77,6 +80,15 @@ def turn_notices(
         notices.append(MESSAGES["value_not_answered"])
     if not notices and _is_without_effect(query, previous, mentions, applied):
         notices.append(MESSAGES["search_unchanged"])
+    elif (
+        kind == "refine"
+        and previous.topic
+        and applied.state.topic == previous.topic
+        and any(item.field == "time" for item in kept)
+        and not notices
+        and (words := lost_qualifier(query, previous.topic, mentions))
+    ):
+        notices.append(condition_notices.omitted_notice([f"「{words}」"]))
     return pack_notices(notices)
 
 
@@ -89,6 +101,10 @@ def _is_without_effect(
     """Whether the search stays as it was, although the message says more."""
     if applied.state != previous or "order" in applied.placed.values():
         return False
+    if len(mentions) == 1 and mentions[0].cue == "keep":
+        before, after = words_beside(query, mentions)
+        if keeps_value(before, after):
+            return False
     return says_more(query, previous.topic, mentions)
 
 

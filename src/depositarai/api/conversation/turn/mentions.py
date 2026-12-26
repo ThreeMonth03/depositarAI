@@ -106,6 +106,7 @@ from .wording import (
     replaces_others,
     tool_operands,
     unknown_limits,
+    without_connectors,
 )
 
 MAX_MENTIONS = 12
@@ -129,7 +130,22 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
 
     The planner can overlook 沙丘 in 改找沙丘，年份照舊.
     """
-    return not is_connecting(own_words(query, mentions).replace(subject, ""))
+    return bool(words_left(query, subject, mentions))
+
+
+def words_left(query: str, subject: str, mentions: Sequence[Mention]):
+    """Keep the original wording for display, including its modifiers."""
+    words = own_words(query, mentions).replace(subject, "").strip()
+    return "" if is_connecting(words) else words
+
+
+def lost_qualifier(query: str, subject: str, mentions: Sequence[Mention]):
+    """Require more than a stray character or a repeated interjection."""
+    words = words_left(query, subject, mentions)
+    # A capitalized subject at the start of a sentence is the same subject.
+    rest = re.sub(re.escape(subject), "", words, flags=re.IGNORECASE)
+    letters = {c for c in without_connectors(rest) if c.isalnum()}
+    return rest.strip() if len(letters) > 1 else ""
 
 
 def words_beside(

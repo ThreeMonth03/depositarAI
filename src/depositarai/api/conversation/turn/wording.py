@@ -620,7 +620,11 @@ NEAR_OTHER = re.compile(
 
 def is_connecting(text: str):
     """Whether the text names no subject, as in 那…呢 or "only …, please"."""
-    return not _CONNECTING.sub("", text)
+    return not without_connectors(text)
+
+
+def without_connectors(text: str):
+    return _CONNECTING.sub("", text)
 
 
 _NOT = (
