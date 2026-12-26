@@ -345,6 +345,11 @@ class PublicEntryTests(unittest.TestCase):
                 "/skills/ckan-catalog/SKILL.md",
                 ["GET", "HEAD"],
             ),
+            (
+                "public-catalog-program",
+                "/skills/ckan-catalog/catalog.py",
+                ["GET", "HEAD"],
+            ),
             ("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"]),
             ("public-health", "/healthz", ["GET"]),
             ("access", "/api/access", ["GET"]),

@@ -471,6 +471,11 @@ def render_policy_routes(
         "/skills/ckan-catalog/SKILL.md",
         ["GET", "HEAD"],
     )
+    route(
+        "public-catalog-program",
+        "/skills/ckan-catalog/catalog.py",
+        ["GET", "HEAD"],
+    )
     route("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"])
     route("public-health", "/healthz", ["GET"])
     route("access", "/api/access", ["GET"], api=True, authenticated=True)

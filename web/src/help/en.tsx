@@ -212,14 +212,19 @@ export const catalog = (site: string) => ({
         day, and you download it as one compressed file.
       </p>
       <p>
-        Give the two links below to an AI tool such as Claude Code or Codex, and
-        ask your question, for example “Which organizations publish the most
+        Give the three links below to an AI tool such as Claude Code or Codex,
+        and ask your question, for example “Which organizations publish the most
         water quality data?” If you know SQL, you can also query the file
         yourself.
       </p>
       <ul>
         <li>
           <a href={address.catalog}>Download the catalog (SQLite)</a>
+        </li>
+        <li>
+          <a href={address.program} download>
+            Download the search program (Python)
+          </a>
         </li>
         <li>
           <a href={address.skill} target="_blank" rel="noopener">

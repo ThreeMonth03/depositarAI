@@ -369,10 +369,11 @@ dataset](withdraw-a-dataset.md) needs nothing else:
 ## Offer the catalog as a file
 
 Visitors can download the whole catalog and search it with their own tools. The home page then links
-to the page `/catalog`, which has the file, its size and date, and a guide for SQL. To turn this on,
-name the claim of the cache once. On a site from `install`, write `inputs: {catalogDownload: cache}`
-into `~/my-site/site.yaml`, and start `install` again. On another site, do it in a
-[release](release.md). `CACHE_CLAIM` is the `cache_claim` of the settings:
+to the page `/catalog`, also without JavaScript. The page has the file `catalog.sqlite.gz`, its size
+and date, the guide and the local search program. To turn this on, name the claim of the cache once.
+On a site from `install`, write `inputs: {catalogDownload: cache}` into `~/my-site/site.yaml`, and
+start `install` again. On another site, do it in a [release](release.md). `CACHE_CLAIM` is the
+`cache_claim` of the settings:
 
 ```sh
 make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
@@ -381,6 +382,11 @@ make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
 The refresh writes the file at its end, and withdrawn datasets are not in it. If that fails, the
 refresh still counts as done, the log says `k3s_refresh_catalog_file_failed`, and the address
 answers 404. The hourly check writes the file again when it is missing or no longer right.
+
+In version 2, `site` gives the `schema_version` and a fresh `snapshot_id` for each copy.
+The program uses that ID to detect old references. In `files`, `canonical_format` gives
+the recognized format beside the publisher's spelling. For example, `text/csv` gives
+`CSV`. The years in `datasets` come from the declared start and end.
 
 The file has what the site publishes, and what the refresh read from CSV and PDF files. Contact
 persons, e-mail addresses and telephone numbers are left out as far as the program recognises them.

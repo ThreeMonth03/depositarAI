@@ -40,11 +40,11 @@ def _shipped_files() -> dict[str, list[str]]:
     """List the repository files in every image that ships Python."""
     images = {}
     for name, recipe in image_recipes.reviewed_recipes().items():
-        # Scripts and dependency files are used only at build time.
+        # Skills are downloads. Only the visitor runs them.
         shipped = [
             path
             for path in recipe["inputs"]
-            if not path.startswith(("scripts/", "dependencies/"))
+            if not path.startswith(("scripts/", "dependencies/", "skills/"))
         ]
         if any(path.endswith(".py") for path in shipped):
             images[name] = shipped

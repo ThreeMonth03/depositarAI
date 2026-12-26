@@ -72,6 +72,7 @@ def gateway_methods():
         "/social-preview.png",
         "/catalog.sqlite.gz",
         "/skills/ckan-catalog/SKILL.md",
+        "/skills/ckan-catalog/catalog.py",
         "/*",
     }
     gateway = {}

@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.robotparser import RobotFileParser
 
+import pytest
 from django.test import RequestFactory
 from rest_framework.request import Request
 
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NGINX = ROOT / "deploy/config/web-nginx"
 ARCHIVE = "/catalog.sqlite.gz"
 GUIDE = "/skills/ckan-catalog/SKILL.md"
+PROGRAM = "/skills/ckan-catalog/catalog.py"
 
 
 class Links(HTMLParser):
@@ -70,7 +72,7 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
                 {"id": "b", "format": "csv"},
             ],
         ),
-        package(2, resources=[{"id": "c", "format": "csv"}]),
+        package(2, resources=[{"id": "c", "format": "text/csv"}]),
         package(3, resources=[{"id": "d", "format": "PDF"}]),
     )
     archive.write_bytes(gzip.compress(database.read_bytes()))
@@ -81,7 +83,7 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
     assert response.status_code == 200
     html = response.content.decode()
     links = Links(html).links
-    assert {ARCHIVE, GUIDE} <= set(links)
+    assert {ARCHIVE, GUIDE, PROGRAM} <= set(links)
     [query] = re.findall(r"<code>(SELECT .*?)</code>", html)
     database.write_bytes(gzip.decompress(archive.read_bytes()))
     assert rows(database, query) == [(2,)]
@@ -148,19 +150,22 @@ def test_site_and_hash(tmp_path, monkeypatch):
         assert "script-src $page_scripts;" in config
 
 
-def test_guide_is_shipped_and_guarded():
+@pytest.mark.parametrize(
+    ("path", "mime"), [(GUIDE, "text/markdown"), (PROGRAM, "text/plain")]
+)
+def test_skill_is_shipped_and_guarded(path, mime):
     docker = ROOT / "deploy/docker/web-nginx"
-    assert "!" + GUIDE[1:] in (docker / "Dockerfile.dockerignore").read_text()
+    assert "!" + path[1:] in (docker / "Dockerfile.dockerignore").read_text()
     assert (
-        f"COPY {GUIDE[1:]} /app/web-dist{GUIDE}"
+        f"COPY {path[1:]} /app/web-dist{path}"
         in (docker / "Dockerfile").read_text()
     )
     static = (NGINX / "website-static.conf").read_text()
-    block = static.split(f"location = {GUIDE} {{")[1].split("\n}")[0]
+    block = static.split(f"location = {path} {{")[1].split("\n}")[0]
     assert "if (!-f /download/catalog.sqlite.gz) { return 404; }" in block
-    assert "default_type text/markdown;" in block
-    assert (ROOT / GUIDE[1:]).is_file()
-    assert GUIDE in (ROOT / "web/src/help/facts.ts").read_text()
+    assert f"default_type {mime};" in block
+    assert (ROOT / path[1:]).is_file()
+    assert path in (ROOT / "web/src/help/facts.ts").read_text()
 
 
 def test_nginx_routes_the_page_through_the_website():
@@ -179,7 +184,7 @@ def test_nginx_routes_the_page_through_the_website():
 def test_robots_for_a_reader_and_crawlers():
     rules = RobotFileParser()
     rules.parse((ROOT / "web/public/robots.txt").read_text().splitlines())
-    for path in ("/catalog", GUIDE, ARCHIVE):
+    for path in ("/catalog", GUIDE, PROGRAM, ARCHIVE):
         assert rules.can_fetch("ChatGPT-User", path)
         bots = (
             "GPTBot",

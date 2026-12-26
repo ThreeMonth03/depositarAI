@@ -86,5 +86,6 @@ export function wholeUnits(seconds: number) {
 /** Where the files stand that Help offers. */
 export const address = {
   catalog: "/catalog.sqlite.gz",
+  program: "/skills/ckan-catalog/catalog.py",
   skill: "/skills/ckan-catalog/SKILL.md",
 };

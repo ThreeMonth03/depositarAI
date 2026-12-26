@@ -174,7 +174,11 @@ test("the help page leads to the catalog file and to its instructions", async ({
   const links = page
     .locator('section[aria-labelledby="catalog"]')
     .getByRole("link");
-  await expect(links).toHaveCount(2);
+  await expect(links).toHaveCount(3);
+  await expect(links.nth(1)).toHaveAttribute(
+    "href",
+    "/skills/ckan-catalog/catalog.py",
+  );
   await expect(links.first()).toHaveAttribute("href", "/catalog.sqlite.gz");
   await expect(links.last()).toHaveAttribute(
     "href",

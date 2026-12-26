@@ -109,10 +109,10 @@
 
 如果要統計或比較大量資料集，可以使用包含整份資料集目錄的檔案。網站經營者提供這項功能時，你可以從「使用說明」下載。內容包括資料集的說明和檔案清單，約 17 MB，每天重新產生。格式是常見的資料庫格式 SQLite。
 
-你將目錄匯出到試算表時，請把以 `=`、`+`、`-`、`@` 或控制字元開頭的儲存格設為文字，避免執行公式。
+如果想知道「哪些 CSV 檔有水溫欄位？」，可以從「使用說明」下載[指南和程式](https://github.com/ThreeMonth03/depositarAI/tree/main/skills/ckan-catalog)，存到同一個資料夾，再把資料夾和問題交給 Claude Code 或 Codex 等 AI 工具。你也可以用 Python 3.9 以上版本自行執行程式。程式下載資料集目錄後，不需要網路也能查詢。
 
-你也可以請 Claude Code 或 Codex 等 AI 工具回答關於資料集目錄的問題，例如「哪些單位發布最多水質資料？」請把檔案和[給 AI 工具的說明](https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md)一起提供給它。
+將目錄匯出到試算表時，請把以 `=`、`+`、`-`、`@` 或控制字元開頭的儲存格設為文字，避免試算表把內容當成公式執行。
 
 **我們沒有公開的 API，** 其他程式無法直接使用搜尋功能。你的程式請改用上述檔案。只有在你自己經營的網站上，程式才能透過[網站的介面](reference/website-api.md)（英文）搜尋。
 
-<!-- English: eaa7ea520e19 -->
+<!-- English: 939af2ec76ab -->

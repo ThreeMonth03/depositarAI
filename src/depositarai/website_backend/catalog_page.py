@@ -12,7 +12,8 @@ from depositarai import site
 
 FILE = Path("/download/catalog.sqlite.gz")
 QUERY = (
-    "SELECT count(DISTINCT dataset_id) FROM files WHERE upper(format) = 'CSV'"
+    "SELECT count(DISTINCT dataset_id) FROM files "
+    "WHERE canonical_format = 'CSV'"
 )
 
 
@@ -55,7 +56,9 @@ def _html(size: int, date: str, metadata: str):
 <h1>{zh} 資料集目錄 · <span lang="en">{en} catalog</span></h1>
 <p><a rel="item" href="/{FILE.name}">下載 · Download SQLite (gzip)</a>
 ({size:,} 位元組 / bytes · <time>{date}</time> UTC)</p>
-<p><a href="/skills/ckan-catalog/SKILL.md">英文指南 · English guide</a></p>
+<p><a href="/skills/ckan-catalog/SKILL.md">英文指南 · English guide</a>
+ · <a href="/skills/ckan-catalog/catalog.py" download>
+下載查詢程式 · Download the search program</a></p>
 <p>這份資料集目錄整理了{zh}的公開資料集和檔案說明，
 也收錄部分 CSV 欄名和 PDF 開頭。檔案裡沒有原始檔或資料值。</p>
 <p lang="en">Cleaned descriptions of public datasets and files from {en},
