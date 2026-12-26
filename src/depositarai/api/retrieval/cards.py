@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from depositarai.api.shared.stages import current_trace
+from depositarai.api.shared.stages import current_trace, first_dataset_rank
 from depositarai.catalog.search_terms import column_terms
 from depositarai.conditions.predicates import time_relation
 from depositarai.conditions.query import is_map_area
@@ -88,13 +88,6 @@ def _reserve_ids(
     return selected[:limit]
 
 
-def _rank(rows: Sequence[Mapping[str, Any]], target: str):
-    return next(
-        (i for i, row in enumerate(rows, 1) if row["dataset_id"] == target),
-        None,
-    )
-
-
 def _explain_cuts(
     ranked: Sequence[Mapping[str, Any]],
     pool: Sequence[Mapping[str, Any]],
@@ -105,8 +98,12 @@ def _explain_cuts(
     explanation = trace.explanation if trace else None
     if explanation is not None:
         explanation.pool_limit = limit
-        explanation.pool_rank = _rank(ranked, explanation.dataset_id)
-        explanation.card_rank = _rank(pool, explanation.dataset_id)
+        explanation.pool_rank = first_dataset_rank(
+            ranked, explanation.dataset_id
+        )
+        explanation.card_rank = first_dataset_rank(
+            pool, explanation.dataset_id
+        )
 
 
 def _count_pool(rows: Sequence[Mapping[str, Any]], result: dict[str, Any]):

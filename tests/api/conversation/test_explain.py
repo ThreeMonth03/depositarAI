@@ -21,10 +21,16 @@ from depositarai.api.retrieval import (
 from depositarai.api.shared import catalog
 from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.stages import current_trace
+from depositarai.api.shared.stages import current_trace, first_dataset_rank
 from depositarai.reranker.contract import rank_scores
 from tests.support.dataset_fixtures import KEY, ConversationFixture
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
+
+
+def test_first_dataset_rank_counts_from_one_and_stops_at_first_match():
+    rows = [{"dataset_id": key} for key in ("a", "b", "b")]
+    assert first_dataset_rank(rows, "b") == 2
+    assert first_dataset_rank(rows, "missing") is None
 
 
 @pytest.fixture(scope="module")

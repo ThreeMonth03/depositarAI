@@ -39,6 +39,15 @@ MAX_STAGE_BYTES = 64 * 1024
 MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
 
 
+def first_dataset_rank(
+    rows: Sequence[Mapping[str, Any]], target: str
+) -> int | None:
+    return next(
+        (i for i, row in enumerate(rows, 1) if row["dataset_id"] == target),
+        None,
+    )
+
+
 class Action(StrEnum):
     COUNT = "catalog_count"
     NEW_SEARCH = "new_search"
