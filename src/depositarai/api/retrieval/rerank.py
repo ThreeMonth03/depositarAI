@@ -94,6 +94,32 @@ class Reranker:
         self.cache = cache
         self.reranker_scores: bool | None = None
 
+    async def _rank(
+        self,
+        call: Callable[[str, dict[str, Any], float], Awaitable[Any]],
+        deadline: float,
+        payload: dict[str, Any],
+    ):
+        value = await rank_when_free(
+            lambda left: call("rerank", payload, left), deadline
+        )
+        _remaining(deadline)
+        digests = value.pop("_reranker_digests", None) if value else None
+        order, scores = validate_ranking(value, len(payload["passages"]))
+        self.reranker_scores = scores is not None
+        return order, scores, tuple(digests) if digests else None
+
+    def _check_versions(
+        self,
+        versions: Collection[tuple[str, ...] | None],
+        session: ScoreSession | None,
+    ):
+        # A missing digest can only agree with another missing one.
+        if len(versions) > 1:
+            if session is not None:
+                self.cache.discard_scores(session)
+            raise ValueError("reranker versions disagree")
+
     async def _rank_group(
         self,
         payload: dict[str, Any],
@@ -195,23 +221,7 @@ class Reranker:
                 time.monotonic() + REQUEST_DEADLINE_S, deadline
             )
 
-            async def rank(payload: dict[str, Any]):
-                value = await rank_when_free(
-                    lambda left: call("rerank", payload, left),
-                    ranking_deadline,
-                )
-                _remaining(ranking_deadline)
-                digests = (
-                    value.pop("_reranker_digests", None)
-                    if value is not None
-                    else None
-                )
-                order, scores = validate_ranking(
-                    value, len(payload["passages"])
-                )
-                self.reranker_scores = scores is not None
-                return order, scores, tuple(digests) if digests else None
-
+            rank = partial(self._rank, call, ranking_deadline)
             reuse = self.reranker_scores is True
             parts = []
             all_versions: set[tuple[str, ...] | None] = set()
@@ -227,11 +237,8 @@ class Reranker:
                 )
                 if record is not None:
                     record(group, payload, sent, versions)
-                # A missing digest can only agree with another missing one.
-                # Check cached and fresh scores before comparing either.
                 all_versions.update(versions)
-                if len(all_versions) > 1:
-                    raise ValueError("reranker versions disagree")
+                self._check_versions(all_versions, session)
                 if order is None:
                     assert scores is not None
                     group_scores = scores
