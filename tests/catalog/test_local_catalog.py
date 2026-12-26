@@ -324,6 +324,27 @@ def test_missing_files_matter_only_for_file_filters(catalog, tmp_path):
     assert search(terms=["river"], columns_any=["flow"])["uncertain"] == 1
 
 
+def test_reordered_results_require_a_new_search(catalog, tmp_path):
+    write(
+        tmp_path,
+        package(1, title="river"),
+        package(2, notes="river"),
+        package(3, title="river"),
+    )
+    search = catalog["search_datasets"]
+    query = {"terms": ["river"], "limit": 2}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(search.__globals__, "rank", lambda _: (0, 0))
+        first = search(**query)
+    with pytest.raises(ValueError, match="Repeat the search"):
+        search(**query, cursor=first["next"])
+    restarted = search(**query)
+    last = search(**query, cursor=restarted["next"])
+    assert [i["title"] for i in last["items"]] == ["Dataset 2"]
+    ref = first["items"][1]["ref"]
+    assert catalog["inspect_dataset"](ref)["id"] == "id-0002"
+
+
 def test_pages_and_replacement(catalog, tmp_path):
     search = catalog["search_datasets"]
     first = search()

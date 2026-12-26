@@ -375,12 +375,14 @@ def normalize(name, value):
 
 
 def page(items, snapshot, cursor, limit, query):
-    data = json.dumps(query, sort_keys=True).encode()
+    # A newer reader can rank the same search differently on the same file.
+    refs = [item["ref"] for item in items]
+    data = json.dumps([query, refs], sort_keys=True).encode()
     token = hashlib.sha256(data).hexdigest()[:16]
-    keys = [item["ref"] + ":" + token for item in items]
+    keys = [ref + ":" + token for ref in refs]
     start = 0
     if cursor is not None:
-        message = "Use the cursor from the same search."
+        message = "Repeat the search and use its new cursor."
         check_handle(cursor, snapshot, message)
         if cursor not in keys:
             raise ValueError(message)
