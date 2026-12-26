@@ -15,7 +15,7 @@ groups:
           - refId: A
             datasourceUid: observability-metrics
             relativeTimeRange: {from: 300, to: 0}
-            model:
+            model: &instant
               refId: A
               instant: true
               range: false
@@ -40,9 +40,7 @@ groups:
             datasourceUid: observability-metrics
             relativeTimeRange: {from: 300, to: 0}
             model:
-              refId: A
-              instant: true
-              range: false
+              <<: *instant
               expr: >-
                 label_replace(depositar_image_filesystem_used_percent >= bool 80,
                 "resource", "blocks", "node", ".*")
