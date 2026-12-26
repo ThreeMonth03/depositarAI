@@ -1768,7 +1768,7 @@ def test_check_renders_both_phases_without_touching_the_site(
     assert (status, err) == (0, "")
     assert "Only this machine can open it" in out
     assert "Example Ltd." in out
-    assert "Each question goes in full to Example Ltd." in out
+    assert "Each question goes in full to Example Ltd." in out.splitlines()
     assert "no AI summary" in out and "Without the reranker" in out
     assert "Nothing updates the catalog" in out
     assert "monitoring keeps no logs" in out
@@ -1786,6 +1786,7 @@ def test_check_the_shipped_site(machine):
     assert (status, err) == (0, "")
     assert "https://ckan.example.org" in out
     assert "Example Ltd." in out and "asks for data" in out
+    assert "Example Ltd.." not in out
     assert "updated every night" in out and "every hour" in out
     assert "monitoring keeps no logs" in out
 

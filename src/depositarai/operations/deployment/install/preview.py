@@ -34,16 +34,15 @@ def _questions(
         for role, name in providers.items()
     }
     answer = models["answer"]
-    lines = [f"Each question goes in full to {answer}."]
+    lines = [f"Each question goes in full to {answer.removesuffix('.')}."]
     if api.get("SEARCH_API_SCOPE_USE") == "answer":
         lines.append("The same model checks whether it asks for data.")
     else:
         subject = models["scope"]
         lines.append(f"It also goes to {subject}, which checks the subject.")
     if summaries:
-        lines.append(
-            f"The AI summary comes from {models.get('summary', answer)}."
-        )
+        summary = models.get("summary", answer).removesuffix(".")
+        lines.append(f"The AI summary comes from {summary}.")
     return lines
 
 
