@@ -161,7 +161,6 @@ function ReplyActions({
               type="button"
               className="primary-action"
               disabled={disabled}
-              hidden={!m.searchExamples.length}
               onClick={() => {
                 fillQuery(previous.text);
               }}

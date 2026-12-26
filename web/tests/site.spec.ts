@@ -196,6 +196,29 @@ test("Zebra Library names every page before access", async ({
   }
 });
 
+test("a site without examples lets you edit an off-topic question", async ({
+  page,
+}) => {
+  await fixture(page, (route) =>
+    reply(route, {
+      ...results(),
+      status: "rejected",
+      search: undefined,
+      message: { code: "off_topic", params: {} },
+    }),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: { ...privateAccess, site } }),
+  );
+  await page.goto("/?lang=en");
+  await expect(page.locator(".home-title")).toHaveText(site.title!);
+  const input = page.getByRole("textbox");
+  await input.fill("Name a café");
+  await input.press("Enter");
+  await page.getByRole("button", { name: "Edit your question" }).click();
+  await expect(input).toHaveValue("Name a café");
+});
+
 test("the page takes over another site that the website names", async ({
   page,
 }) => {
