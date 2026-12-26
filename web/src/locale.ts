@@ -35,13 +35,16 @@ function readPage(): PageSettings {
     en: value(key + ".en"),
   });
   const lists = readLists(values, text, value);
+  const description = values.has("description.en")
+    ? text("description")
+    : undefined;
   return {
     title: value("title"),
     address: value("address"),
     name: text("name"),
     logo: value("logo") || undefined,
     map: JSON.parse(values.get("map") ?? "null") as PageSettings["map"],
-    description: values.has("description.en") ? text("description") : undefined,
+    description,
     ...lists,
   };
 }

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
-import { fixture, reply, results } from "./english-fixture";
+import { fixture, reply as answer, results } from "./english-fixture";
 
 const EAST_ASIAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -62,7 +62,7 @@ test("the place buttons name the options once in the page language", async ({
         },
       },
     ];
-    await reply(route, result);
+    await answer(route, result);
   });
   await page.goto("/?lang=en");
   await submit(page, "中正區");

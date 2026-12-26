@@ -112,7 +112,8 @@ test("Zebra Library names every page before access", async ({
   for (const html of [pages["index.html"], pages["404.html"]]) {
     expect(html).not.toMatch(/\p{Script=Han}/u);
   }
-  expect(pages["index.html"]).toContain('property="og:locale" content="en_US"');
+  const home = pages["index.html"];
+  expect(home).toContain('property="og:locale" content="en_US"');
   expect(pages["index.html"]).toContain(
     'property="og:locale:alternate" content="zh_TW"',
   );

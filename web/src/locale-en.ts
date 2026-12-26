@@ -62,7 +62,8 @@ const notices: NoticeCatalog = {
     const names = codes?.map(
       (code, index) => areaLabel(`county:${code}`, texts()) ?? options[index],
     );
-    return `“${value || "This area"}” can mean ${(names ?? options).join(", ")}.`;
+    const places = (names ?? options).join(", ");
+    return `“${value || "This area"}” can mean ${places}.`;
   },
   degraded: () =>
     "Search is busy. This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
@@ -341,7 +342,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   relaxHint: "Try fewer filters:",
   withoutFilter: (label: string, count: number, topic: string) => {
     const unit = count === 1 ? "candidate" : "candidates";
-    return `Without ‘${label}’: ${String(count)} ${unit} in the top 20 for ${topic}`;
+    const matches = `${String(count)} ${unit}`;
+    return `Without ‘${label}’: ${matches} in the top 20 for ${topic}`;
   },
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
