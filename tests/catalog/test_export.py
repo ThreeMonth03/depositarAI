@@ -289,12 +289,13 @@ def test_contents_stand_beside_the_file_they_come_from(tmp_path):
     )
 
     assert rows(output, "SELECT * FROM file_contents ORDER BY file_id") == [
-        ("id-0001", "a", "Stations", "CSV", '["Site", "水溫"]', None),
+        ("id-0001", "a", "Stations", "CSV", '["Site", "水溫"]', None, None),
         (
             "id-0001",
             "b",
             "Report",
             "PDF",
+            None,
             None,
             "Depth 10 cm. Tel [phone number removed]",
         ),

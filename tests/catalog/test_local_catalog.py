@@ -15,7 +15,9 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from tests.catalog.test_export import SKILL, package, write
+from depositarai.catalog import export, provenance
+from depositarai.catalog.build import normalize
+from tests.catalog.test_export import SKILL, package, saved_contents, write
 
 PROGRAM = SKILL.with_name("catalog.py")
 SITE = "https://example.test"
@@ -65,8 +67,8 @@ def catalog(tmp_path, monkeypatch):
         package(10, **river, state="deleted", resources=[file("gone")]),
     ]
     long_header = [str(i) for i in range(32)] + ["水溫"]
-    contents: list[tuple[str, Optional[str], Optional[str], str, str]] = [
-        ("CSV", json.dumps(names), None, f"id-{number:04d}", name)
+    contents = [
+        ("CSV", json.dumps(names), number != 5, None, f"id-{number:04d}", name)
         for number, name, names in [
             (1, "daily", ["日期", "水溫"]),
             (1, "stations", ["站名", "水溫"]),
@@ -77,10 +79,136 @@ def catalog(tmp_path, monkeypatch):
             (10, "gone", ["水溫"]),
         ]
     ]
-    contents.append(("PDF", None, "河川水溫", "id-0002", "report"))
-    contents.append(("PDF", None, "River flow", "id-0009", "paper"))
+    contents.append(("PDF", None, None, "河川水溫", "id-0002", "report"))
+    contents.append(("PDF", None, None, "River flow", "id-0009", "paper"))
     write(tmp_path, *records, contents=contents)
     return runpy.run_path(str(PROGRAM))
+
+
+def write_header(tmp_path, names, *, certain=True):
+    digest = "a" * 64
+    report = {
+        "csv_read": {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 1,
+            "column_count": len(names),
+            "certain": certain,
+            "input_sha256": digest,
+        }
+    }
+    prepared = normalize.resource_profile_content(
+        "CSV", name="readings", columns=names, text="", counters={}
+    )
+    evidence = normalize.csv_evidence(report, prepared)
+    key = "11111111-1111-4111-8111-111111111111"
+    entry = {
+        "context": {
+            "resource_id": key,
+            "format": "CSV",
+            "name": "readings",
+            "url": export.SITE.address + "/dataset/test/resource/" + key,
+            "columns": prepared["columns"],
+            "excerpt": "",
+            **evidence["context"],
+        },
+        **evidence["private"],
+        "index_text": prepared["index_text"],
+        "truncated": prepared["truncated"],
+        "content_sha256": digest,
+        "profile_sha256": digest,
+        "source_manifest_sha256": digest,
+        "extractor_image_id": "sha256:" + digest,
+        "extractor_source_sha256": digest,
+        "acquired_at": 1700000000,
+    }
+    bundle = tmp_path / "contents.gz"
+    with gzip.open(bundle, "wt") as stream:
+        resources = provenance.validate_enrichment_resources([entry])
+        json.dump({"dataset_id": "id-0001", "resources": resources}, stream)
+    return write(
+        tmp_path,
+        package(1, resources=[file(key, "text/csv")]),
+        contents=export.read_contents(bundle),
+    )
+
+
+@pytest.mark.parametrize("width", [3, 32, 33, 40])
+def test_header_width(catalog, tmp_path, width):
+    names = [f"field{i}" for i in range(width)]
+    write_header(tmp_path, names)
+    search = catalog["search_datasets"]
+    absent = search(columns_any=["absent"])
+    assert absent["matched"] == 0
+    assert absent["uncertain"] == int(width > 32)
+    detail = catalog["inspect_dataset"](search()["items"][0]["ref"])
+    assert detail["files"][0]["header_complete"] == int(width <= 32)
+    assert search(columns_any=[names[-1]])["matched"] == 1
+    if width > 32:
+        assert search(columns_any=[names[29]])["uncertain"] == 1
+
+
+@pytest.mark.parametrize("name", ["x" * 129, "a@example.test", "0912-345-678"])
+def test_lost_name(catalog, tmp_path, name):
+    write_header(tmp_path, ["site", "date", name])
+    search = catalog["search_datasets"]
+    result = search(columns_any=[name])
+    assert (result["matched"], result["uncertain"]) == (0, 1)
+    assert result["uncertain_by_reason"] == {"header_incomplete": 1}
+    assert search(columns_any=["site"])["matched"] == 1
+
+
+def test_uncertain_reading(catalog, tmp_path):
+    write_header(tmp_path, ["site", "date", "depth"], certain=False)
+    result = catalog["search_datasets"](columns_any=["absent"])
+    assert result["uncertain"] == 1
+
+
+def test_old_summary_without_layout(catalog, tmp_path):
+    write(
+        tmp_path,
+        package(1, resources=[file("table")]),
+        contents=saved_contents(
+            tmp_path, ("id-0001", "table", "CSV", ["site", "date"], "")
+        ),
+    )
+    search = catalog["search_datasets"]
+    result = search(columns_any=["absent"])
+    assert result["uncertain_by_reason"] == {"header_unknown": 1}
+    assert search(columns_any=["site"])["matched"] == 1
+
+
+def test_search_names(catalog, tmp_path):
+    write_header(tmp_path, ["ＰＨ", "PH", "站號"])
+    search = catalog["search_datasets"]
+    result = search(columns_any=[" ｐｈ "], terms=["ＰＨ"])
+    assert result["matched"] == 1
+    item = result["items"][0]
+    assert item["files"][0]["columns_matched"] == ["PH", "PH"]
+    assert item["files"][0]["hits"] == {"columns": ["ph"]}
+    assert item["files"][0]["column_collisions"] == [[1, 2]]
+    detail = catalog["inspect_dataset"](item["ref"])
+    assert detail["files"][0]["column_collisions"] == [[1, 2]]
+    assert search(columns_any=["absent"])["uncertain"] == 0
+
+
+def test_collisions_use_saved_positions(catalog, tmp_path, capsys):
+    names = [f"field{i}" for i in range(40)]
+    names[-2:] = ["Straße", "STRASSE"]
+    write_header(tmp_path, names)
+    result = catalog["search_datasets"](columns_any=["strasse"])
+    (file_match,) = result["items"][0]["files"]
+    assert file_match["column_collisions"] == [[31, 32]]
+    catalog["human"](result)
+    assert "31 32" in capsys.readouterr().out
+
+
+def test_a_file_without_its_header_column_is_refused(catalog, tmp_path):
+    path = tmp_path / "catalog.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("ALTER TABLE file_contents DROP COLUMN header_complete")
+    with pytest.raises(sqlite3.OperationalError):
+        catalog["validate"](path)
 
 
 def test_same_file_and_unknowns(catalog):
@@ -91,7 +219,7 @@ def test_same_file_and_unknowns(catalog):
     assert result["uncertain_by_reason"] == {
         "header_missing": 1,
         "dates_missing": 1,
-        "columns_truncated": 1,
+        "header_incomplete": 1,
     }
     (item,) = result["items"]
     assert [f["name"] for f in item["files"]] == ["daily", "stations"]
@@ -148,9 +276,9 @@ def test_evidence_order_and_counts_across_pages(catalog, tmp_path):
         package(7, title="river water", notes="river"),
         package(8, title="river"),
         contents=[
-            ("PDF", None, "water river", "id-0001", "paper"),
-            ("CSV", '["river"]', None, "id-0002", "table"),
-            ("CSV", '["water"]', None, "id-0003", "river"),
+            ("PDF", None, None, "water river", "id-0001", "paper"),
+            ("CSV", '["river"]', True, None, "id-0002", "table"),
+            ("CSV", '["water"]', True, None, "id-0003", "river"),
         ],
     )
     search = catalog["search_datasets"]
@@ -400,6 +528,7 @@ def test_old_file_and_cli(catalog, tmp_path):
             "DELETE FROM site WHERE key IN ('schema_version','snapshot_id')"
         )
         db.execute("ALTER TABLE files DROP COLUMN canonical_format")
+        db.execute("ALTER TABLE file_contents DROP COLUMN header_complete")
     original = path.read_bytes()
     catalog["validate"](path)
 
@@ -415,6 +544,11 @@ def test_old_file_and_cli(catalog, tmp_path):
     assert json.loads(cli("show", ref, "--json"))["ref"] == ref
     assert "Best evidence" in cli("search", "--terms", "河川")
     assert result["by_evidence"]["title"] == 5
+    search = catalog["search_datasets"]
+    absent = search(columns_any=["absent"])
+    assert absent["uncertain"] == 5
+    assert absent["uncertain_by_reason"]["header_unknown"] == 5
+    assert search(columns_any=["水溫"])["matched"] == 2
     assert path.read_bytes() == original
     write(tmp_path, package(1))
     with pytest.raises(ValueError, match="changed"):
@@ -501,7 +635,7 @@ def test_unread_pdf_and_mixed_evidence(catalog, tmp_path):
         tmp_path,
         package(1, resources=[file("report", "PDF")]),
         package(2, resources=[file("report", "PDF"), file("daily")]),
-        contents=[("CSV", '["水溫"]', None, "id-0002", "daily")],
+        contents=[("CSV", '["水溫"]', True, None, "id-0002", "daily")],
     )
     result = catalog["search_datasets"](terms=["水溫"], format="PDF")
     assert result["matched"] == 0

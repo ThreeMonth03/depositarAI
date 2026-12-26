@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import unicodedata
 import urllib.request
 import zlib
 from collections import Counter, defaultdict
@@ -25,7 +26,8 @@ BROKEN = "Check the catalog and download it again."
 REF = "Use a ref from search_datasets."
 YEAR = "Use a year such as 2024 for 民國113年, or a range such as 2020–2024."
 FILES = """
-SELECT f.dataset_id, f.name, f.link, f.format, c.kind, c.columns, c.text
+SELECT f.dataset_id, f.name, f.link, {format} AS format, c.kind, c.columns,
+       {complete} AS header_complete, c.text
 FROM files f LEFT JOIN file_contents c
 ON f.dataset_id = c.dataset_id AND f.id = c.file_id
 ORDER BY f.dataset_id, f.id
@@ -67,14 +69,23 @@ def metadata(db):
     return site
 
 
+def files_query(site):
+    if site.get("schema_version", 1) == 1:
+        return FILES.format(
+            format="coalesce(c.kind, f.format)", complete="NULL"
+        )
+    return FILES.format(
+        format="coalesce(f.canonical_format, f.format)",
+        complete="c.header_complete",
+    )
+
+
 def validate(path):
     with closing(connect(path)) as db:
         site = metadata(db)
         db.execute("SELECT field, datasets FROM field_use LIMIT 0")
-        for query in (FILES, DATASETS, LABELS):
+        for query in (files_query(site), DATASETS, LABELS):
             db.execute(query + " LIMIT 0")
-        if site.get("schema_version") == 2:
-            db.execute("SELECT canonical_format FROM files LIMIT 0")
         count = db.execute("SELECT count(*) FROM datasets").fetchone()[0]
         check = db.execute("PRAGMA quick_check").fetchone()
         if count != site.get("datasets") or check != ("ok",):
@@ -130,10 +141,21 @@ def fold(value):
     return str(value or "").strip().casefold()
 
 
+def search_name(value):
+    return fold(unicodedata.normalize("NFKC", str(value or "")))
+
+
+def collisions(columns):
+    positions = defaultdict(list)
+    for index, column in enumerate(columns, 1):
+        positions[search_name(column)].append(index)
+    return [group for group in positions.values() if len(group) > 1]
+
+
 def hits(terms, **fields):
     result = {}
     for field, values in fields.items():
-        found = [t for t in terms if any(t in fold(v) for v in values)]
+        found = [t for t in terms if any(t in search_name(v) for v in values)]
         if found:
             result[field] = found
     return result
@@ -147,15 +169,12 @@ def read_catalog():
         for key, kind, value in db.execute(LABELS):
             labels[key][kind].append(value)
         files = defaultdict(list)
-        query = FILES
-        if site.get("schema_version") == 2:
-            fmt = "coalesce(f.canonical_format, f.format) AS format"
-            query = FILES.replace("f.format", fmt)
         db.row_factory = sqlite3.Row
-        for row in db.execute(query):
+        for row in db.execute(files_query(site)):
             file = dict(row)
             file["format"] = file["format"] or file["kind"]
             file["columns_seen"] = json.loads(file.pop("columns") or "[]")
+            file["column_collisions"] = collisions(file["columns_seen"])
             file["unknown"] = unknown(file)
             files[file.pop("dataset_id")].append(file)
         items = []
@@ -205,8 +224,10 @@ def unknown(file):
         return "header_missing"
     if fmt == "pdf" and not file["text"]:
         return "text_missing"
-    if len(file["columns_seen"]) >= 32:
-        return "columns_truncated"
+    if file["columns_seen"] and file["header_complete"] != 1:
+        if file["header_complete"] == 0:
+            return "header_incomplete"
+        return "header_unknown"
     return None
 
 
@@ -276,7 +297,8 @@ def file_filters(file, query, parent):
     if query.get("format") and fmt and fmt != query["format"]:
         return None
     columns = file["columns_seen"]
-    matched = [c for c in columns if fold(c) in query.get("columns_any", ())]
+    wanted = query.get("columns_any", ())
+    matched = [c for c in columns if search_name(c) in wanted]
     if "columns_any" in query and not matched:
         if file["kind"] == "PDF" or fmt not in ("", "csv"):
             return None
@@ -287,7 +309,8 @@ def file_filters(file, query, parent):
     )
     if (terms and not (found or parent)) or (not fmt and "format" in query):
         return reason
-    evidence = {key: file[key] for key in ("name", "link", "format")}
+    fields = ("name", "link", "format", "column_collisions")
+    evidence = {key: file[key] for key in fields}
     return dict(evidence, hits=found, columns_matched=matched)
 
 
@@ -343,7 +366,7 @@ def normalize(name, value):
             isinstance(v, str) and v.strip() for v in value
         ):
             raise ValueError("Use a list of nonempty words for " + name)
-        return sorted({fold(v) for v in value})
+        return sorted({search_name(v) for v in value})
     if name not in (*FIELDS, "format"):
         raise ValueError("Use only the filters in search_datasets.")
     if not isinstance(value, str) or not value.strip():
@@ -514,6 +537,8 @@ def print_item(item):
             print(" ", field, item[field])
     for file in item["files"]:
         print(" ", file["name"], file["format"], file["link"])
+        for group in file["column_collisions"]:
+            print("  Saved names", *group, "match. Check the original header.")
         for field in (
             "columns_seen",
             "columns_matched",

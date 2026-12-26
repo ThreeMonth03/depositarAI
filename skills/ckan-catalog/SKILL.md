@@ -37,7 +37,7 @@ with `{"ref":"…"}`.
 - Give the build date (`built`), link each dataset and say what you counted.
   A dataset can change or disappear after download. Ask its publisher for
   corrections. After a new download, repeat the search for fresh references.
-- `terms` matches any literal substring, ignoring case. Try both languages
+- `terms` matches any part of a text. Try both languages
   for a bilingual search. Use `hits` to locate the match, then read the
   surrounding words. For example, `river` also matches `driver`. A file
   hit, format and any exact `columns_any` name must agree on one file.
@@ -64,9 +64,14 @@ with `{"ref":"…"}`.
   each single filter you could drop.
 - Repeat the same search with `next` as `cursor` for more. The default
   `limit` is five and the maximum is ten.
+- Search ignores case and full-width forms. The saved names of a header can
+  be incomplete or shortened, so a name that isn't found counts as uncertain
+  unless the header is complete. `column_collisions` lists names that look
+  the same to the search, by their position among the saved names from 1.
+  Read the original header before you join tables on such a name.
 - Only up to three files per dataset were read, with up to 32 CSV column
-  names or 8,192 characters from the start of a PDF. A missing name can
-  be farther down the header. The catalog has no rows or values.
+  names or 8,192 characters from the start of a PDF.
+  The catalog has no rows or values.
   A declared period and a matching file do not prove that the file
   contains observations for that year.
 
@@ -80,6 +85,8 @@ publisher's spelling. Version 2 adds `canonical_format` where recognized.
 For CKAN uploads, `files.link` can use the short download route. The
 publisher's URL stays in `files.raw`.
 Join `file_contents` to `files` on both dataset and file ID.
+Version 2 also has `header_complete`: 1 if `columns` holds the whole header,
+0 if not, NULL if unknown.
 
 Inspect spellings and count datasets in an older file:
 

@@ -1705,7 +1705,9 @@ class RefreshTests(RefreshFixture):
             patch.object(
                 module.export,
                 "read_contents",
-                return_value=[("PDF", None, "Water", record["id"], "file")],
+                return_value=[
+                    ("PDF", None, None, "Water", record["id"], "file")
+                ],
             ),
         ):
             module._write(self.cfg, keep_current=False)

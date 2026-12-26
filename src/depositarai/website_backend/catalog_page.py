@@ -64,6 +64,20 @@ def _html(size: int, date: str, metadata: str):
 <p lang="en">Cleaned descriptions of public datasets and files from {en},
 plus selected CSV headers and PDF excerpts.
 No original files or data values.</p>
+<p>查詢不分大小寫或全半形。找到欄名就算符合。
+找不到時，只有欄名完整才能確定不符合，否則結果不確定。
+欄名可能缺漏、縮短或遮蔽。若多個欄名視為相同，
+請你在合併前確認原始欄名。</p>
+<p lang="en">Search ignores case and letter width. A saved name counts as
+a match. A miss is uncertain unless the header is complete.
+Names may be missing, shortened or masked. If names match in search,
+check the original header before joining.</p>
+<p>第 3 版記錄 <code>header_complete</code>
+（1 完整、0 不完整、NULL 未知）。舊版檔案無法確認，
+舊版程式無法讀取第 3 版。</p>
+<p lang="en">Version 3 records <code>header_complete</code>
+(1 complete, 0 incomplete, NULL unknown).
+Older files leave it unknown. Older programs reject version 3.</p>
 <p>解壓縮後，你可以用 SQLite 查詢。有多少個資料集列出 CSV 檔？</p>
 <p lang="en">Unpack and query with SQLite.
 How many datasets list a CSV file?</p>
