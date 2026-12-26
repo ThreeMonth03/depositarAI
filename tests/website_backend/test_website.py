@@ -3176,6 +3176,8 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_private_calls_share_the_turn_budget(self):
+        from tests.api.conversation.test_catalog_counts import in_memory
+
         clock = 10
         limits = []
         result = TurnResponse(
@@ -3191,7 +3193,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             if request.method == "POST":
                 clock += post_seconds
                 return httpx.Response(200, json=result.model_dump())
-            clock += 6
+            clock += 2
             return httpx.Response(
                 200,
                 json={
@@ -3212,11 +3214,12 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             create_app(SETTINGS, Upstream(SETTINGS), self.store)
         )
         with (
+            patch.object(asyncio, "to_thread", in_memory),
             patch.object(api, "monotonic", lambda: clock),
             patch.object(api, "read_secret", return_value="1" * 64),
             patch.object(api.httpx, "AsyncClient", side_effect=private_client),
         ):
-            for duration, last_check in ((108, [2]), (113, [])):
+            for duration, last_check in ((118, [2]), (121, [])):
                 post_seconds = duration
                 limits.clear()
                 token = self.store.create()
@@ -3230,7 +3233,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     },
                 )
                 self.assertEqual(200, reply.status_code, reply.text)
-                self.assertEqual([5, 5, 110, *last_check], limits)
+                self.assertEqual([5, 122, *last_check], limits)
                 saved = self.store.get(token).saved_reply
                 self.assertEqual(bool(last_check), bool(saved.count_snapshot))
 

@@ -266,6 +266,7 @@ async def _turn(
                 event.scope_override = getattr(turn, "scope_override", False)
                 # The API chooses the kind of answer. Bracket recoverable
                 # questions with the catalog and withdrawal identities.
+                # The turn uses the first reply for its contract too.
                 before = (
                     await upstream.catalog_snapshot()
                     if attempt and isinstance(payload, UserTurn)

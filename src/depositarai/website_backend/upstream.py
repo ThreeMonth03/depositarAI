@@ -9,6 +9,7 @@ import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from time import monotonic
 from typing import Any, TypeVar
 
@@ -74,17 +75,40 @@ _Reply = TypeVar(
 TURN_TIMEOUT = 125
 OVERVIEW_TIMEOUT = 35
 READ_MARGIN_SECONDS = 3
-_turn_end = ContextVar("turn_end", default=float("inf"))
+
+
+@dataclass
+class _TurnBudget:
+    end: float
+    version: dict[str, Any] | None = None
+
+
+_budget = ContextVar[_TurnBudget | None]("turn_budget", default=None)
+
+
+def _timeouts(path: str, deadline: float):
+    # The turn's margin belongs to its original allowance. A late snapshot
+    # still needs its own margin within the time left.
+    read_limit = deadline - READ_MARGIN_SECONDS
+    if (budget := _budget.get()) is not None:
+        deadline = min(deadline, budget.end - monotonic())
+    if deadline <= READ_MARGIN_SECONDS:
+        raise UpstreamError()
+    if path != "/v1/turn":
+        read_limit = deadline - READ_MARGIN_SECONDS
+    return deadline, httpx.Timeout(
+        min(read_limit, deadline), connect=min(5, deadline)
+    )
 
 
 @asynccontextmanager
 async def turn_budget() -> AsyncIterator[None]:
     """Give all private requests of one website turn the same deadline."""
-    token = _turn_end.set(monotonic() + TURN_TIMEOUT)
+    token = _budget.set(_TurnBudget(monotonic() + TURN_TIMEOUT))
     try:
         yield
     finally:
-        _turn_end.reset(token)
+        _budget.reset(token)
 
 
 def stage_trace(
@@ -355,6 +379,14 @@ class Upstream:
             raise UpstreamError() from None
         return value
 
+    async def _contract(self):
+        budget = _budget.get()
+        info = budget.version if budget is not None else None
+        if info is None:
+            info = await self._version()
+        version = info.get("conversation_contract_version")
+        return version if type(version) is int else OLDEST_VERSION
+
     async def _turn_payload(self, payload: Mapping[str, Any]):
         """Leave out what an API of the previous release would refuse."""
         edit = payload.get("edit") or {}
@@ -374,9 +406,7 @@ class Upstream:
             )
         ):
             return payload
-        version = (await self._version()).get("conversation_contract_version")
-        if type(version) is not int:
-            version = OLDEST_VERSION
+        version = await self._contract()
         if version >= TURN_LOCALE_VERSION:
             return payload
         old = dict(payload)
@@ -393,6 +423,8 @@ class Upstream:
         """Name the catalog and the withdrawals that a count was made from."""
         try:
             version = await self._version()
+            if (budget := _budget.get()) is not None:
+                budget.version = version
             manifest = version["catalog_manifest_sha256"]
             withdrawals = version["eligibility"]["sha256"]
             for digest in (manifest, withdrawals):
@@ -439,19 +471,14 @@ class Upstream:
         deadline: float,
         admission: Mapping[str, str] | None = None,
     ):
-        deadline = min(deadline, _turn_end.get() - monotonic())
-        if deadline <= READ_MARGIN_SECONDS:
-            raise UpstreamError()
+        deadline, timeout = _timeouts(path, deadline)
         try:
             async with asyncio.timeout(deadline):
                 async with httpx.AsyncClient(
                     verify=self.tls_context,
                     trust_env=False,
                     follow_redirects=False,
-                    timeout=httpx.Timeout(
-                        deadline - READ_MARGIN_SECONDS,
-                        connect=min(5, deadline),
-                    ),
+                    timeout=timeout,
                 ) as client:
                     headers = {
                         **(admission or {}),

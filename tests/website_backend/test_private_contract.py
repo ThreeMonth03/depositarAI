@@ -5,6 +5,7 @@ import json
 from functools import cache
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from pydantic_core import SchemaValidator, ValidationError
 from pydantic_core import core_schema as core
@@ -32,6 +33,7 @@ from depositarai.transport.version import (
     SUPPORTED_CONTRACTS,
     TURN_LOCALE_VERSION,
 )
+from depositarai.website_backend import upstream as api
 from depositarai.website_backend.sessions import Session, Sessions
 from depositarai.website_backend.upstream import Upstream, UpstreamError
 from depositarai.website_backend.user_turn import upstream_turn, user_turn
@@ -54,6 +56,49 @@ def _changes(old, new, path=""):
                 yield from _changes(old[key], new[key], child)
     elif type(old) is not type(new) or old != new:
         yield path
+
+
+def test_turn_uses_one_version_and_one_margin(monkeypatch):
+    clock = 0
+    calls = []
+    limits = []
+    info = {
+        "conversation_contract_version": 32,
+        "catalog_manifest_sha256": "b" * 64,
+        "eligibility": {"sha256": "c" * 64},
+    }
+
+    def handle(request):
+        nonlocal clock
+        calls.append(request.method)
+        if request.method == "GET":
+            clock += 2
+            return httpx.Response(200, json=info)
+        assert "locale" not in json.loads(request.content)
+        clock += 119
+        return httpx.Response(200, json=full_search_reply().model_dump())
+
+    factory = httpx.AsyncClient
+
+    def client(**kwargs):
+        limits.append(kwargs["timeout"].read)
+        return factory(transport=httpx.MockTransport(handle), **kwargs)
+
+    monkeypatch.setattr(api, "monotonic", lambda: clock)
+    monkeypatch.setattr(api, "read_secret", lambda _: "a" * 64)
+    monkeypatch.setattr(api.httpx, "AsyncClient", client)
+    upstream = Upstream(SETTINGS)
+
+    async def run():
+        async with api.turn_budget():
+            before = await upstream.catalog_snapshot()
+            await upstream.turn({"query": "Rain", "locale": "en"})
+            assert before == ("b" * 64, "c" * 64)
+            assert await upstream.catalog_snapshot() == before
+
+    asyncio.run(run())
+    assert calls == ["GET", "POST", "GET"]
+    assert limits == [5, 122, 1]
 
 
 def test_private_contract_is_frozen():
