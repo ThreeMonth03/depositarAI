@@ -185,6 +185,20 @@ def transport_address(transport: str, address: str):
     return address
 
 
+def with_audit_routes(template: str):
+    """Embed the map that nginx in the cluster uses too."""
+    routes = repository_root() / "deploy/config/web-nginx/audit-route.conf"
+    return template.replace(
+        "@AUDIT_ROUTES@", routes.read_text(encoding="utf-8").rstrip()
+    )
+
+
+def abuse_config():
+    return with_audit_routes(
+        (ASSETS / "abuse.conf").read_text(encoding="utf-8")
+    )
+
+
 def render_proxy(
     template: tuple[str, Path],
     authority_parts: tuple[str, str, int],
@@ -201,10 +215,10 @@ def render_proxy(
     host, authority, port = authority_parts
     fragments = {
         name: (ASSETS / f"{name.lower()}.conf").read_text().rstrip()
-        for name in ("COMMON", "HTTP", "PROXY", "ABUSE")
+        for name in ("COMMON", "HTTP", "PROXY")
     }
     fragments["HTTP"] = fragments["HTTP"].replace(
-        "@ABUSE@", fragments.pop("ABUSE")
+        "@ABUSE@", abuse_config().rstrip()
     )
     fields = {
         **variables,

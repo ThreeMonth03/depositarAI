@@ -36,6 +36,7 @@ from depositarai.api.shared.stages import RankedHit, current_trace
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.codec import matches_catalog
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.index_name import (
     scoped_query_user,
@@ -104,6 +105,10 @@ _area_recall_workers = ThreadPoolExecutor(
 
 
 def load_binding(path: Path, bundle: CatalogBundle):
+    if not matches_catalog(
+        bundle.embedding_identity, os.environ.get(embedding.API_MANIFEST)
+    ):
+        raise SetupError(embedding.CATALOG_MISMATCH)
     fd = os.open(
         path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
     )

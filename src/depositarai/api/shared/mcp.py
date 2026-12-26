@@ -7,6 +7,7 @@ that it names.
 
 import json
 import time
+from codecs import BOM_UTF8
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -149,9 +150,16 @@ class Server:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("MCP deadline exceeded")
+        stream = _EventStream(expected_id)
         try:
             response = UrllibTransport().send(
-                HTTPRequest(verb, self.address, tuple(headers.items()), body),
+                HTTPRequest(
+                    verb,
+                    self.address,
+                    tuple(headers.items()),
+                    body,
+                    event_stream_done=stream.done,
+                ),
                 timeout=remaining,
                 max_bytes=self.max_bytes,
             )
@@ -161,7 +169,9 @@ class Server:
             raise McpError(
                 f"no answer, or one with more than {self.max_bytes // 1024} KB"
             ) from None
-        reply = _find_reply(response.body, expected_id)
+        reply = stream.reply or _find_reply(
+            response.body, expected_id, refused=response.status >= 400
+        )
         # JSON writes some characters of a key in another way.
         key = json.dumps(self.key)[1:-1]
         if key and key in json.dumps(reply.model_dump()):
@@ -172,8 +182,51 @@ class Server:
         return Answer(response.status, names, reply)
 
 
-def _find_reply(body: bytes, expected_id: int | None):
+class _EventStream:
+    """Check each complete SSE event once, even across split line endings."""
+
+    def __init__(self, expected_id: int | None):
+        self.expected_id = expected_id
+        self.reply: _Reply | None = None
+        self.event = bytearray()
+        self.line_start = 0
+        self.after_cr = False
+        self.first = True
+
+    def done(self, part: bytes):
+        for byte in part:
+            skip = self.after_cr and byte == 10
+            self.after_cr = byte == 13
+            if skip:
+                continue
+            if byte not in (10, 13):
+                self.event.append(byte)
+                continue
+            if self.line_start == len(self.event):
+                reply = _find_reply(
+                    bytes(self.event), self.expected_id, first=self.first
+                )
+                self.first = False
+                if reply.result is not None or reply.error:
+                    self.reply = reply
+                    return True
+                self.event.clear()
+            else:
+                self.event.append(10)
+            self.line_start = len(self.event)
+        return False
+
+
+def _find_reply(
+    body: bytes,
+    expected_id: int | None,
+    *,
+    first: bool = True,
+    refused: bool = False,
+):
     """Return the reply. In a stream of events, others can stand before it."""
+    if first:
+        body = body.removeprefix(BOM_UTF8)
     lines = body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     events = [
         b"\n".join(
@@ -183,13 +236,16 @@ def _find_reply(body: bytes, expected_id: int | None):
         )
         for event in lines.split(b"\n\n")
     ]
+    unmatched = _Reply()
     for text in (body, *events):
         try:
             reply = _Reply.model_validate(strict_json(text))
         except (ValueError, RecursionError):
             continue
         numbered = type(reply.id) is int
-        if reply.error and (expected_id is None or not numbered):
+        # The recorded 2025 server uses this sentinel for an HTTP refusal.
+        legacy = refused and text is body and reply.id == "server-error"
+        if reply.error and (expected_id is None or reply.id is None or legacy):
             # A server that can't read a request refuses it without its
             # number, and a notice has none.
             reply.result = None
@@ -200,7 +256,11 @@ def _find_reply(body: bytes, expected_id: int | None):
             and (reply.result is not None or reply.error)
         ):
             return reply
-    return _Reply()
+        if reply.error:
+            # A foreign error carries no reason for this request and is
+            # no evidence that the server needs an older protocol.
+            unmatched = _Reply(id=reply.id)
+    return unmatched
 
 
 def _result(answer: Answer) -> dict[str, Any]:

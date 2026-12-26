@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from depositarai.operations.deployment import front_certificates, tls
+from scripts.operations import heartbeat
 
 VM_ROLES = {"vm_server", "vm_client", "vm_origin_ca", "vm_office_ca"}
 KEY_BYTES = b"synthetic-private-key-fixture-do-not-report\n"
@@ -30,6 +31,10 @@ class TLSExpiryTests(unittest.TestCase):
         cls.certificates = {
             path.name: path.read_bytes() for path in issued.glob("*.pem")
         }
+        short = root / "short"
+        tls.issue_generation(ca, short, tls.NATIVE_PEERS, days=3)
+        cls.short = (short / "public-edge.pem").read_bytes()
+        cls.short_end = tls.openssl.expiry(cls.short)
         end = tls.openssl.run(
             "x509", "-in", issued / "native-gateway.pem", "-noout", "-enddate"
         )
@@ -90,6 +95,66 @@ class TLSExpiryTests(unittest.TestCase):
         row = self.rows()[role]
         self.assertEqual(row["key_code"], code)
         self.assertEqual(row["key_status"], "ok" if code == "ok" else "error")
+
+    def test_website_watches_the_selected_generation(self):
+        selected = self.select_generation()
+        self.write_vm(selected, keys=False)
+        pages = {
+            "/healthz": (200, "", b'{"status":"ok"}'),
+            "": (
+                200,
+                "",
+                b'<div id="root"></div><script src="/assets/a.js"></script>'
+                b'<link href="/assets/a.css">',
+            ),
+            "/assets/a.js": (200, "text/javascript", b"js"),
+            "/assets/a.css": (200, "text/css", b"css"),
+        }
+        with (
+            mock.patch.dict(
+                os.environ, EDGE_TLS_VM_DIR=str(self.vm), HEARTBEAT_SITE="site"
+            ),
+            mock.patch.object(heartbeat, "fetch") as fetch,
+            mock.patch.object(front_certificates, "datetime") as clock,
+        ):
+            fetch.side_effect = lambda url, **_: pages[
+                url.removeprefix("site")
+            ]
+            for role, name in (
+                ("vm_client", "client.crt"),
+                ("vm_client_chain_2", "client.crt"),
+                ("vm_server", "server.crt"),
+                ("vm_origin_ca", "origin-ca.crt"),
+                ("vm_office_ca", "office-ca.crt"),
+            ):
+                with self.subTest(role=role):
+                    path = selected / name
+                    old = path.read_bytes()
+                    prefix = old if role.endswith("_2") else b""
+                    path.write_bytes(prefix + self.short)
+                    clock.now.return_value = self.short_end - timedelta(days=3)
+                    self.assertEqual(
+                        heartbeat.check_website(),
+                        f"tls_certificate_expiring:{role}",
+                    )
+                    clock.now.return_value = self.short_end + timedelta(
+                        hours=1
+                    )
+                    self.assertEqual(
+                        heartbeat.check_website(),
+                        f"tls_certificate_expired:{role}",
+                    )
+                    path.write_bytes(old)
+            (selected / "client.crt").write_bytes(self.short)
+            replacement = self.vm / ("generation-" + "b" * 32)
+            replacement.mkdir()
+            self.write_vm(replacement, keys=False)
+            self.assertEqual(
+                heartbeat.check_website(), "tls_certificate_expired:vm_client"
+            )
+            (self.vm / "current").unlink()
+            (self.vm / "current").symlink_to(replacement.name)
+            self.assertEqual(heartbeat.check_website(), "ok")
 
     def test_key_missing_from_current_generation(self):
         current = self.select_generation()
@@ -207,6 +272,7 @@ class TLSExpiryTests(unittest.TestCase):
         self.assertNotIn("key_code", row)
 
         (self.vm / "office-ca.crt").unlink()
+        self.assertEqual(front_certificates.website_check(str(self.vm)), "ok")
         rows = self.run_inventory(expected_exit=1)
         self.assertEqual(set(rows), VM_ROLES)
         self.assert_diagnostic(rows, "vm_office_ca", "tls_certificate_missing")

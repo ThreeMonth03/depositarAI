@@ -202,6 +202,18 @@ def _extract_plain_text(
     return extracted
 
 
+def _shorten(value: str, limit_name: str) -> str:
+    marker = "...[truncated]"
+    room = STRING_LIMITS[limit_name] - len(marker)
+    if limit_name == "resource_context_column":
+        # Keep the complete ending with its own name, without interpreting it.
+        name, unit = resources.split_column(value)
+        ending = value[len(name) :]
+        if unit and len(ending) < room:
+            return name[: room - len(ending)] + marker + ending
+    return value[:room] + marker
+
+
 def _clean_text(
     value: Any,
     limit_name: str,
@@ -228,8 +240,7 @@ def _clean_text(
     if len(cleaned) > limit:
         if not truncate:
             raise MetadataError("%s exceeds its character limit" % field_name)
-        marker = "...[truncated]"
-        cleaned = cleaned[: limit - len(marker)] + marker
+        cleaned = _shorten(cleaned, limit_name)
         _increment(counters, "truncated_fields")
     if value != cleaned:
         _increment(counters, "normalized_fields")
@@ -576,6 +587,8 @@ def ordered_resources(
         (_normalize_resource(raw, counters, dataset_id), raw)
         for raw in resources
     ]
+    # Two files without IDs can share a name after cleanup.
+    # The display joins rows by position to recover each file's own links.
     pairs.sort(
         key=lambda pair: (pair[0]["id"], pair[0]["url"], pair[0]["name"])
     )

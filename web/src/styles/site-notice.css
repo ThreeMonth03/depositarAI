@@ -1,0 +1,104 @@
+.state-notice {
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--tint);
+}
+
+.site-notice-slot {
+  display: grid;
+  align-content: start;
+}
+
+/* Share the home hero's existing top spacing with the announcement. */
+.home .site-notice-slot {
+  min-height: clamp(var(--space-8), 13dvh, 14rem);
+}
+
+.site-notice {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+  padding: var(--space-2);
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.has-conversation .site-notice {
+  margin-block-start: var(--space-3);
+}
+
+.site-notice-content {
+  min-width: 0;
+}
+
+.site-notice-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  margin-block-end: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.site-notice-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.site-notice-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.site-notice button {
+  min-width: var(--target);
+  min-height: var(--target);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.clarification .message-text {
+  font-weight: 600;
+}
+
+.state-notice.error {
+  border-inline-start-color: var(--error-ink);
+  color: var(--error-ink);
+  background: var(--error-bg);
+}
+
+.state-notice.info {
+  color: var(--ink);
+  background: var(--subtle);
+}
+
+.state-notice:is(.error, .info) > p {
+  margin: 0;
+}
+
+.error > .retry-countdown {
+  margin-top: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.notice-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.notice-actions:not(:empty) {
+  margin-block-start: var(--space-3);
+}

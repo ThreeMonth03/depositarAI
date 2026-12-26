@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from depositarai.operations import cli
+from depositarai.operations.deployment import request
 from depositarai.operations.shared.paths import repository_root
 from tests.support.handbook import commands_under
 
@@ -22,6 +23,149 @@ EXISTING = str(Path(__file__).resolve())
 FIXTURES = Path(__file__).resolve().with_name("fixtures")
 CLI_PROBE = FIXTURES / "cli_startup.py"
 SLOW_SEARCH_PROGRAMS = FIXTURES / "slow_search_programs.sh"
+
+
+def test_alarm_counts_only_completed_fallbacks():
+    records_by_page = []
+    for suffix in ("", ".zh-TW"):
+        guide = ROOT / f"docs/guide/operations/alarms{suffix}.md"
+        script = next(
+            block
+            for block in guide.read_text().split("```")[1::2]
+            if "conversation_degraded" in block
+        )
+        records_by_page.append(script.split("jq ", 1)[1])
+    records = [
+        {"request_id": "a", "event": "conversation_degraded", "cause": "busy"},
+        {"request_id": "b", "event": "conversation_degraded", "cause": "busy"},
+        {
+            "request_id": "b",
+            "event": "turn",
+            "source": "api",
+            "status": "degraded",
+            "has_search": True,
+        },
+        {
+            "request_id": "c",
+            "event": "turn",
+            "source": "api",
+            "status": "ok",
+            "has_search": True,
+        },
+    ]
+    for query in records_by_page:
+        for events in (records, records[::-1]):
+            result = subprocess.run(
+                ["bash", "-c", "jq " + query],
+                input="\n".join(map(json.dumps, events)),
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            assert result.stdout.split() == ["1", "busy"]
+
+
+def test_slow_search_keeps_the_incomplete_log_status():
+    for suffix in ("", ".zh-TW"):
+        guide = ROOT / f"docs/guide/operations/alarms{suffix}.md"
+        script = next(
+            block.split("\n", 1)[1]
+            for block in guide.read_text().split("```")[1::2]
+            if "timing_ms, model_calls" in block
+        )
+        assert "kubectl" not in script
+        result = subprocess.run(
+            ["bash", "-c", "python3() { echo '{}'; return 1; }\n" + script],
+            env={
+                "PATH": os.environ["PATH"],
+                "request_id": "a" * 32,
+                "SITE_NAMESPACE": "library",
+                "from_utc": "2027-01-20T08:00:00Z",
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert result.returncode == 1
+
+
+def test_request_skips_a_cut_line_without_joining_the_next_record():
+    key = "a" * 32
+    first = json.dumps({"request_id": key, "event": "turn"}).encode()
+    last = json.dumps({"request_id": key, "event": "request"}).encode()
+    cut = first[:-1]
+    for tail, expected in (
+        (cut, ["turn"]),
+        (cut + last + b"\n" + first, ["turn", "turn"]),
+    ):
+        stream = io.BytesIO(first + b"\n" + tail)
+        report = request._read(key, (("", line) for line in stream))
+        assert [row["event"] for row in report["events"]] == expected
+
+
+def test_request_reads_the_selected_api_and_reports_missing_logs(capsys):
+    key = "a" * 32
+    selector = {
+        "app.kubernetes.io/name": "depositarai",
+        "app.kubernetes.io/component": "conversation-api",
+        "depositarai-catalog-slot": "b" * 16,
+    }
+
+    def pod(name, component, slot):
+        labels = {
+            **selector,
+            "app.kubernetes.io/component": component,
+            "depositarai-catalog-slot": slot,
+        }
+        return {"metadata": {"name": name, "labels": labels}, "status": {}}
+
+    def run(args, **kwargs):
+        assert args[:3] == ["kubectl", "--namespace", "library"]
+        if args[3:5] == ["get", "service"]:
+            data = {"spec": {"selector": selector}}
+        elif args[3:5] == ["get", "pods"]:
+            data = {
+                "items": [
+                    pod("old", "conversation-api", "seed"),
+                    pod("new", "conversation-api", "b" * 16),
+                    pod("web", "web", "seed"),
+                ]
+            }
+        else:
+            assert args[3] == "logs"
+            assert "--since-time=2027-01-20T08:00:00Z" in args
+            if "pod/web" in args:
+                raise subprocess.CalledProcessError(1, args, stderr=b"private")
+            assert "pod/new" in args
+            data = {
+                "request_id": key,
+                "event": "turn",
+                "source": "api",
+                "status": "degraded",
+                "has_search": True,
+                "question_raw": "private",
+            }
+        return Mock(stdout=json.dumps(data).encode())
+
+    with patch("subprocess.run", run):
+        code = cli.main(
+            [
+                "request",
+                key[:12],
+                "--namespace",
+                "library",
+                "--since-time",
+                "2027-01-20T08:00:00Z",
+            ]
+        )
+    result = capsys.readouterr()
+    assert code != 0
+    assert "private" not in result.out + result.err
+    assert "web" in result.err and "public-edge" in result.err
+    (event,) = json.loads(result.out)["events"]
+    assert event["job"] == "conversation-api"
+    assert event["has_search"] is True
 
 
 class CLIStartupTests(unittest.TestCase):
@@ -175,6 +319,27 @@ class CLIStartupTests(unittest.TestCase):
                 for term in terms:
                     self.assertIn(term, output)
 
+    def test_request_reads_pod_files_with_split_records(self):
+        key = "a" * 32
+        stamp = "2026-12-26T00:00:00Z"
+        lines = (
+            f'{stamp} stdout P {{"request_id":"{key}",\n'
+            f'{stamp} stderr F {{"request_id":"{key}","event":"first"}}\n'
+            f'{stamp} stdout F "event":"second"}}\n'
+        )
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", LAUNCHER, "request", key],
+            input=lines,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(
+            json.loads(result.stdout)["events"],
+            [{"event": "first"}, {"event": "second"}],
+        )
+
     def test_request_finds_the_same_id_without_printing_question_text(self):
         prefix = "0123456789ab"
         full = prefix + "c" * 20
@@ -192,6 +357,12 @@ class CLIStartupTests(unittest.TestCase):
                 "event": "turn",
                 "source": "api",
                 "question_analysis": "private",
+                "input_kind": "text",
+                "scope_verdict": "out_of_scope",
+                "second_opinion": "data",
+                "scope_override": False,
+                "plan_action": "new_search",
+                "has_search": False,
                 "status": "unavailable",
                 "timing_ms": {
                     "queue": 1.5,
@@ -247,6 +418,12 @@ class CLIStartupTests(unittest.TestCase):
                         "event": "turn",
                         "source": "api",
                         "status": "unavailable",
+                        "input_kind": "text",
+                        "scope_verdict": "out_of_scope",
+                        "second_opinion": "data",
+                        "scope_override": False,
+                        "plan_action": "new_search",
+                        "has_search": False,
                         "timing_ms": {"queue": 1.5},
                         "model_calls": {
                             "planner": {

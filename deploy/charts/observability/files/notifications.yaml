@@ -26,6 +26,10 @@ contactPoints:
               {{ if and (eq .RuleUID "depositar-certificate-source") .Labels.name -}}
               {{ .Labels.source }}: {{ .Labels.name }}
               {{ end -}}
+              {{ if or (eq .RuleUID "depositar-k3s-certificate-warning")
+              (eq .RuleUID "depositar-k3s-certificate-critical") -}}
+              {{ .Annotations.summary }}
+              {{ end -}}
               {{ range .Labels.SortedPairs }}{{
               if and (eq .Name "cause")
               (or (eq .Value "queue") (eq .Value "planner")) -}}

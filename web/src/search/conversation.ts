@@ -41,9 +41,15 @@ function removedBox(
   return place?.startsWith("bbox:") ? place : previous.removedBox;
 }
 
-type OpenSession = { session: Session; expiresAt: number };
+type OpenSession = {
+  session: Session;
+  expiresAt: number;
+  extensions?: number;
+};
 type ReplySource = Pick<Attempt, "topK" | "traceGeneration"> &
-  Partial<Pick<Attempt, "text" | "edit">>;
+  Partial<Pick<Attempt, "text" | "edit">> & {
+    recovery?: "auto" | "manual";
+  };
 
 type Conversation = {
   messages: SearchMessage[];
@@ -107,7 +113,7 @@ export function useConversation() {
     saved: NonNullable<Awaited<ReturnType<typeof resumeSearch>>>,
   ) {
     const { session, searches, expiresAt, reply, topK } = saved;
-    const opened = { session, expiresAt };
+    const opened = { session, expiresAt, extensions: saved.extensions };
     activeExport.current = null;
     overviews.forget();
     open.current = opened;
@@ -128,7 +134,11 @@ export function useConversation() {
     }));
     if (reply && topK) {
       applyReply(
-        { topK, traceGeneration: recording.generation() },
+        {
+          topK,
+          traceGeneration: recording.generation(),
+          recovery: saved.summary === "offered" ? undefined : saved.summary,
+        },
         session,
         reply,
         saved.summaryOnRequest,
@@ -136,12 +146,27 @@ export function useConversation() {
     }
   }
 
-  function start(session: Session) {
-    const expiresAt = Date.now() + session.expires_in * 1000;
-    const opened = { session, expiresAt };
+  function start(session: Session & { expiresAt: number }, capture: boolean) {
+    const { expiresAt } = session;
+    const opened = { session, expiresAt, extensions: session.extensions };
     open.current = opened;
     setConversation((prev) => ({ ...prev, opened }));
-    return recording.confirm(session.trace);
+    return recording.confirm(session.trace, capture);
+  }
+
+  function extend(
+    previous: OpenSession,
+    expiresAt: number,
+    extensions: number,
+  ) {
+    if (open.current !== previous) return;
+    const opened = {
+      ...previous,
+      expiresAt,
+      extensions,
+    };
+    open.current = opened;
+    setConversation((prev) => ({ ...prev, opened }));
   }
 
   function ask(query: LocalizedText, attempt: NewAttempt) {
@@ -280,6 +305,7 @@ export function useConversation() {
           session: current,
           version: reply.version,
           cited,
+          recovery: attempt.recovery,
         },
         summaryOnRequest || isValueSearch(reply.result),
       );
@@ -312,6 +338,7 @@ export function useConversation() {
   return {
     conversation,
     current: () => open.current,
+    extend,
     expired: () => open.current !== null && expired(open.current),
     clear,
     restore,

@@ -4,6 +4,7 @@ import type { Session, TraceStatus } from "../api/endpoints";
 import {
   ApiError,
   classifySearchError,
+  InvalidTurnResponse,
   isPublicEntryMaintenance,
   isSessionChanged,
   isVerificationRequired,
@@ -47,7 +48,12 @@ import {
   questionTexts,
 } from "./question-texts";
 import { useReloadStorage } from "./reload-storage";
-import { readReload, resumeSearch, searchEnded } from "./resume-after-reload";
+import {
+  readReload,
+  reloadUntil,
+  resumeSearch,
+  searchEnded,
+} from "./resume-after-reload";
 import type { Turn } from "./running-request";
 import { useRunningRequest } from "./running-request";
 import { useStoppedReply } from "./stopped";
@@ -92,13 +98,13 @@ function reloadFailed(sendWhenReady = false): Notice {
 }
 
 function restoredNotice(
-  lookup: boolean,
+  handle: NonNullable<ReturnType<typeof readReload>>,
   hasReply: boolean,
   refreshing: boolean,
   cancelled: boolean,
 ): Notice {
   if (cancelled) return { tone: "info", message: (m) => m.stoppedUnsent };
-  if (lookup)
+  if (handle.lookup && (hasReply || !handle.summary))
     return {
       message: (m) => (hasReply ? m.replyRecovered : m.replyLost),
       tone: "info",
@@ -251,7 +257,7 @@ export function useSearchSession(
 
   async function resume(handle: NonNullable<typeof reload>, cancelled = false) {
     if (isBusy()) return;
-    if (handle.expiresAt <= Date.now()) {
+    if (reloadUntil(handle) <= Date.now()) {
       endReload(cancelled);
       return;
     }
@@ -269,9 +275,10 @@ export function useSearchSession(
         return;
       }
       history.restore(saved);
+      storage.restored();
       setReload(undefined);
       const outcome = restoredNotice(
-        !!handle.lookup,
+        handle,
         !!saved.reply,
         !!opened,
         cancelled,
@@ -279,7 +286,7 @@ export function useSearchSession(
       setNotice(turnLimit(saved.session, outcome));
     } catch (err) {
       if (!work.owns(operation)) return;
-      resumeFailed(err, handle.expiresAt);
+      resumeFailed(err, reloadUntil(handle));
     } finally {
       work.finish(operation);
     }
@@ -287,15 +294,28 @@ export function useSearchSession(
 
   function resumeFailed(err: unknown, expiresAt: number) {
     if (searchEnded(err) || expiresAt <= Date.now()) endReload();
-    else setNotice(reloadFailed());
+    else {
+      const failure = reloadFailed();
+      const reference =
+        err instanceof InvalidTurnResponse || err instanceof ApiError
+          ? err.requestId
+          : undefined;
+      setNotice({
+        ...failure,
+        message: withReference(failure.message, reference),
+      });
+    }
   }
 
   const expireReload = useEffectEvent(endReload);
   useEffect(() => {
     if (!reload) return undefined;
-    const timer = setTimeout(() => {
-      expireReload();
-    }, reload.expiresAt - Date.now());
+    const timer = setTimeout(
+      () => {
+        expireReload();
+      },
+      reloadUntil(reload) - Date.now(),
+    );
     return () => {
       clearTimeout(timer);
     };
@@ -466,7 +486,7 @@ export function useSearchSession(
     const text = localize(query);
     if (!text || !canSubmit()) return undefined;
     if (options.edit && filterWaiting) return false;
-    const message = newAttempt(text, messages, options);
+    const message = newAttempt(text, messages, options, trace.isChosen);
     if (!canSend(message)) return undefined;
     prepareBox(message, options.fromBox, check.dismiss());
     const turn = beginAttempt(query, message);
@@ -485,10 +505,14 @@ export function useSearchSession(
     const { attempt, controller } = turn;
     let current = attempt.session;
     if (!current) {
-      current = await openSession(trace.isChosen, controller.signal);
+      const openedSession = await openSession(
+        attempt.capture,
+        controller.signal,
+      );
+      current = openedSession;
       if (!isCurrent(turn)) return;
       attempt.session = current;
-      const refusal = history.start(current);
+      const refusal = history.start(openedSession, attempt.capture);
       if (refusal) setNotice({ message: refusal, tone: "info" });
     }
     // Opening a session can take the question past its replay deadline.
@@ -600,9 +624,13 @@ export function useSearchSession(
     setNotice({ tone: "error", message: (m) => m.sessionExpired, reset: {} });
   }
 
-  const expiring = useSearchExpiry(opened, !!reload, () => {
-    endIfDue();
-  });
+  const expiring = useSearchExpiry(
+    history,
+    !!reload,
+    !disabled,
+    expireSession,
+    storage.extending,
+  );
 
   function sendAttempt(turn: Turn, current: Session) {
     const { attempt, controller } = turn;
@@ -688,7 +716,7 @@ export function useSearchSession(
       history.applyReply(
         attempt,
         current,
-        decodeReply(sent.reply, current),
+        decodeReply(sent.reply, current, sent.requestId),
         sent.summaryOnRequest,
       );
     if (current.version >= current.max_turns) setNotice(turnLimit(current));
@@ -818,6 +846,7 @@ export function useSearchSession(
       condition: !!edit,
       allowAutomatic: !replay,
       query: edit ? undefined : text,
+      capture: attempt.capture,
       agent: toAgent,
     });
   }

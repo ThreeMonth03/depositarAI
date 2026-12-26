@@ -29,7 +29,10 @@ from depositarai.api.conversation.wire.types import (
     SearchState,
 )
 from depositarai.api.retrieval.schemas import RetrievalText
-from depositarai.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
+from depositarai.api.shared.admission import (
+    SESSION_TTL_SECONDS,
+    ScoreCacheSessionKey,
+)
 from depositarai.api.shared.schemas import (
     OMITTED,
     Feedback,
@@ -40,11 +43,13 @@ from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.limits import LIMITS
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
+    MAX_EXTENSIONS,
     MAX_QUESTIONS,
     MAX_SESSION_STATE_BYTES,
     MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
     SNAPSHOT_TTL_SECONDS,
+    WARNING_SECONDS,
 )
 
 TRACE_VISITOR_WINDOW = LIMITS["sharingHours"] * 60 * 60
@@ -54,6 +59,12 @@ class SessionError(Exception):
     def __init__(self, status: int, code: ErrorCode):
         self.status = status
         self.code: ErrorCode = code
+
+
+class ExtendChoice(StrictModel):
+    """The number of extensions the page has already seen."""
+
+    extensions: int = Field(ge=0, lt=MAX_EXTENSIONS)
 
 
 class SavedReply(StrictModel):
@@ -111,6 +122,7 @@ class SavedSearch(StrictModel):
 
 @dataclass
 class Session:
+    # Local expiry uses monotonic seconds so clock changes cannot extend it.
     expires: float
     # Only the private operator mode uses None. Public owners include kind.
     owner: str | None = None
@@ -155,6 +167,8 @@ class Session:
     cache_generation: int = 0
     # Opaque key of the source network a capped session counts under.
     network: str | None = None
+    extensions: int = 0
+    # The API cache needs Unix milliseconds across processes.
     expires_at_ms: int = 0
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
 
@@ -372,8 +386,9 @@ class Sessions:
         # record and advances the allocator without changing live peers.
         self._cache_generation = 0
 
-    def reap(self):
-        now = self.clock()
+    def reap(self, now: float | None = None):
+        if now is None:
+            now = self.clock()
         for token in list(self.items):
             session = self.items[token]
             if session.reply_expires <= now:
@@ -463,10 +478,15 @@ class Sessions:
 
     def get(self, token: str, owner: str | None = None):
         self.reap()
+        return self._active(token, owner)
+
+    def _active(self, token: str, owner: str | None, now: float | None = None):
+        if now is None:
+            now = self.clock()
         if (
             token not in self.items
             or self.items[token].owner != owner
-            or self.items[token].expires <= self.clock()
+            or self.items[token].expires <= now
         ):
             raise SessionError(410, "session_expired")
         return self.items[token]
@@ -554,11 +574,17 @@ class Sessions:
             f"query-cache:{session.client}:{session.cache_generation}"
         )
 
-    def score_session(self, session: Session) -> ScoreSession | None:
+    def score_session(self, session: Session) -> ScoreCacheSessionKey | None:
         if session.client and session.expires_at_ms > 0:
-            return ScoreSession(
+            # A turn just after renewal can have more than one period left.
+            # Keep the API cache within its original per-entry lifetime.
+            expiry = session.expires_at_ms
+            if session.extensions:
+                extra = max(0, session.expires - self.clock() - self.ttl)
+                expiry -= int(extra * 1000)
+            return ScoreCacheSessionKey(
                 self.cache_key(session),
-                session.expires_at_ms,
+                expiry,
                 self.event_session_id(session),
             )
         return None
@@ -586,6 +612,38 @@ class Sessions:
 
     async def read(self, token: str, owner: str | None):
         return self.get(token, owner)
+
+    def needs_extension(self, session: Session, count: int, now: float):
+        """A second tab or a retry can read the same extension once."""
+        remaining = session.expires - now
+        if remaining <= 0:
+            raise SessionError(410, "session_expired")
+        if session.busy:
+            raise SessionError(429, "session_busy")
+        if count == session.extensions - 1:
+            return False
+        if (
+            not session.version
+            or count != session.extensions
+            or count >= MAX_EXTENSIONS
+            or remaining > WARNING_SECONDS
+        ):
+            raise SessionError(409, "session_changed")
+        return True
+
+    async def extend(self, token: str, owner: str | None, count: int):
+        # Even unrelated expired entries stay untouched on refusal.
+        now = self.clock()
+        session = self._active(token, owner, now)
+        if self.needs_extension(session, count, now):
+            live = sum(item.expires > now for item in self.items.values())
+            if 2 * live > self.capacity:
+                raise SessionError(429, "session_capacity")
+            self.reap(now)
+            session.extensions += 1
+            session.expires += self.ttl
+            session.expires_at_ms += self.ttl * 1000
+        return session
 
     async def claim_trace_slot(self, network: str) -> bool:
         """Refuse: only a store with lasting allowances records visitors."""

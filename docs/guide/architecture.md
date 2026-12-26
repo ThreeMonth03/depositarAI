@@ -12,10 +12,10 @@ Suppose that somebody writes:
 
 > Find river water quality in Taipei City for 2024, CSV only
 
-1. **The site checks that this is a search for data.** Two models read the sentence. If either
-   of them takes it for a search, it goes on. In the next step, the answer model reads it more
-   closely and can still find that it isn't one. Then the site asks for a description of the data.
-   A smaller site leaves this check to one model.
+1. **The site checks that this is a search for data.** Two models read the sentence. The answer
+   model can overrule an uncertain refusal, but the plan must then confirm the search. If the
+   plan fails, the refusal stands. The planner can also refuse a search on its own.
+   A smaller site leaves the first check to one model.
 2. **It takes the sentence apart.** A program finds the parts that can be a filter: years, places,
    formats, and names of publishers in the catalog. Here these are "2024", "Taipei City" and "CSV".
    A large language model, the answer model, then says what each part is for, and what the topic
@@ -38,9 +38,9 @@ A follow-up such as "change the year to 2022" goes the same way, but changes onl
 
 You can also ask for a number, for example "How many datasets have a CSV file?" The
 program counts in the whole catalog and gives two numbers, one for datasets that match and one for
-those where it can't tell. If the question has a topic such as "air quality", it counts the datasets
-that have these words or their translation, 「空氣品質」, in the title or description. The answer
-lists every phrase it used, including any shorter form such as "earthquake" for "earthquakes".
+those where it can't tell. For air quality, the title and description together must contain both
+words, or either field must contain the Chinese translation, 「空氣品質」. Put “air quality” in
+quotation marks to require the words together in one field. The answer names the words it used.
 In a new search you can also ask which publisher has the most datasets, or which years they cover.
 
 After a search, "How many of these have a CSV file?" adds CSV to the topic and filters for the
@@ -50,7 +50,7 @@ There are two exceptions:
 
 - **Many people ask at once.** The site answers one question at a time, and three can wait. If
   the line is full or you wait 30 seconds, the subject model checks your first question alone.
-  If the question is fine, you get a plain search for your own words, without filters or a
+  If the question is fine, you get a plain search by words and meaning, without filters or a
   summary. A count question gets a list here, too. Otherwise you see the usual explanation or
   help. For a follow-up, the page keeps your results and filters, and tries again up to three
   times. A site without a separate subject model says that it is busy, for a first question too.
@@ -116,7 +116,7 @@ the old copy until its operator has checked the reason.
 | Part | What it does |
 | --- | --- |
 | Entry | Checks that the browser has solved the puzzle, and limits the questions of each visitor and network |
-| Website server | Remembers your search for 30 minutes, and gives the page only what is public |
+| Website server | Keeps your search until it expires and gives the page only what is public |
 | Search API | Does the steps above |
 | Models | Up to four, each in a program of its own |
 | Search index | OpenSearch, an open-source search engine. It finds descriptions by their words and meaning. |
@@ -154,8 +154,8 @@ This section is for developers.
 - **A server stands between the page and the search API**, because the API needs a key, and
   anybody could read a key in the page. The server also remembers the search, so that a page
   can't send filters that nobody chose.
-- **There is no database.** The catalog is in the search index, and the searches of the last 30
-  minutes are in Redis, a small store for such things. There are no accounts yet that would
+- **There is no database.** The catalog is in the search index, and active ordinary
+  searches are in Redis, a small store for such things. There are no accounts yet that would
   need more.
 - **The servers use Django and not FastAPI**, because accounts may come later, and Django has
   them built in. Pydantic describes the messages between the two servers, so each format is

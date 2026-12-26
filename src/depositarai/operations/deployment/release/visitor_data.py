@@ -14,7 +14,7 @@ from depositarai.website_backend.visitor_data import (
     read_features,
 )
 
-from .settings import get
+from .commands import get
 
 
 def _snapshot(namespace: str):

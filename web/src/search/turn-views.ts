@@ -2,8 +2,10 @@ import type { TurnResult } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
 import { namesSubject, searchHasHelp } from "../crisis-lines";
 import type { Messages } from "../locale-zh-tw";
+import { hasChangedConditions } from "../result-conditions";
 import type { NewAttempt } from "./attempt";
 import type { SearchMessage } from "./messages";
+import { isValueSearch } from "./notices";
 import { canLoadMore } from "./result-limits";
 import { type ResultSections, resultSections } from "./result-sections";
 
@@ -14,6 +16,8 @@ export type ResultView = {
   sections: ResultSections;
   current: boolean;
   replaced: boolean;
+  previousId?: string;
+  nextId?: string;
   summaryLink?: { href: string; ranks: Set<number> };
   showNote: boolean;
   announce: boolean;
@@ -80,6 +84,23 @@ function resultView(
   };
 }
 
+function linkLists(
+  results: Map<string, ResultView>,
+  openResults: ReadonlySet<string>,
+) {
+  // Link the messages that still have cards, even if the server has
+  // since dropped their filters. Only open lists show navigation.
+  let newer: { id: string; view: ResultView; visible: boolean } | undefined;
+  for (const [id, view] of results) {
+    if (view.replaced || (!view.current && !view.result.search.cards.length))
+      continue;
+    const visible = view.current || openResults.has(id);
+    if (newer?.visible) newer.view.previousId = id;
+    if (visible) view.nextId = newer?.id;
+    newer = { id, view, visible };
+  }
+}
+
 function editableQuestion(newestFirst: SearchMessage[]) {
   if (newestFirst[0]?.result?.status === "rejected") return undefined;
   return newestFirst.find(
@@ -118,6 +139,7 @@ export function selectTurns(
     // Load more replaces the preceding list, even if it was open.
     replaced = Boolean(message.expandedResults);
   }
+  linkLists(results, openResults);
   return {
     messages,
     latest,
@@ -132,6 +154,7 @@ export function selectTurns(
 function ordinaryList(result: TurnResult) {
   return (
     result.status === "ok" &&
+    !!result.search &&
     !result.answer &&
     !result.catalog_count &&
     !result.comparison_visible_count &&
@@ -139,6 +162,31 @@ function ordinaryList(result: TurnResult) {
     !result.catalog_sources?.length &&
     !result.quotes?.length
   );
+}
+
+function precedingSearch(messages: SearchMessage[]) {
+  const previous = messages
+    .slice(0, -1)
+    .reverse()
+    .find((item) => item.savedSearch || item.result?.search);
+  // A recovered reply may also appear in the server's list of searches.
+  if (previous?.searchVersion !== messages.at(-1)?.searchVersion)
+    return previous;
+  return undefined;
+}
+
+export function undoTarget(
+  { messages, latest }: ReturnType<typeof selectTurns>,
+  versions: number[],
+) {
+  if (!latest?.result || latest.expandedResults) return undefined;
+  const { result } = latest;
+  if (!ordinaryList(result) || isValueSearch(result)) return undefined;
+  if (!hasChangedConditions(result.changes)) return undefined;
+  // Find the predecessor before checking availability. An older search
+  // cannot stand in for a missing one, even if its filters look similar.
+  const previous = precedingSearch(messages);
+  return versions.includes(previous?.searchVersion ?? 0) ? previous : undefined;
 }
 
 function hasColumns(card: Search["cards"][number]) {

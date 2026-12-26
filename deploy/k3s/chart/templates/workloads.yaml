@@ -59,14 +59,14 @@
 {{- include "depositarai.resources" $args }}
 {{- end }}
 {{- end }}
-{{- if .Values.onlyIndex }}
-{{- $groups = pick $groups "opensearch-search" "filtered-embedding" }}
-{{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
 {{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}
 {{- $reason := "restartNonce target must be a rendered Deployment. Check its name." }}
 {{- $_ := set $faults $reason true }}
 {{- end }}
+{{- end }}
+{{- if .Values.onlyIndex }}
+{{- $groups = pick $groups "opensearch-search" "filtered-embedding" }}
 {{- end }}
 {{- if $faults }}
 {{- fail (keys $faults | sortAlpha | join "\n") }}

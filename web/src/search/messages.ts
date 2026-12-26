@@ -11,7 +11,11 @@ import type { ResultExportSnapshot } from "./export";
 export type OverviewView =
   | { state: "offered" }
   | { state: "loading"; manual?: "offer" | "retry" }
-  | { state: "ready"; locale: Locale; sentences: OverviewSentence[] }
+  | {
+      state: "ready";
+      locale: Locale;
+      sentences: OverviewSentence[];
+    }
   | {
       state: "failed";
       message: LocalizedText;

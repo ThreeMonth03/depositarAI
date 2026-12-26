@@ -33,6 +33,8 @@ def image_inputs(root: Path) -> tuple[Path, ...]:
         ci_image.DOCKERIGNORE,
         ci_image.TOOLS,
         ci_image.OS_PACKAGES,
+        Path("deploy/docker/extractor/install-jars.sh"),
+        Path("deploy/docker/extractor/jars.lock"),
         Path("scripts/ci/install/install-a.sh"),
         Path("scripts/ci/install/install-z.sh"),
     )
@@ -416,13 +418,17 @@ def test_mount_targets_inside_tmp_belong_to_the_caller(monkeypatch, tmp_path):
 @pytest.fixture
 def installations(tmp_path, monkeypatch):
     """Replace the installation, and note the source of each one."""
-    for path in ci_image.PACKAGE_INPUTS:
+    for path in (
+        *ci_image.PACKAGE_INPUTS,
+        Path("web/package.json"),
+        Path("web/package-lock.json"),
+    ):
         put(tmp_path / "source", path, "recipe")
     monkeypatch.setenv("CI_IMAGE_CACHE", str(tmp_path / "cache"))
     installed = []
 
-    def install(source, destination, _identity):
-        installed.append(source)
+    def install(source, destination, _identity, project):
+        installed.append(project)
         put(destination, Path("checks/bin/python"), "")
 
     monkeypatch.setattr(ci_image, "install_packages", install)
@@ -447,6 +453,38 @@ def test_runs_with_the_same_lock_share_their_packages(tmp_path, installations):
     assert packages(tmp_path, image="2") != first
 
 
+def test_web_lock_changes_only_the_browser_packages(tmp_path, installations):
+    root = tmp_path / "source"
+    image = "sha256:" + "1" * 64
+    python = packages(tmp_path)
+    assert len(installations) == 1
+    web = ci_image.locked_packages(root, image, "web")
+    assert installations == ["", "web"]
+    put(root, Path("web/package-lock.json"), "changed")
+    assert packages(tmp_path) == python
+    assert len(installations) == 2
+    assert ci_image.locked_packages(root, image, "web") != web
+
+
+def test_browser_mount_installs_only_its_npm_packages(
+    tmp_path, monkeypatch, installations
+):
+    source = tmp_path / "source"
+    image = "sha256:" + "1" * 64
+    python = packages(tmp_path)
+    monkeypatch.setattr(ci_image, "git_mounts", lambda _: [])
+    args = ci_image.run_command(
+        source, python, tmp_path, image, "web-specs", ["true"]
+    )
+    assert installations == ["", "web"]
+    web = ci_image.locked_packages(source, image, "web")
+    modules = source / "web/node_modules"
+    assert (
+        f"type=bind,src={web}/web/node_modules,dst={modules},readonly" in args
+    )
+    assert f"type=bind,src={python},dst=/opt/ci-env,readonly" in args
+
+
 def test_only_unused_packages_are_removed(tmp_path, installations):
     old = packages(tmp_path)
     kept = tmp_path / "cache/gh-1"
@@ -463,7 +501,7 @@ def test_only_unused_packages_are_removed(tmp_path, installations):
 def test_a_failed_installation_leaves_nothing(
     tmp_path, installations, monkeypatch
 ):
-    def fail(_source, destination, _identity):
+    def fail(_source, destination, _identity, _project):
         put(destination, Path("checks/bin/python"), "")
         raise subprocess.CalledProcessError(1, "docker")
 
@@ -482,7 +520,7 @@ def test_the_installation_cannot_change_the_checkout(tmp_path, monkeypatch):
     assert command[command.index("--workdir") + 1] == "/source"
     assert command[command.index("image") + 1 :] == [
         *("nice", "-n", "19", "bash", "scripts/ci/install/packages.sh"),
-        *("/opt/ci-env", "checks", "docs", "web", "jscpd"),
+        *("/opt/ci-env", "checks", "docs"),
     ]
 
 

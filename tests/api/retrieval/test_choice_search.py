@@ -708,6 +708,19 @@ class FilterSuggestionTests(unittest.TestCase):
         del state["formats"]
         self.assertEqual([], self.search(state)["filter_suggestions"])
 
+    def test_short_list_checks_both_spellings_of_a_label(self):
+        self.publish(
+            {
+                "one": {"title": "台北"},
+                "two": {"title": "臺北", "organization": None},
+            }
+        )
+        state = {"topic": "台北", "publisher": formats(["研究室"])}
+        self.assertEqual(
+            [{"group": "publisher_include", "count": 1}],
+            self.search(state)["filter_suggestions"],
+        )
+
     def test_two_cards_but_not_three(self):
         self.publish(
             {

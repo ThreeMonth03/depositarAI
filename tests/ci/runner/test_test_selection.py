@@ -1,16 +1,26 @@
 """Check that a test's folder and marker decide which CI job runs it."""
 
+import io
+import json
 import os
+import shlex
 import subprocess
 import sys
+import unittest
 from collections import Counter
+from contextlib import redirect_stdout
+from pathlib import Path
 
 import pytest
 import tomllib
 
+from conftest import docker_suites
 from depositarai.operations.shared.paths import repository_root
+from scripts.ci.runner import ci_image_run
+from tests.integration.documents import test_extractor
 
 ROOT = repository_root()
+FIXTURES = Path(__file__).parent / "fixtures"
 SUITES = [
     (*suite.split("/", 1), job["container"])
     for job in tomllib.loads(
@@ -24,7 +34,7 @@ FOLDER_JOBS = [
 DOCKER_JOBS = [
     name for kind, name, docker in SUITES if kind == "pytest" and docker
 ]
-IN_IMAGE = {name for kind, name, _ in SUITES if kind == "unittest"}
+IN_IMAGE = docker_suites("unittest")
 PASSING = "def test_probe(): pass\n"
 DOCKER = "\n".join(("import pytest", "@pytest.mark.docker({})", PASSING))
 COMMIT = """\
@@ -101,6 +111,89 @@ def run(root, job, options="", workers="0"):
     )
 
 
+def focused(checkout, source, workers="0"):
+    write_test(checkout, "tests/test_top.py", source)
+    report = checkout / "test-report.json"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--make-test",
+            "-n",
+            workers,
+            "tests/test_top.py",
+        ],
+        cwd=checkout,
+        env={**os.environ, "MAKE_TEST_REPORT": str(report)},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    with redirect_stdout(io.StringIO()) as out:
+        ci_image_run.print_summary(json.loads(report.read_text()))
+    result.stdout += out.getvalue()
+    return result
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_failed_nodes_round_trip_through_make(checkout, workers):
+    result = focused(
+        checkout,
+        (FIXTURES / "failing_nodes.py").read_text(),
+        workers,
+    )
+    assert result.returncode == 1, result.stderr
+    command = next(
+        line
+        for line in result.stdout.splitlines()
+        if line.startswith("make test TESTS")
+    )
+    (checkout / "Makefile").write_text(
+        "test:\n\t@python -c 'import os; print(os.environ[\"TESTS\"])'\n"
+    )
+    pasted = subprocess.check_output(
+        ["bash", "-c", command], cwd=checkout, text=True
+    )
+    assert sorted(shlex.split(pasted)) == [
+        "tests/test_top.py::test_call[a b[$x]']",
+        "tests/test_top.py::test_setup",
+    ]
+    assert result.stdout.splitlines()[-1] == "Skipped: 0"
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_missing_tool_fails_with_skip_reason(checkout, workers):
+    result = focused(
+        checkout,
+        """
+import unittest
+@unittest.skipUnless(False, "needs Helm")
+class TestTool(unittest.TestCase):
+    def test_tool(self): pass
+def test_ok(): pass
+""",
+        workers,
+    )
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[-1] == "Skipped: 1 (1 needs Helm)"
+    assert "make test TESTS" not in result.stdout
+
+
+def test_interruption_has_no_retry(checkout):
+    result = focused(
+        checkout,
+        """
+def test_first(): assert False
+def test_last(): raise KeyboardInterrupt
+""",
+    )
+    assert result.returncode == 2
+    assert "make test TESTS" not in result.stdout
+    assert result.stdout.splitlines()[-1] == "Skipped: 0"
+
+
 def test_shuffle_replays_the_order_even_after_deselection(checkout):
     source = "".join(f"def test_{n}(): pass\n" for n in range(12))
     write_test(checkout, "tests/test_top.py", source)
@@ -169,6 +262,44 @@ def test_every_test_file_belongs_to_one_job(checkout):
         selected.update(selected_files(checkout, job))
     in_image = {f"{name.replace('.', '/')}.py" for name in IN_IMAGE} & files
     assert selected == Counter(files - in_image)
+
+
+def test_only_the_parser_runs_without_the_scanned_image(checkout):
+    path = "tests/integration/documents/test_extractor.py"
+    classes = ("ExtractorRuntimeTests", "LeftProcessTests", "ServiceTests")
+    source = "import unittest\n" + "".join(
+        f"class {name}(unittest.TestCase):\n    def test_probe(self): pass\n"
+        for name in classes
+    )
+    write_test(checkout, path, source)
+    result = run(checkout, "core-host", "--collect-only")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [line for line in result.stdout.splitlines() if "::" in line] == [
+        f"{path}::ExtractorRuntimeTests::test_probe"
+    ]
+
+    # The scan runs the whole module with unittest, including the parser.
+    job = tomllib.loads((ROOT / "scripts/ci/jobs.toml").read_text())["jobs"][
+        "scan-extractor"
+    ]
+    (suite,) = job["suites"]
+    module = suite.removeprefix("unittest/")
+    assert module in job["command"]
+    loaded = unittest.defaultTestLoader.loadTestsFromName(module)
+    assert {type(test).__name__ for group in loaded for test in group} == set(
+        classes
+    )
+
+
+def test_a_missing_compiler_fails_ci(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("CI_ENV", raising=False)
+    with pytest.raises(unittest.SkipTest, match="javac"):
+        test_extractor.compile_parser(tmp_path)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(AssertionError, match="javac"):
+        test_extractor.compile_parser(tmp_path)
 
 
 @pytest.mark.parametrize(

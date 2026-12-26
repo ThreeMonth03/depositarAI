@@ -5,11 +5,9 @@ something that the committed state cannot hold.
 """
 
 import re
-from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from itertools import batched, pairwise
-from typing import TypeVar
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar import calendar_text
@@ -56,7 +54,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS
-from depositarai.catalog.policy import catalog_label
+from depositarai.catalog.publishers import names_from_labels
 from depositarai.catalog.query import HAN, MAX_QUERY_CHARS
 from depositarai.ckan_ids import CKAN_UUID, citation_id
 from depositarai.query_text import checked_query
@@ -75,12 +73,16 @@ from .mention_parts import (
     Cue,
     Field,
     Found,
+    Item,
     Mention,
+    choice_refusal,
     kept_or,
     same_clause,
+    unread,
 )
 from .operands import Operand, bare_recent_spans, written_operands
 from .place_mentions import read_places
+from .publisher_mentions import read_publishers
 from .time_cues import (
     Guard,
     asks_only_for_period,
@@ -110,8 +112,6 @@ from .wording import (
     lifted_fields,
     lifts_value,
     plain_forms,
-    publisher_tail,
-    publishers,
     refusal,
     replaces_others,
     tool_operands,
@@ -121,9 +121,6 @@ from .wording import (
 MAX_MENTIONS = 12
 _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
 _YEARS = range(MIN_CONDITION_YEAR, MAX_CONDITION_YEAR + 1)
-
-
-_Item = TypeVar("_Item", Operand, Found)
 
 
 def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
@@ -139,7 +136,8 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
 
     The planner can overlook 沙丘 in 改找沙丘，年份照舊.
     """
-    words = own_words(query, mentions)
+    words = cues.literal_text(own_words(query, mentions))
+    subject = cues.literal_text(subject)
     if subject:
         # Han words can touch their neighbours, as in 2012 年的水鳥.
         start = "" if HAN.fullmatch(subject[0]) else r"(?<!\w)"
@@ -204,6 +202,7 @@ def read_mentions(
     year: str | None = None,
     *,
     publisher_labels: Iterable[str] = (),
+    publisher_names: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[Mention, ...]:
     """Read every recognized condition in written order.
 
@@ -219,7 +218,9 @@ def read_mentions(
     query = checked_query(query)
     text = places.with_traditional_names(query)
     text, origin = _with_civil_dates(text, context, year)
-    found = _found(text, context, publisher_labels)
+    if publisher_names is None:
+        publisher_names = names_from_labels(publisher_labels)
+    found = _found(text, context, publisher_names)
     if (paired := paired_fields(text)) and not _is_one_period(found):
         found = [
             item._replace(values=()) if item.field in paired else item
@@ -322,7 +323,9 @@ def _is_one_period(found: Sequence[Found]):
 
 
 def _found(
-    text: str, context: dict[str, str] | None, publisher_labels: Iterable[str]
+    text: str,
+    context: dict[str, str] | None,
+    publisher_names: Mapping[str, tuple[str, ...]],
 ):
     operands = written_operands(text)
     unquoted = cues._without_quoted_text(text)
@@ -330,7 +333,7 @@ def _found(
     # The NC in CC BY-NC-SA is no file format.
     chosen = [Found(*item) for item in choice_words(unquoted)]
     # Excel 試算表 is more specific than 試算表, so the longer name wins.
-    files = _unread(_longest([*files, *tool_operands(unquoted)]), chosen)
+    files = unread(_longest([*files, *tool_operands(unquoted)]), chosen)
     dates = [item for item in operands if item.field == "time"]
     kept = [Found(*item, cue="keep") for item in kept_fields(unquoted)]
     places_named, nearest = _named_places(text, unquoted)
@@ -338,16 +341,14 @@ def _found(
     refused = [*times, *places_named, *_apart(text, chosen, files)]
     # 沿用原本的年份 names the period in force, and no year.
     found = [*times, *_files(text, files, refused)]
-    found = [item for item in found if item.values or _unread([item], kept)]
+    found = [item for item in found if item.values or unread([item], kept)]
     conditions = [*found, *chosen, *places_named, *kept]
-    phrases = _publishers(unquoted, conditions, publisher_labels)
+    phrases = read_publishers(unquoted, conditions, publisher_names)
     # A place or format inside the label belongs to the publisher.
-    found = _unread(found, phrases)
+    found = unread(found, phrases)
     found += phrases
-    found += _unread(
-        [*chosen, *_other_conditions(unquoted, conditions)], found
-    )
-    named = _unread(places_named, [*found, *kept])
+    found += unread([*chosen, *_other_conditions(unquoted, conditions)], found)
+    named = unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += named
     for span, field in lifted:
@@ -403,120 +404,6 @@ def _other_conditions(text: str, conditions: Sequence[Found]):
         yield Found(span, "language", codes)
 
 
-def _publishers(
-    text: str, conditions: Sequence[Found], publisher_labels: Iterable[str]
-):
-    phrases = list(publishers(text))
-    if not phrases:
-        return []
-    labels = _publisher_names(publisher_labels)
-    found = []
-    for start, match in phrases:
-        if match["en"]:
-            item = _english_publisher(text, start, match, conditions, labels)
-        else:
-            item = Found((start, match.end()), "other")
-            if not _unread([item], conditions):
-                continue
-            item = _publisher(match["zh"], item, labels)
-        found.append(item)
-    return _unread(found, [])
-
-
-def _english_publisher(
-    text: str,
-    start: int,
-    match: re.Match[str],
-    conditions: Sequence[Found],
-    labels: Mapping[str, set[str]],
-):
-    begin = match.start("en")
-    end = match.end()
-    for item in conditions:
-        if (
-            item.field in {"formats", "extensions"}
-            and begin < item.span[0] < end
-        ):
-            end = item.span[0]
-    name = text[begin:end].rstrip("?!？！ ")
-    if end < match.end():
-        name = re.sub(r"\s+(?:and|or)$", "", name, flags=re.I)
-    limit = begin + len(name)
-    if label := _longest_label(text, begin, limit, labels):
-        stop, values = label
-        item = Found((start, stop), "other")
-        if len(values) == 1:
-            return item._replace(field="publisher", values=tuple(values))
-        return item
-    if not name:
-        return Found((start, begin), "other")
-    return _publisher(name, Found((start, limit), "other"), labels)
-
-
-def _longest_label(
-    text: str, begin: int, limit: int, labels: Mapping[str, set[str]]
-):
-    # A comma or a trailing cue can belong to a longer catalog label.
-    # Try whole labels from the same start, longest first.
-    for stop in range(len(text), begin, -1):
-        if stop < len(text) and text[stop] not in " ,;.!?":
-            continue
-        if stop < limit and not publisher_tail(text[stop:limit]):
-            continue
-        if values := labels.get(_publisher_key(text[begin:stop])):
-            return stop, values
-    return None
-
-
-def _publisher_key(name: str):
-    return places.with_traditional_names(name).replace("臺", "台").lower()
-
-
-def _publisher_spellings(label: str):
-    name = _publisher_key(label)
-    yield name
-    for suffix in ("股份有限公司", "有限公司"):
-        if name.endswith(suffix):
-            if short := name.removesuffix(suffix).rstrip():
-                yield short
-            break
-
-
-def _publisher_names(labels: Iterable[str]):
-    names: dict[str, set[str]] = defaultdict(set)
-    for label in set(labels):
-        if catalog_label(label):
-            for key in _publisher_spellings(label):
-                names[key].add(label)
-    return names
-
-
-def _publisher(phrase: str, item: Found, names: Mapping[str, set[str]]):
-    """Keep the notice unless a whole name identifies one catalog value."""
-    name = _publisher_key(phrase)
-    for start in range(len(name)):
-        if values := names.get(name[start:]):
-            prefix = name[:start]
-            if len(values) != 1 or not _publisher_lead(prefix):
-                return item
-            # 不要臺南市政府發布 includes the refusal in the notice span.
-            return item._replace(
-                field="publisher",
-                values=tuple(values),
-                cue=_choice_refusal(prefix, ""),
-            )
-    return item
-
-
-def _publisher_lead(prefix: str):
-    """Allow connecting words before the name, but never a partial word."""
-    return (
-        not re.search(r"[a-z0-9_]$", prefix)
-        and is_connecting(prefix)
-        and not separates_values(prefix)
-    )
-
-
 def _named_places(text: str, unquoted: str):
     """Read places, also right after a lifted limit: 全台南部 has 南部."""
     regions = INFORMAL_REGION.finditer(unquoted)
@@ -530,19 +417,8 @@ def _named_places(text: str, unquoted: str):
     return _longest(named), nearest
 
 
-def _longest(items: Iterable[_Item]):
+def _longest(items: Iterable[Item]):
     return sorted(items, key=lambda item: item.span[0] - item.span[1])
-
-
-def _unread(items: Iterable[_Item], found: Sequence[Operand | Found]):
-    """Read the words of each item once; repeated readings are dropped."""
-    fresh = []
-    for item in items:
-        start, end = item.span
-        used = (other.span for other in (*found, *fresh))
-        if not any(start < last and first < end for first, last in used):
-            fresh.append(item)
-    return fresh
 
 
 def _with_civil_dates(
@@ -611,6 +487,8 @@ def _rewritten(
             continue
         result += text[end:first] + literal
         offsets += origin[end:first]
+        # A year can stand for "last year". Its first and last characters
+        # must still point to the ends of the phrase the visitor writes.
         offsets += [origin[first]] * (len(literal) - 1) + [origin[last - 1]]
         end = last
     return result + text[end:], [*offsets, *origin[end:]]
@@ -679,8 +557,8 @@ def _times(
     if phrase := lunar_date_text(text):
         span = (at := text.find(phrase)), at + len(phrase)
         lunar = _time(text, Operand("time", span, phrase, ()))
-        found += _unread([lunar._replace(cue=lunar.cue or "lunar")], found)
-    dates = _unread([*dates, *_relative_periods(text, context)], found)
+        found += unread([lunar._replace(cue=lunar.cue or "lunar")], found)
+    dates = unread([*dates, *_relative_periods(text, context)], found)
     dates.sort(key=lambda item: item.span)
     found += _dates(text, unquoted, dates[:MAX_MENTIONS])
     # Keep a number for every other period, without reading its wording.
@@ -695,12 +573,12 @@ def _without_values(
     found: Sequence[Found],
     field: Field = "time",
 ):
-    return _unread((Found(span, field) for span in spans), found)
+    return unread((Found(span, field) for span in spans), found)
 
 
 def _dates(text: str, unquoted: str, dates: Sequence[Operand]):
     ranges = list(range_operands(text, dates))
-    singles = _unread(dates, ranges)
+    singles = unread(dates, ranges)
     # Two or more dates outside titles may be the ends of one period.
     apart = sum(
         len(set(item.values)) == 1 and unquoted[slice(*item.span)] == item.text
@@ -881,19 +759,12 @@ def _with_directions(text: str, found: Sequence[Found]):
             after = between if last else ""
             cue = (
                 item.cue
-                or _choice_refusal(before, after)
+                or choice_refusal(before, after)
                 or _direction(text, item, end, ends=last)
             )
             yield item._replace(cue=cue)
         else:
             yield item
-
-
-def _choice_refusal(before: str, after: str):
-    # The planner still decides whether to exclude, lift a limit or
-    # keep the phrase in the topic. A refusal rules out a request.
-    cue = "undecided" if refusal(before, after) else ""
-    return kept_or(cue, before, after)
 
 
 def _without_refused(

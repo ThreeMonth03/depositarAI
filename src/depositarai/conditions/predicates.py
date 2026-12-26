@@ -1,8 +1,14 @@
 """Conservative metadata predicates; no model or live-index access.
 
 Coarse dates describe uncertain endpoints, not fabricated observation days.
-Filters distinguish supported overlap, provable exclusion, and unknown.
 Geographic predicates compare declared bboxes, not administrative boundaries.
+
+Filter that fires    Classifier    Search
+match                match         keep
+outside              outside       exclude
+neither              unknown       keep
+
+A CSV and a file of unknown format prove "CSV" but leave "no ZIP" unknown.
 """
 
 from __future__ import annotations
@@ -454,6 +460,11 @@ def queried_file_years(
 
 def _time_filters(low: int, high: int):
     c, logic = _comparison, _logic
+    # A start somewhere in 2022 can fall after June, so June is uncertain.
+    # A June start proves overlap even without an end.
+    # A 2021 start and a 2023 end also prove it.
+    # Use the latest possible start and earliest possible end to rule out
+    # a gap between the dataset and the query.
     overlap = logic(
         "AND",
         c("time_status", "==", "complete"),
@@ -646,8 +657,6 @@ def _time_state(meta: Mapping[str, Any], low: int, high: int):
         and meta["end_lo"] >= low
     ):
         return "match"
-    # An endpoint entirely within the query proves overlap even when the
-    # other endpoint is unknown.
     if any(
         meta[side + "_known"]
         and low <= meta[side + "_lo"]

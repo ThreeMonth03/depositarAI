@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from depositarai.operations.deployment.release import settings
+from depositarai.operations.deployment.release import commands, settings
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _require,
@@ -55,7 +55,7 @@ def _sync(scope: tuple[str, str], expected: str | None):
     """Ask kubelet to project the change now and check each affected Pod."""
     summary = expected in {"manual", "automatic"}
     component = "web" if summary else "public-edge"
-    raw = settings._run(
+    raw = commands._run(
         "kubectl",
         scope,
         "get",
@@ -78,7 +78,7 @@ def _sync(scope: tuple[str, str], expected: str | None):
     annotation = "io.depositar.ai/entry-sync=" + uuid4().hex
     for pod in pods:
         try:
-            settings._run(
+            commands._run(
                 "kubectl",
                 scope,
                 "annotate",
@@ -121,7 +121,7 @@ def _confirm(
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
         try:
-            settings._run(
+            commands._run(
                 "kubectl", scope, "exec", command, timeout=5, log_stderr=False
             )
         except ReleaseError:
@@ -134,7 +134,7 @@ def _confirm(
 
 
 def _values(scope: tuple[str, str], release: str):
-    raw = settings._run(
+    raw = commands._run(
         "helm",
         scope,
         "get",
@@ -211,7 +211,7 @@ def _write(
             "path": "/metadata/resourceVersion",
             "value": switch["metadata"]["resourceVersion"],
         }
-        settings._run(
+        commands._run(
             "kubectl",
             scope,
             "patch",

@@ -6,7 +6,11 @@ import time
 from contextlib import AsyncExitStack
 
 from depositarai.api.retrieval.engine import RetrievalEngine
-from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
+from depositarai.api.shared.admission import (
+    Busy,
+    FairQueue,
+    ScoreCacheSessionKey,
+)
 from depositarai.api.shared.backend import (
     LocalBackend,
 )
@@ -62,7 +66,7 @@ class ConversationEngine:
         request_id: str,
         client: str | None = None,
         network: str | None = None,
-        session: ScoreSession | None = None,
+        session: ScoreCacheSessionKey | None = None,
         *,
         capture_replay: bool = False,
         require_slot: bool = False,

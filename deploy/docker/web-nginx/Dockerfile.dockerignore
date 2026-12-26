@@ -16,6 +16,7 @@
 
 # The website sources. Vite bundles only what the entry page imports.
 !web/src/*.css
+!web/src/styles/*.css
 !web/src/*.ts
 !web/src/*.tsx
 !web/src/api/*.ts

@@ -4,6 +4,10 @@ import { makeTopicHighlighter } from "../src/highlight-topic";
 
 test("a topic marks one literal span in the original text", () => {
   const examples = [
+    ["台北", "𠀀臺北市", "臺北"],
+    ["臺灣", "台灣", "台灣"],
+    ["water", "ＷＡＴＥＲ", "ＷＡＴＥＲ"],
+    ["water", "ﬂow WATER", "WATER"],
     ["河川水質", "每月河川水質監測", "河川水質"],
     ["河川水質", "水質監測", "水質"],
     ["水質", "𠀀水質水質", "水質"],
@@ -47,6 +51,8 @@ test("no invented translations, partial words or isolated characters", () => {
     ["降雨", "Rainfall"],
     ["river", "河川"],
     ["水質", "水溫"],
+    ["台風", "颱風"],
+    ["河川", "河，川"],
     ["rainfall", "precipitation"],
     ["rain and rivers", "wind and snow"],
     ["河川水質", "河水"],

@@ -4,6 +4,7 @@ import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
 import type { SubmitEdit } from "./condition-editor";
+import { type RestoreAction, RestoreSearch } from "./earlier-results";
 import type { PlaceChoice } from "./generated/public-types";
 import { getMessages, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
@@ -329,13 +330,22 @@ function AboutResult({
 export function ConditionChanges({
   result,
   className,
+  undo,
 }: {
   result: TurnResult;
   className: string;
+  undo?: RestoreAction;
 }) {
   useMessages();
   const text = conditionChanges(result);
-  return text && <p className={`condition-changes ${className}`}>{text}</p>;
+  return (
+    text && (
+      <p className={className}>
+        <span className="condition-changes">{text}</span>
+        {undo && <RestoreSearch {...undo} undo={text} />}
+      </p>
+    )
+  );
 }
 
 /** Explain a reply. The line about the conditions is next to their row. */

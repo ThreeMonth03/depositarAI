@@ -1,7 +1,7 @@
 """Define validated conversation turn replies for the API and browser."""
 
 from collections.abc import Iterable, Mapping
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AliasChoices,
@@ -29,7 +29,11 @@ from depositarai.api.retrieval.schemas import (
     checked_resource_url,
 )
 from depositarai.api.shared.schemas import OMITTED, StrictModel
-from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
+from depositarai.catalog.query import (
+    MAX_ALTERNATES,
+    MAX_QUERY_CHARS,
+    MAX_TOP_K,
+)
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
     MAX_COLUMNS,
@@ -140,12 +144,38 @@ def turn_response_budget(data: Mapping[str, Any]) -> int:
     return limit
 
 
+SearchForm = Annotated[str, Field(min_length=1, max_length=MAX_QUERY_CHARS)]
+
+
+class SearchWords(StrictModel):
+    """Public parts of the forms used for candidate retrieval."""
+
+    your_words: SearchForm
+    translation: SearchForm | None
+    also_looked_for: list[SearchForm] = Field(max_length=MAX_ALTERNATES)
+    preferred_place: list[SearchForm] = Field(max_length=MAX_ALTERNATES + 1)
+    translation_unavailable: bool
+    missing_phrases: list[SearchForm] = Field(max_length=MAX_QUERY_CHARS // 3)
+
+
+# A site can write one trimmed line, including spaces between words.
+ResultNote = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=500,
+        pattern=r"^\S(?:[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]*\S)?$",
+    ),
+]
+
+
 class TurnResponse(StrictModel):
     """Return a turn to the website.
 
     The transcript shows message for an answer without a search. For a
     search it shows the result count and followup_notice alongside agent
-    replies. The page puts ordinary notices under About these results.
+    replies. The page shows result_note below the summary and ordinary
+    notices under About these results.
     The website keeps TRACE_ONLY fields to itself.
     """
 
@@ -178,6 +208,10 @@ class TurnResponse(StrictModel):
     timing_ms: dict[str, float] = Field(default_factory=dict)
     revision: str
     notices: list[NoticeString] = Field(default_factory=list, max_length=4)
+    result_note: ResultNote | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     followup_notice: NoticeString | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -205,6 +239,7 @@ class TurnResponse(StrictModel):
     retrieval_text: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    search_words: SearchWords | None = OMITTED
     # The text that ranked the datasets, unless it is just the topic.
     ranking_query: str | None = Field(
         default=None,
@@ -275,29 +310,35 @@ class TurnResponse(StrictModel):
         return groups <= available
 
     @model_validator(mode="after")
+    def note_requires_a_search(self):
+        if self.search_words is not None and self.search is None:
+            raise ValueError("search_words requires a search")
+        if self.result_note is not None and self.search is None:
+            raise ValueError("result_note requires a search")
+        return self
+
+    @model_validator(mode="after")
     def degraded_is_a_plain_search(self):
+        if self.status == "degraded" and self.notices:
+            raise ValueError(
+                "Use result_note instead of notices for PlainSearch"
+            )
         if self.status == "degraded" and (
             self.search is None
             or self.search.status != "ok"
             or self.search.applied_conditions is not None
             or self.search.relevant_count is not None
             or self.plan is not None
-            or self.notices
         ):
             raise ValueError("a degraded reply is one plain search")
         return self
 
 
 def as_shown(result: TurnResponse):
-    """Put the cards in the order of the page, so that all count alike.
+    """Save the page order for follow-up questions.
 
-    First come the relevant cards that meet every condition, then the other
-    relevant ones, then the copies that the page folds. Weaker cards follow,
-    and their copies come last.
-
-    If only the first of five relevant cards has an unconfirmed format,
-    the page shows cards 2, 3, 4, 5, 1. The next question uses that saved
-    order, so "the second one" means card 3 of the original reply.
+    Of three distinct relevant cards, only card 1 has an unknown format.
+    The page shows 2, 3, 1, so "the second one" means API card 3.
     """
     if (search := result.search) is None:
         return result

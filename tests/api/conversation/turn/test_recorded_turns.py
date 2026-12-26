@@ -142,7 +142,12 @@ def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
     ]
     settings = Settings("a" * 40, "b" * 64, tmp_path, tmp_path / "key")
     previous = SearchState.model_validate(case["before"])
-    request = TurnRequest(query=case["query"], state=previous, context=NOW)
+    request = TurnRequest(
+        query=case["query"],
+        state=previous,
+        context=NOW,
+        previous_dataset_ids=[record.dataset_id for record in records],
+    )
     with (
         patch.object(backend, "call", answer),
         patch(SHOWN_RECORDS, return_value=records),

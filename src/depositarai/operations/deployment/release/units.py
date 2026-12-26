@@ -133,7 +133,13 @@ def check_refresh_units(refresh_root: str):
     """Refuse a running refresh, and name the units that will change."""
     with as_owner(refresh_root):
         python, config = installed_refresh()
-        require_absolute_paths(refresh_settings(config, bounded=True))
+        settings = refresh_settings(config, bounded=True)
+        require_absolute_paths(settings)
+        _require(
+            Path(settings["root"]) == Path(refresh_root),
+            "Pass the refresh root in the installed settings "
+            "as the third argument to release.",
+        )
         require_stopped_refresh()
         drift = unit_drift(
             user_unit_directory(),

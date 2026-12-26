@@ -794,6 +794,19 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 self.assertNotIn(str(self.config), err)
                 ctl.assert_not_called()
 
+    def test_release_requires_the_root_of_the_installed_refresh(self):
+        self.write_installed(*list(self.rendered.values())[:2])
+        other = self.root / "another"
+        other.mkdir()
+        self.config.write_text(
+            json.dumps({**self.settings, "root": str(other)})
+        )
+        code, out, err, ctl = self.run_units("--check-refresh-units")
+        self.assertEqual((1, []), (code, out))
+        self.assertIn("refresh root", err)
+        self.assertNotIn(str(other), err)
+        ctl.assert_not_called()
+
     def test_the_units_need_absolute_paths_in_the_settings(self):
         self.write_installed(*list(self.rendered.values())[:2])
         seed = {**self.settings["seed"], "bundle_path": "~/bundle"}

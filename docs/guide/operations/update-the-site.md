@@ -117,7 +117,10 @@ version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
       `restored` or `already_restored`. If that copy is gone, rebuild in step 5.
 
 4. Set `backup` to the folder you wrote down before the upgrade. Copy the settings and
-   set `refresh: {enabled: false}` in the copy, so the timers stay off.
+   set `refresh: {enabled: false}` in the copy so the timers stay off.
+   If the listener stays open, check the old version’s `deploy/k3s/chart/values.yaml`.
+   Only if its `refresh` section mentions `withdrawals: manual`, add that line
+   under `refresh` in the copy. In both cases, remove withdrawn datasets by hand.
 
     ```sh
     work=$(mktemp -d "$HOME/my-site-rollback.XXXXXXXX") &&
@@ -160,8 +163,8 @@ The version that runs is `deployed`. From there, go up to the first line that sa
 has another commit. This is the commit from before, and the number at its start is the revision.
 `helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision` with this number shows
 the settings of that time. Copy only what you know from your own file into a new `site.yaml`.
-`install` refuses the rest, such as `images` and `sourceRevision`, because it sets this itself. Your
-logo and your agents aren't there, so take the present ones.
+For a listener, keep `images.frontMachineListener`. Leave out the other images and
+`sourceRevision`. Take the present logo and agents.
 
 In two cases, the old version doesn't start. Then [make the catalog anew](#make-the-catalog-anew)
 with the old version, but give `"$work/site/site.yaml"` to its last command:

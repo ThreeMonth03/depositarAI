@@ -20,7 +20,7 @@
   <path d="M240 188L240 214" class="arrow"/>
   <rect x="90" y="216" width="300" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
   <text x="240" y="241" class="name">網站伺服器</text>
-  <text x="240" y="261" class="note">保留你的搜尋 30 分鐘</text>
+  <text x="240" y="261" class="note">保留你的搜尋直到到期</text>
   <path d="M240 274L240 300" class="arrow"/>
   <rect x="90" y="302" width="300" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
   <text x="240" y="327" class="name">搜尋 API</text>

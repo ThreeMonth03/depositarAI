@@ -1004,7 +1004,8 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 {
                     "text": "River levels",
                     "sources": [2],
-                    "field": "description",
+                    "field": "column",
+                    "resource_id": IDS[1],
                 }
             ],
         )
@@ -1021,7 +1022,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             )
             expected = {"text": "River levels", "sources": [3]}
             if opted_in:
-                expected["field"] = "description"
+                expected.update(field="column", resource_id=IDS[1])
             self.assertEqual([expected], reply.data["overview"]["sentences"])
             self.assertEqual(
                 "en" if opted_in else None,

@@ -12,6 +12,7 @@ from depositarai.eligibility import EligibilityError
 
 from .languages import alternate_queries
 from .results import ValidatedSearch
+from .schemas import RetrievalText
 from .search_run import RetrievalFailure, SearchRun
 
 
@@ -22,6 +23,8 @@ class SearchHints:
     literal_query: str | None = None
     exact_ids: Sequence[str] | None = None
     exclude_version: Callable[[str], bool] | None = None
+    # Card labels use the kept subject before ranking adds search words.
+    column_subject: RetrievalText | None = None
 
 
 def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):

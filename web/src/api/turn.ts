@@ -17,17 +17,19 @@ import { getLocale, type Locale } from "../locale";
 import {
   catalogFields,
   consentVersion,
+  requestSession,
   type ResourceContext,
   type Session,
 } from "./endpoints";
 import {
   ApiError,
+  InvalidTurnResponse,
   isAttemptCapacity,
   isPublicEntryMaintenance,
   isRecord,
   isSessionChanged,
 } from "./errors";
-import { currentPage, fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
+import { currentPage, fetchApi, REQUEST_TIMEOUT_MS, requestId } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
 type CatalogGroup = Exclude<
@@ -63,7 +65,11 @@ export type TurnSubmission = (
   attempt: string;
 };
 
-type TurnResponse = { reply: unknown; summaryOnRequest: boolean };
+type TurnResponse = {
+  reply: unknown;
+  summaryOnRequest: boolean;
+  requestId?: string;
+};
 type UncommittedTurn = {
   uncommitted: true;
   requestId?: string;
@@ -131,7 +137,7 @@ export function manualRetryUntil(error: unknown): number | null {
 }
 
 /** Whole seconds a `busy` refusal suggests waiting, or null for others. */
-function busyRetryAfter(error: unknown): number | null {
+export function busyRetryAfter(error: unknown): number | null {
   if (
     !(error instanceof ApiError) ||
     error.status !== 429 ||
@@ -187,9 +193,15 @@ export async function retryWhileBusy<T>(
 }
 
 async function readTurn(response: Response): Promise<TurnResponse> {
-  const reply: unknown = await response.json();
+  const id = requestId(response);
+  const reply: unknown = await response.json().catch((error: unknown) => {
+    // Let decodeReply report unreadable JSON with the same request reference.
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  });
   return {
     reply,
+    ...(id ? { requestId: id } : {}),
     summaryOnRequest: response.headers.get("X-Search-Summary") === "manual",
   };
 }
@@ -224,7 +236,7 @@ async function readReconciliation(
   if (failed) return failed;
   if (isPublicCommittedTurn(turn.reply)) {
     if (turn.reply.version !== version + 1)
-      throw new Error("invalid_committed_version");
+      throw new InvalidTurnResponse(turn.requestId);
     return { committedVersion: turn.reply.version };
   }
   return turn;
@@ -313,7 +325,8 @@ async function reconcileWhileBusy(
       signal,
     );
   } catch (error) {
-    if (isSearchLost(error)) throw error;
+    if (error instanceof InvalidTurnResponse || isSearchLost(error))
+      throw error;
     throw new Error("turn_reconciliation_failed", { cause: error });
   }
 }
@@ -415,7 +428,8 @@ async function retryInterruptedTurn(
         signal,
       );
     }
-    if (isSearchLost(failure)) throw failure;
+    if (failure instanceof InvalidTurnResponse || isSearchLost(failure))
+      throw failure;
     throw new Error("turn_reconciliation_failed", { cause: turnFailure });
   }
 }
@@ -461,7 +475,8 @@ async function awaitReply(
       signal,
     );
   } catch (error) {
-    if (isSearchLost(error)) throw error;
+    if (error instanceof InvalidTurnResponse || isSearchLost(error))
+      throw error;
     throw new Error("turn_reconciliation_failed", { cause: error });
   } finally {
     onWait(null);
@@ -667,32 +682,26 @@ export function overviewSources(search: TurnResult["search"]): number {
   return search?.relevant_count ?? 0;
 }
 
-async function requestSession(choice: object, signal: AbortSignal) {
-  const value = await request<unknown>(
-    "/api/session",
-    choice,
-    undefined,
-    undefined,
-    undefined,
-    signal,
-  );
+async function createSession(choice: object, signal: AbortSignal) {
+  const started = Date.now();
+  const value = await requestSession(signal, choice);
   if (!isPublicSession(value)) throw new Error("invalid_session_response");
-  return value;
+  return { ...value, expiresAt: started + value.expires_in * 1000 };
 }
 
 export async function openSession(
   capture: boolean,
   signal: AbortSignal,
-): Promise<Session> {
-  if (!capture) return requestSession({}, signal);
+): Promise<Session & { expiresAt: number }> {
+  if (!capture) return createSession({}, signal);
   const choice = { capture, consent_version: consentVersion };
   try {
-    return await requestSession(choice, signal);
+    return await createSession(choice, signal);
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 422) throw error;
     // An older server doesn't know the words of this page. It may not record,
     // but the search goes on, and the page says that nothing is shared.
-    const opened = await requestSession({}, signal);
+    const opened = await createSession({}, signal);
     return {
       ...opened,
       trace: opened.trace && { ...opened.trace, capture_status: "unavailable" },
@@ -719,8 +728,12 @@ export function decodeResetReply(
     : { ...known, enabled: false, deletion_status: "unavailable" };
 }
 
-export function decodeReply(value: unknown, session: Session): Reply {
-  if (!isRecord(value)) throw new Error("invalid_turn_response");
+export function decodeReply(
+  value: unknown,
+  session: Session,
+  id?: string,
+): Reply {
+  if (!isRecord(value)) throw new InvalidTurnResponse(id);
   const { interaction, ...body } = value;
   if (
     !isPublicTurnReply(body) ||
@@ -730,7 +743,7 @@ export function decodeReply(value: unknown, session: Session): Reply {
     !validResult(body.result) ||
     !validTools(body.condition_editor)
   )
-    throw new Error("invalid_turn_response");
+    throw new InvalidTurnResponse(id);
   const full = { ...body, interaction };
   return isPublicTurnReply(full) &&
     full.interaction?.cards.length === (body.result.search?.cards.length ?? 0)
@@ -741,7 +754,8 @@ export function decodeReply(value: unknown, session: Session): Reply {
 function validResult(result: TurnResult): boolean {
   const { search, status, comparison_visible_count, search_anyway } = result;
   if (search_anyway && (status !== "rejected" || search !== null)) return false;
-  if (search === null) return status !== "degraded";
+  if (search === null)
+    return status !== "degraded" && result.result_note === undefined;
   const count = search.cards.length;
   return (
     result.timing_ms.total !== undefined &&
@@ -842,8 +856,12 @@ export function decodeOverview(
     value.version !== version ||
     (value.overview.status === "ok") !== value.overview.sentences.length > 0 ||
     !value.overview.sentences.every(
-      ({ sources, field }) =>
+      ({ sources, field, resource_id }) =>
         (field === undefined || sources.length === 1) &&
+        (resource_id === undefined ||
+          field === "filename" ||
+          field === "column" ||
+          field === "excerpt") &&
         sources.every(
           (source, index) =>
             source <= cited && (index === 0 || source > sources[index - 1]),

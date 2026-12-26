@@ -26,9 +26,35 @@ from .publisher_text import (
 MAX_TITLE_CHARS = 500
 
 
+class Source(NamedTuple):
+    field: SourceField | None
+    resource_id: str | None = None
+
+
 class Evidence(NamedTuple):
     field: SourceField | None
     text: str
+    resource_id: str | None = None
+
+    @property
+    def source(self):
+        return Source(self.field, self.resource_id)
+
+
+class Preview(dict[str, Any]):
+    """Keep the card's ID outside the dictionary sent to the model."""
+
+    def __init__(self, resource: Mapping[str, Any]):
+        super().__init__(
+            name=clean_publisher_label(resource["name"], 120),
+            format=resource["format"],
+            columns=[
+                clean_publisher_label(column)
+                for column in resource["columns"][:16]
+            ],
+            excerpt=clean_publisher_text(resource["excerpt"], 200),
+        )
+        self.resource_id: str | None = resource.get("resource_id") or None
 
 
 class SummaryRecord(dict[str, Any]):
@@ -46,7 +72,7 @@ class SummaryRecord(dict[str, Any]):
             Evidence("publisher", document["organization_title"]),
             *(Evidence(None, tag) for tag in document["tags"]),
             *(
-                Evidence("filename", item["name"])
+                Evidence("filename", item["name"], item.get("resource_id"))
                 for item in document["resource_context"]
             ),
             *(
@@ -107,15 +133,7 @@ def dataset_input(
                 clean_publisher_label(tag) for tag in document["tags"][:12]
             ],
             "resources": [
-                {
-                    "name": clean_publisher_label(resource["name"], 120),
-                    "format": resource["format"],
-                    "columns": [
-                        clean_publisher_label(column)
-                        for column in resource["columns"][:16]
-                    ],
-                    "excerpt": clean_publisher_text(resource["excerpt"], 200),
-                }
+                Preview(resource)
                 for resource in document["resource_context"][:3]
             ],
         }
@@ -189,11 +207,12 @@ def _place_fields(record: Mapping[str, Any]) -> Iterable[Evidence]:
         for tag in record.get("tags", ()):
             yield Evidence(None, tag)
     for resource in record.get("resources", ()):
+        key = resource.resource_id if isinstance(resource, Preview) else None
         if not isinstance(record, SummaryRecord):
             yield Evidence("filename", resource.get("name", ""))
         for column in resource.get("columns", ()):
-            yield Evidence("column", column)
-        yield Evidence("excerpt", resource.get("excerpt", ""))
+            yield Evidence("column", column, key)
+        yield Evidence("excerpt", resource.get("excerpt", ""), key)
 
 
 def _covers(claim: _Place, source: _Place) -> bool:
@@ -218,19 +237,21 @@ def _covers(claim: _Place, source: _Place) -> bool:
 class FieldHit(NamedTuple):
     start: int
     end: int
-    fields: set[SourceField | None]
+    sources: set[Source]
 
 
 def _record_places(record: Mapping[str, Any]):
-    for field, text in _place_fields(record):
-        normalized = unicodedata.normalize("NFKC", text)
+    for evidence in _place_fields(record):
+        normalized = unicodedata.normalize("NFKC", evidence.text)
         visible = normalized
-        if field == "description" and isinstance(record, SummaryRecord):
+        if evidence.field == "description" and isinstance(
+            record, SummaryRecord
+        ):
             visible = unicodedata.normalize("NFKC", record.snippet)
         for place in _places(normalized, record=True):
             # The full notes can support a place beyond the card's excerpt.
             shown = normalized[place.start : place.end] in visible
-            yield place, field if shown else None
+            yield place, evidence.source if shown else Source(None)
 
 
 def checked_places(text: str, record: Mapping[str, Any]):
@@ -249,12 +270,12 @@ def checked_places(text: str, record: Mapping[str, Any]):
     counties = record.counties if isinstance(record, SummaryRecord) else ()
     for claim in claims:
         if claim.kind == "county" and set(claim.codes).intersection(counties):
-            fields: set[SourceField | None] = {"place"}
+            sources = {Source("place")}
         else:
-            fields = {
-                field for source, field in evidence if _covers(claim, source)
+            sources = {
+                source for place, source in evidence if _covers(claim, place)
             }
-        if not fields:
+        if not sources:
             return None
-        supported.append(FieldHit(claim.start, claim.end, fields))
+        supported.append(FieldHit(claim.start, claim.end, sources))
     return supported

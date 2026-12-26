@@ -183,6 +183,43 @@ test("the other conditions are behind one button, also for the keyboard", async 
   await expect(toolbar(page).getByRole("form")).toBeVisible();
 });
 
+test("search and a set filter stay visible in forced colors", async ({
+  page,
+}) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/");
+  const form = page.getByRole("search");
+  const box = form.getByRole("textbox");
+  const send = form.getByRole("button");
+  await box.fill("樣本觀測");
+  await expect(form).toHaveCSS("border-top-style", "solid");
+  await expect(form).toHaveCSS("border-top-width", "1px");
+  await expect(form).toHaveCSS("outline-style", "solid");
+  await expect(form).toHaveCSS("outline-width", "2px");
+  await expect(send).toBeEnabled();
+  await expect(send).toBeVisible();
+  await expect(send).not.toHaveCSS(
+    "color",
+    await send.evaluate((button) => getComputedStyle(button).backgroundColor),
+  );
+
+  await turn(page, () => box.press("Enter"));
+  await openList(page, "語言");
+  await toolbar(page).getByRole("checkbox", { name: "英文 3 筆" }).check();
+  await apply(page);
+  const chip = byName(page, "修改條件：語言 英文");
+  await expect(chip).toBeVisible();
+  await expect(chip).not.toHaveCSS(
+    "color",
+    await chip.evaluate((button) => getComputedStyle(button).backgroundColor),
+  );
+  await chip.press("Tab");
+  const remove = byName(page, "移除條件：語言 英文");
+  await expect(remove).toBeFocused();
+  await expect(remove).toHaveCSS("outline-style", "solid");
+  await expect(remove).toHaveCSS("outline-width", "2px");
+});
+
 test("a condition that is set keeps its button", async ({ page }) => {
   await firstSearch(page, "樣本觀測");
   await openList(page, "語言");

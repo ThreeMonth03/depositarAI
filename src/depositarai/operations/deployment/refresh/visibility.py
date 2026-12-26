@@ -2,11 +2,13 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import time
 from collections.abc import Mapping, Set
+from contextlib import suppress
 from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
@@ -312,7 +314,7 @@ def publish_missing(
     now = withdrawals.observed_at(time.time())
     for key in new:
         datasets[key] = {"evidence": confirmed[key], "observed_at": now}
-    refresh_export.offered(root).unlink(missing_ok=True)
+    _remove_download(Path(root))
     publish(
         cluster,
         configmap,
@@ -430,6 +432,22 @@ def _named_id(catalog: Mapping[str, Dataset], name: str):
     return withdrawals.validate_dataset_id(matches[0])
 
 
+def _remove_download(root: Path):
+    archive = refresh_export.offered(root)
+    try:
+        folder = private_io.open_directory_path(archive.parent)
+    except FileNotFoundError:
+        # A site without the download folder has no file to remove.
+        return
+    try:
+        with suppress(FileNotFoundError):
+            os.unlink(archive.name, dir_fd=folder)
+        # A previous attempt may have removed the file but failed to sync.
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
 def run(
     config: Mapping[str, Any],
     command: str,
@@ -506,7 +524,7 @@ def run(
             }
         if datasets.keys() != previous.datasets.keys():
             # A withdrawn dataset must not stay in the file for download.
-            refresh_export.offered(config["root"]).unlink(missing_ok=True)
+            _remove_download(root)
         return {
             **report,
             "withdrawals": publish(

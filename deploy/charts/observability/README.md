@@ -9,7 +9,7 @@ at all of it. What the alarms mean is in [Alarms](../../../docs/guide/operations
 | Part | What is in it | Kept for at most | Disk |
 | --- | --- | --- | --- |
 | Prometheus | Numbers without persons: searches, errors, times, countries | 13 months (395 days) | 16 GiB |
-| Q&A Loki | One event per search, AI summary request, click and rating | 1 year (365 days) | 24 GiB |
+| Question log store (qa) | One event per search, AI summary request, click and rating | 1 year (365 days) | 24 GiB |
 | Access Loki | Signs of abuse, and requests with address and browser if you turn that on | 6 months (180 days) | 16 GiB |
 | Grafana | Its users and settings, and notes in the charts for up to 7 days | – | 2 GiB |
 
@@ -52,13 +52,54 @@ The monitoring is a release of its own, in a namespace of its own.
       --set-string "productNamespace=$SITE_NAMESPACE"
     ```
 
+Keep `productNamespace` on every upgrade, also for metrics alone.
+
 You need the right to create one Role, one RoleBinding and one ConfigMap in the namespace of the
 site, because Alloy reads the logs of its Pods and the website reads the periods. With
 `deploy/k3s/values-metrics.yaml` instead, you get only Prometheus and Grafana.
 
 Grafana has no address on the network, because whoever opens it also sees the logs. Use
-`kubectl port-forward`. The dashboard **Defenses by layer** is a good start: it counts what each part
-of the entry has refused in the last hour, day or week. One request can count in more than one part.
+`kubectl port-forward`. The dashboard **Defenses by layer** is a good start: it counts events by layer,
+including passed challenges. One request can count in more than one part.
+
+## Local volumes on one node
+
+k3s can run without a storage provisioner. For the default 58 GiB, mount four separate
+filesystems under `/srv/monitoring`, one per row above. Give user 65532 write access.
+Set `node` to the node's `kubernetes.io/hostname` label. With the names from step 5,
+this prints four PersistentVolumes. Check them and apply the YAML before installation.
+
+```bash
+for pair in metrics=16 qa=24 access=16 grafana=2; do
+  part=${pair%=*}
+  cat <<EOF
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: ${OBS_RELEASE:?}-obs-$part
+spec:
+  storageClassName: observability-quota
+  persistentVolumeReclaimPolicy: Retain
+  capacity: {storage: ${pair#*=}Gi}
+  accessModes: [ReadWriteOnce]
+  claimRef:
+    namespace: ${OBS_NAMESPACE:?}
+    name: data-$OBS_RELEASE-obs-$part-0
+  local: {path: /srv/monitoring/$part}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: ["${node:?}"]
+EOF
+done
+```
+
+Use a release name of at most 43 characters here. Check that all four claims are
+`Bound` with `kubectl --namespace "$OBS_NAMESPACE" get pvc`.
 
 ## Turn on more
 

@@ -290,4 +290,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: eeb4cb547a36 -->
+<!-- English: dce0adb3306c -->

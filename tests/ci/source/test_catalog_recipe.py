@@ -14,7 +14,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from depositarai.catalog import steps
+from depositarai.catalog import embedding, steps
 from depositarai.catalog.build import identity, storage
 from depositarai.catalog.build.identity import (
     RECIPE_VERSION,
@@ -27,6 +27,7 @@ from depositarai.catalog.codec import (
     UnsupportedEmbeddingIdentity,
     gzip_embedding_field,
     manifest_line,
+    matches_catalog,
     verify_bundle_identity,
 )
 from depositarai.catalog.errors import BundleError
@@ -89,7 +90,9 @@ def _check(root: Path, base: str, head: str):
         ],
         env={
             **os.environ,
-            "PYTHONPATH": f"{root}/src",
+            "PYTHONPATH": os.pathsep.join(
+                (str(root / "src"), os.environ["PYTHONPATH"])
+            ),
             "CI_BASE_SHA": base,
             "CI_HEAD_SHA": head,
         },
@@ -448,12 +451,14 @@ def _use_embedding_payload(
     monkeypatch.setattr(storage, "gzip_embedding_field", lambda _: extra)
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_newer_embedding_payload_loads_but_cannot_reuse_vectors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int
 ):
     current = chunks.embedding_identity({})
-    known = current._asdict() if version == 1 else {}
+    known = current._asdict() if version < 3 else {}
+    if version == 1:
+        del known["dimensions"], known["query_prefix"]
     payload = json.dumps({**known, "version": version, "extra": "x" * 512})
     _use_embedding_payload(monkeypatch, payload.encode())
     built = build_sample(tmp_path)
@@ -461,6 +466,9 @@ def test_newer_embedding_payload_loads_but_cannot_reuse_vectors(
     digest = built["manifest_sha256"]
     bundle = CatalogBundle.load(path, expected_manifest_sha256=digest)
     assert bundle.embedding_identity is UnsupportedEmbeddingIdentity.PAYLOAD
+    assert not matches_catalog(
+        bundle.embedding_identity, embedding.MODEL_DIGEST
+    )
     client = Mock()
     donor, _ = reuse.routed_lookup(
         client, bundle, {"bundle_path": path, "manifest": digest}, current
@@ -472,17 +480,46 @@ def test_newer_embedding_payload_loads_but_cannot_reuse_vectors(
     assert client.mock_calls == []
 
 
-def test_unversioned_embedding_payload_keeps_its_identity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("version", [None, 1])
+def test_old_embedding_payload_keeps_its_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int | None
 ):
-    current = chunks.embedding_identity({})
-    _use_embedding_payload(monkeypatch, json.dumps(current._asdict()).encode())
+    current = chunks.embedding_identity(
+        {embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST}
+    )
+    fields = current._asdict()
+    del fields["dimensions"], fields["query_prefix"]
+    if version is not None:
+        fields["version"] = version
+    _use_embedding_payload(monkeypatch, json.dumps(fields).encode())
     built = build_sample(tmp_path)
     bundle = CatalogBundle.load(
         Path(built["bundle_path"]),
         expected_manifest_sha256=built["manifest_sha256"],
     )
     assert bundle.embedding_identity == current
+
+    assert matches_catalog(
+        bundle.embedding_identity, embedding.C1_MODEL_DIGEST
+    )
+    assert not matches_catalog(
+        bundle.embedding_identity, embedding.MODEL_DIGEST
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"dimensions": True},
+        {"dimensions": 0},
+        {"query_prefix": 4},
+        {"query_prefix": "bad\n"},
+    ],
+)
+def test_invalid_query_profile_is_rejected(change):
+    identity = chunks.embedding_identity({})._replace(**change)
+    with pytest.raises(BundleError, match="catalog embedding identity"):
+        gzip_embedding_field(identity)
 
 
 def test_writer_rejects_oversized_embedding_identity():

@@ -57,6 +57,8 @@ if __name__ == "__main__":
         json.dumps(
             {
                 **replies(),
+                "searchExtensions": session_limits.MAX_EXTENSIONS,
+                "searchWarningSeconds": session_limits.WARNING_SECONDS,
                 "replyMinutes": session_limits.SNAPSHOT_TTL_SECONDS / 60,
                 "passHours": int(lifetime[1]) / 3600,
                 "sharingHours": sessions.TRACE_VISITOR_WINDOW / 3600,

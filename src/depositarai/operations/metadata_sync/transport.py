@@ -23,7 +23,7 @@ _Result = TypeVar("_Result")
 
 MAX_PAGE_BYTES = 8 * 1024**2
 FILE_TIMEOUT_SECONDS = 25
-# The Crawl-delay in the robots.txt of the site.
+# The delay for depositar. Other sites must allow this rate too.
 REQUEST_INTERVAL_SECONDS = 10
 USER_AGENT = "depositar-public-metadata-sync/1"
 

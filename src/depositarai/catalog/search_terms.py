@@ -3,33 +3,63 @@
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
+from .language import ENGLISH_WORDS
 from .query import HAN
 
 _WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 _HAN = re.compile(r"[\u3400-\u9fff]+")
 _DECIMAL = re.compile(r"\.\d")
-_QUOTES = str.maketrans("", "", "\"'“”‘’「」『』")
+# An apostrophe inside a word is no quotation mark.
+_QUOTES = re.compile(
+    r"[\"“”「」『』]|(?<![a-zA-Z0-9])['‘’]|['‘’](?![a-zA-Z0-9])"
+)
+_JOINING = re.compile(r"以?及|和|與|跟|and|[、，,;；&+]", re.I)
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 
 def literal_text(text: str):
-    """Compare the same written words across case, width and 台/臺."""
-    return unicodedata.normalize("NFKC", text).casefold().replace("臺", "台")
+    """Compare the same words across case, width, spacing and 台/臺."""
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join(folded.replace("臺", "台").split())
 
 
-def count_subject(topic: str):
-    """Drop a trailing dataset noun unless it stands alone."""
-    subject = re.sub(r"(?:資料集?|\s+data(?:sets?)?)$", "", topic, flags=re.I)
+_DATA_NOUN = r"資料集?|\s+data(?:sets?)?\b"
+
+
+def names_data(text: str):
+    """Whether the words name data itself, as in a count of datasets."""
+    return bool(re.search(_DATA_NOUN, " " + text, re.I))
+
+
+def _edges(topic: str, quoted: Sequence[str]):
+    """Whether a quotation holds the first and the last words."""
+    text = literal_text(_QUOTES.sub("", topic))
+    phrases = tuple(literal_text(_QUOTES.sub("", item)) for item in quoted)
+    return text.startswith(phrases), text.endswith(phrases)
+
+
+def count_subject(topic: str, quoted: Sequence[str] = ()):
+    """Drop a trailing dataset noun unless it stands alone or is quoted."""
+    if _edges(topic, quoted)[1]:
+        return topic
+    subject = re.sub(rf"(?:{_DATA_NOUN})$", "", topic, flags=re.I)
     return subject.rstrip() or topic
 
 
-def phrase_core(topic: str):
+def phrase_core(topic: str, quoted: Sequence[str] = ()):
     """Allow a copied grammatical frame at the edge of a whole phrase."""
-    core = re.sub(r"^about\s+|\s+about$", "", topic, flags=re.I)
-    core = re.sub(r"^(?:有關|關於)", "", core).lstrip()
-    core = re.sub(r"(?:相關)?的$|相關$", "", core).rstrip()
+    first, last = _edges(topic, quoted)
+    core = topic
+    if not first:
+        core = re.sub(
+            r"^(?:about\s+|有關|關於)", "", core, flags=re.I
+        ).lstrip()
+    if not last:
+        core = re.sub(
+            r"(?:\s+about|(?:相關)?的|相關)$", "", core, flags=re.I
+        ).rstrip()
     return core if len(core) >= 2 else topic
 
 
@@ -51,11 +81,14 @@ def _number(word: str):
     return word
 
 
-def _topic_pattern(topic: str):
+def _topic_pattern(topic: str, *, exact: bool = False):
     """Keep Han substrings but match whole Latin words at either edge."""
     pattern = re.escape(topic)
-    if re.fullmatch("[a-z]+", topic):
+    if exact:
+        pattern = pattern.replace(r"\ ", r"\s+")
+    elif re.fullmatch("[a-z]+", topic):
         pattern = _number(topic)
+    pattern = re.sub("['’]", "['’]", pattern)
     # A Han character can sit directly beside a Latin word.
     word = rf"[^\W{HAN.pattern[1:-1]}]"
     if re.match(word, topic):
@@ -65,24 +98,94 @@ def _topic_pattern(topic: str):
     return re.compile(pattern)
 
 
-def topic_patterns(forms: Sequence[str]):
-    """Each form is an alternative. Every part of one form must occur."""
+def phrase_pattern(phrase: str):
+    """Match one ordered phrase, including inside a longer Han name."""
+    return _topic_pattern(literal_text(phrase), exact=True)
+
+
+def whole_quotation(text: str, quoted: Sequence[str]):
+    """Whether the quotation covers the entire subject."""
+    subject = literal_text(text)
+    return any(literal_text(phrase) == subject for phrase in quoted)
+
+
+class TopicPart(NamedTuple):
+    """The words shown to the visitor and the test they must pass."""
+
+    text: str
+    exact: bool
+    pattern: re.Pattern[str]
+
+
+def _part(text: str, *, exact: bool = False):
+    return TopicPart(
+        text, exact, _topic_pattern(literal_text(text), exact=exact)
+    )
+
+
+def _parts(subject: str, quoted: Sequence[str]):
+    """Keep quoted spans together, even when the planner dropped the marks."""
+    if not quoted:
+        yield from map(_part, subject.split())
+        return
+    folded = literal_text(subject)
+    if len(folded) != len(subject):
+        # Case folding can expand a letter, so offsets belong to folded text.
+        subject = folded
+    spans = []
+    for phrase in quoted:
+        pattern = phrase_pattern(phrase)
+        spans.extend(match.span() for match in pattern.finditer(folded))
+    start = 0
+    for left, right in sorted(spans):
+        if left < start:
+            continue
+        between = subject[start:left].split()
+        if start:
+            # 「空氣」和「品質」 needs both phrases, not the word between them.
+            between = [w for w in between if not _JOINING.fullmatch(w)]
+        yield from map(_part, between)
+        yield _part(subject[left:right], exact=True)
+        start = right
+    yield from map(_part, subject[start:].split())
+
+
+def topic_patterns(forms: Sequence[str], *, quoted: Sequence[str] = ()):
+    """Match every part of one form, including its quoted phrases.
+
+    A quotation covering the whole subject also binds its translation.
+    """
     patterns = []
-    for form in forms:
-        text = literal_text(form).translate(_QUOTES)
-        subject = phrase_core(count_subject(text.strip()))
-        parts = tuple(_topic_pattern(part) for part in subject.split())
+    whole = bool(forms and whole_quotation(forms[0], quoted))
+    for index, form in enumerate(forms):
+        text = unicodedata.normalize("NFKC", form).strip()
+        if whole:
+            parts = (_part(text, exact=True),)
+        else:
+            own = quoted if not index else ()
+            subject = count_subject(_QUOTES.sub("", text), own)
+            parts = tuple(_parts(phrase_core(subject, own), own))
         if parts:
             patterns.append(parts)
     return tuple(patterns)
 
 
 def mentions_topic(
-    doc: Mapping[str, Any], patterns: tuple[tuple[re.Pattern[str], ...], ...]
+    doc: Mapping[str, Any], patterns: tuple[tuple[TopicPart, ...], ...]
 ):
     """Count a dataset once across both fields and all supplied forms."""
-    text = literal_text(f"{doc['title']} {doc['notes']}").translate(_QUOTES)
-    return any(all(part.search(text) for part in form) for form in patterns)
+    fields = tuple(literal_text(doc[key]) for key in ("title", "notes"))
+    words = tuple(_QUOTES.sub("", text) for text in fields)
+    return any(
+        all(
+            any(
+                part.pattern.search(text)
+                for text in (fields if part.exact else words)
+            )
+            for part in form
+        )
+        for form in patterns
+    )
 
 
 def catalog_comparison_key(value: str) -> str:
@@ -105,7 +208,7 @@ _GENERIC_TERMS = re.compile(
 
 def search_terms(text: str):
     """Return the words of a text, and each pair of Chinese characters."""
-    words = _WORD.findall(unicodedata.normalize("NFKC", text).casefold())
+    words = _WORD.findall(literal_text(text))
     return set(words).union(
         pair
         for word in words
@@ -117,7 +220,7 @@ def search_terms(text: str):
 def subject_terms(text: str):
     return {
         term
-        for term in search_terms(_GENERIC_TERMS.sub(" ", text))
+        for term in search_terms(_GENERIC_TERMS.sub(" ", literal_text(text)))
         if not _HAN.fullmatch(term) or len(term) == 2
     }
 
@@ -146,13 +249,23 @@ def _continues_word(text: str, start: int, index: int):
     return start < index and not han and bool(_DECIMAL.match(text, index))
 
 
-def column_terms(text: str):
-    """Keep codes such as pH and PM2.5, and add words from camel case."""
+def column_words(text: str):
+    """Keep order, code case and decimals, including beside Han text."""
+    return tuple(_header_words(unicodedata.normalize("NFKC", text)))
+
+
+def column_terms(words: Sequence[str]):
+    """Use individual words and Han pairs only for partial matches."""
     terms: set[str] = set()
-    for word in _header_words(unicodedata.normalize("NFKC", text)):
-        terms.add(word.casefold())
-        if _HAN.fullmatch(word):
-            terms.update(search_terms(word))
-        elif len(word) > 2:
-            terms.update(part.casefold() for part in _CAMEL.split(word))
+    for word in words:
+        for part in (word, *_CAMEL.split(word)):
+            term = literal_text(part)
+            if len(term) < 2 or term in ENGLISH_WORDS:
+                continue
+            if _GENERIC_TERMS.fullmatch(term):
+                continue
+            if _HAN.fullmatch(term):
+                terms.update(subject_terms(term))
+            else:
+                terms.add(term)
     return terms

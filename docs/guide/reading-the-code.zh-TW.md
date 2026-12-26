@@ -2,6 +2,19 @@
 
 本頁以一個問題為例，說明從輸入到顯示結果，程式依序執行哪些函式。適合想了解各個函式的作用，或想找出搜尋為何出錯的開發者，並且需要懂 Python。[運作方式](architecture.zh-TW.md)說明同一段過程，但不談程式碼，並解釋為什麼這樣設計。
 
+<a id="five-questions-that-a-test-answers"></a>
+## 測試能回答的五個問題
+
+想知道程式為什麼這樣做，看測試往往最快。請在檔案中搜尋測試的名稱。
+
+| 問題 | 測試 | 檔案 |
+| --- | --- | --- |
+| 有一個模型允許，訊息為什麼仍被拒絕？ | `test_without_a_planner_an_overruled_refusal_stays` | [test_second_opinion.py] |
+| 資料集改了標題，哪些內容需要重新計算？ | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_refresh.py] |
+| 新增一種篩選條件要改哪裡？ | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
+| 「第二筆」是指哪一張卡片？ | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
+| 舊的摘要會出現在新的搜尋下面嗎？ | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_website_overview.py] |
+
 ## 一次搜尋的每一步
 
 我們用「找 2016 年臺南的水質資料，只要 CSV」當例子。處理它的有兩個程式：
@@ -42,7 +55,9 @@
 下圖的粗線就是沿著這些最常見的結果，也就是一般的搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
 
 - **網站有代理：** `JudgeMessage` 會先將訊息交給 `AskAgents`。
-- **訪客詢問有幾筆資料集：** `CountCatalog` 會回答數量，或說明為何無法統計。若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
+- **訪客詢問有幾筆資料集：** `CountCatalog` 會統計符合條件的資料集。若有條件無法核對，就會說明原因。
+  若規劃漏掉主題，`search_words` 會把訊息交給 `PlainSearch`，並保留原有篩選條件。
+  若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
 
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
@@ -80,7 +95,7 @@ flowchart TB
         subgraph file1["<b>判斷訪客要什麼</b><br>planning.py"]
             step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：回答"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>回答關於頁面上資料集的問題<br>模型：回答"]:::color1
-            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>模型：回答"]:::color1
+            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>可能在此結束：已回答<br>模型：回答"]:::color1
         end
         subgraph file2["<b>設定主題與條件</b><br>actions.py"]
             step_apply["<b>ApplyPlan</b><br>依照規劃更新搜尋<br>可能在此結束：缺少主題"]:::color2
@@ -90,7 +105,7 @@ flowchart TB
             step_search["<b>Search</b><br>找出資料集、排序，並記住這次搜尋<br>模型：回答、向量、重排"]:::color3
         end
         subgraph file4["<b>直接搜尋輸入的文字</b><br>execute/plain_search.py"]
-            step_plain["<b>PlainSearch</b><br>不套用條件，直接找資料集<br>模型：向量"]:::color4
+            step_plain["<b>PlainSearch</b><br>直接以訊息的文字搜尋<br>模型：向量"]:::color4
         end
     end
     step_read ==> step_judge
@@ -102,7 +117,7 @@ flowchart TB
     step_plan -->|詢問數量| step_count
     step_plan -->|無法規劃| step_plain
     step_answer --> reply
-    step_count --> reply
+    step_count --> step_plain
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply
@@ -306,14 +321,18 @@ formats CSV ('CSV',)
 
 1. [website app.py]：撰寫 view，在 `create_app` 的 `routes` 裡加入 `path(…)` 和紀錄檔分類。如果它接受 `GET`，而且不會更動任何資料，也要加進 `access_check`。
 2. [public_models.py] 和 [public_reply.py]：定義回覆的欄位，加進 `PUBLIC_RESPONSES`，並在 view 設定 `public_reply`。
-3. [gateway_config.py]：加入 `route(…)`。少了這一步，網站伺服器的測試仍會通過，但公開的網站會回傳 404。
-4. [http.conf] 和 [abuse.conf]：設定這個網址在紀錄檔中屬於哪一類。
+3. [gateway_config.py]：加入 `route(…)`。如果這個網址只接受 POST，你只要在 [policy.py] 的
+   `POST_ONLY_APIS` 加入名稱。API 閘道和瀏覽器驗證都會用這份清單。
+4. [audit-route.conf]：把這個網址設成和 Django 相同的紀錄檔分類。三個 proxy 都用這份對照表。
+   如果你新增了分類，也要檢查 [collector.alloy] 裡統計防護事件的清單。
 5. [endpoints.ts]：從網頁呼叫它。
 
-接著執行 `make format` 更新 TypeScript 型別，再執行測試。其中幾個測試列出所有網址，加入新網址後才會通過：
+接著執行 `make format` 更新 TypeScript 型別，再執行測試。`test_routes.py` 會比對 Django 和 API 閘道的網址及方法。
+`test_request_layers.py` 會檢查紀錄檔分類、瀏覽器驗證和請求大小上限：
 
 ```sh
-make test TESTS="tests/website_backend tests/deployment/public_entry"
+make test TESTS="tests/website_backend tests/deployment/public_entry \
+  tests/http_server/test_routes.py tests/deployment/test_request_layers.py"
 ```
 
 如果搜尋 API 也需要新的網址，請在 [API app.py] 的 `routes` 裡加入網址和紀錄檔分類，再從 [upstream.py] 呼叫它。
@@ -367,14 +386,20 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
 [gateway_config.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/gateway_config.py
-[http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
-[abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
+[policy.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/public_entry/policy.py
+[audit-route.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/audit-route.conf
+[collector.alloy]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/files/collector.alloy
 
 [message.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py
 [scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
 [second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
+[test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
+[test_refresh.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/test_refresh.py
+[test_choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/catalog/test_choices.py
+[test_website.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py
+[test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 [candidates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/candidates.py
@@ -392,4 +417,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
 [cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 
-<!-- English: 25b5f020ac13 -->
+<!-- English: 5470802a9397 -->

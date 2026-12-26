@@ -503,6 +503,10 @@ def township_coverage(shape: Mapping[str, Any]):
             ):
                 incomplete.add(code)
                 break
+    # A place inferred from text can lie anywhere in the named town.
+    # A whole town proves a match even if another town is only partial.
+    # A partial town alone leaves the place unknown, so the dataset stays.
+    # Publisher geometry only needs to intersect the search area.
     return frozenset(touching).difference(incomplete), frozenset(incomplete)
 
 

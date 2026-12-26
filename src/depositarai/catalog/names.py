@@ -7,6 +7,8 @@ from pathlib import Path
 
 import tomllib
 
+from .policy import INFERRED_LANGUAGES
+
 WORDS = Path(__file__).parents[1] / "words"
 
 
@@ -67,3 +69,29 @@ def read_names(
     if not any(result.values()):
         raise ValueError(f"{WORDS}/{field}.toml: expected names")
     return result
+
+
+def format_names(allowed: Collection[str]):
+    return read_names(
+        "format",
+        allowed,
+        "bare",
+        "names",
+        "office",
+        "literal",
+        "spreadsheet",
+        "editable",
+        "mixed",
+        reserved=allowed,
+    )
+
+
+LANGUAGES = read_names(
+    "language",
+    {*INFERRED_LANGUAGES, "notice"},
+    "prefix",
+    "writing",
+    "label",
+    "names",
+    "standalone",
+)

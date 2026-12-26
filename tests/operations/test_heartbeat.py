@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from depositarai.operations.deployment import storage
+from depositarai.operations.deployment import front_certificates, storage
 from depositarai.operations.deployment.refresh import status as refresh_status
 from scripts.operations import heartbeat
 
@@ -106,6 +106,8 @@ def server(certificate, monkeypatch):
     thread.start()
     origin = f"https://127.0.0.1:{server.server_port}"
     monkeypatch.setenv("HEARTBEAT_SITE", origin)
+    monkeypatch.setenv("EDGE_TLS_VM_DIR", str(certificate[0].parent))
+    monkeypatch.setattr(front_certificates, "website_check", lambda _: "ok")
     monkeypatch.setenv("HEARTBEAT_CA", str(certificate[0]))
     # The ping service is trusted through the system certificates.
     monkeypatch.setenv("SSL_CERT_FILE", str(certificate[0]))
@@ -140,6 +142,27 @@ def run(monkeypatch, capsys):
 
     yield run
     signal.signal(signal.SIGALRM, handler)
+
+
+def test_website_alone_with_old_settings(tmp_path):
+    script = tmp_path / "heartbeat.py"
+    script.write_bytes((ROOT / "scripts/operations/heartbeat.py").read_bytes())
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            Path(__file__).parent / "fixtures/website_heartbeat.py",
+            json.dumps(PAGES, default=bytes.decode),
+        ],
+        cwd=tmp_path,
+        env={"HEARTBEAT_SITE": "site"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout)["code"] == "ok"
+    assert result.returncode == 0
+    assert result.stderr == 'ping {"code": "ok", "tls": "not watched"}\n'
 
 
 def test_a_working_website_passes(server, run):
@@ -231,6 +254,42 @@ def test_a_wrong_setting_is_reported(server, run, monkeypatch, site, code):
     assert server.pings == [(f"/{PING_ID}/fail", code)]
 
 
+def test_warning_keeps_the_website_up_until_the_urgent_window(
+    run, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("HEARTBEAT_SITE", "site")
+    monkeypatch.setenv("EDGE_TLS_VM_DIR", str(tmp_path))
+    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
+    pings = []
+
+    def fetch(url, method="GET", body=None, ca=None):
+        if method == "GET":
+            return PAGES[url.removeprefix("site") or "/"]
+        pings.append((url, json.loads(body)["code"]))
+        return 200, "text/plain", b"OK"
+
+    monkeypatch.setattr(heartbeat, "fetch", fetch)
+    end = front_certificates.datetime.now(
+        front_certificates.timezone.utc
+    ) + front_certificates.timedelta(days=20)
+    monkeypatch.setattr(front_certificates.openssl, "expiry", lambda _: end)
+    for name in ("client", "server", "origin-ca", "office-ca"):
+        (tmp_path / f"{name}.crt").write_bytes(
+            b"-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----"
+        )
+    result = run("website")
+    assert result.status == 0
+    assert pings == [(PING_URL, "warning:tls_certificate_expiring:vm_server")]
+    (tmp_path / "client.crt").unlink()
+    assert run("website").status == 1
+    assert pings[-1] == (
+        PING_URL + "/fail",
+        "tls_certificate_missing:vm_client",
+    )
+    monkeypatch.setitem(PAGES, "/healthz", (502, "", b""))
+    assert run("website").code == "health_failed"
+
+
 def test_an_expiring_copy_reaches_healthchecks(run, monkeypatch, tmp_path):
     monkeypatch.setattr(refresh_status, "STATUS_FILE", tmp_path / "result")
     monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
@@ -256,6 +315,24 @@ def test_an_expiring_copy_reaches_healthchecks(run, monkeypatch, tmp_path):
     assert pings == [
         (PING_URL + "/fail", "POST", {"code": code, "help": heartbeat.HELP})
     ]
+
+
+def test_a_shared_token_file_warns_without_an_alarm(run, monkeypatch):
+    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
+    monkeypatch.setattr(
+        refresh_status,
+        "check_certificate",
+        lambda: "refresh_token_unsafe_mode",
+    )
+    pings = []
+
+    def fetch(url, method, body):
+        pings.append((url, json.loads(body)["code"]))
+        return 200, "text/plain", b"OK"
+
+    monkeypatch.setattr(heartbeat, "fetch", fetch)
+    assert run("refresh-certificate").status == 0
+    assert pings == [(PING_URL, "warning:refresh_token_unsafe_mode")]
 
 
 @pytest.fixture
@@ -402,6 +479,27 @@ def test_missing_or_linked_site_is_not_healthy(disk, monkeypatch):
     alias = root.with_name("alias")
     alias.symlink_to(root)
     assert storage.check(str(alias)) == "disk_config"
+
+
+def test_disk_reads_the_cache_of_a_separate_refresh(disk, monkeypatch):
+    root, mounts = disk
+    refresh = root.parent / "nightly"
+    monkeypatch.setenv("REFRESH_ROOT", str(refresh))
+    mounts.write_text(mount(mount_id(root), "/", "8:1"))
+    for name, path in storage._paths(root, {}).items():
+        if name != "cache":
+            path.mkdir(parents=True, exist_ok=True)
+    (refresh / "cache").mkdir(parents=True)
+    monkeypatch.setattr(
+        os,
+        "fstatvfs",
+        lambda fd: SimpleNamespace(
+            f_blocks=100, f_bavail=90, f_files=0, f_favail=0, f_flag=0
+        ),
+    )
+    assert heartbeat.check_disk() == "ok"
+    (refresh / "cache").rmdir()
+    assert heartbeat.check_disk() == "disk_cache_unavailable"
 
 
 def test_a_missing_volume_is_checked_even_on_the_same_disk(disk, monkeypatch):

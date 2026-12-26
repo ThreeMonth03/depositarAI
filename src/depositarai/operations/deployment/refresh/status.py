@@ -1,7 +1,7 @@
 """Record each scheduled refresh for the host heartbeat to check.
 
 The refresh and the heartbeat run under different accounts. The record holds
-only a status, two times, fixed texts and days left on the client certificate,
+only a status, two times, fixed texts and days left on the client credential,
 so every local account may read it.
 Its directory belongs to the refresh account, and only that can write there.
 """
@@ -38,7 +38,9 @@ SUCCESS_LIMIT = timedelta(hours=50)
 NEVER = "1970-01-01T00:00:00+00:00"
 EXPIRING = "refresh_certificate_expiring"
 UNAVAILABLE = "refresh_certificate_unavailable"
-TOKEN = "refresh_token_no_expiry"
+TOKEN = "refresh_token_expiry_unknown"
+TOKEN_EXPIRING = "refresh_token_expiring"
+TOKEN_MODE = "refresh_token_unsafe_mode"
 DOWNLOAD_FAILED = "refresh_catalog_file_failed"
 _INVALID = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
@@ -144,10 +146,16 @@ def _credential(report: Mapping[str, Any]):
     value = report["kubeconfig"]
     if isinstance(value, dict):
         code = value.get("code")
-        if code == TOKEN:
+        if code == TOKEN_MODE:
+            return {"code": TOKEN_MODE}
+        if code in (TOKEN, "refresh_token_no_expiry"):
             return {"code": TOKEN}
         days = value.get("days_left")
-        if code in ("ok", EXPIRING) and type(days) is int and days >= 0:
+        if (
+            code in ("ok", EXPIRING, TOKEN_EXPIRING)
+            and type(days) is int
+            and days >= 0
+        ):
             return {"code": code, "days_left": days}
     return {"code": UNAVAILABLE}
 
@@ -411,9 +419,11 @@ def check_certificate():
     """Report the last client check independently of the night's outcome."""
     try:
         status = _read()
-        if "kubeconfig" not in status:
+        ended = datetime.fromisoformat(status["ended_at"])
+        age = datetime.now(timezone.utc) - ended
+        if not timedelta() <= age <= RUN_LIMIT:
             return UNAVAILABLE
         code = _credential(status)["code"]
     except _INVALID:
         return UNAVAILABLE
-    return "ok" if code == TOKEN else code
+    return code

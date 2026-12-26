@@ -61,8 +61,10 @@ app.kubernetes.io/instance: {{ . | quote -}}
 {{- if and (not .Values.collectLogs) (or .Values.grafana.provisionAbuseAlerts .Values.grafana.alertRulesConfigMap) -}}
   {{- fail "the provisioned Grafana alerts require log collection" -}}
 {{- end -}}
-{{- if or (not (kindIs "string" .Values.productNamespace)) (and .Values.productNamespace (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" (toString .Values.productNamespace)))) -}}
-  {{- fail "productNamespace must be empty or a Kubernetes namespace name" -}}
+{{- $site := .Values.productNamespace -}}
+{{- $dnsLabel := "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" -}}
+{{- if or (not (kindIs "string" $site)) (not (regexMatch $dnsLabel $site)) -}}
+  {{- fail "Set productNamespace to the site namespace." -}}
 {{- end -}}
 {{- if not .Values.grafana.credentialsSecret -}}
   {{- fail "an existing Grafana credentials secret is required" -}}
@@ -98,8 +100,8 @@ app.kubernetes.io/instance: {{ . | quote -}}
   {{- fail "edgeTargets require the product Secret inventory" -}}
 {{- end -}}
 {{- if $health.secretNames -}}
-{{- if or (not .Values.collectLogs) (not .Values.productNamespace) .Values.grafana.alertRulesConfigMap -}}
-  {{- fail "productHealth requires productNamespace, log collection and the bundled Grafana rule mount" -}}
+{{- if or (not .Values.collectLogs) .Values.grafana.alertRulesConfigMap -}}
+  {{- fail "productHealth requires log collection and the bundled Grafana rule mount" -}}
 {{- end -}}
 {{- $label := "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" -}}
 {{- $dnsName := printf "^%s(\\.%s)*$" $label $label -}}

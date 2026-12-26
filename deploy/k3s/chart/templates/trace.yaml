@@ -1,10 +1,11 @@
+{{/* Shared conversations containing visitor data. */}}
 {{- $trace := .Values.sharedSearches }}
 {{- if or (not (kindIs "bool" $trace.enabled)) (not (kindIs "bool" $trace.deletionTimerVerified)) }}
 {{- fail "sharedSearches.enabled and sharedSearches.deletionTimerVerified must be booleans" }}
 {{- end }}
 {{- if $trace.enabled }}
 {{- if not $trace.deletionTimerVerified }}
-{{- fail "sharedSearches.enabled requires sharedSearches.deletionTimerVerified: the machine must delete old records every day" }}
+{{- fail "sharedSearches.enabled requires sharedSearches.deletionTimerVerified: test the hourly timer that deletes expired shared searches" }}
 {{- end }}
 {{- $absolute := "^(/[a-zA-Z0-9_.-]+)+$" }}
 {{- range list $trace.hostPath $trace.directory }}

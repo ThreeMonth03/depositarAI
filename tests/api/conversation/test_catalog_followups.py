@@ -29,6 +29,7 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.resources import resource_url
+from depositarai.catalog.search_terms import search_terms
 from depositarai.website_backend.sessions import Session
 from depositarai.website_backend.turn import _commit
 from tests.support.dataset_fixtures import (
@@ -852,6 +853,26 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ResourceMatchingTests(unittest.TestCase):
+    def test_where_to_look_uses_the_visitors_spelling(self):
+        row = Resource(
+            "臺北空氣品質",
+            "CSV",
+            None,
+            False,
+            "",
+            "",
+            "",
+            None,
+            None,
+            None,
+            "sample",
+        )
+        question = "台北空氣品質"
+        self.assertIs(catalog_answers._named_resource(question, [row]), row)
+        self.assertGreater(
+            catalog_answers._relevance(row, search_terms(question)), 0
+        )
+
     def test_adjacent_period_uses_the_full_span_of_annual_files(self):
         rows = [
             Resource(

@@ -1,4 +1,7 @@
 version: 2
+# A dependency joins the first group that names it. An update that a person must
+# finish, or that waits for a release of its own, has its own group, so that the
+# others don't wait for it.
 updates:
   - package-ecosystem: npm
     directories:
@@ -16,10 +19,14 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 2
     rebase-strategy: disabled
     labels: [dependencies, "area:frontend", "priority:P3"]
     groups:
+      # Each version of Playwright needs its Chromium in tools.env.
+      playwright:
+        applies-to: version-updates
+        patterns: ["@playwright/test"]
       npm:
         applies-to: version-updates
         patterns: ["*"]
@@ -81,10 +88,14 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 2
     rebase-strategy: disabled
     labels: [dependencies, "area:deployment", "priority:P3"]
     groups:
+      # The images of the models get a release of their own.
+      models:
+        applies-to: version-updates
+        patterns: [ollama/ollama, pytorch/pytorch]
       docker:
         applies-to: version-updates
         patterns: ["*"]
@@ -97,10 +108,22 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 2
     rebase-strategy: disabled
     labels: [dependencies, "area:maintenance", "priority:P3"]
     groups:
+      # What only the image of the reranker uses.
+      reranker:
+        applies-to: version-updates
+        patterns:
+          - hf-xet
+          - huggingface-hub
+          - regex
+          - safetensors
+          - spin
+          - tokenizers
+          - tqdm
+          - transformers
       python:
         applies-to: version-updates
         patterns: ["*"]

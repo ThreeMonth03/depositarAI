@@ -2,9 +2,32 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import {
+  columnPreview,
+  firstNames,
+  importGuide,
+} from "../src/csv-preview-text";
+import type { CsvResourceContext } from "../src/generated/public-types";
 import site from "../src/generated/site";
+import en from "../src/locale-en";
+import zhTW from "../src/locale-zh-tw";
 import { submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+
+const csv: CsvResourceContext = {
+  name: "readings.csv",
+  resource_id: "11111111-1111-4111-8111-111111111111",
+  url: "https://example.test/dataset/water-0/resource/11111111-1111-4111-8111-111111111111",
+  format: "CSV",
+  columns: [],
+  excerpt: "",
+};
+const checked = {
+  encoding: "utf-8" as const,
+  separator: "," as const,
+  header_line: 1,
+  certain: true,
+};
 
 const texts = {
   "zh-TW": {
@@ -411,6 +434,116 @@ test("only a server cut changes the description action", async ({ page }) => {
   await expect(toggles.first()).toHaveAccessibleName(/^Show full excerpt:/);
   await toggles.first().press("Enter");
   await expect(toggles.first()).toHaveText("Show less");
+});
+
+test("gaps and duplicate names preserve the matched header indices", () => {
+  const columns = [
+    "失業人數（千人）",
+    "失業率（%）",
+    "Flow (m3/s)",
+    "Flow (m3/s)",
+  ];
+  const file = {
+    ...csv,
+    columns,
+    matching_columns: [0, 3],
+    csv_layout: {
+      ...checked,
+      column_count: 10,
+      positions: [2, 3, 7, 8],
+    },
+  };
+  for (const m of [en("", ""), zhTW("", "")]) {
+    const preview = columnPreview(file, m);
+    expect(preview.names).toEqual([
+      "…",
+      columns[0],
+      columns[1],
+      "…",
+      columns[2],
+      columns[3],
+      "…",
+    ]);
+    expect(preview.matches).toEqual([1, 5]);
+    expect(
+      columnPreview({ ...file, csv_layout: undefined }, m).matches,
+    ).toEqual([0, 3]);
+    expect(
+      columnPreview({ ...file, matching_columns: undefined }, m).matches,
+    ).toEqual([]);
+    expect(firstNames(file, m)).toContain(columns[0]);
+    expect(importGuide(file, m)?.text).toContain(columns[0]);
+  }
+});
+
+test("opening a CSV brings the first marked column into view locally", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const columns = [
+    ...Array.from({ length: 28 }, (_, i) => "測站".repeat(14) + String(i)),
+    "失業人數（千人）",
+    "失業率（%）",
+    "Flow (m3/s)",
+    "Flow (m3/s)",
+  ];
+  await show(page, "zh-TW", [
+    {
+      resource_context: [
+        {
+          ...csv,
+          columns,
+          matching_columns: [28, 31],
+          csv_layout: {
+            ...checked,
+            column_count: 45,
+            positions: columns.map((_, index) => index + (index < 28 ? 1 : 13)),
+          },
+        },
+      ],
+    },
+    {},
+  ]);
+  const panel = page.locator(".resource-columns");
+  const summary = page.locator(".resource-context summary").first();
+  await expect(summary).toContainText(columns[28]);
+  await expect(summary).toContainText(columns[31]);
+  await summary.focus();
+  const before = await page.evaluate(() => window.scrollY);
+  await summary.press("Enter");
+  const matches = panel.locator("mark");
+  await expect(matches.locator("code")).toHaveText([columns[28], columns[31]]);
+  await expect(matches.first()).toContainText("符合搜尋的欄位");
+  await expect(panel).toHaveAccessibleName("CSV 欄位節錄");
+  await expect(summary).toBeFocused();
+  await expect
+    .poll(() =>
+      panel.evaluate((el) => {
+        const first = el.querySelector("mark")!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return (
+          el.scrollTop > 0 && first.top >= box.top && first.bottom <= box.bottom
+        );
+      }),
+    )
+    .toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await page.keyboard.press("Tab");
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(0);
+  await summary.press("Space");
+  await expect(panel).toBeHidden();
+  await summary.click();
+  await expect
+    .poll(() => panel.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(panel.locator("code")).toHaveText([
+    ...columns.slice(0, 28),
+    "…",
+    ...columns.slice(28),
+    "…",
+  ]);
 });
 
 test("matching headers stay beside each CSV on a phone", async ({ page }) => {

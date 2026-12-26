@@ -232,6 +232,8 @@ quota-redis:
       redis.conf: /etc/redis/redis.conf
     entryCredentials:
       redis-password: /run/secrets/redis-password
+# The public-edge Pod contains nginx, antibot and the public-entry
+# quota gateway. The machine in front sends requests to the listener.
 public-edge:
   cpu: 500m
   memory: 64Mi
@@ -341,8 +343,8 @@ resource-extractor:
     - /opt/depositarai-extractor/classes:/opt/depositarai-extractor/lib/*
     - org.depositarai.extractor.Service
 
-# The host listener for the front proxy. Keep its Deployment name for
-# upgrades. The image, limits and requests use frontMachineListener.
+# The listener keeps its Deployment name for upgrades. Use
+# frontMachineListener for its image and requests. Its limits are fixed.
 office-origin:
   # The workload uses a separate pin of the public-edge image recipe.
   imageKey: public-edge

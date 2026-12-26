@@ -35,8 +35,9 @@ from depositarai.api.retrieval.metadata import coverage_status
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
+from depositarai.catalog.search_terms import literal_text
 
-from .evidence import Evidence, FieldHit, checked_places
+from .evidence import Evidence, FieldHit, Preview, Source, checked_places
 from .publisher_text import clean_publisher_label, has_contact
 
 MAX_SENTENCES = 3
@@ -132,7 +133,7 @@ def absent_words(request: str, dataset: Mapping[str, Any]):
     The model takes them for contents of the dataset unless it is told.
     Across languages the comparison says nothing, so the result is empty.
     """
-    record = _normal(json.dumps(dataset, ensure_ascii=False)).casefold()
+    record = literal_text(_normal(json.dumps(dataset, ensure_ascii=False)))
     request = _normal(request).casefold()
     if not _HAN.search(record):
         words = re.findall(r"[^\W\d_]{3,}", _HAN.sub(" ", request))
@@ -144,7 +145,9 @@ def absent_words(request: str, dataset: Mapping[str, Any]):
     absent = []
     for run in re.findall(rf"{_HAN.pattern}{{2,}}", request):
         pairs = map("".join, zip(run, run[1:]))
-        gaps = "".join(pair if pair not in record else " " for pair in pairs)
+        gaps = "".join(
+            pair if literal_text(pair) not in record else " " for pair in pairs
+        )
         # Neighbouring pairs share a character: 地籍, 籍圖 is 地籍圖.
         absent += [gap[::2] + gap[-1] for gap in gaps.split()]
     return absent
@@ -190,11 +193,11 @@ def checked_sentences(
         reason: OverviewDecision | None = "invalid_sources"
         if source in range(1, len(datasets) + 1) and source not in used:
             used.add(source)
-            draft["contains"], reason, field = _checked(
+            draft["contains"], reason, citation = _checked(
                 draft["contains"], source, datasets, request, english
             )
-            if field is not None:
-                draft["field"] = field
+            if citation:
+                draft["citation"] = citation
         checked.append((draft, reason))
     shown, closest = _select(checked, confirmed_sources)
     shown.sort(key=lambda item: item[0]["match"] != "yes")
@@ -212,7 +215,7 @@ def checked_sentences(
                 fits=draft["match"] != "no",
             ),
             "sources": [draft["source"]],
-            **({"field": draft["field"]} if "field" in draft else {}),
+            **draft.get("citation", {}),
         }
         for (draft, reason), lead in zip(shown, leads)
     ]
@@ -276,7 +279,7 @@ def _checked(
     datasets: Sequence[Mapping[str, Any]],
     request: str,
     english: bool,
-) -> tuple[str, OverviewDecision | None, SourceField | None]:
+) -> tuple[str, OverviewDecision | None, dict[str, str] | None]:
     """Keep evidence only for the part of the explanation that survives."""
     record = datasets[source - 1]
     fields = list(_fields(record))
@@ -296,6 +299,9 @@ def _checked(
         or _has_lead(text, english)
     ):
         return "", "invalid_text", None
+    # A question about Chiayi cannot put a rainfall record there.
+    # Check places before the English name check can accept a word
+    # from the question.
     places = checked_places(text, record)
     if places is None:
         return "", "invalid_text", None
@@ -307,25 +313,32 @@ def _checked(
         return "", "invalid_text", None
     if not (_is_english(text) if english else _HAN.search(text)):
         return text, "wrong_language", None
-    field = _shown_field(text, record, supporting, [*places, *names], english)
-    return text, None, field
+    citation = _citation(text, record, supporting, [*places, *names], english)
+    return text, None, citation
 
 
-def _shown_field(
+def _citation(
     text: str,
     record: Mapping[str, Any],
-    supporting: set[SourceField | None],
+    supporting: set[Source],
     hits: Sequence[FieldHit],
     english: bool,
 ):
     for hit in hits:
         if hit.end <= len(text):
-            supporting.update(hit.fields)
+            supporting.update(hit.sources)
     # The composer can remove a repeated title or an unfinished bracket.
     shown = _explanation(text, _short_title(record["title"]), english)
-    if len(supporting) != 1 or shown != text.rstrip(" ,，"):
+    fields = {source.field for source in supporting}
+    if len(fields) != 1 or shown != text.rstrip(" ,，"):
         return None
-    return supporting.pop()
+    field = fields.pop()
+    if field is None:
+        return None
+    citation = {"field": field}
+    if len(supporting) == 1 and (key := next(iter(supporting)).resource_id):
+        citation["resource_id"] = key
+    return citation
 
 
 def _first_sentence(text: str):
@@ -390,20 +403,24 @@ _FIELD_NAMES: dict[str, SourceField] = {
 
 
 def _fields(
-    value: object, field: SourceField | None = None
+    value: object,
+    field: SourceField | None = None,
+    resource_id: str | None = None,
 ) -> Iterator[Evidence]:
     """Keep the model input order, including text that has no card field."""
     if isinstance(value, str):
-        yield Evidence(field, _normal(value))
+        yield Evidence(field, _normal(value), resource_id)
     elif isinstance(value, dict):
+        if isinstance(value, Preview):
+            resource_id = value.resource_id
         for key, item in value.items():
             name = _FIELD_NAMES.get(key) or field
             if key == "coverage" and item.get("source") == "title":
                 name = "title"
-            yield from _fields(item, name)
+            yield from _fields(item, name, resource_id)
     elif isinstance(value, list):
         for item in value:
-            yield from _fields(item, field)
+            yield from _fields(item, field, resource_id)
 
 
 def _supported_part(
@@ -420,16 +437,16 @@ def _supported_part(
         sources = numbers.setdefault(str(year), {})
         # A year parsed from an unlisted file still counts, but the card
         # cannot point to a file name unless its preview has that year.
-        if "filename" not in sources:
-            sources.setdefault(None, set())
+        if not any(source.field == "filename" for source in sources):
+            sources.setdefault(Source(None), set())
     formats = set(map(canonical_format, dataset["formats"]))
     description = " ".join(_normal(dataset["description"]).casefold().split())
-    supporting: set[SourceField | None] = set()
+    supporting: set[Source] = set()
     start = 0
     for end in _CLAUSE_END.finditer(text):
         part = text[: end.start()]
         clause = text[start : end.start()].strip(" ,，")
-        hits: set[SourceField | None] = set()
+        hits: set[Source] = set()
         if not (
             _supports_numbers(part, numbers, hits)
             and _supports_formats(clause, formats, description, hits)
@@ -446,12 +463,12 @@ def _supports_names(
     record: str,
     fields: Sequence[Evidence],
     english: bool,
-    hits: set[SourceField | None],
+    hits: set[Source],
 ):
     for name in _other_names(text, english):
         if name not in record:
             return False
-        hits.update(field for field, value in fields if name in value)
+        hits.update(item.source for item in fields if name in item.text)
     return True
 
 
@@ -494,22 +511,22 @@ def _numbers(text: str, fields: Sequence[Evidence] = ()):
     """Keep each number's units and the field where it was read."""
     starts: list[int] = []
     offset = 0
-    for _, value in fields:
+    for item in fields:
         starts.append(offset)
-        offset += len(value.casefold()) + 1
-    found: dict[str, dict[SourceField | None, set[str]]] = {}
+        offset += len(item.text.casefold()) + 1
+    found: dict[str, dict[Source, set[str]]] = {}
     for match in _NUMBER.finditer(_normal(text).casefold()):
         unit = _UNIT.match(match.string, match.end())
         end = unit.end() if unit else match.end()
-        field = None
+        source = Source(None)
         if starts:
             index = bisect_right(starts, match.start()) - 1
             if end <= starts[index] + len(fields[index].text.casefold()):
-                field = fields[index].field
+                source = fields[index].source
         *others, last = _values(match)
         for value in others:
-            found.setdefault(value, {}).setdefault(field, set())
-        units = found.setdefault(last, {}).setdefault(field, set())
+            found.setdefault(value, {}).setdefault(source, set())
+        units = found.setdefault(last, {}).setdefault(source, set())
         if unit:
             units.add(unit[1])
     return found
@@ -517,17 +534,18 @@ def _numbers(text: str, fields: Sequence[Evidence] = ()):
 
 def _supports_numbers(
     text: str,
-    record: Mapping[str, dict[SourceField | None, set[str]]],
-    hits: set[SourceField | None],
+    record: Mapping[str, dict[Source, set[str]]],
+    hits: set[Source],
 ):
     for value, claim in _numbers(text).items():
         sources = record.get(value)
-        if not sources or not claim[None] <= set().union(*sources.values()):
+        required = claim[Source(None)]
+        if not sources or not required <= set().union(*sources.values()):
             return False
         hits.update(
-            field
-            for field, units in sources.items()
-            if not claim[None] or units & claim[None]
+            source
+            for source, units in sources.items()
+            if not required or units & required
         )
     return True
 
@@ -536,7 +554,7 @@ def _supports_formats(
     clause: str,
     formats: set[str | None],
     description: str,
-    hits: set[SourceField | None],
+    hits: set[Source],
 ):
     """An unlisted format needs its wording in the description itself."""
     for word in re.findall(r"[A-Za-z0-9]+", clause):
@@ -547,10 +565,10 @@ def _supports_formats(
             # The format alone gives no context for the claim.
             if clause.strip(".").casefold() == word.casefold():
                 return False
-            hits.add("description")
+            hits.add(Source("description"))
             return clause.casefold() in description
         if fmt:
-            hits.add("format")
+            hits.add(Source("format"))
     return True
 
 
@@ -563,10 +581,10 @@ def _other_names(text: str, english: bool):
 
 
 def _latin_words(fields: Sequence[Evidence]):
-    known: dict[str, set[SourceField | None]] = {}
-    for field, value in fields:
-        for word in _LATIN.findall(value):
-            known.setdefault(word.casefold(), set()).add(field)
+    known: dict[str, set[Source]] = {}
+    for item in fields:
+        for word in _LATIN.findall(item.text):
+            known.setdefault(word.casefold(), set()).add(item.source)
     return known
 
 

@@ -11,6 +11,12 @@ Each alarm gets its own check, because Healthchecks writes only when a check cha
 for all, a certificate that ends in 30 days would hide everything after it. A free account has 20
 checks. The 14 alarms, Grafana's sign of life and the test take 16. The checks from outside take 4.
 
+With a checkout and `EDGE_TLS_VM_DIR`, the website check reads the [certificates on the machine in front](machine-in-front.md#renew-the-certificates).
+Read warnings in the ping history. While the check is down, a second failure sends no new e-mail.
+For the refresh account, `refresh_token_expiring` means the token reports 30 days or less left.
+The check stays up for `warning:refresh_token_expiry_unknown` and `warning:refresh_token_unsafe_mode`.
+[Check the date or the file permissions](alarms.md#depositar-refresh-certificate).
+
 ## Set it up
 
 Set the [names in the commands](../operations.md#names-in-the-commands), and `OBS_SITE_VALUES` to
@@ -75,7 +81,8 @@ if they exist. Remove `imageFilesystem` from your settings if present.
 
     ```sh
     helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
-      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES"
+      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
+      --set-string "productNamespace=$SITE_NAMESPACE"
     ```
 
     The last lines say where the alarms go. If you changed on Grafana's page who gets which alarm,
@@ -108,6 +115,7 @@ its check, but a day after its end you get one more `DOWN` for no reason.
 A report has the name of the alarm, whether it is active or over, the link to its section in
 [Alarms](alarms.md), and those of its labels that are called `edge`, `key`, `rule`, `secret` or
 `workload`. For an unreadable certificate, it also names the Secret or entry.
+For k3s, it gives the subject and usage of the certificate that ends first and how to renew it.
 The model alarms name the `role`. The alarm about plain results gives the reason,
 `queue` or `planner`. Questions and addresses of visitors are never in it.
 

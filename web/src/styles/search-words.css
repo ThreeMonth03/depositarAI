@@ -1,0 +1,37 @@
+.search-words {
+  position: relative;
+  font-size: var(--text-sm);
+  margin-block-end: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.search-words > summary {
+  width: fit-content;
+  padding-block: var(--space-2);
+  color: var(--accent);
+}
+
+.search-words > .result-details {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 0;
+  max-width: 100%;
+  max-height: 40dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.search-words dl,
+.search-words dd {
+  margin: 0;
+}
+
+.search-words dt {
+  font-weight: 650;
+}
+
+.search-words dl > div + div {
+  margin-block-start: var(--space-2);
+}

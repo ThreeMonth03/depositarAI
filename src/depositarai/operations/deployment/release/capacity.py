@@ -91,6 +91,14 @@ def _pod_request(
     return total + _quantity(spec.get("overhead", {}).get(resource, 0))
 
 
+def pod_requests(spec: Mapping[str, Any]):
+    """Return the scheduler's CPU in millicores and memory in bytes."""
+    return (
+        math.ceil(1000 * _pod_request(spec, {}, "cpu")),
+        _pod_request(spec, {}, "memory"),
+    )
+
+
 def _live_replicas(deployment: Mapping[str, Any] | None):
     return deployment["spec"].get("replicas", 1) if deployment else 0
 

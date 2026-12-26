@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-STYLESHEETS = (Path("web/src/styles.css"), Path("web/src/map.css"))
+STYLESHEETS = (Path("web/src/styles/palette.css"), Path("web/src/map.css"))
 SCHEMES = ("light", "dark")
 TEXT = 4.5
 UI = 3.0

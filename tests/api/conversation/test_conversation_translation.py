@@ -22,7 +22,7 @@ from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     Busy,
-    ScoreSession,
+    ScoreCacheSessionKey,
 )
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.session_cache import SIZES, SessionCache
@@ -532,7 +532,9 @@ class TranslationWorkerTests(unittest.TestCase):
     def test_acronym_changes_the_translation_direction(self):
         async def check():
             turn = Mock(
-                session=ScoreSession("a", int(wall_time() * 1000) + 60_000),
+                session=ScoreCacheSessionKey(
+                    "a", int(wall_time() * 1000) + 60_000
+                ),
                 call=AsyncMock(
                     side_effect=[{"topic_en": ["map"]}, {"topic_zh": "地圖"}]
                 ),
@@ -548,7 +550,9 @@ class TranslationWorkerTests(unittest.TestCase):
     def test_rejected_translation_is_tried_again(self):
         async def check():
             turn = Mock(
-                session=ScoreSession("a", int(wall_time() * 1000) + 60_000),
+                session=ScoreCacheSessionKey(
+                    "a", int(wall_time() * 1000) + 60_000
+                ),
                 call=AsyncMock(
                     side_effect=[{"topic_zh": None}, {"topic_zh": "地圖"}]
                 ),

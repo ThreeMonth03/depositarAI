@@ -1,9 +1,11 @@
 """Private ownership, immutable events, limits and expiry using temp roots."""
 
 import os
+import shutil
 import stat
 import tempfile
 import unittest
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -77,6 +79,24 @@ class StoreTests(unittest.TestCase):
         self.assertIn("| 1 |", render(exported))
         self.assertTrue(restarted.delete(IDENTIFIER))
         self.assertFalse(folder.exists())
+
+    def test_inspection_skips_one_newer_record_as_a_whole(self):
+        self.store.append(event())
+        self.store.append(event(2))
+        self.store.append(event(identifier=OTHER))
+        newer = self.root / IDENTIFIER / "turn-002.json"
+        data = dict(event(2), trace_version=8, a=1, b=2, c=3, d=4)
+        newer.write_bytes(canonical(data))
+        with self.assertLogs(
+            "depositarai.trace.store", level="WARNING"
+        ) as log:
+            rows = self.store.inspect()
+        self.assertEqual([row["shared_search_id"] for row in rows], [OTHER])
+        self.assertEqual(len(log.records), 1)
+        self.assertNotIn(IDENTIFIER, log.output[0])
+        self.assertEqual(newer.read_bytes(), canonical(data))
+        with self.assertRaises(ValueError):
+            self.store.export(IDENTIFIER)
 
     def test_conflicting_record_fields_are_refused(self):
         turn = event()
@@ -157,6 +177,51 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             turn | {"overview": update["overview_update"]}, stored
         )
+
+    def test_late_overview_keeps_the_search_incomplete_until_resealed(self):
+        turn = event()
+        update = overview_update(turn)
+        self.assertEqual("captured", self.store.append(turn))
+        self.assertTrue(self.store.seal(IDENTIFIER))
+        cuts = []
+
+        def record(operation):
+            def step(*args, **kwargs):
+                result = operation(*args, **kwargs)
+                root = self.base / str(len(cuts))
+                shutil.copytree(self.root, root)
+                cuts.append((operation.__name__, root))
+                return result
+
+            return step
+
+        with ExitStack() as stack:
+            for name in ("fsync", "link", "unlink", "replace"):
+                stack.enter_context(
+                    patch.object(os, name, record(getattr(os, name)))
+                )
+            self.assertEqual("captured", self.store.attach_overview(update))
+            self.assertTrue(self.store.seal(IDENTIFIER))
+
+        # The marker appears before the turn changes and leaves only after
+        # the sealed manifest has reached disk.
+        marker = ["fsync", "link", "unlink", "fsync"]
+        replace_file = ["fsync", "replace", "fsync"]
+        self.assertEqual(
+            marker + replace_file * 2 + ["unlink", "fsync"],
+            [name for name, _ in cuts],
+        )
+        amended = turn | {"overview": update["overview_update"]}
+        for number, (name, root) in enumerate(cuts):
+            with self.subTest(number=number, operation=name):
+                store = TraceStore(root, clock=lambda: self.now[0])
+                saved = store.export(IDENTIFIER)
+                self.assertEqual(
+                    [turn if number < 5 else amended], saved["events"]
+                )
+                self.assertEqual(
+                    number == 0 or number >= 10, saved["complete"]
+                )
 
     def test_only_the_original_successful_request_accepts_an_overview(self):
         turn = event()
@@ -272,6 +337,20 @@ class StoreTests(unittest.TestCase):
                 self.assertTrue(self.store.delete(identifier))
                 self.assertFalse(directory.exists())
                 self.assertFalse(self.store.delete(identifier))
+
+    def test_a_cut_staged_turn_cannot_join_the_next_turn(self):
+        self.store.append(event())
+        folder = self.root / IDENTIFIER
+        staged = folder / (".record-" + "c" * 32)
+        staged.write_bytes(canonical(event(2))[:40])
+        staged.chmod(0o600)
+
+        self.assertEqual([event()], self.store.export(IDENTIFIER)["events"])
+        self.assertFalse(staged.exists())
+        self.assertEqual("captured", self.store.append(event(3)))
+        self.assertEqual(
+            [event(), event(3)], self.store.export(IDENTIFIER)["events"]
+        )
 
     def test_recovery_keeps_the_published_turn(self):
         value = event()

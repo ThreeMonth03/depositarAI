@@ -3,12 +3,13 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
-import { CopyLink, topicLink } from "./copy-link";
+import { CopyButton, topicLink } from "./copy-link";
 import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
 import {
   describeSearch,
   EarlierResults,
   RestoreSearch,
+  ViewResults,
 } from "./earlier-results";
 import { shortQuery } from "./graphemes";
 import { localize, useMessages } from "./locale";
@@ -16,13 +17,15 @@ import type { Messages } from "./locale-zh-tw";
 import { loadLaterParts } from "./preload";
 import { conditionChanges, shortConditionList } from "./result-conditions";
 import { omittedConditionNames, TurnNotice } from "./result-notices";
+import type { ExpiryWarning } from "./search/expiry";
 import type { ResultExportSnapshot } from "./search/export";
 import type { SearchMessage } from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { ResultView, selectTurns } from "./search/turn-views";
+import { undoTarget } from "./search/turn-views";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
-import { Results } from "./search-results";
+import { ExpiryNotice, Results } from "./search-results";
 
 function copyControls(
   source: SearchMessage,
@@ -40,7 +43,7 @@ function copyControls(
 }
 
 function currentLink(result: SearchMessage["result"]) {
-  return result?.status === "ok" ? <CopyLink current={result} /> : null;
+  return result?.status === "ok" ? <CopyButton current={result} /> : null;
 }
 
 function topicOf(message?: SearchMessage) {
@@ -60,14 +63,27 @@ function turnText(
   return localize(source.localizedText ?? source.text, m);
 }
 
+function ResultNavigation({ view }: { view: ResultView }) {
+  const m = useMessages();
+  return (
+    <>
+      {view.summaryLink && <a href={view.summaryLink.href}>{m.goToOverview}</a>}
+      {view.previousId && (
+        <ViewResults id={view.previousId}>{m.viewPrevious}</ViewResults>
+      )}
+      {view.nextId && <ViewResults id={view.nextId}>{m.viewNext}</ViewResults>}
+    </>
+  );
+}
+
 function TurnHeading({
   source,
   current,
-  summaryHref,
+  view,
 }: {
   source: SearchMessage;
   current: boolean;
-  summaryHref?: string;
+  view?: ResultView;
 }) {
   const m = useMessages();
   const state = (source.savedSearch ?? source.result)?.state;
@@ -87,7 +103,7 @@ function TurnHeading({
         {headingLabel(source, m)}
         {detail && <span className="sr-only">{m.headingDetail(detail)}</span>}
       </h2>
-      {summaryHref && <a href={summaryHref}>{m.goToOverview}</a>}
+      {view && <ResultNavigation view={view} />}
     </div>
   );
 }
@@ -249,13 +265,7 @@ function TurnLabel({
 }) {
   const m = useMessages();
   if (source.role === "assistant")
-    return (
-      <TurnHeading
-        source={source}
-        current={current}
-        summaryHref={view?.summaryLink?.href}
-      />
-    );
+    return <TurnHeading source={source} current={current} view={view} />;
   return source.text ? (
     <div className="message-label">{m.yourSearch}</div>
   ) : null;
@@ -334,7 +344,7 @@ type TranscriptProps = Actions & {
   editCurrent: SubmitEdit;
   retryOverview: (id: string) => void;
   canExportSnapshot: (snapshot: ResultExportSnapshot) => boolean;
-  expiring: boolean;
+  expiring: ExpiryWarning | undefined;
 };
 
 export function Transcript({
@@ -360,6 +370,7 @@ export function Transcript({
 }: TranscriptProps) {
   const m = useMessages();
   const { messages, latest, latestResult, conditionTurn, results } = turns;
+  const undo = undoTarget(turns, versions);
   const goesBack = (source: SearchMessage) =>
     source !== latestResult && versions.includes(source.searchVersion ?? 0);
 
@@ -392,6 +403,7 @@ export function Transcript({
         overview={source.overview}
         disabled={disabled}
         canRestore={messages.some(goesBack)}
+        undo={undo && { source: undo, disabled, onEdit: editConditions }}
         onRelax={
           question
             ? () => {
@@ -546,6 +558,7 @@ export function Transcript({
         role="group"
         aria-label={m.conversationRegion}
       >
+        {!latestResult && <ExpiryNotice expiring={expiring} />}
         {messages.map(turn)}
         {latest?.role !== "user" && progress}
       </div>

@@ -1,5 +1,6 @@
 """Check how make test and make format run commands in the CI image."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,6 +12,7 @@ from depositarai.operations.shared.paths import repository_root
 from scripts.ci.runner import ci_image, ci_image_dev, ci_image_run, ci_job
 
 ROOT = repository_root()
+FIXTURES = Path(__file__).parent / "fixtures"
 IMAGE = "sha256:" + "a" * 64
 
 
@@ -55,6 +57,30 @@ def test_make_test_runs_the_named_tests(monkeypatch, variable, tests):
 
 
 @pytest.mark.parametrize(
+    "name",
+    [
+        "tests/ci/runner/test_ci_image_graph.py",
+        "tests/test_private_io.py::test_one_process_holds_a_directory",
+    ],
+)
+def test_one_python_file_or_node_runs_serially(monkeypatch, name):
+    monkeypatch.setenv("TESTS", name)
+    command = ci_image_run.selected_command("test")
+    assert command[command.index("-n") + 1] == "0"
+    assert command[-1] == name
+
+
+def test_the_help_example_selects_an_existing_test(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAKE_TEST_REPORT", str(tmp_path / "report"))
+    output = subprocess.check_output(["make", "help"], text=True)
+    example = output.split("make test TESTS=")[1].split()[0]
+    monkeypatch.setenv("TESTS", example)
+    assert ci_image_run.selected_command("test")[-1] == example[4:]
+    path, line = example.split(":")
+    assert "test(" in Path(path).read_text().splitlines()[int(line) - 1]
+
+
+@pytest.mark.parametrize(
     ("tests", "names"),
     [
         ("web/tests", []),
@@ -90,6 +116,49 @@ def test_make_test_refuses_specs_that_it_cannot_run(
     monkeypatch.setenv("TESTS", tests)
     with pytest.raises(ValueError, match=message):
         ci_image_run.selected_command("test")
+
+
+def test_browser_rerun_selects_only_the_failed_variant(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setattr(ci_image_dev, "TEMP_ROOT", tmp_path)
+    monkeypatch.setattr(ci_image, "ROOT", tmp_path)
+    monkeypatch.setattr(ci_image, "git_mounts", lambda _: [])
+    monkeypatch.setattr(ci_image, "locked_packages", lambda *_: tmp_path)
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web/tests").mkdir()
+    (tmp_path / "web/tests/english-ui.spec.ts").touch()
+
+    def browser(argv):
+        variable = next(
+            arg for arg in argv if arg.startswith("MAKE_TEST_REPORT=")
+        )
+        env = {**os.environ, "MAKE_TEST_REPORT": variable.split("=", 1)[1]}
+        subprocess.run(
+            ["node", FIXTURES / "failed_browser_run.ts"],
+            cwd=ROOT / "web",
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+        return 1
+
+    monkeypatch.setattr(ci_image_run.subprocess, "call", browser)
+    assert (
+        ci_image_run.run(["bash", ci_image_run.WEB_SPEC], tmp_path, IMAGE) == 1
+    )
+    retry, summary = capsys.readouterr().out.splitlines()
+    assert summary == "Skipped: 1 (1 fixture disabled)"
+    (tmp_path / "Makefile").write_text("test:\n\t@printenv TESTS\n")
+    value = subprocess.check_output(
+        ["bash", "-c", retry], cwd=tmp_path, text=True
+    )
+    monkeypatch.setenv("TESTS", value)
+    command = ci_image_run.selected_command("test")
+    assert command[-2:] == [
+        "tests/english-ui.spec.ts:175",
+        r"--grep=^(browser english-ui\.spec\.ts light \[a b\])$",
+    ]
 
 
 def test_pictures_are_copied_with_their_folders(tmp_path, monkeypatch):

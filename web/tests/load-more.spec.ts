@@ -333,7 +333,7 @@ test("a failed stopped edit does not invite another question", async ({
 
 test("stopping Load more never repeats the first answer", async ({ page }) => {
   const list = await showResults(page, "en", 10, 10, false);
-  const live = list.locator(".overview [aria-live]");
+  const live = list.locator(".overview > [aria-live]");
   await expect(live).toHaveText("AI summary is ready.");
   const load = list.getByRole("button", { name: labels.en.load });
   await expect(load).toBeEnabled();
@@ -370,7 +370,7 @@ for (const action of ["stop", "fail"]) {
       await page.getByRole("button", { name: "Stop waiting" }).click();
     await expect(offer).toBeEnabled();
     await offer.press("Enter");
-    await expect(list.locator(".overview [aria-live]")).not.toBeEmpty();
+    await expect(list.locator(".overview > [aria-live]")).not.toBeEmpty();
     await expect(page.locator(".turn-announcement")).toBeEmpty();
   });
 }

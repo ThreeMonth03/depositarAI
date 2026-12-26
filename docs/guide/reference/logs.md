@@ -7,9 +7,10 @@ in [Visitor data](../operations/visitor-data.md).
 
 ## Follow one request
 
-Every reply has the header `X-Request-ID`, and a failed search shows its first 12 characters. The
-entry, the website server and the search API write the same ID into their lines, so you can put one
-search together from all of them. A refusal at the entry leaves a line only there. On a site with k3s,
+An HTTP error can show the first 12 characters of `X-Request-ID`. For a refusal or an empty
+list, copy the header from the response in the browser's **Network** tab. Start with
+`request_id`. If the gateway or website proxy gives an `upstream_request_id`, follow both.
+Routine gateway lines may be absent from Loki. On a site with k3s,
 [Follow one request](../operations/alarms.md#follow-one-request) has the commands.
 
 Each program writes these kinds of lines:
@@ -23,19 +24,20 @@ A separate record exists only if a visitor agrees to it: a
 
 ## Request lines
 
-Each request line has `event`, `route`, `status`, `duration_ms` and `request_id`. One request
-can have several lines. `request` comes at the end of each request, and the others only
-if something special happened:
+The website and API give `event`, `route`, `status`, `duration_ms` and `request_id`.
+A request can have several lines. The last is `request`. Other lines may carry
+`source`, a network tag. In a [search event](#search-events), `source` names the writer.
 
 | `event` | Meaning |
 | --- | --- |
+| `source` | Network tag on an exceptional request line. For search events it names the writer. |
 | `request` | The request is done. |
 | `queue` | A search had to wait. |
 | `busy` | There was no place left, and the reply is 429. |
-| `degraded` | The search became a [plain search](limits.md#when-many-people-search). |
+| `degraded` | The website returned a [plain search](limits.md#when-many-people-search). Count completed fallbacks on `turn` as below. |
 | `rate_limit` | A visitor or a network already had a search in the line. |
-| `quota` | The conversation reached its turn limit. |
-| `session_capacity` | The store has no place for another open conversation. |
+| `quota` | On `web`, the conversation reached its turn limit. At `public-entry`, check the visitor, network and site quotas. Their default window is one hour. |
+| `session_capacity` | The store refused a new search or an extension for lack of space. |
 | `cancel` | The visitor left before the reply. |
 | `redis_health` | The store of the conversations was checked or isn't reachable. |
 | `upstream_503` | The website server received a 503 from the search API without an `X-Request-ID` header. |
@@ -47,11 +49,8 @@ the puzzle for the browser ended. `deny` means that the entry refused the reques
 `unavailable` that the program behind it didn't answer. If the connection ended before a
 reply, `status` is empty.
 
-In a request line, `source` is a code for the network of the visitor, and groups its
-lines. It is no address, but a value that is made with a random key. The key exists only
-in memory and changes after a day at the latest, and each program has its own. So the
-code helps only within one day and one program. In a [search event](#search-events), a
-field with the same name means something else: which program wrote the line.
+The network tag uses a random key in memory. Each program has its own key and changes
+it within a day. Compare tags only within that program and that period.
 
 If a program stops with an error, a line has `exception` with the kind of the error.
 The code is in [request_audit.py].
@@ -100,8 +99,7 @@ here without some of its fields:
 }
 ```
 
-In a search event, `source` names the program that wrote it. The website server writes `bff`
-(backend for frontend), and the search API writes `api`. With events enabled,
+With events enabled,
 each program writes a `turn` for the searches it handles. A request refused before
 that point can give `turn_refused` with the HTTP status and reason, without the question. Only the website server knows what the visitor
 did afterwards, and writes `result_click` and `feedback`.
@@ -110,6 +108,7 @@ did afterwards, and writes `result_click` and `feedback`.
 
 | Field | Meaning |
 | --- | --- |
+| `source` | Writer of this event. `api` is the search API and `bff` the website server. |
 | `session_id`, `turn_version` | The conversation, and the number of the answer in it. Nobody can open the conversation with this ID. |
 | `input_kind` | `text`, or `condition_edit` for a change in the condition bar |
 | `question_analysis` | The question, masked |
@@ -125,8 +124,10 @@ did afterwards, and writes `result_click` and `feedback`.
 | `relevant_count` | How many of them [count as relevant](results.md#what-counts-as-relevant) |
 | `timing_ms`, `duration_ms` | Milliseconds for [each step](limits.md#where-the-time-goes), and for the whole request |
 
-If `scope_verdict` isn't `search` but `status` is `ok`, the answer model or the visitor
-has turned a refusal into a search.
+For a possible reversal, look for an API text turn with `scope_verdict` set to
+`out_of_scope` or `unsafe`, `status=ok` and `has_search=true`. Check `second_opinion`,
+`scope_override` and the plan.
+A null verdict gives no evidence of a refusal. A condition edit can succeed without one.
 
 ### One plan or two
 
@@ -201,13 +202,14 @@ The code is in [app_events.py].
 ## Count with them
 
 - **Searches of visitors:** count `source=bff` turns with `has_search=true`.
-  Grafana splits them into `text`, `condition_edit` and `plain` for a
-  degraded reply. A plain reply counts once, even after a condition change.
+  For completed fallbacks, also require `status=degraded`. A `conversation_degraded`
+  line records an attempt before the API knows if it can run the search.
+  Grafana groups searches as `text`, `condition_edit` or `plain`.
   For older lines without the flag, Grafana counts `scope_outcome=search`,
   successful condition edits and degraded replies. The quality shares
   use only searches with a measured `relevant_count` and exclude samples
   from before the collector added `search_kind`.
-- **One search in both programs:** join the lines by `request_id`.
+- **One search in both programs:** join by `request_id` and follow any `upstream_request_id`.
 - **Clicks and ratings of an answer:** join by `session_id` and `turn_version`.
 - **Ratings:** only the last one counts. So add one for each `action`, and take one away
   for each `previous_action`.

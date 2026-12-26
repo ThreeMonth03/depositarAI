@@ -33,7 +33,7 @@ from depositarai.api.shared.stages import current_trace, stage_status
 from depositarai.catalog.query import AREA_RESERVE
 
 LOGGER = logging.getLogger(__name__)
-Recall = Mapping[str, list[tuple[str, float]]]
+HitsByQuery = Mapping[str, list[tuple[str, float]]]
 BRANCHES = ("lexical", "vector")
 _RRF_K = 61  # The RRF constant 60 plus one for zero-based ranks.
 # Leave deadline headroom for required recall and fusion.
@@ -152,7 +152,7 @@ def _optional_vector(
 
 
 def _vector_result(
-    future: Future[Recall | None] | None, deadline: CallDeadline
+    future: Future[HitsByQuery | None] | None, deadline: CallDeadline
 ):
     if future is None:
         return None
@@ -297,8 +297,8 @@ def _fuse_recall(
     client: "IndexClient",
     queries: Sequence[str],
     conditions: Mapping[str, Any],
-    lexical: Recall,
-    vector: Recall | None,
+    lexical: HitsByQuery,
+    vector: HitsByQuery | None,
     top_k: int,
 ):
     # Keep the same tie order when both branches succeed. Failed vector

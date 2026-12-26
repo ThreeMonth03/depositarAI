@@ -479,17 +479,14 @@ def comparison_entities(text: str):
         if not (has_cue or match["degree"]):
             continue
         names = match["left"], match["right"]
-        if _topic_key(names[0]) != _topic_key(names[1]) and not any(
+        keys = {re.sub(r"[\s的]", "", literal_text(name)) for name in names}
+        if len(keys) == 2 and not any(
             _COMPARISON_GENERIC_NAMES.fullmatch(name)
             or _COMPARISON_CUE.search(name)
             for name in names
         ):
             return names
     return ()
-
-
-def _comparison_name_key(text: str):
-    return " ".join(literal_text(text).split())
 
 
 def _short_comparison_name(name: str):
@@ -501,7 +498,7 @@ def _short_comparison_name(name: str):
 
 
 def _comparison_name_forms(names: Sequence[str], allow_short_names: bool):
-    full = {name: _comparison_name_key(name) for name in names}
+    full = {name: literal_text(name) for name in names}
     yield from sorted(full.items(), key=lambda item: -len(item[1]))
     if allow_short_names:
         aliases = {name: _short_comparison_name(full[name]) for name in names}
@@ -517,7 +514,7 @@ def matched_comparison_entities(
     names: Sequence[str], text: str, *, allow_short_names: bool = False
 ):
     """Match each name on its own span, preferring full names to aliases."""
-    remaining = _comparison_name_key(text)
+    remaining = literal_text(text)
     matched = set()
     for name, form in _comparison_name_forms(names, allow_short_names):
         if name in matched:
@@ -551,11 +548,16 @@ def requests_file_rows(text: str):
     )
 
 
+def without_number_question(text: str):
+    """Leave the words that say what the number is about."""
+    return re.sub(_NUMBER_QUESTION, " ", text, flags=re.IGNORECASE)
+
+
 def needs_file_rows(text: str):
     """Recognize what only the rows of a file can answer, not its text."""
     text = _without_quoted_text(_normalized(text))
     if not re.search(_AGGREGATE, text):
-        text = re.sub(_NUMBER_QUESTION, " ", text, flags=re.IGNORECASE)
+        text = without_number_question(text)
     return (
         requests_file_rows(text)
         or asks_direct_value(text)
@@ -659,12 +661,6 @@ def is_value_question(text: str):
     """Whether a message asks for a value and not for datasets."""
     text = _normalized(text)
     return bool(_VALUE_QUESTION.search(text) or comparison_entities(text))
-
-
-def _topic_key(text: str):
-    return (
-        re.sub(r"[\s的]", "", _normalized(text)).replace("臺", "台").casefold()
-    )
 
 
 _CATALOG_USE = re.compile(

@@ -13,7 +13,7 @@ deleted, and what you must do yourself:
 
 | Data | Where | How long |
 | --- | --- | --- |
-| A conversation: the questions, the conditions and the results | Session Redis. If the visitor shares the search with us, the memory of the website server instead. | 30 minutes from its start, and about one hour longer in the file on the disk |
+| A conversation: the questions, the conditions and the results | Session Redis. If the visitor shares the search with us, the memory of the website server instead. | 30 minutes plus up to five extensions of 30 minutes each, and about one hour longer on disk |
 | How often a visitor or a network has searched | Quota Redis | Until the counter ends, and about one hour longer in the file on the disk |
 | The browser check, with the network address and the start of the browser's name | Memory of the program that checks (Anubis), never on the disk | At most 35 minutes |
 | One event for each search from the website server, and one from the search API. One for each AI summary, click and rating. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted within two days. The one that is still being written stays until it is full, or until the Pod is replaced. |
@@ -24,7 +24,7 @@ deleted, and what you must do yourself:
 | A search that the visitor [shares with us](#let-visitors-share-a-search) | A folder of its own | 7 days |
 | Counts without persons: searches, errors, times, countries | Monitoring (Prometheus) | 13 months (395 days) |
 
-The search API also keeps translations and scores in its memory until the conversation ends. What
+The search API also keeps translations and scores in memory for a while. What
 the browser of a visitor keeps is on the privacy page of the site, and only the visitor can delete
 that. Leave the slow log and the audit log of OpenSearch off, because they would write down
 searches too.
@@ -124,8 +124,8 @@ sudo find /var/log/pods -path "/var/log/pods/${SITE_NAMESPACE:?}_*" \
    timer covers more namespaces, run the command for each of them.
 
 For the monitoring, first see in which folders its volumes are. Set `qa_volume` to the folder of the
-claim that ends with `-qa-0`, and `access_volume` to that of `-access-0`. The other two commands
-must print nothing:
+question log claim ending in `-qa-0`, and `access_volume` to that of `-access-0`.
+The last two commands must print nothing:
 
 ```sh
 kubectl get pv --output \
@@ -177,34 +177,33 @@ that the entry refused or found unusual.
     and a message about distress has no line at all. If nothing fits, go on with [your
     answer](#answer-the-person).
 
-2. **Find the whole conversation.** So far, you have only one part of it. A conversation lasts at
-    most 30 minutes, so set the time anew: from one hour before this question to one hour after it.
-    This shows all its searches, AI summaries, clicks and ratings:
+2. **Confirm which questions to delete.** Ask whether the person means one answer or the whole
+    conversation. A conversation lasts at most three hours. In both stores, set the time from three
+    hours before the question to three hours after it. Find the conversation in **Questions and
+    feedback**:
 
     ```text
     {job=~".+"} |= "<session_id>"
     ```
 
-    Copy each `request_id`, and join all of them with `|`. Look for this list in **Questions and
-    feedback** and then in **Access and abuse**:
+    For the whole conversation, start your list with its `session_id` and all its `request_id` values.
+    For one answer, take only the request IDs of that `turn_version`, including its summaries, clicks
+    and ratings. Leave out the session ID, because it would match the other answers too.
+
+    Join the full IDs with `|`. Search both **Questions and feedback** and **Access and abuse**:
 
     ```text
-    {job=~".+"} |~ "<session_id>|<request_id>|<request_id>"
+    {job=~".+"} |~ "<request_id>|<request_id>"
     ```
 
-    If a line also has an `upstream_request_id` that isn't in your list, add it, because it is
-    another ID of the same request. Look again until nothing new comes. Then write down how many
-    lines each of the two shows.
+    Follow both `request_id` and `upstream_request_id`. Routine gateway lines may survive only
+    in the Pod logs. Before deleting anything, check the files in step 3 below. Repeat both searches
+    and the file check with each new ID until the list stops growing. Record the count in each store
+    for the final list, including zero. Use **Instant** at the end of these six hours to count all
+    matches, even if Explore shows only the first lines:
 
-    If you have a copy of the lines on your computer, this finds the other ID for you. `lines` is
-    the copy, and `known` an ID that you have. [Delete the copy](#delete-it) at the end:
-
-    ```sh
-    jq -r --arg id "${known:?}" '
-      select(.request_id == $id or .upstream_request_id == $id)
-      | select(.upstream_request_id != null and .upstream_request_id != "")
-      | [.request_id, .upstream_request_id] | @tsv
-    ' "${lines:?}"
+    ```text
+    sum(count_over_time({job=~".+"} |~ "<request_id>|<request_id>" [6h])) or vector(0)
     ```
 
 ### Decide
@@ -216,8 +215,8 @@ the other one was about.
 
 ### Delete it
 
-1. **Wait until the conversation has ended everywhere.** The site itself keeps it for 30 minutes from
-    its start, and the files of Redis for up to an hour longer. Look at these files as in step 3 of
+1. **Wait until the conversation has ended everywhere.** Allow up to three hours
+    from its start, and up to an hour longer for the files of Redis. Look at these files as in step 3 of
     [After a time offline](#after-a-time-offline). All of them must be newer than the end of the
     conversation.
 
@@ -235,19 +234,49 @@ the other one was about.
 
 3. **Delete the log files on the host,** because the collector can read them again when it restarts.
     Set the [names in the commands](../operations.md#names-in-the-commands), and `ids` to the list
-    from above, with complete IDs only. This prints each file that has one of them:
+    from above, with complete IDs only. Before deletion, this lists every matching file:
 
     ```bash
     valid='^([0-9a-f]{32}|[0-9a-f]{64})(\|([0-9a-f]{32}|[0-9a-f]{64}))*$'
+    join='/^[^ ]+ (stdout|stderr) [PF] / {
+        stream = $2; flag = $3
+        sub(/^[^ ]+ (stdout|stderr) [PF] /, "")
+        part[stream] = part[stream] $0
+        if (flag == "P") next
+        $0 = part[stream]; delete part[stream]
+      }
+      { print }'
     [[ $ids =~ $valid ]] || echo "Correct ids first. One of them isn't complete."
     [[ $ids =~ $valid ]] &&
       sudo find /var/log/pods -path "/var/log/pods/${SITE_NAMESPACE:?}_*" -type f \
-        -exec sh -c 'ids=$1; shift; zgrep -lE -- "$ids" "$@" || test "$?" = 1' sh "$ids" {} +
+        -exec bash -o pipefail -c '
+          ids=$1; join=$2; shift 2
+          for file; do
+            gzip -cdf -- "$file" | awk "$join" |
+              awk -v ids="$ids" -v file="$file" \
+                "\$0 ~ ids {found=1} END {if (found) print file}" || exit 1
+          done
+        ' bash "$ids" "$join" {} +
     ```
 
-    Delete a file with `.log.` in its name. A file that ends with `.log` is still in use, and its
-    path names the Pod. [Restart this part](release-by-hand.md#restart-one-part), or wait for the
-    next release. **Go on only if** the command prints nothing.
+    Keep this shell open. For each path, set `file` to that name. Both commands use
+    `join` to put the parts of each Pod log entry together. This shows the pairs of IDs:
+
+    ```bash
+    set -o pipefail
+    sudo gzip -cdf -- "${file:?}" |
+      awk "$join" |
+      jq -Rr --arg ids "${ids:?}" 'fromjson?
+        | select(.upstream_request_id != null and .upstream_request_id != "")
+        | select([.request_id, .upstream_request_id]
+          | any(strings | test("^(" + $ids + ")$")))
+        | [.request_id, .upstream_request_id] | @tsv'
+    ```
+
+    Check what else each file contains before removing it. A file with `.log.` in its name is
+    closed. For a file ending in `.log`, [restart the part](release-by-hand.md#restart-one-part)
+    or wait for the next release. Check the new paths too. Go on only when the file search succeeds
+    and prints nothing.
 
 4. **Look at the machine in front,** if there is one. Its proxy logs the requests with their IDs, but
     without a question. Set `ids` there too, and `container` to each container of the proxy in turn,
@@ -259,7 +288,7 @@ the other one was about.
     docker logs "${container:?}" 2>&1 | awk -v ids="${ids:?}" '$0 ~ ids {n++} END {print n+0}'
     ```
 
-    If a stopped container has some, remove it with `docker rm "$container"` when you don't need it
+    Require zero for every container. If a stopped container has some, remove it with `docker rm "$container"` when you don't need it
     any more to go back. A running one loses its oldest lines by itself when its three files are
     full. If you can't wait for that, [set up the machine
     again](machine-in-front.md#set-up-the-machine) and then remove the old container.
@@ -276,30 +305,48 @@ the other one was about.
     kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-access" 3101:3100
     ```
 
-    In a third terminal, set `ids` again, and set `from_utc` and `to_utc` to the two hours around
+    In a third terminal, set `ids` again, and set `from_utc` and `to_utc` to the six hours around
     the question, for example `2027-01-20T08:00:00Z`. This must print `204` twice:
 
     ```bash
-    for port in 3100 3101; do
-      curl --silent --show-error --fail --output /dev/null --write-out '%{http_code}\n' \
-        --request POST --get "http://127.0.0.1:$port/loki/api/v1/delete" \
-        --data-urlencode "query={job=~\".+\"} |~ \"${ids:?}\"" \
-        --data-urlencode "start=${from_utc:?}" --data-urlencode "end=${to_utc:?}" || break
-    done
+    (
+      for port in 3100 3101; do
+        curl --silent --show-error --fail --output /dev/null --write-out '%{http_code}\n' \
+          --request POST --get "http://127.0.0.1:$port/loki/api/v1/delete" \
+          --data-urlencode "query={job=~\".+\"} |~ \"${ids:?}\"" \
+          --data-urlencode "start=${from_utc:?}" \
+          --data-urlencode "end=${to_utc:?}" || exit 1
+      done
+    )
     ```
 
-    After five minutes, the search for the whole list must show nothing any more in Grafana, in
-    neither of the two. Loki deletes the lines from the disk about one day later. Set `port` to 3100
-    and then to 3101. This prints `processed` when it is done:
+    After five minutes, repeat the two searches in Grafana with the same IDs and times.
+    Both counts must be zero. About a day later, set `ids`, `from_utc` and `to_utc` to the same values.
+    Check that both stores have carried out this deletion. This must print `processed` twice:
 
-    ```sh
-    curl --silent --show-error --fail --max-time 20 --max-filesize 1048576 \
-      "http://127.0.0.1:$port/loki/api/v1/delete" |
-      jq -e 'length > 0 and all(.[]; .status == "processed")' > /dev/null && echo processed
+    ```bash
+    (
+      set -o pipefail
+      query="{job=~\".+\"} |~ \"${ids:?}\""
+      start=$(date -u -d "${from_utc:?}" +%s) || exit 1
+      end=$(date -u -d "${to_utc:?}" +%s) || exit 1
+      for port in 3100 3101; do
+        curl --silent --show-error --fail --max-time 20 \
+          --max-filesize 1048576 \
+          "http://127.0.0.1:$port/loki/api/v1/delete" |
+          jq -e -s --arg query "$query" --argjson start "$start" \
+            --argjson stop "$end" '
+              length == 1 and (.[0] | map(select(.query == $query and
+                .start_time == $start and .end_time == $stop))
+                | length > 0 and all(.status == "processed"))' \
+            > /dev/null || exit 1
+        echo processed
+      done
+    )
     ```
 
     Then Loki writes how many lines there were. `deleted_lines` must be the numbers that you wrote
-    down:
+    down. Lines with another number belong to other deletions of these two days:
 
     ```bash
     for layer in qa access; do
@@ -331,7 +378,7 @@ what they don't:
 - **What was asked, and when.** You can find a question by its words, with its time, its conditions,
   its results and the clicks. Telephone numbers, e-mail addresses and identity numbers in it are
   masked, unless your site also keeps the question in full. All searches of one conversation belong
-  together, but a conversation lasts at most 30 minutes.
+  together for up to three hours.
 - **Not who it was.** There is no account and no name. Two conversations of one person aren't
   connected.
 - **Perhaps the network address.** By default, no log of the site has it. Only if
@@ -430,8 +477,8 @@ asks for it.
    type it into a command. People who want something deleted write to `operator.email`.
 3. Install `depositarai-trace-expiry.service.example` and its timer from `deploy/systemd`, for the
    user of the website server. `--root` is the folder `records`.
-4. Test the timer: put a made-up record that has ended and one that hasn't into the folder, and
-   start the service. **Go on only if** exactly the first one is gone. Then delete the other one.
+4. Test the hourly timer. Put a made-up record that has ended and one that hasn't into the folder.
+   After the next run, **go on only if** exactly the first one is gone. Then delete the other one.
 5. [Release](release.md#the-steps) with `sharedSearches.deletionTimerVerified=true` and `sharedSearches.enabled=true`. Share a
    search yourself, and look for its file in the folder. It must have the mode 0600.
 
@@ -458,9 +505,12 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
    such as `dump.rdb` or a copy from a move.
 3. **Monitoring.** [Install its
    chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
-   with `questionLogs.retentionDays=1` and `access.retentionDays=1`, and make a test event. Two days later,
-   Loki must not find it any more, the log of its compactor must say that it deletes, and the counts
-   in Prometheus must still be there. Then set the real times.
+   with four [local volumes](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#local-volumes-on-one-node)
+   or other bounded storage. Set `questionLogs.retentionDays=1` and `access.retentionDays=1`.
+   Search for a made-up topic and save the `X-Request-ID` and time. In Grafana, find that ID in
+   **Questions and feedback**. For a public entry, also record a test refusal in **Access and abuse**.
+   Two days later, search the same time range for each ID. Both searches must be empty. Check each
+   compactor's log for deletion and Prometheus for the counts. Then set the real times.
 4. **Shared searches,** if visitors may share them: the test in step 4 of [the section
    above](#let-visitors-share-a-search).
 5. **The machine in front,** if there is one. Its proxy starts only if its own log is limited too.

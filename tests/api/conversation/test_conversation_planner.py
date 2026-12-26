@@ -286,6 +286,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
             patch(SHOWN_RECORDS, return_value=shown),
             patch.object(self.backend, "call", answer),
         ):
+            fields.setdefault(
+                "previous_dataset_ids", [record.dataset_id for record in shown]
+            )
             reply = self.send(query=query, state=state, **fields)
         self.assertEqual([], left)
         return reply.json(), [
@@ -702,7 +705,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     "topic": title,
                     "roles": {"CSV": "only"},
                 }
-                reply = self.send(query="只要 CSV", state=state.model_dump())
+                reply = self.send(
+                    query="只要 CSV",
+                    state=state.model_dump(),
+                    previous_dataset_ids=[IDS[0]],
+                )
                 value = reply.json()
                 self.assertEqual("ok", value["status"])
                 self.assertEqual("水鳥", value["state"]["topic"])
@@ -777,11 +784,16 @@ class PlanningBoundaryTests(unittest.TestCase):
     def scripted_turn(self, query, *plans):
         from .test_catalog_counts import in_memory
 
-        request = TurnRequest(query=query, context=CLOCK, state=WATERBIRDS)
         shown = [
             ShownRecord(rank=1, dataset_id=IDS[0], title=CENSUS),
             ShownRecord(rank=2, dataset_id=IDS[1], title="水鳥"),
         ]
+        request = TurnRequest(
+            query=query,
+            context=CLOCK,
+            state=WATERBIRDS,
+            previous_dataset_ids=[record.dataset_id for record in shown],
+        )
         call, left = self.backend.call, list(plans)
 
         async def answer(operation, payload, timeout):

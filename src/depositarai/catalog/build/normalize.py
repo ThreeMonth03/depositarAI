@@ -13,6 +13,7 @@ from depositarai.catalog.metadata import (
     STRING_LIMITS,
     _clean_text,
     _increment,
+    _shorten,
     _unique_names,
     join_cjk_file_text,
 )
@@ -52,8 +53,7 @@ def _bound_fess_text(
 ) -> str:
     limit = STRING_LIMITS[limit_name]
     if clipped or len(value) > limit:
-        marker = "...[truncated]"
-        value = value[: limit - len(marker)] + marker
+        value = _shorten(value, limit_name)
         _increment(counters, counter_name)
     return value
 

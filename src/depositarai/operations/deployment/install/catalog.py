@@ -30,6 +30,7 @@ from depositarai.operations.catalog import (
 )
 from depositarai.operations.catalog.chunks import embedding_identity
 from depositarai.operations.catalog.transport import OpenSearchClient
+from depositarai.operations.deployment.release import refresh_binding
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.metadata_sync.options import SyncPolicy
 from depositarai.operations.metadata_sync.storage import CatalogTarget
@@ -55,6 +56,7 @@ def download(folder: Path, revision: str, embedding_manifest: str):
     source = {"site": site, "recipe": RECIPE_VERSION}
     record = read(folder, RECORD)
     if record and source.items() <= record.items():
+        refresh_binding.require_embedding(record, embedding_manifest)
         return record
     _check_public_names()
     print("Copying the metadata of all datasets.", flush=True)

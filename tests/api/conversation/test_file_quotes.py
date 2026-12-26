@@ -14,8 +14,12 @@ from depositarai.api.conversation import file_quotes
 from depositarai.api.conversation.context import TURN_DEADLINE_S
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.public_replies import MESSAGES
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.turn_replies import (
+    TRACE_ONLY,
+    TurnResponse,
+)
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
+from depositarai.api.retrieval import index, pipeline
 from depositarai.api.retrieval.metadata import NO_LICENCE
 from depositarai.api.shared.backend_contract import (
     BackendBusy,
@@ -23,8 +27,15 @@ from depositarai.api.shared.backend_contract import (
     BackendTimeout,
 )
 from depositarai.api.shared.config import Settings
+from depositarai.operations.catalog import verify_projection
 from depositarai.reranker.contract import rank_scores
-from tests.catalog.test_verify_projection import make_bundle
+from depositarai.website_backend.public_reply import browser_turn
+from tests.catalog.test_verify_projection import (
+    INDEX,
+    ProjectionClient,
+    make_bundle,
+    shards,
+)
 from tests.support.answer_model import answering
 from tests.support.dataset_fixtures import ConversationFixture
 
@@ -169,6 +180,132 @@ def operations(backend: ConversationFixture):
     return [operation for operation, *_ in backend.calls]
 
 
+def search_projection(
+    root: Path, bundle, term: str, monkeypatch: pytest.MonkeyPatch
+):
+    projection = ProjectionClient(bundle)
+    verify_projection.verify_vectors(projection, bundle, INDEX)
+    (path,) = (root / "bundles").glob("sha256-*")
+    settings = Settings("a" * 40, bundle.manifest_sha256, path, path / "key")
+
+    def search(_client, body):
+        # Only the lexical transport is simulated. Match the actual field
+        # and query sent to the index, against the verified native chunks.
+        match = body["query"]["bool"]["must"][0]["multi_match"]
+        assert "content" in match["fields"]
+        hits = [
+            {**row, "_score": 1.0}
+            for row in projection.rows
+            if any(
+                match["query"] in part for part in row["_source"]["content"]
+            )
+        ]
+        return {
+            "timed_out": False,
+            "_shards": shards(),
+            "hits": {"hits": hits},
+        }
+
+    def bind(client, bundle, excluded):
+        client.bundle, client.by_id = bundle, bundle.by_id
+        client.binding, client.excluded = {"index": INDEX}, excluded
+
+    monkeypatch.setattr(index.IndexClient, "__init__", bind)
+    monkeypatch.setattr(index.IndexClient, "_search", search)
+    monkeypatch.setattr(pipeline, "_start_vector", lambda *_: None)
+    backend = ConversationFixture()
+    backend.retrieve.side_effect = index.retrieve_from_index
+    backend.retrieval_settings = settings
+    backend.plan = {"kind": "new_search", "topic": term}
+    engine = ConversationEngine(settings, backend)
+    result = asyncio.run(engine.turn(TurnRequest(query=term), "test"))
+    assert result.status == "ok"
+    return engine, backend, result
+
+
+def public_file_reply(engine, backend, hit, term: str):
+    backend.plan = {"kind": "record_question", "record": 1}
+    backend.catalog_answer["status"] = "needs_file_contents"
+    backend.file_quotes = pick(term)
+    request = TurnRequest(
+        query=f"How does the first dataset use a {term}?",
+        state=hit.state,
+        previous_dataset_ids=[card.dataset_id for card in hit.search.cards],
+    )
+    answer = asyncio.run(engine.turn(request, "test"))
+    return browser_turn(
+        {
+            "version": 2,
+            "result": answer.model_dump(exclude=TRACE_ONLY),
+            "context_used": {
+                "reference_date": "2026-01-02",
+                "timezone": "UTC",
+            },
+        },
+        engine.settings.key_file,
+        current=True,
+    )["result"]
+
+
+def test_a_pdf_hit_links_its_passage_only_in_the_catalog_that_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
+    term = "fluorometer"
+    sentence = "A fluorometer measured the concentration of chlorophyll."
+    text = "The field team recorded the weather at each site. " * 10 + sentence
+    pdf = entry("dataset-1", 2, "methods.pdf", "PDF", text)
+    other = entry("dataset-1", 1, "sites.pdf", "PDF", "Locations")
+    root = tmp_path / "first"
+    root.mkdir()
+    bundle = make_bundle(root, count=2, resource_context={PONDS: [other, pdf]})
+    engine, backend, hit = search_projection(root, bundle, term, monkeypatch)
+    (card,) = hit.search.cards
+    assert card.dataset_id == PONDS
+    assert term not in card.model_dump_json()
+    assert len(card.resource_context[1].excerpt) == 320
+    reply = public_file_reply(engine, backend, hit, term)
+    assert reply["status"] == "ok"
+    (offered,) = [
+        p for op, p, _ in backend.calls if op == file_quotes.OPERATION
+    ]
+    (passage,) = [p for p in offered["passages"] if term in p["text"]]
+    assert sentence in passage["text"]
+    (quote,) = reply["quotes"]
+    assert quote["dataset_id"] == PONDS
+    assert quote["text"] == passage["text"]
+    assert quote["text"] in text
+    assert quote["file"] == {
+        "format": "PDF",
+        "name": "methods.pdf",
+        "url": pdf["context"]["url"],
+    }
+
+    # The file still exists, but the next extraction yielded no text.
+    root = tmp_path / "next"
+    root.mkdir()
+    context = pdf["context"]
+    resource = {
+        "id": context["resource_id"],
+        "name": context["name"],
+        "format": "PDF",
+        "url": context["url"],
+    }
+    bundle = make_bundle(
+        root, count=2, overrides={1: {"resources": [resource]}}
+    )
+    engine, backend, fresh = search_projection(root, bundle, term, monkeypatch)
+    assert fresh.search.cards == []
+    # Even a question carrying the earlier hit must use the new binding.
+    reply = public_file_reply(engine, backend, hit, term)
+    assert reply["status"] == "rejected"
+    assert not reply.get("quotes")
+    assert sentence not in str(reply)
+    assert file_quotes.OPERATION not in operations(backend)
+
+
 def test_an_answer_quotes_the_file_word_for_word(
     ask: Callable[..., TurnResponse],
 ):
@@ -276,6 +413,7 @@ def test_a_text_without_the_answer_is_not_quoted(
     assert reply.message == (
         "在《埤塘調查》的檔案裡，我們讀過的部分找不到答案。每個檔案只讀了開頭，"
         "本站也不會查詢或計算數值。想確定請開啟檔案。"
+        "\n查過的檔案：2 個（共 2 個）。"
     )
     assert [file.format for file in reply.catalog_sources] == ["CSV", "PDF"]
     reply = ask("Does the first dataset mention otters?", NOTHING)
@@ -308,6 +446,38 @@ def test_a_question_about_no_dataset_reads_all_of_them(
         "在這些資料集的檔案裡，我們讀過的部分找不到"
     )
     assert reply.catalog_sources == []
+    assert "《埤塘調查》" in reply.message
+    assert "查過的檔案：2 個（共 2 個）。" in reply.message
+    assert "《蝙蝠調查》" in reply.message
+    assert "查過的檔案：1 個（共 1 個）。" in reply.message
+    assert "步道調查" not in reply.message
+
+
+def test_only_distinct_files_sent_to_the_model_count(
+    ask: Callable[..., TurnResponse],
+    ask_with: Callable[..., tuple[TurnResponse, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def rank(payload: dict[str, Any]):
+        return rank_scores(
+            [float("埤塘報告" in text) for text in payload["passages"]]
+        )
+
+    monkeypatch.setattr(file_quotes, "MAX_PASSAGES", 2)
+    reply, offered = ask_with(
+        rank,
+        question="Does the first dataset mention otters?",
+        choice=NOTHING,
+        datasets=[PONDS],
+    )
+    assert len(offered) == 2
+    assert "Files we looked in: 1 of 2." in reply.message
+    assert len(reply.catalog_sources) == 1
+
+    monkeypatch.setattr(file_quotes, "MAX_PASSAGES", 1)
+    reply = ask(QUESTION, NOTHING, status="partial")
+    assert reply.message.endswith("查過的檔案：1 個（共 2 個）。")
+    assert "搜尋了" not in ask(QUESTION, pick("溫度計")).message
 
 
 def test_a_question_about_the_files_changes_no_search(
@@ -395,13 +565,14 @@ def test_an_unusable_choice_keeps_the_present_answer(
         (
             QUESTION,
             "目錄資料不足以確認所問細節",
-            "\n檔案裡我們讀過的部分也找不到答案。",
+            "\n檔案裡我們讀過的部分也找不到答案。"
+            "\n查過的檔案：2 個（共 2 個）。",
         ),
         (
             "Does the first dataset mention otters?",
             "The catalog has limited evidence",
             "\nWe found no answer in the parts of its files that we have read "
-            "either.",
+            "either.\nFiles we looked in: 2 of 2.",
         ),
     ],
 )

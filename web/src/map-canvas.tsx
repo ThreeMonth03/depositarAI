@@ -6,12 +6,13 @@ import { useEffect, useImperativeHandle, useRef } from "react";
 import basemapURL from "./assets/basemap.json.gz?url";
 import { initialMap, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
-import { areas, regions } from "./map-area";
+import { areas, boxKey, MAX_BOX_DEGREES, regions } from "./map-area";
 
 import "leaflet/dist/leaflet.css";
 
 const world = L.latLngBounds([-90, -180], [90, 180]);
 const taiwan = L.latLngBounds([21.8, 117.9], [26.4, 122.1]);
+const largestBox = L.latLngBounds([0, 0], [MAX_BOX_DEGREES, MAX_BOX_DEGREES]);
 const reducedMotion = "(prefers-reduced-motion: reduce)";
 const panOffsets: Partial<Record<string, [number, number]>> = {
   ArrowLeft: [-80, 0],
@@ -55,6 +56,28 @@ function fromLeaflet(bounds: L.LatLngBounds): Bounds {
 function mapBounds(bounds: Bounds): L.LatLngBounds {
   const [west, south, east, north] = bounds;
   return L.latLngBounds([south, west], [north, east]);
+}
+
+function fitFirstView(map: L.Map, bounds: L.LatLngBounds) {
+  // A wide catalog needs its own overview. Start close enough to use
+  // the visible box only when the catalog itself fits the search limit.
+  if (
+    bounds.getEast() - bounds.getWest() > MAX_BOX_DEGREES ||
+    bounds.getNorth() - bounds.getSouth() > MAX_BOX_DEGREES
+  ) {
+    map.fitBounds(bounds, { animate: false });
+    return;
+  }
+  // Fit the catalog when possible. "Inside" keeps the longer side of
+  // the window within the search limit, even on a very wide or tall map.
+  const zoom = Math.max(
+    map.getBoundsZoom(bounds),
+    map.getBoundsZoom(largestBox, true),
+  );
+  map.setView(bounds.getCenter(), zoom, { animate: false });
+  // Leaflet rounds before snapping to a zoom level. Check the actual box
+  // at that level, including the search's seven decimal places.
+  if (!boxKey(fromLeaflet(map.getBounds()))) map.zoomIn(1, { animate: false });
 }
 
 function areaCodes(area: string): Set<string> {
@@ -124,6 +147,7 @@ export default function MapCanvas({
   const map = useRef<L.Map | null>(null);
   const start = useRef<L.LatLng | null>(null);
   const preview = useRef<L.Rectangle | null>(null);
+  const searchable = !!onDraw;
 
   useImperativeHandle(
     ref,
@@ -140,6 +164,7 @@ export default function MapCanvas({
       crs: L.CRS.EPSG4326,
       attributionControl: false,
       zoomControl: false,
+      trackResize: false,
       maxBounds: world,
       maxBoundsViscosity: 1,
       minZoom: -1,
@@ -151,16 +176,29 @@ export default function MapCanvas({
       zoomAnimation: !motion.matches,
     });
     const bounds = initialMap();
-    const first = usesTaiwan() ? taiwan : world;
-    instance.fitBounds(bounds ? mapBounds(bounds) : first, { animate: false });
+    const first = bounds ? mapBounds(bounds) : usesTaiwan() ? taiwan : world;
+    // Until the visitor moves the map or a selection takes over, a resize
+    // must fit the same first view. Keep manual zoom and pan after that.
+    let initial = searchable;
+    const moved = () => {
+      initial = false;
+    };
+    const resize = () => {
+      // Leaflet can pan back inside the world during invalidation.
+      instance.off("movestart", moved);
+      instance.invalidateSize({ animate: false });
+      if (!initial) return;
+      fitFirstView(instance, first);
+      instance.once("movestart", moved);
+    };
+    if (searchable) resize();
+    else instance.fitBounds(first, { animate: false });
     const updateMotion = () => {
       instance.stop();
       instance.options.inertia = !motion.matches;
     };
     motion.addEventListener("change", updateMotion);
-    const size = new ResizeObserver(() =>
-      instance.invalidateSize({ animate: false }),
-    );
+    const size = new ResizeObserver(resize);
     size.observe(surface.current!);
     map.current = instance;
     void loadBasemap().then(
@@ -197,7 +235,7 @@ export default function MapCanvas({
       map.current = null;
       instance.remove();
     };
-  }, [onReady]);
+  }, [onReady, searchable]);
 
   useEffect(() => {
     const instance = map.current;

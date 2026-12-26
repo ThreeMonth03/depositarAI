@@ -1,14 +1,11 @@
 import type { ReactNode } from "react";
 
-import { Limit, Table, Value } from "../page-parts";
+import { Limit, SearchDuration, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { chinese as ofAgents } from "./agents";
-import {
-  chinese as browser,
-  clearSearchStorage,
-  searchStorage,
-} from "./browser";
+import { chinese as browser } from "./browser";
 import { consent as consents } from "./consent";
+import { chinese as cookies } from "./cookies";
 import { chinese as countries } from "./countries";
 import type { Facts, Service } from "./facts";
 import {
@@ -59,11 +56,7 @@ const records = (facts: Facts) => ({
       {account(facts)}
       {!facts.features.literal_search && maskedInShort(facts.keepsOriginals)}
       {!facts.features.literal_search && (
-        <p>
-          搜尋進行時，伺服器會另外暫存提問的原文，
-          <Limit name="searchMinutes" />
-          後到期。
-        </p>
+        <p>搜尋進行時，伺服器會另外暫存提問的原文，直到搜尋到期。</p>
       )}
       {ofAgents.answers(facts)}
       {facts.features.literal_search ? (
@@ -412,7 +405,7 @@ function dataRows(facts: Facts): ReactNode[][] {
     ],
     [
       <a href="#sessions">進行中的搜尋</a>,
-      <Limit name="searchMinutes" />,
+      <SearchDuration />,
       "你自己，以及可以存取伺服器儲存空間的維護者",
     ],
     ...(facts.services === null ? [] : [sentRow(facts)]),
@@ -562,8 +555,8 @@ const activeSearch = ({ features }: Facts) => ({
         {features.sharing && "或刪除自願提供的紀錄"}時，這些內容會一併清除。
       </p>
       <p data-promise="search-expires">
-        保存期間從第一次提問起算，共 <Limit name="searchMinutes" />
-        。已完成的回覆最多保留 <Limit name="replyMinutes" />
+        <SearchDuration />
+        已完成的回覆最多保留 <Limit name="replyMinutes" />
         ，並且不會超過搜尋的保存期間。
       </p>
       <Details label="伺服器的存放方式">
@@ -577,7 +570,7 @@ const activeSearch = ({ features }: Facts) => ({
             ? "如果你自願提供搜尋紀錄，網站會將這次搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。其他搜尋則暫存在不對外開放的 Redis 資料庫中。"
             : "你的搜尋暫存在不對外開放的 Redis 資料庫中。"}
           {!features.literal_search &&
-            "負責搜尋的程式也會在記憶體中暫存譯文和評分，直到你的搜尋到期。"}
+            "搜尋 API 也會在記憶體中暫存譯文和評分。"}
         </p>
         <p>
           Redis
@@ -617,74 +610,6 @@ const services = ({ services: known, ...facts }: Facts) => ({
     <p data-promise="outside-service-unknown">{unknownService(facts)}</p>
   ),
 });
-
-const cookies = {
-  id: "cookies",
-  heading: "人機驗證與 Cookie",
-  content: (
-    <>
-      <p>
-        網站以人機驗證排除自動程式，並以 Cookie
-        記住驗證結果和辨認同一位訪客。你的瀏覽器會存放下列資料：
-      </p>
-      <Table
-        head={["資料", "用途", "保留期間"]}
-        rows={[
-          ["驗證編號 Cookie", "進行驗證", <Limit name="checkMinutes" />],
-          [
-            "通行 Cookie",
-            "證明你已通過驗證，包含驗證資訊和由 IP 位址換算的代碼",
-            <Limit name="passHours" />,
-          ],
-          [
-            "來源頁面 Cookie",
-            "驗證後還原你從哪一頁連到本網站",
-            <>
-              最長 <Limit name="referrerMinutes" />
-            </>,
-          ],
-          [
-            "訪客 Cookie",
-            "計算提問次數，包含加密的訪客代碼、額度群組和到期時間",
-            <>
-              最長 <Limit name="passHours" />
-            </>,
-          ],
-          ["語言偏好", "以你選擇的語言顯示網站", "到你清除為止"],
-          [
-            "搜尋的憑證和到期時間、進行中請求的資料、已關閉的公告、" +
-              "上次前往驗證和自動重新載入的時間",
-            searchStorage.zh + "其他項目用來避免重複顯示公告或重複離開頁面。",
-            "到你關閉分頁為止。" + clearSearchStorage.zh,
-          ],
-          [
-            "驗證前的提問和尚未送出的文字",
-            "驗證後還原，內容是未遮蔽的原文",
-            "返回搜尋頁時清除，或到你關閉分頁為止",
-          ],
-          [
-            "重送標記",
-            "確保提問只自動重送一次，只有編號和時間",
-            <>
-              有效 <Limit name="resendMinutes" />
-              ，在使用後或下次建立標記時移除
-            </>,
-          ],
-        ]}
-      />
-      <p>
-        驗證前已送出的提問，會在驗證後自動重送。如果已超過{" "}
-        <Limit name="resendMinutes" />
-        或無法重送，提問會放回搜尋框，由你決定是否送出。
-      </p>
-      <p data-promise="check-only-in-memory">
-        驗證期間，伺服器會在記憶體中暫存驗證資料、你的 IP
-        位址、瀏覽器的版本資訊和來源頁面，有效 <Limit name="checkMinutes" />
-        ，通過驗證時重新起算。這些資料不會寫入磁碟，到期後數分鐘內刪除，驗證服務重新啟動時也會全部清除。
-      </p>
-    </>
-  ),
-};
 
 // The link carries the language of the moment.
 const quotas = () => ({

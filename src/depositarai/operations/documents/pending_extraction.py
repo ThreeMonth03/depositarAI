@@ -1,8 +1,7 @@
-"""Read new files first and revisit suspicious results in spare slots.
+"""Read new files, retry failures and revisit suspicious results.
 
 The refresh does this between the download of the records and the build of the
-catalog. So a dataset is found by the contents of its files on the night after
-its publication.
+catalog. A dataset can then be found by the contents of its files.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from http.client import HTTPException
+from http.client import HTTPException, InvalidURL
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urljoin
@@ -41,9 +40,11 @@ from depositarai.site import SITE
 NEXT_TRIES = (1, 7)
 # The catalog binds each text to the exact image. Only a change in what
 # the reader can recover should reopen old results, even across image builds.
-READER_VERSION = 2
+READER_VERSION = 4
 NO_MORE_TRIES = len(NEXT_TRIES) + 1
 FAILURES_IN_A_ROW = 3
+# Allow a second group of files, even if the first three links are gone.
+FAILURES_PER_NIGHT = 6
 # A small catalog may always have new vectors for 50 datasets in one night.
 LEAST = 40
 # The reader gets 65 seconds to start, and kubectl 35 to find its address.
@@ -121,6 +122,10 @@ def _is_due(entry: Mapping[str, Any] | None, fingerprint: str, today: date):
 def _suspicious(text: Mapping[str, Any], tried: Mapping[str, Any]):
     context = text["context"]
     if context["format"] == "CSV":
+        layout = context.get("csv_layout")
+        # Older readers could certify a table that strict CSV rejects.
+        if layout is not None:
+            return True
         # A BOM-less UTF-16 header may have survived as spaced letters.
         spaced = any(
             len(name.split()) >= 3
@@ -149,7 +154,7 @@ def _priority(
             if _suspicious(text, tried):
                 return True
             return None
-        if tried.get("status") in {"empty", "unreadable"}:
+        if tried.get("status") in {"empty", "unreadable", "unknown_columns"}:
             return True
     elif text is not None and tried.get("status") != "failed":
         return None
@@ -158,11 +163,35 @@ def _priority(
     return text is not None or bool(tried.get("reread"))
 
 
+def _keep_csv_layout(
+    previous: Mapping[str, Any], current: Mapping[str, Any]
+) -> bool | None:
+    """Prefer a checked layout or a recovered table after a tentative title."""
+    old = previous.get("csv_layout")
+    new = current.get("csv_layout")
+    if not old or not new:
+        return None
+    if old["certain"] != new["certain"]:
+        # A fresh warning on the same names must withdraw the old recipe.
+        return old["certain"] and previous["columns"] != current["columns"]
+    if old["certain"] or not new["separator"]:
+        return None
+    if new["header_line"] > old["header_line"]:
+        return False
+    if new["column_count"] > old["column_count"]:
+        return False
+    return None
+
+
 def _keep_previous(
     previous: Mapping[str, Any], current: Mapping[str, Any] | None
 ):
     if current is None:
         return True
+    # _previous has already checked the resource and downloaded digest.
+    keep = _keep_csv_layout(previous["context"], current["context"])
+    if keep is not None:
+        return keep
     old, new = previous["index_text"], current["index_text"]
     old_columns = previous["context"]["columns"]
     new_columns = current["context"]["columns"]
@@ -182,24 +211,56 @@ def _changed_at(resource: Mapping[str, Any]):
     return max(changed, renamed) if renamed else changed
 
 
+_File = tuple[datetime, str, Mapping[str, Any], str]
+_Groups = dict[tuple[bool, bool], list[_File]]
+_Turn = tuple[tuple[bool, bool], int, _File]
+
+
 def _turns(
-    due: dict[bool, list[tuple[datetime, str, Mapping[str, Any], str]]],
+    due: _Groups,
     known: Mapping[str, Any],
+    seen: set[str],
     byte_limit: int | None,
 ):
     room = resources.MAX_RESOURCES - len(known)
-    for again, group in due.items():
+    for priority, group in sorted(due.items()):
         group.sort(key=lambda item: item[0], reverse=True)
         # A file that can never fit tonight mustn't occupy a slot ahead
         # of a smaller file from the same dataset.
         if byte_limit is not None:
             group.sort(key=lambda item: item[2]["size"] > byte_limit)
-        for turn, item in enumerate(group):
+        start = len(seen) if priority == (False, False) else 0
+        for turn, item in enumerate(group, start):
             if item[2]["id"] not in known:
                 if not room:
                     continue
                 room -= 1
-            yield again, turn, item
+            yield priority, turn, item
+
+
+def _order(
+    found: list[_Turn],
+    tried: Mapping[str, Mapping[str, Any]],
+    most: int | None,
+):
+    def order(item: _Turn):
+        priority, turn, (changed, _, resource, _) = item
+        if not any(priority):
+            return priority, "", turn
+        previous = tried.get(resource["id"], {})
+        day = previous.get("day", changed.date().isoformat())
+        return priority, day, turn
+
+    found.sort(key=lambda item: item[2][0], reverse=True)
+    found.sort(key=order)
+    if most is not None and len(found) > most and not any(found[0][0]):
+        first_round = found[0][:2]
+        oldest = next(
+            item for item in reversed(found) if item[:2] == first_round
+        )
+        found.remove(oldest)
+        found.insert(0, oldest)
+    return [(*item[1:], priority[0]) for priority, _, item in found]
 
 
 def waiting(
@@ -210,43 +271,70 @@ def waiting(
     *,
     byte_limit: int | None = None,
     reread: bool = True,
+    most: int | None = None,
 ):
     """List the files that could be read tonight, in their order.
 
-    Each dataset gets one file before any gets its second, the latest change
-    first. So broken files of one dataset don't end the night for the others.
+    Count past turns for new files. Within retries and rereads, the oldest
+    attempt comes first. The nightly limit decides how to share the turns.
 
     :param files: The entries of the files at the source, by dataset.
     :param texts: The texts that the catalog has already, by dataset.
     """
-    found = []
+    found: list[_Turn] = []
     for dataset_id, entries in files.items():
         known = {
             item["context"]["resource_id"]: item
             for item in texts.get(dataset_id, [])
         }
-        due: dict[bool, list[tuple[datetime, str, Mapping[str, Any], str]]] = {
-            False: [],
-            True: [],
-        }
+        seen = set(known)
+        due: _Groups = {}
         for identifier, resource in entries.items():
             current = fingerprint(resource)
             if not current:
                 continue
-            again = _priority(
-                known.get(identifier),
-                tried.get(identifier, {}),
-                current,
-                today,
-            )
+            previous = tried.get(identifier, {})
+            if previous.get("fingerprint") == current:
+                seen.add(identifier)
+            again = _priority(known.get(identifier), previous, current, today)
             if again is not None and (reread or not again):
-                due[again].append(
+                retry = not again and previous.get("fingerprint") == current
+                due.setdefault((again, retry), []).append(
                     (_changed_at(resource), dataset_id, resource, current)
                 )
-        found.extend(_turns(due, known, byte_limit))
-    found.sort(key=lambda item: item[2][0], reverse=True)
-    found.sort(key=lambda item: item[:2])
-    return [(*item[1:], again) for again, _, item in found]
+        found.extend(_turns(due, known, seen, byte_limit))
+
+    return _order(found, tried, most)
+
+
+_Due = tuple[str, Mapping[str, Any], str, bool]
+
+
+def _night_order(
+    files: Sequence[_Due],
+    tried: Mapping[str, Any],
+    today: date,
+    most: int,
+    bytes_left: int,
+):
+    if len(files) <= most:
+        return files
+
+    # Give the oldest new file, retry and reread an early turn so a full
+    # night or a failure cutoff can't crowd them out. Rotate on tiny limits.
+    heads: dict[tuple[bool, bool], _Due] = {}
+    for item in files:
+        _, resource, current, again = item
+        if resource["size"] <= bytes_left:
+            # A changed file counts as new, as in waiting().
+            previous = tried.get(resource["id"], {})
+            retry = not again and previous.get("fingerprint") == current
+            heads.setdefault((again, retry), item)
+    first = list(heads.values())
+    if len(first) > most:
+        start = today.toordinal() % len(first)
+        first = first[start:] + first[:start]
+    return first + [item for item in files if item not in first]
 
 
 class _Site:
@@ -361,11 +449,14 @@ def _entry(
     }
 
 
-def _http_reason(status: int):
+def http_reason(status: int):
+    """Return the fixed file problem for a recorded HTTP status."""
     if type(status) is not int or not 100 <= status <= 599:
         raise ValueError
     if status in (404, 410):
         return "not-found"
+    if 300 <= status < 400:
+        return "redirect"
     if status in (401, 403, 429):
         return "refused"
     return "http"
@@ -373,6 +464,8 @@ def _http_reason(status: int):
 
 def _download_failure(error: Exception, attempt: dict[str, Any]):
     """Keep only fixed observations, never the source's words or address."""
+    if isinstance(error, (InvalidURL, UnicodeError)):
+        return "invalid-url"
     if isinstance(error, TimeoutError):
         return "timeout"
     if not isinstance(error, MetadataSourceError):
@@ -384,13 +477,24 @@ def _download_failure(error: Exception, attempt: dict[str, Any]):
     status = error.http_status
     if type(status) is int and 100 <= status <= 599:
         attempt["http_status"] = status
-        return _http_reason(status)
+        return http_reason(status)
     return {
         "timeout": "timeout",
         "source_page_limit": "size",
         "source_http_headers": "headers",
         "source_connection_failed": "connection",
     }.get(error.code, "download")
+
+
+def _source_failure(entry: Mapping[str, Any]):
+    # Repeated access denials can be a restriction on the whole client.
+    status = entry.get("http_status")
+    return entry["reason"] in {
+        "refused",
+        "timeout",
+        "connection",
+        "download",
+    } or (status is not None and status >= 500)
 
 
 def _reader_failure(error: Exception):
@@ -417,12 +521,17 @@ def _validate_reason(entry: Mapping[str, Any]):
     status = entry["status"]
     cause = entry.get("reason")
     if "http_status" in entry:
-        if status != "failed" or cause != _http_reason(entry["http_status"]):
+        expected = http_reason(entry["http_status"])
+        # Earlier lists called redirects "http".
+        if cause == "http" and expected == "redirect":
+            expected = "http"
+        if status != "failed" or cause != expected:
             raise ValueError
     elif cause is not None and cause not in {
         "failed": {
             "timeout",
             "connection",
+            "invalid-url",
             "size",
             "headers",
             "download",
@@ -473,17 +582,18 @@ def _validate_attempt(entry: Mapping[str, Any]):
     _validate_reason(entry)
 
 
-def _load(fd: int) -> dict[str, Any]:
+def _load(fd: int) -> tuple[dict[str, Any], bytes | None]:
     """Read files.json. The list starts again if the file is damaged."""
     try:
-        return read_memory(fd)
+        memory = read_memory(fd)
+        return memory, private_io.canonical(memory)
     except FileNotFoundError:
-        return {"tried": {}}
+        return {"tried": {}}, None
     except _DAMAGED as error:
         detail = type(error).__name__
         print(f"k3s_refresh_files_list_damaged {detail}", file=sys.stderr)
         os.replace(MEMORY, MEMORY + ".damaged", src_dir_fd=fd, dst_dir_fd=fd)
-        return {"tried": {}}
+        return {"tried": {}}, None
 
 
 @contextmanager
@@ -491,17 +601,22 @@ def _memory(root: str | Path):
     """Give what earlier nights have tried. The refresh has the lock."""
     fd = private_io.open_directory(root)
 
-    def save():
-        private_io.write_json(
-            fd, MEMORY, memory, replace=True, max_bytes=MAX_MEMORY_BYTES
+    def save(*, final: bool = False):
+        nonlocal saved
+        encoded = private_io.canonical(memory)
+        if final and encoded == saved:
+            return
+        private_io.write_file(
+            fd, MEMORY, encoded, replace=True, max_bytes=MAX_MEMORY_BYTES
         )
+        saved = encoded
 
     try:
-        memory = _load(fd)
+        memory, saved = _load(fd)
         try:
             yield memory, save
         finally:
-            save()
+            save(final=True)
     finally:
         os.close(fd)
 
@@ -523,6 +638,7 @@ class PendingExtraction:
         self.manifest_sha256 = manifest_sha256
         self.today = datetime.now(timezone.utc).date()
         self._removed = False
+        self.causes: dict[str, int] = {}
         # What came out, for the result of the refresh.
         self.counts = dict.fromkeys(
             (
@@ -569,6 +685,8 @@ class PendingExtraction:
             print(f"k3s_refresh_files_failed {detail}", file=sys.stderr)
             stopped_by["stopped_by"] = "step_failed"
         seconds = round(time.monotonic() - started)
+        if self.causes:
+            stopped_by["causes"] = self.causes
         return {**self.counts, "seconds": seconds, **stopped_by}
 
     def _read(
@@ -593,6 +711,7 @@ class PendingExtraction:
             self.today,
             byte_limit=self.limits.mebibytes * 1024**2,
             reread=bool(self.limits.reread_per_night),
+            most=self.limits.per_night,
         )
         self.counts["waiting"] = len(due)
         if not due:
@@ -620,10 +739,12 @@ class PendingExtraction:
         try:
             site = _Site(self.limits, deadline)
         except _ERRORS:
+            self.causes["robots"] = 1
             raise StoppedError("source_refused") from None
         due = [item for item in due if site.allows(item[1]["url"])]
         self.counts["waiting"] = len(due)
         if not due:
+            self.causes["robots"] = 1
             raise StoppedError("source_refused")
         most = min(self.limits.per_night, room)
         self._read_all(due, site, texts, corpus, new[1], most)
@@ -653,22 +774,28 @@ class PendingExtraction:
 
     def _read_all(
         self,
-        files: Sequence[tuple[str, Mapping[str, Any], str, bool]],
+        files: Sequence[_Due],
         site: _Site,
         texts: dict[str, list[dict[str, Any]]],
         corpus: Mapping[str, Mapping[str, Any]],
         manifest_sha256: str,
         most: int,
     ):
-        failures = 0
+        previous = None
+        consecutive = 0
         rereads_left = self.limits.reread_per_night
-        for dataset_id, resource, fingerprint, again in files:
-            if again and not rereads_left:
-                break
+        ordered = _night_order(
+            files, self.memory["tried"], self.today, most, site.bytes_left
+        )
+        for dataset_id, resource, fingerprint, again in ordered:
             if not most:
                 break
+            if again and not rereads_left:
+                continue
             if resource["size"] > site.bytes_left:
                 continue
+            if self.counts["failed"] >= FAILURES_PER_NIGHT:
+                raise StoppedError("many_failures")
             self._wait_for_reader(site)
             self._write_down(resource["id"], fingerprint, again)
             most -= 1
@@ -677,12 +804,9 @@ class PendingExtraction:
             reason = self._try_file(
                 site, resource, corpus[dataset_id], texts, manifest_sha256
             )
-            if reason:
-                self.counts["failed"] += 1
-                failures += 1
-            else:
-                failures = 0
-            if failures == FAILURES_IN_A_ROW:
+            consecutive = consecutive + 1 if reason == previous else 1
+            previous = reason
+            if reason and consecutive == FAILURES_IN_A_ROW:
                 raise StoppedError(reason)
 
     def _try_file(
@@ -698,14 +822,20 @@ class PendingExtraction:
             raw = site.get(resource["url"])
         except _ERRORS as error:
             entry["reason"] = _download_failure(error, entry)
-            return "source_refused"
-        self.counts["reread"] += int(entry["reread"])
-        try:
-            self._add(raw, resource, dataset, texts, manifest_sha256)
-        except _ERRORS as error:
-            entry["reason"] = _reader_failure(error)
-            return "reader_failed"
-        return None
+            stop = "source_refused" if _source_failure(entry) else None
+        else:
+            self.counts["reread"] += int(entry["reread"])
+            try:
+                self._add(raw, resource, dataset, texts, manifest_sha256)
+            except _ERRORS as error:
+                entry["reason"] = _reader_failure(error)
+                stop = "reader_failed"
+            else:
+                return None
+        self.counts["failed"] += 1
+        cause = entry["reason"]
+        self.causes[cause] = self.causes.get(cause, 0) + 1
+        return stop
 
     def _write_down(self, identifier: str, fingerprint: str, reread: bool):
         """Count a try before it starts, in case it ends this program."""

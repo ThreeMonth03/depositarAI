@@ -65,7 +65,11 @@ from depositarai.api.retrieval.metadata import (
 )
 from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import RetrievalResponse
-from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
+from depositarai.api.shared.admission import (
+    Busy,
+    FairQueue,
+    ScoreCacheSessionKey,
+)
 from depositarai.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.choices import CATALOG_FIELDS
@@ -116,6 +120,7 @@ from tests.support.dataset_fixtures import (
     ConversationHTTPFixture,
     browse_bundle,
     condition_document,
+    facet_bundle,
     formats,
     ranked_with_digests,
     report,
@@ -205,6 +210,19 @@ class PublicReplyTests(unittest.TestCase):
             },
         )
         self.assertNotIn("X-BFF-Revision", self.opened_session.headers)
+
+    def test_only_new_pages_receive_extension_counts(self):
+        accept = {"Accept": "application/json; depositar-session=2"}
+        opened = self.client.post(
+            "/api/session", json={}, headers={**self.origin, **accept}
+        )
+        self.assertEqual(0, opened.json()["extensions"])
+        self.assert_public_turn(self.post_turn())
+        headers = {**self.origin, "Authorization": "Bearer " + self.token}
+        old = self.client.get("/api/session", headers=headers)
+        self.assertNotIn("extensions", old.json()["resume"])
+        new = self.client.get("/api/session", headers={**headers, **accept})
+        self.assertEqual(0, new.json()["resume"]["extensions"])
 
     def post_turn(self, *, path: str = "/api/turn"):
         return self.client.post(
@@ -2049,7 +2067,7 @@ class WebHTTPTests(unittest.TestCase):
             payload: dict[str, Any],
             client: str | None = None,
             network: str | None = None,
-            session: ScoreSession | None = None,
+            session: ScoreCacheSessionKey | None = None,
         ):
             self.upstream.calls.append(payload)
             model = ConditionEditRequest if "edit" in payload else TurnRequest
@@ -3232,7 +3250,7 @@ class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             payload: dict[str, Any],
             client: str | None = None,
             network: str | None = None,
-            session: ScoreSession | None = None,
+            session: ScoreCacheSessionKey | None = None,
         ):
             entered.set()
             await release.wait()
@@ -3340,6 +3358,43 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 **headers,
             },
         )
+
+    async def test_extension_uses_the_session_boundary_and_server_clock(self):
+        token = self.store.create()
+        session = self.store.get(token)
+        session.advance_turn()
+        self.store.clock = lambda: session.expires - 1
+        headers = {"Origin": ORIGIN, "Authorization": "Bearer " + token}
+        for invalid, status in (
+            ({}, 403),
+            ({"Origin": ORIGIN}, 401),
+            ({**headers, "Authorization": "Bearer " + "a" * 43}, 410),
+        ):
+            response = await self.client.patch(
+                "/api/session", json={"extensions": 0}, headers=invalid
+            )
+            self.assertEqual(status, response.status_code)
+        for body in (
+            {"extensions": True},
+            {"extensions": 5},
+            {"extensions": 0, "capture": False},
+        ):
+            response = await self.client.patch(
+                "/api/session", json=body, headers=headers
+            )
+            self.assertEqual(422, response.status_code)
+        self.assertEqual(0, session.extensions)
+        now = session.expires - 1
+        self.store.clock = lambda: now
+        response = await self.client.patch(
+            "/api/session", json={"extensions": 0}, headers=headers
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(
+            {"extensions": 1, "expires_in": 1801},
+            response.json()["extension"],
+        )
+        self.assertEqual([], self.upstream.calls)
 
     async def test_distress_reply_is_read_once_by_the_sending_attempt(self):
         self.upstream.status, self.upstream.reason = "rejected", "distress"
@@ -3575,7 +3630,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def cache_burst(
         self,
         api: ConversationEngine,
-        sessions: Sequence[tuple[str, ScoreSession]],
+        sessions: Sequence[tuple[str, ScoreCacheSessionKey]],
         topics: Sequence[str],
     ):
         api.backend.entered.clear()
@@ -3865,7 +3920,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             payload: dict[str, Any],
             client: str | None = None,
             network: str | None = None,
-            session: ScoreSession | None = None,
+            session: ScoreCacheSessionKey | None = None,
         ):
             entered.set()
             await release.wait()
@@ -3893,7 +3948,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         handler: Callable[[httpx.Request], httpx.Response],
         client: str,
         network: str | None = None,
-        session: ScoreSession | None = None,
+        session: ScoreCacheSessionKey | None = None,
     ):
         factory = httpx.AsyncClient
         with (
@@ -3949,7 +4004,9 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_upstream_sends_the_network_key_beside_the_client_key(self):
         seen = []
-        session = ScoreSession("e" * 64, int(time.time() * 1000) + 60_000)
+        session = ScoreCacheSessionKey(
+            "e" * 64, int(time.time() * 1000) + 60_000
+        )
 
         def handler(request: httpx.Request):
             seen.append(
@@ -4705,8 +4762,8 @@ class TransportTests(unittest.TestCase):
                 },
             ),
             patch(
-                "depositarai.api.shared.catalog.read_facet_metadata",
-                return_value=metadata,
+                "depositarai.api.shared.catalog.read_facet_bundle",
+                return_value=facet_bundle(metadata),
             ),
         ):
             fixture = ConversationHTTPFixture(
@@ -4744,8 +4801,8 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(20, len(expected))
 
         with patch(
-            "depositarai.api.shared.catalog.read_facet_metadata",
-            return_value=metadata,
+            "depositarai.api.shared.catalog.read_facet_bundle",
+            return_value=facet_bundle(metadata),
         ):
             facet_fixture = ConversationHTTPFixture(
                 self, backend, rerank_enabled=False
@@ -4934,8 +4991,8 @@ class TransportTests(unittest.TestCase):
                 return_value=(hits, branches, False),
             ),
             patch(
-                "depositarai.api.shared.catalog.read_facet_metadata",
-                return_value=metadata,
+                "depositarai.api.shared.catalog.read_facet_bundle",
+                return_value=facet_bundle(metadata),
             ),
         ):
             fixture = ConversationHTTPFixture(

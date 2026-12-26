@@ -37,9 +37,7 @@ def ranking_queries(
     """
     query = unicodedata.normalize("NFKC", request.query)
     chinese = is_chinese(query)
-    other = request.query_en[0] if request.query_en else None
-    if not chinese:
-        other = request.query_zh
+    other = next(iter(translated_forms(request)), None)
     if other is None:
         return [query] * len(rows)
     other = unicodedata.normalize("NFKC", other)
@@ -52,6 +50,13 @@ def ranking_queries(
     ]
 
 
+def translated_forms(request: "RetrievalText"):
+    """Keep the spelling of the other-language forms before recall."""
+    if is_chinese(unicodedata.normalize("NFKC", request.query)):
+        return request.query_en
+    return [request.query_zh] if request.query_zh is not None else []
+
+
 def alternate_queries(request: "RetrievalText"):
     """Return the other forms of a query that also retrieve candidates.
 
@@ -62,11 +67,8 @@ def alternate_queries(request: "RetrievalText"):
     were supplied. These forms only add candidates; ranking_queries
     decides which text ranks each.
     """
-    forms = request.query_en
-    if not is_chinese(unicodedata.normalize("NFKC", request.query)):
-        forms = [request.query_zh] if request.query_zh is not None else []
     query = normalize_query(request.query).casefold()
     texts: dict[str, str | None] = {query: None}
-    for form in map(normalize_query, forms):
+    for form in map(normalize_query, translated_forms(request)):
         texts.setdefault(form.casefold(), form)
     return [text for text in texts.values() if text is not None]

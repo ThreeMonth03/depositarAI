@@ -1,5 +1,5 @@
 # Each outcome in next leads to a later step or ends the turn. The first one is
-# the usual way.
+# the usual way. See MessagePiece and SummaryPiece in api/conversation/flow.py.
 message:
   - entry: {message: read, edit: edit}
   - id: read
@@ -27,7 +27,7 @@ message:
     next: {answered: end}
   - id: count
     class: depositarai.api.conversation.planning.CountCatalog
-    next: {answered: end}
+    next: {answered: end, search_words: plain}
   - id: apply
     class: depositarai.api.conversation.actions.ApplyPlan
     next: {committed: search, needs_topic: end}
@@ -35,9 +35,11 @@ message:
     id: edit
     class: depositarai.api.conversation.actions.EditConditions
     next: {edited: search}
+  # Insert a TurnResponse step here for a note about all returned cards.
   - id: search
     class: depositarai.api.conversation.execute.search.Search
     next: {reply: end}
+  # A degraded reply takes result_note, but no notices.
   - id: plain
     class: depositarai.api.conversation.execute.plain_search.PlainSearch
     next: {reply: end}
@@ -54,6 +56,7 @@ literal:
     next: {reply: end}
 
 summary:
+  # The website chooses up to five cards. Only cited sentences reach the page.
   # Check the catalog and withdrawals before the model sees any record.
   - id: collect
     class: depositarai.api.conversation.overview.ask.CollectRecords

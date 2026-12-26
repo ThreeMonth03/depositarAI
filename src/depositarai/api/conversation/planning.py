@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
-from typing import ClassVar, NamedTuple
+from typing import ClassVar, Literal, NamedTuple
 
 from depositarai.api.retrieval.schemas import (
     CatalogCondition,
@@ -25,14 +25,22 @@ from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
 from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.policy import catalog_label
-from depositarai.catalog.search_terms import count_subject, phrase_core
+from depositarai.catalog.search_terms import (
+    TopicPart,
+    count_subject,
+    names_data,
+    phrase_core,
+    whole_quotation,
+)
 from depositarai.conditions.query import is_area_preference
+from depositarai.eligibility import EligibilityError
 from depositarai.http_server.request_audit import log_diagnostic
 
 from . import catalog_answers, cues
 from .context import TurnContext
+from .dates.calendar_masking import QUOTED_TITLE
 from .execute.periods import CountTopic, count_catalog
-from .execute.ranking_text import area_names
+from .execute.ranking_text import area_names, quoted_phrases
 from .execute.search import topic_forms
 from .execute.shown_record import (
     ANSWER_TIMEOUT_S,
@@ -42,6 +50,7 @@ from .execute.shown_record import (
 from .flow import MessagePiece
 from .message import Judged, MessageReading, rejected
 from .notices import area_label
+from .places.matching import stated_places
 from .translation import needs_translation
 from .turn.apply import apply_roles
 from .turn.ask import (
@@ -57,6 +66,7 @@ from .turn.ask import (
 from .turn.mentions import (
     MAX_MENTIONS,
     Mention,
+    own_words,
     says_more,
     words_beside,
 )
@@ -164,9 +174,10 @@ def _left(turn: TurnContext):
 
 
 class NoPlan(NamedTuple):
-    """Why planning failed, or None when the queue was full."""
+    """Why a plain search is needed, or None when the queue was full."""
 
     cause: str | None
+    count_notice: str | None = None
 
 
 class PlannerDecision(NamedTuple):
@@ -227,9 +238,11 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                     state, request.previous_dataset_ids
                 )
             )
-        records = await asyncio.to_thread(
-            catalog_answers.shown_records, turn.settings, request
-        )
+        records = []
+        if request.previous_dataset_ids:
+            records = await asyncio.to_thread(
+                catalog_answers.shown_records, turn.settings, request
+            )
         return await self.decide(turn, value, records)
 
     async def decide(
@@ -362,21 +375,40 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
 
 
 _REFUSAL = (
-    "我無法依「{}」計算有幾筆資料集。請開始新的搜尋，重新說明主題和條件。",
+    "我無法依「{}」計算有幾筆資料集。請開始新搜尋，並重新說明主題和條件。",
     "I can’t count datasets by “{}”. Please start a new search and give "
     "the topic and the filters again.",
 )
 
 
-def _count_topic(topic: str, kind: str):
+_SEARCH_INSTEAD = (
+    "這次為你搜尋資料集，沒有統計筆數。",
+    "I searched for datasets without counting them.",
+)
+_COUNT_UNAVAILABLE = (
+    "暫時無法確認哪些資料集可以統計。請你稍後再試。",
+    "I can’t verify which datasets to count. Please try again later.",
+)
+_WHOLE_CATALOG = re.compile(r"\bwhole catalog\b|整個資料集目錄")
+
+
+def _count_topic(
+    query: str, topic: str, kind: str, within: SearchState | None
+):
     """Count by the subject, leaving the grouping field out of the text."""
     if kind == "top_publisher":
         label = next(
             choice.label for choice in CHOICES if choice.name == "publisher"
         )
         if cues.literal_text(topic) in map(cues.literal_text, label):
-            return ""
-    return count_subject(topic)
+            return "", ()
+    text = _unquoted(topic)
+    quoted = quoted_phrases(query, text)
+    if within:
+        quoted.extend(quoted_phrases(within.topic, text))
+    if whole_quotation(text, quoted):
+        return topic, tuple(quoted)
+    return count_subject(topic, quoted), tuple(quoted)
 
 
 def catalog_kinds(state: SearchState, previous: Sequence[object]):
@@ -397,7 +429,7 @@ def _independent_count(
     if not read.state.has_search:
         return False
     query = cues.literal_text(request.query)
-    if re.search(r"\bwhole catalog\b|整個資料集目錄", query):
+    if _WHOLE_CATALOG.search(query):
         return True
     fields = {
         item.field
@@ -425,42 +457,139 @@ def _refuses_topic(query: str, read: MessageReading, topic: str):
     return False
 
 
-def count_scope(request: TurnRequest, read: MessageReading, reply: Reply):
-    """Build the count topic and filters, or refuse an unsafe scope."""
-    current = read.state
-    if (
-        reply.record
-        or request.record_question
-        or cues.stated_rank(request.query)
-    ):
-        return None
-    if not current.has_search and request.previous_dataset_ids:
-        return None
-    topic = _scope_topic(request, read, reply)
-    if topic is None:
-        return None
-    if _refuses_topic(request.query, read, topic):
-        return None
-    return _count_filters(read, reply, _count_topic(topic, reply.kind))
+def _copied_place(read: MessageReading, reply: Reply):
+    """A place can appear in both fields, even with a shortened name."""
+    topic = reply.topic
+    if not topic:
+        return False
+    places = stated_places(topic)
+    return any(
+        item.field == "place"
+        and reply.roles.get(key) in {"include", "near"}
+        and item.values
+        and places.get(topic) == item.values
+        and cues.literal_text(topic) in cues.literal_text(item.text)
+        for key, item in planner_slots(
+            read.condition_mentions, read.state
+        ).items()
+    )
 
 
-def _scope_topic(request: TurnRequest, read: MessageReading, reply: Reply):
-    current = read.state
+def _missing_subject(query: str, read: MessageReading, topic: str):
+    """Look for unused words, even if the planner repeated the old subject."""
+    # "How many of those come in XLSX?" can have other words of asking.
+    if read.condition_mentions and cues.asks_direct_value(query):
+        if read.state.has_search:
+            return False
+        if all(item.cue == "together" for item in read.condition_mentions):
+            return False
+    words = _unquoted(own_words(query, read.condition_mentions))
+    words = cues.without_number_question(words.replace("幾筆", " "))
+    return says_more(_WHOLE_CATALOG.sub("", words), _unquoted(topic), ())
+
+
+def _unquoted(text: str):
+    return QUOTED_TITLE.sub(lambda match: match[0][1:-1], text)
+
+
+def _scope_topic(query: str, current: SearchState | None, reply: Reply):
     topic = reply.topic or ""
-    if not current.has_search or _independent_count(request, read, reply):
+    if current is None:
         if topic and (
             not catalog_label(topic)
-            or cues.literal_text(topic) not in cues.literal_text(request.query)
+            or cues.literal_text(_unquoted(topic))
+            not in cues.literal_text(_unquoted(query))
         ):
             return None
         return topic
-    if current.unapplied_time or current.place_choices:
-        return None
-    if topic and cues.literal_text(phrase_core(topic)) != cues.literal_text(
-        phrase_core(current.topic)
+    if topic and cues.literal_text(phrase_core(_unquoted(topic))) != (
+        cues.literal_text(phrase_core(_unquoted(current.topic)))
     ):
         return None
     return current.topic
+
+
+class _CountScope(NamedTuple):
+    filters: SearchState
+    within: SearchState | None
+    quoted: tuple[str, ...]
+
+
+def _record_request(request: TurnRequest, read: MessageReading, reply: Reply):
+    return bool(
+        reply.record
+        or request.record_question
+        or cues.stated_rank(request.query)
+        or (not read.state.has_search and request.previous_dataset_ids)
+    )
+
+
+def _count_decision(
+    request: TurnRequest, read: MessageReading, reply: Reply
+) -> _CountScope | Literal["search", "refuse"]:
+    """Count a supported scope, including a total with no subject.
+
+    Refuse a record, a rejected subject or conditions that cannot be
+    checked. Search the message when the plan loses the subject, supplies
+    only a place, asks for a value in the data or leaves a role undecided.
+    """
+    current = read.state
+    query = request.query
+    if _record_request(request, read, reply):
+        return "refuse"
+    if _copied_place(read, reply):
+        reply = replace(reply, topic=None)
+    within = None
+    if current.has_search and not _independent_count(request, read, reply):
+        within = current
+    if within and (within.unapplied_time or within.place_choices):
+        return "refuse"
+    if _refuses_topic(query, read, reply.topic or current.topic):
+        return "refuse"
+    topic = _scope_topic(query, within, reply)
+    subject, quoted = _count_topic(query, topic or "", reply.kind, within)
+    scope = _count_filters(read, reply, subject)
+    if scope is None:
+        return "search" if _undecided_role(read, reply) else "refuse"
+    if topic is None or _needs_search(query, read, reply, topic):
+        return "search"
+    return _CountScope(scope, within, quoted)
+
+
+def _undecided_role(read: MessageReading, reply: Reply):
+    """An undecided role cannot override an unavailable or conflicting one."""
+    slots = planner_slots(read.condition_mentions, read.state)
+    return (
+        "unsure" in reply.roles.values()
+        and len(read.condition_mentions) <= MAX_MENTIONS
+        and slots.keys() == reply.roles.keys()
+        and all(item.values for item in slots.values())
+        and "remove" not in reply.roles.values()
+        and sum(item.field == "place" for item in slots.values()) <= 1
+    )
+
+
+def _needs_search(query: str, read: MessageReading, reply: Reply, topic: str):
+    if reply.kind != "count":
+        return False
+    if reply.topic and stated_places(reply.topic).get(reply.topic):
+        return True
+    if not reply.topic or topic == read.state.topic:
+        return _missing_subject(query, read, topic)
+    # A quantity in the data does not become a dataset count just because
+    # the planner supplied the words of the quantity as the topic.
+    return bool(
+        read.condition_mentions
+        and not names_data(query)
+        and cues.asks_direct_value(query)
+        and _missing_subject(query, read, "")
+    )
+
+
+def count_scope(request: TurnRequest, read: MessageReading, reply: Reply):
+    """Return only a countable scope for planner replays."""
+    decision = _count_decision(request, read, reply)
+    return decision.filters if isinstance(decision, _CountScope) else None
 
 
 def _count_problem(request: TurnRequest, read: MessageReading, reply: Reply):
@@ -520,24 +649,58 @@ def _count_filters(read: MessageReading, reply: Reply, topic: str):
     return applied.state.updated({"topic": topic})
 
 
-async def _count_forms(turn: TurnContext[TurnRequest], topic: str):
+async def _count_forms(turn: TurnContext[TurnRequest], count: _CountScope):
     """Keep the visitor’s spelling and the main translation for display."""
+    topic = _unquoted(count.filters.topic)
     if not topic:
         return ()
-    core = phrase_core(topic)
+    core = topic
+    if not whole_quotation(topic, count.quoted):
+        core = phrase_core(topic, count.quoted)
     translated = (
         () if turn.settings.literal_search else await topic_forms(turn, core)
     )
-    forms = (core, *translated[:1])
-    return tuple(dict.fromkeys((topic, *forms)))
+    return tuple(dict.fromkeys((core, *translated[:1])))
 
 
-def _topic_basis(forms: tuple[str, ...], lang: int):
-    if lang:
-        words = " or ".join(f"“{form}”" for form in forms)
-        return f"title or description contains {words}"
-    words = "或".join(f"「{form}」" for form in forms)
-    return f"標題或描述包含{words}"
+def _form_basis(form: tuple[TopicPart, ...], lang: int):
+    words = []
+    for part in form:
+        phrase = part.exact and len(part.text.split()) > 1
+        if lang:
+            words.append(
+                ("the exact phrase " if phrase else "") + f"“{part.text}”"
+            )
+        else:
+            words.append(("完整詞組" if phrase else "") + f"「{part.text}」")
+    if len(words) == 1:
+        return words[0]
+    if not lang:
+        return "、".join(words[:-1]) + "和" + words[-1]
+    if len(words) == 2:
+        return "both " + " and ".join(words)
+    return ", ".join(words[:-1]) + ", and " + words[-1]
+
+
+def _topic_basis(subject: CountTopic, lang: int):
+    forms = subject.patterns
+    if not forms:
+        return ""
+    separate = any(len(form) > 1 for form in forms)
+    fields = (
+        ("標題和描述合起來包含", "title and description together contain ")
+        if separate
+        else ("標題或描述包含", "title or description contains ")
+    )
+    text = fields[lang] + _form_basis(forms[0], lang)
+    if len(forms) > 1:
+        other = (
+            ("，或中文", " or, in Chinese, ")
+            if needs_translation(subject.forms[0])
+            else ("，或英文", " or, in English, ")
+        )
+        text += other[lang] + _form_basis(forms[1], lang)
+    return text
 
 
 def _group_basis(
@@ -595,7 +758,7 @@ def _basis(
     lang: int,
 ):
     """Name the topic and every condition used in the catalog scan."""
-    parts = [_topic_basis(subject.forms, lang)] if subject.forms else []
+    parts = [_topic_basis(subject, lang)] if subject.forms else []
     if subject.reference_ids:
         topic = states[-1].topic
         parts = [
@@ -614,10 +777,11 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
     Input = PlannerDecision
     possible_models = ("answer",)
     # Older site flows still connect this former fallback.
-    optional = ("search",)
+    optional = ("search", "search_words")
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
         "search": PlannerDecision,
+        "search_words": NoPlan,
     }
 
     async def run(
@@ -631,8 +795,12 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             if turn.locale
             else needs_translation(turn.request.query)
         )
-        scope = count_scope(turn.request, read, reply)
-        if scope is None:
+        scope = _count_decision(turn.request, read, reply)
+        if scope == "search" and "search_words" in self.connected:
+            return "search_words", NoPlan(
+                "unusable count", _SEARCH_INSTEAD[lang]
+            )
+        if not isinstance(scope, _CountScope):
             record_planning("Check", {"action": Action.CLARIFY, "fields": []})
             return "answered", turn.response(
                 "clarification_required",
@@ -641,22 +809,35 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
                 ),
                 reason="catalog_count",
             )
+        try:
+            answer = await self._answer(turn, read, reply, scope, lang)
+        except EligibilityError:
+            return "answered", turn.response(
+                "unavailable", _COUNT_UNAVAILABLE[lang], reason="catalog_count"
+            )
+        return "answered", turn.response("ok", answer, reason="catalog_count")
+
+    async def _answer(
+        self,
+        turn: TurnContext[TurnRequest],
+        read: MessageReading,
+        reply: Reply,
+        count: _CountScope,
+        lang: int,
+    ):
         fields = [item.field for item in read.condition_mentions]
         record_planning("Check", {"action": Action.COUNT, "fields": fields})
+        scope = count.filters
         reference_ids = await catalog_answers.reference(
             turn.settings, scope.topic
         )
-        forms = () if reference_ids else await _count_forms(turn, scope.topic)
-        subject = CountTopic(forms, reference_ids)
-        within = None
-        if read.state != SearchState() and not _independent_count(
-            turn.request, read, reply
-        ):
-            within = read.state
-            if is_area_preference(within.place):
-                within = within.with_place(None)
+        forms = () if reference_ids else await _count_forms(turn, count)
+        subject = CountTopic(forms, reference_ids, count.quoted)
+        within = count.within
+        if within and is_area_preference(within.place):
+            within = within.with_place(None)
         states = (within, scope) if within else (scope,)
-        answer = await asyncio.to_thread(
+        return await asyncio.to_thread(
             count_catalog,
             turn.settings,
             scope,
@@ -665,11 +846,6 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             lang,
             _basis(states, subject, lang),
             within=within,
-        )
-        return "answered", turn.response(
-            "ok",
-            answer,
-            reason="catalog_count",
         )
 
 

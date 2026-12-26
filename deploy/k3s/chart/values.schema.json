@@ -391,6 +391,7 @@
         "firstSlot": {"x-owner": "release", "enum": ["", "first", "seed"]},
         "user": {"type": "string"},
         "enabled": {"type": "boolean"},
+        "withdrawals": {"const": "manual"},
         "files": {
           "type": "object",
           "propertyNames": {"enum": ["per_night", "reread_per_night", "minutes", "mebibytes", "pause_seconds"]},

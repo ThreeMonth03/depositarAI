@@ -1,14 +1,11 @@
 import type { ReactNode } from "react";
 
-import { Limit, Table, Value } from "../page-parts";
+import { Limit, SearchDuration, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { english as ofAgents } from "./agents";
-import {
-  clearSearchStorage,
-  english as browser,
-  searchStorage,
-} from "./browser";
+import { english as browser } from "./browser";
 import { consent as consents } from "./consent";
+import { english as cookies } from "./cookies";
 import { english as countries } from "./countries";
 import type { Facts, Service } from "./facts";
 import {
@@ -59,7 +56,7 @@ const records = (facts: Facts) => ({
       {!facts.features.literal_search && (
         <p>
           While a search is active, the server also holds the original words of
-          your question. They expire after <Limit name="searchMinutes" />.
+          your question. They expire with the search.
         </p>
       )}
       {ofAgents.answers(facts)}
@@ -470,7 +467,7 @@ function dataRows(facts: Facts): ReactNode[][] {
     ],
     [
       <a href="#sessions">The active search</a>,
-      <Limit name="searchMinutes" />,
+      <SearchDuration />,
       "You, and maintainers with access to the storage of the server",
     ],
     ...(facts.services === null ? [] : [sentRow(facts)]),
@@ -640,8 +637,7 @@ const activeSearch = ({ features }: Facts) => ({
         {features.sharing && ", and so does deleting a shared record"}.
       </p>
       <p data-promise="search-expires">
-        It holds them for <Limit name="searchMinutes" /> from your first
-        question. A finished reply is held for up to{" "}
+        <SearchDuration /> A finished reply is held for up to{" "}
         <Limit name="replyMinutes" />, and never longer than the search.
       </p>
       <Details label="How the server stores it">
@@ -655,7 +651,7 @@ const activeSearch = ({ features }: Facts) => ({
             ? "If you share a search, the website keeps it in memory until it expires or the website restarts. Other searches are in a private database, called Redis."
             : "Your search is in a private database, called Redis."}{" "}
           {!features.literal_search &&
-            "The program that searches also keeps translations and scores in memory until your search expires."}
+            "The search API also keeps translations and scores in memory for a while."}
         </p>
         <p>
           Redis has a second copy in a file on disk. When it works normally, it
@@ -698,86 +694,6 @@ const services = ({ services: known, ...facts }: Facts) => ({
     <p data-promise="outside-service-unknown">{unknownService(facts)}</p>
   ),
 });
-
-const cookies = {
-  id: "cookies",
-  heading: "Human check and cookies",
-  content: (
-    <>
-      <p>
-        The site checks that its visitors are not automated programs. Cookies
-        remember the result and recognize the same visitor. Your browser stores:
-      </p>
-      <Table
-        head={["Data", "What it is for", "Kept for"]}
-        rows={[
-          [
-            "Check ID cookie",
-            "The check itself",
-            <Limit name="checkMinutes" />,
-          ],
-          [
-            "Pass cookie",
-            "Shows that you have passed. It holds details of the check and a code that is calculated from your IP address.",
-            <Limit name="passHours" />,
-          ],
-          [
-            "Referrer cookie",
-            "Restores, after the check, which page led you here",
-            <>
-              <Limit name="referrerMinutes" /> at most
-            </>,
-          ],
-          [
-            "Visitor cookie",
-            "Counts your questions. It holds a visitor code, a quota group and an expiry time, all encrypted.",
-            <>
-              <Limit name="passHours" /> at most
-            </>,
-          ],
-          [
-            "Language",
-            "Shows the site in the language that you chose",
-            "Until you clear it",
-          ],
-          [
-            "The key to your search and when it ends, details of a running " +
-              "request, dismissed notices, and the time of the last check and automatic reload",
-            searchStorage.en +
-              " The other entries keep a notice from coming back, and the page from leaving again and again.",
-            "Until you close the tab. " + clearSearchStorage.en,
-          ],
-          [
-            "Questions from before the check, and text that you haven’t sent",
-            "Restored after the check, in the original words",
-            "Until you return to the search page or close the tab",
-          ],
-          [
-            "Resend marker",
-            "Makes sure that a question is sent again only once. It holds an ID and a time.",
-            <>
-              Valid for <Limit name="resendMinutes" />. Removed when it is used,
-              or when the next one is made.
-            </>,
-          ],
-        ]}
-      />
-      <p>
-        A question that you had already sent is sent again after the check. If
-        more than <Limit name="resendMinutes" /> have passed, or it can’t be
-        sent, it goes back into the search box and you decide.
-      </p>
-      <p data-promise="check-only-in-memory">
-        During the check, the server holds the details of the check, your IP
-        address, the version of your browser and the page that led you here. It
-        holds them in memory for <Limit name="checkMinutes" />, which start
-        again when you pass. They are never written to disk. They are deleted a
-        few minutes after they expire, and all of them when the service of the
-        check restarts.
-      </p>
-    </>
-  ),
-};
 
 // The link carries the language of the moment.
 const quotas = () => ({

@@ -73,6 +73,19 @@ for (const direct of [false, true]) {
   });
 }
 
+test("a site note stays visible below the summary", async ({ page }) => {
+  const note = "Five datasets from two publishers";
+  await fixture(page, (route) =>
+    answer(route, { ...results(), result_note: note }),
+  );
+  await page.goto("/?lang=en");
+  await submit(page, "River water quality");
+  const line = page.locator(".overview + .result-context");
+  await expect(line).toBeVisible();
+  await expect(line).toHaveText(note);
+  await expect(page.getByText(note, { exact: true })).toHaveCount(1);
+});
+
 test("the place buttons name the options once in the page language", async ({
   page,
 }) => {

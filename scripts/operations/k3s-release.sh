@@ -83,7 +83,7 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   slot_check=(--refresh-root "$refresh_root")
 fi
 step=release.settings
-"${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" "$@"
+"${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" --refresh-root "$refresh_root" "$@"
 set -- -f "$work/normalized.json" -f "$work/settings.json"
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" \
   > "$work/release.yaml" 2> "$work/error" || explain

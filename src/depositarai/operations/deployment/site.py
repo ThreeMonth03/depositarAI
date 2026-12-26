@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from depositarai import eligibility
+from depositarai.catalog import embedding
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
@@ -138,23 +139,34 @@ def _component(pods: Sequence[Mapping[str, Any]], name: str):
     return states.pop() if len(states) == 1 else None
 
 
-def _live(
-    scope: Sequence[str], selector: Mapping[str, str], report: dict[str, Any]
-):
-    # The API selector includes a catalog slot. The other components don't.
-    label = "app.kubernetes.io/name"
+def _api_error(scope: Sequence[str], pod: Mapping[str, Any]):
+    """Only a fixed readiness diagnostic can leave the bounded log read."""
+    try:
+        name = _name(pod["metadata"]["name"])
+        logs = commands._run(
+            "kubectl",
+            scope,
+            "logs",
+            (name, "-c", record.API, "--tail=100", "--limit-bytes=16384"),
+            timeout=20,
+            log_stderr=False,
+        )
+    except ERRORS:
+        return None
+    message = f"not ready: {embedding.CATALOG_MISMATCH}".encode()
+    if any(line.endswith(message) for line in logs.splitlines()):
+        return embedding.CATALOG_MISMATCH
+    return None
+
+
+def site_pods(scope: Sequence[str], selector: Mapping[str, str]):
+    """Read the site's Pods and the ones selected by the API Service."""
     if not selector:
         raise ValueError
+    label = "app.kubernetes.io/name"
     match = {label: selector[label]} if label in selector else selector
     rows = _read("kubectl", scope, "get", "pods", "-l", verify._labels(match))
     pods = verify._active_pods(rows["items"])
-    health = report["health"]
-    if label in selector:
-        web = _component(pods, "web")
-        nginx = _component(pods, "web-nginx")
-        health["website"] = False if False in (web, nginx) else web and nginx
-        health["web"] = web
-        health["web-nginx"] = nginx
     routed = [
         pod
         for pod in pods
@@ -163,10 +175,27 @@ def _live(
             for k, v in selector.items()
         )
     ]
-    return _api(routed, pods, health)
+    return pods, routed
+
+
+def _live(
+    scope: Sequence[str], selector: Mapping[str, str], report: dict[str, Any]
+):
+    # The API selector includes a catalog slot. The other components don't.
+    label = "app.kubernetes.io/name"
+    pods, routed = site_pods(scope, selector)
+    health = report["health"]
+    if label in selector:
+        web = _component(pods, "web")
+        nginx = _component(pods, "web-nginx")
+        health["website"] = False if False in (web, nginx) else web and nginx
+        health["web"] = web
+        health["web-nginx"] = nginx
+    return _api(scope, routed, pods, health)
 
 
 def _api(
+    scope: Sequence[str],
     routed: Sequence[Mapping[str, Any]],
     pods: Sequence[Mapping[str, Any]],
     health: dict[str, Any],
@@ -177,6 +206,7 @@ def _api(
     [pod] = routed
     health["api"] = _ready(pod)
     if not health["api"]:
+        health["api_error"] = _api_error(scope, pod)
         raise ValueError
     api = commands.api_container(pod)
     env = {entry["name"]: entry.get("value") for entry in api["env"]}
@@ -241,6 +271,8 @@ def _health():
 
 def _methods(health: Mapping[str, Any]):
     if health.get("api") is False:
+        if health.get("api_error") == embedding.CATALOG_MISMATCH:
+            return embedding.CATALOG_MISMATCH
         return "API unavailable. Check conversation-api."
     if health.get("words") is False:
         return "unavailable. Check opensearch-search."
@@ -351,8 +383,14 @@ def _optional_read(report: dict[str, Any]) -> Iterator[None]:
 
 
 def _disk(
-    namespace: str, values: Mapping[str, Any], folder: str | None, method: str
+    namespace: str,
+    values: Mapping[str, Any],
+    folder: str | None,
+    method: str,
+    separate: Path | None,
 ):
+    if folder and separate:
+        return storage.check(folder, volumes=storage.cache_volume(separate))
     if folder or method == "install":
         return storage.check(folder)
     # A hand-made release can use independent local volumes.
@@ -405,12 +443,23 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
     scope = ("--namespace", namespace)
     values = _read("helm", scope, "get", "values", release, "--all")
     folder = values.get("storage", {}).get("folder")
-    report["disk"] = _disk(namespace, values, folder, method)
+    separate = None
     root = (
         Path(folder)
         if folder and Path(folder).is_absolute() and folder.isprintable()
         else None
     )
+    if method == "install" and root:
+        installed = values.get("refresh", {}).get("root")
+        separate = inspection.separate_refresh(
+            root, config, installed, namespace
+        )
+        if separate:
+            report["method"] = "releases"
+            root = separate
+            if config is None:
+                config = root / "settings.json"
+    report["disk"] = _disk(namespace, values, folder, method, separate)
     lease = os.environ.get("SITE_LEASE")
     default = Path("/var/lib/depositarai-site.lock")
     if not lease and default.is_file():

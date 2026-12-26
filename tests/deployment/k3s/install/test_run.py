@@ -153,8 +153,12 @@ class Machine:
         if words[0] == "openssl" and "-days" in words:
             place = words.index("-days") + 1
             words[place] = str(int(words[place]) + self.days)
-        # This one starts the timers, so it has a stand-in too.
-        if len(words) > 3 and Path(words[3]).name == "image-filesystem.py":
+        # Run the read-only preview, but stand in for guarded commands.
+        if (
+            len(words) > 3
+            and Path(words[3]).name == "image-filesystem.py"
+            and words[4] == "guard"
+        ):
             words = words[6:]
         if nightly.RELEASE in words:
             words = ["refresh_units", *words]
@@ -537,9 +541,13 @@ def machine(file, tmp_path):
         patch.object(
             catalog, "download", side_effect=machine.download
         ) as copied,
+        patch.object(
+            run.refresh_binding, "require_embedding"
+        ) as check_embedding,
         patch.object(catalog, "build", side_effect=machine.build) as fill,
     ):
         machine.copy, machine.fill = copied, fill
+        machine.check_embedding = check_embedding
         yield machine
     os.umask(before)
 
@@ -694,6 +702,21 @@ def test_changed_source_refused_before_writes(
     assert saved.read_bytes() == before and len(machine.releases) == count
 
 
+def test_update_checks_the_serving_catalog_before_preparing_the_site(
+    machine, folder, refresh_config
+):
+    installed(refresh_config)
+    active = json.loads((folder / STATE).read_text())["active"]
+    machine.check_embedding.side_effect = ValueError(
+        "catalog_embedding_mismatch"
+    )
+    with patch.object(run, "_prepare") as prepare:
+        code, _, error = invoke(refresh_config)
+    assert code == 1 and "catalog_embedding_mismatch" in error
+    prepare.assert_not_called()
+    machine.check_embedding.assert_called_once_with(active, run.MODEL_DIGEST)
+
+
 def test_first_install_needs_room_before_claiming_the_folder(
     machine, folder, file
 ):
@@ -766,10 +789,7 @@ def test_it_builds_the_index_before_the_site(machine, folder, file, tmp_path):
     assert "port-forward --address=127.0.0.1" in out
 
 
-@pytest.mark.parametrize("step", ["Turn on the entry", "Let visitors in"])
-def test_visitors_need_only_the_settings_of_their_page(
-    machine, file, tmp_path, step
-):
+def visitor_settings(file, step):
     visitors = {}
     for heading in ("Turn on the entry", step):
         text = commands_under("open-to-visitors.md", heading, "yaml")
@@ -779,8 +799,21 @@ def test_visitors_need_only_the_settings_of_their_page(
     visitors["images"]["frontMachineListener"] = RELEASE["images"][
         "frontMachineListener"
     ]
-    values = yaml.safe_load(file.read_text()) | visitors
+    return yaml.safe_load(file.read_text()) | visitors
+
+
+@pytest.mark.parametrize("step", ["Turn on the entry", "Let visitors in"])
+def test_visitors_need_only_the_settings_of_their_page(
+    machine, refresh_config, tmp_path, step
+):
+    file = refresh_config
+    values = visitor_settings(file, step)
+    office = values["entry"]["proxy"]
     file.write_text(yaml.safe_dump(values))
+    status, out, err = invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert ("Visitors can open it" in out) == (step == "Let visitors in")
+    assert ("port-forward" in out) == (step == "Turn on the entry")
     installed(file)
     # The release writes these two for the check and for visitors.
     _, made, _ = machine.releases[-1]
@@ -793,6 +826,170 @@ def test_visitors_need_only_the_settings_of_their_page(
     assert {"name": "WEB_NATIVE_PUBLIC_ORIGIN", "value": origin} in web["env"]
     # Until visitors may come in, no port of the machine is open.
     assert ("hostPort" in text) == (step == "Let visitors in")
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize("refresh", [None, {"enabled": False}])
+def test_public_install_requires_withdrawals(machine, file, flags, refresh):
+    values = visitor_settings(file, "Let visitors in")
+    values.pop("refresh")
+    if refresh:
+        values["refresh"] = refresh
+    file.write_text(yaml.safe_dump(values))
+    code, _, err = invoke(file, *flags)
+    assert code == 1 and "refresh.enabled" in err
+    assert "refresh.withdrawals" in err
+    assert not machine.changes and not machine.releases
+
+    values["refresh"] = {"enabled": False, "withdrawals": "manual"}
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, *flags)
+    assert (code, err) == (0, "")
+    assert not machine.timers
+    if flags:
+        assert "by hand" in out
+
+
+@pytest.mark.parametrize("policy", [None, {}, {"observability_access": False}])
+def test_listener_uses_default_limits(machine, file, policy):
+    values = visitor_settings(file, "Turn on the entry")
+    if policy is None:
+        del values["entryPolicy"]
+    else:
+        values["entryPolicy"] = policy
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "20 / 3600 s, 60 / 3600 s, 300 / 3600 s" in out
+    assert "10 / 3600 s, 40 / 3600 s, 1000 / 3600 s" in out
+    installed(file)
+
+
+def test_preview_names_the_inaccessible_site_folder(
+    machine, refresh_config, monkeypatch
+):
+    values = yaml.safe_load(refresh_config.read_text())
+    values["models"] = {
+        "answer": {"device": "0"},
+        "scope": {"use": "answer"},
+        "reranker": {"device": "1"},
+    }
+    del values["requests"]
+    refresh_config.write_text(yaml.safe_dump(values))
+    folder = Path(values["storage"]["folder"])
+    original = Path.exists
+
+    def exists(path, **options):
+        if path == folder / "models/api":
+            raise PermissionError(13, "Permission denied", str(path))
+        return original(path, **options)
+
+    monkeypatch.setattr(Path, "exists", exists)
+    code, _, err = invoke(refresh_config, "--check")
+    assert code == 1
+    assert f"Cannot open the site folder {folder}" in err
+    assert "Errno" not in err
+
+
+def test_preview_includes_default_requests_for_local_models(
+    machine, refresh_config
+):
+    values = yaml.safe_load(refresh_config.read_text())
+    values["models"] = {
+        "answer": {"device": "0"},
+        "scope": {"use": "answer"},
+        "reranker": {"device": "1"},
+    }
+    del values["requests"]
+    refresh_config.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(refresh_config, "--check")
+    assert (code, err) == (0, "")
+    assert "7000 mCPU, 56064 MiB" in out
+    assert "9100 mCPU, 58624 MiB" in out
+
+
+def test_preview_counts_only_the_pods_that_run(machine, refresh_config):
+    values = yaml.safe_load(refresh_config.read_text())
+    values["refresh"]["files"] = {"per_night": 0}
+    values["requests"]["web"]["memory"] = "512Mi"
+    refresh_config.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(refresh_config, "--check")
+    assert (code, err) == (0, "")
+    assert "1850 mCPU, 5760 MiB" in out
+    assert "2350 mCPU, 6784 MiB" in out
+    assert "60.00 GB free" in out
+    assert "This machine has" in out
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_install_needs_a_listener_for_public_entry(machine, file, flags):
+    values = visitor_settings(file, "Turn on the entry")
+    del values["entry"]["proxy"], values["images"]
+    file.write_text(yaml.safe_dump(values))
+    code, _, err = invoke(file, *flags)
+    assert code == 1 and "entry.proxy" in err and "publicEntry" in err
+    assert not machine.changes
+
+
+def test_preview_shows_each_window_and_emergency_limits(machine, file):
+    values = visitor_settings(file, "Turn on the entry")
+    values["entryPolicy"].update(
+        quota_per_guest=30,
+        quota_guest_window_seconds=1800,
+        session_window_seconds=7200,
+    )
+    file.write_text(yaml.safe_dump(values))
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "30 / 1800 s" in out and "60 / 3600 s" in out
+    assert "1000 / 7200 s" in out and "200 / 7200 s" in out
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_restart_rejects_missing_and_stateful_targets(machine, file, flags):
+    for name in ("public-edge", "session-redis", "missing"):
+        values = yaml.safe_load(file.read_text())
+        values["restartNonce"] = {name: "restart-1"}
+        file.write_text(yaml.safe_dump(values))
+        code, _, err = invoke(file, *flags)
+        assert code == 1 and "restartNonce" in err
+        assert not machine.changes
+
+
+def test_restart_only_reaches_the_final_web_pod(machine, file):
+    file.write_text(file.read_text() + "restartNonce: {web: restart-1}\n")
+    assert invoke(file, "--check")[0] == 0
+    installed(file)
+    _, _, _, phases, _ = run.check_site(file, preview=True)
+    first, final = map(commands._deployments, phases)
+    assert "web" not in first
+    annotations = commands._template(final["web"])["metadata"]["annotations"]
+    assert annotations["io.depositar.ai/restart-nonce"] == "restart-1"
+
+
+@pytest.mark.parametrize("omit", ["filter", "types", "fields", "all"])
+def test_site_defaults_and_normalization(machine, file, folder, omit):
+    values = yaml.safe_load(file.read_text())
+    site = values["site"]
+    for key in ("filter", "types", "fields"):
+        if key == omit or omit == "all":
+            del site[key]
+    site["address"] = "https://CKAN.Example.ORG/"
+    values["storage"]["folder"] += "/"
+    file.write_text(yaml.safe_dump(values))
+    before = file.read_bytes()
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "https://ckan.example.org." in out
+    installed(file)
+    assert file.read_bytes() == before
+    assert (folder / "mark").exists()
+    release_values = settings._release_values(
+        "site", folder, ["-f", str(folder / "values.json"), "-f", str(file)]
+    )
+    original = yaml.safe_load(EXAMPLE.read_text())
+    assert release_values["site"] == original["site"]
+    assert release_values["storage"]["folder"] == str(folder)
 
 
 def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
@@ -1654,9 +1851,39 @@ def tree(root):
     }
 
 
+def replay_commands(real):
+    """Reuse deterministic command output only within one restart test."""
+    results = {}
+
+    def replay(words, **options):
+        if words[:4] == ["helm", *run.SCOPE, "template"]:
+            # The checkout is fixed. The options chart and value files
+            # are temporary, so compare their content, not their names.
+            chart = Path(words[5])
+            files = ()
+            if chart != CHART:
+                files = tuple(
+                    (path.relative_to(chart), path.read_bytes())
+                    for path in sorted(chart.rglob("*"))
+                    if path.is_file()
+                )
+            values = tuple(Path(path).read_bytes() for path in words[7::2])
+            key = (tuple(words[:5]), files, values)
+        elif words == ["openssl", "x509", "-noout", "-enddate"]:
+            key = (tuple(words), options["input"])
+        else:
+            return real(words, **options)
+        if key not in results:
+            results[key] = real(words, **options)
+        return results[key]
+
+    return replay
+
+
 @pytest.mark.parametrize("rebuild", [False, True])
 def test_it_goes_on_from_every_step(machine, folder, file, tmp_path, rebuild):
     """A run can end before each step: what is there then is enough."""
+    machine.real = replay_commands(machine.real)
     states = []
     if rebuild:
         machine.objects["secret", "password-of-the-old-site"] = {}
@@ -1771,12 +1998,18 @@ def test_check_renders_both_phases_without_touching_the_site(
     assert "Each question goes in full to Example Ltd." in out.splitlines()
     assert "no AI summary" in out and "Without the reranker" in out
     assert "Nothing updates the catalog" in out
+    assert "5504 MiB" in out and "60 GB" in out
+    assert "12 GB" in out and "80%" in out
+    assert "Search steps" in out and "Lists:" not in out
+    assert "including unused flows" in out and "summary (built-in)" in out
     assert "monitoring keeps no logs" in out
     assert "model-key" not in out and "models.example" not in out
     assert file.read_bytes() == before
     assert not machine.asked and not machine.changes
     assert not machine.copy.called
-    assert all("template" in words for words in machine.programs)
+    assert all(
+        "template" in words or "preview" in words for words in machine.programs
+    )
     renders = [words for words in machine.programs if str(CHART) in words]
     assert len(renders) == 2
 
@@ -1952,8 +2185,9 @@ def test_settings_without_a_folder_are_refused(machine, file):
 
 
 def test_two_cards_install_and_warm_only_the_answer(
-    machine, folder, file, tmp_path, monkeypatch
+    machine, folder, refresh_config, tmp_path, monkeypatch
 ):
+    file = refresh_config
     example = commands_under(
         "models.md", "Use two cards in one machine", "yaml"
     )
@@ -1963,6 +2197,10 @@ def test_two_cards_install_and_warm_only_the_answer(
     site["requests"].update(cards["requests"])
     file.write_text(yaml.safe_dump(site))
     del machine.objects["secret", "model-key"]
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "13696 MiB" in out and "15232 MiB" in out
+    assert "3450 mCPU" in out and "74 GB" in out
     assert "14000000000 bytes" in refused(file, machine)
     shutil.disk_usage.return_value.free = 74_000_000_000
     fetch = unittest.mock.Mock()

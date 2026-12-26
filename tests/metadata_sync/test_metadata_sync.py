@@ -46,6 +46,23 @@ class MetadataSyncTests(SyncFixture):
                 {k: v for k, v in check.items() if k.startswith("refused")},
             )
 
+    def test_publisher_counts_in_ready_receipt_use_distinct_organizations(
+        self,
+    ):
+        first = {"id": "one", "title": "Ocean Data Center (ODC)"}
+        second = {"id": "two", "title": "Open Data Center (ODC)"}
+        self.rows = [
+            dataset(1, organization=first),
+            dataset(2, organization=first),
+            dataset(3, organization=second),
+        ]
+        report = self.sync()
+        receipt = json.loads(Path(report["receipt_path"]).read_text())
+        self.assertEqual(
+            {"with_second_spelling": 2, "collisions": 1},
+            receipt["publisher_spellings"],
+        )
+
     def test_first_sync_has_two_scans_and_a_sealed_cache_without_baseline(
         self,
     ):

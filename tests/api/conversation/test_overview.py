@@ -143,6 +143,68 @@ def test_source_fields_follow_only_the_kept_checks():
             assert "field" not in item
 
 
+def test_file_citation_follows_only_the_surviving_evidence():
+    files = [
+        {
+            "resource_id": key,
+            "name": name,
+            "format": "CSV",
+            "columns": columns,
+            "excerpt": "",
+        }
+        for key, name, columns in (
+            (IDS[1], "river 81", ["12 km", "Kappa", "shared"]),
+            (IDS[2], "pond", ["12 cm", "嘉義市", "shared"]),
+        )
+    ]
+    record = dataset_input(
+        1, document(IDS[0], resource_context=files), conditions(None, None)
+    )
+    model = overview.model_input("water", [record])
+    assert all(file["resource_id"] not in model for file in files)
+    for words, field, key in (
+        ("records depths of 12 cm", "column", IDS[2]),
+        ("收錄 12 km 的資料，另有 12 cm 和 99 筆", "column", IDS[1]),
+        ("收錄 Kappa 指數", "column", IDS[1]),
+        ("records surveys in Chiayi", "column", IDS[2]),
+        ("收錄 81 筆", "filename", IDS[1]),
+        ("收錄 12 筆", "column", None),
+        ("收錄 shared 指數", "column", None),
+        ("收錄 12 km 和 12 cm", "column", None),
+        ("收錄 12 km（另有 12 cm", None, None),
+    ):
+        [item] = shown(
+            {**draft(1, words), "resource_id": IDS[3]},
+            datasets=[record],
+            english=words.isascii(),
+        )
+        assert item.get("field") == field, item
+        assert item.get("resource_id") == key, item
+        assert ("resource_id" in item) == bool(key)
+
+
+def test_file_citation_needs_a_visible_preview_and_an_id():
+    file = {
+        "name": "report",
+        "format": "PDF",
+        "columns": [],
+        "excerpt": "12 km",
+    }
+    for key in (None, IDS[1]):
+        record = dataset_input(
+            1,
+            document(IDS[0], resource_context=[{**file, "resource_id": key}]),
+            {**conditions(None, None), "resource_names": [("嘉義市", "PDF")]},
+        )
+        [item] = shown(draft(1, "收錄 12 km 的資料"), datasets=[record])
+        assert item["field"] == "excerpt"
+        assert item.get("resource_id") == key
+        assert ("resource_id" in item) == bool(key)
+    [item] = shown(draft(1, "收錄嘉義市的資料"), datasets=[record])
+    assert "resource_id" not in item
+    assert "嘉義市" in item["text"]
+
+
 def test_source_field_follows_the_rendered_explanation():
     for words, record, expected in (
         (
@@ -192,6 +254,22 @@ def test_file_year_needs_a_name_on_the_card():
 
 
 class ComposedSentenceTests(unittest.TestCase):
+    def test_a_file_needs_a_preview_field_and_a_valid_id(self):
+        for field, key in (
+            (None, IDS[1]),
+            ("title", IDS[1]),
+            ("column", "bad"),
+        ):
+            with self.assertRaises(ValueError):
+                OverviewSentence.model_validate(
+                    {
+                        "text": "Ponds",
+                        "sources": [1],
+                        "field": field,
+                        "resource_id": key,
+                    }
+                )
+
     def test_only_one_source_and_a_field_name_can_be_marked(self):
         for sources, field in (([1, 2], "title"), ([1], "Pond count: 8")):
             with self.assertRaises(ValueError):
@@ -252,6 +330,15 @@ class ComposedSentenceTests(unittest.TestCase):
                     words,
                     text(words, words.isascii(), title=title, description=""),
                 )
+
+    def test_the_other_spelling_of_a_place_is_not_reported_as_absent(self):
+        for title in ("臺南河川", "台南河川"):
+            for request in ("臺南水質", "台南水質"):
+                with self.subTest(title=title, request=request):
+                    self.assertEqual(
+                        [request[1:]],
+                        sentences.absent_words(request, {"title": title}),
+                    )
 
     def test_places_in_the_model_input_files_support_a_summary(self):
         files = (
@@ -1554,6 +1641,8 @@ class GenerateTests(unittest.TestCase):
         for request, record, absent in (
             ("bat call recordings", bats, ["recordings"]),
             ("bats", frogs, ["bats"]),
+            ("台灣空氣品質", dataset(description="臺灣空氣品質"), None),
+            ("台北水質", dataset("臺北", description=""), ["北水質"]),
             (
                 "水溫與地籍圖",
                 dataset(description="水溫、地籍"),

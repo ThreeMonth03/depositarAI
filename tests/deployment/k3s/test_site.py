@@ -373,6 +373,70 @@ def test_literal_search_has_no_summary_even_with_reranker_defaults(
     assert "Summary: off (models.answer: null)" in out
 
 
+@pytest.mark.parametrize("stored_root", [True, False])
+def test_separate_refresh_of_an_older_install(
+    site, capsys, monkeypatch, stored_root
+):
+    site.chart = "depositarai-shadow" if stored_root else site.chart
+    site.config = site.config.rename(site.root / "settings.json")
+    site.unit.write_text(
+        "[Service]\nExecStart=/python -I -B /scripts/depositarai.py "
+        f'k3s-refresh "{site.config}" --scheduled\n'
+    )
+    folder = site.root.parent / "site"
+    folder.mkdir()
+    original = site.helm
+
+    def values(words):
+        data = original(words)
+        if "values" in words:
+            data["storage"]["folder"] = str(folder)
+            data["refresh"] = {"user": "reader"}
+            if stored_root:
+                data["refresh"]["root"] = str(site.root)
+        return data
+
+    monkeypatch.setattr(site, "helm", values)
+    checked = []
+
+    def check(folder, *, volumes):
+        checked.append((folder, volumes))
+        return "ok"
+
+    monkeypatch.setattr(storage, "check", check)
+    for args in ([], [str(site.config)]):
+        result = report(capsys, *args)
+        assert result["method"] == "releases"
+        assert result["refresh_root"] == str(site.root)
+        assert result["refresh_config"] == str(site.config)
+        assert result["last_refresh"]["status"] == "failed"
+        assert result["catalog_day"] == site.seed["catalog_day"]
+        assert checked.pop() == (str(folder), {"cache": site.root / "cache"})
+
+
+@pytest.mark.parametrize("foreign", ["namespace", "root"])
+def test_unrelated_timer_cannot_select_the_installation_or_disk(
+    site, capsys, monkeypatch, foreign
+):
+    site.config = site.config.rename(site.root / "settings.json")
+    data = json.loads(site.config.read_text())
+    if foreign == "namespace":
+        data["environment"]["SITE_NAMESPACE"] = "other"
+    else:
+        data["root"] = str(site.root.parent / "other")
+    site.write(site.config, data)
+    monkeypatch.setattr(inspection, "_config_from_unit", lambda: site.config)
+    checked = []
+    monkeypatch.setattr(
+        storage,
+        "check",
+        lambda folder, **kw: checked.append((folder, kw)) or "ok",
+    )
+    result = report(capsys)
+    assert result["method"] == "install"
+    assert checked == [(str(site.root), {})]
+
+
 def test_releases_from_service(site, capsys):
     site.install = False
     site.chart = "depositarai-shadow"
@@ -731,6 +795,31 @@ def test_an_unreadable_route_cannot_prove_a_search(site, capsys):
     assert "Site: Unknown" in out
     assert "Search: Unknown" in out
     assert "Summary: Unknown" in out
+
+
+def test_unready_api_reports_only_the_fixed_embedding_error(
+    site, capsys, monkeypatch
+):
+    run = site.run
+
+    def unready(args, **kwargs):
+        if "logs" in args:
+            log = f"{SECRET}\nnot ready: catalog_embedding_mismatch\n"
+            return subprocess.CompletedProcess(args, 0, log.encode())
+        result = run(args, **kwargs)
+        if "pods" in args:
+            rows = json.loads(result.stdout)
+            pod = rows["items"][0]
+            pod["metadata"]["name"] = "api-1"
+            pod["status"]["conditions"][0]["status"] = "False"
+            result.stdout = json.dumps(rows).encode()
+        return result
+
+    monkeypatch.setattr(subprocess, "run", unready)
+    data = report(capsys)
+    assert data["health"]["api"] is False
+    assert data["health"]["api_error"] == "catalog_embedding_mismatch"
+    assert SECRET not in json.dumps(data)
 
 
 def test_words_only_and_the_live_reranker_setting(site, capsys):

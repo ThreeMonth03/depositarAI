@@ -65,7 +65,9 @@ has room for about 519 Chinese characters, and a longer message ends with `unava
 
 | Limit | Value | Name in `limits.json` |
 | --- | --- | --- |
-| A conversation ends after this time, counted from its start | 30 minutes | `searchMinutes` |
+| Extensions of one search | 5 | `searchExtensions` |
+| Time left when the page warns you | 120 seconds | `searchWarningSeconds` |
+| Time from the first question, and time added by each extension | 30 minutes | `searchMinutes` |
 | Questions and changed filters in one conversation | 20 | `searchQuestions` |
 | Length of a question | 512 characters | `questionCharacters` |
 | The pass from the puzzle is valid for | 24 hours | `passHours` |
@@ -154,15 +156,21 @@ network not more than a quarter of everybody. If they don't fit, the release sto
 names the field.
 
 - The windows are `quota_window_seconds` and `session_window_seconds`.
-  Set `quota_guest_window_seconds` to give each visitor a different window for searches.
-  They start at fixed times for everybody, for example at each full hour.
+  For searches, `quota_guest_window_seconds`, `quota_network_window_seconds` and
+  `quota_global_window_seconds` can each override the common window. Each counter resets
+  at the next boundary of its own window.
 - `tightened_quotas` is a second set of smaller numbers for bad days. You can
   [switch to it](../operations/alarms.md#close-or-limit-the-entry) without a release.
 
 ### Open conversations
 
+A visitor can ask for more time in the last two minutes. The store refuses if more than
+half its places are in use. Each extension keeps the same place and question count.
+A search lasts at most three hours.
+
 An open conversation keeps its place until it expires, even if nobody searches in it.
-`session_capacity` means that no place is free. The hourly quotas count new conversations.
+`session_capacity` means that the store refused a new search or an extension.
+The hourly quotas count new conversations.
 
 ### What counts
 

@@ -220,6 +220,8 @@ def test_release_preflight(ca, tmp_path, monkeypatch, capsys):
     original = subprocess.run
 
     def execute(argv, **kwargs):
+        if argv[0] == "kubectl" and "roles" in argv:
+            raise AssertionError("No monitoring Role on this site")
         return (
             kubectl(argv, **kwargs)
             if argv[0] == "kubectl"
@@ -235,6 +237,9 @@ def test_release_preflight(ca, tmp_path, monkeypatch, capsys):
         "--namespace",
         "fixture",
     ]
+    result.stdout = json.dumps(as_secret(**{"root-ca.pem": pem})).encode()
+    assert preflight.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["code"] == "ok"
     for certificate, status in ((pem, 0), (b"fixture broken cert", 1)):
         secret = as_secret(**{"root-ca.pem": certificate})
         secret["data"]["password"] = "%%%"
@@ -285,8 +290,11 @@ def test_release_skips_credential_only_mounts_and_decoding(ca):
     secret["data"].update({"password": "%%%", "node-key.pem": "%%%"})
     get = Mock(return_value=secret)
     report = certificate_check.inspect(
-        [workload], get, now=openssl.expiry(pem) - timedelta(days=30)
+        [workload],
+        get,
+        now=openssl.expiry(pem) - timedelta(days=30),
     )
+    assert report["code"] == "k3s_certificate_preflight_warning"
     get.assert_called_once_with("fixture-index-tls")
     assert report["status"] == "ready"
     assert [row["key"] for row in report["findings"]] == [

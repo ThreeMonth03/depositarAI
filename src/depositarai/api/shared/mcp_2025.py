@@ -32,7 +32,9 @@ def is_needed(answer: Answer, method: str):
         return method == "server/discover"
     if not 400 <= status < 500 or status in {401, 403, 429}:
         return False
-    if error is None or error.code not in _NEWER:
+    if error is None:
+        return answer.reply.id is None
+    if error.code not in _NEWER:
         return True
     return any(revision <= REVISION for revision in _supported(answer))
 

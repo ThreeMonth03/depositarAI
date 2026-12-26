@@ -9,6 +9,7 @@ import type {
 } from "./api/endpoints";
 import { catalogFields, commonFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
+import { literalText } from "./literal-text";
 import type { LocalizedText } from "./locale";
 import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
@@ -282,8 +283,6 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
   );
 }
 
-const searchForm = (text: string) => text.normalize("NFKC").toLowerCase();
-
 function DelayedCount({ message }: { message: string }) {
   const [settled, setSettled] = useState("");
   useEffect(() => {
@@ -329,10 +328,10 @@ function visibleOptions(
   editing: boolean,
 ) {
   // A checked value stays in the list, because it counts whatever is typed.
-  const term = searchForm(lookup.trim());
+  const term = literalText(lookup.trim());
   const matches = (value: string) =>
     [value, field ? valueLabel(field, value) : ""].some((text) =>
-      searchForm(text).includes(term),
+      literalText(text).includes(term),
     );
   const candidates = available.filter(
     ({ value }) =>

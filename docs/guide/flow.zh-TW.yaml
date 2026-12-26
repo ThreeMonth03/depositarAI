@@ -27,7 +27,7 @@ Answer a question about a dataset on the page: 回答關於頁面上資料集的
 Turn the plan into the next search: 依照規劃更新搜尋
 Check and apply the changed filter: 檢查並套用變更的條件
 Find the datasets, sort them and remember this search: 找出資料集、排序，並記住這次搜尋
-Find datasets without any filter: 不套用條件，直接找資料集
+Search for the words of the message as they stand: 直接以訊息的文字搜尋
 Check that the datasets are still public, and read their records: 確認資料集仍然公開，並讀取內容
 Write a draft of each sentence: 撰寫每一句的草稿
 Keep the sentences that the records support: 只保留有資料佐證的句子

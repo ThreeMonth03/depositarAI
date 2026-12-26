@@ -10,7 +10,8 @@ from scripts.ci.images.source_imports import imported_files
 ROOT = repository_root()
 API_PROGRAM = "src/depositarai/api/conversation/app.py"
 # The two checks of the models and their docstring-only package initializers.
-API_OPERATIONS = {
+API_SHARED_INPUTS = {
+    "deploy/config/opensearch/dictionary/en/stopwords.txt",
     "src/depositarai/operations/__init__.py",
     "src/depositarai/operations/shared/__init__.py",
     "src/depositarai/operations/shared/check_models.py",
@@ -36,7 +37,7 @@ def check_api_context(root: Path) -> None:
         for relative, path in files.items()
         if not set(Path(relative).parts).isdisjoint(forbidden_parts)
         or path.name.startswith("test_")
-    } - API_OPERATIONS
+    } - API_SHARED_INPUTS
     if forbidden:
         raise SystemExit(f"excluded files in API context: {sorted(forbidden)}")
     context = files.keys()

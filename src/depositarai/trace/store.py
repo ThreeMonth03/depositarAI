@@ -8,6 +8,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from depositarai import private_io
 from depositarai.serialization import strict_json
 
@@ -433,8 +435,17 @@ class TraceStore:
                     if name != ".trace.lock"
                 )
         rows = []
+        skipped = 0
         for name in identifiers:
-            value = self.export(name)
+            try:
+                value = self.export(name)
+            except ValidationError:
+                # A newer writer can have added fields to any turn.
+                # Never show a partial record or log private field values.
+                if identifier is not None:
+                    raise
+                skipped += 1
+                continue
             rows.append(
                 {
                     "shared_search_id": name,
@@ -443,6 +454,10 @@ class TraceStore:
                     "expires_at": value["manifest"]["expires_at"],
                     "gaps": value["manifest"]["gaps"],
                 }
+            )
+        if skipped:
+            logging.getLogger(__name__).warning(
+                "trace_inspect_skipped count=%d", skipped
             )
         return rows
 

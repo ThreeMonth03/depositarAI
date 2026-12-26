@@ -406,9 +406,8 @@ have 120 characters. To see or remove the notice, write `show` or `clear` in pla
 options. A notice doesn't stop any search. Only the [maintenance page](#show-the-maintenance-page)
 does.
 
-A visitor whose page is open can go on after the release. A conversation lasts 30 minutes from its
-start, and the restart doesn't change that. If a release changes what is saved of a conversation,
-all of them end, and the page offers a new search.
+A restart keeps the deadline of a search in Redis, including extensions. Searches in
+memory end. If a release changes the saved format, visitors may need to start again.
 
 ## When the image of a model changes
 

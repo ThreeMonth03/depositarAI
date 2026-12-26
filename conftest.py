@@ -5,6 +5,7 @@ scripts/ci/runner/run-pytest.sh has the list.
 """
 
 import hashlib
+import json
 import os
 import runpy
 import tempfile
@@ -70,8 +71,17 @@ def pytest_addoption(parser):
         help="Run tests in seeded order on one worker. Repeat with the "
         "same seed to reproduce the order.",
     )
+    parser.addoption(
+        "--make-test", action="store_true", help="Report working tree tests."
+    )
     parser.addoption("--ci-test-suite", help="Report this CI suite's counts.")
     parser.addoption("--ci-worker-budget", help="Share local CI worker slots.")
+
+
+def did_skip(report):
+    # pytest.xfail(run=False) also reports a test that did not run.
+    xfail = getattr(report, "wasxfail", None)
+    return report.skipped and (xfail is None or xfail.startswith("[NOTRUN]"))
 
 
 class PytestProof:
@@ -89,9 +99,7 @@ class PytestProof:
             self.skipped.add(report.nodeid)
 
     def pytest_runtest_logreport(self, report):
-        # pytest.xfail(run=False) also reports a test that did not run.
-        xfail = getattr(report, "wasxfail", None)
-        if report.skipped and (xfail is None or xfail.startswith("[NOTRUN]")):
+        if did_skip(report):
             self.skipped.add(report.nodeid)
         if report.when == "teardown":
             self.completed.add(report.nodeid)
@@ -106,6 +114,42 @@ class PytestProof:
             end="",
             flush=True,
         )
+
+
+class WorkingTreeReport:
+    """Record setup errors, failed tests and module skips on the controller."""
+
+    def __init__(self):
+        self.failed = set()
+        self.skipped = {}
+
+    def pytest_collectreport(self, report):
+        if report.skipped:
+            self.record_skip(report)
+
+    def pytest_runtest_logreport(self, report):
+        if report.failed:
+            self.failed.add(report.nodeid)
+        if did_skip(report):
+            self.record_skip(report)
+
+    def record_skip(self, report):
+        reason = report.longrepr[2].removeprefix("Skipped: ")
+        self.skipped[report.nodeid] = reason
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_sessionfinish(self, session):
+        result = yield
+        failed = []
+        if session.exitstatus == pytest.ExitCode.TESTS_FAILED:
+            failed = sorted(self.failed)
+        skipped = list(self.skipped.values())
+        # The image has everything that a test needs.
+        if not session.exitstatus and skipped:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        path = Path(os.environ["MAKE_TEST_REPORT"])
+        path.write_text(json.dumps({"failed": failed, "skipped": skipped}))
+        return result
 
 
 class PytestWorkerBudget:
@@ -143,16 +187,22 @@ def pytest_configure(config):
     os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = cache.name
     set_hypothesis_home_dir(cache.name)
     suite = config.getoption("--ci-test-suite")
-    if suite and not hasattr(config, "workerinput"):
+    if not hasattr(config, "workerinput"):
         # The controller receives every worker's test reports.
-        config.pluginmanager.register(PytestProof(suite))
+        if suite:
+            config.pluginmanager.register(PytestProof(suite))
+        if config.getoption("--make-test"):
+            config.pluginmanager.register(WorkingTreeReport())
 
 
 def docker_suites(runner):
-    """Read the runner's suites of the CI jobs that use Docker."""
+    """Read the suites that run only in the CI jobs that use Docker."""
     jobs = tomllib.loads(JOBS.read_text(encoding="utf-8"))["jobs"].values()
     suites = [
-        s for job in jobs if job["container"] for s in job.get("suites", ())
+        suite
+        for job in jobs
+        if job["container"]
+        for suite in job.get("container_only", job.get("suites", ()))
     ]
     prefix = f"{runner}/"
     return {s.removeprefix(prefix) for s in suites if s.startswith(prefix)}
@@ -213,7 +263,7 @@ def pytest_collection_modifyitems(session, config, items):
     # A failed import has no tests either, but pytest reports the reason.
     if job and not session.testsfailed:
         check_files(session, config, items)
-    # A job runs these with unittest inside an image that has no pytest.
+    # These tests need the container job's environment even under pytest.
     in_image = tuple(f"{suite}." for suite in docker_suites("unittest"))
     left_out = [i for i in items if dotted_name(i).startswith(in_image)]
     items[:] = [i for i in items if i not in left_out]

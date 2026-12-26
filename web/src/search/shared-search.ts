@@ -89,10 +89,13 @@ export function useSharedSearch(isOpen: (session: Session) => boolean) {
   }
 
   /** Compare a new session with the choice. Return why nothing is recorded. */
-  function confirm(opened: TraceStatus | undefined) {
+  function confirm(opened: TraceStatus | undefined, capture: boolean) {
     setStatus(opened ?? null);
     const isRecording = !!opened?.enabled;
-    if (isRecording === isChosen) return undefined;
+    if (isRecording === capture) {
+      setChosen(isRecording);
+      return undefined;
+    }
     if (isRecording) throw new Error("unexpected_capture");
     const refusal = opened && refusals[opened.capture_status];
     if (!refusal) throw new Error("capture_not_confirmed");

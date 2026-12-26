@@ -15,6 +15,8 @@ const secondFormat = new Intl.NumberFormat("en", {
   unitDisplay: "long",
 });
 
+const restoreSearch = "Search again · 1 question";
+const undoChange = "Undo · 1 question";
 const retrySearch = "Try this search again";
 
 function retryDuration(value: number) {
@@ -133,6 +135,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   codeCopied: "Copied",
   copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
   csvExcerptLabel: "CSV field preview",
+  matchingColumn: "Matching column: ",
   moreColumns: (label: string, count: string) => `${label} +${count} more`,
   columnNames: "Column names: ",
   noLicence: "No licence listed",
@@ -185,7 +188,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   goToOverview: "Go to AI summary",
   backToOverview: "Back to AI summary",
   overviewLoading: "Summarizing relevant datasets…",
-  overviewNote: "AI can be wrong. Check the sources.",
+  overviewNote: "Written by AI. It may be wrong. Check the sources.",
   sourceField: {
     title: "Source: Title",
     description: "Source: Description",
@@ -214,9 +217,18 @@ const en = (site: string, siteTitle: string): Messages => ({
   citeDataset: (title: string) => `Cite ${title}`,
   citationFailed: "Couldn’t download the citation. Try again.",
   download: "Download results list",
+  downloadCitations: "Download citations (RIS)",
+  keepSearch: `Keep for ${String(limits.searchMinutes)} more minutes`,
+  extensionGranted: `Your search has ${String(limits.searchMinutes)} more minutes.`,
+  extensionFull:
+    "The site is too busy to keep your search longer. Please try again in a moment, or download the list.",
+  extensionFailed: "We couldn’t confirm the extra time. Please try again.",
   resultsExpiring:
     "This search expires within two minutes. Its results and filters will then disappear.",
   copyLink: "Copy link",
+  copySummary: "Copy summary with sources",
+  copySummaryByHand:
+    "Copying didn’t work. Please select the summary and copy it yourself.",
   copyCurrent: "Copy current search",
   copyDraft: "Copy this link",
   linkOmissions: (names) => `This question leaves out ${names}.`,
@@ -296,6 +308,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   fileVersion: (date: string) => `File version ${date}`,
   overview: "AI summary",
   overviewSource: (rank: number, title: string) => `Source ${rank}: ${title}`,
+  checkedDetail: "Shows what we read in the file",
   descriptionAction: (action: string, title: string) => `${action}: ${title}`,
   filenameYears: (value: string) => `Years in file names: ${value}`,
   unconfirmedFileYears: (value: string) =>
@@ -457,6 +470,14 @@ const en = (site: string, siteTitle: string): Messages => ({
   ...choices.en,
   adjustFilters: "Edit search filters",
   appliedFilters: "Applied filters",
+  searchWords: "Search words",
+  yourWords: "Your words",
+  translation: "Translation",
+  translationUnavailable: "Translation unavailable",
+  alsoLookedFor: "Also looked for",
+  searchPreferredPlace: "Preferred place",
+  missingPhrase: (phrase: string) =>
+    `No title or description contains the exact phrase “${phrase}”.`,
   topicLabel: "Topic: ",
   andFilter: "and",
   detailSeparator: "; ",
@@ -519,6 +540,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "The search finished, but its original results are unavailable. You can ask a follow-up, or send your question again for current results.",
   overviewBusy: "AI summaries are busy.",
   overviewUnavailable: "No AI summary for this search.",
+  overviewLost: "The AI summary was lost when you reloaded the page.",
   overviewFailed: "We couldn’t write the AI summary.",
   retryTrackingExhausted:
     "Automatic retries have ended. You can try this search again.",
@@ -557,6 +579,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "We couldn’t update your search. You still see your earlier results.",
   searchUnavailable:
     "We couldn’t complete your search. Your filters are still in place. Try again later.",
+  unreadableReply: "We couldn’t read the reply. Please start a new search.",
   searchDisconnected:
     "The connection dropped before we could confirm this search. Start a new search to reset your filters.",
   maintenance: "Search is down for maintenance. Try again later.",
@@ -663,9 +686,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchAnyway: (query: string) => `Search for “${query}” anyway`,
   earlierSearchQuestion: (topic: string) =>
     `This seems to be about your earlier search for “${topic}”. To ask about its datasets, go back to that search first, then ask again. If you mean the current list, add “on this page” to your question.`,
-  restoreSearch: "Go back to this search",
+  viewPrevious: "View previous results",
+  viewNext: "View next results",
+  undoChange,
+  undoChangeLabel: (change: string) => `${undoChange} (${change})`,
+  restoreSearch,
   restoreSearchLabel: (version: number, description: string) =>
-    `Go back to this search (number ${String(version)}): ${description}`,
+    `${restoreSearch} (number ${String(version)}): ${description}`,
   restoredSearch: (description: string) =>
     `Back to the earlier search: ${description}`,
   earlierSearch: "Earlier search",
@@ -683,9 +710,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     "We couldn’t get back the answer to your last question. Please ask it again.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
-  unchangedWithHistory:
-    "This message didn’t change the search. To return to earlier results, select “Go back to this search” beside them.",
-  previousResults: (label: string) => `View these results (${label})`,
+  unchangedWithHistory: `This message didn’t change the search. To use earlier filters, select “${restoreSearch}” beside them.`,
+  previousResults: (label: string) => `Earlier results (${label})`,
   fillExample: (label: string) => `${label}: use this example`,
   literal: {
     label: "Search dataset titles and descriptions",

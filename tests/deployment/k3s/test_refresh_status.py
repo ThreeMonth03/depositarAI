@@ -1,11 +1,14 @@
 """Check the scheduled refresh record from the CLI to the heartbeat code."""
 
+import base64
 import json
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from depositarai.operations.catalog.errors import CatalogBuildError
+from depositarai.operations.deployment.refresh import cluster
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
@@ -319,7 +322,11 @@ def test_old_record_without_a_success_time_alerts_until_one_succeeds(
 @pytest.mark.parametrize(
     ("credential", "code"),
     [
-        ({"code": "refresh_token_no_expiry"}, "ok"),
+        ({"code": "refresh_token_no_expiry"}, "refresh_token_expiry_unknown"),
+        (
+            {"code": "refresh_token_expiry_unknown"},
+            "refresh_token_expiry_unknown",
+        ),
         ({"code": "ok", "days_left": 31}, "ok"),
         (
             {"code": "refresh_certificate_expiring", "days_left": 30},
@@ -344,8 +351,59 @@ def test_only_safe_credential_details_reach_the_heartbeat(
     assert site.check() == "ok"
     assert refresh_status.check_certificate() == code
     assert site.check(night=1, minutes=191) == "refresh_overdue"
+    assert refresh_status.check_certificate() == refresh_status.UNAVAILABLE
+    assert site.check(night=45) == "refresh_overdue"
+    assert refresh_status.check_certificate() == refresh_status.UNAVAILABLE
     assert site.refresh({**result, "status": "failed"}, night=1) == 1
     assert site.check(night=1) == "refresh_failed"
+    assert refresh_status.check_certificate() == code
+
+
+@pytest.mark.parametrize(
+    ("days", "code"),
+    [
+        (31, "ok"),
+        (30, "refresh_token_expiring"),
+        (-1, "refresh_token_expiring"),
+        (None, "refresh_token_expiry_unknown"),
+        (True, "refresh_token_expiry_unknown"),
+        ("private", "refresh_token_expiry_unknown"),
+    ],
+)
+@pytest.mark.parametrize("external", [False, True, 0o640, 0o644])
+def test_token_expiry_reaches_the_heartbeat(site, days, code, external):
+    now = START + RUN
+    site.set_time(now)
+    site.monkeypatch.setattr(cluster, "datetime", refresh_status.datetime)
+    claims = {"sub": "private"}
+    if type(days) is int:
+        claims["exp"] = int((now + days * DAY).timestamp())
+    elif days is not None:
+        claims["exp"] = days
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(
+        b"="
+    )
+    token = b"e30." + payload + b".c2ln"
+    view = b"token:" + token
+    if external:
+        path = site.config.with_name("private")
+        path.write_bytes(token + b"\n")
+        path.chmod(0o600 if external is True else external)
+        view = b"tokenFile:private"
+    site.monkeypatch.setattr(
+        cluster.subprocess,
+        "run",
+        lambda *_args, **_kw: SimpleNamespace(stdout=view),
+    )
+    result = cluster.inspect_kubeconfig({"kubeconfig": str(site.config)})
+    if external in (0o640, 0o644) and code != "refresh_token_expiring":
+        code = "refresh_token_unsafe_mode"
+    expected = {"code": code}
+    if type(days) is int:
+        expected["days_left"] = max(days, 0)
+    assert result == expected
+    assert site.refresh({"status": "unchanged", "kubeconfig": result}) == 0
+    assert "private" not in site.status_file.read_text()
     assert refresh_status.check_certificate() == code
 
 

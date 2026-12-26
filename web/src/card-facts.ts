@@ -4,6 +4,14 @@ import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import { coverageLabel, languageLabel, valueLabel } from "./result-conditions";
 
+export function datasetTitle(
+  title: string,
+  url: string | undefined,
+  m: Messages,
+) {
+  return title.trim() || (url ? m.viewDataset : m.untitledDataset);
+}
+
 export function cardPeriod(card: Card, m: Messages) {
   const coverage = coverageLabel(card.temporal_coverage);
   const years = card.presentation?.filename_years;

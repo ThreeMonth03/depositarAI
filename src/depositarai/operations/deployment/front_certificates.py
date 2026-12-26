@@ -187,6 +187,29 @@ def worst_result(rows: Sequence[Mapping[str, Any]]):
     return max(certificates + keys, key=lambda result: severity[result[0]])
 
 
+def website_check(front_dir: str):
+    """Report the earliest certificate problem without inspecting keys."""
+    if not Path(front_dir).is_absolute():
+        return "tls_inventory_missing"
+    now = datetime.now(timezone.utc)
+    paths = _inventory_paths(Path(front_dir))
+    rows = [
+        row
+        for role, path in paths.items()
+        for row in _read_role(role, path, now, None)[0]
+        if role != "vm_office_ca" or row["code"] != "tls_certificate_missing"
+    ]
+    status, _ = worst_result(rows)
+    if status == "ok":
+        return "ok"
+    first = min(
+        (row for row in rows if row["status"] == status),
+        key=lambda row: row["expires_at"] or "",
+    )
+    prefix = "warning:" if status == "warning" else ""
+    return f"{prefix}{first['code']}:{first['role']}"
+
+
 def front_proxy_expiry(front_dir: Path | str):
     """Read the certificates in use on the machine in front."""
     now = datetime.now(timezone.utc)

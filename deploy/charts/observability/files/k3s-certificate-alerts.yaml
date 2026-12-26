@@ -21,11 +21,19 @@ groups:
               refId: A
               instant: true
               range: false
-              expr: min(k3s_certificate_expiration_seconds) <= bool 90 * 24 * 60 * 60
+              expr: >-
+                bottomk(1, min by (subject, usage)
+                (k3s_certificate_expiration_seconds)) <= bool 90 * 24 * 60 * 60
         labels:
           severity: warning
         annotations: &annotations
-          summary: Update k3s, or restart it. It renews its certificates when it starts.
+          summary: >-
+            {{ $labels.subject }} ({{ $labels.usage }}).
+            {{ if match "(?i)(^ca$|cert.*sign)" $labels.usage }}
+            Plan CA renewal with k3s certificate rotate-ca.
+            {{ else }}
+            For a leaf certificate, update or restart k3s.
+            {{ end }}
           runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/k3s-update.md
       - uid: depositar-k3s-certificate-critical
         title: k3s certificate ends within 14 days
@@ -37,7 +45,9 @@ groups:
           - <<: *prometheus
             model:
               <<: *instant
-              expr: min(k3s_certificate_expiration_seconds) <= bool 14 * 24 * 60 * 60
+              expr: >-
+                bottomk(1, min by (subject, usage)
+                (k3s_certificate_expiration_seconds)) <= bool 14 * 24 * 60 * 60
         labels:
           severity: critical
         annotations: *annotations

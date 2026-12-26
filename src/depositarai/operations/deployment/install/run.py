@@ -41,7 +41,7 @@ from depositarai.operations.deployment.refresh.record import (
     SLOT,
     STATE,
 )
-from depositarai.operations.deployment.release import settings
+from depositarai.operations.deployment.release import refresh_binding, settings
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     Support,
@@ -88,8 +88,15 @@ def check_site(file: Path, *, preview: bool):
         values["storage"]["folder"],
         "storage.folder must name a folder of this machine",
     )
-    if values["refresh"]["enabled"]:
-        reader.limits(values["refresh"])
+    refresh = values["refresh"]
+    if refresh["enabled"]:
+        reader.limits(refresh)
+    elif values["entry"]["proxy"]["enabled"]:
+        _require(
+            refresh.get("withdrawals") == "manual",
+            "For entry.proxy.enabled, set refresh.enabled to true or "
+            "refresh.withdrawals to manual.",
+        )
     folder = values["agents"]["folder"]
     if preview:
         agents.warn_about_names(file.parent)
@@ -116,11 +123,11 @@ def install(file: Path, support: Support):
         support.revision = revision
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
-        _check_source(folder, has_refresh_journal)
+        manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
+        _check_source(folder, has_refresh_journal, manifest)
         made, restart = _prepare(
             folder, values, files, services, has_refresh_journal
         )
-        manifest = made["identity"]["embeddingManifest"]
         support.step = "install.catalog"
         if has_refresh_journal:
             record = catalog.read(folder, nightly.SETTINGS)["seed"]
@@ -214,14 +221,20 @@ def _example(
         if field.get("x-owner") == "release"
     }
     made["sourceRevision"] = "0" * 40
-    if settings._uses_listener(values["entry"]["proxy"]):
+    listener = settings._uses_listener(values["entry"]["proxy"])
+    _require(
+        listener or not values["publicEntry"]["enabled"],
+        "For publicEntry.enabled, set entry.proxy.precheck or "
+        "entry.proxy.enabled to true.",
+    )
+    if listener:
         names = made["inputs"]
         names["entrySettings"] = "entry-settings"
         made["entry"] = {"proxy": {"settings": "office-settings"}}
         if values["countryCollector"]["release"]:
             made["countryCollector"] = {"entrySettings": "entry-settings"}
         settings.require_listener(values | {"inputs": names})
-        settings.validate_entry_policy(values["entryPolicy"])
+        settings.validate_entry_policy(values.get("entryPolicy", {}))
     return made
 
 
@@ -285,7 +298,7 @@ def _whole(
     }
 
 
-def _check_source(folder: Path, has_journal: bool):
+def _check_source(folder: Path, has_journal: bool, manifest: str):
     """Keep the hourly check on the same source as the serving catalog."""
     saved = catalog.read(folder, nightly.SETTINGS)
     record = catalog.read(folder, catalog.RECORD)
@@ -307,6 +320,12 @@ def _check_source(folder: Path, has_journal: bool):
         "site changed. See update-the-site.md"
         "#make-the-catalog-anew before installing.",
     )
+
+    if has_journal:
+        active = refresh_binding.served_by_refresh(folder)
+        refresh_binding.require_embedding(active, manifest)
+    elif record:
+        refresh_binding.require_embedding(record, manifest)
 
 
 def _use_site(site: str | Mapping[str, Any]):
@@ -347,12 +366,7 @@ def _prepare(
     owner = _owner(folder, {f"secret/{name}" for name in declared})
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
     if not last and not owner[2]:
-        required = 60_000_000_000
-        if (
-            models.local_answer(values["models"])
-            and not (folder / "models/api").exists()
-        ):
-            required += 14_000_000_000
+        required = inputs.first_install_bytes(folder, values["models"])
         missing = required - shutil.disk_usage(folder).free
         _require(
             missing <= 0,
@@ -742,8 +756,8 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
                 values, _, _, rows, overrides = check_site(file, preview=True)
                 paragraph = preview.describe(
                     rows[-1],
+                    values=values,
                     overrides=overrides,
-                    refresh=values["refresh"]["enabled"],
                     ignored_summary=models.ignores_summary(values["models"]),
                 )
             print(paragraph)

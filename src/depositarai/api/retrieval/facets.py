@@ -12,6 +12,7 @@ from typing import Any
 
 from depositarai.api.shared import catalog
 from depositarai.api.shared.config import Settings
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES, Choice, empty_choices
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.policy import MAX_FACET_OPTIONS
@@ -110,9 +111,13 @@ class FacetLabels:
 
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.metadata: Mapping[str, Mapping[str, Any]] | None = None
+        self.bundle: CatalogBundle | None = None
         self.empty_choices: frozenset[str] = frozenset()
         self._preload: asyncio.Task[None] | None = None
+
+    @property
+    def metadata(self):
+        return self.bundle.condition_metadata if self.bundle else None
 
     async def wait_for_preload(self):
         """Wait briefly for the optional facet labels during readiness."""
@@ -128,22 +133,23 @@ class FacetLabels:
         return self._preload
 
     async def _load_facets(self):
-        read: Future[Mapping[str, Mapping[str, Any]]] = Future()
+        read: Future[CatalogBundle] = Future()
         # A blocked filesystem read can outlive the app. Keep it out of the
         # default executor so event-loop shutdown can also finish.
         try:
             Thread(target=self._read_facets, args=(read,), daemon=True).start()
-            self.metadata = await asyncio.wrap_future(read)
-            self.empty_choices = empty_choices(self.metadata)
+            bundle = await asyncio.wrap_future(read)
+            self.empty_choices = empty_choices(bundle.condition_metadata)
+            self.bundle = bundle
         except Exception:  # noqa: BLE001
             # Optional labels stay absent for the rest of this process.
             pass
 
-    def _read_facets(self, read: Future[Mapping[str, Mapping[str, Any]]]):
+    def _read_facets(self, read: Future[CatalogBundle]):
         if not read.set_running_or_notify_cancel():
             return
         try:
-            read.set_result(catalog.read_facet_metadata(self.settings))
+            read.set_result(catalog.read_facet_bundle(self.settings))
         except Exception as error:  # noqa: BLE001
             # Relay every read failure to the awaiting request.
             read.set_exception(error)

@@ -42,7 +42,7 @@ from depositarai.api.shared.admission import (
     RERANK_REPLAY_HEADER,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
-    ScoreSession,
+    ScoreCacheSessionKey,
 )
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
@@ -297,7 +297,7 @@ class Upstream:
         payload: Mapping[str, Any],
         client: str | None = None,
         network: str | None = None,
-        session: ScoreSession | None = None,
+        session: ScoreCacheSessionKey | None = None,
         *,
         capture_replay: bool = False,
     ):
@@ -327,7 +327,7 @@ class Upstream:
         )
 
     @staticmethod
-    def _score_headers(session: ScoreSession | None):
+    def _score_headers(session: ScoreCacheSessionKey | None):
         if session is None:
             return {}
         return {

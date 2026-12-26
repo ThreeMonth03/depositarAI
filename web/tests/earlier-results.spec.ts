@@ -15,7 +15,7 @@ import { observeLateReply } from "./late-reply";
 
 const action = (page: Page, version: number) =>
   page.getByRole("button", {
-    name: `Go back to this search (number ${version})`,
+    name: `Search again · 1 question (number ${version})`,
   });
 
 const trace = {
@@ -143,7 +143,7 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(action(page, 1)).toHaveAccessibleName(/River water quality/);
   await expect(action(page, 2)).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: /Go back to this search/ }),
+    page.getByRole("button", { name: /Search again · 1 question/ }),
   ).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
@@ -183,7 +183,7 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(action(page, 1)).toHaveCount(0);
   await expect(action(page, 6)).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: /Go back to this search/ }),
+    page.getByRole("button", { name: /Search again · 1 question/ }),
   ).toHaveCount(4);
 });
 
@@ -251,7 +251,7 @@ test("a question about an earlier list offers its own restore button", async ({
   await expect(answer).toContainText("River water quality");
   await expect(answer.locator(".result-card")).toHaveCount(0);
   const restore = answer.getByRole("button", {
-    name: /Go back to this search \(number 1\).*River water quality/,
+    name: /Search again · 1 question \(number 1\).*River water quality/,
   });
   await expect(restore).toBeVisible();
   const request = page.waitForRequest("**/api/turn");
@@ -366,7 +366,9 @@ test("reload uses the server’s searches and a reset clears them", async ({
   );
   await expect(page.locator(".previous-results").last()).toContainText("Birds");
   await expect(page.locator(".result-card")).toHaveCount(0);
-  await expect(action(page, 1)).toBeVisible();
+  await expect(page.getByText("View previous results")).toHaveCount(0);
+  await expect(page.locator(".previous-results > summary")).toHaveCount(0);
+  await expect(action(page, 1)).toHaveText("Search again · 1 question");
   // The results of the last search are gone from the page too.
   await expect(action(page, 2)).toBeVisible();
   await action(page, 1).click();
@@ -677,8 +679,7 @@ test("a failed access check keeps the search for retry", async ({ page }) => {
   expect(await handle(page)).toBeNull();
 });
 
-const endings = ["expired", "empty", "abandon", "deadline", "identity"];
-for (const outcome of endings) {
+for (const outcome of ["expired", "empty", "abandon", "deadline", "identity"]) {
   test(`a reload clears the handle on ${outcome}`, async ({ page }) => {
     await installClock(page, new Date("2026-12-24T12:00:00Z"));
     await earlier(page);
@@ -696,6 +697,8 @@ for (const outcome of endings) {
         },
       });
     });
+    // The tab also keeps the last question until its summary is complete.
+    await expect.poll(() => handle(page)).toBeNull();
     await page.reload();
     if (outcome === "empty" || outcome === "expired") {
       await expect(activeAlert(page)).toContainText("no longer kept");
@@ -708,8 +711,7 @@ for (const outcome of endings) {
         route.fulfill({ json: anonymousAccess }),
       );
       await retry(page).click();
-      const alert = activeAlert(page);
-      await expect(alert).toContainText("access was renewed");
+      await expect(activeAlert(page)).toContainText("access was renewed");
     }
     if (outcome === "deadline")
       await expect(activeAlert(page)).toContainText("no longer kept");

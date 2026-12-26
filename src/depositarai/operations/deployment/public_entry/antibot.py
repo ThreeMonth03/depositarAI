@@ -20,6 +20,7 @@ from .policy import (
     MAINTENANCE_CODE,
     MAINTENANCE_MARKER,
     MODE_OPEN_FILE,
+    POST_ONLY_APIS,
 )
 
 ASSET_ROOT = repository_root() / "deploy/config/public-entry/antibot"
@@ -115,11 +116,12 @@ def render_challenge_assets(
         "PORT": str(origin.port or 443),
         "FILE_RATE": str(FILE_LIMIT["rate"]),
         "FILE_BURST": str(FILE_LIMIT["burst"]),
+        "POST_ONLY": "|".join(POST_ONLY_APIS),
         "TRUSTED_PROXIES": trusted,
         "AUDIT_PEER": f"        {audit_peer} 1;" if audit_peer else "",
-        "ABUSE": (proxy_tls_config.ASSETS / "abuse.conf")
-        .read_text(encoding="utf-8")
-        .replace("@ABUSE_SCRIPT@", "/etc/nginx/abuse.js"),
+        "ABUSE": proxy_tls_config.abuse_config().replace(
+            "@ABUSE_SCRIPT@", "/etc/nginx/abuse.js"
+        ),
         "ABUSE_CONTROL": abuse_config,
         "ACCESS_LOG": (
             "    access_log /dev/stdout abuse_traffic if=$abuse_keep;"

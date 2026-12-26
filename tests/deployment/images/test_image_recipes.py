@@ -121,6 +121,7 @@ def test_a_new_module_reaches_only_the_images_of_its_package(monkeypatch):
         "src/depositarai/reranker/new.py": {"conversation-api", "reranker"},
         "src/depositarai/website_backend/new.py": {"web"},
         "web/src/search/new.ts": {"web-nginx"},
+        "web/src/styles/composer.css": {"web-nginx"},
     }
     _track(monkeypatch, *cases)
     recipes = image_recipes.reviewed_recipes()

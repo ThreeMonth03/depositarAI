@@ -134,7 +134,7 @@ def prepare_catalog(
     baseline = Baseline(Path(active["bundle_path"]), active["manifest"])
     bundle = baseline.catalog
     current = chunks.embedding_identity(cfg["embedding"])
-    if bundle.embedding_identity not in (None, current):
+    if not chunks.matches_build(bundle.embedding_identity, current):
         return {
             "status": "paused",
             "reason": "catalog_embedding_identity_changed",

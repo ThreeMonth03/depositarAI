@@ -92,6 +92,7 @@ def host_programs():
                 re.findall(r"(?:deploy|scripts)/[\w/-]+\.py", text),
                 re.findall(LAUNCHER + " [a-z][a-z0-9-]+", text),
             )
+    programs.add(f"{LAUNCHER} request")
     # The launcher needs a command. The others have packages: shared-searches
     # environment of its own, agents the tools of the install page, the test
     # of the models the Pod of the search API, and the comparisons of models
@@ -107,7 +108,17 @@ def host_programs():
 def test_host_program_starts_without_installed_packages(program, tmp_path):
     name, *command = program.split()
     arguments = ["-c", f"import {name}"]
-    if command:
+    if command == ["request"]:
+        # The front machine's Python 3.9 only runs the stdin path.
+        arguments = [
+            "-c",
+            "import sys;"
+            " from depositarai.operations.deployment import request;"
+            " assert 'depositarai.operations.deployment.site'"
+            " not in sys.modules;"
+            " sys.argv = ['request', 'a'*12]; assert request.main() == 2",
+        ]
+    elif command:
         arguments = [ROOT / name, *command, "--help"]
     elif name.endswith(".py"):
         load = "import runpy, sys; runpy.run_path(sys.argv[1])"
@@ -117,6 +128,7 @@ def test_host_program_starts_without_installed_packages(program, tmp_path):
     result = subprocess.run(
         [sys.executable, "-S", "-B", *arguments],
         cwd=tmp_path,
+        input="",
         env={} if alone else {"PYTHONPATH": f"{ROOT / 'src'}:{ROOT}"},
         capture_output=True,
         text=True,

@@ -106,6 +106,13 @@ class TraceSink:
             session.expires = expires
             return "ready"
 
+    def extend_reservation(self, identifier: str, expires: float):
+        """Keep the same slot without restarting capture or changing age."""
+        with self._condition:
+            session = self._sessions.get(identifier)
+            if session is not None and session.deletion_status == "none":
+                session.expires = max(session.expires, expires)
+
     def release_reservation(self, identifier: str):
         with self._condition:
             session = self._sessions.get(identifier)

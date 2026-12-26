@@ -14,9 +14,10 @@ from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared import catalog
 from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
-from tests.support.dataset_fixtures import report, result
+from tests.support.dataset_fixtures import facet_bundle, report, result
 
 YUNLIN = "10009"
+TAINAN = "67000"
 CHIAYI_TOWN = "10010010"
 YUNLIN_TOWN = "10009010"
 
@@ -141,7 +142,11 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
             row["dataset_id"]: _extent(town) for _, row, town in _rows("zh")
         }
         self.enterContext(
-            patch.object(catalog, "read_facet_metadata", return_value=metadata)
+            patch.object(
+                catalog,
+                "read_facet_bundle",
+                return_value=facet_bundle(metadata),
+            )
         )
         super().setUp()
         self.enterContext(patch.object(FacetLabels, "supports_place", True))
@@ -202,6 +207,14 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
             RetrievalText(query=words), f"prefer:{YUNLIN}"
         )
         self.assertEqual(f"Yunlin {words}", text.query)
+
+    def test_a_county_in_its_other_spelling_is_not_added_again(self):
+        for query in ("台南市河川水質", "臺南河川水質"):
+            with self.subTest(query=query):
+                text = with_preferred_area(
+                    RetrievalText(query=query), f"prefer:{TAINAN}"
+                )
+                self.assertEqual(query, text.query)
 
     def test_generic_words_are_no_subject_evidence(self):
         for query, title, moves in (

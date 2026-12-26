@@ -1,5 +1,6 @@
 """Check local CI scope and dirty-tree refusal using real Git comparisons."""
 
+import fcntl
 import json
 import os
 import re
@@ -367,6 +368,7 @@ def test_dev_refuses_dirty_tree_before_docker(startable, monkeypatch, stage):
         check=False,
     )
     assert result.returncode == 1
+    assert not (root.parent / "slots").exists()
     assert "Commit your changes and new files" in result.stderr
     assert result.stdout == ""
 
@@ -413,6 +415,7 @@ def test_bad_lanes_fail_before_docker(startable, lanes, message):
         text=True,
         check=False,
     )
+    assert not (git_dir / "ci-slots").exists()
     assert not (git_dir / "docker-called").exists()
     assert not (root / "evaluated").exists()
     assert result.returncode == 2
@@ -424,6 +427,56 @@ def test_bad_lanes_fail_before_docker(startable, lanes, message):
         for name, row in jobs.items()
         if not row["container"] and "hosted" not in row
     }
+
+
+def test_invalid_lane_never_joins_a_busy_queue(startable):
+    root, base = startable
+    slots = root / ".git/slots"
+    slots.mkdir(mode=0o700)
+    with (slots / "1.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        result = subprocess.run(
+            ["bash", "scripts/ci/runner/ci-image.sh", "dev"],
+            cwd=root,
+            env={
+                **os.environ,
+                "CI_DEV_BASE": base,
+                "CI_DEV_SLOT_DIR": str(slots),
+                "CI_DEV_SLOTS": "1",
+                "LANES": "linnt",
+            },
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    assert result.returncode == 2
+    assert "Locally runnable lanes:" in result.stderr
+    assert "waited" not in result.stderr
+
+
+def test_changed_head_after_admission_stops_before_docker(
+    startable, monkeypatch
+):
+    root, base = startable
+    (root / "new").touch()
+    commit(root)
+    monkeypatch.setattr(ci_image_dev, "dev_image", pytest.fail)
+    with pytest.raises(ValueError, match="commit changed"):
+        ci_image_dev.run_dev(
+            root, base, "pull_request", "lint", expected_commit=base
+        )
+
+
+def test_named_run_lists_platform_checks_separately_from_uploads(
+    checkout, capsys
+):
+    root, base = checkout
+    selection = ci_image_scope.scope(root, base, base, "pull_request")
+    ci_image_dev.plan(selection, ["lint"])
+    output = capsys.readouterr().out
+    assert "Dependency Review" in output
+    assert "ready pull request" in output
+    assert "upload-sarif" not in output
 
 
 def test_requested_lanes_run_once_and_cannot_disappear():
@@ -942,7 +995,9 @@ def test_ci_dev_compares_what_was_asked_for(
     start, options, variables, comparison
 ):
     assert start(*options, **variables) == 0
-    ci_image_dev.run_dev.assert_called_once_with(ROOT, *comparison, "")
+    ci_image_dev.run_dev.assert_called_once_with(
+        ROOT, *comparison, "", expected_commit=""
+    )
 
 
 @pytest.mark.parametrize(

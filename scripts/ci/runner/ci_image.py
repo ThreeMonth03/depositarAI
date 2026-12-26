@@ -23,6 +23,7 @@ ROOT = Path.cwd()
 DOCKERFILE = Path(image_recipes.bake()["target"]["ci"]["dockerfile"])
 TOOLS = Path("scripts/ci/install/tools.env")
 OS_PACKAGES = Path("scripts/ci/install/os-packages/noble.packages")
+EXTRACTOR = Path("deploy/docker/extractor")
 DOCKERIGNORE = DOCKERFILE.with_suffix(".dockerignore")
 PACKAGES = Path("scripts/ci/install/packages.sh")
 ENVIRONMENT = Path("/opt/ci-env")
@@ -34,10 +35,6 @@ PACKAGE_INPUTS = (
     PACKAGES,
     Path("dependencies/pyproject.toml"),
     Path("dependencies/uv.lock"),
-    Path("scripts/ci/source/jscpd/package-lock.json"),
-    Path("scripts/ci/source/jscpd/package.json"),
-    Path("web/package-lock.json"),
-    Path("web/package.json"),
 )
 # A run removes the packages that no run has used for so long.
 UNUSED_SECONDS = 3 * 24 * 60 * 60
@@ -62,7 +59,16 @@ def image_key(root: Path) -> str:
         for path in root.glob("scripts/ci/install/install-*.sh")
     )
     return files_digest(
-        root, (DOCKERFILE, DOCKERIGNORE, TOOLS, OS_PACKAGES, *installers)
+        root,
+        (
+            DOCKERFILE,
+            DOCKERIGNORE,
+            TOOLS,
+            OS_PACKAGES,
+            EXTRACTOR / "install-jars.sh",
+            EXTRACTOR / "jars.lock",
+            *installers,
+        ),
     )
 
 
@@ -291,7 +297,10 @@ def make_targets(args: list[str], temporary: Path) -> None:
             folder.mkdir(parents=True, exist_ok=True)
 
 
-def install_packages(checkout: Path, destination: Path, identity: str) -> None:
+def install_packages(
+    checkout: Path, destination: Path, identity: str, project: str = ""
+) -> None:
+    names = [Path(project).name] if project else ["checks", "docs"]
     source = Path("/source")
     # The downloads go to a disk and disappear with this folder.
     with TemporaryDirectory(prefix="packages-", dir=destination.parent) as tmp:
@@ -302,22 +311,24 @@ def install_packages(checkout: Path, destination: Path, identity: str) -> None:
             *("--workdir", str(source)),
             identity,
             *("nice", "-n", "19", "bash", str(PACKAGES)),
-            *(str(ENVIRONMENT), "checks", "docs", "web", "jscpd"),
+            str(ENVIRONMENT),
+            *names,
         ]
         subprocess.run(command, check=True, stdout=sys.stderr)
 
 
-def locked_packages(checkout: Path, identity: str) -> Path:
-    """Return the folder with the locked packages of a checkout.
-
-    Runs with the same lock files share it.
-    """
+def locked_packages(checkout: Path, identity: str, project: str = "") -> Path:
+    """Share the Python environment or one npm project by lock and image."""
     cache = cache_dir()
-    key = files_digest(checkout, PACKAGE_INPUTS)
+    inputs = PACKAGE_INPUTS
+    if project:
+        root = Path(project)
+        inputs = (PACKAGES, root / "package.json", root / "package-lock.json")
+    key = files_digest(checkout, inputs)
     destination = cache / f"packages-{key}-{identity[-12:]}"
     if not destination.exists():
         with TemporaryDirectory(prefix="packages-", dir=cache) as new:
-            install_packages(checkout, Path(new), identity)
+            install_packages(checkout, Path(new), identity, project)
             # Another run may have installed them in the meantime.
             with suppress(OSError):
                 Path(new).rename(destination)
@@ -367,7 +378,8 @@ def run_command(
     if project := NPM_PROJECTS.get(lane):
         modules = checkout / project / "node_modules"
         modules.mkdir(exist_ok=True)
-        locked = packages / modules.parent.name / "node_modules"
+        npm = locked_packages(checkout, identity, project)
+        locked = npm / modules.parent.name / "node_modules"
         args += mount(locked, modules, readonly=True)
     if temporary:
         make_targets(args, temporary)

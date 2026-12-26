@@ -211,7 +211,11 @@ class ModelSlots:
             for role, started, expires in self._running.values():
                 if role not in active or expires < active[role][1]:
                     active[role] = started, expires
-            samples = []
+            samples = [
+                "# HELP depositar_model_age_seconds Elapsed seconds for "
+                "the active call nearest its deadline per role, or zero "
+                "when idle.\n"
+            ]
             for role in self._slots:
                 started, expires = active.get(role, (now, now))
                 label = f'{{role="{role}"}}'

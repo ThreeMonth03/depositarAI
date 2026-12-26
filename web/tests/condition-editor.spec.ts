@@ -523,7 +523,7 @@ test("load more submits one structured search and exports the expanded list", as
   await followUp(page, "只要 CSV");
   expect((await nextRequest).postDataJSON().top_k).toBe(10);
   await expect(page.locator(".previous-results > summary")).toHaveText([
-    `查看這次的結果（${expanded.result.search!.relevant_count} 筆較相關）`,
+    `先前的結果（${expanded.result.search!.relevant_count} 筆較相關）`,
   ]);
   await followUp(page, "顯示更多結果");
   await expect(page.locator(".message.user").last()).toHaveText(
@@ -539,7 +539,7 @@ test("a different follow-up keeps the earlier search results available", async (
 
   const earlier = page.locator(".previous-results");
   const summary = earlier.locator(":scope > summary");
-  const caption = `查看這次的結果（${first.result.search!.relevant_count} 筆較相關）`;
+  const caption = `先前的結果（${first.result.search!.relevant_count} 筆較相關）`;
   await expect(summary).toHaveText(caption);
   const cards = earlier.locator(".result-card");
   await expect(cards.first()).toBeHidden();

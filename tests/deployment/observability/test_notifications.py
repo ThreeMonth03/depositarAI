@@ -127,6 +127,18 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("{{ .Labels.source }}: {{ .Labels.name }}", payload)
         self.assertNotIn("|name|", payload)
 
+    def test_only_k3s_certificate_rules_send_the_renewal_advice(self):
+        files = self.provisioned(self.objects(*WITH_SECRET))
+        point = files["notifications.yaml"]["contactPoints"][0]
+        payload = point["receivers"][0]["settings"]["payload"]["template"]
+        self.assertIn(
+            'eq .RuleUID "depositar-k3s-certificate-warning"', payload
+        )
+        self.assertIn(
+            'eq .RuleUID "depositar-k3s-certificate-critical"', payload
+        )
+        self.assertEqual(payload.count("{{ .Annotations.summary }}"), 1)
+
     def test_each_rule_is_a_check_that_the_guide_explains(self):
         items = self.objects(*WITH_SECRET)
         rules = [

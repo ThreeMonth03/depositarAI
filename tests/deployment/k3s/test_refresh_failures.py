@@ -247,6 +247,12 @@ class Night(RefreshFixture):
             assert self.hidden not in self.downloaded()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def seed():
+    with Night.shared_seed():
+        yield
+
+
 def exercise(operations: Operations):
     site = Night()
     try:

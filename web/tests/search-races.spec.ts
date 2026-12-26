@@ -188,14 +188,14 @@ test("a late summary belongs only to its own open results", async ({
   await focus.focus();
   const announcement = page.locator(".turn-announcement");
   await expect(announcement).toHaveText("Found 3 close matches.");
-  const live = page.locator(".overview [aria-live]");
-  await expect(current.locator(".overview [aria-live]")).toHaveText(
+  const live = page.locator(".overview > [aria-live]");
+  await expect(current.locator(".overview > [aria-live]")).toHaveText(
     "AI summary is ready.",
   );
   first.release();
   const earlier = page.locator(".previous-results");
   await expect(earlier.locator(".overview-text")).toContainText("Rivers.");
-  await expect(earlier.locator(".overview [aria-live]")).toBeEmpty();
+  await expect(earlier.locator(".overview > [aria-live]")).toBeEmpty();
   await expect(current.locator(".overview-text")).toContainText("Lakes.");
   await expect(page.locator(".overview-note")).toHaveCount(1);
   await expect(note).toBeVisible();

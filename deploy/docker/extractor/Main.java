@@ -13,12 +13,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
@@ -198,8 +201,9 @@ public final class Main {
         return "";
     }
 
-    // Three notes, the header and two records to identify it.
+    // The original first-record choice uses up to three notes.
     private static final int HEADER_SAMPLE = 6;
+    private static final int LAYOUT_SAMPLE = HEADER_SAMPLE + 3;
 
     private record Sample(List<CSVRecord> rows, boolean malformed) {}
 
@@ -212,7 +216,7 @@ public final class Main {
             // Up to three more records can rule out a certain layout.
             for (CSVRecord record : parser) {
                 records.add(record);
-                if (records.size() == 9) break;
+                if (records.size() == LAYOUT_SAMPLE) break;
             }
         } catch (UncheckedIOException malformed) {
             // A late quotation error cannot erase the first six records.
@@ -242,69 +246,183 @@ public final class Main {
         return count;
     }
 
+    private static final Pattern GROUPED = Pattern.compile(
+            "[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]+)?");
+    private static final Pattern ROC = Pattern.compile(
+            "(?:民國)?([0-9]{2,3})(?:/([0-9]{1,2})/([0-9]{1,2})"
+            + "|年([0-9]{1,2})月([0-9]{1,2})日?)");
+
     private static boolean numberOrDate(String value) {
         String cell = value.strip();
+        if (GROUPED.matcher(cell).matches()) return true;
+        var roc = ROC.matcher(cell);
+        if (roc.matches()) {
+            int month = roc.group(2) == null ? 4 : 2;
+            try {
+                LocalDate.of(1911 + Integer.parseInt(roc.group(1)),
+                        Integer.parseInt(roc.group(month)),
+                        Integer.parseInt(roc.group(month + 1)));
+                return true;
+            } catch (DateTimeException invalid) {
+                return false;
+            }
+        }
         try {
             new java.math.BigDecimal(cell);
             return true;
         } catch (NumberFormatException ignored) {
             try {
-                java.time.LocalDate.parse(cell.replace('/', '-'));
+                LocalDate.parse(cell.replace('/', '-'));
                 return true;
-            } catch (java.time.format.DateTimeParseException invalid) {
+            } catch (DateTimeException invalid) {
                 return false;
             }
         }
     }
 
-    private static CSVRecord candidate(List<CSVRecord> records) {
-        if (records.isEmpty()) return null;
-        // A lone quoted block of lines is no evidence of a header.
-        if (records.size() == 1 && records.get(0).size() == 1) {
-            String first = records.get(0).get(0);
-            if (first.indexOf('\n') >= 0 || first.indexOf('\r') >= 0) {
-                return null;
+    private static boolean stable(List<CSVRecord> rows, int start) {
+        if (start + 2 >= rows.size()) return false;
+        int size = rows.get(start).size();
+        return size > 1 && rows.get(start + 1).size() == size
+                && rows.get(start + 2).size() == size;
+    }
+
+    private static boolean shorter(List<CSVRecord> rows, int start) {
+        int size = rows.get(start).size();
+        for (CSVRecord prefix : rows.subList(0, start)) {
+            if (width(prefix) >= size) return false;
+            for (String cell : prefix) {
+                if (numberOrDate(cell)) return false;
             }
         }
-        int index = 0;
-        while (index < records.size() && filled(records.get(index)) == 1) {
-            index++;
-        }
-        if (index == records.size() || index == 0) return records.get(0);
-        if (index > 3 || records.size() < index + 3) return null;
-        CSVRecord header = records.get(index);
+        return true;
+    }
+
+    // Only the first three readings vote. A footer ends the vote.
+    private static boolean supports(List<CSVRecord> rows, int start) {
+        CSVRecord header = rows.get(start);
         int columns = width(header);
-        if (filled(header) < 2) return null;
-        List<CSVRecord> data = records.subList(index + 1, records.size());
-        for (CSVRecord row : data) {
-            if (width(row) != columns || filled(row) < 2) return null;
-        }
-        for (int column = 0; column < columns; column++) {
-            if (blank(header.get(column))
-                    || numberOrDate(header.get(column))) continue;
-            int at = column;
-            if (data.stream().allMatch(row -> numberOrDate(row.get(at)))) {
-                return header;
+        int end = Math.min(rows.size(), start + 4);
+        for (int i = start + 1; i < end; i++) {
+            CSVRecord row = rows.get(i);
+            if (width(row) != columns || filled(row) < 2) {
+                end = i;
+                break;
             }
+        }
+        for (int j = 0; j < columns; j++) {
+            String label = header.get(j);
+            if (blank(label) || numberOrDate(label)) continue;
+            int votes = 0;
+            for (int i = start + 1; i < end; i++) {
+                String cell = rows.get(i).get(j).strip();
+                if (cell.isEmpty() || cell.equals("NA")) continue;
+                if (!numberOrDate(cell)) {
+                    votes = 0;
+                    break;
+                }
+                votes++;
+            }
+            if (votes >= 2) return true;
+        }
+        return false;
+    }
+
+    // Preserve the first-record choice for short files and trailing gaps.
+    private static int primary(List<CSVRecord> rows) {
+        if (rows.isEmpty()) return -1;
+        CSVRecord first = rows.get(0);
+        if (rows.size() == 1 && first.size() == 1) {
+            String cell = first.get(0);
+            if (cell.indexOf('\n') >= 0 || cell.indexOf('\r') >= 0) {
+                return -1;
+            }
+        }
+        int start = 0;
+        while (start < rows.size() && filled(rows.get(start)) <= 1) {
+            start++;
+        }
+        if (start == rows.size() || start == 0) return 0;
+        if (start > 3 || !shorter(rows, start)) return -1;
+        return supports(rows, start) ? start : -1;
+    }
+
+    private static boolean confirmed(List<CSVRecord> rows, int start) {
+        if (!stable(rows, start)) return false;
+        CSVRecord header = rows.get(start);
+        for (CSVRecord row : rows.subList(start + 1, rows.size())) {
+            if (row.size() != header.size()) return false;
+        }
+        List<String> names = header.toList();
+        return names.stream().noneMatch(Main::blank)
+                && names.stream().noneMatch(Main::numberOrDate)
+                && names.stream().distinct().count() == header.size()
+                && supports(rows, start);
+    }
+
+    // Commons CSV accepts whitespace after a closing quote and skips
+    // empty records. The strict import example does neither. Inspect only
+    // the sampled table, keeping newlines inside quoted cells intact.
+    private static boolean strictSample(String text, char separator,
+            int start) {
+        int records = LAYOUT_SAMPLE;
+        boolean quoted = false;
+        boolean first = true;
+        boolean empty = true;
+        for (int i = start; i < text.length() && records > 0; i++) {
+            char c = text.charAt(i);
+            if (quoted) {
+                if (c != '"') continue;
+                if (i + 1 < text.length() && text.charAt(i + 1) == '"') {
+                    i++;
+                    continue;
+                }
+                quoted = false;
+                if (i + 1 < text.length()) {
+                    char next = text.charAt(i + 1);
+                    if (next != separator && next != '\r' && next != '\n') {
+                        return false;
+                    }
+                }
+            } else if (c == '\r' || c == '\n') {
+                if (empty) return false;
+                if (c == '\r' && i + 1 < text.length()
+                        && text.charAt(i + 1) == '\n') i++;
+                records--;
+                first = empty = true;
+                continue;
+            } else {
+                quoted = first && c == '"';
+                first = c == separator;
+                empty = false;
+            }
+        }
+        return !quoted;
+    }
+
+    private static CSVRecord run(List<CSVRecord> rows) {
+        for (int i = 0; i < 5 && i + 2 < rows.size(); i++) {
+            if (!stable(rows, i) || !shorter(rows, i)) continue;
+            CSVRecord header = rows.get(i);
+            boolean labels = header.toList().stream().allMatch(cell ->
+                    cell.codePoints().anyMatch(Character::isLetter));
+            if (labels && (i == 0 || supports(rows, i))) return header;
         }
         return null;
     }
 
     private record Header(CSVRecord row, String separator, boolean certain) {}
 
-    private static boolean confirmed(List<CSVRecord> records,
-            CSVRecord header) {
-        int start = records.indexOf(header) + 1;
-        if (records.size() < start + 2) return false;
-        boolean data = false;
-        for (CSVRecord row : records.subList(start, records.size())) {
-            if (row.size() != header.size()) return false;
-            data |= row.toList().stream().anyMatch(Main::numberOrDate);
+    private static Header select(Header selected, Sample sample,
+            int start, char separator) {
+        CSVRecord row = sample.rows().get(start);
+        if (width(row) < 2) return selected;
+        if (selected != null) {
+            return new Header(selected.row(), selected.separator(), false);
         }
-        List<String> names = header.toList();
-        return data && names.stream().noneMatch(Main::blank)
-                && names.stream().noneMatch(Main::numberOrDate)
-                && names.stream().distinct().count() == header.size();
+        boolean certain = !sample.malformed()
+                && confirmed(sample.rows(), start);
+        return new Header(row, String.valueOf(separator), certain);
     }
 
     private static Header header(String body, String delimiters)
@@ -312,28 +430,35 @@ public final class Main {
         CSVRecord single = null;
         boolean multiple = false;
         Header selected = null;
+        boolean steady = false;
+        Header best = null;
+        int widest = 0;
         for (int i = 0; i < delimiters.length(); i++) {
             char separator = delimiters.charAt(i);
             Sample sample = sample(body, separator);
             List<CSVRecord> rows = sample.rows();
-            List<CSVRecord> records = rows.subList(0,
+            List<CSVRecord> first = rows.subList(0,
                     Math.min(HEADER_SAMPLE, rows.size()));
-            CSVRecord candidate = candidate(records);
-            if (candidate != null && width(candidate) > 1) {
-                // Keep the reader's first choice but flag competing layouts.
-                selected = selected == null
-                        ? new Header(candidate, String.valueOf(separator),
-                                !sample.malformed()
-                                        && confirmed(rows, candidate))
-                        : new Header(selected.row(), selected.separator(),
-                                false);
+            multiple |= first.stream().anyMatch(row -> width(row) > 1);
+            int start = primary(first);
+            if (start >= 0) {
+                CSVRecord row = rows.get(start);
+                if (!quotedTable(row.get(0))) single = row;
+                if (selected == null) steady = stable(rows, start);
+                selected = select(selected, sample, start, separator);
             }
-            // A ragged table must not become a one-column file under
-            // another delimiter.
-            multiple |= records.stream().anyMatch(row -> width(row) > 1);
-            if (candidate != null && !quotedTable(candidate.get(0))) {
-                single = candidate;
+            CSVRecord alternative = run(rows);
+            if (alternative == null) continue;
+            if (alternative.size() > widest) {
+                widest = alternative.size();
+                best = new Header(alternative, String.valueOf(separator),
+                        false);
+            } else if (alternative.size() == widest) {
+                best = null;
             }
+        }
+        if (best != null && (!steady || widest > selected.row().size())) {
+            return best;
         }
         if (selected != null) return selected;
         if (multiple || delimiters.length() == 1 || single == null) {
@@ -357,6 +482,8 @@ public final class Main {
             Header header, int start, String digest) {
         int line = physicalLine(decoded.text(), start);
         boolean certain = header.certain() && line <= 64
+                && strictSample(decoded.text(), header.separator().charAt(0),
+                        start)
                 && !decoded.encoding().equals("cp950")
                 && !decoded.encoding().equals("utf-32")
                 && decoded.text().indexOf('\0') < 0;

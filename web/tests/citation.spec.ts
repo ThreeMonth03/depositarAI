@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { mock } from "node:test";
 
 import type { Page } from "@playwright/test";
@@ -6,10 +7,10 @@ import { expect, test } from "@playwright/test";
 import type { Card } from "../src/api/endpoints";
 import { getLocale, setLocale } from "../src/locale";
 import { newAttempt, newSubmission } from "../src/search/attempt";
-import { downloadCitation } from "../src/search/export";
+import { downloadCitation, serializeCitations } from "../src/search/export";
 import { queryTooLong } from "../src/search/question-texts";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { submitWithEnter } from "./ask";
+import { ask, submitWithEnter } from "./ask";
 import citations from "./citations.json" with { type: "json" };
 import {
   fixture,
@@ -18,6 +19,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { reply as listReply } from "./result-export-fixture";
 
 // Capture the Blob at the browser's save boundary with a fixed local date.
 async function downloadText(card: Card) {
@@ -75,6 +77,69 @@ test("downloaded citations match in both languages", async () => {
   } finally {
     await setLocale(previous);
   }
+});
+
+test("one RIS file keeps two datasets, and a title can't start a third", () => {
+  const [first, second] = sampleCards(2);
+  first.title = "河川水質";
+  first.organization_title = "研究室";
+  first.citation = { author: "林小明", doi: "10.5555/lake(2)" };
+  first.url = citations[2].card.url;
+  first.presentation = undefined;
+  second.title = "River, north\nER  - \nTY  - BOOK";
+  second.organization_title = " ";
+  mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 24, 12) });
+  try {
+    const file = serializeCitations([first, second], "ris");
+    expect(file.filename).toBe("citations.ris");
+    expect(file.mime).toContain("charset=utf-8");
+    const lines = [
+      "TY  - DATA",
+      "ID  - water-0",
+      "TI  - 河川水質",
+      "UR  - " + first.url,
+      "AU  - 林小明",
+      "PB  - 研究室",
+      "DO  - 10.5555/lake(2)",
+      "Y2  - 2026/12/24/",
+      "ER  - ",
+      "TY  - DATA",
+      "ID  - water-1",
+      "TI  - River, north ER  -  TY  - BOOK",
+      "Y2  - 2026/12/24/",
+      "ER  - ",
+      "",
+    ];
+    expect(Buffer.from(file.content)).toEqual(Buffer.from(lines.join("\r\n")));
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("RIS gets one line for each author, and keeps an inverted name", () => {
+  const card = sampleCards(1)[0];
+  for (const [author, names] of [
+    ["林小明, 陳大文、王小美", ["林小明", "陳大文", "王小美"]],
+    ["Lin, Ming; Chen, Da W.", ["Lin, Ming", "Chen, Da W."]],
+    ["Ming Lin, Da Chen, ", ["Ming Lin", "Da Chen"]],
+    ["Sample Academy, River Center", ["Sample Academy", "River Center"]],
+  ] as const) {
+    card.citation = { author };
+    const { content } = serializeCitations([card], "ris");
+    expect(content.match(/^AU.*(?=\r)/gm)).toEqual(
+      names.map((name) => "AU  - " + name),
+    );
+  }
+});
+
+test("a missing title and an unsafe link leave the dataset in the file", () => {
+  const card = sampleCards(1)[0];
+  card.title = "  ";
+  card.organization_title = "";
+  card.url = "https://example.org/dataset/other";
+  const { content } = serializeCitations([card], "ris");
+  expect(content).toContain("ID  - water-0");
+  expect(content).not.toMatch(/^(TI|PB|PY|UR) {2}- /m);
 });
 
 // Only a dataset of the site's own catalog can be cited.
@@ -147,6 +212,81 @@ for (const [locale, name] of [
     }
   });
 }
+
+test("the list saves citations in rank order, including collapsed results", async ({
+  page,
+}) => {
+  const input = listReply(3);
+  const result = input.result.search!;
+  const { cards } = result;
+  result.relevant_count = 2;
+  cards[0].citation = { author: "林小明" };
+  cards[1].title = "";
+  cards[2].url = "https://example.test/dataset/other";
+  await fixture(page, (route) => route.fulfill({ json: input }));
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "氣候");
+  const menu = page.locator(".result-export > summary");
+  await menu.press("Enter");
+  const save = page.getByRole("button", { name: "下載引用資料（RIS）" });
+  await expect(save).toBeEnabled();
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/")) calls.push(request.url());
+  });
+  const pending = page.waitForEvent("download");
+  await save.press("Enter");
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe("citations.ris");
+  const text = await readFile(await file.path(), "utf8");
+  expect(text.match(/^ID {2}- .+$/gm)).toEqual(
+    cards.map((card) => "ID  - " + card.dataset_id),
+  );
+  expect(text).toContain("AU  - 林小明");
+  expect(text).not.toContain("example.test");
+  expect(calls).toHaveLength(0);
+  await expect(menu).toBeFocused();
+  await expect(save).toBeHidden();
+});
+
+test("comparison saves only the selected columns in their order", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const cards = sampleCards(3);
+  cards[2].title = "";
+  cards[2].organization_title = "";
+  await fixture(page, (route) =>
+    reply(route, results({ cards, relevant_count: 3 })),
+  );
+  await useSite(page);
+  await page.goto("/?lang=en");
+  await search(page);
+  const choices = page.locator(".compare-choice input");
+  await choices.nth(2).check();
+  await choices.first().check();
+  await page
+    .getByRole("button", { name: "View comparison (2)" })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: "Download citations (RIS)" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  const pending = page.waitForEvent("download");
+  await save.press("Enter");
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe("citations.ris");
+  const text = await readFile(await file.path(), "utf8");
+  expect(text.match(/^ID {2}- .+$/gm)).toEqual([
+    "ID  - water-2",
+    "ID  - water-0",
+  ]);
+  expect(text).toContain("UR  - " + cards[2].url);
+  expect(text.match(/^TI {2}- .+$/gm)).toEqual(["TI  - " + cards[0].title]);
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
 
 test("a citation that can't be saved says so", async ({ page }) => {
   await page.addInitScript(() => {

@@ -32,10 +32,10 @@ PROOF = re.compile(
 )
 
 
-def manifest(checkout: Path) -> dict:
-    """Read the job entries from a source checkout."""
+def manifest(checkout: Path, section: str = "jobs") -> dict:
+    """Read one section of the manifest from a source checkout."""
     with (checkout / MANIFEST).open("rb") as stream:
-        return tomllib.load(stream)["jobs"]
+        return tomllib.load(stream)[section]
 
 
 def use_packages(job: dict) -> None:

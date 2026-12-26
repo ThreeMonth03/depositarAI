@@ -3,6 +3,8 @@
 import base64
 import json
 import math
+import re
+import stat
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
@@ -28,7 +30,7 @@ from depositarai.operations.deployment.release.verify import (
     version_matches,
 )
 from depositarai.operations.shared import openssl
-from depositarai.secrets import read_secret
+from depositarai.secrets import SERVICE_KEY, one_line, read_secret
 from depositarai.serialization import compact_json, strict_json
 from depositarai.transport.http import HTTPRequest, UrllibTransport
 from depositarai.transport.version import verify_ready
@@ -36,12 +38,14 @@ from depositarai.transport.version import verify_ready
 READINESS_RETRY_DELAY = 3
 
 # Let kubectl select the current user and resolve paths relative to the
-# kubeconfig. Only the leaf certificate data or a fixed marker may leave it.
+# kubeconfig. Keep the selected credential in the private pipe, never in
+# arguments, diagnostics or the public refresh record.
 _CLIENT = (
     "go-template={{with (index .users 0).user}}"
     '{{if index . "client-certificate-data"}}'
     '{{index . "client-certificate-data"}}'
-    "{{else if or .token .tokenFile}}token{{end}}{{end}}"
+    "{{else if .token}}token:{{.token}}"
+    "{{else if .tokenFile}}tokenFile:{{.tokenFile}}{{end}}{{end}}"
 )
 
 
@@ -53,6 +57,47 @@ def _kubectl(config: Mapping[str, Any]):
         "--namespace",
         NAMESPACE,
     ]
+
+
+def _token_end(token: bytes):
+    """Read the claimed date for monitoring only, without authenticating."""
+    if not re.fullmatch(rb"[\w-]+\.[\w-]+\.[\w-]+", token):
+        raise ValueError
+    payload = token.split(b".")[1]
+    claims = strict_json(
+        base64.b64decode(payload + b"=" * (-len(payload) % 4), b"-_", True)
+    )
+    if not isinstance(claims, dict) or type(claims.get("exp")) is not int:
+        raise ValueError
+    return datetime.fromtimestamp(claims["exp"], timezone.utc)
+
+
+def _token(path: Path):
+    """Return the token, and what to report until it is about to end."""
+    mode = path.lstat().st_mode
+    if stat.S_ISREG(mode) and mode & 0o077:
+        # Its date still matters: an open file mode is only a warning.
+        with path.open("rb") as stream:
+            return one_line(stream.read(4097), SERVICE_KEY), status.TOKEN_MODE
+    return read_secret(path, SERVICE_KEY, range(1, 4097)), "ok"
+
+
+def _credential_end(view: bytes, kubeconfig: Path):
+    """Return the end, the code near it and the code until then."""
+    fine = "ok"
+    if view.startswith(b"tokenFile:"):
+        name = view.removeprefix(b"tokenFile:").decode()
+        token, fine = _token(kubeconfig.parent / name)
+        view = b"token:" + token.encode("ascii")
+    if view.startswith(b"token:"):
+        try:
+            end = _token_end(view.removeprefix(b"token:"))
+        except (ValueError, OSError, OverflowError, RecursionError):
+            return None, "", status.TOKEN if fine == "ok" else fine
+        return end, status.TOKEN_EXPIRING, fine
+    pem = base64.b64decode(view, validate=True)
+    end = openssl.expiry(openssl.certificates(pem)[0])
+    return end, status.EXPIRING, fine
 
 
 def inspect_kubeconfig(config: Mapping[str, Any]):
@@ -73,15 +118,22 @@ def inspect_kubeconfig(config: Mapping[str, Any]):
             check=True,
             timeout=10,
         )
-        if view.stdout == b"token":
-            return {"code": status.TOKEN}
-        pem = base64.b64decode(view.stdout, validate=True)
-        leaf = openssl.certificates(pem)[0]
-        left = openssl.expiry(leaf) - datetime.now(timezone.utc)
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        end, ending, fine = _credential_end(
+            view.stdout, Path(config["kubeconfig"])
+        )
+        if end is None:
+            return {"code": fine}
+        left = end - datetime.now(timezone.utc)
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        OverflowError,
+        subprocess.SubprocessError,
+    ):
         return {"code": status.UNAVAILABLE}
     return {
-        "code": status.EXPIRING if left <= WARN else "ok",
+        "code": ending if left <= WARN else fine,
         "days_left": max(0, math.ceil(left.total_seconds() / 86400)),
     }
 

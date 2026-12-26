@@ -28,11 +28,7 @@ SETUP_ACTIONS = {
     "actions/upload-artifact",
     "actions/upload-pages-artifact",
 }
-# GitHub runs these checks itself, so they have no local command.
-PLATFORM_ACTIONS = {
-    "actions/dependency-review-action",
-    "github/codeql-action/upload-sarif",
-}
+PLATFORM_ACTIONS = manifest(ROOT, "platform")
 # Steps that prepare the runner or decide what runs.
 CONTROL_STEPS = {
     "Compute the key of the CI image",
@@ -95,7 +91,15 @@ def step_ids(location, definition, step):
     run = step.get("run")
     action = step.get("uses", "").split("@", 1)[0]
     name = step.get("name", step.get("id", action or run))
-    if action in SETUP_ACTIONS | PLATFORM_ACTIONS and run is None:
+    if action in SETUP_ACTIONS and run is None:
+        return []
+    if action in PLATFORM_ACTIONS and run is None:
+        entry = PLATFORM_ACTIONS[action]
+        assert entry.get("reason", "").strip(), f"{action}: missing reason"
+        assert entry.get("role") in {"check", "report"}, action
+        if entry["role"] == "check":
+            assert entry["name"] == definition["name"]
+            assert entry["condition"] == definition["if"]
         return []
     if action:
         pytest.fail(f"{(*location, name)}: action is outside the allowlist")
@@ -218,6 +222,15 @@ def test_one_step_runs_each_id(check_fixture):
         check()
     jobs["other"] = dict(jobs["fixture"])
     check()
+
+
+def test_platform_check_requires_a_reason(check_fixture, monkeypatch):
+    definition, _, check = check_fixture
+    action = "example/platform"
+    definition["steps"].insert(0, {"uses": action + "@v1"})
+    monkeypatch.setitem(PLATFORM_ACTIONS, action, {"role": "check"})
+    with pytest.raises(AssertionError, match="reason"):
+        check()
 
 
 def test_non_check_step_must_be_allowlisted(check_fixture):

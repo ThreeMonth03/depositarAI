@@ -9,6 +9,7 @@ import pytest
 import tomllib
 import yaml
 
+from depositarai.operations import dockerfile
 from depositarai.operations.shared.paths import repository_root
 from tests.support.tool_versions import tool_versions
 
@@ -158,6 +159,18 @@ def test_images_and_tools_have_the_same_version():
     }
 
 
+def test_ci_uses_the_extractors_jdk():
+    def jdk(name):
+        return dockerfile.base(
+            f"deploy/docker/{name}/Dockerfile", "temurin-base"
+        )
+
+    assert jdk("ci") == jdk("extractor")
+    major = jdk("extractor").split(":")[1].split("-")[0]
+    source = (ROOT / "deploy/docker/extractor/Dockerfile").read_text()
+    assert re.findall(r"\bjavac --release (\d+)\b", source) == [major]
+
+
 def test_dependabot_updates_every_folder_with_pins():
     config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
     updated = {
@@ -169,3 +182,31 @@ def test_dependabot_updates_every_folder_with_pins():
         for path in tracked(name):
             folder = str(PurePosixPath("/", path).parent)
             assert (ecosystem, folder) in updated, path
+
+
+def test_the_model_images_have_update_groups_of_their_own():
+    updates = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
+    first = {}
+    for update in updates["updates"]:
+        name, group = next(iter(update["groups"].items()))
+        first[name] = set(group["patterns"])
+    folders = [
+        ROOT / "deploy/docker" / name for name in ("ollama", "reranker")
+    ]
+    bases = {
+        image.split(":")[0]
+        for folder in folders
+        for image in re.findall(
+            r"^FROM (\S+)@", (folder / "Dockerfile").read_text(), re.M
+        )
+    }
+    assert first["models"] == bases - {"ghcr.io/astral-sh/uv"}
+    project = tomllib.loads((ROOT / "dependencies/pyproject.toml").read_text())
+    packages = {
+        name: {
+            re.split("[=;]", item)[0] for item in items if type(item) is str
+        }
+        for name, items in project["dependency-groups"].items()
+    }
+    alone = packages.pop("reranker") - set().union(*packages.values())
+    assert first["reranker"] == alone

@@ -579,6 +579,15 @@ def test_only_a_whole_index_counts_as_finished(
     assert not list(folder.rglob(build_index.COMPLETION))
 
 
+def test_cached_catalog_refuses_another_embedding(folder, record, snapshot):
+    with pytest.raises(
+        ValueError, match="catalog_embedding_mismatch.*make-the-catalog-anew"
+    ):
+        catalog.download(folder, REVISION, embedding.C1_MODEL_DIGEST)
+    assert catalog.read(folder, catalog.RECORD) == record
+    assert snapshot.call_count == 1
+
+
 def test_the_metadata_is_copied_once(folder, record, snapshot):
     assert record["documents"] == record["chunks"] == 12
     # The time of the copy isn't part of the revision.

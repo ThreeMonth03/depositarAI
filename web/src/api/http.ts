@@ -36,6 +36,11 @@ function retryAfter(response: Response, error: unknown): number | undefined {
 
 export const currentPage = { Accept: "application/json; depositar-fields=1" };
 
+export function requestId(response: Response) {
+  const id = response.headers.get("X-Request-ID") ?? "";
+  return /^[a-f0-9]{32}$/.test(id) ? id : undefined;
+}
+
 export async function fetchApi(
   path: string,
   body: unknown,
@@ -71,7 +76,6 @@ export async function fetchApi(
       /^[A-Z][a-z]{2}, /.test(retryDate)
         ? Date.parse(retryDate)
         : NaN;
-    const requestId = response.headers.get("X-Request-ID") ?? "";
     throw new ApiError(
       response.status,
       hasErrorCode ? (code as ErrorCode) : "unavailable",
@@ -79,7 +83,7 @@ export async function fetchApi(
       optionalTrace(value),
       hasErrorCode,
       Number.isFinite(until) ? until : undefined,
-      /^[a-f0-9]{32}$/.test(requestId) ? requestId : undefined,
+      requestId(response),
       response.headers.get("X-Depositar-Turn-Charged") === "1",
     );
   }

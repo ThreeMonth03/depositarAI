@@ -353,10 +353,8 @@ for (const [deletion, text] of [
     page,
   }) => {
     const api = await installAPI(page);
-    let release = () => {};
-    api.holdTurn = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = Promise.withResolvers<void>();
+    api.holdTurn = gate.promise;
     api.deletion = deletion;
     try {
       await page.goto("/");
@@ -369,7 +367,7 @@ for (const [deletion, text] of [
       ).toBeEnabled();
       await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
       await expect(page.locator(".trace-state")).toContainText(text);
-      release();
+      gate.resolve();
       await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
       await expect(page.locator(".trace-state")).toContainText(text);
       await expect(choice(page)).not.toBeChecked();
@@ -377,7 +375,7 @@ for (const [deletion, text] of [
         page.getByRole("button", { name: "撤回並刪除紀錄" }),
       ).toHaveCount(0);
     } finally {
-      release();
+      gate.resolve();
     }
   });
 
@@ -385,14 +383,12 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
   page,
 }) => {
   const api = await installAPI(page);
-  let release = () => {};
-  const hold = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const gate = Promise.withResolvers<void>();
+
   await page.route("**/api/turn", async (route) => {
     const version = route.request().postDataJSON().version + 1;
     const trace = api.trace;
-    if (version === 2) await hold;
+    if (version === 2) await gate.promise;
     return route.fulfill({
       json: {
         version,
@@ -419,15 +415,15 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
     await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
     expect(await handle()).toBeNull();
-    release();
+    gate.resolve();
     await expect(page.locator(".message.assistant")).toHaveCount(2);
     await expect(page.locator(".previous-results")).toHaveCount(1);
     await expect(
-      page.getByRole("button", { name: /回到這次搜尋/ }),
+      page.getByRole("button", { name: /重新搜尋（算 1 次提問）/ }),
     ).toHaveCount(0);
     await searchEnded(page);
   } finally {
-    release();
+    gate.resolve();
   }
 });
 
@@ -437,9 +433,9 @@ test("a late withdrawal cannot unlock a newer withdrawal", async ({ page }) => {
   const pending: (() => void)[] = [];
   await page.route("**/api/session", async (route) => {
     if (route.request().method() !== "PATCH") return route.fallback();
-    await new Promise<void>((resolve) => {
-      pending.push(resolve);
-    });
+    const gate = Promise.withResolvers<void>();
+    pending.push(gate.resolve);
+    await gate.promise;
     return route.fulfill({
       json: {
         trace: {
@@ -580,10 +576,8 @@ test("a withdrawal during a new search asks for no second deletion", async ({
   page,
 }) => {
   const api = await installAPI(page);
-  let release = () => {};
-  api.holdDelete = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const gate = Promise.withResolvers<void>();
+  api.holdDelete = gate.promise;
   await page.goto("/");
   await openTrace(page);
   await choice(page).check();
@@ -593,7 +587,7 @@ test("a withdrawal during a new search asks for no second deletion", async ({
   await expect.poll(() => api.deletes).toBe(1);
   await openTrace(page);
   await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
-  release();
+  gate.resolve();
   await expect(page.locator(".message")).toHaveCount(0);
   expect(api.patches).toEqual([]);
 });
@@ -602,10 +596,8 @@ test("a late reset response cannot restore traces after account restoration", as
   page,
 }) => {
   const api = await installAPI(page);
-  let release = () => {};
-  api.holdDelete = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const gate = Promise.withResolvers<void>();
+  api.holdDelete = gate.promise;
   try {
     await page.goto("/");
     await openTrace(page);
@@ -622,7 +614,7 @@ test("a late reset response cannot restore traces after account restoration", as
     });
     await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
-    release();
+    gate.resolve();
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
     ).toBeEnabled();
@@ -630,7 +622,7 @@ test("a late reset response cannot restore traces after account restoration", as
     await expect(page.locator(".trace-state")).toHaveCount(0);
     await expect(page.locator(".message")).toHaveCount(0);
   } finally {
-    release();
+    gate.resolve();
   }
 });
 
@@ -781,10 +773,8 @@ test("a late status poll cannot replace the next turn's degraded capture status"
 }) => {
   const api = await installAPI(page);
   api.getStatuses = ["captured"];
-  let release = () => {};
-  api.holdGet = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const gate = Promise.withResolvers<void>();
+  api.holdGet = gate.promise;
   try {
     await page.goto("/");
     await openTrace(page);
@@ -798,13 +788,13 @@ test("a late status poll cannot replace the next turn's degraded capture status"
     await expect(completedReplies(page)).toHaveCount(2);
     await openTrace(page);
     await expect(page.locator(".trace-state")).toContainText("沒能保存");
-    release();
+    gate.resolve();
     await expect(page.locator(".trace-state")).toContainText("沒能保存");
     await expect(page.locator(".trace-state")).not.toContainText(
       "先前提問的紀錄已保存",
     );
   } finally {
-    release();
+    gate.resolve();
   }
 });
 
@@ -814,10 +804,8 @@ for (const action of ["withdraw", "reset", "restore"] as const)
   }) => {
     const api = await installAPI(page);
     api.getStatuses = ["captured"];
-    let release = () => {};
-    api.holdGet = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = Promise.withResolvers<void>();
+    api.holdGet = gate.promise;
     try {
       await page.goto("/");
       await openTrace(page);
@@ -837,14 +825,56 @@ for (const action of ["withdraw", "reset", "restore"] as const)
         );
       if (action !== "withdraw") await openTrace(page);
       await expect(choice(page)).not.toBeChecked();
-      release();
+      gate.resolve();
       if (action === "restore")
         await expect(page.locator(".trace-state")).toHaveCount(0);
       else
         await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
     } finally {
-      release();
+      gate.resolve();
     }
+  });
+
+for (const locale of ["zh-TW", "en"])
+  test(`the header fits at 200% text size in ${locale}`, async ({ page }) => {
+    const api = await installAPI(page);
+    const title = (locale === "en" ? "W" : "研").repeat(40);
+    api.access = {
+      ...api.access,
+      site: {
+        address: "https://example.test",
+        name: { zh: "資料", en: "Data" },
+        title,
+      },
+    };
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto(`/?lang=${locale}`);
+    await page.locator("html").evaluate((html) => {
+      html.style.fontSize = "200%";
+    });
+    const header = page.getByRole("banner");
+    const controls = header.locator(":is(a, button, summary):visible");
+    const check = async () => {
+      await header.scrollIntoViewIfNeeded();
+      for (const control of await controls.all()) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        expect(
+          await control.evaluate(
+            (item) => item.scrollWidth <= item.clientWidth,
+          ),
+        ).toBe(true);
+      }
+      expect(
+        await header.evaluate((item) => item.scrollWidth),
+      ).toBeLessThanOrEqual(await header.evaluate((item) => item.clientWidth));
+    };
+    await expect(header.locator(".wordmark")).toHaveText(title);
+    await expect(traceDisclosure(page)).toBeVisible();
+    await check();
+    await page.locator("textarea[name=input]").fill("氣候資料");
+    await submitWithEnter(page);
+    await expect(header.locator(".reset")).toBeVisible();
+    await check();
   });
 
 for (const locale of ["zh-TW", "en"])

@@ -79,9 +79,12 @@ CHANGES = (
     "A message or condition edit can carry the page locale. "
     "Saved retrieval text can carry search words separately from the topic. "
     "The serving API can explain a dataset in a fresh search.",
-    "A summary sentence with one source can name a checked field. "
+    "A summary sentence with one source can name a checked field and "
+    "the file that supplied it. "
     "An empty search can show a dataset for each suggested filter removal "
-    "and count matches for up to four removals or the topic alone.",
+    "and count matches for up to four removals or the topic alone. "
+    "A search can carry a line below the summary in result_note. "
+    "Search words name the forms used for recall and absent quoted phrases.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 # Remove after 2027-03-31: a site can go back to these versions, or update
@@ -93,6 +96,8 @@ PLACE_CHOICES_VERSION = 36
 TURN_LOCALE_VERSION = 37
 OVERVIEW_FIELDS_VERSION = 38
 REMOVAL_OFFERS_VERSION = 38
+RESULT_NOTE_VERSION = 38
+SEARCH_WORDS_VERSION = 38
 SUPPORTED_CONTRACTS = (
     OLDEST_VERSION,
     CITATION_VERSION,

@@ -33,7 +33,7 @@ def test_a_program_explains_its_options(path):
     result = subprocess.run(
         [sys.executable, "-B", "-m", module, "--help"],
         cwd=ROOT,
-        env={**os.environ, "PYTHONPATH": "src:."},
+        env=os.environ.copy(),
         capture_output=True,
         text=True,
         timeout=60,

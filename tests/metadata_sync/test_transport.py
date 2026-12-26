@@ -262,13 +262,32 @@ class FetchPageTests(unittest.TestCase):
         )
 
     def test_file_request_encodes_unicode_but_keeps_existing_escapes(self):
-        url = "https://example.org/水%20溫.csv"
-        with patch.object(transport, "read_page") as read:
-            transport.fetch_file(url, self.deadline, limit=100)
-        request = read.call_args.args[0]
-        # putrequest encodes the request line without opening a socket.
-        HTTPConnection("example.org").putrequest("GET", request.selector)
-        self.assertEqual("/%E6%B0%B4%20%E6%BA%AB.csv", request.selector)
+        for path, target in (
+            ("/%252525E9%2b.pdf", b"/%252525E9%2b.pdf"),
+            ("/%25E.pdf", b"/%25E.pdf"),
+            ("/水%20溫.csv", b"/%E6%B0%B4%20%E6%BA%AB.csv"),
+            ("/a b.pdf", b"/a%20b.pdf"),
+        ):
+            connection = HTTPConnection("example.org")
+            with (
+                self.subTest(path=path),
+                patch.object(transport, "read_page") as read,
+                patch.object(connection, "send") as send,
+                patch.object(connection, "getresponse") as response,
+            ):
+                transport.fetch_file(
+                    "https://example.org" + path, self.deadline, limit=100
+                )
+                request = read.call_args.args[0]
+                reply = response.return_value.__enter__.return_value
+                reply.status = 302
+                reply.headers = {"Location": "/other.pdf"}
+                with self.assertRaises(MetadataSourceError) as caught:
+                    transport._request_body(connection, request, self.deadline)
+                self.assertEqual(302, caught.exception.http_status)
+                send.assert_called_once()
+                line = send.call_args.args[0].splitlines()[0]
+                self.assertEqual(b"GET " + target + b" HTTP/1.1", line)
 
     def test_first_request_has_no_range_or_offset(self):
         self.fetch(self.response())

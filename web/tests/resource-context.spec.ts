@@ -123,6 +123,27 @@ test("the preview counts all columns beyond the first three", () => {
   expect(firstNames({ ...csv, columns }, m)).toContain("+29 more");
 });
 
+test("the site can show one line below the summary", () => {
+  const session = {
+    token: "fixture",
+    version: 0,
+    expires_in: 60,
+    max_turns: 5,
+  };
+  const reply = {
+    version: 1,
+    context_used: { reference_date: "2026-10-14", timezone: "UTC" },
+    result: { ...results(), result_note: "Two publishers" },
+  };
+  expect(decodeReply(reply, session).result.result_note).toBe("Two publishers");
+  expect(() =>
+    decodeReply(
+      { ...reply, result: { ...reply.result, result_note: 2 } },
+      session,
+    ),
+  ).toThrow("invalid_turn_response");
+});
+
 test("card facts survive public validation with or without the new fields", () => {
   const session = {
     token: "fixture",

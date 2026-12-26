@@ -9,6 +9,18 @@
 # suites lists the test runs that must report their counts, as runner/suite.
 # A unittest suite is the dotted name of tests that run inside an image.
 
+# Platform actions have no command to run locally.
+[platform."actions/dependency-review-action"]
+role = "check"
+name = "Dependency Review"
+condition = """github.event.pull_request.draft != true && \
+github.event_name == 'pull_request'"""
+reason = "compares dependency changes on a ready pull request"
+
+[platform."github/codeql-action/upload-sarif"]
+role = "report"
+reason = "uploads scan results to GitHub code scanning"
+
 [jobs.lint]
 suites = ["node/public-entry-smoke"]
 workflow = "ci"
@@ -251,6 +263,11 @@ command = "bash scripts/ci/images/build-scan-image.sh"
 
 [jobs.scan-extractor]
 suites = ["unittest/tests.integration.documents.test_extractor"]
+# The parser tests run both in core-host and against the scanned image.
+container_only = [
+  "unittest/tests.integration.documents.test_extractor.LeftProcessTests",
+  "unittest/tests.integration.documents.test_extractor.ServiceTests",
+]
 workflow = "container-images"
 job = "scan"
 step = "Collect the extractor JARs and test the extractor"

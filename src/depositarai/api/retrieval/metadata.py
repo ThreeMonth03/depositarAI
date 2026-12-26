@@ -125,6 +125,9 @@ def validate_published_languages(value: Any) -> list[str]:
     return list(value)
 
 
+# The turn uses compact JSON. Each optional field needs its comma and
+# quoted name, but the newline in a disk record costs nothing here.
+# For example, ,"language":["中文"] adds 22 UTF-8 bytes.
 def published_language_bytes(labels: list[str]) -> int:
     """Count the optional card field in the compact UTF-8 turn JSON."""
     if not labels:
@@ -146,6 +149,7 @@ def card_citation_bytes(value: Mapping[str, Any] | None):
 
 
 def bounded_text(value: Any, maximum: int) -> bool:
+    # 中文 fits a limit of two characters even though UTF-8 needs six bytes.
     if type(value) is not str or len(value) > maximum:
         return False
     try:
@@ -503,18 +507,23 @@ def _editions(
 
 def separate_copies(
     cards: Iterable[tuple[int, Mapping[str, Any] | None]],
-    seen: set[str],
+    seen_keys: set[str],
 ) -> tuple[list[int], list[int]]:
-    """Keep the first card of each group, carrying keys across sections."""
+    """Split cards into representatives and copies, updating seen_keys.
+
+    A card without a key always stands alone. Retrieval starts fresh for
+    each relevance and condition group. The website carries keys forward
+    so a copy of a relevant card follows distinct weaker cards.
+    """
     representatives, copies = [], []
     for index, presentation in cards:
         key = (presentation or {}).get("duplicate_key")
-        if key and key in seen:
+        if key and key in seen_keys:
             copies.append(index)
         else:
             representatives.append(index)
             if key:
-                seen.add(key)
+                seen_keys.add(key)
     return representatives, copies
 
 

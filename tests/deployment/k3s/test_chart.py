@@ -1926,6 +1926,9 @@ class SiteChartTests(unittest.TestCase):
         self.assertIn(
             "requires sharedSearches.deletionTimerVerified", result.stderr
         )
+        self.assertIn("hourly", result.stderr)
+
+        self.assertIn("hourly", result.stderr)
 
     def test_trace_storage_and_secrets_are_private_to_web(self):
         result = helm(
@@ -2339,7 +2342,11 @@ class SiteChartTests(unittest.TestCase):
             and item["metadata"]["name"] == "conversation-api"
         )
         (init,) = pod["initContainers"]
-        bundle = SimpleNamespace(bundle_id="b" * 64, manifest_sha256="c" * 64)
+        bundle = SimpleNamespace(
+            bundle_id="b" * 64,
+            manifest_sha256="c" * 64,
+            embedding_identity=None,
+        )
         index = catalog_index(bundle.bundle_id)
         binding = {
             "index": index,

@@ -17,6 +17,7 @@ import {
 } from "./english-fixture";
 
 const NONE: PublicConditionSet = { time: null, formats: null };
+const undo = (page: Page) => page.locator(".undo-change");
 const line = (page: Page) =>
   page.locator(".message.assistant").last().locator(".condition-changes");
 
@@ -206,11 +207,13 @@ for (const [locale, words] of Object.entries(copy)) {
 
     await ask(page, words.same);
     await expect(line(page)).toHaveText(words.unchanged);
+    await expect(undo(page)).toHaveCount(0);
     await picture("unchanged");
 
     // A reply without results has the line too, and no second remark.
     await ask(page, words.refused);
     await expect(line(page)).toHaveText(words.unchanged);
+    await expect(undo(page)).toHaveCount(0);
     await expect(
       page.locator(".message.assistant").last().locator(".turn-notice"),
     ).toHaveCount(1);
@@ -260,6 +263,7 @@ for (const [locale, words] of Object.entries({
     await page.getByRole("button", { name: words.more }).click();
     await expect(page.locator(".message.assistant")).toHaveCount(3);
     await expect(line(page)).toHaveText(words.line);
+    await expect(undo(page)).toHaveCount(0);
     // It was read out with the first ten results.
     await expect(page.locator(".turn-announcement")).not.toContainText("CSV");
 
@@ -334,6 +338,56 @@ const group = (include: string[], exclude: string[] = []) => ({
   include,
   exclude,
 });
+
+for (const [locale, label] of [
+  ["en", "Undo · 1 question"],
+  ["zh-TW", "復原（算 1 次提問）"],
+]) {
+  test(`undo restores the preceding search once on a phone (${locale})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 780 });
+    const first = results({ applied_conditions: null });
+    const changed = results();
+    changed.changes = {
+      added: { ...NONE, formats: group(["CSV"]) },
+      removed: NONE,
+      kept: NONE,
+    };
+    await fixture(page, (route) => {
+      const { version } = route.request().postDataJSON();
+      return route.fulfill({
+        json: {
+          version: version + 1,
+          search_versions: version === 1 ? [1, 2] : [version + 1],
+          context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+          result: version === 1 ? changed : first,
+        },
+      });
+    });
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, "River water quality");
+    await expect(undo(page)).toHaveCount(0);
+    await ask(page, "CSV only");
+    await expect(undo(page)).toHaveText(label);
+    await expect(undo(page)).toHaveAccessibleName(/CSV/);
+    await expect(line(page)).toContainText("CSV");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320);
+    const sent = page.waitForRequest("**/api/turn");
+    await undo(page).press("Enter");
+    expect((await sent).postDataJSON()).toMatchObject({
+      version: 2,
+      edit: { op: "restore", version: 1 },
+    });
+    await expect(page.locator(".turn-heading")).toHaveCount(3);
+    await expect(page.locator(".turn-heading").last()).toBeFocused();
+    await expect(undo(page)).toHaveCount(0);
+    await expect(line(page)).toHaveCount(0);
+  });
+}
+
 const EVERY: PublicConditionSet = {
   time: { start: null, end: "2020-06" },
   place: "region:北部",

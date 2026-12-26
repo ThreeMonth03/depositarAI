@@ -40,7 +40,7 @@ from depositarai.api.conversation.wire.file_edits import (
     format_word_values,
 )
 from depositarai.catalog.choices import CHOICES, CatalogField
-from depositarai.catalog.names import read_names
+from depositarai.catalog.names import LANGUAGES
 from depositarai.catalog.policy import INFERRED_LANGUAGES
 
 from .operands import Operand
@@ -388,27 +388,21 @@ _CONNECTING = re.compile(
     r"|availab(?:le|ility)|published|cover(?:s|ing|age)?|dated|browse)\b)",
     re.I,
 )
+_PUBLISHING_VERB = r"所?(?:[發发][布佈]|提供|出版)"
 _PUBLISHER = re.compile(
-    r"(?:由\s*)?(?P<zh>[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
-    r"|公司|大[學学]|[協协學学]?[會会]))所?(?:[發发][布佈]|提供|出版)"
-    r"|\b(?:published|released|issued|provided)\s+by\s+(?P<en>[^,;.]+?)"
+    r"(?:(?:由\s*)?(?P<zh>[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
+    r"|公司|大[學学]|[協协學学]?[會会])))?"
+    rf"(?P<verb>{_PUBLISHING_VERB}(?:\s*或\s*{_PUBLISHING_VERB})*)"
+    r"|\b(?:(?:published|released|issued|provided)|(?P<not>not))"
+    r"\s+by\s+(?P<en>[^,;.]+?)"
     r"(?=\s+(?:since|from|in|after|before|on|about)\b|[,;.]|$)",
     re.I,
 )
 # A bare name can set only an inferred language. A dataset phrase can
 # also name an unsupported language, which reaches a notice.
-_LANGUAGES = read_names(
-    "language",
-    {*INFERRED_LANGUAGES, "notice"},
-    "prefix",
-    "writing",
-    "label",
-    "names",
-    "standalone",
-)
 _LANGUAGE_NAMES = {
     word: values
-    for names in _LANGUAGES.values()
+    for names in LANGUAGES.values()
     for word, values in names.items()
 }
 _LANGUAGE_CODES = {
@@ -422,13 +416,13 @@ _LANGUAGE_CODES = {
     )
     for code in INFERRED_LANGUAGES
 }
-_PREFIX = "|".join(map(re.escape, _LANGUAGES["prefix"]))
-_WRITING = "|".join(map(re.escape, _LANGUAGES["writing"]))
-_LABEL = "|".join(map(re.escape, _LANGUAGES["label"]))
+_PREFIX = "|".join(map(re.escape, LANGUAGES["prefix"]))
+_WRITING = "|".join(map(re.escape, LANGUAGES["writing"]))
+_LABEL = "|".join(map(re.escape, LANGUAGES["label"]))
 _HAN_LANGUAGES = "|".join(
     re.escape(word)
     for word in _LANGUAGE_NAMES
-    if not word.isascii() and word not in _LANGUAGES["standalone"]
+    if not word.isascii() and word not in LANGUAGES["standalone"]
 )
 _EN_LANGUAGES = "|".join(
     re.escape(word) for word in _LANGUAGE_NAMES if word.isascii()
@@ -809,11 +803,15 @@ def publisher_tail(text: str):
     )
 
 
+def publisher_start(text: str):
+    match = _ASKING.match(text)
+    return match.end() if match else 0
+
+
 def publishers(query: str):
     """Keep the name offsets so a catalog label can extend past a comma."""
     for match in _PUBLISHER.finditer(query):
-        named = _ASKING.sub("", match[0], count=1)
-        yield match.end() - len(named), match
+        yield match.start() + publisher_start(match[0]), match
 
 
 def unknown_limits(query: str):

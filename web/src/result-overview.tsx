@@ -2,10 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { Card, OverviewSentence } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
+import { CopyButton } from "./copy-link";
 import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
 import { localize, useLocale, useMessages } from "./locale";
 import { cardAnchor, ResourceLanding } from "./result-cards";
+import { summaryText } from "./search/export";
 import type { OverviewView } from "./search/messages";
 import type { ResultSections } from "./search/result-sections";
 import { overviewAnchor } from "./search/turn-views";
@@ -93,10 +95,12 @@ function useOverviewPreview(ready: boolean) {
 
 function OverviewFooter({
   overview,
+  cards,
   onRetry,
   showNote,
 }: {
   overview: OverviewView;
+  cards: Card[];
   onRetry?: () => void;
   showNote: boolean;
 }) {
@@ -120,6 +124,9 @@ function OverviewFooter({
       <div className="overview-footer">
         {showNote && <p className="overview-note">{m.overviewNote}</p>}
         <AnswerFeedback />
+        {overview.state === "ready" && (
+          <CopyButton summary={summaryText(overview.sentences, cards)} />
+        )}
       </div>
     );
   return (
@@ -156,7 +163,11 @@ export function OverviewPanel({
   cards: Card[];
   anchor: string;
   onRetry?: () => void;
-  onRevealCard: (id: string, field: OverviewSentence["field"]) => void;
+  onRevealCard: (
+    id: string,
+    sentence?: OverviewSentence,
+    citation?: string,
+  ) => void;
   announce: boolean;
   showNote: boolean;
 }) {
@@ -165,7 +176,6 @@ export function OverviewPanel({
   const bodyId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const ready = overview.state === "ready";
-  const absent = overview.state === "failed" && !overview.retry;
 
   const { summary, expanded, setExpanded, canExpand } =
     useOverviewPreview(ready);
@@ -202,7 +212,7 @@ export function OverviewPanel({
         id={bodyId}
         className="overview-preview"
         data-expanded={expanded}
-        data-absent={absent}
+        data-absent={overview.state === "failed" && !overview.retry}
       >
         {overview.state === "loading" && (
           <p className="overview-status">{m.overviewLoading}</p>
@@ -232,11 +242,18 @@ export function OverviewPanel({
                           <a
                             className="overview-cite"
                             key={rank}
+                            id={["cite", anchor, index, rank].join("-")}
                             href={`#${cardAnchor(anchor, rank)}`}
-                            aria-label={m.overviewSource(
-                              rank,
-                              cards[rank - 1]?.title ?? "",
-                            )}
+                            title={sentence.resource_id && m.checkedDetail}
+                            aria-label={
+                              m.overviewSource(
+                                rank,
+                                cards[rank - 1]?.title ?? "",
+                              ) +
+                              (sentence.resource_id
+                                ? `. ${m.checkedDetail}`
+                                : "")
+                            }
                             onClick={({
                               currentTarget,
                               ctrlKey,
@@ -248,7 +265,8 @@ export function OverviewPanel({
                                 return;
                               onRevealCard(
                                 currentTarget.hash.slice(1),
-                                sentence.field,
+                                sentence,
+                                currentTarget.id,
                               );
                             }}
                           >
@@ -264,6 +282,7 @@ export function OverviewPanel({
           </>
         )}
         <OverviewFooter
+          cards={cards}
           key={overview.state === "failed" ? overview.until : undefined}
           overview={overview}
           onRetry={

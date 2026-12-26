@@ -445,7 +445,7 @@ test("search → format → year, reset; real website and private API HTTP", asy
     /^https:\/\/data\.depositar\.io\/dataset\//,
   );
   await expect(links.first()).toHaveAttribute("rel", "noopener noreferrer");
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.locator(".result-card")).toHaveCount(0);
   await expect(page.locator(".message")).toHaveCount(0);
   expect(
@@ -611,7 +611,7 @@ test("brand and new-search button fit narrow mobile headers", async ({
       .getByRole("link", { name: "depositar AI 首頁" })
       .boundingBox();
     const reset = await page
-      .getByRole("button", { name: "新搜尋" })
+      .getByRole("button", { name: "＋ 新搜尋" })
       .boundingBox();
     expect(brand).not.toBeNull();
     expect(reset).not.toBeNull();
@@ -698,7 +698,7 @@ test("first-turn update date and numeric questions search with notices", async (
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
   await expect(caption(page)).toHaveText("未套用：2024 年");
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
 
   await ask(page, "全台灣平均降雨量是多少毫米？");
   const note = latest(page).getByText(
@@ -841,7 +841,7 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(activeAlert(page)).toHaveCount(0);
   // The lunar date is only text search: no date in the applied conditions.
-  await expect(conditions(page)).toContainText("農曆日期只作文字搜尋");
+  await expect(conditions(page).first()).toContainText("農曆日期只作文字搜尋");
   await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
   await expect(applied(page).filter({ hasText: "2022" })).toHaveCount(0);
   await ask(page, "找西元2022年2月1日的澎湖古蹟資料");
@@ -881,7 +881,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
   await expect(
     applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toHaveCount(1);
-  await expect(conditions(page)).toContainText("農曆日期只作文字搜尋");
+  await expect(conditions(page).first()).toContainText("農曆日期只作文字搜尋");
   await expect(activeAlert(page)).toHaveCount(0);
   await ask(page, "只要 CSV");
   await expect(caption(page)).toHaveText("未套用：農曆日期");
@@ -897,7 +897,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
   await expect(page.locator(".results").last()).not.toContainText(
     "沒有依農曆日期篩選",
   );
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await ask(page, "農曆新年資料集");
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.locator(".assistant").last()).not.toContainText(
@@ -930,7 +930,7 @@ test("private mode: busy retries a bounded number of times, then leaves reset av
   // The first attempt plus three automatic retries.
   expect(calls).toBe(4);
   await expect(page.locator(".retry-countdown")).toBeVisible();
-  await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "＋ 新搜尋" })).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "重試這次搜尋" }),
   ).toBeEnabled();

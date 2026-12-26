@@ -14,7 +14,11 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewLanguage,
     SourceField,
 )
-from depositarai.api.conversation.wire.turn_replies import AgentAnswer
+from depositarai.api.conversation.wire.turn_replies import (
+    AgentAnswer,
+    ResultNote,
+    SearchWords,
+)
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
 from depositarai.api.retrieval.schemas import (
     MAX_SUGGESTIONS,
@@ -34,7 +38,10 @@ from depositarai.trace.contract import (
     ConsentVersion,
     DeletionStatus,
 )
-from depositarai.website_backend.session_limits import MAX_QUESTIONS
+from depositarai.website_backend.session_limits import (
+    MAX_EXTENSIONS,
+    MAX_QUESTIONS,
+)
 
 
 class PublicModel(BaseModel):
@@ -385,8 +392,10 @@ class PublicTurnResult(PublicModel):
     state: PublicState
     changes: PublicConditionChanges | MISSING = MISSING
     search: PublicSearch | None
+    search_words: SearchWords | MISSING = MISSING
     timing_ms: PublicTiming
     notices: list[PublicNotice] | MISSING = MISSING
+    result_note: ResultNote | MISSING = MISSING
     followup_notice: PublicNotice | MISSING = MISSING
     catalog_sources: (
         Annotated[list[PublicResourceLink], Field(max_length=8)] | MISSING
@@ -531,6 +540,9 @@ class PublicTurnReply(PublicModel):
 
 class PublicOverviewSentence(PublicModel):
     field: SourceField | MISSING = MISSING
+    resource_id: (
+        Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")] | MISSING
+    ) = MISSING
     text: str = Field(
         min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS, pattern=r"\S"
     )
@@ -584,6 +596,7 @@ class PublicAccess(PublicModel):
 
 
 class PublicSession(PublicModel):
+    extensions: Literal[0] | MISSING = MISSING
     token: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
     version: Literal[0]
     expires_in: float = Field(gt=0, le=2_147_483)
@@ -596,13 +609,23 @@ class PublicSavedSearch(PublicModel):
     state: PublicState
 
 
+class PublicExtension(PublicModel):
+    extensions: int = Field(ge=1, le=MAX_EXTENSIONS)
+    expires_in: float = Field(gt=0)
+
+
 class PublicResume(PublicModel):
+    extensions: int | MISSING = Field(default=MISSING, ge=0, le=MAX_EXTENSIONS)
     version: int = Field(ge=1, le=MAX_QUESTIONS)
     expires_in: float = Field(gt=0)
     max_turns: int = Field(ge=1, le=MAX_QUESTIONS)
     searches: list[PublicSavedSearch] = Field(
         min_length=1, max_length=MAX_SAVED_SEARCHES
     )
+
+
+class PublicExtensionReply(PublicModel):
+    extension: PublicExtension
 
 
 class PublicSessionStatus(PublicModel):

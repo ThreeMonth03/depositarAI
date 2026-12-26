@@ -14,6 +14,7 @@ from depositarai.api.conversation.turn.mentions import (
 from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.turn.wording import lifted_fields
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.catalog.publishers import names_from_labels
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from tests.support.growth import cost_ratio
 
@@ -146,10 +147,79 @@ def test_unresolved_publisher_keeps_the_notice(query, labels):
     ],
 )
 def test_only_a_surviving_publisher_phrase_uses_labels(query):
-    labels = ["生態檢核", "Bay Lab", "臺南市政府", "臺北市政府"]
+    labels = ["Bay Lab", "臺南市政府", "臺北市政府"]
     assert read_mentions(
         query, CLOCK, publisher_labels=labels
     ) == read_mentions(query, CLOCK)
+
+
+@pytest.mark.parametrize(
+    ("query", "phrase", "label"),
+    [
+        ("找台大發布的資料", "台大發布", "國立臺灣大學 (臺大)"),
+        ("由ODC提供的資料", "由ODC提供", "Ocean Data Center (ODC)"),
+        (
+            "找Ocean Data Center出版的海流",
+            "Ocean Data Center出版",
+            "Ocean Data Center (ODC)",
+        ),
+        (
+            "找臺南市文化局提供的資料",
+            "臺南市文化局提供",
+            "臺南市文化局 Tainan Culture Bureau",
+        ),
+        (
+            "找北岸海洋觀測站發布的潮位",
+            "北岸海洋觀測站發布",
+            "北岸海洋觀測站 North Coast Station",
+        ),
+    ],
+)
+def test_known_spelling_before_a_verb_keeps_the_whole_span(
+    query, phrase, label
+):
+    names = names_from_labels([label, "文化局", "觀測站"])
+    (item,) = read_mentions(query, publisher_names=names)
+    assert item.field == "publisher"
+    assert item.values == (label,)
+    assert item.text == phrase
+    assert query[slice(*item.span)] == phrase
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "找台大或ODC發布的資料",
+        "找台大、ODC發布的資料",
+        "找《台大發布的資料》",
+        "找「台大」發布的資料",
+        "找台大校園樹木",
+        "找XODC發布的資料",
+        "找另一個ODC提供的資料",
+        "找台大發布或ODC提供的資料",
+        "Find tides published by ODC or 台大",
+    ],
+)
+def test_publisher_stays_open_for_topics_quotes_and_alternatives(query):
+    names = names_from_labels(
+        ["國立臺灣大學 (台大)", "Ocean Data Center (ODC)"]
+    )
+    assert not any(
+        m.field == "publisher"
+        for m in read_mentions(query, publisher_names=names)
+    )
+
+
+def test_refusal_before_a_short_name_cannot_include_the_publisher():
+    names = names_from_labels(["國立臺灣大學 (台大)"])
+    found = read_mentions("不要台大發布的資料", publisher_names=names)
+    (item,) = found
+    assert item.cue == "undecided"
+    assert "include" not in allowed_roles(item, SearchState())
+    result = apply_roles(
+        SearchState(), found, {"1": "include"}, "校園", "new_search"
+    )
+    assert result.state.publisher is None
 
 
 def test_publisher_beside_a_date_place_and_format():
@@ -1771,3 +1841,91 @@ def test_the_nearest_place_leaves_the_topic_in_both_scripts(name):
         SearchState(), (mention,), {"1": "near"}, query, "new_search"
     )
     assert applied.state == SearchState(topic="測站", place=f"near:{TAITUNG}")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "published by Bay Lab, or East Lab",
+        "published by East Lab, or Bay Lab",
+        "not by Bay Lab or East Lab",
+        "not by East Lab or Bay Lab",
+        "published by Bay Lab or published by East Lab",
+        "找臺南市政府發布的資料或臺北市政府發布的資料",
+        "找臺北市政府發布的資料或臺南市政府發布的資料",
+        "不要臺北市政府發布或臺南市政府提供的資料",
+        "找臺南市政府或臺北市政府發布的資料",
+        "找臺南市政府、臺北市政府發布的資料",
+    ],
+)
+def test_publisher_alternatives_leave_one_notice(query):
+    labels = ["Bay Lab", "East Lab", "臺南市政府", "臺北市政府"]
+    found = read_mentions(query, publisher_labels=labels)
+    (item,) = found
+    assert item.field == "other"
+    assert item.text == query.removeprefix("找")
+    result = apply_roles(
+        SearchState(), found, {"1": "include"}, "潮位", "new_search"
+    )
+    assert result.state.publisher is None
+    assert len(result.notices) == 1
+
+
+def test_two_verbs_share_one_publisher():
+    query = "農業部發布或提供的資料"
+    (item,) = read_mentions(query, publisher_labels=["農業部"])
+    assert item.values == ("農業部",)
+    assert item.text == "農業部發布或提供"
+
+
+@pytest.mark.parametrize(
+    ("query", "phrase", "label", "before"),
+    [
+        ("台南 農業部發布的水質", "農業部發布", "農業部", "place"),
+        ("CSV 農業部發布", "農業部發布", "農業部", "formats"),
+        ("找 ODC 發布的資料", "ODC 發布", "Ocean Data Center (ODC)", ""),
+        ("由 NTU 提供的資料", "由 NTU 提供", "國立臺灣大學 (NTU)", ""),
+        ("台南水質 農業部提供", "農業部提供", "農業部", "place"),
+        (
+            "找 Ocean Data Center 發布",
+            "Ocean Data Center 發布",
+            "Ocean Data Center (ODC)",
+            "",
+        ),
+    ],
+)
+def test_spaces_before_chinese_verbs(query, phrase, label, before):
+    found = read_mentions(query, publisher_labels=[label])
+    assert [m.field for m in found[:-1]] == ([before] if before else [])
+    assert found[-1].text == phrase
+    assert found[-1].values == (label,)
+    assert query[slice(*found[-1].span)] == phrase
+
+
+@pytest.mark.parametrize("query", ["由臺北發布的資料", "published by Taipei"])
+def test_explicit_publisher_place_is_not_a_location(query):
+    (item,) = read_mentions(query)
+    assert item.field == "other"
+    assert not item.values
+
+
+def test_spaced_names_still_share_one_notice():
+    query = "找 ODC 或 NTU 發布的資料"
+    (item,) = read_mentions(query, publisher_labels=["ODC", "NTU"])
+    assert item.field == "other"
+
+
+def test_explicit_publisher_after_a_place_keeps_only_the_first_place():
+    found = read_mentions("台南 由臺北發布的資料")
+    assert [(item.field, item.text) for item in found] == [
+        ("place", "台南"),
+        ("other", "由臺北發布"),
+    ]
+
+
+def test_subject_between_publishing_verbs_does_not_select_the_first():
+    query = "找農業部發布的水質或臺北市政府發布的水質"
+    found = read_mentions(query, publisher_labels=["農業部", "臺北市政府"])
+    (item,) = found
+    assert item.field == "other"
+    assert "臺北市政府" in item.text

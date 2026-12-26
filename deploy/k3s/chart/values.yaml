@@ -1,5 +1,7 @@
 # What you choose
-# Edit your copy of my-site/site.yaml. Leave out lines marked "Set by".
+# Edit your copy of my-site/site.yaml. Run install --check on that file.
+# Helm alone needs a prepared release with images, inputs and a node.
+# Leave out lines marked "Set by" when you use install.
 # The values below show what the chart uses when you leave a setting out.
 
 # Give both the name and the email address for a site open to visitors.
@@ -12,7 +14,9 @@ operator:
 # Leave this empty to search depositar. For your own CKAN catalog, give
 # its HTTPS address and name here or pass a JSON file with
 # --set-file site=site.json.
-# See docs/guide/operations/another-ckan-site.md for filters, types and fields.
+# Leave out filter, types and fields when empty. Install accepts capital
+# letters in the host and a final slash in the address.
+# See docs/guide/operations/another-ckan-site.md for the fields.
 site:
 
 # For your own catalog the page uses its English name, our logo and
@@ -23,8 +27,9 @@ page: {}
 # Where the site keeps its data and passwords.
 # Change the sizes before creating the storage if your site needs more.
 storage:
-  # Give install a folder on this machine. For a first install it must
-  # be empty or contain only the models folder. If you install by hand
+  # Give install a folder on this machine. A final slash is optional.
+  # For a first install it must be empty or contain only the models folder.
+  # If you install by hand
   # and already have the storage Kubernetes needs, leave this empty.
   folder: ""
   bundle: ""  # Set by install.
@@ -66,9 +71,12 @@ models:
     # The privacy page shows this name.
     # Use own for a service you run on your private network.
     provider: ""
-    # Kubernetes chooses two cards. To choose yourself, give a card number,
-    # a list such as "0,1", all or cpu. If you name cards, choose for every
-    # model that needs one and keep other programs off those cards yourself.
+    # To let Kubernetes choose two cards, install the GPU plug-in and
+    # depositarai-nvidia RuntimeClass. The node needs both labels
+    # depositarai-gpu-handoff: approved and depositarai-gpu-product: approved.
+    # This applies to scope and reranker too. See deploy/k3s/gpu/.
+    # To choose yourself, give a card number, a list such as "0,1", all
+    # or cpu. Choose for every model that needs a card.
     device: ""
   # Checks whether the visitor asks for data. Our model isn't available
   # for download yet, so choose a service or reuse the answer model.
@@ -110,9 +118,9 @@ agents:
   folder: ""
   services: {}  # Set by install. Service address and optional keySecret.
 
-# By default the entry checks browsers and limits searches.
-# To open the site, give operator.name, operator.email and entry.origin
-# and confirm daily log deletion with logCleanupConfirmed.
+# The entry checks browsers and limits searches. It opens no host port.
+# For visitors, set entry.proxy.enabled, operator.name, operator.email,
+# entry.origin and logCleanupConfirmed.
 publicEntry:
   # Set to false for a private site. Then open it on this machine
   # with the port forwarding command that install prints.
@@ -141,9 +149,9 @@ entry:
     settings: ""  # Set by release.
     tls: ""  # Name the Secret with the listener's certificates and key.
 
-# For a listener, give at least one limit on searches or new conversations.
-# See docs/guide/reference/limits.md#quotas for the defaults and the
-# tighter limits you can set in tightened_quotas for an emergency.
+# A listener uses the defaults for every limit you omit. Run install --check
+# to see the limits and their windows. See docs/guide/reference/limits.md
+# for tightened_quotas, the lower limits for an emergency.
 #
 # Only for your own tests, list their networks in abuse_allowlist.
 # Set observability_access to true only if you need to log visitors'
@@ -173,6 +181,9 @@ inputs:
   queryCredentials: ""  # Set by install.
   withdrawals: ""  # Set by install.
   notice: ""  # Set by install.
+  # With install always omit sessionsSettings, gatewaySettings and
+  # entrySettings. A release by hand without a listener can use your
+  # own ConfigMaps for these three settings.
   sessionsSettings: ""  # Set by release with a listener.
   sessionsCredentials: ""  # Set by install.
   gatewaySettings: ""  # Set by release with a listener.
@@ -187,7 +198,8 @@ inputs:
 # Install keeps the first day's catalog unless you turn on the refresh.
 refresh:
   # Set to true for the nightly update and the hourly check for
-  # withdrawn datasets. A site open to visitors needs both.
+  # withdrawn datasets. With entry.proxy.enabled, install requires both
+  # unless you set withdrawals: manual here and remove them by hand.
   enabled: false
   # The refresh reads up to 30 files a night. Set per_night to 0 to
   # skip files. See docs/guide/operations/nightly-refresh.md for limits.
@@ -204,9 +216,9 @@ withdrawals:
   metricsNamespace: ""  # The Kubernetes namespace of the monitoring.
   metricsRelease: ""  # Its Helm release name.
 
-# The privacy page says that monitoring keeps logs. Set this to false
-# if no monitoring collects them. This changes only what the page says.
-monitoringKeepsLogs: true
+# Set to false if no monitoring collects logs. To stop collection,
+# change collectLogs in the monitoring chart.
+monitoringKeepsLogs: true  # Changes only the privacy page.
 
 # Set to true once you have tested daily deletion of old logs.
 # A public entry or full questions in logs require this confirmation.
@@ -224,11 +236,12 @@ countryCollector:
   release: ""  # Its Helm release name.
   entrySettings: ""  # Set by release with a listener.
 
-# Visitors can choose to share a search only if you turn this on.
+# Shared conversations contain visitor data and last seven days.
+# Set questionLogs.retentionDays in the monitoring chart for question logs.
 # See docs/guide/operations/visitor-data.md#let-visitors-share-a-search.
 sharedSearches:
   enabled: false  # Set to true after preparing the folder and timer.
-  # Set to true only after checking that the timer deletes old records daily.
+  # Test the hourly timer that deletes expired shared searches.
   deletionTimerVerified: false
   hostPath: ""  # Give the full path to the folder on the site's disk.
   # Give the kubernetes.io/hostname label only if it differs from nodeName.
@@ -238,8 +251,9 @@ sharedSearches:
 
 # Fine tuning
 # Kubernetes reserves the CPU and memory in workloads.yaml for each part.
-# Change them by container name if your machine needs different amounts,
-# for example {web: {cpu: 250m, memory: 256Mi}}. Stay within the limits.
+# Without a separate request it reserves the full limit. Keep the requests
+# in my-site/site.yaml for a small machine. Use frontMachineListener
+# for the listener. Its limits are fixed.
 requests: {}
 
 # The most CPU and memory a model may use. To override the limits in

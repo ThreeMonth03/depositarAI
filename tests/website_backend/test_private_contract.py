@@ -32,7 +32,10 @@ from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
     OLDEST_VERSION,
+    OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
+    REMOVAL_OFFERS_VERSION,
+    RESULT_NOTE_VERSION,
     SUPPORTED_CONTRACTS,
     TURN_LOCALE_VERSION,
 )
@@ -375,7 +378,15 @@ def _replies():
         status="ok",
         output_language="en",
         revision=search.revision,
-        sentences=[{"text": "Water levels", "sources": [1], "field": "title"}],
+        sentences=[
+            {"text": "Water levels", "sources": [1], "field": "title"},
+            {
+                "text": "Depths",
+                "sources": [1],
+                "field": "column",
+                "resource_id": "11111111-1111-4111-8111-111111111111",
+            },
+        ],
     )
 
 
@@ -392,16 +403,18 @@ def test_replies_reach_the_frozen_reader(version):
         sent = _sent(reply, version)
         _validate(version, type(reply).__name__, sent)
         if isinstance(reply, OverviewResponse):
+            assert sent["sentences"][1].get("resource_id") == (
+                reply.sentences[1].resource_id
+                if version >= OVERVIEW_FIELDS_VERSION
+                else None
+            )
             assert sent.get("output_language") == (
-                "en" if version == 38 else None
+                "en" if version >= OVERVIEW_FIELDS_VERSION else None
             )
 
 
 @pytest.mark.parametrize("group,count", [("formats_include", 21), ("all", 7)])
-def test_empty_search_offers_only_reach_contract_38(group, count, monkeypatch):
-    monkeypatch.setattr(
-        "depositarai.api.conversation.app.CONVERSATION_CONTRACT_VERSION", 39
-    )
+def test_empty_search_offers_reach_contract_38_and_later(group, count):
     reply = next(
         item
         for item in _replies()
@@ -417,7 +430,7 @@ def test_empty_search_offers_only_reach_contract_38(group, count, monkeypatch):
         sent = _sent(reply, version)
         _validate(version, "TurnResponse", sent)
         assert sent["search"].get("filter_suggestions") == (
-            [offer] if version == 38 else None
+            [offer] if version >= REMOVAL_OFFERS_VERSION else None
         )
 
 
@@ -504,6 +517,69 @@ def test_recovery_checks_only_offers_with_examples(eligible):
     else:
         assert shown == [offers[1]]
     assert len(offers) == 2
+
+
+def test_result_note_reaches_only_readers_that_know_it():
+    reply = next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse) and item.search
+    )
+    note = "Two publishers"
+    data = reply.model_dump()
+    data["result_note"] = note
+    reply = TurnResponse.model_validate(data)
+    for version in SUPPORTED_CONTRACTS:
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        if version < RESULT_NOTE_VERSION:
+            assert "result_note" not in sent
+        else:
+            assert sent["result_note"] == note
+            projected = browser_turn(
+                {
+                    "version": 1,
+                    "result": sent,
+                    "context_used": {
+                        "reference_date": "2026-01-01",
+                        "timezone": "UTC",
+                    },
+                },
+                SETTINGS.key_file,
+            )
+            assert projected["result"]["result_note"] == note
+
+
+def test_search_words_only_reach_the_new_page():
+    data = full_search_reply().model_dump()
+    words = {
+        "your_words": "Rain",
+        "translation": "雨",
+        "also_looked_for": [],
+        "preferred_place": [],
+        "translation_unavailable": False,
+        "missing_phrases": [],
+    }
+    data["search_words"] = words
+    reply = TurnResponse.model_validate(data)
+    for version in SUPPORTED_CONTRACTS:
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        assert sent.get("search_words") == (words if version >= 38 else None)
+    page = browser_turn(
+        {
+            "version": 1,
+            "result": sent,
+            "context_used": {
+                "reference_date": "2026-01-01",
+                "timezone": "UTC",
+            },
+        },
+        SETTINGS.key_file,
+    )["result"]
+    assert page["search_words"] == words
+    assert "retrieval_text" not in page
+    assert "ranking_query" not in page
 
 
 def test_a_website_without_the_header_gets_the_oldest_form():

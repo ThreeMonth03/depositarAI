@@ -5,6 +5,18 @@ answer. It is for developers who want to know which function does what, or why a
 search went wrong. You should know Python. [How it works](architecture.md)
 explains the same way without code, and why it is built like this.
 
+## Five questions that a test answers
+
+A test is often the shortest answer. Search the file for the name of the test.
+
+| Question | Test | File |
+| --- | --- | --- |
+| Why was a message refused although one model allowed it? | `test_without_a_planner_an_overruled_refusal_stays` | [test_second_opinion.py] |
+| What is computed again when the title of a dataset changes? | `test_legacy_recipe_recomputes_only_the_changed_embedding_input` | [test_refresh.py] |
+| What do I change to add a filter? | `test_one_more_choice_filters_without_a_new_index` | [test_choices.py] |
+| Which card is "the second one"? | `test_the_second_one_is_the_second_card_of_the_page` | [test_website.py] |
+| Can an old summary appear below a new search? | `test_a_new_turn_while_waiting_stops_the_old_summary` | [test_website_overview.py] |
+
 ## One search, step by step
 
 Our example is 「找 2016 年臺南的水質資料，只要 CSV」, which means "find water
@@ -53,8 +65,12 @@ from the file of the step before it. Unlike `depositarai.extension`, these can c
 version. A site without agents still needs `extensions.yaml`, with only `{}` in it. The command
 `install` turns this file into the `extensions.json` that the search API reads.
 
-For example, use `MessagePiece[PlannedSearch]` to add `search_words` for retrieval.
-The saved topic stays intact. Use `turn.locale` for the page language.
+To replace the question, send a new `TurnRequest` to `ReadMessage`. To add synonyms, set
+`PlannedSearch.search_words`. The saved topic stays intact.
+
+To count all returned cards, put a `MessagePiece` after `Search`. Set `result_note` on the
+reply for a line below the summary. `PlainSearch` also accepts it, but a degraded reply
+must leave `notices` empty. The summary itself has only cited sentences about selected cards.
 
 The first row of `message` and `literal` names two entries. `entry: {message: read, edit: edit}`
 sends a message to `ReadMessage`, and a changed filter to `EditConditions`. In each step, the first
@@ -64,13 +80,15 @@ In the picture below, the thick line follows these usual results: this is an ord
 frame stands for a file, and a click on a step opens it.
 
 - **Your site has agents:** `JudgeMessage` first hands the message to `AskAgents`.
-- **Somebody asks how many datasets there are:** `CountCatalog` gives a number or explains why it
-  can't count. To turn this off, remove the row `count` and the result `count` of `plan`.
+- **Somebody asks how many datasets there are:** `CountCatalog` counts a supported request.
+  If a condition cannot be checked, it explains why. If the plan loses the subject,
+  `search_words` sends the message to `PlainSearch` with the filters already in force.
+  To turn this off, remove the row `count` and the result `count` of `plan`.
 
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
 in distress, the steps after it never see it. If the queue is full, a first question goes only as far
 as `Judged`, with the separate subject model alone. If that allows it, the step that takes `NoPlan`
-does a plain search, as after a failed plan. A rule for every message belongs in
+searches by words and meaning without planned conditions. A rule for every message belongs in
 `send_turn_and_update_session` in [website turn.py].
 
 This command draws the picture from `flow.yaml` and the first sentence of each class:
@@ -79,8 +97,8 @@ This command draws the picture from `flow.yaml` and the first sentence of each c
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```
 
-For a `flow.yaml` of your own, there is no `install` that makes the JSON file. So put an
-`extensions.json` with `{}` beside it, and set `SEARCH_API_EXTENSIONS_FILE` to its path.
+To draw your own flow, put `extensions.json` with `{}` beside `flow.yaml` and set
+`SEARCH_API_EXTENSIONS_FILE` to its path. For `literal`, set `SEARCH_API_LITERAL_SEARCH=1`.
 Comments below the picture name the steps of ours that your list leaves out.
 
 ```mermaid
@@ -109,7 +127,7 @@ flowchart TB
         subgraph file1["<b>Decide what the visitor wants</b><br>planning.py"]
             step_plan["<b>PlanSearch</b><br>Choose the subject of the search and the role of each filter<br>Can end here: refused<br>Models: answer"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>Answer a question about a dataset on the page<br>Models: answer"]:::color1
-            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Models: answer"]:::color1
+            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Can end here: answered<br>Models: answer"]:::color1
         end
         subgraph file2["<b>Set the subject and the filters</b><br>actions.py"]
             step_apply["<b>ApplyPlan</b><br>Turn the plan into the next search<br>Can end here: needs topic"]:::color2
@@ -119,7 +137,7 @@ flowchart TB
             step_search["<b>Search</b><br>Find the datasets, sort them and remember this search<br>Models: answer, embedding, reranker"]:::color3
         end
         subgraph file4["<b>Search for the words as typed</b><br>execute/plain_search.py"]
-            step_plain["<b>PlainSearch</b><br>Find datasets without any filter<br>Models: embedding"]:::color4
+            step_plain["<b>PlainSearch</b><br>Search for the words of the message as they stand<br>Models: embedding"]:::color4
         end
     end
     step_read ==> step_judge
@@ -131,7 +149,7 @@ flowchart TB
     step_plan -->|count| step_count
     step_plan -->|no plan| step_plain
     step_answer --> reply
-    step_count --> reply
+    step_count --> step_plain
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply
@@ -290,10 +308,10 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | Above the results, another year, place or format than the visitor wrote | `read_mentions` in [mentions.py] | `tests/api/conversation/turn/test_mentions.py` |
 | The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [ask.py] | `tests/api/conversation/turn` |
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
-| A normal question was refused | `JudgeMessage` in [message.py] | `tests/api/conversation/test_second_opinion.py` |
-| A dataset is missing | `_retrieve_with_embedding` in [pipeline.py], which finds the datasets, then `render_cards` in [cards.py], which cuts the list | `tests/api/retrieval` |
+| A normal question was refused | Check both votes in `JudgeMessage` in [message.py] and the plan in [planning.py]. A failed plan can restore a refusal. | `tests/api/conversation/test_second_opinion.py` |
+| A dataset is missing | Ordinary events list only returned IDs. To see where a dataset fell out, the visitor must have shared the search beforehand. Check `_retrieve_with_embedding` in [pipeline.py] and `render_cards` in [cards.py]. | `tests/api/retrieval` |
 | A strange order | `as_shown` in [turn_replies.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
-| "We searched for your message as you typed it", without conditions | `PlainSearch.run` in [plain_search.py] if the planner failed, and `_claim_turn_or_reserve_plain_search` in [engine.py] if the queue was full. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
+| Plain results without conditions | `PlainSearch.run` in [plain_search.py] after a failed plan, or `_claim_turn_or_reserve_plain_search` in [engine.py] when the queue is full. `conversation_degraded` gives the cause of an attempt. Count only turns with `status=degraded` and `has_search=true`. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
 
@@ -369,16 +387,22 @@ A new address such as `/api/example` needs a change in five places:
    `access_check` in [boundary.py] too.
 2. [public_models.py] and [public_reply.py]: describe the reply, add it to
    `PUBLIC_RESPONSES`, and set `public_reply` on the view.
-3. [gateway_config.py]: add a `route(…)`. Without it, the tests of the website server
-   pass, but the public site answers 404.
-4. [http.conf] and [abuse.conf]: give the address a class for the logs.
+3. [gateway_config.py]: add a `route(…)`. If it takes only POST, add its name to
+   `POST_ONLY_APIS` in [policy.py] instead. The gateway and the browser check
+   both use this list.
+4. [audit-route.conf]: give the address the same log class as in Django.
+   All three proxies use this map. For a new class, also check the list for
+   defense counts in [collector.alloy].
 5. [endpoints.ts]: call it from the page.
 
-Then renew the TypeScript types with `make format`, and run the tests. Some of them
-have a list of all addresses, and fail until yours is in it:
+Then renew the TypeScript types with `make format` and run the tests.
+`test_routes.py` compares Django's addresses and methods with the gateway's.
+`test_request_layers.py` checks the log classes, the browser check and the
+request size limit:
 
 ```sh
-make test TESTS="tests/website_backend tests/deployment/public_entry"
+make test TESTS="tests/website_backend tests/deployment/public_entry \
+  tests/http_server/test_routes.py tests/deployment/test_request_layers.py"
 ```
 
 If the search API needs a new address too, add its path and log class to
@@ -449,12 +473,21 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
 [gateway_config.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/gateway_config.py
+[policy.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/public_entry/policy.py
+[audit-route.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/audit-route.conf
+[collector.alloy]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/files/collector.alloy
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
+[planning.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/planning.py
 [message.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/message.py
 [scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
 [second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
+[test_second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_second_opinion.py
+[test_refresh.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/deployment/k3s/test_refresh.py
+[test_choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/catalog/test_choices.py
+[test_website.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py
+[test_website_overview.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website_overview.py
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml

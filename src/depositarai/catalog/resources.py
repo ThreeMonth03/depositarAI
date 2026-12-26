@@ -54,6 +54,19 @@ _CONTEXT_FIELDS = {
 }
 
 
+_ENDING = re.compile(r"(?:\[([^\[\]]+)\]|\(([^()]+)\))\s*\Z")
+
+
+def split_column(header: str) -> tuple[str, str]:
+    """Return the name and the literal contents of its final brackets."""
+    text = unicodedata.normalize("NFKC", header)
+    if match := _ENDING.search(text):
+        name = text[: match.start()].rstrip()
+        if name:
+            return name, (match[1] or match[2]).strip()
+    return text, ""
+
+
 def is_active(item: Mapping[str, Any]) -> bool:
     """CKAN omits the state on some active files."""
     return item.get("state", "active") == "active"

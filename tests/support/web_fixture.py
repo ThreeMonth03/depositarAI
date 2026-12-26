@@ -32,6 +32,7 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     browse_bundle,
     condition_document,
+    facet_bundle,
     planner_reply,
     ranked_with_digests,
     report,
@@ -578,8 +579,8 @@ def conversation(slot: SearchSlot | None = None):
                     return_value=browse,
                 ),
                 patch(
-                    "depositarai.api.shared.catalog.read_facet_metadata",
-                    return_value=metadata,
+                    "depositarai.api.shared.catalog.read_facet_bundle",
+                    return_value=facet_bundle(metadata),
                 ),
             ):
                 try:

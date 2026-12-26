@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from depositarai.catalog import embedding
+from depositarai.catalog.codec import matches_catalog
 from depositarai.catalog.index_name import GENERATION
 from depositarai.operations.catalog import reuse
 from depositarai.operations.metadata_sync.storage import (
@@ -49,6 +51,12 @@ def previous_target(
     )
     bundle = Baseline(Path(previous["bundle_path"]), previous["manifest"])
     check(bundle.catalog.bundle_id == previous["bundle_id"])
+    check(
+        matches_catalog(
+            bundle.catalog.embedding_identity,
+            embedding.catalog_manifest(cfg["embedding"]),
+        )
+    )
     client, _ = preflight.check_refresh_tls(cluster, cfg)
     verify_index(client, previous)
     reuse.verify_stored_inventory(

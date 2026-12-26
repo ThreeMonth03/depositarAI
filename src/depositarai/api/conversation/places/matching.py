@@ -15,6 +15,7 @@ from depositarai.catalog.formats import EXTENSION_FORMATS
 from depositarai.catalog.regions import (
     lookup_query_place,
     shared_place_names,
+    with_traditional_names,
 )
 from depositarai.conditions.query import FORMATS, is_area_preference
 
@@ -88,10 +89,6 @@ _ADMIN_PREFIX = re.compile(r"[\u3400-\u9fff]{2,12}")
 _ADMIN_SUFFIX = re.compile(r"[市縣县鄉乡鎮镇區区](?![域間间段])")
 _PLACE_JOIN = re.compile(r"\s*(?:和|跟|與|与|及|或|、|\band\b|\bor\b)", re.I)
 _NAMED_PLACE = re.compile(cues._KNOWN_PLACE)
-# The characters of the county names that simplified script writes otherwise.
-_TRADITIONAL = str.maketrans(
-    "县乡镇区云义东兰莲园门连马绿岛屿湾", "縣鄉鎮區雲義東蘭蓮園門連馬綠島嶼灣"
-)
 _EN_SEARCH_PREFIX = re.compile(
     r"^(?:please\s+)?(?:find|search for|look for|show me|give me)\s+", re.I
 )
@@ -105,36 +102,6 @@ _AREA_LIST_JOIN = re.compile(
     rf"{_AREA_LIST_CONJUNCTION}|[和跟與与及或/&])\s*",
     re.I,
 )
-
-
-@lru_cache(maxsize=1)
-def _names_in_both_scripts():
-    names = {"臺灣", "馬祖", "綠島", "蘭嶼"}
-    for code, (name, _) in spatial.areas().items():
-        names |= {name, name[:-1]} if len(code) == 5 else {name}
-    scripts = {
-        chr(char): f"[{chr(char)}{chr(simplified)}]"
-        for simplified, char in _TRADITIONAL.items()
-    }
-    scripts["臺"] = "[臺台]"
-    return re.compile(
-        "|".join(
-            "".join(scripts.get(char, char) for char in name)
-            for name in sorted(names, key=lambda name: (-len(name), name))
-        )
-    )
-
-
-def with_traditional_names(text: str) -> str:
-    """Write 云林县 as 雲林縣, so that one set of rules reads both scripts.
-
-    Every character keeps its position.
-    """
-    if not any(ord(char) in _TRADITIONAL for char in text):
-        return text
-    return _names_in_both_scripts().sub(
-        lambda match: match[0].translate(_TRADITIONAL), text
-    )
 
 
 def _lon_lat(match: re.Match[str]):

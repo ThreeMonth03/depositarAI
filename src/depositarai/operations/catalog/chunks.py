@@ -8,7 +8,11 @@ from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import embedding
-from depositarai.catalog.codec import EmbeddingIdentity
+from depositarai.catalog.codec import (
+    EmbeddingIdentity,
+    RecordedEmbeddingIdentity,
+    matches_catalog,
+)
 from depositarai.catalog.embedding import DIMENSIONS as DIMENSIONS
 from depositarai.catalog.embedding import valid_vector
 from depositarai.catalog.metadata import STRING_LIMITS
@@ -37,7 +41,17 @@ def embedding_identity(compose: Mapping[str, Any]):
         embedding.MODEL,
         embedding.catalog_manifest(compose),
         hashlib.sha256(private_io.canonical(inputs)).hexdigest(),
+        embedding.DIMENSIONS,
+        embedding.QUERY_PREFIX,
     )
+
+
+def matches_build(
+    recorded: RecordedEmbeddingIdentity | None, current: EmbeddingIdentity
+):
+    if recorded is None:
+        return matches_catalog(None, current.model_digest)
+    return recorded == current
 
 
 def split(original_content: str):

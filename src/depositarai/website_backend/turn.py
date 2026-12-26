@@ -28,7 +28,11 @@ from depositarai.api.conversation.wire.turn_replies import (
 )
 from depositarai.api.conversation.wire.types import PreviousAnswer, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalResponse
-from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
+from depositarai.api.shared.admission import (
+    Busy,
+    FairQueue,
+    ScoreCacheSessionKey,
+)
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.app_events import OverviewEvent, TurnEvent
 from depositarai.http_server.request_audit import mark_event
@@ -218,7 +222,7 @@ async def send_turn_and_update_session(
     *,
     client: str | None = None,
     network: str | None = None,
-    score_session: ScoreSession | None = None,
+    score_session: ScoreCacheSessionKey | None = None,
     event: TurnEvent,
 ):
     started, result = time.monotonic(), None
@@ -335,8 +339,8 @@ def _overview_sentences(
         {
             "text": sentence.text,
             **(
-                {"field": sentence.field}
-                if include_fields and sentence.field is not None
+                sentence.model_dump(include={"field", "resource_id"})
+                if include_fields
                 else {}
             ),
             "sources": [

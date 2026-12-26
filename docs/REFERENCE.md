@@ -23,10 +23,10 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `agents.folder` | The folder with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site), if you have any. |
 | `publicEntry.enabled` | Keep `false` until you [open the site to visitors](guide/operations/open-to-visitors.md). The chart defaults to `true`. |
 | `entry.origin`, `entry.proxy` | The HTTPS address visitors open and the settings of the [listener](guide/operations/machine-in-front.md#set-up-the-listener), the program that accepts requests from the machine in front. |
-| `entryPolicy` | [Limits on searches and new conversations](guide/reference/limits.md#quotas). Give at least one limit for a site with a listener. |
+| `entryPolicy` | [Limits on searches and new conversations](guide/reference/limits.md#quotas). Omitted limits use the defaults. Run `install --check` to see them. |
 | `images.frontMachineListener` | For a listener, give the full name and digest of the `public-edge` image. The release keeps this version until you change it. |
 | `inputs.catalogDownload` | Set to `cache` with `install` to [offer the catalog as a file](guide/operations/nightly-refresh.md#offer-the-catalog-as-a-file). Leave it empty to hide the download. |
-| `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. |
+| `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. For visitors, `install` requires this switch or `refresh.withdrawals: manual` if you remove withdrawn datasets by hand. |
 | `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read). Set `per_night` to 0 to skip files. |
 | `refresh.user` | Only for a separate account, give the Kubernetes user that needs rights to refresh the catalog. |
 | `withdrawals` | For the [alarm](guide/operations/withdraw-a-dataset.md), name the namespace and Helm release of the monitoring that checks for missed withdrawals. |
@@ -34,7 +34,7 @@ uses a model service, keeps the site private and turns on the nightly refresh.
 | `logCleanupConfirmed` | Set to `true` once you have tested [daily deletion of old logs](guide/operations/visitor-data.md#set-up-the-deletion). A public entry or full questions in logs require it. |
 | `rawQuestionEvents` | Set to `true` only if you need to keep the original question beside the masked one. |
 | `countryCollector` | To count visits by country, name the namespace and Helm release of the monitoring with the country collector. |
-| `sharedSearches` | To [let visitors share searches](guide/operations/visitor-data.md#let-visitors-share-a-search), prepare the folder and check the deletion timer first. |
+| `sharedSearches` | To [let visitors share searches](guide/operations/visitor-data.md#let-visitors-share-a-search), prepare the folder and check the hourly deletion timer first. |
 | `requests`, `limits` | The CPU and memory that Kubernetes reserves for each part and the most a model may use. The example fits a machine with 16 GB and no cards. |
 | `aiConcurrency` | How many searches and model calls can run at once. Each limit starts at one. |
 | `restartNonce` | To [restart a program by hand](guide/operations/release-by-hand.md), give its Deployment name a new string. |
@@ -62,7 +62,7 @@ site's namespace. Here is what each generated value is for.
 | `inputs.modelCache`, `catalogBundle`, `catalogDictionary` | Names of the storage claims for models, the catalog and the dictionary. |
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. [workloads.yaml](../deploy/k3s/chart/workloads.yaml) lists the files in them. |
 | `inputs.catalogSettings`, `queryBinding`, `withdrawals`, `notice`, `entryMode` | Names of ConfigMaps, the settings that Kubernetes supplies as files. `queryBinding` tells the API which index to search. `withdrawals` lists [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
-| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings` | Names of the settings for the entry, website and conversations. With a listener, the release writes them. |
+| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings` | Names of the settings for the entry, website and conversations. Always omit these with `install`. A release by hand without a listener can use your own ConfigMaps. |
 | `refresh.slot`, `refresh.firstSlot` | The names of the copy that answers searches and the first copy of the catalog. |
 | `onlyIndex`, `prepared`, `nameOverride` | Whether to start only the index and embedding model, whether the files are ready and which name to keep for an existing site. |
 | `sourceRevision`, `inputChecksums` | The commit of the release and file hashes that restart programs when their files change. |

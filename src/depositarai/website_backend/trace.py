@@ -112,7 +112,7 @@ def _unavailable_stages(stages: Mapping[str, Any] | None):
     missing = list(UNAVAILABLE_TRACE)
     if stages is None:
         return [*missing, "stage_observations"]
-    # Recall stores only the native, already-prefiltered windows.
+    # Each query form stores only the prefiltered index windows.
     fields = {
         "branch_candidates_and_scores": bool(
             stages["bm25"] or stages["vector"]
@@ -195,6 +195,12 @@ class SearchTrace:
             # Any reservation failure makes optional capture unavailable.
             return "unavailable"
         return None if status == "ready" else status
+
+    def extend_reservation(self, session: Session):
+        if session.capture_enabled and session.shared_search_id is not None:
+            self.sink.extend_reservation(
+                session.shared_search_id, session.expires + TURN_TIMEOUT
+            )
 
     def release_reservation(self, session: Session):
         if session.shared_search_id is not None:

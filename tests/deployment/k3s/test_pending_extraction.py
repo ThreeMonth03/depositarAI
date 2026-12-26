@@ -7,6 +7,7 @@ of the catalog and the index code are the real ones.
 import gzip
 import hashlib
 import json
+import os
 import queue
 import socket
 import socketserver
@@ -15,6 +16,7 @@ import threading
 import time
 from contextlib import redirect_stderr
 from datetime import date
+from http.client import InvalidURL
 from http.server import BaseHTTPRequestHandler
 from io import StringIO
 from pathlib import Path
@@ -93,6 +95,10 @@ class PendingExtractionFixture(RefreshFixture):
     # Room for 8 datasets a night. One of them changes at the source anyway.
     document_count = 200
     least = 0
+
+    @classmethod
+    def setUpClass(cls):
+        cls.enterClassContext(cls.shared_seed())
 
     def setUp(self):
         super().setUp()
@@ -339,6 +345,44 @@ class GoodNightTests(PendingExtractionFixture):
 
 class RereadTests(PendingExtractionFixture):
     document_count, least = 12, pending_extraction.LEAST
+
+    def test_tentative_csv_gets_one_bounded_reread_and_a_better_line(self):
+        table = file_entry(1, format="CSV")
+        self.add_files(table)
+        self.contents[table["url"]] = b"site,level\nsite,level\nA,1\nB,2\n"
+        facts = {
+            "encoding": "utf-8",
+            "separator": ",",
+            "column_count": 2,
+            "header_line": 1,
+            "certain": False,
+            "input_sha256": hashlib.sha256(
+                self.contents[table["url"]]
+            ).hexdigest(),
+        }
+        self.answer = lambda raw: report_of(
+            raw, columns=["site", "level"], csv_read=facts, rows_observed=2
+        )
+        with patch.object(pending_extraction, "READER_VERSION", 2):
+            self.night()
+        self.cfg["files"] = {"reread_per_night": 0}
+        self.night(16)
+        self.assertEqual([], self.requests)
+        self.cfg["files"] = {"reread_per_night": 1}
+        facts["header_line"] = 2
+        result, _ = self.night(17)
+        self.assertEqual(1, result["files"]["reread"])
+        path = Path(self.state()["active"]["bundle_path"])
+        with gzip.open(path / "resource-context.v1.jsonl.gz") as lines:
+            layout = next(
+                item["context"]["csv_layout"]
+                for line in lines
+                for item in json.loads(line)["resources"]
+                if item["context"]["resource_id"] == table["id"]
+            )
+        self.assertEqual(2, layout["header_line"])
+        self.night(18)
+        self.assertEqual([], self.requests)
 
     def test_new_files_come_first_and_old_files_get_only_one_more_read(self):
         first, second = (file_entry(n, format="CSV") for n in (2, 3))
@@ -630,6 +674,60 @@ class BadNightTests(PendingExtractionFixture):
         self.assert_nothing_happened(result, expected, None)
         self.assertEqual(1, result["files"]["failed"])
 
+    def test_three_missing_files_leave_room_for_the_fourth(self):
+        self.use_patch(pending_extraction, "LEAST", 40)
+        good = file_entry(1)
+        for file in (good, *map(file_entry, (2, 3, 4))):
+            self.add_files(file)
+            if file != good:
+                self.contents[file["url"]] = MetadataSourceError(
+                    "private", code="source_http_status", http_status=404
+                )
+        result, _ = self.night()
+        files = result["files"]
+        self.assertEqual((3, 1), (files["failed"], files["read"]))
+        self.assertEqual({"not-found": 3}, files["causes"])
+        self.assertNotIn("stopped_by", files)
+        self.assertNotIn("private", json.dumps(files))
+        self.assertNotIn(good["url"], json.dumps(files))
+        self.assertIn(good["id"], self.texts())
+        self.assertIn("gone", result["next_step"])
+
+    def test_six_file_failures_end_even_a_mixed_night(self):
+        self.use_patch(pending_extraction, "LEAST", 40)
+        errors = [
+            MetadataSourceError("", http_status=400),
+            MetadataSourceError("", http_status=414),
+            MetadataSourceError("", code="source_page_limit"),
+            MetadataSourceError("", code="source_http_headers"),
+            InvalidURL("private"),
+            MetadataSourceError("", http_status=302),
+        ]
+        self.add_files(file_entry(1))
+        self.add_files(file_entry(5))
+        for number, error in zip((2, 3, 4, 6, 7, 8), errors, strict=True):
+            file = file_entry(number)
+            self.add_files(file)
+            self.contents[file["url"]] = error
+        result, _ = self.night()
+        files = result["files"]
+        self.assertEqual("many_failures", files["stopped_by"])
+        self.assertEqual(1, files["waiting"])
+        self.assertEqual(8, len(self.requests))
+        self.assertEqual(1, files["read"])
+        self.assertEqual(
+            {
+                "http": 2,
+                "size": 1,
+                "headers": 1,
+                "invalid-url": 1,
+                "redirect": 1,
+            },
+            files["causes"],
+        )
+        self.assertNotIn("private", json.dumps(self.tried()))
+        self.assertIn("file-problems", result["next_step"])
+
     def test_three_failures_in_a_row_end_the_night(self):
         self.add_files(*map(file_entry, (1, 2, 3)))
         self.add_files(*map(file_entry, (4, 5)))
@@ -637,7 +735,7 @@ class BadNightTests(PendingExtractionFixture):
         def dies(raw):
             raise OSError
 
-        gone = MetadataSourceError("", code="source_http_status")
+        gone = MetadataSourceError("", code="source_http_5xx", http_status=503)
         for day, reason in ((15, "reader_failed"), (16, "source_refused")):
             with self.subTest(reason):
                 if reason == "reader_failed":
@@ -649,6 +747,8 @@ class BadNightTests(PendingExtractionFixture):
                 result, _ = self.night(day)
                 self.assert_nothing_happened(result, expected, reason)
                 self.assertEqual(3, result["files"]["failed"])
+                cause = "reader" if reason == "reader_failed" else "http"
+                self.assertEqual({cause: 3}, result["files"]["causes"])
                 self.assertEqual(2, result["files"]["waiting"])
                 self.assertEqual(4, len(self.requests))
                 # The operator sees it, although the night has worked.
@@ -662,7 +762,9 @@ class BadNightTests(PendingExtractionFixture):
         broken = [*map(file_entry, (2, 3, 4))]
         self.add_files(*broken)
         self.add_files(file_entry(1))
-        gone = MetadataSourceError("", code="source_http_status")
+        gone = MetadataSourceError(
+            "", code="source_http_status", http_status=410
+        )
         self.contents |= {entry["url"]: gone for entry in broken}
         result, _ = self.night()
         files = result["files"]
@@ -727,6 +829,7 @@ class BadNightTests(PendingExtractionFixture):
                     result, expected, "source_refused"
                 )
                 self.assertEqual([ROBOTS], [url for url, _ in self.requests])
+                self.assertEqual({"robots": 1}, result["files"]["causes"])
 
     def test_no_file_starts_that_the_time_is_too_short_for(self):
         self.add_files(file_entry(1), file_entry(2))
@@ -885,7 +988,68 @@ class ThreeTriesTests(PendingExtractionFixture):
         self.assertEqual({}, self.tried())
 
 
+def test_unchanged_attempts_need_no_final_write(tmp_path):
+    memory = pending_extraction._memory
+    path = tmp_path / pending_extraction.MEMORY
+    with memory(tmp_path):
+        pass
+    before = path.read_bytes()
+    with patch.object(os, "fsync", wraps=os.fsync) as sync:
+        with memory(tmp_path) as (state, _):
+            state["tried"] = {}
+        sync.assert_not_called()
+    assert path.read_bytes() == before
+
+
+def test_last_successful_save_sets_the_baseline(tmp_path):
+    memory = pending_extraction._memory
+    path = tmp_path / pending_extraction.MEMORY
+    with patch.object(os, "fsync", wraps=os.fsync) as sync:
+        with memory(tmp_path) as (state, save):
+            state["catalog"] = "first"
+            save()
+            assert sync.call_count == 2
+            state["catalog"] = "second"
+            save()
+            assert sync.call_count == 4
+        assert sync.call_count == 4
+    assert json.loads(path.read_bytes()) == state
+
+
+def test_a_failed_save_does_not_count_as_a_success(tmp_path):
+    memory = pending_extraction._memory
+    path = tmp_path / pending_extraction.MEMORY
+    with memory(tmp_path) as (state, save):
+        state["catalog"] = "first"
+        save()
+        state["catalog"] = "second"
+        with (
+            patch.object(os, "fsync", side_effect=OSError),
+            pytest.raises(OSError),
+        ):
+            save()
+    assert json.loads(path.read_bytes()) == state
+
+
 class NextNightTests(PendingExtractionFixture):
+    def test_each_file_has_a_saved_attempt_before_the_reader_starts(self):
+        files = [file_entry(1), file_entry(2)]
+        self.add_files(*files)
+        seen = set()
+
+        def read(raw):
+            identifier = raw.decode().split()[-1]
+            entry = self.tried()[identifier]
+            self.assertEqual("interrupted", entry["reason"])
+            self.assertEqual(1, entry["attempts"])
+            seen.add(identifier)
+            return self.read_file(raw)
+
+        self.answer = read
+        result, _ = self.night()
+        self.assertEqual(2, result["files"]["read"])
+        self.assertEqual({file["id"] for file in files}, seen)
+
     def test_a_file_that_ends_the_refresh_cannot_do_it_twice_in_a_row(self):
         self.add_files(file_entry(1))
         memory = self.root / pending_extraction.MEMORY
@@ -1099,6 +1263,116 @@ def test_only_suspicious_old_results_wait_for_the_new_reader():
     assert names(due) == ["File 4", "File 5", "File 2", "File 1"]
 
 
+def test_revision_three_csv_recipe_gets_one_strict_reread():
+    table = file_entry(1, format="CSV")
+    fingerprint = pending_extraction.fingerprint(table)
+    tried = {"fingerprint": fingerprint, "reader_version": 3}
+    text = {
+        "context": {
+            "format": "CSV",
+            "columns": ["site", "score"],
+            "csv_layout": {"certain": True},
+        }
+    }
+    today = date(2026, 12, 15)
+    priority = pending_extraction._priority
+    assert priority(text, tried, fingerprint, today) is True
+    tried["reader_version"] = pending_extraction.READER_VERSION
+    assert priority(text, tried, fingerprint, today) is None
+
+
+def test_new_reader_retries_unknown_columns_once():
+    table = file_entry(1, format="CSV")
+    files = entries([table])
+    attempt = {
+        "fingerprint": pending_extraction.fingerprint(table),
+        "reader_version": 2,
+        "status": "unknown_columns",
+        "tries": pending_extraction.NO_MORE_TRIES,
+    }
+    tried = {table["id"]: attempt}
+    today = date(2026, 12, 15)
+    due = pending_extraction.waiting(files, {}, tried, today)
+    assert names(due) == ["File 1"]
+    assert due[0][-1] is True
+    attempt["reader_version"] = pending_extraction.READER_VERSION
+    assert not pending_extraction.waiting(files, {}, tried, today)
+
+
+def test_csv_layout_evidence_precedes_text_length_for_the_same_bytes():
+    def reading(names, line, certain):
+        return {
+            "content_sha256": "a" * 64,
+            "index_text": " ".join(names),
+            "context": {
+                "format": "CSV",
+                "columns": names,
+                "csv_layout": {
+                    "header_line": line,
+                    "certain": certain,
+                    "separator": ",",
+                    "column_count": len(names),
+                },
+            },
+        }
+
+    old = reading(["Annual survey", "Preliminary", "Report"], 1, False)
+    fixed = reading(["site", "level"], 2, True)
+    keep = pending_extraction._keep_previous
+    assert not keep(old, fixed)
+    assert keep(fixed, old)
+    assert not keep(old, reading(["site", "level"], 2, False))
+    assert not keep(fixed, reading(["site", "level"], 2, False))
+    assert keep(old, reading(["site", "level"], 1, False))
+    assert keep(old, None)
+
+
+@pytest.mark.parametrize(
+    ("error", "cause", "source"),
+    [
+        (OSError("private"), "connection", True),
+        (TimeoutError("private"), "timeout", True),
+        (MetadataSourceError("", http_status=401), "refused", True),
+        (MetadataSourceError("", http_status=403), "refused", True),
+        (MetadataSourceError("", http_status=429), "refused", True),
+        (MetadataSourceError("", http_status=500), "http", True),
+        (MetadataSourceError("", http_status=404), "not-found", False),
+        (MetadataSourceError("", http_status=410), "not-found", False),
+        (MetadataSourceError("", http_status=414), "http", False),
+        (MetadataSourceError("", http_status=307), "redirect", False),
+        (InvalidURL("private"), "invalid-url", False),
+    ],
+)
+def test_download_observations_and_source_failures(error, cause, source):
+    entry = {}
+    entry["reason"] = pending_extraction._download_failure(error, entry)
+    assert entry["reason"] == cause
+    assert pending_extraction._source_failure(entry) is source
+    assert "private" not in json.dumps(entry)
+
+
+def test_new_files_come_before_retries_in_older_memory(tmp_path):
+    old, newer, fresh, other = map(file_entry, (8, 9, 1, 2))
+    files = entries([old, newer, fresh], [other])
+    tried = {
+        file["id"]: {
+            "fingerprint": pending_extraction.fingerprint(file),
+            "day": "2026-12-15",
+            "tries": 1,
+            "status": "failed",
+        }
+        for file in (old, newer)
+    }
+    path = tmp_path / "files.json"
+    path.write_text(json.dumps({"tried": tried}))
+    path.chmod(0o600)
+    with pending_extraction._memory(tmp_path) as (memory, _):
+        due = pending_extraction.waiting(
+            files, {}, memory["tried"], date(2026, 12, 16)
+        )
+    assert names(due) == ["File 2", "File 1", "File 9", "File 8"]
+
+
 def test_each_dataset_gets_its_turn_and_keeps_its_room():
     today = date(2026, 12, 15)
     files = entries(
@@ -1118,7 +1392,7 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
         ]
     }
     due = pending_extraction.waiting(files, texts, {}, today)
-    assert names(due) == ["File 7", "File 9", "File 5", "File 6", "File 4"]
+    assert names(due) == ["File 7", "File 9", "File 6", "File 5", "File 4"]
 
 
 @pytest.mark.parametrize(
@@ -1131,6 +1405,7 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
         {"last_modified": None},
         {"last_modified": "yesterday"},
         {"url": "https://example.org/dataset/d/1.pdf"},
+        {"url": SITE.address + "/dataset/one file.pdf"},
         {"url": SITE.address + "/dataset/../api/3/action/x.pdf"},
     ],
 )

@@ -2,7 +2,8 @@
 """Report the website or the nightly refresh to Healthchecks.
 
 A systemd user timer runs this every five minutes: ``website`` on the machine
-in front and ``refresh`` on the site host. It needs only the standard library.
+in front and ``refresh`` on the site host. The website check needs only the
+standard library unless it also watches the front certificates.
 """
 
 import json
@@ -82,7 +83,21 @@ def check_website():
         status, media_type, body = fetch(site + path.decode(), ca=ca)
         if status != 200 or media_type not in ASSET_TYPES[kind] or not body:
             return "asset_failed"
-    return "ok"
+    if not _watch_certificates():
+        return "ok"
+    _host_source()
+    from depositarai.operations.deployment import front_certificates
+
+    return front_certificates.website_check(os.environ["EDGE_TLS_VM_DIR"])
+
+
+def _watch_certificates():
+    if not os.environ.get("EDGE_TLS_VM_DIR"):
+        return False
+    source = Path(__file__).resolve().parents[2] / "src"
+    return (
+        source / "depositarai/operations/deployment/front_certificates.py"
+    ).is_file()
 
 
 def _host_source():
@@ -106,14 +121,22 @@ def check_refresh():
 
 
 def check_certificate():
-    return _refresh_status().check_certificate()
+    status = _refresh_status()
+    code = status.check_certificate()
+    if code in (status.TOKEN, status.TOKEN_MODE):
+        return f"warning:{code}"
+    return code
 
 
 def check_disk():
     _host_source()
     from depositarai.operations.deployment import storage
 
-    return storage.check(os.environ.get("HEARTBEAT_STORAGE", ""))
+    refresh = os.environ.get("REFRESH_ROOT")
+    return storage.check(
+        os.environ.get("HEARTBEAT_STORAGE", ""),
+        volumes=storage.cache_volume(Path(refresh) if refresh else None),
+    )
 
 
 CHECKS = {
@@ -156,10 +179,16 @@ def attempt(action, seconds):
         signal.alarm(0)
 
 
+def _passed(code):
+    return code == "ok" or code.startswith("warning:")
+
+
 def report(code):
     """Send the result. Healthchecks answers OK only for a check it knows."""
     url, result = ping_url(), {"code": code}
-    if code != "ok":
+    if sys.argv[1] == "website" and not _watch_certificates():
+        result["tls"] = "not watched"
+    if not _passed(code):
         url, result["help"] = url + "/fail", HELP
     status, _, reply = fetch(url, "POST", json.dumps(result))
     return "delivered" if (status, reply) == (200, b"OK") else "rejected"
@@ -192,7 +221,7 @@ def main():
     send = report_disk if name == "disk" else report
     delivery = attempt(lambda: send(code), REPORT_SECONDS)
     print(json.dumps({"check": name, "code": code, "delivery": delivery}))
-    return int((code, delivery) != ("ok", "delivered"))
+    return int(not _passed(code) or delivery != "delivered")
 
 
 if __name__ == "__main__":

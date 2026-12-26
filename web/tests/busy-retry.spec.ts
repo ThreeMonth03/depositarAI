@@ -1,9 +1,13 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
+import type { Session } from "../src/api/endpoints";
 import type { Access } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
 import { retryWhileBusy, sendTurn } from "../src/api/turn";
+import { useOverviews } from "../src/search/overview";
 import {
   activeAlert,
   anonymousAccess,
@@ -350,3 +354,64 @@ for (const locale of ["zh-TW", "en-US"])
       await expect(countdown).toContainText(label);
     });
   });
+
+const summaryReply = {
+  version: 1,
+  overview: {
+    status: "ok",
+    sentences: [{ text: "颱風路徑", sources: [1] }],
+  },
+};
+
+for (const [reason, headers, expected] of [
+  ["uncharged", { "Retry-After": "0" }, "ready"],
+  ["charged", { "X-Depositar-Turn-Charged": "1" }, "failed"],
+  ["long wait", { "Retry-After": "60" }, "failed"],
+] as const) {
+  test(`a summary handles a 503 with ${reason} within its original budget`, async () => {
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = async (_, init) => {
+      calls.push(String(init?.body));
+      return calls.length === 1
+        ? Response.json(
+            { error: { code: "service_unavailable" } },
+            { status: 503, headers },
+          )
+        : Response.json(summaryReply);
+    };
+    try {
+      const finished = Promise.withResolvers<string>();
+      function Summary() {
+        const overviews = useOverviews(
+          () => true,
+          (_, view) => {
+            if (view && view.state !== "loading") finished.resolve(view.state);
+          },
+        );
+        overviews.request(
+          "reply",
+          {
+            session: {
+              token: "session",
+              version: 1,
+              expires_in: 1800,
+              max_turns: 20,
+            } satisfies Session,
+            version: 1,
+            cited: 2,
+          },
+          false,
+        );
+        return null;
+      }
+      renderToStaticMarkup(createElement(Summary));
+      expect(await finished.promise).toBe(expected);
+      expect(calls).toEqual(
+        expected === "ready" ? [calls[0], calls[0]] : [calls[0]],
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+}
