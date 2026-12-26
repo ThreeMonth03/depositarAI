@@ -113,23 +113,18 @@ class RunbookTests(unittest.TestCase):
             self.assertIn(
                 'k3s-refresh "$REFRESH_CONFIG" --use-previous', command
             )
-            for page, anchor in (
-                ("update-the-site", "go-back-to-the-version-before"),
-                ("release", "go-back"),
-            ):
-                text = (PAGES / f"{page}{suffix}.md").read_text()
-                steps = text.split(
-                    f"## {anchor.replace('-', ' ').capitalize()}\n"
-                    if not suffix
-                    else f'id="{anchor}"',
-                    1,
-                )[1]
-                stop = steps.index("disable --now")
-                restore = steps.index("#restore-the-previous-catalog")
-                switch = steps.index("git switch --detach")
-                self.assertLess(stop, restore)
-                self.assertLess(restore, switch)
-                self.assertNotIn("release.md#go-back)", steps[:switch])
+        for page, title in (
+            ("update-the-site", "Go back to the version before"),
+            ("release", "Go back"),
+        ):
+            text = (PAGES / f"{page}.md").read_text()
+            steps = text.split(f"## {title}\n", 1)[1]
+            stop = steps.index("disable --now")
+            restore = steps.index("#restore-the-previous-catalog")
+            switch = steps.index("git switch --detach")
+            self.assertLess(stop, restore)
+            self.assertLess(restore, switch)
+            self.assertNotIn("release.md#go-back)", steps[:switch])
 
     def test_operator_sources_use_helm_for_deployment_restarts(self):
         violations = {

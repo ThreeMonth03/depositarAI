@@ -594,6 +594,12 @@ class FixtureUpstream(Upstream):
         super().__init__(settings)
         self.api = api
 
+    async def _version(self):
+        response = self.api.get(
+            "/v1/version", headers={"Authorization": "Bearer " + KEY}
+        )
+        return response.raise_for_status().json()
+
     async def _post(
         self, path, payload, model, _limit, _deadline, *, admission=None
     ):

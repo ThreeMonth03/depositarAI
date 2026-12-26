@@ -263,10 +263,9 @@ async def _turn(
                 event.scope_override = getattr(turn, "scope_override", False)
                 # The API chooses the kind of answer. Bracket recoverable
                 # questions with the catalog and withdrawal identities.
-                snapshot = getattr(upstream, "catalog_snapshot", None)
                 before = (
-                    await snapshot()
-                    if attempt and isinstance(payload, UserTurn) and snapshot
+                    await upstream.catalog_snapshot()
+                    if attempt and isinstance(payload, UserTurn)
                     else None
                 )
                 response, upstream_result = await send_turn_and_update_session(
@@ -282,10 +281,9 @@ async def _turn(
                 )
                 count_snapshot = None
                 if (
-                    snapshot is not None
-                    and before is not None
+                    before is not None
                     and response.data.get("result", {}).get("catalog_count")
-                    and before == await snapshot()
+                    and before == await upstream.catalog_snapshot()
                 ):
                     count_snapshot = before
                 _record_turn(

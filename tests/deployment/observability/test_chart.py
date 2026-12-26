@@ -1041,7 +1041,7 @@ class ChartTests(unittest.TestCase):
     def test_summaries_reach_qa_and_only_outcomes_reach_metrics(self):
         collector = self.files["config.alloy"].replace(r"\"", '"')
         qa = collector.split('loki.process "access"', 1)[0]
-        self.assertIn("turn|overview|feedback|result_click", qa)
+        self.assertIn("turn|turn_refused|overview|feedback|result_click", qa)
         overview = collector.split('source="bff",event="overview"', 1)[1]
         overview = overview.split('source="bff",event="turn"', 1)[0]
         self.assertIn('values = ["outcome"]', overview)
