@@ -72,6 +72,35 @@ test("an empty unscored list makes no claim about relevance", () => {
   );
 });
 
+test("an empty keyword fallback can be retried with or without filters", async () => {
+  const previous = getLocale();
+  try {
+    await setLocale("en");
+    const search = results({
+      cards: [],
+      relevant_count: null,
+      warnings: ["vector_recall_unavailable"],
+      data_version: "data-" + "a".repeat(24),
+    }).search!;
+    const email = ["help", "example.test"].join("@");
+    for (const applied_conditions of [search.applied_conditions, null]) {
+      const empty = { ...search, applied_conditions };
+      const sections = resultSections(empty);
+      expect(sections.emptyMessage).toBe(
+        "We searched only for your words and found no matches.",
+      );
+      expect(sections.checkFailed).toBe(true);
+      expect(missingDatasetLink(empty, email)).toBeUndefined();
+    }
+    await setLocale("zh-TW");
+    expect(resultSections(search).emptyMessage).toBe(
+      "這次只比對了你輸入的詞，沒有找到符合的資料集。",
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
 test("a missing dataset report carries only the catalog version", () => {
   const data_version = "data-" + "a".repeat(24);
   const email = ["help+data", "example.test"].join("@");

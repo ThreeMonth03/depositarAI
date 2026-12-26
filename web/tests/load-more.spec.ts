@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
 import { expandedResults, selectTurns } from "../src/search/summary";
+import { privateAccess } from "./access-fixture";
 import { ask, pressEnter, searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
@@ -372,36 +373,60 @@ test("a failed only filter explains the empty list once", async ({ page }) => {
   ).toHaveText("Not applied: Yilan County");
 });
 
-test("a failed catalog check retries the same search with its filters", async ({
-  page,
-}) => {
-  const failed = results({
-    cards: [],
-    relevant_count: null,
-    warnings: ["file_browse_verification_unavailable"],
+for (const [warning, text] of [
+  [
+    "file_browse_verification_unavailable",
+    "The catalog check couldn’t finish. Try again in a moment.",
+  ],
+  [
+    "vector_recall_unavailable",
+    "We searched only for your words and found no matches.",
+  ],
+] as const)
+  test(`retry the same search with its filters after ${warning}`, async ({
+    page,
+  }) => {
+    const failed = results({
+      cards: [],
+      relevant_count: null,
+      warnings: [warning],
+      data_version: "data-" + "a".repeat(24),
+    });
+    await fixture(page, (route) =>
+      reply(route, route.request().postDataJSON().edit ? results() : failed),
+    );
+    await page.route("**/api/access", (route) =>
+      route.fulfill({
+        json: {
+          ...privateAccess,
+          trace_policy: {
+            available: false,
+            consent_version: "search-trace-v3",
+            retention_days: 3,
+            operator: {
+              name: "Library",
+              email: ["help", "example.test"].join("@"),
+            },
+          },
+        },
+      }),
+    );
+    await page.goto("/?lang=en");
+    await ask(page, "River temperatures");
+    const answer = page.locator(".message.assistant");
+    await expect(answer.locator(".message-text")).toHaveText(text);
+    await expect(page.locator(".turn-announcement")).toHaveText(
+      `Search complete. ${text}`,
+    );
+    await expect(answer.locator(".relax-conditions")).toHaveCount(0);
+    await expect(answer.locator('a[href^="mailto:"]')).toHaveCount(0);
+    const sent = page.waitForRequest("**/api/turn");
+    await answer.getByRole("button", { name: "Try this search again" }).click();
+    expect((await sent).postDataJSON().edit).toEqual({ op: "repeat" });
+    await expect(
+      page.locator(".results").last().locator(".result-card").first(),
+    ).toBeVisible();
   });
-  await fixture(page, (route) =>
-    reply(route, route.request().postDataJSON().edit ? results() : failed),
-  );
-  await page.goto("/?lang=en");
-  await ask(page, "River temperatures");
-  await expect(
-    page.locator(".message.assistant").locator(".message-text"),
-  ).toHaveText("The catalog check couldn’t finish. Try again in a moment.");
-  await expect(
-    page.locator(".results").last().locator(".relax-conditions"),
-  ).toHaveCount(0);
-  const sent = page.waitForRequest("**/api/turn");
-  await page
-    .locator(".results")
-    .last()
-    .getByRole("button", { name: "Try this search again" })
-    .click();
-  expect((await sent).postDataJSON().edit).toEqual({ op: "repeat" });
-  await expect(
-    page.locator(".results").last().locator(".result-card").first(),
-  ).toBeVisible();
-});
 
 test("a search without results has no list that could end", async ({
   page,

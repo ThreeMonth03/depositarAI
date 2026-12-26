@@ -8,8 +8,15 @@ import type { SearchMessage } from "./messages";
 
 type Search = NonNullable<TurnResult["search"]>;
 
+function keywordOnly(search: Search) {
+  return search.warnings.includes("vector_recall_unavailable");
+}
+
 function checkFailed(search: Search) {
-  return search.warnings.includes("file_browse_verification_unavailable");
+  return (
+    search.warnings.includes("file_browse_verification_unavailable") ||
+    (search.cards.length === 0 && keywordOnly(search))
+  );
 }
 
 /** Only public catalog identity goes into the draft, never search text. */
@@ -100,6 +107,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   const label = resultLabel(shown, relevant, conditioned);
   return {
     conditioned,
+    keywordOnly: keywordOnly(search),
     checkFailed: cards.length === 0 && checkFailed(search),
     emptyMessage: emptyMessage(search, conditioned),
     primary: shown,
@@ -246,6 +254,7 @@ export function selectTurns(
 function emptyMessage(search: Search, conditioned: boolean): string {
   if (search.cards.length === 0) {
     const m = getMessages();
+    if (keywordOnly(search)) return m.noKeywordResults;
     if (checkFailed(search)) return m.fileBrowseVerificationUnavailable;
     if (
       !conditioned &&

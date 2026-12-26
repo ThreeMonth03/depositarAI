@@ -609,7 +609,9 @@ function ResultFilters({
         />
       )}
       {conditionEditor?.notice}
-      {keywordOnly && <p className="result-context">{m.keywordSearchNotice}</p>}
+      {keywordOnly && search.cards.length > 0 && (
+        <p className="result-context">{m.keywordSearchNotice}</p>
+      )}
       {counts && <p className="result-context">{counts}</p>}
     </>
   );
@@ -673,9 +675,7 @@ export function Results({
     panel.current?.querySelector<HTMLElement>(".result-card")?.focus();
   }
 
-  const keywordOnly = result.search.warnings.includes(
-    "vector_recall_unavailable",
-  );
+  const { keywordOnly } = sections;
   const filters = resultFilters(
     result,
     result.search,
