@@ -12,7 +12,11 @@ from depositarai.api.conversation.format_wording import (
 )
 from depositarai.catalog import spatial
 from depositarai.catalog.formats import EXTENSION_FORMATS
-from depositarai.catalog.regions import lookup_query_place, shared_place_names
+from depositarai.catalog.regions import (
+    lookup_query_place,
+    shared_place_names,
+    unique_parent,
+)
 from depositarai.conditions.query import FORMATS, is_area_preference
 
 from . import english_regions
@@ -127,6 +131,8 @@ def with_traditional_names(text: str) -> str:
 
     Every character keeps its position.
     """
+    if not any(ord(char) in _TRADITIONAL for char in text):
+        return text
     return _names_in_both_scripts().sub(
         lambda match: match[0].translate(_TRADITIONAL), text
     )
@@ -231,6 +237,15 @@ def _broad_region(text: str):
 
 
 @lru_cache(maxsize=1)
+def _town_aliases():
+    names: dict[str, set[str]] = {}
+    for code, (name, _) in spatial.areas().items():
+        if len(code) == 8 and len(name) > 2:
+            names.setdefault(name[:-1], set()).add(code)
+    return names
+
+
+@lru_cache(maxsize=1)
 def _turn_place_names():
     towns = {
         name for code, (name, _) in spatial.areas().items() if len(code) == 8
@@ -242,7 +257,8 @@ def _turn_place_names():
             re.escape, sorted(shared_place_names(), key=lambda n: (-len(n), n))
         )
     )
-    aliases = "|".join(sorted({name[:-1] for name in towns if len(name) > 2}))
+    stems = _town_aliases().keys()
+    aliases = "|".join(sorted(stems | {s.replace("臺", "台") for s in stems}))
     return re.compile(
         rf"(?P<town>(?:{cues._KNOWN_PLACE})?(?:{names}))(?!域|間|间|段)|"
         rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|"
@@ -303,6 +319,68 @@ def _place_tokens(text: str):
             yield match, (key,) if key else ()
         elif codes := _english_admin(word):
             yield match, tuple(f"county:{code}" for code in codes)
+
+
+@lru_cache(maxsize=1)
+def _distinct_towns():
+    return {
+        name
+        for name, codes in _town_aliases().items()
+        if len(codes) == 1 and unique_parent(name, next(iter(codes)))
+    }
+
+
+@lru_cache(maxsize=1)
+def _short_towns():
+    return re.compile(
+        "|".join(sorted(_town_aliases(), key=lambda s: (-len(s), s)))
+    )
+
+
+def _town_context(text: str, start: int, end: int):
+    """A bare stem can be an ordinary word. Look for a location or feature."""
+    return bool(
+        place_names._FEATURE_SUFFIX.match(text, end)
+        or re.match(_NEAR, text[end:])
+        or (start and text[start - 1] in "在於從到")
+        or (not start and end == len(text))
+        or text.startswith("的", end)
+    )
+
+
+_REGION_OR_COUNTY = re.compile(
+    rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|"
+    rf"{cues.CHINESE_REGIONS})|{cues._ENGLISH_PLACE.pattern}|"
+    rf"{cues._KNOWN_PLACE}",
+    re.I,
+)
+
+
+def administrative_spans(text: str, *, record: bool):
+    """Read known areas without treating a quoted name as a search filter."""
+    # Full town names already come from the gazetteer trie. Avoid running
+    # the turn's large pattern for every character of a publisher's notes.
+    for match in _REGION_OR_COUNTY.finditer(text):
+        word = match[0]
+        if match["region"]:
+            name = english_regions.stated_region_name(word)
+            clause = _CLAUSE_BREAK.split(text[: match.end()])[-1]
+            if name in spatial.regions() and not place_names.foreign_areas(
+                clause
+            ):
+                yield *match.span(), "region", (name,)
+        elif codes := _english_admin(word):
+            kind = "county" if len(codes[0]) == 5 else "town"
+            yield *match.span(), kind, codes
+    for match in _short_towns().finditer(text):
+        start, end = match.span()
+        codes = _town_aliases()[match[0]]
+        if (
+            record
+            or match[0] in _distinct_towns()
+            or _town_context(text, start, end)
+        ):
+            yield start, end, "town", tuple(codes)
 
 
 def _place_prefix(text: str):

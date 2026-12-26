@@ -53,8 +53,12 @@ you may have to ask for the summary again.
 The answer model gets up to five datasets that fit well, at most two from the same publisher. It
 chooses up to three of them and describes each in a few words. The program adds the title, the
 years and the formats from the catalog, so these always agree with the list. It also checks the
-description, and removes it if it contains a link, contact details, or a number, format or name
-that isn't in the catalog.
+description. It drops it for links or contact details and may cut it short at an unsupported
+number, format or name.
+
+On depositar, if only your question names Chiayi, the site drops an explanation that puts the
+data there. It checks Taiwanese place names and keeps the title, years and formats. A town
+or the county shown on the card can support a county name.
 
 But the program can't check whether the description is right. So each sentence has a number that
 leads to its dataset. Look there before you rely on it.

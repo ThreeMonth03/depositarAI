@@ -334,17 +334,26 @@ def add_card_facts(
         card["notes"] = notes
 
 
-def _add_area(card: dict[str, Any], metadata: Mapping[str, Any]):
-    """Expose county identifiers from the verified catalog extent."""
+def coverage_counties(metadata: Mapping[str, Any]) -> list[str] | None:
+    """The counties on a card. None means unknown, [] means outside Taiwan."""
     extent = metadata.get("extent", spatial.UNKNOWN)
     if extent["provenance"] != "unknown":
-        card["coverage_counties"] = sorted(
-            {code[:5] for code in extent["codes"]}
-        )
+        return sorted({code[:5] for code in extent["codes"]})
+    if county := metadata.get("inferred_county"):
+        return [county]
+    return None
+
+
+def _add_area(card: dict[str, Any], metadata: Mapping[str, Any]):
+    counties = coverage_counties(metadata)
+    if counties is None:
+        return
+    card["coverage_counties"] = counties
+    extent = metadata.get("extent", spatial.UNKNOWN)
+    if extent["provenance"] != "unknown":
         if source := _AREA_SOURCES.get(extent["provenance"]):
             card["coverage_source"] = source
-    elif county := metadata.get("inferred_county"):
-        card["coverage_counties"] = [county]
+    else:
         card["coverage_source"] = "text"
 
 
