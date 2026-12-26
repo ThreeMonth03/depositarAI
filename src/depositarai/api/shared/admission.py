@@ -6,7 +6,6 @@ import asyncio
 import math
 import time
 from contextlib import asynccontextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Callable
 
@@ -20,6 +19,7 @@ SEARCH_WAITING = 4
 SEARCH_WAIT_SECONDS = 30
 # Reserve space before a short subject check and hold it through retrieval.
 PLAIN_SEARCH_CAPACITY = 2
+PLAIN_WAIT_SECONDS = 2
 # A missing client key: trusted direct callers, such as release probes, share
 # one place in the queue instead of taking one each.
 DIRECT_CLIENT = ""
@@ -33,8 +33,6 @@ SESSION_EXPIRY_HEADER = "X-Depositar-Session-Expiry"
 SESSION_TTL_SECONDS = LIMITS["searchMinutes"] * 60
 # Bounds of the Retry-After hint, in seconds.
 RETRY_AFTER_SECONDS = (2, 30)
-# The authenticated turn endpoint sets this from the BFF's network key.
-PUBLIC_PLAIN_LIMIT = ContextVar("public_plain_limit", default=None)
 
 # A request header with value "1" opts into the private body extension.
 RERANK_REPLAY_HEADER = "X-Search-Rerank-Replay-V3"
@@ -145,13 +143,18 @@ class FairQueue:
 
     @asynccontextmanager
     async def claim(
-        self, client: str | None = None, network: str | None = None
+        self,
+        client: str | None = None,
+        network: str | None = None,
+        *,
+        wait: bool = True,
     ):
         """Wait in line for a slot; raise ``Busy`` beyond the bounds.
 
         :param client: opaque client key; None for a direct caller.
         :param network: opaque source-network key; None keeps fairness
             between clients only.
+        :param wait: False refuses a claim that would have to wait.
         """
         key = DIRECT_CLIENT if client is None else client
         if key in self._clients:
@@ -159,6 +162,8 @@ class FairQueue:
         waiter = self._networks.get(network)
         if waiter is not None and not waiter.done():
             raise self._throttled("network", "network already waiting")
+        if not wait and self.used >= self.capacity:
+            raise Busy()
         line = self._waiting_line(network)
         self._clients.add(key)
         try:
@@ -171,6 +176,12 @@ class FairQueue:
                 self._release()
         finally:
             self._clients.discard(key)
+
+    def cancel_waiters(self):
+        """Cancel pending claims on shutdown."""
+        for line in (self._line, self._private, self._first):
+            for turn in line:
+                turn.cancel()
 
     def _waiting_line(self, network: str | None):
         private = self.private_reserve and network is None

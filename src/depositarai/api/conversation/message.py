@@ -9,6 +9,7 @@ from typing import ClassVar, NamedTuple
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import (
     BackendFailure,
+    LocalBackend,
     observe_stage,
 )
 from depositarai.api.shared.model_service import checked_by_answer_model
@@ -130,6 +131,14 @@ class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
         return mention
 
 
+def has_separate_subject(backend: LocalBackend):
+    """Overflow may use only a subject model independent of the answer."""
+    slots = getattr(backend, "model_slots", None)
+    return not checked_by_answer_model() and (
+        not slots or slots.separate_scope()
+    )
+
+
 class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
     """Decide what the message may ask for."""
 
@@ -165,9 +174,6 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
         self, turn: TurnContext[TurnRequest], read: MessageReading
     ):
         """Ask only the independent subject model, once, or return busy."""
-        slots = getattr(turn.backend, "model_slots", None)
-        if self._answer_only or (slots and not slots.separate_scope()):
-            raise Busy()
         try:
             with observe_stage("Check"):
                 async with asyncio.timeout(CROWDED_CHECK_SECONDS):

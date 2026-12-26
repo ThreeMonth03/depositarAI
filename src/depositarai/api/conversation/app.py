@@ -26,8 +26,6 @@ from depositarai.api.shared.admission import (
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     NETWORK_HEADER,
-    PLAIN_SEARCH_CAPACITY,
-    PUBLIC_PLAIN_LIMIT,
     RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
     SESSION_EXPIRY_HEADER,
@@ -536,7 +534,6 @@ def _respond(
 class Turn(PrivateView):
     http_method_names: ClassVar[list[str]] = ["post"]
     engine: ConversationEngine | None = None
-    public_plain_limit = None
     events = None
 
     async def post(self, request: Request):
@@ -582,22 +579,15 @@ class Turn(PrivateView):
         request_id: str,
         keys: tuple[str | None, str | None, ScoreSession | None],
     ):
-        _, network, _ = keys
         engine = self.engine
         assert engine is not None
-        token = PUBLIC_PLAIN_LIMIT.set(
-            self.public_plain_limit if network is not None else None
+        return await engine.turn(
+            payload,
+            request_id,
+            *keys,
+            capture_replay=self.request.headers.get(RERANK_REPLAY_HEADER)
+            == "1",
         )
-        try:
-            return await engine.turn(
-                payload,
-                request_id,
-                *keys,
-                capture_replay=self.request.headers.get(RERANK_REPLAY_HEADER)
-                == "1",
-            )
-        finally:
-            PUBLIC_PLAIN_LIMIT.reset(token)
 
 
 def _reader_version(headers: Mapping[str, str]):
@@ -724,7 +714,10 @@ def create_app(
             await asyncio.to_thread(public_keys, settings)
         engine.search.facets.start_preload()
         with events.running() if events is not None else nullcontext():
-            yield
+            try:
+                yield
+            finally:
+                engine.search.public_plain.cancel_waiters()
 
     routes = {
         path("healthz", Health.as_view()): "health",
@@ -742,11 +735,7 @@ def create_app(
         ): "health",
         path(
             "v1/turn",
-            Turn.as_view(
-                engine=engine,
-                events=events,
-                public_plain_limit=ConcurrencyLimit(PLAIN_SEARCH_CAPACITY - 1),
-            ),
+            Turn.as_view(engine=engine, events=events),
         ): "turn",
         path("v1/overview", Overview.as_view(engine=overviews)): "overview",
         path(

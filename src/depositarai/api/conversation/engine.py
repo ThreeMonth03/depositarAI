@@ -32,7 +32,7 @@ from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
 from .execute.search import retrieval_failure
 from .flow import MessagePiece, run
-from .message import Judged, rejected
+from .message import Judged, has_separate_subject, rejected
 from .planning import NoPlan
 from .wire.condition_edits import (
     ConditionEditRequest,
@@ -66,8 +66,7 @@ class ConversationEngine:
         self.extensions = extensions or extensions_from_environment(
             literal=settings.literal_search
         )
-        # Admission keys with a plain search running: one each, so one
-        # network or client cannot hold every plain search.
+        # Direct callers without a network still share the two CPU slots.
         self.plain_keys = set()
 
     @calendar_turn_cache()
@@ -97,6 +96,7 @@ class ConversationEngine:
             request,
             *options,
             arrived=now,
+            network=network,
             started=now,
             extensions=self.extensions,
         )
@@ -145,6 +145,7 @@ class ConversationEngine:
                 # Only the planner can distinguish a new topic from a
                 # follow-up. A plain search would replace the whole state.
                 or request.state.has_search
+                or not has_separate_subject(self.backend)
             ):
                 raise
             log_diagnostic(
@@ -153,13 +154,14 @@ class ConversationEngine:
                 turn.request_id,
                 cause=str(busy) if str(busy) in _QUEUE_CAUSES else "busy",
             )
-            await stack.enter_async_context(self.search.plain_capacity())
-            key = client if network is None else network
-            if key in self.plain_keys:
-                raise Busy("plain search already running") from None
-            if key is not None:
-                self.plain_keys.add(key)
-                stack.callback(self.plain_keys.discard, key)
+            await stack.enter_async_context(
+                self.search.plain_capacity(network, wait=True)
+            )
+            if network is None and client is not None:
+                if client in self.plain_keys:
+                    raise Busy("plain search already running") from None
+                self.plain_keys.add(client)
+                stack.callback(self.plain_keys.discard, client)
             return True
         return False
 
@@ -231,6 +233,7 @@ class PlainSearch(MessagePiece[NoPlan]):
             RetrievalRequest(query=text, top_k=turn.request.top_k),
             turn.request_id,
             admitted=turn.crowded,
+            network=turn.network,
         )
         result["context_used"] = normalize_context(turn.clock)
         search = RetrievalResponse.model_validate(result)

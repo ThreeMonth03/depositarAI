@@ -34,9 +34,9 @@ flowchart TB
    subject check started, the page offers a button right away. Otherwise it offers
    the button after the last retry.
 
-Two places cover the check and the search together, and one of them is open to the public
-entry. A place starts at most one subject check and one plain search. The subject model
-keeps its own limit.
+Two places cover the check and the search together. Only one is open to the public.
+One first question from another network can wait up to two seconds for it.
+If the wait runs out, the API returns uncharged `busy`. The subject model keeps its own limit.
 
 If you already have a topic or are browsing the catalog, the API skips step 3.
 Only the planner can tell a new topic from a follow-up. The same rule covers a
@@ -207,7 +207,7 @@ These limits protect the machine. A change of them needs a new release. The file
 | Constant | What it limits | File |
 | --- | --- | --- |
 | `SEARCH_WAITING`, `SEARCH_WAIT_SECONDS` | Places in the line, and the longest wait | `api/shared/admission.py` |
-| `PLAIN_SEARCH_SLOTS` | Checks and plain searches together | `api/shared/admission.py` |
+| `PLAIN_SEARCH_CAPACITY`, `PLAIN_WAIT_SECONDS` | Plain searches and the public wait | `api/shared/admission.py` |
 | `CROWDED_CHECK_SECONDS` | Time for the short subject check | `api/conversation/message.py` |
 | `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_limits.py` |
 | `TURN_DEADLINE_S` | One search, with the wait | `api/conversation/context.py` |
