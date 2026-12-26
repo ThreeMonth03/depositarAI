@@ -116,6 +116,7 @@ def _english(filters: dict[str, str], page: Mapping[str, Any]):
     filters['content="zh_TW"'] = 'content="en_US"'
     filters['content="en_US"'] = 'content="zh_TW"'
     filters["標誌"] = "logo"
+    filters['<div lang="en">'] = "<div>"
     filters["找不到頁面"] = "Page not found"
     filters[
         '<p>請確認網址，或<a href="/">返回 depositar AI 首頁</a>。</p>'
@@ -160,6 +161,8 @@ def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
         f"        sub_filter '{key}' '{value}';\n"
         for key, value in filters.items()
     )
+    if language == "en":
+        gateway["page-settings.conf"] += "set $catalog_label 'Catalog';\n"
     rules = "        include /etc/nginx/k3s/page-*.conf;\n"
     rules += logo
     nginx = gateway["active.conf"]
