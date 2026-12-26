@@ -229,6 +229,31 @@ def test_locations_with_substitutions_include_page_settings():
     assert "location = /privacy { rewrite ^ /index.html last; }" in config
 
 
+def test_each_setting_has_its_own_nginx_parameter(site, capsys):
+    page = {
+        "language": "en",
+        "examples": [{"zh": "水" * 150, "en": "x" * 300}] * 3,
+        "help_lines": [{"name": "a" * 80, "number": "112"}] * 6,
+    }
+    items, values, _ = site[0](capsys, page=page)
+    key = values["inputs"]["gatewaySettings"]
+    text = items[key]["data"]["page-settings.conf"]
+    assert len(text.encode()) > 4096
+    assert all(len(part.encode()) < 4096 for part in text.splitlines())
+    html = Path("web/index.html").read_text()
+    for marker in re.findall(r"sub_filter '(<!-- site:.*? -->)'", text):
+        assert html.count(marker) == 1
+    assert text.count("<!-- site:examples.") == 6
+    assert text.count("<!-- site:help_lines.") == 18
+
+
+def test_a_single_oversized_value_names_its_limit(site, capsys):
+    with pytest.raises(ValueError, match=r"operator.security.*characters"):
+        site[0](
+            capsys, operator={"security": "https://example.org/" + "a" * 4096}
+        )
+
+
 def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
     page = {
         "language": "en",
@@ -271,6 +296,7 @@ def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
         {"map": [2, 1, 0, 4]},
         {"map": [0, 1, 3, 92]},
         {"examples": ["x"] * 4},
+        {"examples": ['"' * 512]},
         {"examples": [{"en": "Book"}]},
         {"help_lines": [{"number": 112, "name": "Emergency"}]},
         {"help_lines": [{"number": "1;2", "name": "Emergency"}]},

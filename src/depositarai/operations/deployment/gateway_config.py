@@ -61,7 +61,7 @@ def render_cluster_gateway(apisix_serial: str):
 
 
 def _logo(filters: dict[str, str], url: str, size: int):
-    filters["<head>"] += (
+    filters["<head>"] = (
         f'<link rel="icon" type="image/png" href="{url}">'
         f'<link rel="apple-touch-icon" href="{url}">'
     )
@@ -81,6 +81,35 @@ def _logo(filters: dict[str, str], url: str, size: int):
     )
 
 
+def _settings(page: Mapping[str, Any]):
+    """Give each value its own nginx argument, even within a list."""
+    fields = {
+        key: page[key]
+        for key in ("title", "address", "language", "logo", "map")
+        if key in page
+    }
+    for key in ("name", "description"):
+        for language, text in page.get(key, {}).items():
+            fields[f"{key}.{language}"] = text
+    for key in ("examples", "help_lines"):
+        if key in page and not page[key]:
+            fields[key] = []
+    for index, item in enumerate(page.get("examples", [])):
+        for language, text in item.items():
+            fields[f"examples.{index}.{language}"] = text
+    for index, line in enumerate(page.get("help_lines", [])):
+        fields[f"help_lines.{index}.number"] = line["number"]
+        for language, text in line["name"].items():
+            fields[f"help_lines.{index}.name.{language}"] = text
+    return {
+        f"<!-- site:{key} -->": (
+            f'<meta name="site" data-key="{key}" '
+            f'content="{html_value(json.dumps(value, ensure_ascii=False))}">'
+        )
+        for key, value in fields.items()
+    }
+
+
 def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
     """Apply the same substitutions at both website listeners."""
     if page == {
@@ -89,11 +118,8 @@ def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
         "address": BUILT_IN.address,
     }:
         return
-    data = html_value(json.dumps(page, ensure_ascii=False))
-    filters = {
-        "<head>": f'<head><meta name="site" content="{data}">',
-        BUILT_IN.title: html_value(page["title"]),
-    }
+    filters = _settings(page)
+    filters[BUILT_IN.title] = html_value(page["title"])
     language = page.get("language", "zh-TW")
     if language == "en":
         filters['<html lang="zh-TW">'] = '<html lang="en">'

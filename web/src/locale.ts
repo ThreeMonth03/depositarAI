@@ -12,23 +12,62 @@ const listeners = new Set<() => void>();
 let englishCatalog: Promise<typeof zhTW> | undefined;
 let locale: Locale = "zh-TW";
 let catalog = zhTW;
-// The gateway supplies the catalog before any request to the website.
-const initial =
-  typeof document === "undefined"
-    ? null
-    : document.querySelector<HTMLMetaElement>('meta[name="site"]');
 type Text = { zh: string; en: string };
 type PageSettings = Partial<PublicSite> & {
-  language?: Locale;
   examples?: Text[];
   help_lines?: { number: string; name: Text }[];
   map?: [number, number, number, number];
   logo?: string;
   description?: Text;
 };
-const page: PageSettings = initial
-  ? (JSON.parse(initial.content) as PageSettings)
-  : {};
+// The gateway supplies the catalog before any request to the website.
+function readPage(): PageSettings {
+  if (typeof document === "undefined") return {};
+  const fields =
+    document.querySelectorAll<HTMLMetaElement>('meta[name="site"]');
+  const values = new Map(
+    Array.from(fields, (field) => [field.dataset.key, field.content]),
+  );
+  if (!values.size) return {};
+  const value = (key: string) => JSON.parse(values.get(key) ?? '""') as string;
+  const text = (key: string) => ({
+    zh: value(key + ".zh"),
+    en: value(key + ".en"),
+  });
+  const lists = readLists(values, text, value);
+  return {
+    title: value("title"),
+    address: value("address"),
+    name: text("name"),
+    logo: value("logo") || undefined,
+    map: JSON.parse(values.get("map") ?? "null") as PageSettings["map"],
+    description: values.has("description.en") ? text("description") : undefined,
+    ...lists,
+  };
+}
+
+function readLists(
+  values: Map<string | undefined, string>,
+  text: (key: string) => Text,
+  value: (key: string) => string,
+) {
+  const examples: Text[] = [];
+  const help_lines: PageSettings["help_lines"] = [];
+  for (let i = 0; values.has(`examples.${String(i)}.zh`); i++)
+    examples.push(text(`examples.${String(i)}`));
+  for (let i = 0; values.has(`help_lines.${String(i)}.number`); i++)
+    help_lines.push({
+      number: value(`help_lines.${String(i)}.number`),
+      name: text(`help_lines.${String(i)}.name`),
+    });
+  return {
+    examples: examples.length || values.has("examples") ? examples : undefined,
+    help_lines:
+      help_lines.length || values.has("help_lines") ? help_lines : undefined,
+  };
+}
+
+const page = readPage();
 let site = { ...startSite, ...page };
 let messages: Messages;
 show(locale, catalog);

@@ -65,15 +65,23 @@ test("the first HTML names the catalog before access", async ({ page }) => {
   await page.route("**/api/access", () => {});
   await page.route("**/?lang=en", async (route) => {
     const response = await route.fetch();
-    const data = JSON.stringify({
-      ...site,
-      description: { zh: "搜尋資料", en: "Find data" },
+    const fields = {
+      title: site.title,
+      address: site.address,
+      "name.zh": site.name.zh,
+      "name.en": site.name.en,
+      "description.zh": "搜尋資料",
+      "description.en": "Find data",
       logo: "/assets/site-12345678.png",
-    }).replaceAll('"', "&quot;");
-    const body = (await response.text()).replace(
-      "<head>",
-      `<head><meta name="site" content="${data}">`,
-    );
+    };
+    let body = await response.text();
+    for (const [key, value] of Object.entries(fields)) {
+      const data = JSON.stringify(value).replaceAll('"', "&quot;");
+      body = body.replace(
+        `<!-- site:${key} -->`,
+        `<meta name="site" data-key="${key}" content="${data}">`,
+      );
+    }
     await route.fulfill({ response, body });
   });
   await page.goto("/?lang=en");

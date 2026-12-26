@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import zlib
 from collections.abc import Iterator, Mapping, Sequence
@@ -18,6 +19,8 @@ from depositarai.site import (
     page_title,
     read_site,
 )
+
+from .proxy_tls_config import html_value
 
 
 def _site_folder(
@@ -294,15 +297,24 @@ def _contact(values: Mapping[str, Any], result: dict[str, Any]):
         address = operator["security"]
         if not isinstance(address, str) or not re.fullmatch(_ADDRESS, address):
             raise SiteError("operator.security: expected an HTTPS address")
+        _check_contact("security", address, "https://")
         result["contact"] = address
     elif email := operator.get("email"):
         if not isinstance(email, str) or not re.fullmatch(
             r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+", email
         ):
             raise SiteError("operator.email: expected an email address")
+        _check_contact("email", email, "mailto:")
         result["contact"] = "mailto:" + email
     elif result["address"] != BUILT_IN.address:
         result["contact"] = ""
+
+
+def _check_contact(key: str, value: str, prefix: str):
+    # Both contact formats are ASCII. nginx needs room for the whole token.
+    limit = 4095 - len("Contact: " + prefix)
+    if len(value) > limit:
+        raise SiteError(f"operator.{key}: expected at most {limit} characters")
 
 
 def _text(text: Any, key: str, limit: int):
@@ -323,7 +335,30 @@ def _text(text: Any, key: str, limit: int):
             f"page.{key}: expected text of 1 to {limit} "
             "characters, or such text for zh and en"
         )
+    _check_escaped_text(key, text)
     return text
+
+
+def _check_escaped_text(key: str, text: dict[str, str]):
+    for language, value in text.items():
+        # A JSON string can grow when it contains quotes or backslashes.
+        encoded = html_value(json.dumps(value, ensure_ascii=False))
+        if len(encoded.encode()) > 4000:
+            allowed = 0
+            size = 0
+            for char in value:
+                size += len(
+                    html_value(
+                        json.dumps(char, ensure_ascii=False)[1:-1]
+                    ).encode()
+                )
+                if size > 3988:
+                    break
+                allowed += 1
+            raise SiteError(
+                f"page.{key}.{language}: expected at most {allowed} "
+                "characters with this escaping"
+            )
 
 
 def _list(page: dict[str, Any], key: str, limit: int):
