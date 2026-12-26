@@ -36,13 +36,20 @@ Suppose that somebody writes:
 
 A follow-up such as "change the year to 2022" goes the same way, but changes only one filter.
 
+In a new search, you can ask how many datasets have a CSV file. The program
+counts across the catalog and reports confirmed and unconfirmed matches
+separately. For a topic such as water, it looks for those words in the title
+or description. You can also ask which publisher has the most datasets or
+which years they cover. These answers have no list or summary.
+
 There are two exceptions:
 
 - **Many people ask at once.** The site answers one question at a time, and three can wait. If
   the line is full or you wait 30 seconds, the site can still check your first question.
   The subject model has two seconds to decide. If it allows the search, you get a plain
-  search without filters or a summary. If it refuses or finds distress, you get the usual
-  refusal or help. Without a separate subject model or a timely answer, the page tries
+  search without filters or a summary. Even a count question gets a list here.
+  If it refuses or finds distress, you get the usual refusal or help. Without a separate
+  subject model or a timely answer, the page tries
   again up to three times. It does the same for a follow-up and keeps your results and filters.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
   text with telephone numbers for help, which no model has written.

@@ -35,6 +35,8 @@
 
 網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
 
+若要停用資料集統計，請刪除 `count` 這一列，並將 `plan` 的 `planned` 指向 `apply`。
+
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
 以下指令會依照本專案的檔案畫出流程圖：
@@ -65,10 +67,13 @@ flowchart TD
     step_plan[PlanSearch<br>may ask answer]
     step_plan -->|refused · TurnResponse| end_reply
     step_plan -->|about_a_dataset · Question| step_answer
-    step_plan -->|planned · Planned| step_apply
+    step_plan -->|planned · Planned| step_count
     step_plan -->|no_plan · NoPlan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
+    step_count[CountCatalog]
+    step_count -->|answered · TurnResponse| end_reply
+    step_count -->|search · Planned| step_apply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
     step_apply -->|committed · PlannedSearch| step_search
@@ -303,4 +308,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 9c83eccf27fe -->
+<!-- English: 1b96dce87a50 -->

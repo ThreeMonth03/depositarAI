@@ -51,6 +51,8 @@ imports `Piece` from `depositarai.api.conversation.flow`, and the types from the
 `extensions.yaml`, with only `{}` in it. The command `install` turns this file into the
 `extensions.json` that the search API reads.
 
+To turn off catalog counts, remove the `count` row and set `plan`’s `planned` outcome to `apply`.
+
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
 in distress, the steps after it never see it. If the queue is full, a first question goes only as far
 as `Judged`, with the separate subject model alone. If that allows it, the step that takes `NoPlan`
@@ -86,10 +88,13 @@ flowchart TD
     step_plan[PlanSearch<br>may ask answer]
     step_plan -->|refused · TurnResponse| end_reply
     step_plan -->|about_a_dataset · Question| step_answer
-    step_plan -->|planned · Planned| step_apply
+    step_plan -->|planned · Planned| step_count
     step_plan -->|no_plan · NoPlan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
+    step_count[CountCatalog]
+    step_count -->|answered · TurnResponse| end_reply
+    step_count -->|search · Planned| step_apply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
     step_apply -->|committed · PlannedSearch| step_search
