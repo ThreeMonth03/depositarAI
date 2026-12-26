@@ -853,12 +853,25 @@ def _print_receipt(**fields: str | int | bool):
     print(json.dumps({"release_receipt": fields}))
 
 
+def _refresh_settings(config: Path, *, bounded: bool):
+    try:
+        raw = (
+            read_bounded(config, MAX_BYTES) if bounded else config.read_bytes()
+        )
+    except FileNotFoundError:
+        raise ReleaseError(
+            "the refresh settings file is missing. Check REFRESH_CONFIG "
+            "and the path in the installed refresh service"
+        ) from None
+    return strict_json(raw)
+
+
 def _check_refresh_units(refresh_root: str):
     """Refuse a running refresh, and name the units that will change."""
     with as_owner(refresh_root):
         python, config = release_units.installed_refresh()
         release_units.require_absolute_paths(
-            strict_json(read_bounded(config, MAX_BYTES))
+            _refresh_settings(config, bounded=True)
         )
         release_units.require_stopped_refresh()
         drift = release_units.unit_drift(
@@ -875,7 +888,7 @@ def _release_refresh_units(*paths: str | Path):
     python, config, *comparison = map(Path, paths)
     rendered = release_units.render_units(checkout, python, config)
     _require(python.is_file() and os.access(python, os.X_OK), "refresh Python")
-    binding = strict_json(config.read_bytes())
+    binding = _refresh_settings(config, bounded=False)
     release_units.require_absolute_paths(binding)
     directory = release_units.user_unit_directory()
     revision = source_identity.require_clean_revision(checkout)

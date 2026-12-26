@@ -523,6 +523,20 @@ def test_a_wrong_policy_stops_the_release(site, capsys, policy, message):
         site[0](capsys, entryPolicy=policy)
 
 
+def test_listener_reports_all_bad_fields_before_reading_secrets(
+    site, folder, monkeypatch
+):
+    proxy = VALUES["entry"]["proxy"] | {
+        "vmCIDR": "private",
+        "clientFingerprints": ["private"],
+    }
+    values = VALUES | {"entry": {"origin": "private", "proxy": proxy}}
+    message = failure(folder, monkeypatch, values)
+    assert all(field in message for field in (ORIGIN, VM, FINGERPRINTS))
+    assert "private" not in message
+    assert not site[1]
+
+
 def test_a_missing_value_stops_the_release_and_is_named(site, capsys):
     office = VALUES["entry"]["proxy"] | {"clientFingerprints": []}
     with pytest.raises(ValueError, match="clientFingerprints"):

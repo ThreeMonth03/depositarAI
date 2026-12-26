@@ -774,6 +774,18 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
 
+    def test_missing_refresh_settings_stop_both_unit_commands(self):
+        self.write_installed(*list(self.rendered.values())[:2])
+        self.config.unlink()
+        for mode in ("--check-refresh-units", "--refresh-units"):
+            with self.subTest(mode=mode):
+                code, out, err, ctl = self.run_units(mode)
+                self.assertEqual((1, []), (code, out))
+                self.assertIn("refresh settings file is missing", err)
+                self.assertIn("REFRESH_CONFIG", err)
+                self.assertNotIn(str(self.config), err)
+                ctl.assert_not_called()
+
     def test_the_units_need_absolute_paths_in_the_settings(self):
         self.write_installed(*list(self.rendered.values())[:2])
         seed = {**self.settings["seed"], "bundle_path": "~/bundle"}

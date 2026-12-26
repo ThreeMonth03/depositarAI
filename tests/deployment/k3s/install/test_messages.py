@@ -163,7 +163,6 @@ def test_each_message_of_the_release_script_is_explained():
     assert len(stops) == script.count("stop '") + script.count('stop "H')
     # Only somebody who starts the script without install can see these.
     stops.remove("Start the release as yourself, not as root.")
-    stops.remove("Start install instead.")
     for message in stops:
         assert any(covers(row, message) for row in RELEASE), message
 

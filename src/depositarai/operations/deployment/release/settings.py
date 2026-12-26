@@ -259,7 +259,7 @@ def show_images(folder: str | Path):
 
 
 def require_listener(values: Mapping[str, Any]):
-    """Stop at a setting of the listener that is missing or wrong."""
+    """Report independent listener errors before reading any certificates."""
     entry, office = values["entry"], values["entry"]["proxy"]
     given = {
         "inputs.entryTLS": (values.get("inputs") or {}).get("entryTLS"),
@@ -270,11 +270,14 @@ def require_listener(values: Mapping[str, Any]):
     }
     missing = [name for name, value in given.items() if not value]
     _require(not missing, f"set {', '.join(missing)}")
+    errors = []
     for name, (read, form) in FORMS.items():
         try:
             read(given[name])
         except ValueError:
-            raise ReleaseError(f"{name}: expected {form}") from None
+            errors.append(f"{name}: expected {form}")
+    if errors:
+        raise ReleaseError("\n".join(errors))
 
 
 def entry_mode(namespace: str, name: str):

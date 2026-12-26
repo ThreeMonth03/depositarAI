@@ -4,7 +4,7 @@
 set -euo pipefail
 export PYTHONPATH="$PWD/src"
 stop() {
-  printf '%s\n' "$1" >&2
+  printf '%s\n' "$*" >&2
   exit 1
 }
 
@@ -74,7 +74,9 @@ set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
 
 slot_check=()
 if [[ -z $pull_only && -n $refresh_root ]]; then
-  [[ -z $only_given ]] || flock --nonblock "${SITE_LOCK-}" || stop 'Start install instead.'
+  [[ -z $only_given ]] || flock --nonblock "${SITE_LOCK-}" ||
+    stop 'Cannot take the refresh folder lock through SITE_LOCK.' \
+      'Check for a running install or refresh, then start install again.'
   [[ -n $only_given ]] || "${transaction[@]}" --check-refresh-units "$refresh_root"
   K3S_INCUMBENT_REVISION=$(jq -r '.sourceRevision //
     error("Helm names no running commit")' "$work/installed.json")

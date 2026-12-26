@@ -194,7 +194,9 @@ def test_the_command_install_releases_as_its_user(launch, tmp_path):
                 "--only-given", SITE_LOCK=wrong, locks=(other,)
             )
             assert result.returncode == 1
-            assert "Start install instead." in result.stderr
+            assert "SITE_LOCK" in result.stderr
+            assert "refresh folder" in result.stderr
+            assert "install" in result.stderr
             assert not any("--active-refresh-slot" in row for row in commands)
         result, commands = launch(
             "--only-given", SITE_LOCK=str(lock), locks=(lock,)

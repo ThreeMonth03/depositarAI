@@ -98,7 +98,7 @@ def migrate(
         value = source.pop(key)
         if new is None:
             if value is not True:
-                raise ReleaseError(f"{old} must be true")
+                raise ReleaseError(f"{old} is retired. Please delete it.")
             continue
         if not _rename(values, installed or {}, new, value):
             raise ReleaseError(f"{old} and {new} disagree")

@@ -73,8 +73,11 @@ def test_retired_flags_require_true(key, value):
     if value is True:
         assert migrate({"cutover": {key: value}}) == {}
         return
-    with pytest.raises(ValueError, match=rf"cutover\.{key} must be true"):
-        migrate({"cutover": {key: value}})
+    given = {"cutover": {key: value}}
+    with pytest.raises(ValueError, match=rf"cutover\.{key}.*delete it"):
+        migrate(given)
+    del given["cutover"][key]
+    assert migrate(given) == {}
 
 
 @pytest.mark.parametrize("old", [{"extra": 1}, {"office": {"extra": 1}}])
