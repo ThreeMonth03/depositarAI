@@ -392,9 +392,12 @@ test("a confirmed upstream failure preserves the current search and manual retry
   await input(page).fill("只要 CSV");
   await page.getByRole("button", { name: "送出搜尋" }).click();
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
-  await expect(page.getByRole("alert")).toContainText("條件未修改", {
-    timeout: 12_000,
-  });
+  await expect(page.getByRole("alert")).toContainText(
+    "這些是你先前的搜尋結果。",
+    {
+      timeout: 12_000,
+    },
+  );
   await expect(retry).toBeVisible();
   await expect(input(page)).toBeEnabled();
   await expect(page.locator(".results")).toHaveCount(1);

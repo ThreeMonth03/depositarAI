@@ -119,13 +119,13 @@ test("offers a keyboard-accessible search after a first off-topic refusal", asyn
   await expect(searchAnyway).toBeVisible();
   await expect(searchAnyway).toHaveJSProperty("tabIndex", 0);
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
-  const primary = page.getByRole("button", { name: "輸入資料集主題" });
+  const primary = page.getByRole("button", { name: "修改你的問題" });
   await primary.focus();
   await page.keyboard.press("Tab");
   await expect(searchAnyway).toBeFocused();
   await primary.press("Enter");
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue("找北部的土壤溫度，2022 年，只要 CSV");
+  await expect(input).toHaveValue(query);
   await expect(page.locator(".message.user")).toHaveCount(1);
   await page.screenshot({
     path: "test-results/ui-preview/search-anyway-off-topic.png",
@@ -151,9 +151,9 @@ test("offers a keyboard-accessible search after a first off-topic refusal", asyn
     "颱風路徑的觀測紀錄",
   );
   await expect(page.getByRole("button", { name: /^仍要搜尋/ })).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "輸入資料集主題" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "修改你的問題" })).toHaveCount(
+    0,
+  );
 });
 
 test("keeps an unsafe refusal without a search action", async ({ page }) => {

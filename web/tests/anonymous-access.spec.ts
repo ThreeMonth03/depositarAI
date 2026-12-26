@@ -106,9 +106,9 @@ for (const [code, retryAfter, message] of [
     await expect(alert).toHaveText(new RegExp(`^${message}`));
     await expect(alert).not.toContainText("登入");
     await expectNoLogin(page);
-    await expect(
-      alert.getByRole("button", { name: "重試這次搜尋" }),
-    ).toBeVisible();
+    const button = alert.getByRole("button", { name: "重試這次搜尋" });
+    if (retryAfter) await expect(button).toBeDisabled();
+    else await expect(button).toBeEnabled();
     expect(turns).toBe(1);
   });
 

@@ -103,6 +103,7 @@ function anonymousQuotaMessage(
 export function classifySearchError(
   error: unknown,
   access: Access | null = null,
+  hasResults = false,
 ): SearchErrorPolicy {
   if (error instanceof ApiError) {
     if (isAttemptCapacity(error))
@@ -163,6 +164,8 @@ export function classifySearchError(
           message: (m) => m.searchBusy,
         };
       case 422:
+        if (error.code === "invalid_timezone")
+          return { recovery: "retry", message: (m) => m.invalidTimezone };
         if (error.code === "invalid_search_anyway")
           return {
             recovery: "retry",
@@ -202,7 +205,8 @@ export function classifySearchError(
           };
         return {
           recovery: "retry",
-          message: (m) => m.searchUnavailable,
+          message: (m) =>
+            hasResults ? m.followUpUnavailable : m.searchUnavailable,
         };
     }
   }

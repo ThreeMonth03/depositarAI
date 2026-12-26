@@ -146,10 +146,10 @@ function ReplyActions({
               className="primary-action"
               disabled={disabled}
               onClick={() => {
-                fillQuery(m.searchExamples[0].query);
+                fillQuery(previous.text);
               }}
             >
-              {m.enterTopic}
+              {m.editQuestion}
             </button>
           )}
           {override && (

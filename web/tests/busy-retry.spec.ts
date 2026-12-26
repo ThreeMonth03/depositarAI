@@ -198,6 +198,34 @@ for (const code of ["session_busy", "rate_limited", "quota_exceeded"])
     expect(calls).toBe(1);
   });
 
+test("the entry holds manual retry without announcing each tick", async ({
+  page,
+}) => {
+  const start = new Date("2026-11-12T12:00:00Z");
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date("2026-11-12T12:00:01Z"));
+  await useAccess(page, privateAccess);
+  let calls = 0;
+  await page.route("**/api/turn", (route) =>
+    ++calls === 1 ? busy(route, "rate_limited", 5) : route.continue(),
+  );
+  await page.goto("/");
+  await submit(page, "氣候");
+  const alert = page.getByRole("alert");
+  const button = alert.getByRole("button", { name: "重試這次搜尋" });
+  await expect(button).toBeDisabled();
+  const countdown = alert.locator(".retry-countdown");
+  await expect(countdown).toHaveAttribute("aria-hidden", "true");
+  await page.clock.runFor(4_500);
+  await expect(button).toBeDisabled();
+  expect(calls).toBe(1);
+  await page.clock.runFor(500);
+  await expect(button).toBeEnabled();
+  await button.press("Enter");
+  await expect(page.locator(".results")).toHaveCount(1);
+  expect(calls).toBe(2);
+});
+
 test("jitter preserves a busy retry that fits the remaining budget", async ({
   page,
 }) => {

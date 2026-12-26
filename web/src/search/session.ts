@@ -11,9 +11,9 @@ import {
 import { request } from "../api/http";
 import type { ConditionEdit, TurnReconciliation } from "../api/turn";
 import {
-  busyRetryAfter,
   decodeReply,
   decodeResetReply,
+  manualRetryUntil,
   openSession,
   sendTurn,
 } from "../api/turn";
@@ -74,14 +74,13 @@ type Notice = {
 
 function recoveryFor(attempt: Attempt, err: unknown): Retry | undefined {
   if (isRefusedAsWritten(err)) return undefined;
-  const wait = busyRetryAfter(err);
   return {
     query: retryOf(attempt),
     afterExpiry:
       isPublicEntryMaintenance(err) && !attempt.edit
         ? heldDraft(attempt)
         : undefined,
-    until: wait === null ? null : Date.now() + wait * 1000,
+    until: manualRetryUntil(err),
   };
 }
 
@@ -477,7 +476,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       return false;
     }
     forgetUnavailable(attempt, err);
-    const { recovery, message } = classifySearchError(err, access.info);
+    const { recovery, message } = classifySearchError(
+      err,
+      access.info,
+      messages.some((item) => item.result?.search || item.savedSearch),
+    );
     const action = offerRecovery(attempt, err, recovery);
     const declined = !current && isRecordingDeclined(err);
     if (declined) trace.setChosen(false);
@@ -569,7 +572,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     draft,
     retry: () => {
       const query = notice?.retry?.query;
-      if (query) void submit(query.text, { retry: query });
+      if (query && (notice.retry?.until ?? 0) <= Date.now())
+        void submit(query.text, { retry: query });
     },
     reset,
     submit,

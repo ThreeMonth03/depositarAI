@@ -5,6 +5,7 @@ import { localize, useMessages } from "./locale";
 import { cardAnchor } from "./result-cards";
 import type { OverviewView } from "./search/messages";
 import { AnswerFeedback } from "./search-feedback";
+import { useRetryCountdown } from "./search-progress";
 
 /** Open what hides a card, so that the browser can scroll to it. */
 function unfold(id: string) {
@@ -58,6 +59,9 @@ function OverviewFooter({
   showNote: boolean;
 }) {
   const m = useMessages();
+  const left = useRetryCountdown(
+    overview.state === "failed" ? overview.until : null,
+  );
   if (overview.state !== "failed")
     return (
       <div className="overview-footer">
@@ -73,7 +77,12 @@ function OverviewFooter({
       {overview.retry && onRetry && (
         <>
           {" "}
-          <button className="overview-retry" type="button" onClick={onRetry}>
+          <button
+            className="overview-retry"
+            type="button"
+            disabled={left > 0}
+            onClick={onRetry}
+          >
             {m.overviewRetry}
           </button>
         </>
@@ -186,6 +195,7 @@ export function OverviewPanel({
           </>
         )}
         <OverviewFooter
+          key={overview.state === "failed" ? overview.until : undefined}
           overview={overview}
           onRetry={onRetry}
           showNote={showNote}

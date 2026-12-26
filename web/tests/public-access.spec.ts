@@ -282,6 +282,23 @@ test("a guest can retry invalid input and unavailable service with the same sess
   );
 });
 
+test("an unknown time zone keeps the question without a retry", async ({
+  page,
+}) => {
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      status: 422,
+      json: { error: { code: "invalid_timezone" } },
+    }),
+  );
+  await page.goto("/");
+  await submit(page);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("網站無法辨識你瀏覽器的時區。");
+  await expect(alert.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveValue("河川水質");
+});
+
 test("maintenance during a turn allows retry with the existing session and version", async ({
   page,
 }) => {
@@ -545,6 +562,7 @@ for (const [code, message] of [
   test(`${code} preserves results and retries only the failed turn when requested`, async ({
     page,
   }) => {
+    await page.clock.install();
     const turns: {
       query: string;
       version: number;
@@ -599,7 +617,10 @@ for (const [code, message] of [
     const conditions = results.getByRole("group", { name: "這次的搜尋條件" });
     await expect(conditions.getByText("至少列有 CSV")).toBeVisible();
     expect(turns).toHaveLength(2);
-    await alert.getByRole("button", { name: "重試這次搜尋" }).click();
+    const retry = alert.getByRole("button", { name: "重試這次搜尋" });
+    await expect(retry).toBeDisabled();
+    await page.clock.fastForward(120_000);
+    await retry.click();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.locator(".assistant")).toHaveCount(2);
     await expect(page.locator(".message.user")).toHaveCount(2);

@@ -376,6 +376,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "The search finished, but its original results are unavailable. You can ask a follow-up, or send your question again for current results.",
   overviewBusy: "AI summaries are busy.",
   overviewUnavailable: "No AI summary for this search.",
+  overviewFailed: "We couldn’t generate an AI summary.",
   retryTrackingExhausted:
     "Automatic retries have ended. You can try this search again.",
   verificationRetryLater:
@@ -399,9 +400,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   conditionExpired: "Your filters changed or expired. Start a new search.",
   invalidCondition:
     "This filter couldn’t be applied. Check what you changed, and try again.",
+  invalidTimezone: "The site doesn’t recognize your browser’s time zone.",
   invalidQuery: "We couldn’t read that query. Edit it and try again.",
   sessionStoreUnavailable:
     "We couldn’t verify your search conversation. Start a new search when service returns. You can still see this conversation for now.",
+  followUpUnavailable: "Follow-up failed. These are your earlier results.",
   searchUnavailable:
     "We couldn’t complete your search. Your filters are still in place. Try again later.",
   searchDisconnected:
@@ -539,7 +542,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   yourSearch: "Your search",
   stoppedWaiting: "Stopped waiting",
   describePublicDataset: "Tell us what public dataset you’re looking for.",
-  enterTopic: "Enter a dataset topic",
+  editQuestion: "Edit your question",
   distressMessage:
     "It sounds like things are very hard right now. You don’t have to face this alone. People at these numbers are there to listen.",
   helpLines: [

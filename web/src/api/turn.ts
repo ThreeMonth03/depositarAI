@@ -113,8 +113,15 @@ function wait(delayMs: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Manual retries honor the full hint. Only busy turns retry automatically. */
+export function manualRetryUntil(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 429) return null;
+  const seconds = error.retryAfterSeconds ?? busyRetryAfter(error);
+  return seconds === null ? null : Date.now() + seconds * 1000;
+}
+
 /** Whole seconds a `busy` refusal suggests waiting, or null for others. */
-export function busyRetryAfter(error: unknown): number | null {
+function busyRetryAfter(error: unknown): number | null {
   if (
     !(error instanceof ApiError) ||
     error.status !== 429 ||

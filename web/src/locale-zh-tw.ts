@@ -346,6 +346,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     "這次搜尋已完成，但結果已無法取回。你可以繼續追問，或再送出一次問題，取得目前的搜尋結果。",
   overviewBusy: "AI 摘要目前忙碌。",
   overviewUnavailable: "這次沒有 AI 摘要。",
+  overviewFailed: "無法產生 AI 摘要。",
   retryTrackingExhausted: "自動重試已結束。你可以自己再試一次。",
   verificationRetryLater: "無法完成瀏覽器驗證，請稍後再試。",
   searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",
@@ -362,9 +363,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchAnywayExpired: "「仍要搜尋」已失效，請重新輸入問題。",
   conditionExpired: "條件已變更或失效，請開始新搜尋。",
   invalidCondition: "無法套用這項條件。請檢查剛才修改的內容，再試一次。",
+  invalidTimezone: "網站無法辨識你瀏覽器的時區。",
   invalidQuery: "無法讀取這個問題，請修改後再試。",
   sessionStoreUnavailable:
     "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
+  followUpUnavailable: "無法完成你的追問。這些是你先前的搜尋結果。",
   searchUnavailable: "暫時無法完成搜尋。條件未修改，請稍後再試。",
   searchDisconnected:
     "連線中斷，無法確認這次搜尋是否完成。請開始新搜尋，以免沿用錯誤的條件。",
@@ -486,7 +489,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   yourSearch: "你的搜尋",
   stoppedWaiting: "已停止等待",
   describePublicDataset: "請描述你想找的公開資料集。",
-  enterTopic: "輸入資料集主題",
+  editQuestion: "修改你的問題",
   distressMessage:
     "聽起來你現在很難受。你不必一個人撐著，這些電話有人願意聽你說。",
   // Checked on the official pages on 2026-12-23. Only 1925 is always free.
