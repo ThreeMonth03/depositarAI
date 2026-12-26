@@ -492,9 +492,7 @@ def _settings_objects(
 ):
     """Show the changes and bind the new names into the Helm values."""
     gateway = files["gateway-settings"]
-    gateway["active.conf"] = gateway_config.with_page(
-        gateway["active.conf"], public
-    )
+    gateway_config.add_page(gateway, public)
     installed = installed_inputs(folder) | values.get("inputs", {})
     installed = {name: installed.get(key) for name, key in INPUTS.items()}
     installed[OFFICE] = _proxy(values).get("settings")

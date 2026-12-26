@@ -1,6 +1,7 @@
 """Render the settings of the site's entry for a release."""
 
 import json
+import re
 import runpy
 import shutil
 import struct
@@ -8,6 +9,7 @@ import subprocess
 import zlib
 from base64 import b64encode
 from hashlib import sha256
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -217,6 +219,16 @@ def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
     assert "entryPolicy.tightened_quotas" in output
 
 
+def test_locations_with_substitutions_include_page_settings():
+    config = Path("deploy/config/web-nginx/website-static.conf").read_text()
+    locations = re.split(r"^location ", config, flags=re.M)[1:]
+    for location in locations:
+        if "sub_filter " in location:
+            assert "include /etc/nginx/k3s/page-*.conf;" in location
+    assert "location = /help { rewrite ^ /index.html last; }" in config
+    assert "location = /privacy { rewrite ^ /index.html last; }" in config
+
+
 def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
     page = {
         "language": "en",
@@ -234,7 +246,12 @@ def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
     ):
         items, values, _ = site[0](capsys, page=page, operator=operator)
         key = values["inputs"]["gatewaySettings"]
-        text = items[key]["data"]["active.conf"]
+        data = items[key]["data"]
+        assert (
+            data["active.conf"].count("include /etc/nginx/k3s/page-*.conf;")
+            == 2
+        )
+        text = data["page-settings.conf"]
         for word in (
             "Collections",
             "Books",
@@ -490,7 +507,7 @@ def test_a_logo_is_bound_to_its_bytes_and_the_gateway(site, capsys, folder):
         assert gateway["binaryData"] == {
             "logo.png": b64encode(picture).decode()
         }
-        text = gateway["data"]["active.conf"]
+        text = "".join(gateway["data"].values())
         assert "/favicon.ico" in text and "apple-touch-icon" in text
         assert text.count("disable_symlinks off;") == 4
         assert f"/assets/site-{sha256(picture).hexdigest()[:8]}.png" in text
@@ -623,7 +640,7 @@ def test_a_private_release_replaces_its_own_old_gateway(site, capsys):
     assert changed["gatewaySettings"] != old["gatewaySettings"]
     assert changed["sessionsSettings"] == old["sessionsSettings"]
     gateway = items[changed["gatewaySettings"]]["data"]
-    assert "Library" in gateway["active.conf"]
+    assert "Library" in gateway["page-settings.conf"]
 
 
 def test_named_settings_of_a_site_without_visitors_stay(site, capsys):

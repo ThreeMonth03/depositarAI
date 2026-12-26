@@ -81,14 +81,14 @@ def _logo(filters: dict[str, str], url: str, size: int):
     )
 
 
-def with_page(nginx: str, page: Mapping[str, Any]) -> str:
+def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
     """Apply the same substitutions at both website listeners."""
     if page == {
         "title": BUILT_IN.title,
         "name": BUILT_IN.name,
         "address": BUILT_IN.address,
     }:
-        return nginx
+        return
     data = html_value(json.dumps(page, ensure_ascii=False))
     filters = {
         "<head>": f'<head><meta name="site" content="{data}">',
@@ -110,17 +110,20 @@ def with_page(nginx: str, page: Mapping[str, Any]) -> str:
         filters[old] = html_value(
             description["en" if language == "en" else "zh"]
         )
-    rules = (
-        _logo(filters, page["logo"], page["size"]) if "logo" in page else ""
-    )
-    rules += "".join(
+    logo = _logo(filters, page["logo"], page["size"]) if "logo" in page else ""
+    # A location with its own sub_filter stops inheriting the server rules.
+    # Both such locations include this same optional file.
+    gateway["page-settings.conf"] = "".join(
         f"        sub_filter '{key}' '{value}';\n"
         for key, value in filters.items()
     )
+    rules = "        include /etc/nginx/k3s/page-*.conf;\n"
+    rules += logo
+    nginx = gateway["active.conf"]
     for listener in ("website-private", "public-website"):
         include = f"include /etc/nginx/{listener}.conf;"
         nginx = nginx.replace(include, include + "\n" + rules)
-    return nginx
+    gateway["active.conf"] = nginx
 
 
 def _mtls_gateway_server(listener: str, serial: str):

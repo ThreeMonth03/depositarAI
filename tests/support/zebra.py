@@ -30,11 +30,14 @@ def pages():
         "operator": {"security": ORIGIN + "/report"},
     }
     first = page.read_page(values)
-    gateway = gateway_config.with_page(
-        gateway_config.render_cluster_gateway("AB"), first
-    )
+    gateway = {"active.conf": gateway_config.render_cluster_gateway("AB")}
+    gateway_config.add_page(gateway, first)
     # Apply the first listener's literal substitutions to the built pages.
-    rules = dict(re.findall(r"sub_filter '([^']+)' '([^']*)';", gateway))
+    rules = dict(
+        re.findall(
+            r"sub_filter '([^']+)' '([^']*)';", gateway["page-settings.conf"]
+        )
+    )
     rules["https://depositarai.test/"] = ORIGIN + "/"
     source = Path("web/dist")
     html = {}
