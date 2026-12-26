@@ -103,9 +103,11 @@ def _properties(name: str, data: bytes):
     return {field: unit.get(section, field, fallback="") for field in fields}
 
 
-def installed_refresh(service: str = SERVICE):
+def installed_refresh(
+    service: str = SERVICE, *, directory: Path | None = None
+):
     """Return the Python and the settings file of the installed service."""
-    path = user_unit_directory() / service
+    path = (directory or user_unit_directory()) / service
     _require(path.is_file(), f"{service} is not installed")
     unit = _properties(service, read_bounded(path, MAX_BYTES))
     command = unit["ExecStart"].replace("%%", "%").replace("$$", "$")
@@ -186,6 +188,10 @@ def _systemctl(action: str, *args: str):
 
 def _show(name: str, *fields: str):
     raw = _systemctl("show", "--property=" + ",".join(fields), name)
+    return _properties_from_manager(raw, name, fields)
+
+
+def _properties_from_manager(raw: bytes, name: str, fields: Sequence[str]):
     lines = raw.decode().splitlines()
     properties = dict(line.split("=", 1) for line in lines if "=" in line)
     _require(
@@ -193,6 +199,32 @@ def _show(name: str, *fields: str):
         f"{name} {', '.join(fields)} read-back mismatch",
     )
     return properties
+
+
+def timer_state(account: str | None):
+    """Read the actual next start, including a timer stopped for a release."""
+    scope = ("--user", "--timestamp=utc")
+    if account:
+        scope += (f"--machine={account}@.host",)
+    fields = ("ActiveState", "NextElapseUSecRealtime")
+    raw = _run(
+        "systemctl",
+        scope,
+        "show",
+        ("--property=" + ",".join(fields), TIMER),
+        timeout=20,
+        log_stderr=False,
+        env_extra={"LC_ALL": "C"},
+    )
+    properties = _properties_from_manager(raw, TIMER, fields)
+    state = properties["ActiveState"]
+    if state == "inactive":
+        return "off", None
+    _require(state == "active", "timer state")
+    start = datetime.strptime(
+        properties["NextElapseUSecRealtime"], "%a %Y-%m-%d %H:%M:%S UTC"
+    ).replace(tzinfo=timezone.utc)
+    return "on", start.isoformat()
 
 
 def is_on():

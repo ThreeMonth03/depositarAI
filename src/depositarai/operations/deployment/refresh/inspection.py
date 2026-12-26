@@ -1,0 +1,177 @@
+"""Read the refresh account's files without taking the refresh lock."""
+
+import os
+import pwd
+import shlex
+from collections.abc import Mapping
+from contextlib import suppress
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from depositarai import private_io
+from depositarai.operations.deployment.opensearch_tls import read_bounded
+from depositarai.operations.deployment.release import units
+from depositarai.serialization import strict_json
+
+from . import record, status
+
+ERRORS = (
+    OSError,
+    ValueError,
+    LookupError,
+    TypeError,
+    AttributeError,
+    RecursionError,
+)
+COMMAND = "python3 scripts/depositarai.py site"
+
+
+def settings_file(path: Path):
+    """Read a refresh configuration, even without environment."""
+    data = strict_json(read_bounded(path, record.MAX_BYTES))
+    namespace = data.get("environment", {}).get(
+        "SITE_NAMESPACE", record.NAMESPACE
+    )
+    root = Path(data["root"])
+    if not root.is_absolute() or not str(root).isprintable():
+        raise ValueError
+    return namespace, root, data
+
+
+def _account(path: Path):
+    return pwd.getpwuid(path.stat().st_uid)
+
+
+def _unit():
+    """The host has one scheduled result, owned by the refresh account."""
+    directory = units.user_unit_directory()
+    if not (directory / units.SERVICE).exists():
+        owner = _account(status.STATUS_FILE.parent)
+        if owner.pw_uid != os.geteuid():
+            directory = Path(owner.pw_dir) / ".config/systemd/user"
+    config = units.installed_refresh(directory=directory)[1]
+    if not config.is_absolute() or not str(config).isprintable():
+        raise ValueError
+    return config
+
+
+def _journal(root: Path):
+    fd = private_io.open_directory(root)
+    try:
+        return record.read_record(fd)
+    finally:
+        os.close(fd)
+
+
+def _day(state: Mapping[str, Any], uid: str, slot: str, manifest: str | None):
+    # The selector may already have moved while the journal still says pending.
+    if state.get("service_uid", uid) != uid or not manifest:
+        return None
+    matches = [
+        item
+        for key in ("active", "pending")
+        if (item := state.get(key))
+        and item["slot"] == slot
+        and item.get("manifest") == manifest
+    ]
+    if len(matches) != 1 or not matches[0].get("catalog_day"):
+        return None
+    return date.fromisoformat(matches[0]["catalog_day"]).isoformat()
+
+
+def _outcome():
+    last = status.last_refresh()
+    if not last:
+        return None
+    ended = datetime.fromisoformat(last["ended_at"])
+    return {
+        "status": last["status"],
+        "ended_at": ended.astimezone(timezone.utc).isoformat(),
+    }
+
+
+def _timer(account: pwd.struct_passwd, config: Mapping[str, Any]):
+    if "embedding" not in config:
+        return "off", None
+    other = account.pw_name if account.pw_uid != os.geteuid() else None
+    return units.timer_state(other)
+
+
+def _hint(account: str, namespace: str):
+    return f"sudo -Hu {shlex.quote(account)} {COMMAND} --namespace {namespace}"
+
+
+def _binding(
+    report: dict[str, Any],
+    config: Path,
+    folder: Path | None,
+):
+    owner = _account(folder or config)
+    try:
+        named, root, data = settings_file(config)
+    except PermissionError:
+        if folder:
+            report["settings_folder"] = str(config.parent)
+            report["refresh_config"] = str(config)
+        report["refresh_account"] = owner.pw_name
+        raise
+    if named != report["namespace"] or (folder and root != folder):
+        raise ValueError
+    report["settings_folder"] = str(config.parent)
+    report["refresh_config"] = str(config)
+    report["refresh_root"] = str(root)
+    owner = _account(root)
+    report["refresh_account"] = owner.pw_name
+    return root, data, owner
+
+
+def inspect(
+    report: dict[str, Any],
+    config: Path | None,
+    folder: Path | None,
+    uid: str,
+    manifest: str | None,
+):
+    """Bind the local record to the namespace, Service and manifest."""
+    namespace = report["namespace"]
+    if folder:
+        report["refresh_root"] = str(folder)
+    try:
+        if config is None:
+            config = folder / record.SETTINGS if folder else _unit()
+        root, data, owner = _binding(report, config, folder)
+        _local(report, root, data, uid, manifest, owner)
+    except PermissionError:
+        account = report["refresh_account"]
+        report["hint"] = (
+            _hint(account, namespace)
+            if account
+            else f"sudo {COMMAND} --namespace {namespace}"
+        )
+    except ERRORS:
+        report["hint"] = "Check the refresh settings and journal."
+
+
+def _local(
+    report: dict[str, Any],
+    root: Path,
+    data: Mapping[str, Any],
+    uid: str,
+    manifest: str | None,
+    owner: pwd.struct_passwd,
+):
+    try:
+        state = _journal(root)
+    except FileNotFoundError:
+        state = {"active": {**data["seed"], "slot": "seed"}}
+    report["pending"] = "pending" in state
+    report["catalog_day"] = _day(state, uid, report["slot"], manifest)
+    try:
+        report["timer"], report["next_refresh"] = _timer(owner, data)
+    except ERRORS:
+        report["hint"] = _hint(owner.pw_name, report["namespace"])
+    if "embedding" in data:
+        with suppress(FileNotFoundError):
+            if _account(status.STATUS_FILE.parent).pw_uid == owner.pw_uid:
+                report["last_refresh"] = _outcome()

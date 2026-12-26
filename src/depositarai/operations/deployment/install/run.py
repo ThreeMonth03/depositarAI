@@ -24,6 +24,7 @@ from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations.deployment.install import (
+    LABEL,
     agents,
     catalog,
     inputs,
@@ -55,7 +56,6 @@ CHART = settings.CHART
 NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
 RELEASE = os.environ.get("HELM_RELEASE", "depositarai")
 SCOPE = ("--namespace", NAMESPACE)
-LABEL = "depositarai-folder"
 # Kubernetes puts these into each namespace.
 EMPTY = {"configmap/kube-root-ca.crt", "serviceaccount/default"}
 ERRORS = (OSError, ValueError, CatalogError, subprocess.SubprocessError)

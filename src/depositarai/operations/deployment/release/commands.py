@@ -188,11 +188,15 @@ def _config_references(template: Mapping[str, Any]):
             yield "secret", volume["secret"]["secretName"], counts
 
 
-def _api_container(row: Mapping[str, Any]):
+def api_container(template: Mapping[str, Any]):
     [container] = [
-        c for c in _template(row)["spec"]["containers"] if c["name"] == API
+        c for c in template["spec"]["containers"] if c["name"] == API
     ]
     return container
+
+
+def _api_container(row: Mapping[str, Any]):
+    return api_container(_template(row))
 
 
 def _status(release: Mapping[str, Any]):
