@@ -365,7 +365,7 @@ dataset](withdraw-a-dataset.md) needs nothing else:
 | `cache_claim` | The claim whose volume is the folder `cache` in the root |
 | `kubeconfig` | The way into the cluster |
 | `api_key`, `admin_password`, `ca` | The files with the key of the search API, the administrator's password for the index, and the CA of the index |
-| `embedding`, `seed` | How the vectors were computed, and what the first catalog is |
+| `embedding`, `seed` | How the vectors were computed, and what the first catalog is. Its slot is `first` on a new site and `seed` on an older one. |
 | `files` | [How much a night may read](#how-much-a-night-may-read) |
 
 <a id="prepare-the-list"></a>

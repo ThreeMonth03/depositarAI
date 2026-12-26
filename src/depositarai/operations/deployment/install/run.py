@@ -34,6 +34,7 @@ from depositarai.operations.deployment.install import (
 from depositarai.operations.deployment.refresh import reader
 from depositarai.operations.deployment.refresh.record import (
     API,
+    FIRST_SLOTS,
     SLOT,
     STATE,
 )
@@ -142,7 +143,11 @@ def install(file: Path, support: Support):
             str(folder) if has_refresh_journal else "",
         )
         support.step = "install.refresh"
-        first = {**record, "revision": revision}
+        first = {
+            **record,
+            "revision": revision,
+            "slot": made["refresh"]["firstSlot"],
+        }
         embedding = _builders(manifest)[1] if enabled else None
         nightly.configure(
             folder, NAMESPACE, first, embedding, refresh["files"]
@@ -336,7 +341,13 @@ def _prepare(
         folder, objects, versions or inputs.service_keys(folder, keys)
     )
     names.update(lists)
-    made = _made(values, names, services, nodes[0]["metadata"]["name"])
+    first = "first"
+    if installed:
+        refresh = installed.get("refresh", {})
+        first = refresh.get("firstSlot") or "seed"
+    made = _made(
+        values, names, services, nodes[0]["metadata"]["name"], first
+    )
     made["nameOverride"] = values["nameOverride"]
     if installed:
         # The old chart had no override. Its selectors are immutable.
@@ -357,6 +368,7 @@ def _made(
     names: dict[str, Any],
     services: dict[str, Any],
     node: str,
+    first: str = "first",
 ) -> dict[str, Any]:
     volumes = {"modelCache": "models", "catalogBundle": "catalog"}
     volumes["catalogDictionary"] = "dictionary"
@@ -369,7 +381,7 @@ def _made(
             "embeddingManifest": manifest,
         },
         "placement": {"nodeName": node},
-        "refresh": {"slot": "seed"},
+        "refresh": {"slot": first, "firstSlot": first},
         "agents": {"services": services},
         "inputs": names | volumes,
     }
@@ -534,7 +546,8 @@ def _recovery(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
     slot = api and api["spec"].get("selector", {}).get(SLOT)
     if not has_refresh_journal and api:
         _require(
-            slot == "seed", "the nightly refresh has lost its refresh.json"
+            slot in FIRST_SLOTS,
+            "the nightly refresh has lost its refresh.json",
         )
     if last and last[0]["status"] == "deployed":
         return True, ""

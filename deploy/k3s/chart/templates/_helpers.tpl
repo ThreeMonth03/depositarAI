@@ -68,8 +68,11 @@
 {{- define "depositarai.checkEntry" -}}
 {{- $slot := (.Values.refresh | default dict).slot -}}
 {{- if and $slot
-    (not (regexMatch "^(seed|[a-f0-9]{16})$" (toString $slot))) -}}
-{{- $_ := set $.faults "refresh.slot must be a slot of the catalog" true -}}
+    (not (regexMatch "^(first|seed|[a-f0-9]{16})$" (toString $slot))) -}}
+{{- $_ := set $.faults "refresh.slot must be the first copy or a 16-digit hexadecimal slot" true -}}
+{{- end -}}
+{{- if and (has $slot (list "first" "seed")) (ne $slot (include "depositarai.firstSlot" .)) -}}
+{{- $_ := set $.faults "refresh.slot and refresh.firstSlot must agree for the first copy" true -}}
 {{- end -}}
 {{- if and .Values.publicEntry.enabled (not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" .Values.entry.origin)) -}}
 {{- $_ := set $.faults
@@ -350,4 +353,9 @@ timeoutSeconds: 5
   configMap:
     name: {{ $name | quote }}
   {{- end }}
+{{- end -}}
+
+{{- define "depositarai.firstSlot" -}}
+{{- $refresh := .Values.refresh | default dict -}}
+{{- default (ternary "seed" "first" (eq $refresh.slot "seed")) $refresh.firstSlot -}}
 {{- end -}}

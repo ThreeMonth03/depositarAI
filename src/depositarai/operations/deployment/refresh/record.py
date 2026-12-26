@@ -16,6 +16,7 @@ from depositarai.serialization import strict_json
 NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
+FIRST_SLOTS = ("first", "seed")
 STATE = "refresh.json"
 SETTINGS = "refresh-settings.json"
 MAX_BYTES = 32768
@@ -92,8 +93,16 @@ def resume(state: dict[str, Any]):
     state.pop("restored_slot", None)
 
 
+def initial_catalog(seed: Mapping[str, Any]):
+    """Read the first catalog, including old settings without a slot."""
+    slot = seed.get("slot", "seed")
+    if slot not in FIRST_SLOTS:
+        raise RefreshStateError("k3s_refresh_initial_slot_invalid")
+    return {**seed, "slot": slot}
+
+
 def name(slot: str):
-    return API if slot == "seed" else f"{API}-{slot}"
+    return API if slot in FIRST_SLOTS else f"{API}-{slot}"
 
 
 def candidate_spec(

@@ -12,3 +12,6 @@
   then .nameOverride = "depositarai-shadow" else . end
 | del(.catalogStaging, .inputs.antibotStore, .refresh.capacityReader)
 | del(.eligibility.writer, .notice)
+# The old chart called its first copy seed even after a promotion.
+| if .sourceRevision and (.refresh.firstSlot == null)
+  then .refresh.firstSlot = "seed" else . end

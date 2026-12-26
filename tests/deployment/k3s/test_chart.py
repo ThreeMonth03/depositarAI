@@ -1788,7 +1788,7 @@ class SiteChartTests(unittest.TestCase):
         )
         cluster = Mock(key="fixture")
         cluster.get.return_value = seed
-        active = {"slot": "seed"}
+        active = {"slot": "first"}
         for slot in ("0123456789abcdef", "fedcba9876543210"):
             candidate.deploy(
                 cluster,
@@ -2004,7 +2004,7 @@ class SiteChartTests(unittest.TestCase):
         def render(capacity):
             result = helm(
                 "--set",
-                "refresh.slot=seed",
+                "refresh.slot=first",
                 "--set-json",
                 "aiConcurrency=" + json.dumps(capacity),
             )
@@ -2165,8 +2165,8 @@ class SiteChartTests(unittest.TestCase):
         }
         key = "depositarai-catalog-slot"
         seed = api["Deployment"]
-        self.assertEqual("seed", seed["selector"]["matchLabels"][key])
-        self.assertEqual("seed", seed["template"]["metadata"]["labels"][key])
+        self.assertEqual("first", seed["selector"]["matchLabels"][key])
+        self.assertEqual("first", seed["template"]["metadata"]["labels"][key])
         self.assertEqual("0123456789abcdef", api["Service"]["selector"][key])
 
     def test_refresh_slot_release_only_changes_seed_replicas(self):
@@ -2183,7 +2183,7 @@ class SiteChartTests(unittest.TestCase):
             }
 
         slot = "0123456789012345"
-        seed = api_objects("seed")
+        seed = api_objects("first")
         promoted = api_objects(slot)
         key = "depositarai-catalog-slot"
         self.assertEqual(slot, promoted["Service"]["spec"]["selector"][key])
@@ -2191,7 +2191,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(0, promoted["Deployment"]["spec"].pop("replicas"))
         self.assertEqual(seed["Deployment"], promoted["Deployment"])
         spec = promoted["Deployment"]["spec"]
-        self.assertEqual("seed", spec["selector"]["matchLabels"][key])
+        self.assertEqual("first", spec["selector"]["matchLabels"][key])
         [api] = spec["template"]["spec"]["containers"]
         self.assertEqual(
             {"cpu": "2", "memory": "2Gi"}, api["resources"]["requests"]
@@ -2691,6 +2691,26 @@ class SiteChartTests(unittest.TestCase):
                 self.assertIn(message, result.stderr)
                 if setting.startswith("frontMachineCIDR"):
                     self.assertIn("with /32", result.stderr)
+
+
+def test_first_catalog_selector_survives_promotion():
+    for first in ("first", "seed"):
+        for slot in (first, "0123456789abcdef"):
+            options = ["--set-string", f"refresh.slot={slot}"]
+            if first == "seed":
+                options.extend(["--set-string", "refresh.firstSlot=seed"])
+            result = helm(*options)
+            assert result.returncode == 0, result.stderr
+            api = {
+                row["kind"]: row["spec"]
+                for row in yaml.safe_load_all(result.stdout)
+                if row["metadata"]["name"] == "conversation-api"
+            }
+            key = "depositarai-catalog-slot"
+            assert api["Service"]["selector"][key] == slot
+            selector = api["Deployment"]["selector"]["matchLabels"]
+            assert selector[key] == first
+            assert api["Deployment"]["replicas"] == int(slot == first)
 
 
 class GPUPluginTests(unittest.TestCase):

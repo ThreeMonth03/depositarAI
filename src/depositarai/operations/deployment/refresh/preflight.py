@@ -24,6 +24,7 @@ from .cluster import (
 from .record import (
     API,
     RefreshStateError,
+    initial_catalog,
     read_record,
     require_clear_journal,
 )
@@ -63,7 +64,7 @@ def read_state(
         if rollback:
             raise RefreshStateError("k3s_refresh_journal_missing") from None
         return {
-            "active": {**cfg["seed"], "slot": "seed"},
+            "active": initial_catalog(cfg["seed"]),
             "service_uid": cluster.get("service", API)["metadata"]["uid"],
         }
 

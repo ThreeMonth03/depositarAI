@@ -148,7 +148,9 @@ withdrawals:
 # Whether the site renews its catalog every night, and how many files it reads.
 refresh:
   # The release names the copy of the catalog that answers searches.
-  slot: ""  # Set by release.
+  slot: ""
+  # The first copy keeps its own label when another one serves searches.
+  firstSlot: ""  # Set by release.
   # The Kubernetes user in the kubeconfig of the nightly refresh. The chart gives
   # this user its rights. Leave it empty with the install command, because the
   # refresh then uses your own account.

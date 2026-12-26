@@ -2333,7 +2333,9 @@ class ReleaseTests(unittest.TestCase):
                 fake, code, _, err = self.run_release(mode, slot="")
                 self.assertEqual(1, code)
                 self.assertEqual([], fake.mutations)
-                self.assertIn("non-seed Service selector requires a slot", err)
+                self.assertIn(
+                    "Service selector for a later copy requires a slot", err
+                )
 
     def test_helm_failure_before_revision_skips_api_patch_and_refuses_rollback(
         self,

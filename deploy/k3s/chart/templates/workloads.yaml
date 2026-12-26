@@ -15,6 +15,7 @@
 {{- include "depositarai.placeAgents" (dict "Values" .Values "contracts" $contracts) }}
 {{- $proxy := .Values.entry.proxy }}
 {{- $slot := (.Values.refresh | default dict).slot }}
+{{- $first := include "depositarai.firstSlot" . }}
 {{- $office := or $proxy.precheck $proxy.enabled }}
 {{- $ai := .Values.aiConcurrency }}
 {{- range $role := list "scope" "answer" }}
@@ -92,7 +93,7 @@ metadata:
     {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 4 }}
 spec:
   {{- $replicas := ternary 0 1 (eq true $primary.onDemand) }}
-  {{- if and $refreshAPI (ne $slot "seed") }}
+  {{- if and $refreshAPI (ne $slot $first) }}
   {{- $replicas = 0 }}
   {{- end }}
   replicas: {{ $replicas }}
@@ -123,7 +124,7 @@ spec:
     matchLabels:
       {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 6 }}
       {{- if $refreshAPI }}
-      depositarai-catalog-slot: seed
+      depositarai-catalog-slot: {{ $first }}
       {{- end }}
   template:
     metadata:
@@ -140,7 +141,7 @@ spec:
       labels:
         {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 8 }}
         {{- if $refreshAPI }}
-        depositarai-catalog-slot: seed
+        depositarai-catalog-slot: {{ $first }}
         {{- end }}
     spec:
       {{- if $drain }}

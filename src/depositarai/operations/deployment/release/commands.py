@@ -14,7 +14,11 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from depositarai.operations.deployment.refresh.record import API, SLOT
+from depositarai.operations.deployment.refresh.record import (
+    API,
+    FIRST_SLOTS,
+    SLOT,
+)
 from depositarai.operations.shared.source_identity import run_captured_command
 from depositarai.serialization import canonical_json, strict_json
 
@@ -220,7 +224,9 @@ class ReleaseCommands:
         self.slot = slot
         self.manifest = manifest
         self.refresh_root = root
-        self.routed = f"{API}-{slot}" if slot and slot != "seed" else None
+        self.routed = (
+            f"{API}-{slot}" if slot and slot not in FIRST_SLOTS else None
+        )
         self.route = None
         self.resume = self.version_plan = None
         self.tail = 0
@@ -347,8 +353,8 @@ class ReleaseCommands:
             _require(slot == self.slot, "Service slot")
         else:
             _require(
-                slot in (None, "seed"),
-                "non-seed Service selector requires a slot",
+                slot in (None, *FIRST_SLOTS),
+                "Service selector for a later copy requires a slot",
             )
 
     def route_selector(self):

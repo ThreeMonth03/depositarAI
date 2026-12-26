@@ -21,6 +21,7 @@ from .cluster import (
 from .preflight import verify_index
 from .promotion import promote
 from .record import (
+    FIRST_SLOTS,
     SLOT,
     name,
     rejected,
@@ -40,8 +41,10 @@ def previous_target(
     previous = state["previous"]
     slot = previous["slot"]
     check(slot != state["active"]["slot"])
-    check(slot == "seed" or re.fullmatch(GENERATION, slot))
-    check(previous.get("generation") == (None if slot == "seed" else slot))
+    check(slot in FIRST_SLOTS or re.fullmatch(GENERATION, slot))
+    check(
+        previous.get("generation") == (None if slot in FIRST_SLOTS else slot)
+    )
     bundle = Baseline(Path(previous["bundle_path"]), previous["manifest"])
     check(bundle.catalog.bundle_id == previous["bundle_id"])
     client, _ = preflight.check_refresh_tls(cluster, cfg)

@@ -78,7 +78,7 @@ def routed_inputs(
             private_io.read_file(fd, record.STATE, mode=0o600, max_bytes=32768)
         )
     except FileNotFoundError:
-        active = {**config["seed"], "slot": "seed"}
+        active = record.initial_catalog(config["seed"])
         service = cluster.get("service", record.API)
     else:
         if (

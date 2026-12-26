@@ -20,11 +20,13 @@ from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh.record import (
     API,
+    FIRST_SLOTS,
     MAX_BYTES,
     SLOT,
     STATE,
     as_owner,
     candidate_spec,
+    initial_catalog,
     read_record,
     served_catalog,
 )
@@ -162,7 +164,7 @@ def _grace(row: Mapping[str, Any]):
 
 
 def _standbys(live: Deployments, active: str | None):
-    """Name the running APIs of the other slots. The chart has the seed.
+    """Name the running APIs of the other slots. The chart has the first copy.
 
     Without an active slot, the release doesn't hold the lock of the refresh.
     """
@@ -171,7 +173,7 @@ def _standbys(live: Deployments, active: str | None):
         for name, row in live.items()
         if active
         and row["spec"]["selector"].get("matchLabels", {}).get(SLOT)
-        not in {None, "seed", active}
+        not in (None, *FIRST_SLOTS, active)
         and row["spec"].get("replicas", 1)
     ]
 
@@ -798,7 +800,8 @@ def _annotation_patch(row: Mapping[str, Any], desired: Mapping[str, str]):
 def _active_record(record: Mapping[str, Any]):
     slot = record["active"]["slot"]
     _require(
-        "pending" not in record and re.fullmatch(r"seed|[0-9a-f]{16}", slot),
+        "pending" not in record
+        and (slot in FIRST_SLOTS or re.fullmatch(r"[0-9a-f]{16}", slot)),
         "refresh journal active slot",
     )
     return record["active"]
@@ -813,7 +816,7 @@ def _refresh_active(
     except FileNotFoundError:
         if seed is None:
             raise
-        record = {"active": {**seed, "slot": "seed"}}
+        record = {"active": initial_catalog(seed)}
     finally:
         os.close(fd)
     return _active_record(record)

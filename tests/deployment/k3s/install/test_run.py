@@ -335,7 +335,10 @@ class Machine:
         if not made.get("onlyIndex"):
             services.append("conversation-api")
         for name in services:
-            spec = {"clusterIP": "172.20.0.2", "selector": {SLOT: "seed"}}
+            spec = {
+                "clusterIP": "172.20.0.2",
+                "selector": {SLOT: made["refresh"]["slot"]},
+            }
             self.objects["service", name] = {"spec": spec}
         env = [{"name": "A", "value": "1"}]
         container = {"image": self.image, "env": env}
@@ -2027,11 +2030,20 @@ def test_withdraw_on_a_site_without_timers(machine, folder, file):
         )
     installed(file)
     cluster.target.assert_called_once_with(
-        {**settings["seed"], "slot": "seed"}
+        {**settings["seed"], "slot": "first"}
     )
     saved = machine.objects["configmap", name]["data"][eligibility.FILE_NAME]
     assert eligibility.parse(saved.encode()).ids == {dataset}
     assert not machine.timers and not (folder / STATE).exists()
+
+
+def test_install_uses_first_only_for_a_new_site(machine, file):
+    installed(file)
+    assert machine.values["refresh"]["slot"] == "first"
+    machine.values["refresh"] = {"slot": "seed"}
+    machine.objects["service", run.API]["spec"]["selector"][SLOT] = "seed"
+    installed(file)
+    assert machine.values["refresh"]["slot"] == "seed"
 
 
 def test_the_refresh_starts_with_the_first_installation(
@@ -2046,7 +2058,7 @@ def test_the_refresh_starts_with_the_first_installation(
     assert [scope[2] for scope, _, _ in machine.releases] == ["", ""]
     state = json.loads((folder / STATE).read_text())
     settings = json.loads((folder / nightly.SETTINGS).read_text())
-    assert state["active"] == {**settings["seed"], "slot": "seed"}
+    assert state["active"] == {**settings["seed"], "slot": "first"}
     assert state["service_uid"] == "service-1"
     assert settings["seed"]["revision"] == REVISION
     assert settings["seed"]["vectors_sha256"] == "3"
@@ -2303,7 +2315,7 @@ def test_the_release_itself_goes_on_with_the_slot_of_the_refresh(
     machine.objects["service", "conversation-api"]["spec"]["selector"] = {
         SLOT: slot
     }
-    # The newest good revision still names `seed`, which has no programs.
+    # The newest good revision still names `first`, which has no programs.
     machine.saved[2] = copy.deepcopy(machine.values)
     machine.helm.append("pending-upgrade")
     machine.values["refresh"]["slot"] = slot

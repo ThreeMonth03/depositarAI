@@ -130,7 +130,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     assert values["nameOverride"] == "depositarai-shadow"
     assert values["inputs"] == {"notice": "own"}
     assert values["eligibility"] == {"metricsRelease": "own"}
-    assert values["refresh"] == {}
+    assert values["refresh"] == {"firstSlot": "seed"}
     assert "notice" not in values
     assert f"{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout
 

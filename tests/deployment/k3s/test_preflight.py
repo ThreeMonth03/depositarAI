@@ -375,6 +375,10 @@ class ReleaseSlotTests(unittest.TestCase):
         )
         self.tls.assert_called_once()
 
+    def test_first_copy_is_a_valid_committed_slot(self):
+        self.write_record("first")
+        self.assertEqual("first", preflight._active_refresh_slot(self.root))
+
     def test_seed_candidate_after_promotion_is_blocked(self):
         self.assert_slot_refusal(self.release("seed", self.promoted))
         self.tls.assert_not_called()

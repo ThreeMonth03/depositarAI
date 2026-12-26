@@ -22,6 +22,7 @@ from depositarai.operations.deployment.refresh.record import (
     SETTINGS,
     START,
     STATE,
+    initial_catalog,
 )
 from depositarai.operations.deployment.release import units
 from depositarai.operations.deployment.release.commands import _require
@@ -89,6 +90,7 @@ def configure(
     work, private = folder / "build" / record["bundle_id"], folder / "private"
     known = ("bundle_id", "bundle_path", "manifest", "documents", "revision")
     seed = {name: record[name] for name in known}
+    seed["slot"] = record["slot"]
     if "catalog_day" in record:
         seed["catalog_day"] = record["catalog_day"]
     built = catalog.read(work, build_index.COMPLETION)
@@ -131,7 +133,7 @@ def _start(
         image = made["ollama-embedding"]["image"]
         inputs.write(folder / units.COMPARED, image.rpartition("@")[2])
         uid = get(namespace, "service", API, output="jsonpath={.metadata.uid}")
-        active = {**seed, "slot": "seed"}
+        active = initial_catalog(seed)
         state = {"active": active, "service_uid": uid.decode()}
         build_records.write_record(folder, STATE, state)
     python = sys.executable

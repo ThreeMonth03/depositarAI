@@ -46,7 +46,7 @@ page](release.md#show-the-maintenance-page) until it is repaired.**
 | `kubeconfig_unusable` | Kubernetes doesn't accept the kubeconfig of the refresh, or the file is missing. Usually its certificate has ended. | [See when it ends](k3s-update.md#4-see-that-it-worked), and make a new one for the same user. |
 | `kubernetes_right_missing` | The user of the refresh may not read or change something. | [Check its rights](nightly-refresh.md#rights-in-the-cluster), and set `refresh.user` to its name. |
 | `kubectl_failed` | The program `kubectl` is missing, or the site lacks one of its objects. | [See what is running](recovery.md#see-what-is-running). |
-| `site_differs_from_record` | The searches go to another slot than the record of the refresh says, or the search API doesn't answer. | [See what is running](recovery.md#see-what-is-running), and compare the slot with `active` in `refresh.json`, or with `seed` if there is no record. |
+| `site_differs_from_record` | The searches go to another slot than the record of the refresh says, or the search API doesn't answer. | [See what is running](recovery.md#see-what-is-running), and compare the slot with `active` in `refresh.json`, or with `first` (`seed` on older sites) if there is no record. |
 | `settings_unreadable` | The settings file isn't where the command looks for it, isn't valid JSON, or lacks a name. | Compare the path in `REFRESH_CONFIG` and the content with [the settings](nightly-refresh.md#the-settings). |
 | `refresh_root_unusable` | The folder in `root` is missing, or others may open it. | It needs mode 0700, and must belong to the account of the refresh. |
 | `api_key_unreadable` | The file in `api_key` is missing, others may read it, or it doesn't hold a key. | Put back the file that [the settings](nightly-refresh.md#the-settings) name, with mode 0600. |
@@ -73,7 +73,7 @@ data:
 | The catalog in use, and its index | After the next night with `refreshed`, but only if the source no longer shows the dataset. Otherwise each night copies it again. |
 | The slot of the night before, and its index | One more night with `refreshed` later |
 | Old catalogs in `cache` | Never by itself |
-| The first catalog, `seed`, and its index | Never by itself |
+| The first catalog, `first` (`seed` on older sites), and its index | Never by itself |
 
 The logs name the datasets that a search has shown, but only by their ID. A [shared
 search](../reference/logs.md#shared-searches) also has their titles, for seven days.

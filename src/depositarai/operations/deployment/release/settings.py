@@ -466,6 +466,10 @@ def _release_values(
             == catalog_source(values.get("site")),
             "site changed. See update-the-site.md#make-the-catalog-anew.",
         )
+    if values.get("sourceRevision"):
+        refresh = values.setdefault("refresh", {})
+        first = "seed" if refresh.get("slot") == "seed" else "first"
+        refresh.setdefault("firstSlot", first)
     _folders(values, options)
     logo = (values.get("page") or {}).get("logo")
     if isinstance(logo, str):
