@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { readReload } from "../src/search/resume-after-reload";
 import { activeAlert, anonymousAccess, installClock } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {
@@ -78,6 +77,8 @@ async function earlier(
     });
   await page.route("**/api/session", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
+    if (route.request().headers()["x-search-turn"])
+      return route.fulfill({ status: 204 });
     const version = (await beforeResume?.()) ?? 2;
     expect(route.request().headers().authorization).toBe(
       "Bearer english-fixture",
@@ -382,22 +383,92 @@ test("reload uses the server’s searches and a reset clears them", async ({
 
 const handle = (page: Page) =>
   page.evaluate(() => sessionStorage.getItem("depositar.search"));
-test("reading an expired key removes it even without a reload", () => {
-  const stored = new Map([["depositar.search", "1:expired"]]);
-  Object.defineProperty(globalThis, "sessionStorage", {
-    configurable: true,
-    value: {
-      getItem: (key: string) => stored.get(key),
-      removeItem: (key: string) => stored.delete(key),
-    },
+
+for (const navigation of ["reload", "discard", "back", "hidden reply"]) {
+  test(`first reply survives ${navigation} without resending`, async ({
+    page,
+  }) => {
+    const posted = Promise.withResolvers<string>();
+    const release = Promise.withResolvers<void>();
+    const result = results();
+    const posts: string[] = [];
+    await fixture(page, async (route) => {
+      const header = route.request().headers()["x-search-turn"];
+      posts.push(header);
+      posted.resolve(header.replace(/^v2:/, ""));
+      if (navigation === "hidden reply") return reply(route, result);
+      await release.promise;
+      return route.abort().catch(() => {});
+    });
+    await page.route("**/api/session", (route) => {
+      const request = route.request();
+      if (request.method() !== "GET") return route.fallback();
+      const header = request.headers()["x-search-turn"];
+      if (header)
+        return route.fulfill({
+          json: {
+            version: 1,
+            context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+            result,
+            search_versions: [1],
+            trace,
+          },
+        });
+      return route.fulfill({
+        json: {
+          trace,
+          resume: {
+            version: 1,
+            expires_in: 1700,
+            max_turns: 20,
+            searches: [{ version: 1, state: result.state }],
+          },
+        },
+      });
+    });
+    await page.goto("/?lang=en");
+    if (navigation === "hidden reply") {
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { value: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    }
+    await search(page, "private question");
+    try {
+      const attempt = await posted.promise;
+      if (navigation === "hidden reply")
+        await expect(page.locator(".results")).toHaveCount(1);
+      expect(await handle(page)).toContain(attempt.split(":")[1]);
+      expect(await handle(page)).not.toContain("private question");
+      const lookup = page.waitForRequest(
+        (request) => request.headers()["x-search-turn"] === attempt,
+      );
+      if (navigation === "reload") await page.reload();
+      if (navigation === "discard" || navigation === "hidden reply") {
+        await page.addInitScript(() => {
+          Object.defineProperty(document, "wasDiscarded", { value: true });
+        });
+        await page.goto("/?lang=en&discarded=1");
+      }
+      if (navigation === "back")
+        await page.evaluate(() => {
+          for (const event of ["pagehide", "pageshow"])
+            window.dispatchEvent(
+              new PageTransitionEvent(event, { persisted: true }),
+            );
+        });
+      expect((await lookup).method()).toBe("GET");
+      await expect(page.locator(".result-card").first()).toContainText(
+        "河川水質監測紀錄",
+      );
+      await expect(page.locator(".previous-results")).toHaveCount(0);
+      expect(await handle(page)).toBeNull();
+      expect(posts).toHaveLength(1);
+    } finally {
+      release.resolve();
+    }
   });
-  try {
-    expect(readReload()).toBeUndefined();
-    expect(stored.size).toBe(0);
-  } finally {
-    Reflect.deleteProperty(globalThis, "sessionStorage");
-  }
-});
+}
 
 test("discard during a follow-up keeps searches", async ({ page }) => {
   await earlier(page);
@@ -414,7 +485,9 @@ test("discard during a follow-up keeps searches", async ({ page }) => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
   try {
-    expect(await handle(page)).toMatch(/^\d+:english-fixture$/);
+    expect(await handle(page)).toMatch(
+      /^\d+:english-fixture:2:10:[0-9a-f]{32}$/,
+    );
     await page.reload();
     await expect(action(page, 2)).toBeVisible();
     expect(await handle(page)).toBeNull();
@@ -445,7 +518,9 @@ test("a turn finishing while hidden survives discard without a second POST", asy
     });
   });
   await earlier(page);
-  await expect.poll(() => handle(page)).toMatch(/^\d+:english-fixture$/);
+  await expect
+    .poll(() => handle(page))
+    .toMatch(/^\d+:english-fixture:1:10:[0-9a-f]{32}$/);
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", {
       value: false,
@@ -647,7 +722,9 @@ test("a reload during a question keeps the earlier searches", async ({
   await search(page, "Only CSV");
   await sent;
   await page.reload();
-  await expect(page.locator(".state-notice")).toContainText("was reloaded");
+  await expect(page.locator(".state-notice")).toContainText(
+    "Please re-enter your question",
+  );
   await expect(action(page, 1)).toBeVisible();
   await expect(action(page, 2)).toBeVisible();
 });

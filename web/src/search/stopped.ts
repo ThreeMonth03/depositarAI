@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../api/endpoints";
 import type { TurnReconciliation } from "../api/turn";
-import { readStoppedTurn } from "../api/turn";
+import { readTurnReply, turnLookup } from "../api/turn";
 import type { Attempt } from "./attempt";
 
 /** A read can run beside a reset. The reset wins as soon as it begins. */
@@ -20,6 +20,12 @@ export function useStoppedReply(
 ) {
   const pending = useRef<AbortController | null>(null);
   const [checking, setChecking] = useState<Attempt>();
+
+  function cancel() {
+    pending.current?.abort();
+    pending.current = null;
+    setChecking(undefined);
+  }
 
   useEffect(() => {
     return () => {
@@ -50,10 +56,9 @@ export function useStoppedReply(
     const started = generation();
     const isCurrent = () => owns(controller, session, started);
     try {
-      const reply = await readStoppedTurn(
+      const reply = await readTurnReply(
         session.token,
-        attempt.submission,
-        attempt.recoveryAttempts,
+        turnLookup(attempt.submission, attempt.recoveryAttempts),
         isCurrent,
         controller.signal,
       );
@@ -68,5 +73,5 @@ export function useStoppedReply(
     }
   }
 
-  return { checking: !!attempt && checking === attempt, check };
+  return { checking: !!attempt && checking === attempt, check, cancel };
 }

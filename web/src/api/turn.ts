@@ -93,7 +93,7 @@ type BusyWait = {
   retry: number;
   attempts: number;
 };
-export type TurnWait = BusyWait | { kind: "reconnect" };
+export type TurnWait = BusyWait | { kind: "reconnect" | "recover" };
 
 function withJitter(delayMs: number, maxExtraMs = Infinity): number {
   return (
@@ -493,16 +493,29 @@ async function lookupTurn(
   );
 }
 
-/** A stopped turn can be read, even if its POST used a protected attempt. */
-export function readStoppedTurn(
-  token: string,
+export type TurnLookup = {
+  version: number;
+  ids: string[];
+  topK: number;
+};
+
+export function turnLookup(
   submission: TurnSubmission,
   prior: readonly string[],
+): TurnLookup {
+  const { version, attempt, top_k: topK } = submission;
+  const earlier = prior.slice(1 - MAX_LOOKUP_ATTEMPTS);
+  const ids = [...new Set([attempt, ...earlier])];
+  return { version, ids, topK };
+}
+
+/** A stopped or reloaded turn can only read its reply. */
+export function readTurnReply(
+  token: string,
+  { version, ids }: TurnLookup,
   isCurrent: () => boolean,
   signal: AbortSignal,
 ) {
-  const { version, attempt } = submission;
-  const ids = [...new Set([attempt, ...prior.slice(1 - MAX_LOOKUP_ATTEMPTS)])];
   return awaitReply(
     (timeout) => lookupTurn(token, version, ids, timeout, false, signal),
     isCurrent,
@@ -525,14 +538,16 @@ export async function sendTurn(
   busyRetries = BUSY_RETRY_ATTEMPTS,
   signal?: AbortSignal,
   mayResend = true,
+  beforePost?: (lookup: TurnLookup) => void,
 ): Promise<TurnReconciliation | null> {
   const { attempt: firstAttempt, ...fields } = submission;
   const body = { ...fields, locale: getLocale() };
   let attempt = firstAttempt;
   // The website can prove for a protected attempt that it never arrived.
   let protectedAttempt = mayResend;
-  const send = async (protect: boolean) =>
-    readTurn(
+  const send = async (protect: boolean) => {
+    beforePost?.(turnLookup(submission, recoveryAttempts));
+    return readTurn(
       await fetchApi(
         "/api/turn",
         body,
@@ -545,6 +560,7 @@ export async function sendTurn(
         signal,
       ),
     );
+  };
   const sendLegacy = () => {
     protectedAttempt = false;
     return send(false);

@@ -24,7 +24,7 @@ import {
 // earlier search or starting a new topic must not borrow its predecessor's box.
 function removedBox(
   messages: SearchMessage[],
-  attempt: Attempt,
+  attempt: Pick<Attempt, "edit">,
   result: Reply["result"],
 ) {
   if (!attempt.edit || attempt.edit.op === "restore" || result.state.place)
@@ -37,6 +37,8 @@ function removedBox(
 }
 
 type OpenSession = { session: Session; expiresAt: number };
+type ReplySource = Pick<Attempt, "topK" | "traceGeneration"> &
+  Partial<Pick<Attempt, "text" | "edit">>;
 
 type Conversation = {
   messages: SearchMessage[];
@@ -99,7 +101,7 @@ export function useConversation() {
   function restore(
     saved: NonNullable<Awaited<ReturnType<typeof resumeSearch>>>,
   ) {
-    const { session, searches, expiresAt } = saved;
+    const { session, searches, expiresAt, reply, topK } = saved;
     const opened = { session, expiresAt };
     activeExport.current = null;
     overviews.forget();
@@ -119,6 +121,14 @@ export function useConversation() {
       versions: searches.map(({ version }) => version),
       messages,
     }));
+    if (reply && topK) {
+      applyReply(
+        { topK, traceGeneration: recording.generation() },
+        session,
+        reply,
+        saved.summaryOnRequest,
+      );
+    }
   }
 
   function start(session: Session) {
@@ -186,7 +196,7 @@ export function useConversation() {
 
   function replyMessage(
     id: string,
-    attempt: Attempt,
+    attempt: ReplySource,
     current: Session,
     reply: Reply,
     cited: number,
@@ -196,9 +206,13 @@ export function useConversation() {
       id,
       role: "assistant",
       text: result.search ? "" : (result.message.text ?? ""),
-      question: result.search
-        ? questionForSearch(conversation.messages, attempt)
-        : undefined,
+      question:
+        result.search && attempt.text !== undefined
+          ? questionForSearch(conversation.messages, {
+              text: attempt.text,
+              edit: attempt.edit,
+            })
+          : undefined,
       result: withShownChanges(result, conversation.messages, attempt.edit),
       reportInteraction: interactionReport(current, reply),
       searchVersion: result.search ? reply.version : undefined,
@@ -219,7 +233,7 @@ export function useConversation() {
   }
 
   function applyReply(
-    attempt: Attempt,
+    attempt: ReplySource,
     current: Session,
     reply: Reply,
     summaryOnRequest: boolean,
@@ -243,7 +257,12 @@ export function useConversation() {
           ...message,
           // The typed question is in the newest messages only.
           afterDistress:
-            !!message.result?.search && searchNeedsHelp(prev.messages, attempt),
+            !!message.result?.search &&
+            attempt.text !== undefined &&
+            searchNeedsHelp(prev.messages, {
+              text: attempt.text,
+              edit: attempt.edit,
+            }),
         },
       ],
       clock: reply.context_used.reference_date,

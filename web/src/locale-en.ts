@@ -656,6 +656,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchChanged:
     "This search has changed since you opened it here. Try again to load the latest version.",
   searchUpdated: "This is the latest version of your search.",
+  replyRecovered: "We recovered the reply. Your question wasn’t saved.",
+  replyLost: "We couldn’t recover the reply. Please re-enter your question.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:

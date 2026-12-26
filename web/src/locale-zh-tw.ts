@@ -602,6 +602,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   startNewSearch: "開始新搜尋",
   searchChanged: "這次搜尋的內容已經變更。請按「再試一次」載入最新的內容。",
   searchUpdated: "已載入這次搜尋的最新內容。",
+  replyRecovered: "已取回回覆，但分頁沒有儲存你的問題。",
+  replyLost: "無法取回回覆，請重新輸入你的問題。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory:
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
