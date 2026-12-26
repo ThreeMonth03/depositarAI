@@ -424,7 +424,9 @@ class AppEventTests(unittest.TestCase):
 
     def test_residence_numbers_in_questions_and_filters(self):
         question = "查Q812345678的資料"
-        event = TurnEvent(REQUEST_ID, SESSION_ID, question, private=False)
+        event = TurnEvent(
+            REQUEST_ID, SESSION_ID, question, log_without_question=False
+        )
         event.applied_conditions = Conditions.model_construct(
             publisher=CatalogCondition.model_construct(include=["XB12345678"])
         )

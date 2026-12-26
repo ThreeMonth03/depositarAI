@@ -175,7 +175,7 @@ class TurnEvent:
     question: str | None
     scope_override: bool = False
     # Set by a reply; without one, nobody has judged the question.
-    private: bool = True
+    log_without_question: bool = True
     # False once a reply shows a person in distress, whatever happens next.
     recorded: bool = True
     turn_version: int | None = None
@@ -199,7 +199,7 @@ class TurnEvent:
 
     def returned(self, result: _TurnReply):
         self.status, self.reason = result.status, result.reason
-        self.private = result.log_without_question
+        self.log_without_question = result.log_without_question
         # Even without its words, a request ID leads to the other searches.
         self.recorded = result.reason != "distress"
         for name, verdict in getattr(result, "_verdicts", {}).items():
@@ -229,7 +229,7 @@ class TurnEvent:
             else "text",
             "question_analysis": (
                 None
-                if self.question is None or self.private
+                if self.question is None or self.log_without_question
                 else redact(self.question)
             ),
             "scope_override": self.scope_override,
@@ -243,7 +243,7 @@ class TurnEvent:
             "plan_reason": self.plan_reason,
             "applied_conditions": (
                 _analysis(conditions.model_dump(mode="json"))
-                if conditions is not None and not self.private
+                if conditions is not None and not self.log_without_question
                 else None
             ),
             "dataset_ids": self.dataset_ids,
@@ -256,7 +256,9 @@ class TurnEvent:
             "planner_retry_reason": self.planner_retry_reason,
         }
         if keep_raw:
-            value["question_raw"] = None if self.private else self.question
+            value["question_raw"] = (
+                None if self.log_without_question else self.question
+            )
         return value
 
     def scope_outcome(self):
