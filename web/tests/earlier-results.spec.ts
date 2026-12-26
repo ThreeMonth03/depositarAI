@@ -723,7 +723,7 @@ test("a reload during a question keeps the earlier searches", async ({
   await sent;
   await page.reload();
   await expect(page.locator(".state-notice")).toContainText(
-    "Please re-enter your question",
+    "Please ask it again",
   );
   await expect(action(page, 1)).toBeVisible();
   await expect(action(page, 2)).toBeVisible();

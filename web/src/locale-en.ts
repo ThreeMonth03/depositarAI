@@ -674,7 +674,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   replyRecovered:
     "These are the results from before the reload. The text of your question isn’t kept.",
   replyLost:
-    "The results from before the reload are no longer available. Please ask again.",
+    "We couldn’t get back the answer to your last question. Please ask it again.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:

@@ -55,7 +55,7 @@ const copy = {
 const found = "Found 2 close matches and 3 possible matches.";
 for (const [locale, expected] of [
   ["en", `${found} Not applied: spreadsheets.`],
-  ["zh-TW", "找到 2 筆較相關的資料，另有 3 筆可能相關。 未套用：試算表。"],
+  ["zh-TW", "找到 2 筆較相關，另有 3 筆可能相關。 未套用：試算表。"],
 ]) {
   test(`announces a dropped filter with the count (${locale})`, async ({
     page,

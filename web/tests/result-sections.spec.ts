@@ -20,10 +20,8 @@ test("the count describes the folded groups in both languages", async () => {
     expect(count(4)).toBe("4 close matches and 1 possible match");
     expect(count(5)).toBe("5 close matches");
     await setLocale("zh-TW");
-    expect(count(0)).toBe(
-      "0 筆較相關的資料。展開清單可以查看 5 筆可能相關的資料",
-    );
-    expect(count(2)).toBe("2 筆較相關的資料，另有 3 筆可能相關");
+    expect(count(0)).toBe("0 筆較相關。展開清單可以查看 5 筆可能相關的資料");
+    expect(count(2)).toBe("2 筆較相關，另有 3 筆可能相關");
   } finally {
     await setLocale(previous);
   }

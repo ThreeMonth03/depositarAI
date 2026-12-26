@@ -502,7 +502,7 @@ test("opening a CSV gives a hint and only checked layouts offer code", async ({
   await panels.first().click();
   await panels.last().click();
   await expect(files).toContainText("第 4 行");
-  await expect(files).toContainText("第 39 欄是「測站」");
+  await expect(files).toContainText("「測站」是第 39 欄");
   await expect(files).toContainText("可能");
   await expect(files.locator("pre")).toHaveCount(2);
   await expect(files.locator("pre").first()).toContainText("csv.reader");

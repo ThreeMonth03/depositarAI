@@ -454,7 +454,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   filterBudget: "選取的條件太多，請移除幾項。",
   anyYear: "不限年份",
   resultCountGeneral: (() => "筆搜尋結果") as ResultSuffix,
-  resultCountRelevant: (() => "筆較相關的資料") as ResultSuffix,
+  resultCountRelevant: (() => "筆較相關") as ResultSuffix,
   resultCountConfirmed: (() => "筆確認符合") as ResultSuffix,
   resultWithMore: (label: string, count: number, hasPrimary: boolean) =>
     hasPrimary
@@ -613,7 +613,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchChanged: "這次搜尋的內容已經變更。請按「再試一次」載入最新的內容。",
   searchUpdated: "已載入這次搜尋的最新內容。",
   replyRecovered: "這是重新整理前的搜尋結果。提問的文字沒有保留。",
-  replyLost: "重新整理前的搜尋結果已無法取回，請再問一次。",
+  replyLost: "最後一個問題的結果已無法取回，請再問一次。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory:
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
