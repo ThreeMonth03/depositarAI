@@ -6,6 +6,8 @@ so every local account may read it.
 Its directory belongs to the refresh account, and only that can write there.
 """
 
+from __future__ import annotations
+
 import os
 import sys
 import time

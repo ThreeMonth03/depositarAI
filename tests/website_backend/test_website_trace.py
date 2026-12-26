@@ -393,7 +393,11 @@ class StageBackend(LargeReplayBackend):
                 "roles": self.plan.get("roles", {}),
             }
             return measure_model_call(
-                operation, lambda: planner_reply(payload, plan)
+                operation,
+                lambda *_: planner_reply(payload, plan),
+                payload["message"],
+                topic,
+                {},
             )
         if operation == "rerank":
             return ranked_with_digests(

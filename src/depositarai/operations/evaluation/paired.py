@@ -17,9 +17,9 @@ from dataclasses import asdict, dataclass
 from typing import Any, cast
 
 from depositarai.api.conversation.overview import ask
+from depositarai.api.shared.json_schema import matches_schema
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_transport import ModelTransport
-from depositarai.api.shared.schemas import matches_schema
 from depositarai.api.shared.stages import capture_stages
 from depositarai.ollama import AnswerModelClient
 

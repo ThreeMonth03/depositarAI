@@ -15,7 +15,7 @@ from depositarai.catalog.query import MAX_BRANCH_HITS
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import strict_json
 
-from .schemas import matches_schema
+from .json_schema import matches_schema
 
 LOGGER = logging.getLogger(__name__)
 

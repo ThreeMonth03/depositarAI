@@ -21,7 +21,8 @@ from depositarai.api.retrieval.schemas import (
     FormatCondition,
 )
 from depositarai.api.shared.answer_model import closed_object
-from depositarai.api.shared.schemas import StrictModel, matches_schema
+from depositarai.api.shared.json_schema import matches_schema
+from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
