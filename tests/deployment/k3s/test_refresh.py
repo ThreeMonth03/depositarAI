@@ -306,6 +306,21 @@ class PromotionTests(unittest.TestCase):
         self.progress = refresh.refresh_status.Progress()
         self.save = Mock()
 
+    def test_retry_only_the_final_write(self):
+        self.save.side_effect = [OSError, None]
+        refresh.promote(
+            self.cluster,
+            self.cfg,
+            self.state,
+            self.save,
+            self.cluster.service.return_value,
+            100,
+            self.progress,
+        )
+        self.assertEqual(2, self.save.call_count)
+        self.cluster.switch.assert_called_once()
+        self.assertEqual(self.pending, self.state["active"])
+
     def test_a_failed_commit_keeps_the_verified_route(self):
         self.save.side_effect = OSError
         with self.assertRaises(OSError):
@@ -319,6 +334,10 @@ class PromotionTests(unittest.TestCase):
                 self.progress,
             )
         self.assertEqual("commit", self.progress.stage)
+        self.assertEqual(2, self.save.call_count)
+        failure = refresh._failed(OSError(), self.progress.stage)
+        step = refresh.refresh_policy.next_step(failure)
+        self.assertIn("finish-an-interrupted-refresh", step["next_step"])
         self.assertEqual(
             [("old", "new")],
             [item.args[1:] for item in self.cluster.switch.call_args_list],

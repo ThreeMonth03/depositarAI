@@ -632,7 +632,10 @@ def promote(
         cluster.verify_route(candidate, state["service_uid"])
         progress.stage = "commit"
         state.update(active=state.pop("pending"), previous=active)
-        save()
+        try:
+            save()
+        except OSError:
+            save()
     except BaseException:
         # A failed directory sync can follow a successful journal rename.
         # Keep the verified route. The journal either names it as active

@@ -240,6 +240,7 @@ def exercise(operations: Operations):
             assert operations.failed
             if result.get("stage") == "commit":
                 assert site.routed != "seed"
+                assert "finish-an-interrupted-refresh" in result["next_step"]
             site.restart()
     finally:
         site.doCleanups()
