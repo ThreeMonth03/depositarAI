@@ -90,14 +90,19 @@ def check_site(file: Path, *, preview: bool):
     )
     if values["refresh"]["enabled"]:
         reader.limits(values["refresh"])
-    files, services = agents.read(values["agents"]["folder"], quiet=preview)
+    folder = values["agents"]["folder"]
+    if preview:
+        agents.warn_about_names(file.parent)
+        if folder and Path(folder) != file.parent:
+            agents.warn_about_names(Path(folder))
+    files, services, overrides = agents.read(folder, quiet=preview)
     made = _example(values, files, services)
     phases = _render_phases(values, made)
-    return values, files, services, phases
+    return values, files, services, phases, overrides
 
 
 def install(file: Path, support: Support):
-    values, files, services, _ = check_site(file, preview=False)
+    values, files, services, _, _ = check_site(file, preview=False)
     if models.ignores_summary(values["models"]):
         print(preview.IGNORED_SUMMARY)
     support.step = "install.prepare"
@@ -734,9 +739,10 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
             raise ReleaseError("helm template failed")
         if options.check:
             with redirect_stdout(sys.stderr):
-                values, _, _, rows = check_site(file, preview=True)
+                values, _, _, rows, overrides = check_site(file, preview=True)
                 paragraph = preview.describe(
                     rows[-1],
+                    overrides=overrides,
                     refresh=values["refresh"]["enabled"],
                     ignored_summary=models.ignores_summary(values["models"]),
                 )

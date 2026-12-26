@@ -47,7 +47,11 @@ def _questions(
 
 
 def describe(
-    rows: Sequence[Mapping[str, Any]], *, refresh: bool, ignored_summary: bool
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    overrides: set[str],
+    refresh: bool,
+    ignored_summary: bool,
 ):
     """Use the final render for the site and the host's choice of timers."""
     deployments = _deployments(rows)
@@ -86,6 +90,14 @@ def describe(
     logs = "logs"
     if not RecordSettings.from_environment(web).monitoring:
         logs = "no logs"
+    lines.append(
+        "Lists: "
+        + ", ".join(
+            f"{name} ({'flow.yaml' if name in overrides else 'built-in'})"
+            for name in ("message", "literal", "summary")
+        )
+        + "."
+    )
     lines += [
         f'"Data and privacy" says that monitoring keeps {logs}.',
         "",

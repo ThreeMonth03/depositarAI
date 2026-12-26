@@ -5,23 +5,41 @@ import re
 import stat
 import subprocess
 import sys
+from difflib import get_close_matches
 from pathlib import Path
 
 from depositarai.operations.deployment.install import inputs
 from depositarai.operations.deployment.release.commands import _require
 
 SETTINGS = "extensions.yaml"
+FLOW = "flow.yaml"
 # Kubernetes takes 1 MiB, and base64 makes the files a third larger.
 MAX_BYTES = 500_000
 
 
+def warn_about_names(folder: Path):
+    """Warn about likely spelling mistakes, leaving other files alone."""
+    for path in sorted(folder.iterdir()):
+        name = path.name
+        if name in (SETTINGS, FLOW) or not path.is_file():
+            continue
+        if path.suffix.lower() not in (".yaml", ".yml"):
+            continue
+        match = get_close_matches(name.lower(), (SETTINGS, FLOW), 1, 0.85)
+        if match:
+            print(
+                f"Warning: {name} is unused. Did you mean {match[0]}?",
+                file=sys.stderr,
+            )
+
+
 def read(folder: str | Path | None, *, quiet: bool = False):
-    """Return the Secret with the files, and each service that gets data.
+    """Return the Secret, the services and the lists supplied by the site.
 
     :raises ValueError: if a mistake would stop the search API later
     """
     if not folder:
-        return {}, {}
+        return {}, {}, set()
     # `install --help` works without the tools of the release.
     import yaml
 
@@ -67,4 +85,5 @@ def read(folder: str | Path | None, *, quiet: bool = False):
         }
         for name, service in settings.get("services", {}).items()
     }
-    return {"agents": inputs.secret("agents", files)}, services
+    overrides = set(yaml.safe_load(files[FLOW])) if FLOW in files else set()
+    return {"agents": inputs.secret("agents", files)}, services, overrides
