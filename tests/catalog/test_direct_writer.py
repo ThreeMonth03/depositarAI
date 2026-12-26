@@ -508,6 +508,40 @@ class ContractTests(unittest.TestCase):
                 ):
                     writer._index(client, index, "a" * 64)
 
+    def test_bulk_errors_require_a_complete_ordered_reply(self):
+        client = Mock()
+        ids = ["one", "two"]
+        items = [
+            {
+                "create": {
+                    "_index": "index",
+                    "_id": key,
+                    "status": 400,
+                    "error": {"type": "private text"},
+                }
+            }
+            for key in ids
+        ]
+        for invalid in (items[:1], items[::-1]):
+            client.request.return_value = (
+                200,
+                {"errors": True, "items": invalid},
+            )
+            with self.assertRaises(CatalogBuildError) as caught:
+                writer._bulk(client, "index", ids, bytearray())
+            self.assertFalse(hasattr(caught.exception, "failures"))
+        client.request.return_value = (200, {"errors": True, "items": items})
+        with self.assertRaises(CatalogBuildError) as caught:
+            writer._bulk(client, "index", ids, bytearray())
+        self.assertNotIn("private text", str(vars(caught.exception)))
+        self.assertEqual(
+            [
+                {"dataset_id": key, "status": 400, "type": "unknown"}
+                for key in ids
+            ],
+            caught.exception.failures,
+        )
+
     def test_index_write_rejects_missing_response_items(self):
         client = Mock()
         client.request.return_value = (200, {"errors": False})

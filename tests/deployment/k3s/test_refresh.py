@@ -2233,6 +2233,45 @@ class RefreshTests(RefreshFixture):
             len(self.rows) - 1, self.state()["active"]["documents"]
         )
 
+    def test_bulk_failure_details_stay_in_the_private_run_report(self):
+        original = ShadowIndex.bulk
+        failed = []
+
+        def reject(index, payload):
+            _, response = original(index, payload)
+            item = response["items"][-1]["create"]
+            item.update(
+                status=400,
+                error={
+                    "type": "mapper_parsing_exception",
+                    "reason": "private text",
+                },
+            )
+            del item["result"]
+            failed.append(item["_id"])
+            return 200, {**response, "errors": True}
+
+        self.set_window()
+        with patch.object(ShadowIndex, "bulk", reject):
+            code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((1, "failed"), (code, result["status"]))
+        self.assertEqual("stage_candidate", result["stage"])
+        self.assertEqual(
+            [
+                {
+                    "dataset_id": failed[0],
+                    "status": 400,
+                    "type": "mapper_parsing_exception",
+                }
+            ],
+            result["bulk_failures"],
+        )
+        self.assertNotIn("private text", json.dumps(result))
+        public = (self.root / "last-run.json").read_text()
+        self.assertNotIn("bulk_failures", public)
+        self.assertNotIn(failed[0], public)
+        self.assertFalse(self.patches)
+
     def test_write_block_readback_refusal_keeps_candidate_unrouted(self):
         self.block_candidate_writes = False
         self.set_window()

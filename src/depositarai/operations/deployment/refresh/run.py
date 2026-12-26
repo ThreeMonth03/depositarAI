@@ -11,7 +11,10 @@ from typing import Any
 
 from depositarai import private_io
 from depositarai.operations import refresh_policy
-from depositarai.operations.catalog.errors import CatalogBuildError
+from depositarai.operations.catalog.errors import (
+    BulkWriteError,
+    CatalogBuildError,
+)
 from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.release import capacity
 from depositarai.operations.documents.pending_extraction import (
@@ -280,6 +283,8 @@ def _failed(error: Exception, stage: str, *, restore: bool = False):
         result["file_limit"] = error.field
     if isinstance(error, (CatalogBuildError, RefreshStateError)):
         result["error_code"] = str(error)
+    if isinstance(error, BulkWriteError):
+        result["bulk_failures"] = error.failures
     if isinstance(error, APIStatusError):
         result["http_status"] = error.http_status
     if subcommand := getattr(error, "kubectl_subcommand", None):
