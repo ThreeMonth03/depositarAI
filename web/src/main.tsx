@@ -16,6 +16,7 @@ import { AgentChoice, useAgentTitle } from "./agents";
 import type { Access } from "./api/endpoints";
 import { followVisualViewport } from "./composer-viewport";
 import { HelpNote, helpPlace } from "./crisis-lines";
+import { isEnter } from "./enter-key";
 import { featuresOf } from "./features";
 import { examplesFor, localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/link";
@@ -122,12 +123,7 @@ function SearchComposer({
             setText(event.currentTarget.value);
           }}
           onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing &&
-              event.keyCode !== 229
-            ) {
+            if (isEnter(event) && !event.shiftKey) {
               event.preventDefault();
               if (!composing && canSubmit)
                 event.currentTarget.form?.requestSubmit();

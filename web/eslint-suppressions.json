@@ -45,6 +45,14 @@
       "count": 1
     }
   },
+  "src/enter-key.ts": {
+    "@typescript-eslint/no-deprecated": {
+      "count": 1
+    },
+    "sonarjs/deprecation": {
+      "count": 1
+    }
+  },
   "src/locale-en.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
@@ -67,13 +75,7 @@
     }
   },
   "src/main.tsx": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
     "jsx-a11y-x/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "sonarjs/deprecation": {
       "count": 1
     }
   },

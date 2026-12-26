@@ -2,6 +2,7 @@ import leafletLicense from "leaflet/LICENSE?url&no-inline";
 import type { ComponentProps } from "react";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 
+import { isEnter } from "./enter-key";
 import { localize, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
 import {
@@ -155,7 +156,7 @@ function CoordinateForm({
         }
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+        if (isEnter(event) && event.target instanceof HTMLInputElement) {
           event.preventDefault();
           preview();
         }

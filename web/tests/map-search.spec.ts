@@ -522,9 +522,13 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   }))
     await panel(page).getByRole("spinbutton", { name }).fill(value);
   const preview = panel(page).getByRole("button", { name: "預覽座標" });
-  await panel(page)
-    .getByRole("spinbutton", { name: "北界緯度" })
-    .press("Enter");
+  const north = panel(page).getByRole("spinbutton", { name: "北界緯度" });
+  await north.focus();
+  for (const event of [{ isComposing: true }, { keyCode: 229 }]) {
+    await north.dispatchEvent("keydown", { key: "Enter", ...event });
+    await expect(north).toBeFocused();
+  }
+  await north.press("Enter");
   const west = panel(page).getByRole("spinbutton", { name: "西界經度" });
   const south = panel(page).getByRole("spinbutton", { name: "南界緯度" });
   await expect(west).toBeFocused();
