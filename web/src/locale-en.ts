@@ -447,8 +447,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   matchingDatasets: (count: number) =>
     `${String(count)} ${count === 1 ? "dataset" : "datasets"}`,
   matchingWithout: (label: string, count: number, topic: string) =>
-    `Remove “${label}”: ${String(count)} ` +
-    `${count === 1 ? "dataset matches" : "datasets match"} “${topic}”`,
+    `Remove “${label}”: then ${String(count)} ` +
+    `${count === 1 ? "dataset mentions" : "datasets mention"} “${topic}”`,
   withoutFilter: (label: string, count: number, topic: string) =>
     `Remove “${label}”: ${String(count)} more ` +
     `${count === 1 ? "dataset" : "datasets"} for “${topic}” may fit`,

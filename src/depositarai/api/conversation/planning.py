@@ -362,9 +362,9 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
 
 
 _REFUSAL = (
-    "我無法依「{}」統計資料集。你可以開新搜尋，重新指定主題和篩選條件。",
-    "I can’t count datasets with “{}”. Start a new search and specify "
-    "the topic and filters again.",
+    "我無法依「{}」計算有幾筆資料集。請開始新的搜尋，重新說明主題和條件。",
+    "I can’t count datasets by “{}”. Please start a new search and give "
+    "the topic and the filters again.",
 )
 
 

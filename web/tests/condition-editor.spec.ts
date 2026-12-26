@@ -162,11 +162,11 @@ test("the suggested removal uses the current chip ID on Enter", async ({
     ),
   ).toBe(true);
   await expect(buttons).toHaveText([
-    "移除「CSV」：有 6 筆「颱風」資料集符合",
-    "移除「2090 年」：有 2 筆「颱風」資料集符合",
+    "移除「CSV」後，有 6 筆資料集提到「颱風」",
+    "移除「2090 年」後，有 2 筆資料集提到「颱風」",
   ]);
   const remove = relax(page).getByRole("button", {
-    name: "移除「CSV」：有 6 筆「颱風」資料集符合",
+    name: "移除「CSV」後，有 6 筆資料集提到「颱風」",
   });
   await expect(remove).toBeEnabled();
   const link = relax(page).getByRole("link", { name: "颱風觀測" });

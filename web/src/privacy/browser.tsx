@@ -22,9 +22,9 @@ export const searchStorage = {
   en:
     "When you send a question, the tab saves the key to your search and " +
     "the time when it ends, together with the request IDs, the version of " +
-    "the search and the result limit. Reloading the page stops a search " +
-    "that is still running. The tab can retrieve results the site has " +
-    "already saved. When you leave or reload the search " +
+    "the search and the result limit. If you reload the page, the site " +
+    "stops a search that is still running. If it has already saved the " +
+    "results, the tab can get them. When you leave or reload the search " +
     "page, or switch away from it, the tab also saves the key and the time.",
 };
 
