@@ -49,7 +49,7 @@ export function CopyLink({
   question,
   current,
 }: {
-  question: string;
+  question?: string;
   current?: TurnResult;
 }) {
   const m = useMessages();
@@ -73,13 +73,15 @@ export function CopyLink({
 
   return (
     <div className="copy-link">
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => void copy(question)}
-      >
-        {m.copyLink}
-      </button>
+      {question && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => void copy(question)}
+        >
+          {m.copyLink}
+        </button>
+      )}
       {current && (
         <button
           type="button"

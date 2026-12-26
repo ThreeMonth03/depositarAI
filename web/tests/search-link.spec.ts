@@ -81,7 +81,9 @@ for (const language of ["zh-TW", "en"] as const)
       await expect(page.locator(".message.user")).toHaveCount(2);
       const button = page.getByRole("button", { name: copy, exact: true });
       await expect(button).toHaveCount(1);
-      const status = page.locator('.copy-link [aria-live="polite"]');
+      const status = page.locator(
+        '.message.user .copy-link [aria-live="polite"]',
+      );
       await expect(status).toBeEmpty();
       const region = await status.elementHandle();
       await button.click();
@@ -197,7 +199,7 @@ test("a filter the question cannot carry is named before copying", async ({
   await page.goto("/?lang=en");
   await search(page, "en", "rain");
   await page.getByRole("button", { name: "Copy current search" }).click();
-  await expect(page.locator(".copy-link")).toContainText(
+  await expect(page.locator(".copy-preview")).toContainText(
     /This question leaves out .*Example/,
   );
 });

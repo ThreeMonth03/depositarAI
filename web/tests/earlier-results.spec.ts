@@ -5,6 +5,7 @@ import { anonymousAccess } from "./access-fixture";
 import {
   advance,
   fixture,
+  reply,
   results,
   sampleCards,
   search,
@@ -285,6 +286,28 @@ test("a failed question after reload does not announce missing cards", async ({
     "We couldn’t complete your search.",
   );
   await expect(page.locator(".result-card")).toHaveCount(0);
+});
+
+test("a new result after reload offers just the current search", async ({
+  page,
+}) => {
+  await earlier(page);
+  await page.reload();
+  await expect(action(page, 2)).toBeVisible();
+  await page.route("**/api/turn", (route) => reply(route));
+  await search(page, "Only CSV");
+  const current = page.getByRole("button", { name: "Copy current search" });
+  await expect(current).toHaveCount(1);
+  await expect(
+    page.locator(".message.assistant").last().getByRole("button", {
+      name: "Copy current search",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Copy link", exact: true }),
+  ).toHaveCount(0);
+  await current.click();
+  await expect(page.locator(".copy-preview")).toContainText("CSV");
 });
 
 test("reload uses the server’s searches and a reset clears them", async ({

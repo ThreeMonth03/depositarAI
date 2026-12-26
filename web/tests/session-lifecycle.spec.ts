@@ -716,7 +716,9 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await expect(announcement).toHaveText("「最近」指多久？ 新條件尚未套用。");
   // The copy button has its own empty region beside the turn announcement.
   await expect(page.locator("[aria-live], [role='status']")).toHaveCount(2);
-  await expect(page.locator(".copy-link [aria-live]")).toBeEmpty();
+  await expect(
+    page.locator(".message.user .copy-link [aria-live]"),
+  ).toBeEmpty();
   await expect(page.getByRole("status")).toHaveCount(0);
 
   await expect(

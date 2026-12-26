@@ -28,22 +28,17 @@ function copyControls(
   { messages, latest, latestResult }: TranscriptProps["turns"],
   helpReply?: SearchMessage,
 ) {
-  if (source !== messages[0] || source.role !== "user") return null;
-  if (bringsHelp(source, messages[1])) return null;
-  const current =
-    helpReply || inDistress(latest?.result) ? undefined : latestResult;
-  return (
-    <CopyLink
-      key={current?.id}
-      question={source.text}
-      current={shareableState(current)}
-    />
-  );
+  const first = messages[0];
+  if (first.role === "user" && bringsHelp(first, messages[1])) return null;
+  if (source === first && source.role === "user")
+    return <CopyLink question={source.text} />;
+  if (source !== latestResult || helpReply || inDistress(latest?.result))
+    return null;
+  return currentLink(source.result);
 }
 
-function shareableState(source?: SearchMessage) {
-  const result = source?.result;
-  return result?.status === "ok" ? result : undefined;
+function currentLink(result: SearchMessage["result"]) {
+  return result?.status === "ok" ? <CopyLink current={result} /> : null;
 }
 
 function shortQuery(text: string): string {
