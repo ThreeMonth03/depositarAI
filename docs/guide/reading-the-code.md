@@ -263,6 +263,18 @@ the name to find the other side:
 | `retrieve` | OpenSearch and the embedding model | `retrieve` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |
 
+### A new dataset overnight
+
+The [timer] starts the [service], which runs `k3s-refresh`. Follow one new dataset
+on a night when the catalog passes the checks.
+
+| What happens | Function | File |
+| --- | --- | --- |
+| The command starts one refresh | `main`, `run`, `_night`, `refresh_once` | [refresh run.py] |
+| The site fetches the descriptions and checks the changes | `prepare`, `prepare_catalog`, `sync` | [prepare.py], [sync.py] |
+| The new dataset goes into a separate index | `build_candidate`, `stage`, `build`, `write_documents` | [candidate.py], [build_index.py], [writer.py] |
+| After the new API passes its checks, searches move to it | `promote`, `Cluster.switch` | [promotion.py], [cluster.py] |
+
 ## Why did a search go wrong?
 
 Find what you see on the page, and start with the function beside it. The tests
@@ -416,6 +428,16 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [cards.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/cards.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
 [index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
+[timer]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.timer
+[service]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.service.example
+[refresh run.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/run.py
+[prepare.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/prepare.py
+[sync.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/metadata_sync/sync.py
+[candidate.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/candidate.py
+[build_index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/build_index.py
+[writer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/catalog/writer.py
+[promotion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/promotion.py
+[cluster.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/refresh/cluster.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
 [gateway_config.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/gateway_config.py
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
