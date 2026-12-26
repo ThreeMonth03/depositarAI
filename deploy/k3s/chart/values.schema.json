@@ -326,6 +326,14 @@
       "type": "string",
       "pattern": "^(development|[0-9a-f]{40})$"
     },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 40},
+        "description": {"type": ["string", "object"]}
+      }
+    },
     "site": {
       "anyOf": [
         {"type": ["string", "null"]},

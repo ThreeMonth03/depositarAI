@@ -2,13 +2,12 @@
 
 This page is for you if your site should search your own CKAN catalog. Without a setting, it
 searches data.depositar.io. For another catalog, write its address and the names of its fields into
-the part `site` of your [settings](install.md#write-the-settings). Only `title` can be left out:
+the part `site` of your [settings](install.md#write-the-settings). Set the name of the search under `page` instead.
 
 ```yaml
 site:
   address: https://ckan.example.org/data
   name: {zh: 開放資料, en: Open Data}
-  title: Open Data Search
   filter: "organization:parks"
   types: [info]
   fields: {keywords: keywords.en, start_time: coverage_start}
@@ -18,14 +17,24 @@ site:
 | --- | --- |
 | `address` | Everything before `/dataset/` in the site's links. Only `https` with a host name, and a path if the site has one |
 | `name` | The name of the catalog on the Chinese and the English page, for example in **Explore Open Data**. Texts for the models use the English one. If your catalog has only one name, write it twice |
-| `title` | The name of the search itself, with at most 40 characters. Visitors read it at the top of each page and in the tab of the browser. Left out: `depositar AI` |
 | `filter` | A CKAN filter with one field and one value, for a part of the site. `""` takes everything. A larger site than 10,000 datasets [needs one](#the-size-of-your-site) |
 | `types` | Other values of the site's `type` field that count as a dataset, besides `dataset` itself. `[]` for none |
 | `fields` | Our field, and the path to the site's field with the same meaning, or a list of such paths. A path can go through objects, lists and `extras` |
 
 If a key is wrong, `install` stops before it changes anything. The message names the
 key and what it should be. After a change of these keys, [make the catalog
-anew](update-the-site.md#make-the-catalog-anew). Only another `title` doesn't need that.
+anew](update-the-site.md#make-the-catalog-anew). Changes under `page` need only a release.
+
+```yaml
+page:
+  title: Library Search
+  description: {zh: 搜尋圖書館的研究資料, en: Find library research data}
+```
+
+The title takes up to 40 characters. Without it, the search takes the English name of the catalog.
+The description takes up to 300 characters per language, or one string for both. For an office
+VM, render its listener again with `render-vm --site site.yaml` and the usual options.
+Until March 31, 2027, the old `site.title` still works.
 
 The nightly refresh and the hourly check for withdrawn datasets use the same keys.
 
@@ -144,11 +153,7 @@ export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
 
 - Places are known only for Taiwan, and the example searches on the home page
   are written for depositar.
-- The page is built for depositar, so visitors of another site see this name and
-  `depositar AI` for a moment while the page loads. **Help** also shows the AI
-  summary and the catalog file for this moment, if the site has none.
-- Three things keep the name `depositar AI`, also with a `title`: the preview of a
-  link in a chat, the page for a wrong address, and the page during maintenance.
+- While the page loads, **Help** may show the AI summary and catalog file if the site has none.
 - Dataset IDs must be in lower case, as CKAN itself creates them. The product
   asks for a dataset by its ID in lower case, so other IDs aren't supported.
 - A named field takes the place of a field that the site itself calls the same, also in the file at

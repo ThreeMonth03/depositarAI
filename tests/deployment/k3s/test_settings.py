@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from depositarai.operations import cli
+from depositarai.operations.deployment import office_proxy_config
 from depositarai.operations.deployment.public_entry import mode
 from depositarai.operations.deployment.release import (
     commands as release_commands,
@@ -197,6 +198,48 @@ def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
     assert "entryPolicy.tightened_quotas" in output
 
 
+def test_the_first_html_and_outages_name_the_same_search(site, capsys):
+    title = """圖書館 & "' <b> $host \\ @@HOST@@"""
+    description = {"zh": "找 <資料>", "en": "Find & read"}
+    page = {"title": title, "description": description}
+    items, names, _ = site[0](capsys, page=page)
+    vm = office_proxy_config.render_vm(
+        "https://search.example.org",
+        "origin.example.org",
+        "192.0.2.1",
+        443,
+        client_cidrs=["192.0.2.1/32"],
+        title=title,
+    )
+    items["vm"] = {"data": {"nginx": vm.decode()}}
+    for name in items:
+        if name.startswith(("sessions-", "office-")):
+            continue
+        text = "".join(items[name]["data"].values())
+        assert "depositar AI" not in text or name.startswith("gateway-")
+        assert "圖書館 &amp;" in text
+        assert "&#36;host" in text and "&#92;" in text
+        assert "&lt;b&gt;" in text
+        if name.startswith("gateway-"):
+            assert "找 &lt;資料&gt;" in text
+            assert "Find &amp; read" in text
+        else:
+            count = 8 if name.startswith("entry-") else 4
+            assert text.count("圖書館 &amp;") == count
+    assert site[0](capsys, page=page)[1] == names
+
+
+def test_the_old_title_moves_to_page(tmp_path, capsys):
+    given = tmp_path / "site.yaml"
+    given.write_text("site: {title: Library}\n")
+    normalized = settings._release_values("site", tmp_path, ["-f", given])
+    assert normalized["page"] == {"title": "Library"}
+    assert "title" not in normalized["site"]
+    given.write_text("site: {title: Library}\npage: {title: Other}\n")
+    with pytest.raises(ValueError, match="site.title and page.title disagree"):
+        settings.site_overrides("site", ["-f", given], install=True)
+
+
 def test_a_release_names_the_settings_after_their_content(site, capsys):
     render, reads = site
     items, values, _ = render(capsys)
@@ -265,6 +308,19 @@ def test_the_check_without_visitors_needs_the_whole_entry(site, capsys):
     office = VALUES["entry"]["proxy"] | {"enabled": False, "precheck": True}
     entry = VALUES["entry"] | {"proxy": office}
     assert site[0](capsys, entry=entry)[:2] == open_to_all[:2]
+
+
+def test_a_private_release_replaces_its_own_old_gateway(site, capsys):
+    inputs = {"entryTLS": "entry-tls"}
+    old = site[0](capsys, inputs=inputs, entry={})[1]["inputs"]
+    items, values, _ = site[0](
+        capsys, inputs=inputs | old, entry={}, page={"title": "Library"}
+    )
+    changed = old | values["inputs"]
+    assert changed["gatewaySettings"] != old["gatewaySettings"]
+    assert changed["sessionsSettings"] == old["sessionsSettings"]
+    gateway = items[changed["gatewaySettings"]]["data"]
+    assert "Library" in gateway["active.conf"]
 
 
 def test_named_settings_of_a_site_without_visitors_stay(site, capsys):

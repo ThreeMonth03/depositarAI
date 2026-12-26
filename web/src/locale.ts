@@ -12,14 +12,23 @@ const listeners = new Set<() => void>();
 let englishCatalog: Promise<typeof zhTW> | undefined;
 let locale: Locale = "zh-TW";
 let catalog = zhTW;
-// The build knows our own site, so the page never waits for its name.
-let site = startSite;
-let messages = catalog(site.name.zh, site.title);
+// The gateway supplies the catalog before any request to the website.
+const initial = globalThis.document?.querySelector<HTMLMetaElement>(
+  'meta[name="site"]',
+);
+const page: Partial<PublicSite> & {
+  description?: { zh: string; en: string };
+} = initial ? JSON.parse(initial.content) : {};
+let site = { ...startSite, ...page };
+let messages: Messages;
+show(locale, catalog);
 
 function show(next: Locale, texts: typeof zhTW) {
   locale = next;
   catalog = texts;
-  messages = catalog(site.name[next === "en" ? "en" : "zh"], site.title);
+  const language = next === "en" ? "en" : "zh";
+  messages = catalog(site.name[language], site.title);
+  if (page.description) messages.siteDescription = page.description[language];
 }
 
 export function loadEnglish() {

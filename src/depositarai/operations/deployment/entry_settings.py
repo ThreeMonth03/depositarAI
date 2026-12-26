@@ -30,6 +30,7 @@ class K3sEntryPolicy:
     quotas: EntryQuotas = EntryQuotas()
     abuse_allowlist: tuple[str, ...] = ()
     observability_access: bool = False
+    title: str = "depositar AI"
 
 
 def _replace(text: str, old: str, new: str):
@@ -110,6 +111,7 @@ def _entry_settings(
             mode_enabled=True,
             mtls_gateway=LOOPBACK,
             dns_resolver=dns,
+            title=policy.title,
         )
     )
     audit_peers = "".join(f"        {cidr} 1;\n" for cidr in internal_cidrs)

@@ -402,7 +402,6 @@ def machine(file, tmp_path):
     lingers = tmp_path / pwd.getpwuid(os.getuid()).pw_name
     lingers.touch()
     site = yaml.safe_load(file.read_text())["site"]
-    del site["title"]
     site = compact_json(site).decode()
     # Some systems let the group change every new file.
     before = os.umask(0o002)
@@ -1629,7 +1628,7 @@ def test_another_site_starts_the_program_again(machine, file):
         site = json.loads(os.environ["DEPOSITAR_SITE"])
     given = yaml.safe_load(file.read_text())["site"]
     # The catalog stays the same under another title, so nobody needs it here.
-    assert given == {**site, "title": given["title"]}
+    assert given == site
     [(program, words)] = [call.args for call in again.call_args_list]
     assert (program, words) == (sys.executable, [program, *sys.orig_argv[1:]])
     assert not machine.releases

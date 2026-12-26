@@ -84,6 +84,8 @@ monitoringKeepsLogs: true
 # Another CKAN site, with the names of docs/guide/operations/another-ckan-site.md,
 # or its file: --set-file site=site.json. If it is empty, the images use depositar.
 site:
+# The name of the search and its description in the browser and shared links.
+page: {}
 # make release sets the published digest of each image that we build.
 # Pin images.office-origin separately so edge releases leave its listener up.
 images: {}

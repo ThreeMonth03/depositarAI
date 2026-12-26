@@ -91,7 +91,7 @@ class SiteFileTests(unittest.TestCase):
                     "site": {
                         "address": OTHER["address"],
                         "name": OTHER["name"],
-                        "title": "depositar AI",
+                        "title": "Open Data",
                     }
                 },
                 "download": [

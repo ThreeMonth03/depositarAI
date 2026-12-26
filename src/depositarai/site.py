@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -153,6 +153,12 @@ def _match(values: Iterable[Any], pattern: str) -> bool:
     )
 
 
+def page_title(value: Any) -> str:
+    if not _match([value], r"\S(?:.{0,38}\S)?"):
+        raise SiteError(f"page.title: expected {_EXPECTED['title']}")
+    return value
+
+
 def read_site(raw: bytes) -> Site:
     """Read a site file, and name each key and value that isn't right.
 
@@ -165,6 +171,7 @@ def read_site(raw: bytes) -> Site:
             raise ValueError("expected a JSON object")
         if unknown := given.keys() - _EXPECTED.keys():
             raise ValueError(f"unknown key {min(unknown)!r:.42}")
+        # Remove after 2027-03-31: earlier site files carry the title.
         site = Site(**given)
         table = site.fields if isinstance(site.fields, dict) else {}
         good = {
@@ -193,13 +200,19 @@ def read_site(raw: bytes) -> Site:
             raise ValueError("; ".join(wrong))
     except (ValueError, TypeError) as error:
         raise SiteError(f"site file: {error}") from None
+    if "title" not in given and site.address != DEFAULT_ADDRESS:
+        return replace(site, title=site.name["en"])
     return site
 
 
 # The page is built with this address and these names.
-BUILT_IN = read_site(Path(__file__).with_name("site.json").read_bytes())
+_default = Path(__file__).with_name("site.json").read_bytes()
+DEFAULT_ADDRESS = strict_json(_default)["address"]
+BUILT_IN = read_site(_default)
 _given = os.environ.get("DEPOSITAR_SITE")
 SITE = read_site(_given.encode()) if _given else BUILT_IN
+if _title := os.environ.get("DEPOSITAR_PAGE_TITLE"):
+    SITE = replace(SITE, title=page_title(_title))
 # What the page has to know, if the website runs with another site.
 PUBLIC = (
     {}

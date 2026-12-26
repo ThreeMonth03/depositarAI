@@ -7,7 +7,7 @@ here, [set the names](install.md#set-the-names).
 
 Change `~/my-site.yaml`, and [start `install` again](install.md#start-the-installation). It changes
 only what is different and keeps the catalog. The site doesn't answer for a minute. After a change
-under `site`, except of `title`, [make the catalog anew](#make-the-catalog-anew) yourself.
+under `site`, [make the catalog anew](#make-the-catalog-anew) yourself.
 
 ## Keep what runs now
 
@@ -101,7 +101,7 @@ python3 scripts/depositarai.py install ~/my-site.yaml
 
 ## Make the catalog anew
 
-You need this after a change under `site`, except of `title`, if the index is damaged, and if
+You need this after a change under `site`, if the index is damaged, and if
 [the refresh asks for it](nightly-refresh.md#when-the-index-must-be-built-again). These commands
 stop the refresh, remove the programs and the index, copy the metadata, and compute all vectors
 again. Nobody can search until they have ended. [Set the names](install.md#set-the-names) first:

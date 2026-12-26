@@ -95,6 +95,7 @@ def render_challenge_assets(
     observability_access: bool = False,
     mtls_gateway: str | None = None,
     dns_resolver: str | None = None,
+    title: str = "depositar AI",
 ):
     """Render Anubis and edge policy for the supplied ingress transport."""
     origin = urlsplit(public_origin)
@@ -128,6 +129,7 @@ def render_challenge_assets(
         "MODE_OPEN": MODE_OPEN_FILE if mode_enabled else "",
         "MAINTENANCE_CODE": MAINTENANCE_CODE,
         "MAINTENANCE_HTML": proxy_tls_config.status_page(
+            title=title,
             zh_title="搜尋服務維護中",
             en_title="Search is down for maintenance",
             zh_message="請稍後重新載入此頁。",
@@ -135,6 +137,7 @@ def render_challenge_assets(
             marker=MAINTENANCE_MARKER.decode("ascii"),
         ),
         "VERIFICATION_HTML": proxy_tls_config.status_page(
+            title=title,
             zh_title="目前無法驗證瀏覽器",
             en_title="We can’t verify your browser at the moment",
             zh_message="搜尋前必須先驗證瀏覽器，但驗證服務目前無法使用。"

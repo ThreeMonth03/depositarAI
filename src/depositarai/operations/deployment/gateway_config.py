@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import tls
+from depositarai.operations.deployment.proxy_tls_config import html_value
 from depositarai.operations.deployment.public_entry import redis_disk
 from depositarai.operations.deployment.public_entry.identity import (
     identity_lua,
@@ -23,6 +24,7 @@ from depositarai.operations.deployment.public_entry.quota import (
     render_refund,
 )
 from depositarai.operations.shared.paths import repository_root
+from depositarai.site import BUILT_IN
 
 from .public_entry.policy import EntryQuotas
 
@@ -54,6 +56,32 @@ def render_cluster_gateway(apisix_serial: str):
     return f"worker_shutdown_timeout {DRAIN_SECONDS}s;\n" + _gateway_config(
         "web:8000", private, public
     )
+
+
+def with_page(nginx: str, page: Mapping[str, Any]) -> str:
+    """Apply the same substitutions at both website listeners."""
+    if page == {
+        "title": BUILT_IN.title,
+        "name": BUILT_IN.name,
+        "address": BUILT_IN.address,
+    }:
+        return nginx
+    data = html_value(json.dumps(page, ensure_ascii=False))
+    filters = {
+        "<head>": f'<head><meta name="site" content="{data}">',
+        BUILT_IN.title: html_value(page["title"]),
+    }
+    if description := page.get("description"):
+        old = "從一句話開始，透過搜尋與追問探索資料集。"
+        filters[old] = html_value(description["zh"])
+    rules = "".join(
+        f"        sub_filter '{key}' '{value}';\n"
+        for key, value in filters.items()
+    )
+    for listener in ("website-private", "public-website"):
+        include = f"include /etc/nginx/{listener}.conf;"
+        nginx = nginx.replace(include, include + "\n" + rules)
+    return nginx
 
 
 def _mtls_gateway_server(listener: str, serial: str):

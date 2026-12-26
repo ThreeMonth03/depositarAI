@@ -49,6 +49,29 @@ test("the page names our site before the website answers", async ({ page }) => {
   }
 });
 
+test("the first HTML names the catalog before access", async ({ page }) => {
+  await page.route("**/api/access", () => {});
+  await page.route("**/?lang=en", async (route) => {
+    const response = await route.fetch();
+    const data = JSON.stringify({
+      ...site,
+      description: { zh: "搜尋資料", en: "Find data" },
+    }).replaceAll('"', "&quot;");
+    const body = (await response.text()).replace(
+      "<head>",
+      `<head><meta name="site" content="${data}">`,
+    );
+    await route.fulfill({ response, body });
+  });
+  await page.goto("/?lang=en");
+  await expect(page.locator(".home-title")).toHaveText(site.title!);
+  await expect(catalogLink(page)).toHaveAttribute("href", site.address);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    "content",
+    "Find data",
+  );
+});
+
 test("the page takes over another site that the website names", async ({
   page,
 }) => {

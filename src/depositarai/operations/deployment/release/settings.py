@@ -27,6 +27,7 @@ from typing import Any
 from depositarai.operations.deployment import (
     entry_settings,
     gateway_config,
+    page,
     proxy_tls_config,
     session_redis_config,
     tls,
@@ -43,6 +44,7 @@ from depositarai.operations.deployment.release.commands import (
 from depositarai.operations.deployment.release.retired_settings import migrate
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json, strict_json
+from depositarai.site import SiteError
 
 CHART = repository_root() / "deploy/k3s/chart"
 
@@ -187,7 +189,15 @@ def site_overrides(
             for path in paths
         ]
         raise ReleaseError("\n".join(lines))
+    _page(given)
     return given
+
+
+def _page(values: Mapping[str, Any]):
+    try:
+        return page.read_page(values)
+    except SiteError as error:
+        raise ReleaseError(str(error)) from None
 
 
 def require_refresh_user(folder: str | Path, values: Mapping[str, Any]):
@@ -293,6 +303,7 @@ def render(namespace: str, values: Mapping[str, Any]):
             entry_settings.K3sEntryPolicy(
                 values["entry"]["origin"],
                 Path(folder),
+                title=_page(values)["title"],
                 **validate_entry_policy(values["entryPolicy"]),
             ),
             dns_service_ip=dns,
@@ -388,19 +399,29 @@ def main(*arguments: str):
     namespace, folder, *options = arguments[pull_only:]
     show_images(folder)
     values = _release_values(namespace, folder, options)
+    public = _page(values)
     require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
     office = _proxy(values)
     inputs = values.get("inputs", {})
     if _uses_listener(office):
         files = render(namespace, values)
-    elif inputs.get("entryTLS") and not inputs.get("gatewaySettings"):
+    elif inputs.get("entryTLS") and (
+        not inputs.get("gatewaySettings")
+        or inputs["gatewaySettings"].startswith("gateway-settings-")
+    ):
         files = render_inner(namespace, inputs["entryTLS"])
+        if inputs.get("sessionsSettings"):
+            del files["sessions-settings"]
     else:
         if inputs.get("entrySettings") and not values.get("onlyIndex"):
             print("WARNING: Check the entry switch in your own entrySettings.")
         chosen.write_text("{}")
         return
+    gateway = files["gateway-settings"]
+    gateway["active.conf"] = gateway_config.with_page(
+        gateway["active.conf"], public
+    )
     installed = installed_inputs(folder) | inputs
     installed = {name: installed.get(key) for name, key in INPUTS.items()}
     installed[OFFICE] = office.get("settings")

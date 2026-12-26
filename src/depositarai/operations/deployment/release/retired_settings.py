@@ -9,6 +9,7 @@ from typing import Any
 from .commands import ReleaseError
 
 RENAMES = {
+    "site.title": "page.title",
     "monitoring": "monitoringKeepsLogs",
     "sourceLogExpiryReady": "logCleanupConfirmed",
     "cutover.publicOrigin": "entry.origin",
@@ -37,6 +38,8 @@ RENAMES = {
 
 def _parent(values: dict[str, Any], path: str, *, create: bool = False):
     *parts, key = path.split(".")
+    if path == "site.title" and not isinstance(values.get("site"), dict):
+        return {}, key
     for part in parts:
         values = (
             values.setdefault(part, {}) if create else values.get(part, {})

@@ -7,11 +7,15 @@
 site:
   address: https://ckan.example.org
   name: {zh: 開放資料, en: Open Data}
-  # The words at the top of the page. Left out: depositar AI.
-  title: Open Data Search
   filter: ""
   types: []
   fields: {}
+
+page:
+  # The name of the search, up to 40 characters. Left out: the catalog name.
+  title: Open Data Search
+  # For the browser and links you share. One string also works for both.
+  description: {zh: 搜尋開放資料, en: Find open data}
 
 # A folder on a disk of this machine, for all data and passwords of the site.
 # The command install doesn't start without it.

@@ -46,6 +46,7 @@ def render_vm(
     vm_bind_address: str | None = None,
     client_cidrs: Sequence[str] = (),
     hsts: bool = True,
+    title: str = "depositar AI",
 ):
     origin_address = tls.transport_address(transport, origin_address)
     authority_parts = tls.public_authority(public_origin)
@@ -68,6 +69,7 @@ def render_vm(
         VM_MAINTENANCE_HEADER=VM_MAINTENANCE_HEADER,
         VM_MAINTENANCE_CODE=policy.MAINTENANCE_CODE,
         VM_MAINTENANCE_HTML=tls.status_page(
+            title=title,
             zh_title="服務維護中",
             en_title="Service maintenance",
             zh_message="$vm_maintenance_zh",
@@ -75,6 +77,7 @@ def render_vm(
             marker=policy.MAINTENANCE_MARKER.decode("ascii"),
         ),
         VM_OUTAGE_HTML=tls.status_page(
+            title=title,
             zh_title="服務暫時無法使用",
             en_title="Service temporarily unavailable",
             zh_message="請稍後再試。",

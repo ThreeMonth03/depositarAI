@@ -8,6 +8,7 @@ web:
   env:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
     DEPOSITAR_SITE: '{{ include "shadow.site" . }}'
+    DEPOSITAR_PAGE_TITLE: '{{ .Values.page.title | default "" }}'
     WEB_ORIGIN: http://127.0.0.1:18083
     WEB_NATIVE_PUBLIC_ORIGIN: '{{ .Values.entry.origin }}'
     WEB_PROJECTED_NOTICE_ROOT: /run/site-notice

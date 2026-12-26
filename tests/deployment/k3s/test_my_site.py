@@ -171,6 +171,15 @@ class MySiteTests(unittest.TestCase):
                 self.assert_refused("site/fields/title", "--set-json", option)
         self.assert_refused("private", "--set-json", 'site.fields.private="a"')
 
+    def test_a_page_title_reaches_only_the_website(self):
+        first = containers(render("--set-string", "page.title=First"))
+        second = containers(render("--set-string", "page.title=Second"))
+        self.assertEqual(
+            {"web"}, {name for name in first if first[name] != second[name]}
+        )
+        web = environment(second["web"])
+        self.assertEqual(web["DEPOSITAR_PAGE_TITLE"], "Second")
+
     def test_only_the_website_needs_a_changed_title(self):
         site = {"address": "https://example.org", "title": "First"}
         for option in ("--set-literal", "--set-json"):
