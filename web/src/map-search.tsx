@@ -156,17 +156,20 @@ function CoordinateForm({
 
 export default function MapSearch({
   current,
+  removedBox,
   disabled,
   onSelect,
   onInvalidate,
 }: {
   current?: string;
+  removedBox?: string;
   disabled: boolean;
   onSelect: (area: string | undefined) => void;
   onInvalidate: () => void;
 }) {
   const m = useMessages();
   const [area, setArea] = useState(current);
+  const removingBox = !area && current?.startsWith("bbox:");
   const county = useRef<HTMLSelectElement>(null);
   const township =
     isMapArea(current) && current.startsWith("county:") ? current.slice(7) : "";
@@ -256,6 +259,18 @@ export default function MapSearch({
               ))}
             </select>
           </label>
+          {!current && removedBox && (
+            <button
+              type="button"
+              className="condition-action"
+              disabled={disabled || area === removedBox}
+              onClick={() => {
+                select(removedBox);
+              }}
+            >
+              {m.restoreArea}
+            </button>
+          )}
           <button
             type="button"
             className="condition-action"
@@ -267,7 +282,9 @@ export default function MapSearch({
             }}
             disabled={disabled || !area}
           >
-            {m.selectMapAreaClear}
+            {current?.startsWith("bbox:")
+              ? m.withoutArea
+              : m.selectMapAreaClear}
           </button>
         </div>
         <CoordinateForm
@@ -279,8 +296,9 @@ export default function MapSearch({
       </div>
       <div role="status">
         <span className="sr-only">{loadMessage}</span>
-        {(area || mode === "draw") && (
+        {(area || removingBox || mode === "draw") && (
           <div className="map-feedback">
+            {removingBox && m.withoutArea}
             {area && m.mapSelected(areaLabel(area, m) ?? "")}
             {area?.startsWith("bbox:") && (
               <span className="sr-only">

@@ -168,6 +168,7 @@ function ExportControls({
 }
 
 type ConditionEditor = {
+  removedBox?: string;
   state: SearchState;
   tools: EditorOptions;
   disabled: boolean;

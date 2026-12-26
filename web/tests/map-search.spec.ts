@@ -153,6 +153,60 @@ for (const state of ["complete", "interactive"])
     expect(errors).toEqual([]);
   });
 
+test("preview removing and restoring the same box before each search", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  await query(page, "地圖土壤樣本");
+  await area(page).click();
+  for (const [name, value] of Object.entries({
+    西界經度: "139.5",
+    南界緯度: "35.5",
+    東界經度: "140",
+    北界緯度: "36",
+  }))
+    await panel(page).getByRole("spinbutton", { name }).fill(value);
+  await panel(page).getByRole("button", { name: "預覽座標" }).click();
+  await apply(page).click();
+  await expect(latest(page).getByText(/框選範圍內/)).toBeVisible();
+  const requests: unknown[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/turn")
+      requests.push(request.postDataJSON());
+  });
+  await area(page).click();
+  await panel(page)
+    .getByRole("button", { name: "搜尋時不限制這個範圍" })
+    .click();
+  await expect(panel(page).getByRole("status")).toContainText(
+    "搜尋時不限制這個範圍",
+  );
+  await expect(map(page).locator(".map-selection")).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await apply(page).click();
+  await expect(
+    latest(page).getByRole("link", { name: "臺北土壤樣本" }),
+  ).toBeVisible();
+  expect(requests[0]).toMatchObject({
+    edit: { op: "remove", id: expect.any(String) },
+  });
+  await area(page).click();
+  await panel(page).getByRole("button", { name: "恢復範圍" }).press("Enter");
+  await expect(panel(page).getByRole("status")).toContainText("西界經度 139.5");
+  await expect(map(page).locator(".map-selection")).toBeVisible();
+  expect(requests).toHaveLength(1);
+  await apply(page).click();
+  await expect(latest(page).getByText(/框選範圍內/)).toBeVisible();
+  expect(requests[1]).toMatchObject({
+    edit: {
+      op: "add",
+      value: { group: "place", area: boxKey([139.5, 35.5, 140, 36]) },
+    },
+  });
+});
+
 test("drawing applies to the current result and keeps the two result groups", async ({
   page,
 }) => {

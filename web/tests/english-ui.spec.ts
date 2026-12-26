@@ -488,7 +488,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           .click();
         await expect(
           latest(page).getByRole("button", {
-            name: "Remove filter: Map selection",
+            name: "Edit filter: Map selection",
           }),
         ).toBeVisible();
         await expect(latest(page).getByText(/\d not clear/)).toBeVisible();

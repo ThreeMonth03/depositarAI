@@ -550,6 +550,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   areaFilter: "地區",
   mapLoading: "載入地圖…",
   selectMapAreaClear: "清除地區",
+  withoutArea: "搜尋時不限制這個範圍",
+  restoreArea: "恢復範圍",
   turnNewReply: "已有新的回覆。",
   askAgent: "或是詢問：",
   agentPlaceholder: (name: string) => `詢問「${name}」…`,

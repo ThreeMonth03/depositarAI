@@ -617,6 +617,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   areaFilter: "Area",
   mapLoading: "Loading map…",
   selectMapAreaClear: "Clear area",
+  withoutArea: "Search without this area",
+  restoreArea: "Restore area",
   turnNewReply: "A new reply is available.",
   askAgent: "Or ask:",
   agentPlaceholder: (name: string) => `Ask “${name}”…`,

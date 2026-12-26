@@ -363,8 +363,10 @@ export function ConditionToolbar({
   chips,
   topic,
   appliedCount,
+  removedBox,
   onEdit,
 }: ToolProps & {
+  removedBox?: string;
   chips: ConditionChip[];
   topic?: string | null;
   appliedCount: number;
@@ -533,9 +535,11 @@ export function ConditionToolbar({
           </span>
         )}
         {chips.map(({ group, label, descriptions, id: key }, index) => {
+          const box = group === "place" && state.place?.startsWith("bbox:");
           const editable =
             key &&
-            (group === "time" ||
+            (box ||
+              group === "time" ||
               group.startsWith("formats_") ||
               catalogField(group));
           return (
@@ -578,7 +582,7 @@ export function ConditionToolbar({
                     {description}
                   </span>
                 ))}
-                {key && (
+                {key && !box && (
                   <button
                     className="condition-remove"
                     type="button"
@@ -672,6 +676,7 @@ export function ConditionToolbar({
           {editor.group === "place" ? (
             <MapSearch
               current={state.place ?? undefined}
+              removedBox={removedBox}
               disabled={disabled}
               onInvalidate={() => {
                 setValue(null);

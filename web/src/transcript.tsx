@@ -341,6 +341,7 @@ export function Transcript({
             ? {
                 state,
                 tools,
+                removedBox: conditionTurn.removedBox,
                 disabled,
                 notice: conditionNotice,
                 onEdit: editCurrent,
