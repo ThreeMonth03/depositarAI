@@ -8,9 +8,10 @@ import subprocess
 import sys
 from contextlib import closing
 from email.message import Message
+from http.client import IncompleteRead
 from io import BytesIO
 from typing import Optional
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -212,6 +213,35 @@ def test_pages_and_replacement(catalog, tmp_path):
         search(cursor=cursor)
     with pytest.raises(ValueError, match="changed"):
         catalog["inspect_dataset"](ref=first["items"][0]["ref"])
+
+
+@pytest.mark.parametrize(
+    ("error", "hint"),
+    [
+        (IncompleteRead(b"partial"), "interrupted"),
+        (URLError("offline"), "connection"),
+        (None, "Newer"),
+    ],
+)
+def test_download_explains_the_failure(
+    catalog, monkeypatch, tmp_path, error, hint
+):
+    path = tmp_path / "catalog.sqlite"
+    old = path.read_bytes()
+    newer = tmp_path / "newer"
+    newer.write_bytes(old)
+    with closing(sqlite3.connect(newer)) as db, db:
+        db.execute("UPDATE site SET value=999 WHERE key='schema_version'")
+
+    def receive(request, timeout):
+        if error:
+            raise error
+        return BytesIO(gzip.compress(newer.read_bytes()))
+
+    monkeypatch.setattr(catalog["urllib"].request, "urlopen", receive)
+    with pytest.raises(ValueError, match=hint):
+        catalog["download"](SITE)
+    assert path.read_bytes() == old
 
 
 def test_download_is_atomic_and_conditional(catalog, monkeypatch, tmp_path):

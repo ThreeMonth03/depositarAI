@@ -13,8 +13,9 @@ import urllib.request
 import zlib
 from collections import Counter, defaultdict
 from contextlib import closing, suppress
+from http.client import HTTPException
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 DB = Path("catalog.sqlite")
@@ -59,6 +60,8 @@ def connect(path):
 def metadata(db):
     site = dict(db.execute("SELECT key, value FROM site"))
     version = site.get("schema_version", 1)
+    if isinstance(version, int) and version > 2:
+        raise ValueError("Newer catalog. Update the program.")
     if version not in (1, 2) or version == 2 and not site.get("snapshot_id"):
         raise ValueError(BROKEN)
     return site
@@ -114,6 +117,10 @@ def download(site):
                 f"Retry after {wait} (seconds or HTTP date)."
             ) from None
         raise ValueError("Check SITE and retry the download.") from None
+    except URLError:
+        raise ValueError("Check your connection and retry.") from None
+    except (HTTPException, ConnectionError, TimeoutError):
+        raise ValueError("Download interrupted. Retry.") from None
     except (OSError, EOFError, sqlite3.Error, zlib.error) as error:
         raise ValueError(BROKEN) from error
     return "Catalog downloaded."
