@@ -74,6 +74,7 @@ def _logo(filters: dict[str, str], url: str, size: int):
         f"        location = {path} {{\n"
         "            types {}\n"
         "            default_type image/png;\n"
+        "            disable_symlinks off;\n"
         "            alias /etc/nginx/k3s/logo.png;\n"
         "        }\n"
         for path in (url, "/favicon.ico")

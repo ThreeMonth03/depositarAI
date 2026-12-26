@@ -492,6 +492,7 @@ def test_a_logo_is_bound_to_its_bytes_and_the_gateway(site, capsys, folder):
         }
         text = gateway["data"]["active.conf"]
         assert "/favicon.ico" in text and "apple-touch-icon" in text
+        assert text.count("disable_symlinks off;") == 4
         assert f"/assets/site-{sha256(picture).hexdigest()[:8]}.png" in text
         assert f'content="{size}"' in text
     assert names[0] == names[2] != names[1]
