@@ -373,10 +373,25 @@ test("a failed access check keeps the search for retry", async ({ page }) => {
   expect(await handle(page)).toBeNull();
 });
 
+/** The fake clock hides how the page was opened, and so every reload. */
+async function installClock(page: Page, time: Date) {
+  await page.addInitScript(() => {
+    const opened = performance.getEntriesByType("navigation");
+    let clock = performance;
+    Object.defineProperty(window, "performance", {
+      get: () => clock,
+      set: (fake: Performance) => {
+        clock = Object.assign(fake, { getEntriesByType: () => opened });
+      },
+    });
+  });
+  await page.clock.install({ time });
+}
+
 const endings = ["expired", "empty", "abandon", "deadline", "identity"];
 for (const outcome of endings) {
   test(`a reload clears the handle on ${outcome}`, async ({ page }) => {
-    await page.clock.install({ time: new Date("2026-12-24T12:00:00Z") });
+    await installClock(page, new Date("2026-12-24T12:00:00Z"));
     await earlier(page);
     let reads = 0;
     await page.route("**/api/session", (route) => {
