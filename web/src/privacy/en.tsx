@@ -55,11 +55,12 @@ const records = (facts: Facts) => ({
     <>
       {account(facts)}
       {!facts.features.literal_search && maskedInShort(facts.keepsOriginals)}
-      <p>
-        While a search is active, the server also holds the original words of
-        your {facts.features.literal_search ? "search" : "question"}. They
-        expire after <Limit name="searchMinutes" />.
-      </p>
+      {!facts.features.literal_search && (
+        <p>
+          While a search is active, the server also holds the original words of
+          your question. They expire after <Limit name="searchMinutes" />.
+        </p>
+      )}
       {ofAgents.answers(facts)}
       {facts.features.literal_search ? (
         <p>
@@ -137,14 +138,21 @@ const deletion = (facts: Facts) => ({
       <DeletionOnRequest
         facts={facts}
         reason="Because the records contain no account and no IP address, we usually can’t confirm which of them are yours. For this reason, we don’t normally delete single records. "
-        request={(address) => (
-          <>
-            If your question contains something that identifies you, you can
-            write to {address} and ask us to delete it. Please give the words of
-            the question and the approximate time. We will tell you within 30
-            days whether we delete it.
-          </>
-        )}
+        request={(address) =>
+          facts.features.literal_search ? (
+            <>
+              To request deletion, write to {address} with the approximate time
+              and filters.
+            </>
+          ) : (
+            <>
+              If your question contains something that identifies you, you can
+              write to {address} and ask us to delete it. Please give the words
+              of the question and the approximate time. We will tell you within
+              30 days whether we delete it.
+            </>
+          )
+        }
       />
       {facts.features.sharing && (
         <p data-promise="shared-record-can-go">
@@ -560,7 +568,9 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
             ]),
             [
               "You open a result or give feedback",
-              "The time; whether you opened a result, rated the answer as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback",
+              features.literal_search
+                ? "Time, clicks, helpfulness, relevance, IDs, rank and previous feedback."
+                : "The time; whether you opened a result, rated the answer as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback",
             ],
           ]}
         />
@@ -607,14 +617,16 @@ const activeSearch = ({ features }: Facts) => ({
   heading: "The active search",
   content: (
     <>
-      <p>
-        The server holds your current filters, the results, its latest reply and
-        the original words of your latest search, so that you can
-        {features.literal_search ? " " : " go on asking and "}get your results
-        back after a lost connection.{" "}
-        {!features.literal_search &&
-          "If you ask about one dataset, it may hold that question too."}
-      </p>
+      {features.literal_search ? (
+        <p>The server keeps your topic, filters, results and latest reply.</p>
+      ) : (
+        <p>
+          The server holds your current filters, the results, its latest reply
+          and the original words of your latest search, so that you can go on
+          asking and get your results back after a lost connection. If you ask
+          about one dataset, it may hold that question too.
+        </p>
+      )}
       <p>
         So that you can return to earlier results, it also holds the topics
         {features.literal_search

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import type {
   PublicSession,
@@ -16,6 +17,23 @@ test("literal examples follow the catalog and its page settings", () => {
     expect(examplesFor(m, true)).toEqual([]);
     m.searchExamples = [{ label: "Tides", query: "Tides" }];
     expect(examplesFor(m, true)).toEqual(m.searchExamples);
+  } finally {
+    setSite(startSite);
+  }
+});
+
+test("literal help and recovery describe a search without follow-ups", () => {
+  try {
+    setSite(startSite, true);
+    const m = getMessages();
+    const sections = m.helpPage({ literal: true, usesTaiwan: true })[0]
+      .sections;
+    const help = sections.map(({ content }) => renderToStaticMarkup(content));
+    expect(help.join(" ")).toMatch(/map|地圖/);
+    expect(help.join(" ")).toContain(m.copyLink);
+    expect(
+      [m.resumedSearch, m.turnResultMissing, m.siteDescription].join(" "),
+    ).not.toMatch(/follow|asking|提問|追問/);
   } finally {
     setSite(startSite);
   }

@@ -13,6 +13,7 @@ import {
   isVerificationRequired,
   maintenanceMessage,
 } from "../api/errors";
+import { featuresOf } from "../features";
 import type { LocalizedText } from "../locale";
 import { setSite } from "../locale";
 import type { PendingQuery } from "./verification";
@@ -103,7 +104,7 @@ export function useAccess({
     requestAccess()
       .then((value) => {
         if (!isCurrent()) return;
-        setSite(value.site);
+        setSite(value.site, featuresOf(value.trace_policy).literal_search);
         const before = previous.current;
         if (
           before &&

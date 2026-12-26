@@ -628,6 +628,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   fillExample: (label: string) => `${label}: use this example`,
   literal: {
     label: "Search dataset titles and descriptions",
+    resumedSearch: "You can return to an earlier search.",
+    turnResultMissing: "Results unavailable. Search again.",
+    siteDescription: `Search ${site} datasets.`,
+    linkCopied: "Copied your search words.",
     examples: [{ label: "Water quality", query: "water quality" }],
   },
   searchExamples: [

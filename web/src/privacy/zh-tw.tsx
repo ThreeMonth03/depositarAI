@@ -57,12 +57,13 @@ const records = (facts: Facts) => ({
     <>
       {account(facts)}
       {!facts.features.literal_search && maskedInShort(facts.keepsOriginals)}
-      <p>
-        搜尋進行時，伺服器會另外暫存
-        {facts.features.literal_search ? "搜尋" : "提問"}的原文，
-        <Limit name="searchMinutes" />
-        後到期。
-      </p>
+      {!facts.features.literal_search && (
+        <p>
+          搜尋進行時，伺服器會另外暫存 提問的原文，
+          <Limit name="searchMinutes" />
+          後到期。
+        </p>
+      )}
       {ofAgents.answers(facts)}
       {facts.features.literal_search ? (
         <p>搜尋紀錄不會保存你輸入的搜尋詞，但可能包含你設定的條件。</p>
@@ -128,12 +129,17 @@ const deletion = (facts: Facts) => ({
       <DeletionOnRequest
         facts={facts}
         reason="由於紀錄不包含帳號或 IP 位址，我們通常無法確認哪些紀錄屬於你，因此一般不提供個別刪除。"
-        request={(address) => (
-          <>
-            如果你的提問包含可以辨識身分的內容，可以寄信到 {address}{" "}
-            申請刪除，並說明提問的內容和大約時間。我們會在 30 天內回覆是否刪除。
-          </>
-        )}
+        request={(address) =>
+          facts.features.literal_search ? (
+            <>如要申請刪除，請寄信到 {address}，提供大約時間和篩選條件。</>
+          ) : (
+            <>
+              如果你的提問包含可以辨識身分的內容，可以寄信到 {address}{" "}
+              申請刪除，並說明提問的內容和大約時間。我們會在 30
+              天內回覆是否刪除。
+            </>
+          )
+        }
       />
       {facts.features.sharing && (
         <p data-promise="shared-record-can-go">
@@ -494,7 +500,9 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
             ]),
             [
               "點選結果或給予回饋",
-              "時間；點選結果、評價回答是否有幫助，或標示結果不相關；請求、搜尋和回合的編號；資料集和排名；變更回饋時，原本的選項",
+              features.literal_search
+                ? "時間、點選紀錄、是否有幫助、相關性、編號、排名和先前的回饋。"
+                : "時間；點選結果、評價回答是否有幫助，或標示結果不相關；請求、搜尋和回合的編號；資料集和排名；變更回饋時，原本的選項",
             ],
           ]}
         />
@@ -537,12 +545,15 @@ const activeSearch = ({ features }: Facts) => ({
   heading: "進行中的搜尋",
   content: (
     <>
-      <p>
-        為了讓你{!features.literal_search && "繼續提問，並"}
-        在連線中斷後取回結果，伺服器會暫存目前的條件、結果和最近一次的回覆，以及最近一次搜尋的
-        {!features.literal_search && "提問"}原文。
-        {!features.literal_search && "詢問個別資料集時，也可能包括該次提問。"}
-      </p>
+      {features.literal_search ? (
+        <p>伺服器會暫存你的搜尋主題、條件、結果和最近一次回覆。</p>
+      ) : (
+        <p>
+          為了讓你繼續提問，並
+          在連線中斷後取回結果，伺服器會暫存目前的條件、結果和最近一次的回覆，以及最近一次搜尋的
+          提問原文。 詢問個別資料集時，也可能包括該次提問。
+        </p>
+      )}
       <p>
         為了讓你回到先前的結果，伺服器也會暫存最近幾次搜尋的主題、條件
         {!features.literal_search && "和譯文"}，最多五次。按「新搜尋」

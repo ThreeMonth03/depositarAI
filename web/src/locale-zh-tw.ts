@@ -562,6 +562,10 @@ const zhTW = (site: string, siteTitle: string) => ({
   fillExample: (label: string) => `${label}：填入搜尋範例`,
   literal: {
     label: "搜尋資料集的標題和說明",
+    resumedSearch: "你可以回到先前的搜尋。",
+    turnResultMissing: "無法取回結果，請重新搜尋。",
+    siteDescription: `搜尋 ${site} 的資料集。`,
+    linkCopied: "已複製你的搜尋詞。",
     examples: [{ label: "水質", query: "水質" }],
   },
   searchExamples: [

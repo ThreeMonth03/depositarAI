@@ -31,9 +31,8 @@ export const usage = (example?: string, literal?: boolean) => ({
       )}
       {literal ? (
         <p>
-          When you see the results, you can choose a year or a file format in
-          the filter bar. A new search starts over and clears the filters. This
-          site doesn’t translate your words and doesn’t answer questions.
+          Choose a period the data covers or draw an area on the map. This site
+          doesn’t translate your words and doesn’t answer questions.
         </p>
       ) : (
         <p>
@@ -177,7 +176,9 @@ export const results = (literal?: boolean) => ({
         collapsed results. “Cite” beside a dataset saves a file for programs
         that manage references, such as Zotero.
       </p>
-      {!literal && (
+      {literal ? (
+        <p>“Copy link” shares your search words only.</p>
+      ) : (
         <p>
           “Copy link” shares your first question. “Copy current search” turns
           your topic and filters into a new question. Check it before copying.

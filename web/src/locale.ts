@@ -73,13 +73,27 @@ function readLists(
 const page = readPage();
 let site = { ...startSite, ...page };
 let messages: Messages;
+let literalSearch = false;
 show(locale, catalog);
+
+function siteMessages(language: "en" | "zh") {
+  const m = catalog(site.name[language], site.title);
+  if (!literalSearch) return m;
+  const { resumedSearch, turnResultMissing, siteDescription, linkCopied } =
+    m.literal;
+  return Object.assign(m, {
+    resumedSearch,
+    turnResultMissing,
+    siteDescription,
+    linkCopied,
+  });
+}
 
 function show(next: Locale, texts: typeof zhTW) {
   locale = next;
   catalog = texts;
   const language = next === "en" ? "en" : "zh";
-  messages = catalog(site.name[language], site.title);
+  messages = siteMessages(language);
   if (page.description) messages.siteDescription = page.description[language];
   if (page.examples || !usesTaiwan()) {
     messages.searchExamples = (page.examples ?? []).map((item) => ({
@@ -170,9 +184,10 @@ export function getSiteAddress() {
 }
 
 /** Take over the site that the website names if it isn't our own. */
-export function setSite(next?: PublicSite) {
-  if (!next) return;
-  site = { ...startSite, ...next };
+export function setSite(next?: PublicSite, literal = false) {
+  if (!next && literal === literalSearch) return;
+  literalSearch = literal;
+  if (next) site = { ...startSite, ...next };
   show(locale, catalog);
   for (const listener of listeners) listener();
 }
