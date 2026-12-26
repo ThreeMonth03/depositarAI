@@ -62,7 +62,7 @@ export type TurnSubmission = (
   attempt: string;
 };
 
-type TurnResponse = { reply: unknown; summaryOnRequest?: boolean };
+type TurnResponse = { reply: unknown; summaryOnRequest: boolean };
 type UncommittedTurn = {
   uncommitted: true;
   requestId?: string;

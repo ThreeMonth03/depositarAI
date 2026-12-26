@@ -211,7 +211,7 @@ export function useConversation() {
     attempt: Attempt,
     current: Session,
     reply: Reply,
-    summaryOnRequest = false,
+    summaryOnRequest: boolean,
   ) {
     advance(current, reply.version);
     recording.update(current, reply.trace, attempt.traceGeneration);
