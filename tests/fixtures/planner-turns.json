@@ -51,10 +51,7 @@
                 "new_search",
                 "refine",
                 "replace",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
+                "unsafe"
               ]
             },
             "roles": {
@@ -71,7 +68,7 @@
           }
         },
         "prompt_sha256":
-          "788302ebdbf491d273eeb1afd97378aebc86b929ca80fb7ce2a717f07d5685a8",
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
         "reply": {
           "topic": null,
           "kind": "refine",
@@ -195,10 +192,7 @@
                 "new_search",
                 "refine",
                 "replace",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
+                "unsafe"
               ]
             },
             "roles": {
@@ -216,7 +210,7 @@
           }
         },
         "prompt_sha256":
-          "788302ebdbf491d273eeb1afd97378aebc86b929ca80fb7ce2a717f07d5685a8",
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
         "reply": {
           "topic": null,
           "kind": "refine",
@@ -274,10 +268,7 @@
                 "refine",
                 "replace",
                 "record_question",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
+                "unsafe"
               ]
             },
             "roles": {
@@ -289,7 +280,7 @@
           }
         },
         "prompt_sha256":
-          "788302ebdbf491d273eeb1afd97378aebc86b929ca80fb7ce2a717f07d5685a8",
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
         "reply": {
           "topic": null,
           "kind": "record_question",
@@ -345,10 +336,7 @@
                 "new_search",
                 "refine",
                 "replace",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
+                "unsafe"
               ]
             },
             "roles": {
@@ -360,7 +348,7 @@
           }
         },
         "prompt_sha256":
-          "788302ebdbf491d273eeb1afd97378aebc86b929ca80fb7ce2a717f07d5685a8",
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
         "reply": {"topic": "石虎", "kind": "replace", "roles": {}}
       }
     ]
@@ -411,10 +399,7 @@
                 "new_search",
                 "refine",
                 "replace",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
+                "unsafe"
               ]
             },
             "roles": {
@@ -426,7 +411,7 @@
           }
         },
         "prompt_sha256":
-          "788302ebdbf491d273eeb1afd97378aebc86b929ca80fb7ce2a717f07d5685a8",
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
         "reply": {"topic": null, "kind": "refine", "roles": {}}
       },
       {
@@ -462,10 +447,7 @@
                 "new_search",
                 "refine",
                 "replace",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
+                "unsafe"
               ]
             },
             "roles": {
@@ -477,7 +459,7 @@
           }
         },
         "prompt_sha256":
-          "f509f6d3fc0948948f2479d2637fd90270e46e2feaad8ab5268885e46cd35401",
+          "1d81f32c8d3130bbcbb833087c5e4f41537a03ab563157d500124b982d4c7690",
         "reply": {"topic": null, "kind": "refine", "roles": {}}
       }
     ]
@@ -539,10 +521,7 @@
                 "new_search",
                 "refine",
                 "replace",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
+                "unsafe"
               ]
             },
             "roles": {
@@ -563,7 +542,7 @@
           }
         },
         "prompt_sha256":
-          "788302ebdbf491d273eeb1afd97378aebc86b929ca80fb7ce2a717f07d5685a8",
+          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
         "reply": {
           "topic": "冬天",
           "kind": "refine",
@@ -615,10 +594,7 @@
                 "new_search",
                 "refine",
                 "replace",
-                "unsafe",
-                "count",
-                "top_publisher",
-                "years"
+                "unsafe"
               ]
             },
             "roles": {
@@ -639,7 +615,7 @@
           }
         },
         "prompt_sha256":
-          "677960ed88057199452610e5a69af6809f61508a4cb27fae62da577ff0664412",
+          "99996aa57b67f3b5e4e676b577ebe0a032819ac1e3b974ac5b1c7b08c4952186",
         "reply": {
           "topic": "冬天",
           "kind": "refine",
