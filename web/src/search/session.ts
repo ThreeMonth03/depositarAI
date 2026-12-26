@@ -29,8 +29,6 @@ import limits from "../generated/limits";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
 import { useAccess } from "./access";
-import type { Turn } from "./activity";
-import { useActivity } from "./activity";
 import type {
   Attempt,
   AttemptOptions,
@@ -55,7 +53,9 @@ import {
   rememberForReload,
   resumeSearch,
   searchEnded,
-} from "./reload";
+} from "./resume-after-reload";
+import type { Turn } from "./running-request";
+import { useRunningRequest } from "./running-request";
 import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
 
@@ -140,8 +140,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     (Draft & { isDraft: boolean }) | null
   >(null);
   const [agent, setAgent] = useState<string>();
-  const work = useActivity();
-  const { activity } = work;
+  const work = useRunningRequest();
+  const { runningRequest } = work;
 
   function setError(message: LocalizedText) {
     setNotice({ message, tone: "error" });
@@ -297,7 +297,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   // the tab. Recheck eligibility when the turn settles or the search ends.
   useLayoutEffect(() => {
     if (document.hidden && !hidden.current) save(false);
-  }, [activity, opened, versions, mustReset, trace.isBlocked, reload]);
+  }, [runningRequest, opened, versions, mustReset, trace.isBlocked, reload]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -409,13 +409,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     );
   }
 
-  const isResetting = activity?.operation.kind === "reset";
-  const isRunning = !!activity && !isResetting;
+  const isResetting = runningRequest?.operation.kind === "reset";
+  const isRunning = !!runningRequest && !isResetting;
   const disabled = !canSearch();
 
   function canSearch() {
     return (
-      !activity &&
+      !runningRequest &&
       !reload &&
       !trace.isBlocked &&
       !mustReset &&
@@ -782,7 +782,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     swap,
     editQuestion: (text: string) => swap({ text, agent, isDraft: false }),
     stopWaiting,
-    waiting: activity?.waiting ?? null,
+    waiting: runningRequest?.waiting ?? null,
     isResetting,
     trace,
     hasSession: opened !== null,

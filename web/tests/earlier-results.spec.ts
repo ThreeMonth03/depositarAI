@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { readReload } from "../src/search/reload";
+import { readReload } from "../src/search/resume-after-reload";
 import { activeAlert, anonymousAccess, installClock } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {

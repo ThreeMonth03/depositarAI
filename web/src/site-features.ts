@@ -1,8 +1,8 @@
 import type { TracePolicy } from "./api/endpoints";
 
-export type Features = NonNullable<TracePolicy["features"]>;
+export type SiteFeatures = NonNullable<TracePolicy["features"]>;
 
-const all: Features = {
+const all: SiteFeatures = {
   ai_summary: true,
   catalog_file: true,
   public_entry: true,
@@ -10,5 +10,5 @@ const all: Features = {
 };
 
 /** What this site has of the parts that a site can do without. */
-export const featuresOf = (policy?: TracePolicy | null) =>
+export const siteFeaturesOf = (policy?: TracePolicy | null) =>
   policy?.features ?? all;

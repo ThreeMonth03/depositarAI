@@ -76,7 +76,7 @@ function omissions(state: SearchState, location: string, time: string) {
 }
 
 /** Write a fresh question from committed values, never from the draft. */
-export function currentQuestion(
+export function questionFromFilters(
   state: SearchState,
   search?: TurnResult["search"],
 ) {

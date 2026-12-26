@@ -3,11 +3,11 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { Access } from "./api/endpoints";
-import { featuresOf } from "./features";
 import { helpFor } from "./help/facts";
 import { examplesFor, useMessages, usesTaiwan } from "./locale";
 import { restoreCard, visibleCard } from "./search-position";
 import { siteHref } from "./site-chrome";
+import { siteFeaturesOf } from "./site-features";
 import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
 
 const helpPath = "/help";
@@ -143,7 +143,7 @@ export function SearchHelp({
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const m = useMessages();
-  const features = featuresOf(access?.trace_policy);
+  const features = siteFeaturesOf(access?.trace_policy);
   const examples = examplesFor(m, features.literal_search);
   return (
     <TabbedPage

@@ -17,9 +17,8 @@ import type { Access } from "./api/endpoints";
 import { followVisualViewport } from "./composer-viewport";
 import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
-import { featuresOf } from "./features";
 import { examplesFor, localize, useMessages } from "./locale";
-import { takeLinkedQuestion } from "./search/link";
+import { takeLinkedQuestion } from "./search/question-link";
 import {
   MAX_QUERY_LENGTH,
   queryTooLong,
@@ -38,6 +37,7 @@ import {
   useRetryCountdown,
 } from "./search-progress";
 import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
+import { siteFeaturesOf } from "./site-features";
 import { TraceChoice } from "./trace-choice";
 import { Transcript } from "./transcript";
 
@@ -234,7 +234,7 @@ function useSearchFocus(
 }
 
 function searchWords(m: ReturnType<typeof useMessages>, access: Access | null) {
-  const literal = featuresOf(access?.trace_policy).literal_search;
+  const literal = siteFeaturesOf(access?.trace_policy).literal_search;
   return {
     literal,
     subtitle: literal ? m.literal.label : m.homeSubtitle,

@@ -10,13 +10,13 @@ import type { ResultExportSnapshot } from "./export";
 import { createResultExport } from "./export";
 import type { SearchMessage } from "./messages";
 import { useOverviews } from "./overview";
-import type { resumeSearch } from "./reload";
+import type { resumeSearch } from "./resume-after-reload";
+import { useSharedSearch } from "./shared-search";
 import {
   expandedResults,
   questionForSearch,
   withShownChanges,
 } from "./turn-views";
-import { useTrace } from "./trace";
 
 // Keep a removed box only through edits to the same search. Restoring an
 // earlier search or starting a new topic must not borrow its predecessor's box.
@@ -72,7 +72,7 @@ export function useConversation() {
     setConversation((prev) => ({ ...prev, messages: change(prev.messages) }));
   }
 
-  const { trace, recording } = useTrace(isOpen);
+  const { trace, recording } = useSharedSearch(isOpen);
   const overviews = useOverviews(isOpen, (id, overview) => {
     changeMessages((prev) =>
       prev.map((message) =>

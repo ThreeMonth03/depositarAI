@@ -36,7 +36,7 @@ function wholeTerm(term: string) {
 }
 
 /** Prepare the topic once for all cards. Return UTF-16 slice offsets. */
-export function topicMatcher(topic: string | null) {
+export function makeTopicHighlighter(topic: string | null) {
   const phrase = topic?.trim() ?? "";
   const patterns = candidates(phrase)
     .filter((term) => worthMarking(term, term === phrase))
@@ -56,4 +56,4 @@ export function topicMatcher(topic: string | null) {
   };
 }
 
-export type TopicMatcher = ReturnType<typeof topicMatcher>;
+export type TopicHighlighter = ReturnType<typeof makeTopicHighlighter>;

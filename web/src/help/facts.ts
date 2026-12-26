@@ -1,5 +1,5 @@
-import type { Features } from "../features";
 import choices from "../generated/choices";
+import type { SiteFeatures } from "../site-features";
 import type { PageGroup } from "../tabbed-page";
 import type * as zhTW from "./zh-tw";
 
@@ -37,7 +37,7 @@ export const helpPage = (
 
 /** Leave out what Help says about the parts that this site lacks. */
 export const helpFor = (
-  { ai_summary, catalog_file }: Features,
+  { ai_summary, catalog_file }: SiteFeatures,
   groups: PageGroup[],
 ) =>
   groups

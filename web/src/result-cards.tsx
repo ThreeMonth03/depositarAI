@@ -18,13 +18,13 @@ import {
   processingSteps,
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
+import type { TopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
 import type { AppliedConditions } from "./result-conditions";
 import { gap, goal, unknownFields, unknownLabel } from "./result-conditions";
 import { downloadCitation } from "./search/export";
 import { CardFeedback } from "./search-feedback";
-import type { TopicMatcher } from "./topic-match";
 
 function UnknownNote({
   card,
@@ -282,7 +282,7 @@ function MarkedText({
   matchTopic,
 }: {
   text: string;
-  matchTopic?: TopicMatcher;
+  matchTopic?: TopicHighlighter;
 }) {
   const span = matchTopic?.(text);
   if (!span) return <>{text}</>;
@@ -302,7 +302,7 @@ function CardTitle({
 }: {
   card: Card;
   fallback: string;
-  matchTopic?: TopicMatcher;
+  matchTopic?: TopicHighlighter;
 }) {
   const title = card.title.trim();
   return title ? (
@@ -320,7 +320,7 @@ export function DatasetLink({
   onOpen,
 }: {
   card: Card;
-  matchTopic?: TopicMatcher;
+  matchTopic?: TopicHighlighter;
   onOpen: () => void;
 }) {
   const m = useMessages();
@@ -429,7 +429,7 @@ function CardDescription({
   matchTopic,
 }: {
   card: Card;
-  matchTopic: TopicMatcher;
+  matchTopic: TopicHighlighter;
 }) {
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
@@ -498,7 +498,7 @@ function CardDetails({
   reportClick,
 }: {
   card: Card;
-  matchTopic: TopicMatcher;
+  matchTopic: TopicHighlighter;
   applied: AppliedConditions;
   reportClick: () => void;
 }) {
@@ -581,7 +581,7 @@ export function ResultCard({
   summaryHref,
 }: {
   card: Card;
-  matchTopic: TopicMatcher;
+  matchTopic: TopicHighlighter;
   rank: number;
   id?: string;
   applied: AppliedConditions;

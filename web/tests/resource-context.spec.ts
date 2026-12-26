@@ -9,7 +9,11 @@ import { expect, test } from "@playwright/test";
 import type { Card, ResourceContext, ResourceLink } from "../src/api/endpoints";
 import { decodeReply } from "../src/api/turn";
 import { comparisonRows } from "../src/comparison-rows";
-import { firstNames, importExamples, rowMeaning } from "../src/csv";
+import {
+  firstNames,
+  importExamples,
+  rowMeaning,
+} from "../src/csv-preview-text";
 import type {
   CsvLayout,
   PublicFileQuote,

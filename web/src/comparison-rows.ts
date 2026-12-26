@@ -8,7 +8,7 @@ import {
   noteText,
   processingSteps,
 } from "./card-facts";
-import { columnPreview } from "./csv";
+import { columnPreview } from "./csv-preview-text";
 import type { Messages } from "./locale-zh-tw";
 import { byCodeUnit, unknownFields, unknownLabel } from "./result-conditions";
 

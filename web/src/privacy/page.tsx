@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useState } from "react";
 
 import type { TracePolicy } from "../api/endpoints";
 import { requestTracePolicy } from "../api/endpoints";
-import { featuresOf } from "../features";
 import { setSite, useLocale, useMessages } from "../locale";
+import { siteFeaturesOf } from "../site-features";
 import { TabbedPage } from "../tabbed-page";
 import { english } from "./en";
 import { readFacts } from "./facts";
@@ -40,7 +40,7 @@ export default function PrivacyPage() {
         .then(
           (answer) => {
             if (request.signal.aborted) return;
-            setSite(answer.site, featuresOf(answer).literal_search);
+            setSite(answer.site, siteFeaturesOf(answer).literal_search);
             setPolicy(answer);
           },
           () => {

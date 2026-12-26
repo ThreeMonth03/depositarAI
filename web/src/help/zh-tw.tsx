@@ -1,6 +1,6 @@
 import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
-import { linkToSearch } from "../search/link";
+import { linkToSearch } from "../search/question-link";
 import type { HelpFacts } from "./facts";
 import { address, choiceTexts, wholeUnits } from "./facts";
 

@@ -12,6 +12,7 @@ import type {
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import { ConditionToolbar, RelaxConditions } from "./condition-editor";
+import { makeTopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
 import { cardAnchor, ResultCard } from "./result-cards";
@@ -31,7 +32,6 @@ import { mapCounts, type ResultSections } from "./search/result-sections";
 import type { ResultView } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import { restoreCard, visibleCard } from "./search-position";
-import { topicMatcher } from "./topic-match";
 
 function MoreResults({
   count,
@@ -275,7 +275,7 @@ function ResultList({
   const [selected, setSelected] = useState<number[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
   const { relevant } = sections;
-  const matchTopic = topicMatcher(topic);
+  const matchTopic = makeTopicHighlighter(topic);
   const selectable = canCompare && cards.length > 1;
 
   function toggle(index: number) {

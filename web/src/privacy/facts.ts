@@ -1,6 +1,6 @@
 import type { TracePolicy } from "../api/endpoints";
-import type { Features } from "../features";
-import { featuresOf } from "../features";
+import type { SiteFeatures } from "../site-features";
+import { siteFeaturesOf } from "../site-features";
 
 type Period = { amount: number; unit: string };
 type Kept = Record<"questions" | "access" | "metrics", number>;
@@ -41,7 +41,7 @@ export type Facts = {
   modelsKnown: boolean;
   /** The agents of this site, by the names that a visitor sees. */
   agents: Title[];
-  features: Features;
+  features: SiteFeatures;
 };
 
 export type Title = { zh: string; en: string };
@@ -97,7 +97,7 @@ export function counted<T>(
 
 /** Leave out what only a site with this feature has. */
 const onlyWith =
-  (feature: keyof Features) =>
+  (feature: keyof SiteFeatures) =>
   <T>({ features }: Pick<Facts, "features">, part: T): T[] =>
     features[feature] ? [part] : [];
 export const atEntry = onlyWith("public_entry");
@@ -125,13 +125,13 @@ export function readFacts(policy: TracePolicy | null): Facts {
       : undefined,
     ...readServices(policy),
     agents: agentsOf(policy).map(({ title }) => title),
-    features: featuresOf(policy),
+    features: siteFeaturesOf(policy),
   };
 }
 
 function readAccess(policy: TracePolicy | null) {
   const { monitoring, addresses } = policy?.records ?? {};
-  const { public_entry } = featuresOf(policy);
+  const { public_entry } = siteFeaturesOf(policy);
   return monitoring !== null && (public_entry || addresses === true);
 }
 
@@ -141,7 +141,7 @@ function readServices(
   policy: TracePolicy | null,
 ): Pick<Facts, "services" | "modelsKnown"> {
   const modelsKnown =
-    !!policy?.ai_services || !!featuresOf(policy).literal_search;
+    !!policy?.ai_services || !!siteFeaturesOf(policy).literal_search;
   const services = ofModels(policy);
   const users = agentsOf(policy);
   for (const provider of new Set(users.flatMap((user) => user.providers)))
@@ -163,7 +163,7 @@ function ofModels(policy: TracePolicy | null): Service[] {
   const add = (work: Service["work"], provider: string | null) => {
     if (provider !== null) services.push({ work, provider });
   };
-  const { ai_summary: hasSummary } = featuresOf(policy);
+  const { ai_summary: hasSummary } = siteFeaturesOf(policy);
   if (hasSummary && summary === answer) add("answer", answer);
   else {
     add("question", answer);

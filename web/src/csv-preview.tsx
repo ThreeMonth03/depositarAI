@@ -1,6 +1,11 @@
 import { useState } from "react";
 
-import { columnPreview, firstNames, importExamples, rowMeaning } from "./csv";
+import {
+  columnPreview,
+  firstNames,
+  importExamples,
+  rowMeaning,
+} from "./csv-preview-text";
 import type { CsvResourceContext } from "./generated/public-types";
 import { useMessages } from "./locale";
 
