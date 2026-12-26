@@ -183,9 +183,15 @@ def probe(
                     "/var/lib/rancher/k3s",
                     *create,
                 )
+            delete = (
+                *command,
+                "delete",
+                obj["kind"].lower(),
+                obj["metadata"]["name"],
+                "--ignore-not-found",
+            )
+            cleanup.callback(_pipe, delete, b"", 30)
             _pipe(create, data, 60)
-            delete = (*command, "delete", "-f", "-", "--ignore-not-found")
-            cleanup.callback(_pipe, delete, data, 30)
         _run(
             "kubectl",
             scope,

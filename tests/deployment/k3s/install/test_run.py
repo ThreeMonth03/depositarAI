@@ -315,6 +315,13 @@ class Machine:
         if action == "wait":
             assert rest[1].removeprefix("pod/") in self.probe_objects
             return b""
+        if action == "delete":
+            kind, name, flag = rest
+            assert flag == "--ignore-not-found"
+            obj = self.probe_objects.pop(name, None)
+            if obj:
+                assert kind == obj["kind"].lower()
+            return b""
         data = json.loads(options["input"])
         if action == "exec":
             assert rest[0] == "-i" and rest[1] in self.probe_objects
@@ -335,8 +342,6 @@ class Machine:
             assert name not in self.probe_objects
             self.probe_objects[name] = data
             self.probe_history.append(data)
-        else:
-            assert self.probe_objects.pop(name) == data
         return b""
 
     def api_resources(self, _words):
@@ -2611,6 +2616,24 @@ def test_api_network_check_is_isolated_and_removed(machine, file):
     assert machine.asked == ["http://ollama.models.svc:11434/v1/chat/completions"]
     assert "Bearer" not in str(machine.programs)
     assert "Bearer" not in str(machine.probe_history)
+
+
+@pytest.mark.parametrize("kind", ["NetworkPolicy", "Pod"])
+def test_lost_create_reply_removes_the_object(
+    machine, file, monkeypatch, kind
+):
+    real = machine.network
+
+    def lost(action, words, options):
+        reply = real(action, words, options)
+        if action == "create" and json.loads(options["input"])["kind"] == kind:
+            raise subprocess.CalledProcessError(1, words)
+        return reply
+
+    monkeypatch.setattr(machine, "network", lost)
+    assert "Check the model test Pod" in refused(file, machine)
+    assert not machine.probe_objects
+    assert not machine.asked
 
 
 def test_failed_exec_does_not_report_a_bad_model_reply(
