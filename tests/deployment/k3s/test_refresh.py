@@ -1140,6 +1140,21 @@ class PreviousCatalogTests(RefreshFixture):
 
 
 class RefreshTests(RefreshFixture):
+    def test_an_unreachable_index_is_not_a_mismatch(self):
+        self.extent(EXTENT_A)
+        self.set_window()
+        failure = transport.TransportError(
+            "catalog_transport_peer_invalid", transport="refused"
+        )
+        with patch.object(
+            reuse, "verify_stored_inventory", side_effect=failure
+        ):
+            code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((1, "failed"), (code, result["status"]))
+        self.assertEqual("TransportError", result["exception"])
+        self.assertEqual("verify_inventory", result["stage"])
+        self.assertNotIn("recovery.md", result.get("next_step", ""))
+
     def test_a_quiet_night_rejects_a_hole_or_wrong_digest(self):
         self.extent(EXTENT_A)
         self.set_window()

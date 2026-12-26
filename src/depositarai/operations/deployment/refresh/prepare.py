@@ -9,12 +9,14 @@ from typing import Any
 from uuid import uuid4
 
 from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.catalog import (
     chunks,
     reuse,
 )
 from depositarai.operations.catalog.transport import (
     OpenSearchClient,
+    TransportError,
 )
 from depositarai.operations.deployment.release import capacity
 from depositarai.operations.metadata_sync import (
@@ -102,6 +104,18 @@ def disk_space(
     return None
 
 
+def _inventory_matches(
+    client: OpenSearchClient, bundle: CatalogBundle, index: str
+):
+    try:
+        reuse.verify_stored_inventory(client, bundle, index)
+    except TransportError:
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return True
+
+
 def prepare_catalog(
     cluster: Cluster,
     cfg: Mapping[str, Any],
@@ -175,11 +189,7 @@ def prepare_catalog(
         return {"status": "paused", "reason": "catalog_rejected"}
     if result["status"] == "unchanged":
         progress.stage = "verify_inventory"
-        try:
-            reuse.verify_stored_inventory(
-                client, bundle, catalog_index_name(active)
-            )
-        except (ValueError, KeyError, TypeError, AttributeError):
+        if not _inventory_matches(client, bundle, catalog_index_name(active)):
             return {"status": "failed", "reason": "refresh_index_mismatch"}
         return {**result, "fetched_at": report["fetched_at"]}
     if result["status"] != "changed":
