@@ -10,6 +10,7 @@ from contextlib import closing
 from email.message import Message
 from http.client import IncompleteRead
 from io import BytesIO
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -405,6 +406,46 @@ def test_download_explains_the_failure(
     with pytest.raises(ValueError, match=hint):
         catalog["download"](SITE)
     assert path.read_bytes() == old
+
+
+@pytest.mark.parametrize("operation", ["write_text", "replace"])
+def test_validator_failure_keeps_a_successful_download(
+    catalog, monkeypatch, tmp_path, operation
+):
+    path = tmp_path / "catalog.sqlite"
+    old = path.read_bytes()
+    new = write(tmp_path, package(1)).read_bytes()
+    path.write_bytes(old)
+    tag = path.with_suffix(".etag")
+    tag.write_text(
+        json.dumps(
+            [SITE + "/catalog.sqlite.gz", catalog["digest"](path), '"old"']
+        )
+    )
+    requests = []
+
+    def receive(request, timeout):
+        requests.append(request)
+        response = Response(gzip.compress(new))
+        response.headers = Message()
+        response.headers["ETag"] = '"new"'
+        return response
+
+    original = getattr(Path, operation)
+
+    def fail_cache(file, *args, **kwargs):
+        if file.name == tag.name:
+            raise OSError
+        return original(file, *args, **kwargs)
+
+    monkeypatch.setattr(catalog["urllib"].request, "urlopen", receive)
+    monkeypatch.setattr(Path, operation, fail_cache)
+    assert catalog["download"](SITE) == "Catalog downloaded."
+    assert path.read_bytes() == new
+    assert not tag.exists()
+    catalog["download"](SITE)
+    assert requests[0].get_header("If-none-match") == '"old"'
+    assert not requests[1].has_header("If-none-match")
 
 
 def test_download_is_atomic_and_conditional(catalog, monkeypatch, tmp_path):

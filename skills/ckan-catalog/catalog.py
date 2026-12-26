@@ -123,11 +123,15 @@ def download(site):
             ):
                 shutil.copyfileobj(stream, out)
             validate(path)
-            cache = Path(folder) / ETAG
-            tag = response.headers.get("ETag")
-            cache.write_text(json.dumps([url, digest(path), tag]))
+            # A validator belongs only to the file it was made for.
+            ETAG.unlink(missing_ok=True)
             path.replace(DB)
-            cache.replace(ETAG)
+            tag = response.headers.get("ETag")
+            if tag:
+                with suppress(OSError):
+                    cache = Path(folder) / ETAG
+                    cache.write_text(json.dumps([url, digest(DB), tag]))
+                    cache.replace(ETAG)
     except HTTPError as error:
         if error.code == 304 and request.has_header("If-none-match"):
             return "Catalog unchanged."
