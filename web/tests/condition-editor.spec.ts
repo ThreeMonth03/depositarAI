@@ -1034,7 +1034,6 @@ for (const [device, viewport] of Object.entries({
       await expect(page.locator(".message.assistant").last()).toContainText(
         "這組條件沒有找到資料。可以放寬條件再試。",
       );
-      await expect(relax(page)).not.toContainText("放寬條件再試");
       await expect(relax(page)).toHaveCount(0);
       if (device === "mobile") {
         await expect(filterToggle(page)).toContainText("已套用 2 項");

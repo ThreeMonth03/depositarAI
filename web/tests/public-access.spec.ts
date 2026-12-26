@@ -31,16 +31,30 @@ test("typing during the access check waits for an explicit submission", async ({
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   const submit = page.getByRole("button", { name: "送出搜尋" });
   await expect(page.locator(".access-status")).toBeVisible();
-  await input.dispatchEvent("compositionstart");
-  await input.fill("河川");
+  const keyboard = await page.context().newCDPSession(page);
+  const compose = (text: string) =>
+    keyboard.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  // An input method takes the confirming key; the page sees code 229.
+  const confirmCandidate = () =>
+    input.dispatchEvent("keydown", {
+      key: "Enter",
+      keyCode: 229,
+      isComposing: true,
+    });
+  await input.focus();
+  await compose("河川");
   await expect(submit).toBeDisabled();
-  await input.press("Enter");
+  await confirmCandidate();
   await expect(input).toHaveValue("河川");
   gate.resolve();
   await expect(submit).toBeEnabled();
-  await input.press("Enter");
-  await input.fill("河川水質");
-  await input.dispatchEvent("compositionend", { data: "水質" });
+  await confirmCandidate();
+  await compose("河川水質");
+  await keyboard.send("Input.insertText", { text: "河川水質" });
   await expect(input).toHaveValue("河川水質");
   expect(calls).toEqual(["/api/access"]);
   await submit.click();
