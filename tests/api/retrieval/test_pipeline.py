@@ -369,7 +369,7 @@ class PipelineTests(unittest.TestCase):
         class Client:
             def embed(self, queries):
                 calls.append("embed")
-                if slow_branch == "embed":
+                if slow_branch == "embed" and not release.is_set():
                     entered.set()
                     if not release.wait(3):
                         escaped.set()
@@ -377,14 +377,15 @@ class PipelineTests(unittest.TestCase):
 
             def retrieve(self, query, conditions, branch, vector):
                 calls.append(branch)
-                if branch == "vector":
+                if branch == "vector" and not release.is_set():
                     entered.set()
                     if not release.wait(3):
                         escaped.set()
-                elif not entered.wait(2):
+                elif branch == "lexical" and not entered.wait(2):
                     raise AssertionError("vector work never started")
                 return [(branch, 1.0)]
 
+        client = Client()
         with (
             patch.object(pipeline, "_vector_slots", slots),
             patch.object(pipeline, "_VECTOR_BUDGET_S", 0.2),
@@ -392,7 +393,7 @@ class PipelineTests(unittest.TestCase):
             try:
                 deadline = CallDeadline(2)
                 rows, _, fallback = deadline.run(
-                    retrieve_with_embedding, Client(), ["keyword"], {}, 2
+                    retrieve_with_embedding, client, ["keyword"], {}, 2
                 )
                 self.assertTrue(entered.is_set())
                 self.assertTrue(fallback)
@@ -400,17 +401,26 @@ class PipelineTests(unittest.TestCase):
                 self.assertGreater(deadline.remaining(), 0)
                 self.assertFalse(slots.acquire(blocking=False))
                 _, _, fallback = retrieve_with_embedding(
-                    Client(), ["keyword"], {}, 2
+                    client, ["keyword"], {}, 2
                 )
                 self.assertTrue(fallback)
             finally:
                 release.set()
             self.assertTrue(slots.acquire(timeout=2))
             slots.release()
+
+            # The first search after the worker drains gets vector hits back.
+            rows, found, fallback = retrieve_with_embedding(
+                client, ["keyword"], {}, 2
+            )
+            self.assertFalse(fallback)
+            self.assertEqual(["vector"], found["vector"])
+            self.assertEqual(["lexical", "vector"], [row.id for row in rows])
         self.assertFalse(escaped.is_set())
         expected = ["embed", "lexical", "lexical"]
         if slow_branch == "vector":
             expected.append("vector")
+        expected.extend(["embed", "lexical", "vector"])
         self.assertCountEqual(expected, calls)
 
     def test_both_branches_receive_exact_same_conditions_and_fuse(self):
