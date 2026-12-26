@@ -56,6 +56,7 @@ from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.catalog.query import normalize_query
 from depositarai.conditions.clock import normalize_context
+from depositarai.http_server.request_audit import log_diagnostic
 
 from .periods import browse_search
 from .ranking_text import subject_text, with_preferred_area
@@ -77,7 +78,7 @@ class Search(MessagePiece[PlannedSearch]):
             value.state.has_map_area
             and not turn.retrieval.facets.supports_place
         ):
-            return "reply", turn.response("unavailable", UNAVAILABLE)
+            return "reply", _refusal(turn, RetrievalFailure.CONDITIONS)
         turn.plan = value.plan
         turn.latest_first = value.latest_first
         turn.stage = "retrieval_pipeline"
@@ -112,7 +113,7 @@ async def _browse(turn: TurnContext, planned: PlannedSearch):
         normalize_context(turn.clock),
     )
     if search is None:
-        return turn.response("unavailable", UNAVAILABLE)
+        return _refusal(turn, "browse_unavailable")
     return await _found(turn, planned, search)
 
 
@@ -167,10 +168,8 @@ def retrieval_failure(turn: TurnContext, search: RetrievalResponse):
     return _refusal(turn, stage)
 
 
-def _refusal(turn: TurnContext, stage: RetrievalFailure):
-    LOGGER.warning(
-        "conversation_failed request_id=%s stage=%s", turn.request_id, stage
-    )
+def _refusal(turn: TurnContext, stage: str):
+    log_diagnostic(LOGGER, "conversation_failed", turn.request_id, stage=stage)
     return turn.response("unavailable", UNAVAILABLE)
 
 
@@ -302,10 +301,11 @@ async def topic_forms(turn: TurnContext, topic: str):
             ),
         )
     except (BackendFailure, TimeoutError, TranslationReplyError) as error:
-        LOGGER.warning(
-            "conversation_translation_failed request_id=%s kind=%s",
+        log_diagnostic(
+            LOGGER,
+            "conversation_translation_failed",
             turn.request_id,
-            type(error).__name__,
+            kind=type(error).__name__,
         )
         return ()
     cache.put("translation", session, {key: value})

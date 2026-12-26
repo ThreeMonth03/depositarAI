@@ -18,6 +18,7 @@ from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import server
 from depositarai.api.shared.schemas import OMITTED, StrictModel
+from depositarai.http_server.request_audit import log_diagnostic
 
 from .evidence import require_eligible
 
@@ -85,10 +86,11 @@ class OverviewEngine:
                     require_eligible(request.dataset_ids, self.settings)
             except (BackendFailure, KeyError, TypeError, ValueError) as error:
                 # Model output and adapter diagnostics stay private.
-                LOGGER.warning(
-                    "overview_failed request_id=%s kind=%s",
+                log_diagnostic(
+                    LOGGER,
+                    "overview_failed",
                     request_id,
-                    type(error).__name__,
+                    kind=type(error).__name__,
                 )
                 reply = OverviewResponse(
                     status="unavailable",

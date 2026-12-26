@@ -75,8 +75,9 @@ from depositarai.http_server.application import (
     application,
     route_classes,
 )
-from depositarai.http_server.request_audit import mark_event
+from depositarai.http_server.request_audit import mark_event, mark_refusal
 from depositarai.http_server.views import APIView, JSONRenderer
+from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
 
 from .agents.load import extensions_from_environment
@@ -396,6 +397,8 @@ def _validate_request(request: Request, adapter: TypeAdapter[_Payload]):
     try:
         payload = adapter.validate_python(request.data)
     except ValidationError:
+        data: Any = request.data
+        mark_refusal(message_refusal(data))
         return error_response(422, request_id)
     return payload, request_id, keys
 
@@ -663,4 +666,5 @@ def create_app(
         key_file=settings.key_file,
         max_body_bytes=16 * 1024,
         routes=route_classes(routes),
+        events=events,
     )

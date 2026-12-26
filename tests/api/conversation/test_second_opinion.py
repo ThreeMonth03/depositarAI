@@ -532,7 +532,9 @@ class WithoutScopeModelTests(ConversationHTTPCase):
             value = self.judged("找氣候資料", {"asks_for": "maybe"})
         self.assertEqual("unavailable", value["status"], value)
         self.assertEqual([], self.backend.calls)
-        self.assertIn("kind=BackendFailure", logs.output[-1])
+        self.assertEqual(
+            json.loads(logs.records[-1].getMessage())["kind"], "BackendFailure"
+        )
 
     def test_the_words_of_a_message_still_settle_some_cases(self):
         topic = {"state": {"topic": "河川水質"}}

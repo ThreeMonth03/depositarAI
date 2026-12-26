@@ -79,7 +79,7 @@ APP_TOTALS = {
     "busy": 1,
     "unavailable": 1,
     "upstream_503": 1,
-    "bff_quota": 1,
+    "bff_quota": 2,
     "fair_queue_rate": 1,
     "fair_queue_rate_visitor": 1,
     "fair_queue_rate_network": 1,
@@ -289,6 +289,7 @@ def defense_records(case, request_id):
             audit("request", 503),
             audit("request", 503, "health"),
             audit("quota", 410),
+            audit("session_capacity", 429, "session"),
         ],
         "web-nginx": [audit("upstream_503", 502)],
         "conversation-api": [
@@ -320,7 +321,7 @@ def defense_expectations():
             },
             {
                 "defense": {
-                    "bff_quota": 1,
+                    "bff_quota": 2,
                     "fair_queue_rate": 1,
                     "fair_queue_rate_visitor": 1,
                     "fair_queue_rate_network": 1,

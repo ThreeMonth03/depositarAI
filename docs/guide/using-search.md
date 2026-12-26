@@ -137,8 +137,8 @@ The site's **Help** page says how many questions you can ask in an hour.
 
 ## What happens to your question
 
-**Some sites send your question to an AI service of another company,** word for word and before
-anything is masked. On our own site, all models run on its own machine, and no other company gets
+**Some sites send your question to an AI service of another company,** before masking.
+The site standardizes character forms and removes extra spaces and some invisible formatting. On our own site, all models run on its own machine, and no other company gets
 the question. The page **Data and privacy** of each site says how it is there, and names the
 service.
 
@@ -152,8 +152,8 @@ of Taiwanese IDs and residence permits in their usual forms, unless its operator
 your own words. It can't recognize names and postal addresses, so please leave them out. Only the
 people who maintain the site and its server can read these records.
 
-If you turn on **Help improve search**, the site also records your whole next search in your own
-words, without masking anything. It deletes this record after seven days, or earlier if you ask for
+If you turn on **Help improve search**, the site also records your whole next search, including the
+question used for search, without masking anything. It deletes this record after seven days, or earlier if you ask for
 it.
 
 The page **Data and privacy** has all the details and is binding.

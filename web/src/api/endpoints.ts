@@ -117,7 +117,7 @@ export async function requestAccess(): Promise<Access> {
  * The version of the words that people agree to on this page. Another version
  * of the server may not know it, and then the page doesn't offer to share.
  */
-export const consentVersion = "search-trace-v4";
+export const consentVersion = "search-trace-v5";
 
 export async function requestTracePolicy(
   signal: AbortSignal,

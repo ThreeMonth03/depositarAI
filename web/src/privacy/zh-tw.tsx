@@ -58,7 +58,7 @@ const records = (facts: Facts) => ({
       {account(facts)}
       {maskedInShort(facts.keepsOriginals)}
       <p>
-        搜尋進行時，伺服器會另外暫存提問的原文，
+        搜尋前，伺服器會統一字元寫法，刪去多餘的空白和部分看不見的格式字元。整理後的提問會暫存，
         <Limit name="searchMinutes" />
         後到期。
       </p>
@@ -132,7 +132,7 @@ const deletion = (facts: Facts) => ({
       />
       {facts.features.sharing && (
         <p data-promise="shared-record-can-go">
-          如果你同意「協助改進搜尋」，我們會另外保存該次搜尋的原文
+          如果你同意「協助改進搜尋」，我們會另外保存該次搜尋用的提問
           {facts.sharing && (
             <>
               ，最長 <SharedDays days={facts.sharing.days} />
@@ -252,8 +252,8 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 );
 
 const forQuestions = {
-  gets: "提問原文、搜尋的主題和條件",
-  sent: "提問的原文；目前搜尋的主題、條件和列出的資料集標題，以及之前幾次搜尋的主題；找到的資料集的公開資訊，包括部分檔案內容",
+  gets: "搜尋用的提問、搜尋的主題和條件",
+  sent: "搜尋用的提問；目前搜尋的主題、條件和列出的資料集標題，以及之前幾次搜尋的主題；找到的資料集的公開資訊，包括部分檔案內容",
 };
 const outside = {
   search: "搜尋在我們管理的伺服器上執行。",
@@ -270,15 +270,15 @@ const outside = {
     question: { ...forQuestions, use: "理解提問", purpose: "理解提問" },
     summary: {
       use: "撰寫 AI 摘要",
-      gets: "提問原文，或搜尋的主題和條件",
+      gets: "搜尋用的提問，或搜尋的主題和條件",
       purpose: "撰寫 AI 摘要",
-      sent: "提問的原文，或目前搜尋的主題和條件；找到的資料集的公開資訊，包括部分檔案內容",
+      sent: "搜尋用的提問，或目前搜尋的主題和條件；找到的資料集的公開資訊，包括部分檔案內容",
     },
     scope: {
       use: "判斷提問是否與資料有關",
-      gets: "提問原文、搜尋的主題",
+      gets: "搜尋用的提問、搜尋的主題",
       purpose: "判斷提問是否與資料有關",
-      sent: "提問的原文；目前搜尋的主題；資料集的公開資訊",
+      sent: "搜尋用的提問；目前搜尋的主題；資料集的公開資訊",
     },
   },
 };
@@ -531,7 +531,7 @@ const activeSearch = ({ features }: Facts) => ({
   content: (
     <>
       <p>
-        為了讓你繼續提問，並在連線中斷後取回結果，伺服器會暫存目前的條件、結果和最近一次的回覆，以及最近一次搜尋的提問原文。詢問個別資料集時，也可能包括該次提問。
+        為了讓你繼續提問，並在連線中斷後取回結果，伺服器會暫存目前的條件、結果和最近一次的回覆，以及最近一次搜尋用的提問。詢問個別資料集時，也可能包括該次提問。
       </p>
       <p>
         為了讓你回到先前的結果，伺服器也會暫存最近幾次搜尋的主題、條件和譯文，最多五次。按「新搜尋」

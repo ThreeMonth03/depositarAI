@@ -482,7 +482,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   helpImprove: "協助改進搜尋",
   traceSummary: (operator?: string) =>
     withNames`勾選後，${operator ?? "本站維護者"} 會另外保存這次搜尋的提問和網站的處理過程，用來改進搜尋。`,
-  traceWarning: "提問會以原文保存，請勿輸入密碼或其他機密資料。",
+  traceWarning:
+    "網站會保存整理後的提問，不會遮蔽內容。請勿輸入密碼或其他機密資料。",
   traceClose: "關閉",
   traceFullDetails: "詳見資料與隱私",
   traceUnavailable: "目前無法提供搜尋紀錄。",

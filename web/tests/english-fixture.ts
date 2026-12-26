@@ -141,7 +141,7 @@ export async function fixture(
         trace_policy: {
           available: true,
           consent_version: "search-trace-v3",
-          consent_versions: ["search-trace-v3", "search-trace-v4"],
+          consent_versions: ["search-trace-v3", "search-trace-v5"],
           retention_days: 3,
         },
       },

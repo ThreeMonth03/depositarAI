@@ -16,6 +16,7 @@ from depositarai.api.shared.backend import (
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
 from depositarai.catalog.policy import catalog_label
+from depositarai.http_server.request_audit import log_diagnostic
 
 from . import catalog_answers, cues
 from .context import TurnContext
@@ -234,10 +235,11 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         except PlanUnavailableError as error:
             if not (read.edits_only and read.state.has_search):
                 raise
-            LOGGER.warning(
-                "conversation_unplanned request_id=%s cause=%s",
+            log_diagnostic(
+                LOGGER,
+                "conversation_unplanned",
                 turn.request_id,
-                error,
+                cause=str(error),
             )
             known = read.condition_mentions[:MAX_MENTIONS]
             roles = plain_roles(turn.request.query, known, read.state)

@@ -193,7 +193,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"properties": {
 			"consent_version": {
 				"anyOf": [{
-					"enum": ["search-trace-v3", "search-trace-v4"],
+					"enum": [
+						"search-trace-v3",
+						"search-trace-v4",
+						"search-trace-v5"
+					],
 					"type": "string"
 				}, {
 					"const": "search-trace-v2",
@@ -212,7 +216,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			},
 			"consent_versions": {
 				"items": {
-					"enum": ["search-trace-v3", "search-trace-v4"],
+					"enum": [
+						"search-trace-v3",
+						"search-trace-v4",
+						"search-trace-v5"
+					],
 					"type": "string"
 				},
 				"title": "Consent Versions",
@@ -885,7 +893,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							else vErrors.push(err0);
 							errors++;
 						}
-						if (!(data0 === "search-trace-v3" || data0 === "search-trace-v4")) {
+						if (!(data0 === "search-trace-v3" || data0 === "search-trace-v4" || data0 === "search-trace-v5")) {
 							const err1 = {
 								instancePath: instancePath + "/consent_version",
 								schemaPath: "#/properties/consent_version/anyOf/0/enum",
@@ -1015,7 +1023,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}];
 													return false;
 												}
-												if (!(data4 === "search-trace-v3" || data4 === "search-trace-v4")) {
+												if (!(data4 === "search-trace-v3" || data4 === "search-trace-v4" || data4 === "search-trace-v5")) {
 													validate23.errors = [{
 														instancePath: instancePath + "/consent_versions/" + i0,
 														schemaPath: "#/properties/consent_versions/items/enum",
@@ -2474,7 +2482,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"properties": {
 			"consent_version": {
 				"anyOf": [{
-					"enum": ["search-trace-v3", "search-trace-v4"],
+					"enum": [
+						"search-trace-v3",
+						"search-trace-v4",
+						"search-trace-v5"
+					],
 					"type": "string"
 				}, {
 					"const": "search-trace-v2",
@@ -2646,7 +2658,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												else vErrors.push(err0);
 												errors++;
 											}
-											if (!(data3 === "search-trace-v3" || data3 === "search-trace-v4")) {
+											if (!(data3 === "search-trace-v3" || data3 === "search-trace-v4" || data3 === "search-trace-v5")) {
 												const err1 = {
 													instancePath: instancePath + "/trace/consent_version",
 													schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/enum",
@@ -3150,7 +3162,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															else vErrors.push(err0);
 															errors++;
 														}
-														if (!(data5 === "search-trace-v3" || data5 === "search-trace-v4")) {
+														if (!(data5 === "search-trace-v3" || data5 === "search-trace-v4" || data5 === "search-trace-v5")) {
 															const err1 = {
 																instancePath: instancePath + "/trace/consent_version",
 																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/enum",
@@ -6149,7 +6161,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													else vErrors.push(err2);
 													errors++;
 												}
-												if (!(data3 === "search-trace-v3" || data3 === "search-trace-v4")) {
+												if (!(data3 === "search-trace-v3" || data3 === "search-trace-v4" || data3 === "search-trace-v5")) {
 													const err3 = {
 														instancePath: instancePath + "/trace/consent_version",
 														schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/enum",
@@ -7295,7 +7307,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							else vErrors.push(err0);
 							errors++;
 						}
-						if (!(data0 === "search-trace-v3" || data0 === "search-trace-v4")) {
+						if (!(data0 === "search-trace-v3" || data0 === "search-trace-v4" || data0 === "search-trace-v5")) {
 							const err1 = {
 								instancePath: instancePath + "/consent_version",
 								schemaPath: "#/properties/consent_version/anyOf/0/enum",
@@ -7425,7 +7437,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													}];
 													return false;
 												}
-												if (!(data4 === "search-trace-v3" || data4 === "search-trace-v4")) {
+												if (!(data4 === "search-trace-v3" || data4 === "search-trace-v4" || data4 === "search-trace-v5")) {
 													validate52.errors = [{
 														instancePath: instancePath + "/consent_versions/" + i0,
 														schemaPath: "#/properties/consent_versions/items/enum",
@@ -24329,7 +24341,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															else vErrors.push(err10);
 															errors++;
 														}
-														if (!(data12 === "search-trace-v3" || data12 === "search-trace-v4")) {
+														if (!(data12 === "search-trace-v3" || data12 === "search-trace-v4" || data12 === "search-trace-v5")) {
 															const err11 = {
 																instancePath: instancePath + "/trace/consent_version",
 																schemaPath: "#/$defs/PublicTraceStatus/properties/consent_version/anyOf/0/enum",

@@ -506,9 +506,17 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 # An old page sends this one, and this page the version of
                 # its own words, if it is in the list.
                 "consent_version": "search-trace-v3",
-                "consent_versions": ["search-trace-v3", NOTICE_VERSION],
+                "consent_versions": [
+                    "search-trace-v3",
+                    "search-trace-v4",
+                    NOTICE_VERSION,
+                ],
                 "notice_version": "search-trace-v3",
-                "notice_versions": ["search-trace-v3", NOTICE_VERSION],
+                "notice_versions": [
+                    "search-trace-v3",
+                    "search-trace-v4",
+                    NOTICE_VERSION,
+                ],
                 "retention_days": 7.0,
             },
         )
@@ -2197,9 +2205,17 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 # An old page sends this one, and this page the version of
                 # its own words, if it is in the list.
                 "consent_version": "search-trace-v3",
-                "consent_versions": ["search-trace-v3", NOTICE_VERSION],
+                "consent_versions": [
+                    "search-trace-v3",
+                    "search-trace-v4",
+                    NOTICE_VERSION,
+                ],
                 "notice_version": "search-trace-v3",
-                "notice_versions": ["search-trace-v3", NOTICE_VERSION],
+                "notice_versions": [
+                    "search-trace-v3",
+                    "search-trace-v4",
+                    NOTICE_VERSION,
+                ],
                 "retention_days": 7.0,
                 "operator": {
                     "name": OPERATOR.name,

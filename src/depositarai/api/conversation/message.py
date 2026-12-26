@@ -13,6 +13,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.model_service import checked_by_answer_model
 from depositarai.api.shared.stages import Action, record_planning, stage_status
+from depositarai.http_server.request_audit import log_diagnostic
 
 from . import catalog_answers, scope, second_opinion
 from .agents import answer as agents
@@ -271,10 +272,11 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
                 request, turn.call, timeout
             )
         except (BackendFailure, Busy, TimeoutError, ValueError) as error:
-            LOGGER.warning(
-                "conversation_second_opinion_failed request_id=%s kind=%s",
+            log_diagnostic(
+                LOGGER,
+                "conversation_second_opinion_failed",
                 turn.request_id,
-                type(error).__name__,
+                kind=type(error).__name__,
             )
             return ""
         turn.verdicts["second_opinion"] = opinion

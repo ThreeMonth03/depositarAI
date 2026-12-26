@@ -49,6 +49,23 @@ def _join_han(run: re.Match[str]) -> str:
     return "".join(chars)
 
 
+def meaningful_join(text: str, index: int) -> bool:
+    """Keep a joiner within a script or a joined emoji sequence."""
+    if text[index] not in "\u200c\u200d" or not 0 < index < len(text) - 1:
+        return False
+    left, right = text[index - 1], text[index + 1]
+    if text[index] == "\u200d" and unicodedata.category(right) == "So":
+        return unicodedata.category(left) in {"So", "Sk", "Mn"}
+    if right.isascii() or HAN.fullmatch(right):
+        return False
+    return (
+        unicodedata.category(left)[0] in "LM"
+        and right.isalpha()
+        and not left.isascii()
+        and not HAN.fullmatch(left)
+    )
+
+
 def normalize_query(value: str) -> str:
     """Return the first 64 words of a text, without any search operator.
 
@@ -62,7 +79,8 @@ def normalize_query(value: str) -> str:
         raise UnsafeQueryError("query contains a bidi control")
     if any(
         unicodedata.category(character) in ("Cc", "Cf")
-        for character in normalized
+        and not meaningful_join(normalized, index)
+        for index, character in enumerate(normalized)
     ):
         raise UnsafeQueryError("query contains a control character")
     if (
@@ -91,6 +109,8 @@ def _literal_words(normalized: str):
     literal = []
     for character in normalized:
         category = unicodedata.category(character)[0]
+        if character in "\u200c\u200d":
+            continue
         if character == "_" or category in ("L", "N"):
             literal.append(character)
         elif category == "M":

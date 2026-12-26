@@ -5,6 +5,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
 from depositarai.api.shared.stages import StageName
+from depositarai.http_server.request_audit import log_diagnostic
 
 if TYPE_CHECKING:
     from .index import IndexClient
@@ -79,7 +80,9 @@ def _retrieve_with_embedding(
                 vector.cancel()
     deadline.remaining()
     if vector_hits is None:
-        LOGGER.warning("retrieval_degraded stage=vector fallback=keyword")
+        log_diagnostic(
+            LOGGER, "retrieval_degraded", stage="vector", fallback="keyword"
+        )
         if (trace := current_trace.get()) is not None:
             trace.recall_failed("vector")
     fused, found = _fuse_recall(

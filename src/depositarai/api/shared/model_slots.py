@@ -11,6 +11,7 @@ from heapq import heappop, heappush
 from socket import SHUT_RDWR, SHUT_WR, socket
 from threading import Condition
 
+from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import strict_json
 from depositarai.transport.http import (
     HTTPRequest,
@@ -370,10 +371,11 @@ def _exchange(
                 lease.hold_seconds = _unconfirmed_hold_seconds(
                     role, request.body
                 )
-            LOGGER.warning(
-                "model_completion_unconfirmed role=%s hold_seconds=%g",
-                role,
-                lease.hold_seconds,
+            log_diagnostic(
+                LOGGER,
+                "model_completion_unconfirmed",
+                role=role,
+                hold_seconds=lease.hold_seconds,
             )
     return response
 

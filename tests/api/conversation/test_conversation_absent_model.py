@@ -1,5 +1,6 @@
 """CPU-only checks for turns that have no usable model proposal."""
 
+import json
 import unittest
 from contextlib import AsyncExitStack, nullcontext
 from itertools import filterfalse, product
@@ -332,14 +333,24 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual("unavailable", result.status)
         self.assertEqual(request.state, result.state)
-        self.assertIn(
-            "conversation_degraded request_id=synthetic cause=",
-            logs.output[0],
+        degraded, failed = (
+            json.loads(row.getMessage()) for row in logs.records
         )
         self.assertEqual(
-            "conversation_failed request_id=synthetic "
-            "stage=retrieval_unavailable",
-            logs.records[-1].getMessage(),
+            degraded,
+            {
+                "event": "conversation_degraded",
+                "request_id": "synthetic",
+                "cause": "waiting line full",
+            },
+        )
+        self.assertEqual(
+            failed,
+            {
+                "event": "conversation_failed",
+                "request_id": "synthetic",
+                "stage": "retrieval_unavailable",
+            },
         )
 
     async def test_a_usable_model_proposal_can_choose_a_different_topic(self):

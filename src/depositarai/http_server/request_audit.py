@@ -1,5 +1,7 @@
 """Emit only allowlisted request metadata for abuse investigation."""
 
+from __future__ import annotations
+
 import asyncio
 import hmac
 import json
@@ -8,27 +10,25 @@ import re
 import secrets
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import partial
 from queue import Full, Queue, ShutDown
 from threading import Thread
+from typing import TYPE_CHECKING
 
-from asgiref.typing import (
-    ASGI3Application,
-    ASGIReceiveCallable,
-    HTTPScope,
-    Scope,
-)
-
-from depositarai.http_server.responses import (
-    FailureResponse,
-    Send,
-    SendEvent,
-    asgi_response,
-)
 from depositarai.limits import LIMITS
+
+if TYPE_CHECKING:
+    from asgiref.typing import (
+        ASGI3Application,
+        ASGIReceiveCallable,
+        HTTPScope,
+        Scope,
+    )
+
+    from .responses import FailureResponse, Send, SendEvent
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _REQUEST_ID = b"x-request-id"
@@ -43,6 +43,7 @@ _EVENTS = frozenset(
         "challenge",
         "rate_limit",
         "quota",
+        "session_capacity",
         "queue",
         "busy",
         "degraded",
@@ -146,6 +147,7 @@ class _Request:
     observe_turn: bool = False
     turn_signal: str | None = None
     admission_scope: str | None = None
+    refusal: str | None = None
 
     async def send(self, send: Send, message: SendEvent):
         if message["type"] == "http.response.start":
@@ -175,7 +177,10 @@ class _Request:
             self.complete = not message.get("more_body", False)
 
     def log(self):
-        if self.status == 429 and "quota" not in self.events:
+        if self.status == 429 and not self.events & {
+            "quota",
+            "session_capacity",
+        }:
             self.events.add("busy")
         fields = {
             "route": self.route,
@@ -189,7 +194,7 @@ class _Request:
                 record["source"] = self.source
             if event == "rate_limit" and self.admission_scope:
                 record["admission_scope"] = self.admission_scope
-            _LOGGER.info(json.dumps(record, separators=(",", ":")))
+            _write(_LOGGER, logging.INFO, record)
 
     def log_failure(self, error: Exception):
         diagnostic = {
@@ -197,7 +202,24 @@ class _Request:
             "request_id": self.id,
             "route": self.route,
         }
-        _LOGGER.warning(json.dumps(diagnostic, separators=(",", ":")))
+        _write(_LOGGER, logging.WARNING, diagnostic)
+
+
+def _write(logger: logging.Logger, level: int, record: dict):
+    logger.log(level, json.dumps(record, separators=(",", ":")))
+
+
+def log_diagnostic(
+    logger: logging.Logger,
+    event: str,
+    request_id: str | None = None,
+    **fields: object,
+):
+    """Write a warning with fixed diagnostic fields, never exception text."""
+    if request_id is None:
+        request_id = correlation_headers().get(REQUEST_ID_HEADER)
+    record = {"event": event, "request_id": request_id, **fields}
+    _write(logger, logging.WARNING, record)
 
 
 _current: ContextVar[_Request | None] = ContextVar(
@@ -239,6 +261,13 @@ def log_unhandled(error: Exception) -> None:
         request.log_failure(error)
 
 
+def mark_refusal(reason: str) -> None:
+    """Remember a fixed reason for a turn refused before observation."""
+    request = _current.get()
+    if request is not None and request.route == "turn":
+        request.refusal = reason
+
+
 def mark_event(event: str | None) -> None:
     """Record a classified outcome for this request, once per category."""
     request = _current.get()
@@ -272,9 +301,11 @@ class RequestAudit:
         app: ASGI3Application,
         routes: dict[str, str],
         failure_response: FailureResponse,
+        on_refusal: Callable[[str, int, str], None] | None = None,
     ):
         self.app, self.routes = app, routes
         self.failure_response = failure_response
+        self.on_refusal = on_refusal
 
     async def __call__(
         self, scope: Scope, receive: ASGIReceiveCallable, send: Send
@@ -292,6 +323,12 @@ class RequestAudit:
         finally:
             _current.reset(token)
             request.log()
+            if (
+                self.on_refusal is not None
+                and request.refusal is not None
+                and request.status is not None
+            ):
+                self.on_refusal(request.id, request.status, request.refusal)
 
     async def _observe(
         self,
@@ -333,6 +370,9 @@ class RequestAudit:
         request.log_failure(error)
         try:
             if request.status is None:
+                # Retrieval workers also use diagnostics without Django.
+                from .responses import asgi_response
+
                 await asgi_response(self.failure_response(scope))(
                     scope, receive, send
                 )

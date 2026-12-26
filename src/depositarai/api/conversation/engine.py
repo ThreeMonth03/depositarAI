@@ -20,6 +20,7 @@ from depositarai.api.shared.backend import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import Action
 from depositarai.conditions.clock import normalize_context
+from depositarai.http_server.request_audit import log_diagnostic
 
 from .agents.load import Extensions, extensions_from_environment
 from .changes import conditions
@@ -42,6 +43,12 @@ from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState, TurnRequest
 
 LOGGER = logging.getLogger(__name__)
+_QUEUE_CAUSES = {
+    "client already admitted",
+    "network already waiting",
+    "waiting line full",
+    "waited too long",
+}
 
 
 class ConversationEngine:
@@ -131,10 +138,11 @@ class ConversationEngine:
                 or request.state.has_search
             ):
                 raise
-            LOGGER.warning(
-                "conversation_degraded request_id=%s cause=%s",
+            log_diagnostic(
+                LOGGER,
+                "conversation_degraded",
                 turn.request_id,
-                busy,
+                cause=str(busy) if str(busy) in _QUEUE_CAUSES else "busy",
             )
             await stack.enter_async_context(self.search.plain_capacity())
             key = client if network is None else network
@@ -175,13 +183,14 @@ class ConversationEngine:
                 raise
             # After admission, a 429 would refund an attempt that already ran.
             # Exception text can contain the question or model output.
-            LOGGER.warning(
-                "conversation_failed request_id=%s stage=%s kind=%s step=%s%s",
+            log_diagnostic(
+                LOGGER,
+                "conversation_failed",
                 turn.request_id,
-                turn.stage,
-                type(error).__name__,
-                turn.step,
-                f" {turn.failure}" if turn.failure else "",
+                stage=turn.stage,
+                kind=type(error).__name__,
+                step=turn.step,
+                failure=turn.failure or None,
             )
             return turn.response("unavailable", UNAVAILABLE)
 
@@ -196,10 +205,11 @@ class PlainSearch(MessagePiece[NoPlan]):
     async def run(self, turn: TurnContext, value: NoPlan):
         reason: Literal["none", "plan_unavailable"] = "none"
         if value.cause is not None:
-            LOGGER.warning(
-                "conversation_degraded request_id=%s cause=%s",
+            log_diagnostic(
+                LOGGER,
+                "conversation_degraded",
                 turn.request_id,
-                value.cause,
+                cause=value.cause,
             )
             if turn.request.state.has_search:
                 return "reply", turn.response("unavailable", UNAVAILABLE)

@@ -77,7 +77,8 @@ CHANGES = (
     "Catalog counts answer without committing a plan or a search. "
     "A search can report more relevant results with more_relevant. "
     "A message or condition edit can carry the page locale. "
-    "Saved retrieval text can carry search words separately from the topic.",
+    "Saved retrieval text can carry search words separately from the topic. "
+    "The page can show the revised consent for normalized questions.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

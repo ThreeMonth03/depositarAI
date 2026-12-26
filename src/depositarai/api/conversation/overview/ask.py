@@ -17,6 +17,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import current_trace, measure_model_call
 from depositarai.eligibility import EligibilityError
+from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.ollama import AnswerModelClient
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
@@ -199,11 +200,12 @@ def generate(
         reply = asyncio.run(run(steps or default_summary(), turn))
     except Exception as error:
         if turn.failure:
-            LOGGER.warning(
-                "overview_failed step=%s kind=%s %s",
-                turn.step,
-                type(error).__name__,
-                turn.failure,
+            log_diagnostic(
+                LOGGER,
+                "overview_failed",
+                step=turn.step,
+                kind=type(error).__name__,
+                failure=turn.failure,
             )
             raise BackendFailure("backend unavailable") from None
         raise

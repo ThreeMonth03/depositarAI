@@ -159,6 +159,12 @@ names the field.
 - `tightened_quotas` is a second set of smaller numbers for bad days. You can
   [switch to it](../operations/alarms.md#close-or-limit-the-entry) without a release.
 
+### Open conversations
+
+The store can fill even when nobody is searching. By default it holds 1,000
+open conversations, up to two per visitor and twenty per capped network.
+`session_capacity` means there is no room. The hourly quotas count creations.
+
 ### What counts
 
 A catalog count, a follow-up and a change of the conditions each count as a search. A summary doesn't, but

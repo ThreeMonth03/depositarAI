@@ -31,6 +31,7 @@ from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.config import Settings
 from depositarai.http_server.request_audit import (
+    RequestAudit,
     SourcePseudonyms,
     adopt_authenticated_id,
     mark_event,
@@ -571,6 +572,53 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             len(stream.getvalue().splitlines()), queue.maxsize + 1
         )
 
+    async def test_request_warning_is_json_with_the_authenticated_id(self):
+        from depositarai.http_server.request_audit import log_diagnostic
+
+        async def warn(scope, receive, send):
+            adopt_authenticated_id(scope)
+            log_diagnostic(
+                logging.getLogger("depositarai.api.retrieval"),
+                "retrieval_degraded",
+                stage="vector",
+                fallback="keyword",
+            )
+            await send({"type": "http.response.start", "status": 200})
+            await send({"type": "http.response.body", "body": b""})
+
+        audit = RequestAudit(warn, {"/v1/turn": "turn"}, Mock())
+        with self.assertLogs("depositarai.api.retrieval") as logs:
+            response = await self.client(audit).post(
+                "/v1/turn", headers={"X-Request-ID": VALID_ID}
+            )
+        self.assertEqual(response.headers["X-Request-ID"], VALID_ID)
+        self.assertEqual(
+            json.loads(logs.records[0].getMessage()),
+            {
+                "event": "retrieval_degraded",
+                "request_id": VALID_ID,
+                "stage": "vector",
+                "fallback": "keyword",
+            },
+        )
+
+    async def test_a_full_session_store_is_not_a_search_quota(self):
+        from depositarai.website_backend.boundary import problem
+
+        async def refuse(scope, receive, send):
+            response = problem(429, "session_capacity")
+            await send(
+                {"type": "http.response.start", "status": response.status_code}
+            )
+            await send({"type": "http.response.body", "body": b""})
+
+        audit = RequestAudit(refuse, {"/api/session": "session"}, Mock())
+        reply = await self.client(audit).post("/api/session")
+        self.assertEqual(
+            self.events(reply.headers["X-Request-ID"]),
+            {"session_capacity", "request"},
+        )
+
     async def test_bff_classifies_challenge_quota_and_redis_health(self):
         origin = "https://public.example.test"
         settings = replace(self.web_settings, native_public_origin=origin)
@@ -595,7 +643,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(quota.status_code, 429)
             self.assertEqual(
                 self.events(quota.headers["X-Request-ID"]),
-                {"quota", "request"},
+                {"session_capacity", "request"},
             )
             self.assertNotIn(quota.headers["X-Request-ID"], quota.text)
         health = await client.get("/_depositar_public/v1/healthz")

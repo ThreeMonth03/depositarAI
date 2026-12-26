@@ -1,6 +1,7 @@
 """Check what an agent gets from the tool of an MCP server."""
 
 import asyncio
+import json
 import logging
 import tracemalloc
 from types import SimpleNamespace
@@ -183,7 +184,7 @@ def test_the_model_reads_why_a_tool_failed_but_no_other_words(use, caplog):
     with caplog.at_level(logging.WARNING):
         step, _, _ = use(reply(refused))
     assert step.error == "the tool failed"
-    assert "kind=McpError" in caplog.text
+    assert json.loads(caplog.messages[-1])["kind"] == "McpError"
     assert "secret" not in caplog.text
 
 

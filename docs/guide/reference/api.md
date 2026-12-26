@@ -109,7 +109,8 @@ whose data covers 2020 to 2025.
 
 | Field | Meaning |
 | --- | --- |
-| `query` | What somebody typed, up to 512 characters. Always needed. The search looks for the first 64 words of the subject. |
+| `query` | The submitted question, up to 512 characters. The API standardizes characters and removes extra spaces and some invisible formatting. Always needed. The search looks for the first 64 words of the subject. |
+| `locale` | Optional page language, `en` or `zh-TW`, for site steps, agent answers and catalog counts. |
 | `state` | The `state` of the last reply, for a [follow-up](#ask-a-follow-up) |
 | `earlier_topics` | The subjects of up to five earlier searches, newest first, each up to 128 characters. Only together with `state`. With them, the search notices a question about an earlier list. |
 | `top_k` | How many cards you want, from 1 to 20. Without it, you get 5. |

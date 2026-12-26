@@ -27,6 +27,7 @@ from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
 from depositarai.catalog.search_terms import search_terms
+from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.reranker.contract import MAX_CANDIDATES
 
 from . import catalog_answers, cues
@@ -187,11 +188,12 @@ def _name(quote: FileQuote):
 
 
 def _log_failure(turn: TurnContext, error: Exception, stage: str):
-    LOGGER.warning(
-        "conversation_file_quotes_failed request_id=%s kind=%s stage=%s",
+    log_diagnostic(
+        LOGGER,
+        "conversation_file_quotes_failed",
         turn.request_id,
-        type(error).__name__,
-        stage,
+        kind=type(error).__name__,
+        stage=stage,
     )
 
 

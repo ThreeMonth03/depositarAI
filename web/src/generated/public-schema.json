@@ -2775,7 +2775,8 @@
             {
               "enum": [
                 "search-trace-v3",
-                "search-trace-v4"
+                "search-trace-v4",
+                "search-trace-v5"
               ],
               "type": "string"
             },
@@ -2799,7 +2800,8 @@
           "items": {
             "enum": [
               "search-trace-v3",
-              "search-trace-v4"
+              "search-trace-v4",
+              "search-trace-v5"
             ],
             "type": "string"
           },
@@ -2857,7 +2859,8 @@
             {
               "enum": [
                 "search-trace-v3",
-                "search-trace-v4"
+                "search-trace-v4",
+                "search-trace-v5"
               ],
               "type": "string"
             },

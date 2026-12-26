@@ -534,9 +534,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   traceStatus: "Record status",
   helpImprove: "Help improve search",
   traceSummary: (operator?: string) =>
-    `If you opt in, ${operator ?? "the operator of this site"} also saves the original words of your questions in this search and how the site handled them, to improve the results.`,
+    `If you opt in, ${operator ?? "the operator of this site"} also saves the questions used in this search and how the site handled them, to improve the results.`,
   traceWarning:
-    "Questions are saved as typed. Don’t enter passwords or other secrets.",
+    "The site saves your questions after tidying the text, without masking it. Don’t enter passwords or other secrets.",
   traceClose: "Close",
   traceFullDetails: "See Data and privacy",
   traceUnavailable: "Sharing is unavailable at the moment.",

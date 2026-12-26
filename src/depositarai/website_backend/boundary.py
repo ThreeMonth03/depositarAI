@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from asgiref.typing import ASGIReceiveCallable, HTTPScope, Scope
 from django.http import JsonResponse
 
+from depositarai.http_server.app_events import AppEventSink
 from depositarai.http_server.body import (
     BodyError,
     json_body,
@@ -18,6 +19,7 @@ from depositarai.http_server.request_audit import (
     adopt_authenticated_id,
     identify_source,
     mark_event,
+    mark_refusal,
 )
 from depositarai.http_server.responses import (
     Send,
@@ -47,7 +49,7 @@ from .turn import WebsiteResponse
 
 _OPERATOR_ROUTES = {"/api/session", "/api/turn", "/api/overview"}
 _PROBLEM_EVENTS = {
-    "session_capacity": "quota",
+    "session_capacity": "session_capacity",
     "turn_limit": "quota",
     "session_store_unavailable": "redis_health",
 }
@@ -118,6 +120,7 @@ class WebBoundary:
         identity: EdgeIdentity,
         *,
         routes: dict[str, str],
+        events: AppEventSink | None = None,
     ):
         origin = settings.origin
         native_public_origin = settings.native_public_origin
@@ -136,7 +139,12 @@ class WebBoundary:
             classes[NATIVE_PUBLIC_PREFIX + path] = label
             if path in _OPERATOR_ROUTES:
                 classes[OPERATOR_PREFIX + path] = label
-        self.audit = RequestAudit(self._dispatch, classes, internal_error)
+        self.audit = RequestAudit(
+            self._dispatch,
+            classes,
+            internal_error,
+            events.refused_turn if events is not None else None,
+        )
 
     async def __call__(
         self, scope: Scope, receive: ASGIReceiveCallable, send: Send
@@ -319,6 +327,9 @@ class WebBoundary:
         try:
             body = await json_body(receive, headers, limit=limit)
         except BodyError as error:
+            mark_refusal(
+                "body_limit" if error.status == 413 else "invalid_body"
+            )
             return await reject(*_BODY_PROBLEMS[error.status])
         if scope["path"] not in self.routes:
             return await reject(404, "not_found")

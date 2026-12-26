@@ -39,8 +39,10 @@ from depositarai.http_server.application import (
 )
 from depositarai.http_server.request_audit import (
     mark_event,
+    mark_refusal,
 )
 from depositarai.http_server.views import APIView
+from depositarai.query_text import message_refusal
 from depositarai.trace.contract import (
     CaptureChoice,
     WithdrawChoice,
@@ -293,7 +295,14 @@ async def _observe_website_turn(
     events: AppEventSink | None,
 ):
     data: Any = request.data
-    payload = user_turn(data)
+    try:
+        payload = user_turn(data)
+    except ValidationError:
+        mark_refusal(message_refusal(data))
+        raise
+    except SessionError as error:
+        mark_refusal(error.code)
+        raise
     with observe_turn(
         events,
         request.scope["state"]["request_id"],
@@ -754,4 +763,5 @@ def create_app(
         settings,
         identity,
         routes=route_classes(routes),
+        events=events,
     )

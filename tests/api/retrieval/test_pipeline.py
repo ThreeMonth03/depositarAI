@@ -295,6 +295,10 @@ class PipelineTests(unittest.TestCase):
         with (
             capture_stages(True) as trace,
             self.assertLogs(pipeline.LOGGER, "WARNING") as logs,
+            patch(
+                "depositarai.http_server.request_audit.correlation_headers",
+                return_value={"X-Request-ID": "a" * 32},
+            ),
         ):
             rows, found, fallback = retrieve_with_embedding(
                 Client(), ["first", "later"], {}, 2
@@ -303,8 +307,15 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(["first", "later"], [row.id for row in rows])
         self.assertEqual({"lexical": ["first", "later"], "vector": []}, found)
         self.assertEqual(
-            ["retrieval_degraded stage=vector fallback=keyword"],
-            [record.getMessage() for record in logs.records],
+            [
+                {
+                    "event": "retrieval_degraded",
+                    "request_id": "a" * 32,
+                    "stage": "vector",
+                    "fallback": "keyword",
+                }
+            ],
+            [json.loads(record.getMessage()) for record in logs.records],
         )
         stages = trace.turn_data()
         self.assertEqual("vector", stages["first_recall_failure"])

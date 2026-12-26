@@ -559,6 +559,9 @@ def test_search_words_do_not_change_the_topic_or_plan(monkeypatch):
 
 
 def test_picture_and_judge_use_the_same_setting(monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
@@ -572,12 +575,16 @@ def test_picture_and_judge_use_the_same_setting(monkeypatch):
 @pytest.mark.parametrize(
     ("failure", "stage"),
     [
+        ("map", "condition_filter_unavailable"),
+        ("browse", "browse_unavailable"),
         ("withdrawals", "eligibility_unavailable"),
         ("retrieve", "retrieval_unavailable"),
         ("condition_states", "condition_filter_unavailable"),
     ],
 )
-def test_search_logs_one_failure(caplog, tmp_path, failure, stage):
+def test_search_logs_one_failure(
+    caplog, tmp_path, failure, stage, monkeypatch
+):
     backend = ConversationFixture()
     settings = SETTINGS
     if failure == "withdrawals":
@@ -599,16 +606,40 @@ def test_search_logs_one_failure(caplog, tmp_path, failure, stage):
             "state": {"topic": "水質"},
         }
     )
+    if failure in {"map", "browse"}:
+        from depositarai.api.conversation.execute import search
+
+        async def missing(*_):
+            return None
+
+        monkeypatch.setattr(search.asyncio, "to_thread", missing)
+        state = (
+            {"browse": True}
+            if failure == "browse"
+            else {
+                "topic": "水質",
+                "place": "county:63000",
+                "place_source": "map",
+            }
+        )
+        request = ConditionEditRequest.model_validate(
+            {
+                "edit": {"op": "restore", "state": state},
+                "state": {"topic": "氣候"},
+            }
+        )
     reply = asyncio.run(engine.turn(request, "test"))
     assert (reply.status, reply.message) == ("unavailable", UNAVAILABLE)
     assert reply.search is None
     assert reply.state == request.state
     assert stage not in reply.model_dump_json()
     assert [
-        message
-        for message in caplog.messages
-        if message.startswith("conversation_failed ")
-    ] == [f"conversation_failed request_id=test stage={stage}"]
+        json.loads(line)
+        for line in caplog.messages
+        if "conversation_failed" in line
+    ] == [
+        {"event": "conversation_failed", "request_id": "test", "stage": stage}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -636,7 +667,7 @@ def test_failed_step_logs_only_the_contract(caplog, returned, expected):
     )
     assert reply.status == "unavailable"
     assert "conversation_failed" in caplog.text
-    assert "step=read" in caplog.text
+    assert json.loads(caplog.messages[-1])["step"] == "read"
     assert expected in caplog.text
     assert "private words" not in caplog.text
 
@@ -910,8 +941,8 @@ def test_piece_exception_respects_cancellation(error, caplog):
             asyncio.run(task)
     else:
         assert asyncio.run(task).status == "unavailable"
-        assert "step=read" in caplog.text
-        assert "kind=RuntimeError" in caplog.text
+        assert json.loads(caplog.messages[-1])["step"] == "read"
+        assert json.loads(caplog.messages[-1])["kind"] == "RuntimeError"
         assert "private words" not in caplog.text
     assert engine.slots.used == 0
 
@@ -971,7 +1002,7 @@ def test_worker_reports_broken_contract(caplog, monkeypatch):
         backend._exchange(
             "conversation_overview", request.model_dump_json().encode()
         )
-    assert "step=broken" in caplog.text
+    assert json.loads(caplog.messages[-1])["step"] == "broken"
     assert "reply requires SummaryReply" in caplog.text
     assert "private words" not in caplog.text
 

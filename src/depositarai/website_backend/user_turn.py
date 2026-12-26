@@ -19,7 +19,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_TOP_K
-from depositarai.query_text import checked_query
+from depositarai.query_text import checked_message
 
 from .session_limits import MAX_QUESTIONS
 from .sessions import Session, SessionError, Sessions
@@ -34,7 +34,7 @@ class TurnSettings(StrictModel):
 
 class UserTurn(TurnSettings):
     map_area: MapArea | None = None
-    query: Annotated[str, AfterValidator(checked_query)]
+    query: Annotated[str, AfterValidator(checked_message)]
     search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     agent: Name | None = None
 

@@ -88,7 +88,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     with self.assertLogs(level="WARNING") as logs:
                         reply = self.send(query=query)
                 self.assertEqual(503, reply.status_code)
-                self.assertIn("kind=AttributeError", "".join(logs.output))
+                self.assertEqual(
+                    json.loads(logs.records[0].getMessage())["kind"],
+                    "AttributeError",
+                )
 
     def test_english_topic_ranks_chinese_metadata_with_its_chinese_topic(
         self,

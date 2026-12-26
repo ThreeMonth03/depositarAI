@@ -56,8 +56,9 @@ const records = (facts: Facts) => ({
       {account(facts)}
       {maskedInShort(facts.keepsOriginals)}
       <p>
-        While a search is active, the server also holds the original words of
-        your question. They expire after <Limit name="searchMinutes" />.
+        The server standardizes character forms and removes extra spaces and
+        some invisible formatting characters before search. It holds this
+        question for <Limit name="searchMinutes" />.
       </p>
       {ofAgents.answers(facts)}
       <p data-promise="distress-left-out">
@@ -141,8 +142,8 @@ const deletion = (facts: Facts) => ({
       />
       {facts.features.sharing && (
         <p data-promise="shared-record-can-go">
-          If you agree to “Help improve search”, we also save the original words
-          of that search
+          If you agree to “Help improve search”, we also save the questions used
+          for that search
           {facts.sharing && (
             <>
               , for up to <SharedDays days={facts.sharing.days} />
@@ -282,8 +283,8 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 );
 
 const forQuestions = {
-  gets: "the original words of your question, the subject and the filters of your search",
-  sent: "The original words of your question; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files",
+  gets: "the question used for search, the subject and the filters of your search",
+  sent: "The question used for search; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files",
 };
 const outside = {
   search: "The search runs on servers that we manage. ",
@@ -305,15 +306,15 @@ const outside = {
     },
     summary: {
       use: "write the AI summary",
-      gets: "the original words of your question, or the subject and filters of your search",
+      gets: "the question used for search, or the subject and filters of your search",
       purpose: "Writing the AI summary",
-      sent: "The original words of your question, or the subject and filters of your search so far; public information about the datasets found, including parts of their files",
+      sent: "The question used for search, or the subject and filters of your search so far; public information about the datasets found, including parts of their files",
     },
     scope: {
       use: "check whether your question is about data",
-      gets: "the original words of your question, the subject of your search",
+      gets: "the question used for search, the subject of your search",
       purpose: "Checking whether your question is about data",
-      sent: "The original words of your question; the subject of your search so far; public information about datasets",
+      sent: "The question used for search; the subject of your search so far; public information about datasets",
     },
   },
 };
@@ -597,7 +598,7 @@ const activeSearch = ({ features }: Facts) => ({
     <>
       <p>
         The server holds your current filters, the results, its latest reply and
-        the original words of your latest search, so that you can go on asking
+        the question used for your latest search, so that you can go on asking
         and get your results back after a lost connection. If you ask about one
         dataset, it may hold that question too.
       </p>

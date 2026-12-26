@@ -9,7 +9,7 @@ export const consent = {
   "zh-TW": (operator = "本站維護者") => ({
     purpose: withNames`勾選後，${operator} 會另外保存你這次搜尋的提問和網站的處理過程，用來找出搜尋出錯或不足的地方，並改進網站。只有獲准的維護者可以查看。不勾選也能照常搜尋。`,
     contents:
-      "提問會以原文保存。網站只統一全形、半形等字元寫法，並刪去多餘的空白，不會遮蔽任何內容，包括地址和認證資料。請勿輸入密碼或其他機密資料。紀錄以隨機編號標示，但內容仍可能讓人認出你。",
+      "網站會保存整理過的提問。網站會統一全形、半形等字元寫法，刪去多餘的空白和部分看不見的格式字元，不會遮蔽任何內容，包括地址和認證資料。請勿輸入密碼或其他機密資料。紀錄以隨機編號標示，但內容仍可能讓人認出你。",
     included: [
       "搜尋：你的提問、實際搜尋的文字和譯文、時間和時區，以及搜尋前後和實際執行的條件與計畫",
       "處理過程：各步驟和所需時間、程式和資料的版本，以及用來重現這次搜尋的檢查碼",
@@ -24,9 +24,9 @@ export const consent = {
     ],
   }),
   en: (operator = "the operator of this site") => ({
-    purpose: `If you opt in, ${operator} also saves the original words of your questions and how the site handled them, to find where the search goes wrong or falls short, and to improve the site. Only maintainers with permission can read the record. You can search without sharing.`,
+    purpose: `If you opt in, ${operator} also saves your questions and how the site handled them, to find where the search goes wrong or falls short, and to improve the site. Only maintainers with permission can read the record. You can search without sharing.`,
     contents:
-      "The site saves your questions as you typed them. It only standardizes character forms, such as full-width letters, and removes extra spaces. Nothing is masked, including any addresses or credentials you type. Don’t enter passwords or other secrets. The record is labeled with a random ID, but its contents may still identify you.",
+      "The site saves your questions after standardizing character forms, such as full-width letters, and removing extra spaces and some invisible formatting characters. Nothing is masked, including any addresses or credentials you type. Don’t enter passwords or other secrets. The record is labeled with a random ID, but its contents may still identify you.",
     included: [
       "Your search: your questions, the wording used to search and its translations, the time and time zone, the filters before and after the search, and the filters and plan that ran",
       "Processing: each step and its timing, software and data versions, and check codes used to replay the search",

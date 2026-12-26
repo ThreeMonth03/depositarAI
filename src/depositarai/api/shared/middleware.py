@@ -8,6 +8,7 @@ from typing import Any, Callable
 from asgiref.typing import ASGIReceiveCallable, HTTPScope, Scope
 from django.http import JsonResponse
 
+from depositarai.http_server.app_events import AppEventSink
 from depositarai.http_server.body import (
     BodyError,
     json_body,
@@ -18,6 +19,7 @@ from depositarai.http_server.request_audit import (
     REQUEST_ID_HEADER,
     RequestAudit,
     adopt_authenticated_id,
+    mark_refusal,
 )
 from depositarai.http_server.responses import Send, json_response, with_headers
 from depositarai.secrets import read_secret
@@ -79,10 +81,16 @@ class BoundaryMiddleware:
         max_body_bytes: int = 8192,
         *,
         routes: dict[str, str],
+        events: AppEventSink | None = None,
     ):
         self.app, self.key_file = app, key_file
         self.max_body_bytes = max_body_bytes
-        self.audit = RequestAudit(self._dispatch, routes, internal_error)
+        self.audit = RequestAudit(
+            self._dispatch,
+            routes,
+            internal_error,
+            events.refused_turn if events is not None else None,
+        )
 
     async def __call__(
         self, scope: Scope, receive: ASGIReceiveCallable, send: Send
@@ -130,6 +138,9 @@ class BoundaryMiddleware:
         try:
             body = await json_body(receive, headers, limit=limit)
         except BodyError as error:
+            mark_refusal(
+                "body_limit" if error.status == 413 else "invalid_body"
+            )
             return await reject(error.status)
         await self.app(
             scope,

@@ -93,7 +93,10 @@ def _spans(text: str):
 
 def redact(text: str) -> str:
     """Mask contact and Taiwanese ID patterns in the analysis copy."""
-    text = unicodedata.normalize("NFKC", text)
+    # A pasted address can contain invisible formatting between its letters.
+    text = unicodedata.normalize(
+        "NFKC", "".join(c for c in text if unicodedata.category(c) != "Cf")
+    )
     # Detect on one string. Keep the original dashes outside each match.
     scan = "".join(
         "-" if unicodedata.category(c) == "Pd" or c == "−" else c for c in text
@@ -284,6 +287,23 @@ OverviewOutcome = Literal["busy", "unavailable", "none", "shown", "cancelled"]
 
 
 @dataclass
+class RefusedTurn:
+    """No session or validated message exists at this point."""
+
+    request_id: str
+    http_status: int
+    reason: str
+
+    def fields(self, _keep_raw: bool):
+        return {
+            "event": "turn_refused",
+            "request_id": self.request_id,
+            "http_status": self.http_status,
+            "reason": self.reason,
+        }
+
+
+@dataclass
 class OverviewEvent:
     request_id: str
     session_id: str
@@ -385,7 +405,12 @@ class AppEventSink:
         self.dropped = 0
         self.write_failures = 0
 
-    def submit(self, event: TurnEvent | InteractionEvent | OverviewEvent):
+    def refused_turn(self, request_id: str, status: int, reason: str):
+        self.submit(RefusedTurn(request_id, status, reason))
+
+    def submit(
+        self, event: TurnEvent | InteractionEvent | OverviewEvent | RefusedTurn
+    ):
         try:
             self.queue.put_nowait((time.time(), event))
         except (Full, ShutDown):
