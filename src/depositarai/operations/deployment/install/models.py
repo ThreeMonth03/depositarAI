@@ -12,6 +12,20 @@ from depositarai.operations.models import preparation
 from .network import ModelCheck
 
 
+def ignores_summary(roles: Mapping[str, Mapping[str, Any]]):
+    return bool(roles.get("summary")) and not roles.get("reranker", {}).get(
+        "enabled", True
+    )
+
+
+def active(roles: Mapping[str, Mapping[str, Any]]):
+    """Use only the services the chart connects to the search API."""
+    used = dict(roles)
+    if ignores_summary(roles):
+        del used["summary"]
+    return used
+
+
 def local_answer(models: Mapping[str, Mapping[str, Any]]):
     """The chart starts the pinned answer on GPUs without a private scope."""
     if not models.get("answer"):

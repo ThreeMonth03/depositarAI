@@ -19,7 +19,14 @@
 {{- end -}}
 {{- end -}}
 {{- else -}}
-{{- range $name := list "model" "effort" "keySecret" "provider" -}}
+{{- if $model.model -}}
+{{- $_ := set $.faults (printf (cat
+    "models.%s.model works only with api: openai. For a model on your own"
+    "Ollama, set models.%s to"
+    "{api: openai, address: <address>/v1, model: <name>, provider: own}."
+    "<address> is the address of Ollama without /v1.") $role $role) true -}}
+{{- end -}}
+{{- range $name := list "effort" "keySecret" "provider" -}}
 {{- if get $model $name -}}
 {{- $_ := set $.faults (printf (cat
     "models.%s.%s works only with api openai, because Ollama runs"
@@ -110,6 +117,14 @@ IPv4
 {{- end -}}
 {{- end -}}
 
+{{/* The workloads and their network rules must omit the same services. */}}
+{{- define "depositarai.unusedModel" -}}
+{{- if or (and (not .models.answer) (ne .role "embedding"))
+          (and (eq .role "summary") (not .models.reranker.enabled)) -}}
+unused
+{{- end -}}
+{{- end -}}
+
 {{/*
 Change the contracts of the containers and the list of Pods as "models" says.
 Without a setting, both stay as they are.
@@ -133,7 +148,7 @@ Without a setting, both stay as they are.
 {{- $_ := unset $web.env "WEB_SCOPE_PROVIDER" -}}
 {{- end -}}
 {{- range $role, $model := .models -}}
-{{- if and (not $.models.answer) (ne $role "embedding") -}}
+{{- if include "depositarai.unusedModel" (dict "role" $role "models" $.models) -}}
 {{- continue -}}
 {{- end -}}
 {{- $container := get $containers $role -}}

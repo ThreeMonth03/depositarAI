@@ -36,8 +36,9 @@ works, except for `default`.
 
 The chart refuses to render without the ones that the site needs, and names the
 missing one. All objects are in the namespace of the site. **On a site from `install`,** leave out
-the first six rows except `catalogDownload`, and also `placement.nodeName`, `refresh.slot` and
-`refresh.user`. The command sets what its site needs.
+the inputs that the commands fill in, `identity.bundle`, `identity.manifest`,
+`placement.nodeName`, `refresh.slot` and `refresh.firstSlot`. The comments in
+`values.yaml` name the command for each value.
 
 | Value | What to give it |
 |---|---|
@@ -48,7 +49,7 @@ the first six rows except `catalogDownload`, and also `placement.nodeName`, `ref
 | `inputs.catalogSettings`, `queryBinding`, `withdrawals`, `notice`, `entryMode` | Names of ConfigMaps. `withdrawals` is the list of [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
 | `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `entry.proxy.settings` | Nothing on a site with a [machine in front](guide/operations/machine-in-front.md): [the release](guide/operations/release.md#the-steps) writes them. |
 | `entryPolicy` | The [quotas of the public entry](guide/reference/limits.md#quotas) |
-| `refresh.user` | The Kubernetes user of the nightly refresh. The chart gives it its rights. |
+| `refresh.user` | Name the Kubernetes user who needs refresh rights. The chart grants them to that user. Leave it empty if your kubeconfig already has those rights. |
 | `entry.origin`, `placement.nodeName` | The HTTPS address of the site and the name of its node |
 | `refresh.slot` | The release writes which copy of the catalog answers the searches. Such a copy is called a [slot](guide/operations/nightly-refresh.md). |
 | `entry.proxy.*` | The [listener for the machine in front of the site](guide/operations/machine-in-front.md#set-up-the-listener) |

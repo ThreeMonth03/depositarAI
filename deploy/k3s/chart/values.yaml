@@ -56,7 +56,8 @@ models:
   # summary: a service that writes the AI summary instead of the answer model, for
   # example a larger model. It takes the same settings, but only api: openai.
   # Without the reranker, the results keep the order of the index, and there is no AI
-  # summary, even with models.summary. Then leave address and device empty.
+  # summary. The site ignores models.summary and the reranker's address
+  # and device.
   reranker: {enabled: true, address: "", device: ""}
   embedding: {device: ""}
 # The most CPU and memory that a model may use, instead of those in
@@ -147,13 +148,13 @@ withdrawals:
   metricsRelease: ""
 # Whether the site renews its catalog every night, and how many files it reads.
 refresh:
-  # The release names the copy of the catalog that answers searches.
+  # install names the first copy. A release uses the active slot after a refresh.
   slot: ""  # Set by release.
-  # The first copy keeps its own label when another one serves searches.
+  # install names the first copy. A release keeps its label after a refresh.
   firstSlot: ""  # Set by release.
-  # The Kubernetes user in the kubeconfig of the nightly refresh. The chart gives
-  # this user its rights. The install command takes your own account.
-  user: ""  # Set by install.
+  # Name the Kubernetes user that needs refresh rights. Leave this empty if
+  # your kubeconfig already has them. install uses your kubeconfig.
+  user: ""
   # Whether the install command turns the refresh on, and how much a night may read.
   # docs/guide/operations/nightly-refresh.md has the names and the defaults.
   enabled: false

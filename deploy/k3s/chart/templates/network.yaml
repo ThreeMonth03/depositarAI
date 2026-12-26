@@ -103,7 +103,7 @@ spec:
 {{- end }}
 {{- $outside := dict }}
 {{- range $role, $model := .Values.models }}
-{{- if and (not $.Values.models.answer) (ne $role "embedding") }}
+{{- if include "depositarai.unusedModel" (dict "role" $role "models" $.Values.models) }}
 {{- continue }}
 {{- end }}
 {{- if and (eq $role "reranker") (not $model.enabled) }}

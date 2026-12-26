@@ -31,6 +31,7 @@ from depositarai.operations.deployment.install import (
     models,
     network,
     nightly,
+    preview,
 )
 from depositarai.operations.deployment.refresh import reader
 from depositarai.operations.deployment.refresh.record import (
@@ -97,6 +98,8 @@ def check_site(file: Path, *, preview: bool):
 
 def install(file: Path, support: Support):
     values, files, services, _ = check_site(file, preview=False)
+    if models.ignores_summary(values["models"]):
+        print(preview.IGNORED_SUMMARY)
     support.step = "install.prepare"
     _use_site(values.get("site") or "")
     folder = Path(values["storage"]["folder"])
@@ -169,6 +172,17 @@ def install(file: Path, support: Support):
     print("Then go to http://127.0.0.1:18083 on this machine.")
 
 
+def _key_names(
+    roles: Mapping[str, Mapping[str, Any]],
+    services: Mapping[str, Mapping[str, Any]],
+) -> set[str]:
+    return {
+        name
+        for service in (*roles.values(), *services.values())
+        if (name := service.get("keySecret"))
+    }
+
+
 def _example(
     values: dict[str, Any],
     files: Mapping[str, Any],
@@ -183,12 +197,9 @@ def _example(
     if files:
         names["agents"] = "example"
     names.update(gatewaySettings="gateway", sessionsSettings="sessions")
-    others = (*values["models"].values(), *services.values())
-    keys = {other.get("keySecret") for other in others}
-    if any(keys):
-        names["serviceKeys"] = dict.fromkeys(
-            filter(None, keys), f"servicekey-{digest}"
-        )
+    keys = _key_names(models.active(values["models"]), services)
+    if keys:
+        names["serviceKeys"] = dict.fromkeys(keys, f"servicekey-{digest}")
     made = _made(values, names, services, "example")
     schema = strict_json((CHART / "values.schema.json").read_bytes())
     images = schema["properties"]["images"]["properties"]
@@ -251,15 +262,6 @@ def _render(values: dict[str, Any], made: dict[str, Any]):
             "helm", SCOPE, "template", (RELEASE, CHART, *options), timeout=60
         )
     return list(kubernetes_yaml.objects(manifest))
-
-
-def _programs(rows: Sequence[Mapping[str, Any]]):
-    programs = sorted(
-        row["metadata"]["name"]
-        for row in rows
-        if row["kind"] in {"Deployment", "StatefulSet"}
-    )
-    return ", ".join(programs)
 
 
 def _whole(
@@ -333,10 +335,11 @@ def _prepare(
         [row["status"]["nodeInfo"]["machineID"] for row in nodes] == [here],
         "the cluster must be this one machine, where the files are",
     )
-    others = (*values["models"].values(), *services.values())
-    keys = {other.get("keySecret") for other in others}
-    keys = {name: _read_key(name) for name in filter(None, keys)}
-    owner = _owner(folder, {f"secret/{name}" for name in keys})
+    roles = models.active(values["models"])
+    keys = {name: _read_key(name) for name in _key_names(roles, services)}
+    # A declared key may already be there even when its model is off.
+    declared = _key_names(values["models"], services)
+    owner = _owner(folder, {f"secret/{name}" for name in declared})
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
     if not last and not owner[2]:
         required = 60_000_000_000
@@ -361,7 +364,7 @@ def _prepare(
         return _render(values, _final(made))
 
     installed, versions = _preflight(
-        folder, values["models"], keys, last, has_refresh_journal, probe_rows
+        folder, roles, keys, last, has_refresh_journal, probe_rows
     )
     lists, missing = inputs.lists(NAMESPACE, installed)
     inputs.make_files(folder)
@@ -451,7 +454,7 @@ def _check_models(
     }
     if not roles.get("answer"):
         return
-    old = installed.get("models", {})
+    old = models.active(installed.get("models", {}))
     selected = {
         role: model
         for role, model in roles.items()
@@ -731,10 +734,13 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
             raise ReleaseError("helm template failed")
         if options.check:
             with redirect_stdout(sys.stderr):
-                _, _, _, rows = check_site(file, preview=True)
-                phases = [_programs(phase) for phase in rows]
-            print(f"Would install {phases[0]}, then {phases[1]}.")
-            print("Check the cluster, disk space and access to the models.")
+                values, _, _, rows = check_site(file, preview=True)
+                paragraph = preview.describe(
+                    rows[-1],
+                    refresh=values["refresh"]["enabled"],
+                    ignored_summary=models.ignores_summary(values["models"]),
+                )
+            print(paragraph)
             return
         # The Pods run as this user, and nobody else needs the files.
         os.umask(0o077)

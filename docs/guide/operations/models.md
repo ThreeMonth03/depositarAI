@@ -384,10 +384,13 @@ model may use.
 
 ## Do without the reranker
 
-`models.reranker.enabled: false` starts no reranker. Delete its `device` and `address` too, or the
-chart refuses the settings. The results then keep the order of the index, and none of them is marked
-as a weak match. There is also no AI summary, because only datasets that
-the reranker found relevant get into one. We haven't measured how much worse the results are.
+`models.reranker.enabled: false` turns off the reranker. The chart ignores its `device` and
+`address`. The results keep the order of the index, and none is marked as a weak match.
+We haven't measured how much worse the results are.
+
+There is also no AI summary, because only datasets that the reranker found relevant get into one.
+`models.summary` then has no effect: the installer doesn't test that service, and the site doesn't
+get its key.
 
 ## Several services behind one address
 
