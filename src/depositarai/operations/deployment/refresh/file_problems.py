@@ -163,7 +163,7 @@ def _snapshot(config: Mapping[str, Any]):
 def _report(config: Mapping[str, Any], selected: str | None):
     from .reader import limits
 
-    reading_enabled = bool(limits(config).per_night)
+    reading_enabled = "files" in config and bool(limits(config).per_night)
     lines, tried = _snapshot(config)
     counts = dict.fromkeys(_CAUSES, 0)
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)

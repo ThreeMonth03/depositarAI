@@ -45,7 +45,7 @@ class FileProblems(SyncFixture):
             "manifest": built["manifest_sha256"],
             "bundle_id": built["bundle_id"],
         }
-        save(self.config, {"root": str(self.root)})
+        save(self.config, {"root": str(self.root), "files": {}})
         save(self.root / record.STATE, {"active": active})
 
     def report(self, *options, code=0):
@@ -66,6 +66,17 @@ class FileProblems(SyncFixture):
             return errors
         self.assertEqual("", errors)
         return json.loads(output) if "--json" in options else output
+
+    def test_refresh_off_keeps_saved_attempts(self):
+        file = file_entry(1)
+        self.catalog(dataset(resources=[file]))
+        save(self.config, {"root": str(self.root)})
+        save(self.memory, {"tried": {file["id"]: attempt(file)}})
+        report = self.report("--cause", "failed", "--json")
+        self.assertFalse(report["reading_enabled"])
+        row = report["publishers"][0]["files"][0]
+        self.assertEqual(3, row["attempts"])
+        self.assertIn("File reading is off", self.report())
 
     def test_disabled_reading_reports_only_saved_evidence(self):
         file = file_entry(1)
