@@ -117,6 +117,9 @@ export const summary = {
   heading: "AI 摘要的可信度",
   content: (
     <>
+      <p>
+        如果網站等你提出要求才產生摘要，請按搜尋結果上方的「產生 AI 摘要」。
+      </p>
       <p data-promise="summary-can-be-wrong">
         AI 摘要可能有遺漏或錯誤。引用資料前，請以原始資料頁的內容為準。
       </p>

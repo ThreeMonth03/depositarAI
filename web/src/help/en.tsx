@@ -136,6 +136,10 @@ export const summary = {
   heading: "How far to trust the AI summary",
   content: (
     <>
+      <p>
+        If this site waits for you to ask, choose <b>Generate AI summary</b>{" "}
+        above the results.
+      </p>
       <p data-promise="summary-can-be-wrong">
         The AI summary can be incomplete or wrong. Before you cite a dataset,
         rely on its source page.

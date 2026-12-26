@@ -30,8 +30,9 @@ flowchart LR
    The API reserves a plain search place first. The separate subject model gets two seconds.
    It can return help or a refusal. Only an allowed question gets a plain search for up to
    64 words, without conditions, reranking or a summary. The reply says `degraded`.
-4. **The page tries again** up to three times on 429 `busy`, then shows a button. This
-   happens if there is no place, no separate subject model or no usable answer in time.
+4. **The page tries again** up to three times on an uncharged 429 `busy`. If the
+   subject check started, the page offers a button right away. Otherwise it offers
+   the button after the last retry.
 
 **What a burst can start.** Two places cover the check and the search together. Only one is available to the public entry, and a
 network can hold only one. Each place starts at most one subject call, no answer calls

@@ -49,8 +49,9 @@ There are two exceptions:
   The subject model has two seconds to decide. If it allows the search, you get a plain
   search without filters or a summary. Even a count question gets a list here.
   If it refuses or finds distress, you get the usual refusal or help. Without a separate
-  subject model or a timely answer, the page tries
-  again up to three times. It does the same for a follow-up and keeps your results and filters.
+  subject model, the page tries again up to three times. It does the same for a follow-up
+  and keeps your results and filters. If the check started but took too long, the page
+  lets you choose whether to retry.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
   text with telephone numbers for help, which no model has written.
 
