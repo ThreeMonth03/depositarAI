@@ -6,7 +6,13 @@ import { fetchApi } from "../src/api/http";
 import { localize } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
-import { activeAlert, anonymousAccess, newSession, rejectedReply, submitRivers } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  newSession,
+  rejectedReply,
+  submitRivers,
+} from "./access-fixture";
 
 async function expectNoLogin(page: Page) {
   await expect(page.getByRole("link", { name: /登入|登出/ })).toHaveCount(0);
@@ -97,11 +103,11 @@ test("a failed search lookup shows the gateway reference", async ({ page }) => {
         headers: { "X-Request-ID": "0123456789abcdef".repeat(2) },
       });
     return route.fulfill({
-      json: request.method() === "GET" ? { status: "failed" } : session,
+      json: request.method() === "GET" ? { status: "failed" } : newSession,
     });
   });
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".state-notice")).toContainText(
     "參考編號 0123456789ab",
   );

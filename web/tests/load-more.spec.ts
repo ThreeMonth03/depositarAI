@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
 import { expandedResults, selectTurns } from "../src/search/summary";
-import { selectTurns } from "../src/search/summary";
 import { searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 

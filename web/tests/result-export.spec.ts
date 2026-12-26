@@ -11,7 +11,6 @@ import {
   MAX_EXPORT_BYTES,
   serializeResultExport,
 } from "../src/search/export";
-import { anonymousAccess, privateAccess } from "./access-fixture";
 import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 import { ask, searchEnded } from "./ask";
 

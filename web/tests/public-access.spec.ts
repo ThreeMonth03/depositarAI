@@ -1,7 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-import { activeAlert, anonymousAccess, newSession, privateAccess, rejectedReply, submitRivers } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  newSession,
+  privateAccess,
+  rejectedReply,
+  submitRivers,
+} from "./access-fixture";
 import { searchEnded } from "./ask";
 
 test("public guest requests send the same-origin guest cookie and keep the search token separate", async ({
@@ -294,9 +301,7 @@ test("maintenance during a turn allows retry with the existing session and versi
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(activeAlert(page)).toContainText(
-    "搜尋服務維護中，請稍後再試。",
-  );
+  await expect(activeAlert(page)).toContainText("搜尋服務維護中，請稍後再試。");
   expect(turns).toEqual([0]);
   await page.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");

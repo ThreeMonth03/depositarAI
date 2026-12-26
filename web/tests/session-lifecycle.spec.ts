@@ -6,7 +6,6 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { privateAccess } from "./access-fixture";
 import { activeAlert, privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 

@@ -4,7 +4,6 @@ import { expect, test } from "@playwright/test";
 
 import type { Access } from "../src/api/endpoints";
 import type { AgentAnswer, PublicSession } from "../src/generated/public-types";
-import { anonymousAccess, privateAccess } from "./access-fixture";
 import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 import { ask, searchEnded } from "./ask";
 

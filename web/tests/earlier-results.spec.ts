@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { readReload } from "../src/search/reload";
-import { anonymousAccess } from "./access-fixture";
 import { activeAlert, anonymousAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {

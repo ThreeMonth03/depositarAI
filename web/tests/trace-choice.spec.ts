@@ -1,7 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { anonymousAccess } from "./access-fixture";
 import { activeAlert, anonymousAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import { results } from "./english-fixture";

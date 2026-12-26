@@ -5,7 +5,6 @@ import type { Locator, Page, Response, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Overview, Reply } from "../src/api/endpoints";
-import { privateAccess } from "./access-fixture";
 import { activeAlert, privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 
