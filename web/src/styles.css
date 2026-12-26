@@ -2389,6 +2389,12 @@ figure.resource-context,
   background: var(--surface);
 }
 
+.condition-error {
+  color: var(--error-ink);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .condition-fields,
 .condition-editor-actions,
 .condition-formats,

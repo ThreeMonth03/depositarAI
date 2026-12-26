@@ -431,6 +431,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   async function submit(
     query: LocalizedText,
     options: AttemptOptions = { agent },
+    onReject?: (message: LocalizedText) => boolean,
   ): Promise<false | undefined> {
     const text = localize(query);
     if (isBusy() || disabled || !text) return undefined;
@@ -446,7 +447,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     try {
       await deliver(turn);
     } catch (err) {
-      if (isCurrent(turn)) return applyFailure(turn.attempt, err);
+      if (isCurrent(turn)) return applyFailure(turn.attempt, err, onReject);
     } finally {
       work.finish(turn);
     }
@@ -657,8 +658,12 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     checkTurnLimit(current);
   }
 
-  /** Say what went wrong. Return false when only the browser check is due. */
-  function applyFailure(attempt: Attempt, err: unknown): false | undefined {
+  /** Return false to keep the editor open for verification or correction. */
+  function applyFailure(
+    attempt: Attempt,
+    err: unknown,
+    onReject?: (message: LocalizedText) => boolean,
+  ): false | undefined {
     const current = attempt.session;
     if (current)
       recording.update(current, traceOf(err), attempt.traceGeneration);
@@ -674,7 +679,23 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       messages.some((item) => item.result?.search?.cards.length),
     );
     const action = offerRecovery(attempt, err, recovery);
-    const declined = !current && isRecordingDeclined(err);
+    if (err instanceof ApiError && onReject?.(message)) {
+      // A stale condition ID still requires a new search.
+      if (recovery === "reset")
+        setNotice({ message, tone: "error", ...action });
+      return false;
+    }
+    showFailure(attempt, err, message, action);
+    return undefined;
+  }
+
+  function showFailure(
+    attempt: Attempt,
+    err: unknown,
+    message: LocalizedText,
+    action: ReturnType<typeof offerRecovery>,
+  ) {
+    const declined = !attempt.session && isRecordingDeclined(err);
     if (declined) trace.setChosen(false);
     setNotice({
       ...action,
@@ -683,7 +704,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         : message,
       tone: isPublicEntryMaintenance(err) ? "info" : "error",
     });
-    return undefined;
   }
 
   function offerRefresh(attempt: Attempt, err: unknown) {
@@ -805,7 +825,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     agent,
     setAgent,
     searchInstead: (query: string) => submit(query, { agent: "search" }),
-    editConditions: (edit: ConditionEdit, label: LocalizedText) =>
-      submit(label, { edit, agent }),
+    editConditions: (
+      edit: ConditionEdit,
+      label: LocalizedText,
+      onReject?: (message: LocalizedText) => boolean,
+    ) => submit(label, { edit, agent }, onReject),
   };
 }

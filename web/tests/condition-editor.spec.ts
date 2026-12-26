@@ -518,6 +518,42 @@ test("load more is offered once when an expanded search still returns ten", asyn
   await expect(more).toHaveCount(0);
 });
 
+for (const move of [false, true]) {
+  test(`a rejected year stays editable, focus moved: ${String(move)}`, async ({
+    page,
+  }) => {
+    await firstSearch(page);
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/turn", async (route) => {
+      await gate.promise;
+      await route.fulfill({
+        status: 422,
+        json: { error: { code: "invalid_condition_edit" } },
+      });
+    });
+    await openList(page, "時間");
+    const form = toolbar(page).getByRole("form");
+    const year = form.getByLabel("起始年份");
+    await year.selectOption("2024");
+    const sent = page.waitForRequest("**/api/turn");
+    await byName(page, "套用").press("Enter");
+    await sent;
+    const box = page.getByRole("textbox", { name: "搜尋或追問" });
+    if (move) await box.focus();
+    gate.resolve();
+    const error = form.getByRole("alert");
+    await expect(error).toContainText("無法套用這項條件");
+    await expect(year).toHaveValue("2024");
+    await expect(move ? box : error).toBeFocused();
+    await expect(page.locator(".state-notice")).toHaveCount(0);
+    await year.selectOption("2023");
+    await expect(error).toHaveCount(0);
+    await page.unroute("**/api/turn");
+    await apply(page);
+    await expect(form).toHaveCount(0);
+  });
+}
+
 test("a challenged condition edit keeps the result and selected years until re-verification", async ({
   page,
 }) => {

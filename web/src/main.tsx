@@ -659,9 +659,9 @@ function SearchApp() {
           fillQuery(editQuestion(text));
         }}
         editConditions={editConditions}
-        editCurrent={(edit, label) => {
+        editCurrent={(edit, label, onReject) => {
           focus.expectEdit();
-          return editConditions(edit, label);
+          return editConditions(edit, label, onReject);
         }}
         retryOverview={retryOverview}
         canExportSnapshot={canExportSnapshot}

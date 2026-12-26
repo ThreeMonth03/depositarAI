@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type {
   CatalogFacets,
@@ -73,6 +73,7 @@ type ToolProps = {
 export type SubmitEdit = (
   edit: ConditionEdit,
   label: LocalizedText,
+  onReject?: (message: LocalizedText) => boolean,
 ) => Promise<false | void>;
 
 type Draft = ConditionValue | "remove" | null;
@@ -81,7 +82,10 @@ type FormProps = {
   form: RefObject<HTMLFormElement | null>;
   label: string;
   disabled: boolean;
-  apply: (value: Draft) => Promise<void>;
+  apply: (
+    value: Draft,
+    reject: (message: LocalizedText) => boolean,
+  ) => Promise<void>;
   close: () => void;
 };
 
@@ -97,6 +101,30 @@ function EditorForm({
   children,
 }: FormProps & { value: Draft; area?: boolean; children: ReactNode }) {
   const m = useMessages();
+  const [error, setError] = useState<LocalizedText>();
+  const [sending, setSending] = useState(false);
+  const alert = useRef<HTMLParagraphElement>(null);
+
+  useLayoutEffect(() => {
+    if (error && form.current?.contains(document.activeElement))
+      alert.current?.focus();
+  }, [error, form]);
+
+  async function send(choice: ConditionValue | "remove") {
+    const submitted = form.current;
+    setSending(true);
+    setError(undefined);
+    try {
+      await apply(choice, (message) => {
+        if (form.current !== submitted) return false;
+        setError(() => message);
+        return true;
+      });
+    } finally {
+      setSending(false);
+    }
+  }
+
   return (
     <form
       id={id}
@@ -105,17 +133,26 @@ function EditorForm({
       tabIndex={area ? -1 : undefined}
       noValidate={area}
       aria-label={label}
+      onChange={() => {
+        setError(undefined);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled && value) void apply(value);
+        if (!disabled && !sending && value) void send(value);
       }}
     >
       {children}
+      {error && (
+        <p className="condition-error" role="alert" ref={alert} tabIndex={-1}>
+          {localize(error, m)}
+        </p>
+      )}
       <div className="condition-editor-actions">
         <button
           className="condition-action condition-apply"
           type="submit"
-          disabled={disabled || !value}
+          disabled={!sending && (disabled || !value)}
+          aria-disabled={sending || undefined}
         >
           {m.applyFilters}
         </button>
@@ -557,7 +594,10 @@ export function ConditionToolbar({
     trigger.current?.focus();
   }
 
-  async function apply(value: Draft) {
+  async function apply(
+    value: Draft,
+    reject: (message: LocalizedText) => boolean,
+  ) {
     if (!editor || !value || disabled) return;
     const submittedForm = form.current;
     const edit: ConditionEdit | undefined =
@@ -570,7 +610,7 @@ export function ConditionToolbar({
           : { op: "add", value };
     if (!edit) return;
     const label = submissionLabel(editor, value);
-    const applied = await onEdit(edit, label);
+    const applied = await onEdit(edit, label, reject);
     if (applied !== false && form.current === submittedForm) close();
   }
 
