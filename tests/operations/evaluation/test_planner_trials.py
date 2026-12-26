@@ -207,6 +207,11 @@ def test_retry_and_rank_use_production_decisions():
     row = replay(model, first.turn, production=True)
     assert [call["second_try"] for call in row["calls"]] == [None, "unusable"]
     assert planner_trials.score(row, first.expected).failures == []
+    recording = planner_trials.Recording(
+        model_swap.Start.model_construct(request_count=0)
+    )
+    recording.record(0, first, row, "2026-01-01")
+    assert not recording.cases[0].failed
     rank = groups()["en"][9].trials[0]
     model = Planner([{"kind": "record_question"}])
     row = replay(model, rank.turn, production=True)

@@ -226,10 +226,7 @@ class Recording:
                     for key, value in outcome.items()
                     if key not in {"id", "query", "calls"}
                 },
-                failed=any(
-                    c["status"] != "ok" or c["second_try"] == "unusable"
-                    for c in calls
-                )
+                failed=any(c["status"] != "ok" for c in calls)
                 or outcome["kind"] == "unavailable",
             )
         )
