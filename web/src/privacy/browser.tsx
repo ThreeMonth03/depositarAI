@@ -15,14 +15,16 @@ export const searchStorage = {
   zh:
     "你送出問題時，分頁會存放這次搜尋的憑證和到期時間，" +
     "以及請求編號、搜尋版本和結果筆數上限。" +
-    "頁面如果在這時重新整理，仍然可以取回結果。" +
+    "如果你重新整理頁面，網站會停止還在進行的搜尋。" +
+    "如果網站已經存下結果，分頁就能取回。" +
     "你離開、重新整理搜尋頁，或切換到其他畫面時，" +
     "分頁也會存放憑證和到期時間。",
   en:
     "When you send a question, the tab saves the key to your search and " +
     "the time when it ends, together with the request IDs, the version of " +
-    "the search and the result limit. If the page reloads in the meantime, " +
-    "it can still fetch the results. When you leave or reload the search " +
+    "the search and the result limit. Reloading the page stops a search " +
+    "that is still running. The tab can retrieve results the site has " +
+    "already saved. When you leave or reload the search " +
     "page, or switch away from it, the tab also saves the key and the time.",
 };
 

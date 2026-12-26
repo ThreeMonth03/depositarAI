@@ -2,6 +2,8 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { activeAlert } from "./access-fixture";
+import { ask } from "./ask";
+import { advance, search } from "./english-fixture";
 
 async function submit(page: Page, query: string) {
   const composer = page.getByRole("textbox", { name: "搜尋或追問" });
@@ -37,6 +39,32 @@ async function withHeldSlot<T>(
     expect(held.status()).toBe(200);
   }
 }
+
+test("reloading a running search shows the lost reply and earlier searches", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/?lang=en");
+  await ask(page, "氣候");
+  const lookup = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/session") &&
+      !!response.request().headers()["x-search-turn"],
+  );
+  await search(page, "佔用名額");
+  expect((await request.get("/__fixture/slot/started")).status()).toBe(204);
+  try {
+    await page.reload();
+    expect((await (await lookup).json()).status).toBe("failed");
+    await expect(activeAlert(page)).toContainText("Please ask it again");
+    await expect(
+      page.getByRole("button", { name: /Go back to this search/ }),
+    ).toBeVisible();
+    await expect(advance(page)).toHaveValue("");
+  } finally {
+    await request.post("/__fixture/slot/release");
+  }
+});
 
 test("a full queue still shows the help numbers", async ({
   page,
