@@ -204,6 +204,7 @@ def _overview_cards(search: RetrievalResponse):
 def _overview_request(
     search: RetrievalResponse, query: str, submitted_query: str
 ):
+    # The summary takes up to five relevant cards after the publisher cap.
     cards = _overview_cards(search)[:MAX_OVERVIEW_DATASETS]
     confirmed = None
     # A retrieval reply labels every card for the same applied conditions.
@@ -225,7 +226,7 @@ def _overview_request(
 def _upstream_problem(
     error: UpstreamError, problem: Callable[..., WebsiteResponse]
 ):
-    """A 429 means the API did not admit the turn: the browser may wait."""
+    """Only a 429 lets the browser retry as an unadmitted request."""
     if error.status == 429:
         return problem(429, "busy", error.retry_after)
     if error.status == 422:
@@ -233,7 +234,7 @@ def _upstream_problem(
     return problem(error.status, "upstream_unavailable")
 
 
-async def admitted_turn(
+async def send_turn_and_update_session(
     turn: TurnRequest | ConditionEditRequest,
     session: Session,
     upstream: Upstream,
@@ -399,7 +400,7 @@ async def _still_current(
         return False
 
 
-async def admitted_overview(
+async def queue_overview(
     session: Session,
     version: int,
     upstream: Upstream,
@@ -441,7 +442,7 @@ async def admitted_overview(
     except (Busy, UpstreamError) as error:
         if isinstance(error, Busy) or error.status == 429:
             event.outcome = "busy"
-            # Neither queue admitted the request. Keep it for a retry.
+            # A refusal before the summary ran leaves it available to retry.
             _restore_overview(session, version, saved)
             return problem(429, "busy", error.retry_after)
         _finish_overview(trace, session, link, request, None)

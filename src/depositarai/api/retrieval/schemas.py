@@ -34,13 +34,16 @@ from depositarai.catalog.query import (
 )
 from depositarai.catalog.resources import (
     MAX_COLUMNS,
+    MAX_CSV_COLUMNS,
     MAX_EXCERPT_CHARS,
+    MAX_HEADER_LINE,
     MAX_RESOURCE_NAME_CHARS,
     MAX_RESOURCES,
+    MAX_ROW_CHARS,
     MAX_URL_CHARS,
+    card_resources,
     is_publisher_url,
     resource_url,
-    validate_resource_context,
 )
 from depositarai.ckan_ids import DOI_TEXT, UUID_PATTERN
 from depositarai.conditions.clock import normalize_context
@@ -323,6 +326,25 @@ class TemporalCoverage(StrictModel):
         return self
 
 
+class CsvLayout(StrictModel):
+    encoding: Literal[
+        "utf-8",
+        "utf-8-sig",
+        "utf-16",
+        "utf-16-le",
+        "utf-16-be",
+        "cp950",
+        "utf-32",
+    ]
+    separator: Literal[",", ";", "\t"] | None
+    header_line: int = Field(ge=1, le=MAX_HEADER_LINE)
+    column_count: int = Field(ge=1, le=MAX_CSV_COLUMNS)
+    certain: bool
+    positions: list[Annotated[int, Field(ge=1, le=MAX_CSV_COLUMNS)]] = Field(
+        min_length=1, max_length=MAX_COLUMNS
+    )
+
+
 class ResourceContext(StrictModel):
     resource_id: str = Field(min_length=36, max_length=36)
     name: str = Field(max_length=MAX_RESOURCE_NAME_CHARS)
@@ -330,6 +352,13 @@ class ResourceContext(StrictModel):
     url: str = Field(max_length=MAX_URL_CHARS)
     columns: list[str] = Field(max_length=MAX_COLUMNS)
     excerpt: str = Field(max_length=MAX_EXCERPT_CHARS)
+    csv_layout: CsvLayout | None = OMITTED
+    one_row: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_ROW_CHARS,
+        exclude_if=lambda value: value is None,
+    )
     matching_columns: list[Annotated[int, Field(ge=0)]] | None = Field(
         default=None,
         min_length=1,
@@ -517,7 +546,7 @@ class Card(StrictModel):
     @classmethod
     def valid_resource_context(cls, value: list[ResourceContext]):
         # Only the card may add indices to the sealed catalog context.
-        validate_resource_context(
+        card_resources(
             [item.model_dump(exclude={"matching_columns"}) for item in value]
         )
         return value

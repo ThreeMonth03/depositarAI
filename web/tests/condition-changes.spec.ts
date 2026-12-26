@@ -6,6 +6,15 @@ import type {
   PublicConditionSet,
 } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
+import { getLocale, setLocale } from "../src/locale";
+import { conditionChanges } from "../src/result-conditions";
+import { searchEnded } from "./ask";
+import {
+  fixture,
+  reply as sendReply,
+  results,
+  sampleCards,
+} from "./english-fixture";
 
 const NONE: PublicConditionSet = { time: null, formats: null };
 const line = (page: Page) =>
@@ -16,7 +25,7 @@ async function ask(page: Page, query: string) {
   await composer.fill(query);
   await composer.press("Enter");
   await expect(page.locator(".message.user").last()).toContainText(query);
-  await expect(composer).toBeEnabled();
+  await searchEnded(page);
 }
 
 const copy = {
@@ -42,6 +51,113 @@ const copy = {
     announced: /^Found .+\. Added: CSV\./,
   },
 };
+
+for (const [locale, expected] of [
+  ["en", "Found 2 strong matches. Not applied: spreadsheets."],
+  ["zh-TW", "找到 2 筆高度相關。 未套用：試算表。"],
+]) {
+  test(`announces a dropped filter with the count (${locale})`, async ({
+    page,
+  }) => {
+    await fixture(page, (route) => {
+      const result = results({ applied_conditions: null });
+      result.notices = [
+        {
+          code: "conditions_omitted",
+          params: {
+            labels: [{ kind: "literal", value: "spreadsheet_format" }],
+          },
+        },
+      ];
+      return sendReply(route, result);
+    });
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, locale === "en" ? "Spreadsheets only" : "只要試算表");
+    await expect(page.locator(".turn-announcement")).toHaveText(expected);
+  });
+}
+
+test("the announcement includes each refused place exclusion once", async ({
+  page,
+}) => {
+  await fixture(page, (route) => {
+    const result = results();
+    const exclusion = {
+      code: "place_exclusion_unapplied" as const,
+      params: { labels: [{ kind: "excluded" as const, value: "Taipei" }] },
+    };
+    result.notices = [exclusion, exclusion];
+    return sendReply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "Exclude Taipei");
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "Found 2 strong matches. Not applied: exclude Taipei.",
+  );
+  await expect(page.locator(".place-exclusion-notice")).toHaveCount(1);
+});
+
+test("replacing a box distinguishes both sets of coordinates", async () => {
+  const previous = getLocale();
+  const result = results();
+  result.changes = {
+    removed: {
+      ...NONE,
+      place: "bbox:120.0000000,23.0000000,121.0000000,24.0000000",
+    },
+    added: {
+      ...NONE,
+      place: "bbox:121.0000000,24.0000000,122.0000000,25.0000000",
+    },
+    kept: NONE,
+  };
+  try {
+    await setLocale("en");
+    expect(conditionChanges(result)).toContain(
+      "Added: Map selection (West longitude 121",
+    );
+    expect(conditionChanges(result)).toContain(
+      "Removed: Map selection (West longitude 120",
+    );
+    await setLocale("zh-TW");
+    expect(conditionChanges(result)).toContain("新增：地圖框選（西界經度 121");
+    expect(conditionChanges(result)).toContain("移除：地圖框選（西界經度 120");
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("the count, omitted filter and map coverage share one announcement", async ({
+  page,
+}) => {
+  await fixture(page, (route) => {
+    const cards = sampleCards(2);
+    for (const card of cards) card.condition_parts = { place: "match" };
+    const result = results({
+      cards,
+      applied_conditions: {
+        time: null,
+        formats: null,
+        place: "bbox:120.0000000,23.0000000,121.0000000,24.0000000",
+      },
+    });
+    result.notices = [
+      {
+        code: "conditions_omitted",
+        params: {
+          labels: [{ kind: "literal", value: "spreadsheet_format" }],
+        },
+      },
+    ];
+    return sendReply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "Spreadsheets in this area");
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "Found 2 strong matches. Not applied: spreadsheets. " +
+      "2 in the drawn area · 0 not clear",
+  );
+});
 
 for (const [locale, words] of Object.entries(copy)) {
   test(`says what a follow-up did to the conditions (${locale})`, async ({

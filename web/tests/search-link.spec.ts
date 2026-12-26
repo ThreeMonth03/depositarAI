@@ -2,13 +2,17 @@ import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { anonymousAccess, privateAccess } from "./access-fixture";
-import { fixture, reply } from "./english-fixture";
+import { searchEnded } from "./ask";
+import { conditions, fixture, reply, results } from "./english-fixture";
 
 const texts = {
   "zh-TW": {
     question: "宜蘭 2024 年的水質 & 空氣（100%）#1 + C++？",
     input: "搜尋或追問",
     copy: "複製連結",
+    current: "複製目前搜尋",
+    copyDraft: "複製這個連結",
+    draft: "雨量，只限宜蘭縣，2022 年，CSV，不含 PDF",
     copied: "已複製，連結裡有這個問題。",
     byHand: "瀏覽器不讓網站複製，請自己複製這個連結：",
   },
@@ -16,6 +20,9 @@ const texts = {
     question: "Water quality in Yilan & “PM2.5”, 50% + more #1?",
     input: "Search or ask a follow-up",
     copy: "Copy link",
+    current: "Copy current search",
+    copyDraft: "Copy this link",
+    draft: "rain, only in Yilan County, 2022, CSV, excluding PDF",
     copied: "Copied. The link contains this question.",
     byHand: "Your browser doesn’t let the site copy. Copy this link yourself:",
   },
@@ -71,11 +78,14 @@ for (const language of ["zh-TW", "en"] as const)
       await page.goto(`/?lang=${language}`);
       await search(page, language, question);
       await expect(page.locator(".results")).toHaveCount(1);
+      await searchEnded(page);
       await search(page, language, "CSV");
       await expect(page.locator(".message.user")).toHaveCount(2);
       const button = page.getByRole("button", { name: copy, exact: true });
       await expect(button).toHaveCount(1);
-      const status = page.locator('.copy-link [aria-live="polite"]');
+      const status = page.locator(
+        '.message.user .copy-link [aria-live="polite"]',
+      );
       await expect(status).toBeEmpty();
       const region = await status.elementHandle();
       await button.click();
@@ -94,6 +104,108 @@ for (const language of ["zh-TW", "en"] as const)
       expect(other.searches).toEqual([]);
       await other.context.close();
     });
+
+for (const language of ["en", "zh-TW"] as const)
+  test(`copy the committed search after a follow-up in ${language}`, async ({
+    page,
+    browser,
+    context,
+    baseURL,
+  }) => {
+    const { question, current, copyDraft, draft } = texts[language];
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await fixture(page, (route) => {
+      const first = route.request().postDataJSON().version === 0;
+      const result = results({
+        applied_conditions: {
+          ...conditions,
+          place: "county:10002",
+          time: {
+            ...conditions.time!,
+            start: first ? "2024-01-01" : "2022-01-01",
+            end: first ? "2024-12-31" : "2022-12-31",
+          },
+          formats: { mode: "any", include: ["CSV"], exclude: ["PDF"] },
+        },
+      });
+      result.state.topic = language === "en" ? "rain" : "雨量";
+      return reply(route, result);
+    });
+    await page.goto(`/?lang=${language}`);
+    await search(page, language, question);
+    await expect(page.locator(".results")).toHaveCount(1);
+    await searchEnded(page);
+    await search(page, language, "2022");
+    await expect(page.locator(".message.assistant")).toHaveCount(2);
+    await box(page, language).fill("Unsent");
+    await page.getByRole("button", { name: current }).click();
+    await expect(page.getByText(draft, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: copyDraft }).click();
+    await expect(page.getByText(texts[language].copied)).toBeVisible();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    expect(link).toBe(baseURL + linkTo(draft));
+    expect(await box(page, language).inputValue()).toBe("Unsent");
+    const other = await openElsewhere(browser, link, {
+      locale: language,
+      viewport: { width: 390, height: 844 },
+    });
+    const input = box(other.page, language);
+    await expect(input).toHaveValue(draft);
+    await expect(input).toBeEditable();
+    await input.fill(draft.replace("2022", "2023"));
+    await expect(other.page).toHaveURL(`${baseURL}/`);
+    expect(other.searches).toEqual([]);
+    await other.context.close();
+  });
+
+test("the copy preview identifies the refused area", async ({ page }) => {
+  await fixture(page, (route) => {
+    const result = results({
+      warnings: ["condition_filter_unavailable"],
+      parsed_conditions: { ...conditions, place: "county:63000" },
+    });
+    result.state.place = "county:63000";
+    return reply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await search(page, "en", "rain");
+  await page.getByRole("button", { name: "Copy current search" }).click();
+  await expect(page.locator(".copy-preview p").first()).toHaveText(
+    "River water quality, 2020–2025, CSV",
+  );
+  await expect(page.locator(".copy-preview")).toContainText(
+    "Not applied: Taipei City.",
+  );
+});
+
+test("a filter the question cannot carry is named before copying", async ({
+  page,
+}) => {
+  await fixture(page, (route) => {
+    const result = results({
+      applied_conditions: {
+        ...conditions,
+        publisher: {
+          mode: "any",
+          include: ["Example"],
+          exclude: [],
+        },
+      },
+    });
+    result.state.publisher = {
+      mode: "any",
+      include: ["Example"],
+      exclude: [],
+    };
+    return reply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await search(page, "en", "rain");
+  await page.getByRole("button", { name: "Copy current search" }).click();
+  await expect(page.locator(".copy-preview")).toContainText(
+    /This question leaves out .*Example/,
+  );
+});
 
 test("the page shows the link if the browser refuses to copy it", async ({
   page,
@@ -190,4 +302,30 @@ test("a link that is opened in a tab with a search fills the box there", async (
   await expect(page).toHaveURL(/\/\?lang=zh-TW$/);
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.locator(".message.user")).toHaveCount(1);
+});
+
+test("a shared question opened during a turn stays editable after its reply", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  const queries: string[] = [];
+  await fixture(page, async (route) => {
+    queries.push(route.request().postDataJSON().query);
+    await gate.promise;
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page, "en", "Rivers");
+  await expect(page.locator(".search-progress")).toBeVisible();
+  const input = box(page, "en");
+  await page.evaluate((address) => {
+    location.hash = address.slice(1);
+  }, linkTo("Lake levels"));
+  await expect(input).toHaveValue("Lake levels");
+  await input.fill("Lake levels in 2024");
+  gate.resolve();
+  await expect(page.locator(".results")).toBeVisible();
+  await expect(input).toHaveValue("Lake levels in 2024");
+  await expect(input).toBeFocused();
+  expect(queries).toEqual(["Rivers"]);
 });

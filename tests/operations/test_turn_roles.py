@@ -91,6 +91,25 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     assert sent[1]["shown"] == {"1": "Otter sightings"}
 
 
+def test_order_comes_from_the_raw_reply_including_roles(tmp_path, capsys):
+    reply = {
+        "topic": "水獺",
+        "kind": "new_search",
+        "roles": REPLIES[0]["roles"],
+    }
+    reordered = {**reply, "roles": dict(reversed(reply["roles"].items()))}
+    planner = FakePlanner(
+        ("ok", json.dumps(reply)),
+        ("ok", json.dumps(reordered)),
+        ("ok", json.dumps(REPLIES[0])),
+    )
+    first, second, third = run(tmp_path, [TURNS[0]] * 3, planner)
+    assert first["field_order"] == ["topic", "kind", "roles"]
+    assert second["role_order"] == ["3", "2", "1"]
+    assert third["field_order"] == ["kind", "roles", "topic"]
+    assert "field_mismatches=1 role_mismatches=1" in capsys.readouterr().err
+
+
 def test_rotation_moves_every_enum_and_keeps_its_members(tmp_path):
     raw = json.dumps(REPLIES[0])
     plain, turned = FakePlanner(("ok", raw)), FakePlanner(("ok", raw))

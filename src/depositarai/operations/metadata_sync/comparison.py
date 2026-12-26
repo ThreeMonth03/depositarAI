@@ -7,8 +7,8 @@ from typing import Any
 
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.codec import _json_wire_copy
 from depositarai.operations.shared.digests import canonical_json_sha256
+from depositarai.serialization import mutable_json
 
 
 def _ring_key(ring: Sequence[tuple[float, float] | list[float]]):
@@ -102,7 +102,7 @@ def _changes(
                     "after_state": canonical_json_sha256(
                         [
                             b["depositar_document_sha256"],
-                            _json_wire_copy(now),
+                            mutable_json(now),
                         ]
                     ),
                 }

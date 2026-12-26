@@ -1,4 +1,10 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { Session, TraceStatus } from "../api/endpoints";
 import {
@@ -41,6 +47,7 @@ import {
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
+import { questionTexts } from "./question-texts";
 import {
   readReload,
   rememberForReload,
@@ -122,6 +129,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [reload, setReload] = useState(() => readReload());
   const hidden = useRef(false);
   const [draft, setDraft] = useState<{ text: string } | null>(null);
+  const [alternate, setAlternate] = useState<
+    (Draft & { isDraft: boolean }) | null
+  >(null);
   const [agent, setAgent] = useState<string>();
   const work = useActivity();
   const { activity } = work;
@@ -135,6 +145,14 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const { access, check } = useAccess({
     showHelp,
     boxText,
+    draftForCheck: (query) => {
+      const { alternate: previous, box } = questionTexts(
+        { text: boxText(), agent },
+        alternate,
+        { text: query },
+      );
+      return previous ? box.text : undefined;
+    },
     agent,
     hasConversation: messages.length > 0,
     onReady: () => {
@@ -143,12 +161,14 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     endSearch(error, returning) {
       const saved = returning && hidden.current ? readReload(true) : undefined;
       hidden.current = false;
+      const sent = pendingQuestion() ?? restart;
       work.cancel();
       clearSession(null, saved);
+      keepText(sent);
       if (error) setError(error);
     },
-    fillBox(query, toAgent) {
-      keepText({ text: query, agent: toAgent });
+    fillBox(query, toAgent, followUp) {
+      keepText({ text: query, agent: toAgent }, followUp);
     },
     resend(replay) {
       void submit(replay.query, { replay });
@@ -218,7 +238,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const expireReload = useEffectEvent(endReload);
   useEffect(() => {
     if (!reload) {
-      rememberForReload();
+      // A resume can finish after the page goes hidden. Its layout effect
+      // already saved the fresh handle for a possible discard.
+      if (!document.hidden) rememberForReload();
       return undefined;
     }
     const timer = setTimeout(() => {
@@ -229,35 +251,54 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     };
   }, [reload]);
 
-  const save = useEffectEvent(() => {
-    if (reload) {
-      // A hidden page must not consume the handle while another page reads it.
-      if (work.current()?.kind === "resume") work.cancel();
-      rememberForReload(reload);
-      return;
-    }
-    // A question that still runs ends with the page, but not the search.
-    const available =
+  function canSave() {
+    // A turn can advance the version, but the same token reads its history.
+    const operation = work.current();
+    return (
       versions.length > 0 &&
       !mustReset &&
       !trace.isBlocked &&
-      work.current()?.kind !== "reset";
+      (!operation || operation.kind === "turn")
+    );
+  }
+
+  const save = useEffectEvent((leaving: boolean) => {
+    if (reload) {
+      // A hidden page must not consume the handle while another page reads it.
+      if (leaving && work.current()?.kind === "resume") work.cancel();
+      rememberForReload(reload);
+      return;
+    }
     rememberForReload(
-      available && opened
+      canSave() && opened
         ? { token: opened.session.token, expiresAt: opened.expiresAt }
         : undefined,
     );
   });
+  // A reply can arrive after the screen locks, before the browser discards
+  // the tab. Recheck eligibility when the turn settles or the search ends.
+  useLayoutEffect(() => {
+    if (document.hidden && !hidden.current) save(false);
+  }, [activity, opened, versions, mustReset, trace.isBlocked, reload]);
+
   useEffect(() => {
+    const onVisibility = () => {
+      // A page in the back-forward cache still needs its handle on pageshow.
+      if (hidden.current) return;
+      if (document.hidden) save(false);
+      else if (!reload) rememberForReload();
+    };
     const onHide = (event: PageTransitionEvent) => {
       hidden.current = event.persisted;
-      save();
+      save(true);
     };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onHide);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
     };
-  }, []);
+  }, [reload]);
 
   function isBusy() {
     return !!work.current() || recording.isBusy();
@@ -266,6 +307,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   function finishReset(clearedTrace: TraceStatus | null) {
     clearSession(clearedTrace);
     if (restart || reload) keepText(restart);
+    else setAlternate(null);
     if (access.status === "verify") access.recheck();
   }
 
@@ -327,11 +369,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       return;
     }
     const { attempt } = pending;
-    const retained = {
-      text: attempt.edit ? boxText() : attempt.text,
-      agent: attempt.edit ? agent : attempt.agent,
-    };
-    keepText(retained);
+    const retained = attempt.edit
+      ? { text: boxText(), agent }
+      : { text: attempt.text, agent: attempt.agent };
+    keepText(attempt.edit ? undefined : retained);
     if (attempt.id)
       changeMessages((prev) =>
         prev.map((message) =>
@@ -420,8 +461,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   /** Show the message, and note what makes this attempt the newest one. */
   function beginAttempt(query: LocalizedText, message: NewAttempt): Turn {
     setNotice(null);
-    setDraft(null);
-    if (!boxText()) setAgent(agentOf(message.agent));
+    prepareBox(message);
     check.dismiss();
     const attempt: Attempt = {
       ...message,
@@ -443,6 +483,20 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return work.owns(turn) && !endIfDue();
   }
 
+  function prepareBox(message: NewAttempt) {
+    if (message.edit) return;
+    const typed = boxText() || message.replay?.followUp || "";
+    const next = questionTexts(
+      { text: typed, agent },
+      alternate,
+      message,
+      true,
+    );
+    setAlternate(next.alternate);
+    setDraft(next.box ? { text: next.box.text } : null);
+    setAgent(agentOf(next.box ? next.box.agent : message.agent));
+  }
+
   /** A background tab or a sleeping computer can hold the timer back. */
   function endIfDue(question?: Draft) {
     if (!history.expired()) return false;
@@ -450,15 +504,27 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return true;
   }
 
-  /** The new page has an empty box. What was typed goes before what was sent. */
-  function keepText(sent?: Draft) {
-    const typed = boxText();
-    if (typed) setDraft({ text: typed });
-    else if (sent) {
-      setDraft({ text: sent.text });
-      setAgent(agentOf(sent.agent));
+  /** A session change remounts the box. Keep both texts if they differ. */
+  function keepText(sent?: Draft, followUp?: string) {
+    const typed = boxText() || followUp || "";
+    if (!sent) {
+      setDraft(typed ? { text: typed } : null);
+      return typed;
     }
-    return typed || sent?.text;
+    const next = questionTexts({ text: typed, agent }, alternate, sent);
+    const box = next.box ?? sent;
+    setDraft({ text: box.text });
+    setAlternate(next.alternate);
+    setAgent(agentOf(box.agent));
+    return box.text;
+  }
+
+  function swap() {
+    if (!alternate) return boxText();
+    const text = boxText();
+    setAlternate(text ? { text, agent, isDraft: !alternate.isDraft } : null);
+    setAgent(agentOf(alternate.agent));
+    return alternate.text;
   }
 
   function pendingQuestion() {
@@ -531,7 +597,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     sent: TurnReconciliation,
   ) {
     // Without a reply, the visitor gets the question back.
-    if (!("reply" in sent) && !attempt.edit) setDraft({ text: attempt.text });
+    if (!("reply" in sent) && !attempt.edit) keepText(attempt);
     if ("uncommitted" in sent) {
       recording.update(current, sent.trace, attempt.traceGeneration);
       setNotice({
@@ -613,7 +679,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const { text, agent: toAgent, edit } = attempt;
     if (
       !edit &&
-      (recovery === "reset" ||
+      (boxText() ||
+        recovery === "reset" ||
         isPublicEntryMaintenance(err) ||
         isRefusedAsWritten(err))
     )
@@ -635,8 +702,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
           retry ? message.role !== "user" : message.id !== id,
         ),
       );
-      if (!edit) setDraft({ text });
     }
+    if (!edit && (!interrupted || boxText())) keepText(attempt);
     check.require({
       interrupted,
       condition: !!edit,
@@ -653,6 +720,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     canExportSnapshot: history.canExportSnapshot,
     disabled,
     isRunning,
+    drafting: work.drafting,
+    alternate,
+    swap,
     stopWaiting,
     waiting: activity?.waiting ?? null,
     isResetting,

@@ -12,6 +12,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import call, patch
 
+from depositarai.catalog.build import normalize
 from depositarai.operations.documents import controller, extractor
 
 IMAGE = {
@@ -132,6 +133,68 @@ class FakeDocker:
 
 
 class ReportContractTests(unittest.TestCase):
+    def test_empty_last_header_keeps_its_position(self):
+        value = report(b"site,depth,\nA,1,\nB,2,\n")
+        value.update(
+            columns=["site", "depth", ""],
+            rows_observed=2,
+            csv_read={
+                "encoding": "utf-8",
+                "separator": ",",
+                "header_line": 1,
+                "column_count": 3,
+                "certain": False,
+                "input_sha256": value["input_sha256"],
+            },
+        )
+        checked = extractor.validate_report(value)
+        self.assertEqual(checked["columns"], ["site", "depth", ""])
+        self.assertEqual(checked["csv_read"], value["csv_read"])
+        content = normalize.resource_profile_content(
+            "CSV",
+            name="water.csv",
+            columns=checked["columns"],
+            text=checked["text"],
+            counters={},
+        )
+        self.assertEqual(content["columns"], ["site", "depth"])
+        self.assertEqual(content["positions"], [1, 2])
+        self.assertEqual(content["index_text"], "site depth")
+
+    def test_csv_read_is_bound_to_the_header_and_input(self):
+        value = report()
+        facts = {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 2,
+            "column_count": 2,
+            "certain": False,
+            "input_sha256": value["input_sha256"],
+        }
+        value["csv_read"] = facts
+        checked = extractor.validate_report(value)
+        self.assertEqual(facts, checked["csv_read"])
+        self.assertIsNot(facts, checked["csv_read"])
+        for bad in (
+            {"input_sha256": "a" * 64},
+            {"column_count": 1},
+            {"header_line": True},
+            {"header_line": 0},
+            {"encoding": "utf-8;print(1)"},
+            {"separator": "|"},
+            {"certain": 1},
+            {"certain": True},
+            {"encoding": "cp950", "certain": True},
+            {"sample": "private"},
+        ):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaises(extractor.ExtractorError),
+            ):
+                extractor.validate_report(
+                    {**value, "csv_read": {**facts, **bad}}
+                )
+
     def test_limit_boundaries_remain_usable_without_normalization(self):
         for changes in (
             {"text": "x" * 65536},

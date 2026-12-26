@@ -12,10 +12,27 @@ from typing import Any, Optional
 from urllib.parse import quote, unquote
 
 from depositarai.ckan_ids import CKAN_UUID
+from depositarai.serialization import mutable_json
 from depositarai.site import SITE
 
 MAX_RESOURCES = 3
 MAX_COLUMNS = 32
+MAX_CSV_COLUMNS = 256
+MAX_HEADER_LINE = 16 * 1024**2
+MAX_CHECKED_LINE = 64
+CSV_ENCODINGS = frozenset(
+    {
+        "utf-8",
+        "utf-8-sig",
+        "utf-16",
+        "utf-16-le",
+        "utf-16-be",
+        "cp950",
+        "utf-32",
+    }
+)
+CSV_SEPARATORS = (",", ";", "\t")
+MAX_ROW_CHARS = 320
 MAX_COLUMN_CHARS = 128
 MAX_COLUMN_TOTAL_CHARS = 2048
 MAX_EXCERPT_CHARS = 320
@@ -108,14 +125,89 @@ def _landing_url(dataset_url: str, resource_id: str) -> str:
     return result
 
 
-def validate_resource_context(value: Any) -> list[dict[str, Any]]:
+def validate_csv_read(value: Any) -> dict[str, Any]:
+    """Check the reader's settings before any column names are cleaned."""
+    if type(value) is not dict or set(value) != {
+        "encoding",
+        "separator",
+        "header_line",
+        "column_count",
+        "certain",
+    }:
+        raise ValueError("invalid CSV settings")
+    encoding = value["encoding"]
+    separator = value["separator"]
+    line = value["header_line"]
+    count = value["column_count"]
+    if (
+        type(encoding) is not str
+        or encoding not in CSV_ENCODINGS
+        or type(line) is not int
+        or not 1 <= line <= MAX_HEADER_LINE
+        or type(count) is not int
+        or not 1 <= count <= MAX_CSV_COLUMNS
+        or type(value["certain"]) is not bool
+        or (separator is None) != (count == 1)
+        or (separator is not None and separator not in CSV_SEPARATORS)
+    ):
+        raise ValueError("invalid CSV settings")
+    if value["certain"] and (
+        line > MAX_CHECKED_LINE
+        or encoding in {"cp950", "utf-32"}
+        or separator is None
+    ):
+        raise ValueError("unconfirmed CSV settings")
+    return dict(value)
+
+
+def _csv_layout(value: Any, columns: list[str]) -> dict[str, Any]:
+    if type(value) is not dict:
+        raise ValueError("invalid CSV layout")
+    fields = dict(value)
+    positions = fields.pop("positions", None)
+    settings = validate_csv_read(fields)
+    if (
+        type(positions) is not list
+        or len(positions) != len(columns)
+        or not all(
+            type(n) is int and 1 <= n <= settings["column_count"]
+            for n in positions
+        )
+        or positions != sorted(set(positions))
+    ):
+        raise ValueError("invalid CSV positions")
+    return {**settings, "positions": list(positions)}
+
+
+def _csv_details(
+    item: dict[str, Any], columns: list[str], *, card: bool
+) -> dict[str, Any]:
+    extra = item.keys() - _CONTEXT_FIELDS
+    if not extra:
+        return {}
+    allowed = {"csv_layout", "one_row"} if card else {"csv_layout"}
+    if item["format"] != "CSV" or extra - allowed:
+        raise ValueError("invalid resource context fields")
+    details = {}
+    if "csv_layout" in item:
+        details["csv_layout"] = _csv_layout(item["csv_layout"], columns)
+    if "one_row" in item:
+        details["one_row"] = resource_text(
+            item["one_row"], MAX_ROW_CHARS, required=True
+        )
+    return details
+
+
+def validate_resource_context(
+    value: Any, *, card: bool = False
+) -> list[dict[str, Any]]:
     """Validate the closed public schema; return an independent JSON copy."""
     if type(value) is not list or len(value) > MAX_RESOURCES:
         raise ValueError("invalid resource context list")
     output: list[dict[str, Any]] = []
     identifiers = []
     for item in value:
-        if type(item) is not dict or set(item) != _CONTEXT_FIELDS:
+        if type(item) is not dict or not item.keys() >= _CONTEXT_FIELDS:
             raise ValueError("invalid resource context fields")
         identifier = _uuid(item["resource_id"])
         name = resource_text(item["name"], MAX_RESOURCE_NAME_CHARS)
@@ -148,12 +240,20 @@ def validate_resource_context(value: Any) -> list[dict[str, Any]]:
                 "url": url,
                 "columns": columns,
                 "excerpt": excerpt,
+                **_csv_details(item, columns, card=card),
             }
         )
         identifiers.append(identifier)
     if identifiers != sorted(set(identifiers)):
         raise ValueError("resource contexts must have unique sorted UUIDs")
     return output
+
+
+def card_resources(value: Any) -> list[dict[str, Any]]:
+    """Read a sealed document or a card without sharing nested containers."""
+    if isinstance(value, tuple):
+        value = mutable_json(value)
+    return validate_resource_context(value, card=True)
 
 
 def edition_labels(values: Iterable[str | int]) -> list[str]:

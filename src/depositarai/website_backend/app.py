@@ -78,7 +78,7 @@ from .settings import WebSettings
 from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
-from .turn import WebsiteResponse, admitted_overview, admitted_turn
+from .turn import WebsiteResponse, queue_overview, send_turn_and_update_session
 from .upstream import Upstream
 from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
 
@@ -250,7 +250,7 @@ async def _turn(
                 event.session_id = sessions.event_session_id(session)
                 turn = upstream_turn(payload, session, sessions, context)
                 event.scope_override = getattr(turn, "scope_override", False)
-                response, upstream_result = await admitted_turn(
+                response, upstream_result = await send_turn_and_update_session(
                     turn,
                     session,
                     upstream,
@@ -562,7 +562,7 @@ async def _request_overview(
         payload.version,
     )
     try:
-        return await admitted_overview(
+        return await queue_overview(
             session,
             payload.version,
             upstream,
@@ -689,8 +689,7 @@ def create_app(
                 settings.revision,
                 events,
             )
-            # The API never admitted a busy turn, so the entrance may
-            # release the quota it counted for this request.
+            # Only a refusal before admission can refund the visitor's quota.
             if response.data.get("error") == {"code": "busy"}:
                 proof = _refund_proof(request)
                 if proof is not None:

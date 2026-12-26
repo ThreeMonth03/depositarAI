@@ -15,7 +15,9 @@ import {
   licenceText,
   noteText,
 } from "./card-facts";
+import { CsvPreview } from "./csv-preview";
 import { useMessages } from "./locale";
+import { CoverageMap } from "./map-search";
 import type { AppliedConditions } from "./result-conditions";
 import {
   coverageLabel,
@@ -90,9 +92,11 @@ function fileExcerpt(text: string) {
 
 function ResourcePreview({
   resource,
+  descriptions,
   onOpen,
 }: {
   resource: ResourceContext;
+  descriptions: Card["presentation"];
   onOpen: () => void;
 }) {
   const m = useMessages();
@@ -120,30 +124,10 @@ function ResourcePreview({
         )}
       </div>
       {resource.format === "CSV" ? (
-        <details>
-          <summary>
-            {resource.matching_columns ? (
-              <span className="matching-columns">
-                {resource.matching_columns
-                  .map((index) => resource.columns[index])
-                  .join(m.listSeparator)}
-              </span>
-            ) : (
-              m.csvExcerpt
-            )}
-          </summary>
-          <div
-            className="resource-columns"
-            // Keyboard users must be able to scroll the columns sideways.
-            // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex
-            tabIndex={0}
-            aria-label={m.csvExcerptLabel}
-          >
-            {resource.columns.map((column, index) => (
-              <code key={index}>{column}</code>
-            ))}
-          </div>
-        </details>
+        <CsvPreview
+          file={resource}
+          descriptions={descriptions?.file_descriptions}
+        />
       ) : (
         <details>
           <summary>{m.fileExcerpt}</summary>
@@ -384,6 +368,7 @@ function CardResources({
         <ResourcePreview
           key={resource.resource_id}
           resource={resource}
+          descriptions={card.presentation}
           onOpen={reportClick}
         />
       ))}
@@ -467,6 +452,27 @@ function CardDescription({
   );
 }
 
+function MissingLinks({ card }: { card: Card }) {
+  const m = useMessages();
+  const names = card.presentation?.missing_links ?? [];
+  return (
+    <>
+      {names.length > 0 && (
+        <details>
+          <summary>
+            {lacksFiles(card) ? m.namedFiles : m.missingFileLinks}
+          </summary>
+          <ul>
+            {names.map((name, index) => (
+              <li key={index}>{name || m.unnamedFile}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
 function CardDetails({
   card,
   matchTopic,
@@ -479,7 +485,7 @@ function CardDetails({
   reportClick: () => void;
 }) {
   const m = useMessages();
-  const { summary, process_step, missing_links = [] } = card.presentation ?? {};
+  const { summary, process_step } = card.presentation ?? {};
   const process =
     summary?.source === "process_step" ? summary.text : process_step;
   return (
@@ -492,6 +498,14 @@ function CardDetails({
           {summary.text}
         </p>
       )}
+      {card.presentation?.file_descriptions?.map(({ name, text }) => (
+        <p className="excerpt" key={text}>
+          <strong className="summary-source">
+            {m.summarySources.resource_description} {name}
+          </strong>{" "}
+          {text}
+        </p>
+      ))}
       <CardDescription {...{ card, matchTopic }} />
       {process && (
         <details className="process-step">
@@ -500,18 +514,7 @@ function CardDetails({
         </details>
       )}
       <CardResources card={card} reportClick={reportClick} />
-      {missing_links.length > 0 && (
-        <details>
-          <summary>
-            {lacksFiles(card) ? m.namedFiles : m.missingFileLinks}
-          </summary>
-          <ul>
-            {missing_links.map((name, index) => (
-              <li key={index}>{name || m.unnamedFile}</li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <MissingLinks card={card} />
       <CardCoverage card={card} applied={applied} />
     </>
   );
@@ -570,6 +573,8 @@ export function ResultCard({
 }) {
   const m = useMessages();
   const target = { dataset_id: card.dataset_id, rank };
+  const counties = card.coverage_counties;
+  const names = countyNames(counties);
   const reportClick = () => {
     reportDatasetOpen(report, card, rank);
   };
@@ -592,6 +597,13 @@ export function ResultCard({
         applied={applied}
         reportClick={reportClick}
       />
+      {counties && names?.length ? (
+        <CoverageMap
+          area={applied?.place ?? undefined}
+          coverage={counties}
+          label={names.join(m.listSeparator)}
+        />
+      ) : null}
       {selection}
       <CardFeedback {...target} />
       {duplicates}

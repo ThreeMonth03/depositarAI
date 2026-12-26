@@ -3,7 +3,11 @@ import type { ReactNode } from "react";
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { english as ofAgents } from "./agents";
-import { english as browser } from "./browser";
+import {
+  clearSearchStorage,
+  english as browser,
+  searchStorage,
+} from "./browser";
 import { consent as consents } from "./consent";
 import { english as countries } from "./countries";
 import type { Facts, Service } from "./facts";
@@ -705,9 +709,10 @@ const cookies = {
             "Until you clear it",
           ],
           [
-            "The key to your current search and when it ends, dismissed notices, and the time of the last check and automatic reload",
-            "So that you can go on after a reload, a notice doesn’t come back and the page doesn’t leave again and again",
-            "Until you close the tab. The key and its time are deleted earlier: when the search has loaded again, when you start a new one, or when it ends.",
+            "The key to your last completed search and when it ends, dismissed notices, and the time of the last check and automatic reload",
+            searchStorage.en +
+              " The other entries keep a notice from coming back, and the page from leaving again and again.",
+            "Until you close the tab. " + clearSearchStorage.en,
           ],
           [
             "Questions from before the check, and text that you haven’t sent",

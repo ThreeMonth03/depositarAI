@@ -17,7 +17,8 @@ from .dates.calendar import corrected_range_notice, reading_notices
 from .dates.civil_dates import compares_quantities
 from .format_wording import split_clauses
 from .turn.apply import Applied
-from .turn.mentions import Mention, says_more
+from .turn.mentions import Mention, says_more, words_beside
+from .turn.wording import keeps_value
 from .wire.catalog_edits import GROUP_EDITS
 from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
@@ -89,6 +90,10 @@ def _is_without_effect(
     """Whether the search stays as it was, although the message says more."""
     if applied.state != previous or "order" in applied.placed.values():
         return False
+    if len(mentions) == 1 and mentions[0].cue == "keep":
+        before, after = words_beside(query, mentions)
+        if keeps_value(before, after):
+            return False
     return says_more(query, previous.topic, mentions)
 
 

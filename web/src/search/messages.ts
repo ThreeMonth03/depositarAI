@@ -29,6 +29,7 @@ export type SearchMessage = {
   expandedResults?: boolean;
   requestedTopK?: number;
   conditionEditor?: ConditionEditor | null;
+  removedBox?: string;
   exportSnapshot?: ResultExportSnapshot | null;
   overview?: OverviewView;
   reportInteraction?: ReportInteraction;

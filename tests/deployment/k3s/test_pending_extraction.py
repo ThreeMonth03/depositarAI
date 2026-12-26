@@ -223,6 +223,47 @@ class PendingExtractionFixture(RefreshFixture):
 
 
 class GoodNightTests(PendingExtractionFixture):
+    def test_csv_layout_survives_the_next_catalog_without_file_values(self):
+        table = file_entry(1, format="CSV")
+        self.add_files(table)
+        names = [f"field{i}" for i in range(40)]
+        raw = ",".join(names) + "\n" + ("001," * 39 + "hidden\n") * 2
+        self.contents[table["url"]] = raw.encode()
+        facts = {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 1,
+            "column_count": 40,
+            "certain": True,
+            "input_sha256": hashlib.sha256(raw.encode()).hexdigest(),
+        }
+        self.answer = lambda data: report_of(
+            data, "hidden", names, csv_read=facts, rows_observed=2
+        )
+        self.night()
+        self.add_files(file_entry(2))
+        self.answer = self.read_file
+        self.night(16)
+        self.assertEqual(["PDF/utf-8/first_record"], self.reads)
+        path = Path(self.state()["active"]["bundle_path"])
+        with gzip.open(path / "resource-context.v1.jsonl.gz") as lines:
+            entry = next(
+                item
+                for line in lines
+                for item in json.loads(line)["resources"]
+                if item["context"]["resource_id"] == table["id"]
+            )
+        self.assertEqual(facts["input_sha256"], entry["content_sha256"])
+        context = entry["context"]
+        self.assertEqual(names[:29] + names[-3:], context["columns"])
+        self.assertEqual(
+            [*range(1, 30), 38, 39, 40], context["csv_layout"]["positions"]
+        )
+        self.assertEqual(40, context["csv_layout"]["column_count"])
+        self.assertTrue(context["csv_layout"]["certain"])
+        self.assertNotIn("hidden", str(entry))
+        self.assertNotIn("input_sha256", str(context))
+
     def test_a_new_file_is_in_the_catalog_after_the_next_refresh(self):
         pdf, table = file_entry(1), file_entry(2, format="CSV")
         self.add_files(pdf, table)

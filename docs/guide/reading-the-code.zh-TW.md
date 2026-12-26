@@ -20,7 +20,7 @@
 | 網站伺服器檢查請求從哪裡來 | `WebBoundary` | [boundary.py] |
 | 取出這次搜尋的 session | `TurnView.post`、`_turn` | [website app.py] |
 | 補上目前的主題和條件 | `upstream_turn` | [user_turn.py] |
-| 向搜尋 API 送出 `POST /v1/turn` | `admitted_turn`、`Upstream.turn` | [website turn.py]、[upstream.py] |
+| 向搜尋 API 送出 `POST /v1/turn` | `send_turn_and_update_session`、`Upstream.turn` | [website turn.py]、[upstream.py] |
 
 搜尋 API 不會記住任何事。每個問題都附上目前的主題和條件，搜尋 API 回傳更新後的內容，再由網站伺服器保存。
 
@@ -35,7 +35,7 @@
 
 網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
 
-**並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟也不會收到這則訊息。適用於所有訊息的規則，應寫在網站伺服器的 `admitted_turn`。
+**並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟也不會收到這則訊息。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
 以下指令會依照本專案的檔案畫出流程圖：
 
@@ -136,7 +136,7 @@ flowchart TD
 | --- | --- | --- |
 | 網站伺服器在送出卡片之前，先為摘要存下最多五個相關的資料集，同一個發布者最多兩個 | `_overview_request` | [website turn.py] |
 | 網頁要求摘要 | `useOverviews` | [overview.ts] |
-| 網站伺服器把這些資料集送到搜尋 API | `admitted_overview` | [website turn.py] |
+| 網站伺服器把這些資料集送到搜尋 API | `queue_overview` | [website turn.py] |
 | 搜尋 API 執行 [flow.yaml] 中 `summary` 的各個步驟，總共最多等待 30 秒 | `OverviewEngine.overview` | [overview reply.py] |
 | 讀取這些資料集的紀錄，並確認沒有任何一筆已經撤下 | `CollectRecords` | [overview ask.py] |
 | 回答模型說明其中最多三個。如果另外設定了撰寫摘要的模型，則由該模型說明 | `WriteDrafts` | [overview ask.py] |
@@ -153,7 +153,7 @@ flowchart TD
 | --- | --- | --- |
 | `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站 | [backend_operations.py] 的 `run` |
 | `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
-| `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `search` |
+| `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `retrieve` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
 
 ## 搜尋為什麼出錯
@@ -168,8 +168,8 @@ flowchart TD
 | 正常的問題被婉拒 | [message.py] 的 `JudgeMessage` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
 | 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[website turn.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
-| 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [engine.py] 的 `PlainSearch.run`。排隊名額已滿時，看同一個檔案的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
-| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 `overview` 紀錄中查看原因。 | `tests/api/conversation/test_overview.py` |
+| 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [engine.py] 的 `PlainSearch.run`。排隊名額已滿時，看同一個檔案的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
+| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
 **是取代，還是沒有套用？** 每次追問之後，網頁會列出這次的變動，例如「新增：CSV。移除：PDF。」搜尋 API 的回覆也在 `changes` 中以 `added`、`removed` 和 `kept` 列出相同的內容。如果條件被取代，原來的條件會列在 `removed`，新的條件會列在 `added`。沒有套用的條件不在這三項之中，而是由網頁上的提示說明，例如「未套用的條件：…」。
@@ -204,7 +204,7 @@ formats CSV ('CSV',)
 
 測試會執行真正的搜尋 API，只替換模型和 OpenSearch。因此你可以在處理請求的途中暫停：
 
-1. 在 [actions.py] 的 `ApplyPlan.run` 中，在 `request, previous = turn.request, turn.request.state` 後面加上一行 `breakpoint()`。
+1. 在 [actions.py] 的 `apply_plan` 中，在 `previous = request.state` 後面加上一行 `breakpoint()`。
 2. 執行一個測試。測試中的訪客原本找 2022 年的資料，後來改找去年：
 
     ```sh
@@ -219,7 +219,7 @@ formats CSV ('CSV',)
     '改找去年'
     (Pdb) p [(m.text, m.values) for m in mentions]
     [('去年', ('2025', '2025'))]
-    (Pdb) p state.time
+    (Pdb) p previous.time
     Interval(start='2022', end='2022', role='coverage')
     ```
 
@@ -249,7 +249,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 
 | FastAPI | 這裡的寫法 |
 | --- | --- |
-| 裝飾器 `app.get("/healthz")` | `create_app` 裡的 `path("healthz", Health.as_view())` |
+| 裝飾器 `app.get("/healthz")` | `create_app` 裡的 `path("healthz", HealthView.as_view())` |
 | 處理請求的函式 | 以 HTTP 方法命名的方法，例如 `async def get(self, request)` |
 | 以 Pydantic 模型當參數 | 方法開頭的 `Model.model_validate(request.data)` |
 | `response_model=` | view 上的 `public_reply`，由 `finalize_response` 檢查 |
@@ -301,4 +301,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 601fde8c6955 -->
+<!-- English: 6ec5d710d64b -->

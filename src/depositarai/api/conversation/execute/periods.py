@@ -490,6 +490,7 @@ def _selected_search(
     metadata = bundle.condition_metadata
     documents = bundle.by_id
     cards = []
+    wanted = set(conditions.get("formats", {}).get("include", ()))
     counts = dict.fromkeys(("match", "unknown", "outside", "not_checked"), 0)
     for key in identifiers:
         row = metadata[key]
@@ -498,7 +499,13 @@ def _selected_search(
         if status == "outside":
             return None
         counts[status] += 1
-        card = catalog_card(documents[key], row, len(cards) + 1)
+        card = catalog_card(
+            documents[key],
+            row,
+            len(cards) + 1,
+            display=bundle.display.get(key),
+            wanted_formats=wanted,
+        )
         if citation := card_citation(
             settings, key, bundle.display.get(key, {})
         ):

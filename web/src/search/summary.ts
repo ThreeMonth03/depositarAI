@@ -3,6 +3,7 @@ import { catalogFields } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
 import { getMessages } from "../locale";
 import { isAreaPreference, isMapArea } from "../map-area";
+import { DEFAULT_RESULT_LIMIT } from "./attempt";
 import type { SearchMessage } from "./messages";
 
 type Search = NonNullable<TurnResult["search"]>;
@@ -64,6 +65,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
       ).length
     : 0;
   const m = getMessages();
+  const locationCount = mapArea ? duplicates.size - unknownLocationCount : 0;
   const label =
     relevant !== null
       ? shown.some((index) => index >= relevant)
@@ -83,7 +85,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     label,
     countLabel: `${shown.length} ${label}`,
     mapArea,
-    locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
+    locationCount,
     unknownLocationCount,
     relevant,
   };
@@ -91,46 +93,93 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
 
 export type ResultSections = ReturnType<typeof resultSections>;
 
-export function selectTurns(messages: SearchMessage[]) {
-  const sections = new Map<string, ResultSections>();
-  // Load more replaces the preceding list, even if it was open.
-  const replaced = new Set<string>();
-  let latestResult: SearchMessage | undefined;
-  let conditionTurn: SearchMessage | undefined;
-  let expanded = false;
+export function mapCounts(search: Search, sections: ResultSections) {
+  if (!sections.mapArea) return "";
+  return getMessages().mapResultCounts(
+    Boolean(search.applied_conditions?.place?.startsWith("bbox:")),
+    sections.locationCount,
+    sections.unknownLocationCount,
+  );
+}
+
+export type ResultView = {
+  result: TurnResult & { search: Search };
+  sections: ResultSections;
+  current: boolean;
+  replaced: boolean;
+  showNote: boolean;
+  announce: boolean;
+  canRetry: boolean;
+  showMore: boolean;
+  isSettled: boolean;
+  canChoosePlace: boolean;
+};
+
+function canLoadMore(source: SearchMessage, search: Search) {
+  return (
+    source.requestedTopK === DEFAULT_RESULT_LIMIT &&
+    search.cards.length === DEFAULT_RESULT_LIMIT &&
+    (search.relevant_count === null ||
+      search.relevant_count >= search.cards.length)
+  );
+}
+
+function resultView(
+  message: SearchMessage,
+  result: ResultView["result"],
+  current: boolean,
+  replaced: boolean,
+  mayShowNote: boolean,
+  latest: SearchMessage | undefined,
+  conditionTurn: SearchMessage | undefined,
+): ResultView {
+  const { search, status } = result;
+  const { overview } = message;
+  const canChoosePlace = message === conditionTurn;
+  return {
+    result,
+    sections: resultSections(search, result.comparison_visible_count),
+    current,
+    replaced,
+    showNote: mayShowNote && overview?.state === "ready",
+    announce: message === latest,
+    canRetry: current && overview?.state === "failed" && overview.retry,
+    showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
+    isSettled: message === latest && status === "ok",
+    canChoosePlace,
+  };
+}
+
+export function selectTurns(
+  messages: SearchMessage[],
+  openResults: ReadonlySet<string> = new Set(),
+) {
+  const results = new Map<string, ResultView>();
+  const latest = messages.at(-1);
   const newestFirst = [...messages].reverse();
+  const latestResult = newestFirst.find((item) => item.result?.search);
+  const conditionTurn = newestFirst.find((item) => item.role === "assistant");
+  let replaced = false;
+  let noted = false;
   for (const message of newestFirst) {
     const { id, result } = message;
-    if (message.role === "assistant") conditionTurn ??= message;
     if (!result?.search) continue;
-    latestResult ??= message;
-    if (expanded) replaced.add(id);
-    expanded = !!message.expandedResults;
-    sections.set(
-      id,
-      resultSections(result.search, result.comparison_visible_count),
+    const current = message === latestResult;
+    const view = resultView(
+      message,
+      { ...result, search: result.search },
+      current,
+      replaced,
+      !noted && !replaced && (current || openResults.has(id)),
+      latest,
+      conditionTurn,
     );
+    results.set(id, view);
+    if (view.showNote) noted = true;
+    // Load more replaces the preceding list, even if it was open.
+    replaced = Boolean(message.expandedResults);
   }
-
-  function visibleOverview(openResults: ReadonlySet<string>) {
-    return newestFirst.find(
-      (message) =>
-        message.overview?.state === "ready" &&
-        sections.has(message.id) &&
-        !replaced.has(message.id) &&
-        (message === latestResult || openResults.has(message.id)),
-    );
-  }
-
-  return {
-    messages,
-    latest: messages.at(-1),
-    latestResult,
-    conditionTurn,
-    sections,
-    replaced,
-    visibleOverview,
-  };
+  return { messages, latest, latestResult, conditionTurn, results };
 }
 
 function emptyMessage(search: Search, conditioned: boolean): string {

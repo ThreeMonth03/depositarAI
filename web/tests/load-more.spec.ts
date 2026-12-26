@@ -2,6 +2,7 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import { searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 const labels = {
@@ -155,6 +156,7 @@ test("only the last list says that it has ended", async ({ page }) => {
   await showResults(page, "en", 3, 3);
   const end = page.getByText(labels.en.end);
   await expect(end).toHaveCount(1);
+  await searchEnded(page);
   const input = page.getByRole("textbox", { name: labels.en.input });
   await input.fill("Air quality");
   await input.press("Enter");
@@ -206,6 +208,7 @@ for (const { name, answer, stop, cards } of [
     const end = page.getByText(labels.en.end);
     await expect(end).toBeVisible();
     await page.route("**/api/turn", answer);
+    await searchEnded(page);
     const input = page.getByRole("textbox", { name: labels.en.input });
     await input.fill("Air quality");
     await input.press("Enter");

@@ -21,13 +21,15 @@ from pydantic import ValidationError
 from depositarai.api import backend_operations
 from depositarai.api.retrieval import candidates
 from depositarai.api.retrieval.candidates import SearchHints
-from depositarai.api.retrieval.cards import _keep_map_candidates
+from depositarai.api.retrieval.cards import (
+    _keep_map_candidates,
+    _match_columns,
+)
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
 from depositarai.api.retrieval.rerank import rank_when_free
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
-from depositarai.api.retrieval.retrieval_backend import run as worker_run
 from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
@@ -42,6 +44,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.session_cache import SIZES
+from depositarai.catalog.search_terms import column_terms
 from depositarai.reranker.contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
@@ -425,6 +428,27 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             [card.get("time_relation") for card in result["cards"]],
         )
 
+    def test_column_matches_keep_letters_and_marks(self):
+        columns = ["cafè", "cafe\u0301", "हिन्दी", "हिंदी", "Ελληνικά"]
+        self.assertEqual(column_terms("हिन्दी"), {"हिन्दी"})
+        self.assertEqual(column_terms("水溫PM2.5"), {"水溫", "pm2.5"})
+        for query, index in (("café", 1), ("हिन्दी", 2), ("ΕΛΛΗΝΙΚΆ", 4)):
+            resource = {"format": "CSV", "columns": columns}
+            _match_columns(resource, column_terms(query))
+            self.assertEqual(resource["matching_columns"], [index])
+
+    def test_column_words_preserve_codes_and_original_headers(self):
+        columns = ["waterTempC", "pH", "PM2.5", "PM10", "水溫"]
+        resource = {"format": "CSV", "columns": columns.copy()}
+        _match_columns(resource, column_terms("water temperature 水溫"))
+        self.assertEqual([0, 4], resource["matching_columns"])
+        self.assertEqual(columns, resource["columns"])
+        _match_columns(resource, column_terms("pH PM2.5"))
+        self.assertEqual([1, 2], resource["matching_columns"])
+        resource.pop("matching_columns")
+        _match_columns(resource, {"p", "h", "pm", "2", "5"})
+        self.assertNotIn("matching_columns", resource)
+
     async def test_matching_columns_stay_with_their_csv(self):
         query = "河川水質 Station Temperature depth"
         self.backend.retrieval = report(query, count=5)
@@ -450,6 +474,17 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 strict=True,
             )
         ]
+        row["resource_context"][0].update(
+            csv_layout={
+                "encoding": "utf-8-sig",
+                "separator": ",",
+                "column_count": 22,
+                "header_line": 4,
+                "positions": [1, 2, 20, 21, 22],
+                "certain": True,
+            },
+            one_row="Each row represents a sample.",
+        )
         result = await self.engine.search(
             RetrievalRequest(query=query, top_k=1), "test"
         )
@@ -2039,6 +2074,8 @@ class RetrievalBoundaryTests(unittest.TestCase):
             LocalBackend.operations
             | {"condition_states", "filter_suggestions"},
         )
+        settings = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/key"))
+        worker = RetrievalBackend(settings=settings)
         for operation, payload in (
             ("plan", {}),
             ("answer", {}),
@@ -2059,7 +2096,7 @@ class RetrievalBoundaryTests(unittest.TestCase):
                 self.subTest(operation=operation),
                 self.assertRaises(ValueError),
             ):
-                worker_run(operation, payload, None)
+                worker.dispatch(operation, payload)
 
 
 def test_the_worker_checks_an_area_by_its_members():
@@ -2068,10 +2105,10 @@ def test_the_worker_checks_an_area_by_its_members():
         patch(module + "sealed_bundle", return_value=browse_bundle()),
         patch(module + "index.area_members", return_value={IDS[1]}),
     ):
-        reply = worker_run(
+        settings = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/key"))
+        reply = RetrievalBackend(settings=settings).dispatch(
             "condition_states",
             {"ids": IDS[:3], "conditions": {"place": "region:北部"}},
-            None,
         )
     assert reply["states"] == dict(
         zip(IDS[:3], ("outside", "match", "outside"))

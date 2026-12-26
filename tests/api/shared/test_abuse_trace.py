@@ -414,7 +414,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
                 self.api,
                 (
                     "depositarai.http_server.body.strict_json",
-                    "depositarai.api.conversation.app.Turn.run",
+                    "depositarai.api.conversation.app.Turn.run_turn",
                     "depositarai.api.conversation.app.PrivateView.finalize_response",
                 ),
                 "/v1/turn",

@@ -675,6 +675,24 @@ function validResult(result: TurnResult): boolean {
   );
 }
 
+function validLayout(resource: ResourceContext) {
+  if (resource.format !== "CSV" || !resource.csv_layout) return true;
+  const layout = resource.csv_layout;
+  const { positions, column_count, separator, encoding, header_line } = layout;
+  return (
+    (separator === null) === (column_count === 1) &&
+    (!layout.certain ||
+      (header_line <= 64 &&
+        separator !== null &&
+        encoding !== "cp950" &&
+        encoding !== "utf-32")) &&
+    positions.length === resource.columns.length &&
+    positions.every(
+      (n, i) => n <= column_count && (i === 0 || n > positions[i - 1]),
+    )
+  );
+}
+
 function validColumnMatches(resource: ResourceContext) {
   if (resource.format !== "CSV" || !resource.matching_columns) return true;
   return resource.matching_columns.every(
@@ -701,6 +719,7 @@ function validCardMetadata(
       years.every((year, index) => index === 0 || year > years[index - 1])) &&
     card.resource_context.every(
       (resource, index, all) =>
+        validLayout(resource) &&
         validColumnMatches(resource) &&
         (index === 0 || all[index - 1].resource_id < resource.resource_id) &&
         resource.columns.reduce(

@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { anonymousAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 import { results } from "./english-fixture";
 import { observeLateReply } from "./late-reply";
 import { installTrace, noticeVersion, status } from "./trace-fixture";
@@ -420,7 +421,7 @@ test("withdrawing during a turn keeps its result but drops restore actions", asy
     await expect(
       page.getByRole("button", { name: /回到這次搜尋/ }),
     ).toHaveCount(0);
-    await expect(page.getByRole("textbox")).toBeEnabled();
+    await searchEnded(page);
   } finally {
     release();
   }
@@ -766,9 +767,7 @@ for (const outcome of ["queued", "unavailable", "unknown"] as const)
     await page.clock.runFor(10000);
     expect(api.gets).toHaveLength(outcome === "queued" ? 3 : 1);
     await expect(completedReplies(page)).toHaveCount(1);
-    await expect(
-      page.getByRole("textbox", { name: "搜尋或追問" }),
-    ).toBeEnabled();
+    await searchEnded(page);
     await expect(page.locator(".trace-state")).toContainText("正在等待保存");
     await expect(page.locator(".error")).toHaveCount(0);
   });

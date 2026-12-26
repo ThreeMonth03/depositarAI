@@ -5,15 +5,17 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
 from depositarai.api.conversation.agents.ask import STEP
+from depositarai.api.conversation.agents.foreign_code import ForeignCode
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
 from depositarai.api.shared.model_service import ModelService
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.transport.http import HTTPResponse
+from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.loopback import serve_loopback
 
-from .test_answer import Site
+from .test_answer import Site, use
 
 WANTED = {"word": "hello"}
 
@@ -101,6 +103,44 @@ def test_the_prompt_has_the_fields_of_each_tool(monkeypatch):
         RealSteps().ask()
     fields = '{"word": {"type": "string"}}'
     assert fields in requests[0]["messages"][0]["content"]
+
+
+def test_each_request_offers_only_the_uses_left(monkeypatch):
+    async def inline(self, function, *args, seconds):
+        return function(*args)
+
+    monkeypatch.setattr(ForeignCode, "run", inline)
+    model_replies = iter([use("one"), use("two"), {"answer": "Done."}])
+    transport = OurModel("")
+
+    class RecordingSite(Site):
+        async def call(self, operation, payload, timeout):
+            if operation != STEP:
+                return await super().call(operation, payload, timeout)
+            transport.value["message"]["content"] = json.dumps(
+                next(model_replies)
+            )
+            return dispatch(operation, payload, transport)
+
+    assert RecordingSite(steps=2).ask().message == "Done."
+    first, second, last = [json.loads(body) for _, body in transport.requests]
+    answer = last["format"]
+    assert answer["required"] == ["answer"]
+    for request, left in ((first, 2), (second, 1)):
+        batch, allowed = request["format"]["anyOf"]
+        assert allowed == answer
+        assert batch["properties"]["uses"]["maxItems"] == left
+        prompt = request["messages"][0]["content"]
+        assert f"You have {left} uses left." in prompt
+        assert '"word": {"type": "string"}' in prompt
+    prompt = last["messages"][0]["content"]
+    assert "uses left" not in prompt
+    assert '"uses"' not in prompt
+    assert "input fields" not in prompt
+    assert "echo:" not in prompt
+    assert '{"answer": "..."}' in prompt
+    history = json.loads(last["messages"][1]["content"])["steps"]
+    assert [step["input"]["word"] for step in history] == ["one", "two"]
 
 
 def test_a_service_wraps_the_choice_and_returns_the_whole_batch():

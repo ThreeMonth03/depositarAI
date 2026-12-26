@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Overview, Reply } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -211,6 +212,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await route.abort().catch(() => {});
     });
     try {
+      await searchEnded(page);
       await textbox(page).fill(followUp);
       await page.evaluate(() => window.scrollTo(0, 0));
       await textbox(page).press("Enter");
@@ -246,7 +248,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       query: followUp,
       version: 0,
     });
-    await expect(textbox(page)).toBeEnabled();
+    await searchEnded(page);
   });
 
   test(`examples can be reviewed before submitting on ${device}`, async ({
@@ -808,13 +810,15 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(page.locator(".turn-announcement")).toContainText(
           "連線中斷，正在重新連線…",
         );
-        await expect(textbox(page)).toBeDisabled();
+        await textbox(page).fill("只要 CSV");
+        await expect(page.locator(".composer button")).toBeDisabled();
         await verifyLayout(page, viewport.width);
         await capture(page, `${device}-${scheme}`, "reconnecting");
       } finally {
         resume();
       }
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(textbox(page)).toHaveValue("只要 CSV");
     });
 
     test(`search UI preview and contrast: ${device} ${scheme}`, async ({

@@ -119,8 +119,10 @@ as a question too, and searches the catalog as it is now. Save what you want to 
 
 - **Download** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Cite** beside a dataset saves a file for programs that manage references, such as Zotero.
-- **Copy link** makes a link with your first question. Whoever opens it finds the question in
-  the search box and has to send it. Follow-ups and filters aren't in the link.
+- **Copy link** makes a link with your first question. **Copy current search** writes one new
+  question from the topic and the filters you have now, and tells you which filters it can't
+  express. Whoever opens the link finds the question in the search box, can change it, and has
+  to send it.
 
 The site's **Help** page says how many questions you can ask in an hour.
 
@@ -152,6 +154,10 @@ The page **Data and privacy** has all the details and is binding.
 To count or compare many datasets, use the whole catalog as one file. If the operator of the
 site offers it, you find it under **Help**. It has the descriptions and the lists of files, is
 about 17 MB, and is new every day. Its format is SQLite, a common format for databases.
+
+When you export the catalog to a spreadsheet, treat cells starting with
+`=`, `+`, `-`, `@` or a control character as text to prevent formulas from
+running.
 
 An AI tool such as Claude Code or Codex can answer questions about it, for example "Who
 publishes the most data about water quality?" Give the tool the file and

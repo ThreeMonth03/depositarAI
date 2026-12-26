@@ -2,37 +2,15 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { ApiError, classifySearchError } from "../src/api/errors";
-import type {
-  PublicSession,
-  PublicTurnReply,
-} from "../src/generated/public-types";
 import { localize } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
-import { anonymousAccess } from "./access-fixture";
-
-const session = {
-  token: "test-search-session-token",
-  version: 0,
-  expires_in: 1800,
-  max_turns: 20,
-} satisfies PublicSession;
-const reply = {
-  version: 1,
-  context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
-  result: {
-    status: "rejected",
-    message: { text: "測試搜尋回覆" },
-    state: { topic: "", time: null, formats: null },
-    timing_ms: {},
-    search: null,
-  },
-} satisfies PublicTurnReply;
-
-async function submit(page: Page) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
+import {
+  anonymousAccess,
+  newSession,
+  rejectedReply,
+  submitRivers,
+} from "./access-fixture";
 
 async function expectNoLogin(page: Page) {
   await expect(page.getByRole("link", { name: /登入|登出/ })).toHaveCount(0);
@@ -51,15 +29,15 @@ test("anonymous mode lets guests search without any login or logout link", async
         path === "/api/access"
           ? anonymousAccess
           : path === "/api/session"
-            ? session
-            : reply,
+            ? newSession
+            : rejectedReply,
     });
   });
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await expect(page.locator('[data-value="allowance"]')).toHaveCount(0);
   await expectNoLogin(page);
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
   await expectNoLogin(page);
   expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
@@ -92,7 +70,7 @@ for (const [code, retryAfter, message] of [
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/access")
         return route.fulfill({ json: anonymousAccess });
-      if (path === "/api/session") return route.fulfill({ json: session });
+      if (path === "/api/session") return route.fulfill({ json: newSession });
       turns++;
       return route.fulfill({
         status: 429,
@@ -101,7 +79,7 @@ for (const [code, retryAfter, message] of [
       });
     });
     await page.goto("/");
-    await submit(page);
+    await submitRivers(page);
     const alert = page.getByRole("alert");
     await expect(alert).toHaveText(new RegExp(`^${message}`));
     await expect(alert).not.toContainText("登入");
@@ -148,14 +126,14 @@ test("an anonymous identity refusal starts over instead of asking for login", as
             json: { error: { code: "authentication_required" } },
           });
     }
-    if (path === "/api/session") return route.fulfill({ json: session });
+    if (path === "/api/session") return route.fulfill({ json: newSession });
     return route.fulfill({
       status: 401,
       json: { error: { code: "authentication_required" } },
     });
   });
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
   await expect(
     page.getByRole("heading", { name: "免費登入後開始搜尋" }),
@@ -197,12 +175,12 @@ for (const address of ["/auth/login", "https://attacker.example/login"])
           path === "/api/access"
             ? { ...anonymousAccess, login_url: address }
             : path === "/api/session"
-              ? session
-              : reply,
+              ? newSession
+              : rejectedReply,
       });
     });
     await page.goto("/");
-    await submit(page);
+    await submitRivers(page);
     await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expectNoLogin(page);

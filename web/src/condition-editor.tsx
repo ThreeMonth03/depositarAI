@@ -1,5 +1,5 @@
-import type { SubmitEvent } from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type {
   CatalogFacets,
@@ -11,6 +11,7 @@ import { catalogFields, commonFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
 import type { LocalizedText } from "./locale";
 import { localize, useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
 import MapSearch from "./map-search";
 import { valueLabel } from "./result-conditions";
 
@@ -74,16 +75,92 @@ export type SubmitEdit = (
   label: LocalizedText,
 ) => Promise<false | void>;
 
-function YearEditor({
-  state,
-  tools,
-  editing,
+type Draft = ConditionValue | "remove" | null;
+type FormProps = {
+  id: string;
+  form: RefObject<HTMLFormElement | null>;
+  label: string;
+  disabled: boolean;
+  apply: (value: Draft) => Promise<void>;
+  close: () => void;
+};
+
+function EditorForm({
+  id,
+  form,
+  label,
   disabled,
-  onChange,
-}: ToolProps & {
-  editing: boolean;
-  onChange: (value: ConditionValue | null) => void;
-}) {
+  apply,
+  close,
+  value,
+  area,
+  children,
+}: FormProps & { value: Draft; area?: boolean; children: ReactNode }) {
+  const m = useMessages();
+  return (
+    <form
+      id={id}
+      ref={form}
+      className={area ? "condition-editor area-editor" : "condition-editor"}
+      tabIndex={area ? -1 : undefined}
+      noValidate={area}
+      aria-label={label}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled && value) void apply(value);
+      }}
+    >
+      {children}
+      <div className="condition-editor-actions">
+        <button
+          className="condition-action condition-apply"
+          type="submit"
+          disabled={disabled || !value}
+        >
+          {m.applyFilters}
+        </button>
+        <button
+          className="condition-action condition-cancel"
+          type="button"
+          onClick={close}
+        >
+          {m.cancel}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+type PickerProps = Omit<ToolProps, "disabled"> & {
+  removedBox?: string;
+  initial: Editor;
+  props: FormProps;
+};
+
+function AreaEditor({ state, initial, removedBox, props }: PickerProps) {
+  const [value, setValue] = useState<Draft>(null);
+  return (
+    <EditorForm {...props} value={value} area>
+      <MapSearch
+        current={state.place ?? undefined}
+        pending={value !== null}
+        removedBox={removedBox}
+        disabled={props.disabled}
+        onInvalidate={() => {
+          setValue(null);
+        }}
+        onSelect={(area) => {
+          setValue(
+            area ? { group: "place", area } : initial.id ? "remove" : null,
+          );
+        }}
+      />
+    </EditorForm>
+  );
+}
+
+function YearEditor({ state, tools, initial, props }: PickerProps) {
+  const { disabled } = props;
   const m = useMessages();
   const years = Array.from(
     { length: tools.max_year - tools.min_year + 1 },
@@ -91,58 +168,54 @@ function YearEditor({
   );
   const bound = (value: string | null | undefined) => {
     const year = value?.slice(0, 4);
-    return editing && year && years.includes(year) ? year : "";
+    return initial.id && year && years.includes(year) ? year : "";
   };
   const [start, setStart] = useState(bound(state.time?.start));
   const [end, setEnd] = useState(bound(state.time?.end));
 
-  // Apply must see the same bounds as the controls, even on the next keypress.
-  useLayoutEffect(() => {
-    const valid = (start || end) && (!start || !end || start <= end);
-    onChange(
-      valid
-        ? {
-            group: "time",
-            start_year: start ? Number(start) : null,
-            end_year: end ? Number(end) : null,
-          }
-        : null,
-    );
-  }, [start, end, onChange]);
-
+  const valid = (start || end) && (!start || !end || start <= end);
+  const value: Draft = valid
+    ? {
+        group: "time",
+        start_year: start ? Number(start) : null,
+        end_year: end ? Number(end) : null,
+      }
+    : null;
   return (
-    <div className="condition-fields">
-      <label>
-        {m.startYear}
-        <select
-          value={start}
-          disabled={disabled}
-          onChange={(event) => setStart(event.target.value)}
-        >
-          <option value="">{m.anyStartYear}</option>
-          {years.map((year) => (
-            <option key={year} disabled={!!end && year > end}>
-              {year}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        {m.endYear}
-        <select
-          value={end}
-          disabled={disabled}
-          onChange={(event) => setEnd(event.target.value)}
-        >
-          <option value="">{m.anyEndYear}</option>
-          {years.map((year) => (
-            <option key={year} disabled={!!start && year < start}>
-              {year}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
+    <EditorForm {...props} value={value}>
+      <div className="condition-fields">
+        <label>
+          {m.startYear}
+          <select
+            value={start}
+            disabled={disabled}
+            onChange={(event) => setStart(event.target.value)}
+          >
+            <option value="">{m.anyStartYear}</option>
+            {years.map((year) => (
+              <option key={year} disabled={!!end && year > end}>
+                {year}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {m.endYear}
+          <select
+            value={end}
+            disabled={disabled}
+            onChange={(event) => setEnd(event.target.value)}
+          >
+            <option value="">{m.anyEndYear}</option>
+            {years.map((year) => (
+              <option key={year} disabled={!!start && year < start}>
+                {year}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </EditorForm>
   );
 }
 
@@ -176,31 +249,15 @@ function FacetStatus({
   );
 }
 
-function ValueEditor({
-  state,
-  tools,
-  disabled,
-  initial,
-  facets,
-  onChange,
-}: ToolProps & {
-  initial: Editor;
-  onChange: (value: ConditionValue | null) => void;
-}) {
-  const m = useMessages();
-  const field = catalogField(initial.group);
-  const name = field ? m.catalogNames[field] : m.formatFilter;
-  const filter = state[field ?? "formats"];
-  const [exclude, setExclude] = useState(initial.group.endsWith("_exclude"));
-  const [mode, setMode] = useState(filter?.mode ?? "any");
-  const [lookup, setLookup] = useState("");
-  const side = exclude ? "exclude" : "include";
-  const current = filter?.[side] ?? [];
-  const other = filter?.[exclude ? "include" : "exclude"] ?? [];
-  const [values, setValues] = useState<string[]>(initial.id ? current : []);
-  const available = field
-    ? (facets?.[field] ?? [])
-    : tools.formats.map((value) => ({ value, count: null }));
+function visibleOptions(
+  available: { value: string; count: number | null }[],
+  field: CatalogField | undefined,
+  lookup: string,
+  values: string[],
+  other: string[],
+  current: string[],
+  editing: boolean,
+) {
   // A checked value stays in the list, because it counts whatever is typed.
   const term = searchForm(lookup.trim());
   const matches = (value: string) =>
@@ -209,11 +266,44 @@ function ValueEditor({
     );
   const candidates = available.filter(
     ({ value }) =>
-      !other.includes(value) && (initial.id || !current.includes(value)),
+      !other.includes(value) && (editing || !current.includes(value)),
   );
   const matching = new Set(candidates.filter(({ value }) => matches(value)));
   const options = candidates.filter(
     (option) => values.includes(option.value) || matching.has(option),
+  );
+  return { term, matching, options };
+}
+
+function valueOptions({
+  state,
+  initial,
+  tools,
+  facets,
+  field,
+  side,
+  values,
+  lookup,
+}: Omit<PickerProps, "props"> & {
+  field?: CatalogField;
+  side: "include" | "exclude";
+  values: string[];
+  lookup: string;
+}) {
+  const filter = state[field ?? "formats"];
+  const current = filter?.[side] ?? [];
+  const other = filter?.[side === "include" ? "exclude" : "include"] ?? [];
+  const available = field
+    ? (facets?.[field] ?? [])
+    : tools.formats.map((value) => ({ value, count: null }));
+  const shown = visibleOptions(
+    available,
+    field,
+    lookup,
+    values,
+    other,
+    current,
+    Boolean(initial.id),
   );
   const retained =
     initial.id && field
@@ -223,27 +313,45 @@ function ValueEditor({
       : [];
   const maximum = field ? (tools.max_catalog_values ?? 0) : tools.max_formats;
   const limit = maximum - (initial.id ? 0 : current.length);
+  const combined = initial.id ? values : [...current, ...values];
   const overBudget =
     field !== undefined &&
     values.length > 0 &&
-    catalogConditionBytes(
+    catalogConditionBytes(state, field, side, combined) >
+      MAX_CATALOG_CONDITION_BYTES;
+
+  return { ...shown, retained, limit, overBudget, available };
+}
+
+function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
+  const { disabled } = props;
+  const m = useMessages();
+  const field = catalogField(initial.group);
+  const name = field ? m.catalogNames[field] : m.formatFilter;
+  const filter = state[field ?? "formats"];
+  const [exclude, setExclude] = useState(initial.group.endsWith("_exclude"));
+  const [mode, setMode] = useState(filter?.mode ?? "any");
+  const [lookup, setLookup] = useState("");
+  const side = exclude ? "exclude" : "include";
+  const current = filter?.[side] ?? [];
+  const [values, setValues] = useState<string[]>(initial.id ? current : []);
+  const { term, matching, options, retained, limit, overBudget, available } =
+    valueOptions({
       state,
+      initial,
+      tools,
+      facets,
       field,
       side,
-      initial.id ? values : [...current, ...values],
-    ) > MAX_CATALOG_CONDITION_BYTES;
-
-  useLayoutEffect(() => {
-    onChange(
-      values.length === 0 || overBudget
-        ? null
-        : field
-          ? { group: `${field}_${side}`, values }
-          : exclude
-            ? { group: "formats_exclude", values }
-            : { group: "formats_include", mode, values },
-    );
-  }, [exclude, field, mode, overBudget, side, values, onChange]);
+      values,
+      lookup,
+    });
+  function draft(): Draft {
+    if (!values.length || overBudget) return null;
+    if (field) return { group: `${field}_${side}`, values };
+    if (exclude) return { group: "formats_exclude", values };
+    return { group: "formats_include", mode, values };
+  }
 
   const checkbox = (value: string, count: number | null) => {
     const label = field ? valueLabel(field, value) : value;
@@ -269,8 +377,8 @@ function ValueEditor({
     );
   };
 
-  return (
-    <>
+  function fields() {
+    return (
       <div className="condition-fields">
         {!initial.id && (
           <label>
@@ -304,55 +412,79 @@ function ValueEditor({
           </label>
         )}
       </div>
-      {field && available.length > VALUES_IN_VIEW && (
-        <>
-          <label className="facet-search">
-            {m.searchOptions(name)}
-            <input
-              type="search"
-              value={lookup}
-              disabled={disabled}
-              onChange={(event) => setLookup(event.target.value)}
+    );
+  }
+
+  function choices() {
+    return (
+      <>
+        {field && available.length > VALUES_IN_VIEW && (
+          <>
+            <label className="facet-search">
+              {m.searchOptions(name)}
+              <input
+                type="search"
+                value={lookup}
+                disabled={disabled}
+                onChange={(event) => setLookup(event.target.value)}
+              />
+            </label>
+            <FacetStatus
+              lookup={term}
+              matches={matching.size}
+              chosen={values.length}
             />
-          </label>
-          <FacetStatus
-            lookup={term}
-            matches={matching.size}
-            chosen={values.length}
-          />
-        </>
-      )}
-      {retained.length > 0 && (
+          </>
+        )}
+        {retained.length > 0 && (
+          <fieldset
+            className="condition-formats facet-options"
+            disabled={disabled}
+          >
+            <legend>{m.selectedOptions(name)}</legend>
+            {retained.map((value) => checkbox(value, null))}
+          </fieldset>
+        )}
         <fieldset
-          className="condition-formats facet-options"
+          className={
+            field ? "condition-formats facet-options" : "condition-formats"
+          }
           disabled={disabled}
         >
-          <legend>{m.selectedOptions(name)}</legend>
-          {retained.map((value) => checkbox(value, null))}
+          <legend>{m.conditionOptions(name, exclude)}</legend>
+          {limit <= 0 ? (
+            <span>{m.selectionLimit}</span>
+          ) : options.length === 0 ? (
+            <span>{field ? m.noFacetOptions : m.allFormatsSelected}</span>
+          ) : (
+            options.map(({ value, count }) => checkbox(value, count))
+          )}
         </fieldset>
-      )}
-      <fieldset
-        className={
-          field ? "condition-formats facet-options" : "condition-formats"
-        }
-        disabled={disabled}
-      >
-        <legend>{m.conditionOptions(name, exclude)}</legend>
-        {limit <= 0 ? (
-          <span>{m.selectionLimit}</span>
-        ) : options.length === 0 ? (
-          <span>{field ? m.noFacetOptions : m.allFormatsSelected}</span>
-        ) : (
-          options.map(({ value, count }) => checkbox(value, count))
+        {field && (
+          <p
+            className="condition-budget-status"
+            role="status"
+            aria-atomic="true"
+          >
+            {overBudget && m.filterBudget}
+          </p>
         )}
-      </fieldset>
-      {field && (
-        <p className="condition-budget-status" role="status" aria-atomic="true">
-          {overBudget && m.filterBudget}
-        </p>
-      )}
-    </>
+      </>
+    );
+  }
+
+  return (
+    <EditorForm {...props} value={draft()}>
+      {fields()}
+      {choices()}
+    </EditorForm>
   );
+}
+
+function Picker(props: PickerProps) {
+  if (props.initial.group === "place") return <AreaEditor {...props} />;
+  if (props.initial.group === "time") return <YearEditor {...props} />;
+  return <ValueEditor {...props} />;
 }
 
 export function ConditionToolbar({
@@ -363,16 +495,19 @@ export function ConditionToolbar({
   chips,
   topic,
   appliedCount,
+  onJump,
+  removedBox,
   onEdit,
 }: ToolProps & {
+  removedBox?: string;
   chips: ConditionChip[];
   topic?: string | null;
   appliedCount: number;
+  onJump?: () => void;
   onEdit: SubmitEdit;
 }) {
   const m = useMessages();
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [value, setValue] = useState<ConditionValue | "remove" | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -401,7 +536,6 @@ export function ConditionToolbar({
       return;
     }
     trigger.current = button;
-    setValue(null);
     setEditor(target);
   }
 
@@ -410,8 +544,7 @@ export function ConditionToolbar({
     trigger.current?.focus();
   }
 
-  async function apply(event: SubmitEvent) {
-    event.preventDefault();
+  async function apply(value: Draft) {
     if (!editor || !value || disabled) return;
     const submittedForm = form.current;
     const edit: ConditionEdit | undefined =
@@ -423,11 +556,22 @@ export function ConditionToolbar({
           ? { op: "update", id: editor.id, value }
           : { op: "add", value };
     if (!edit) return;
-    const applied = await onEdit(edit, editorLabel(editor));
+    const label = submissionLabel(editor, value);
+    const applied = await onEdit(edit, label);
     if (applied !== false && form.current === submittedForm) close();
   }
 
-  function editorLabel(target: Editor): LocalizedText {
+  function submissionLabel(target: Editor, value: Draft): LocalizedText {
+    if (
+      value === "remove" &&
+      target.group === "place" &&
+      state.place?.startsWith("bbox:")
+    )
+      return (messages) => messages.removeCondition(messages.mapBox);
+    return editorLabel(target);
+  }
+
+  function editorLabel(target: Editor): (messages: Messages) => string {
     if (target.source === "chip") {
       const label = chips.find(
         (chip) => chip.group === target.group && chip.id === target.id,
@@ -533,9 +677,11 @@ export function ConditionToolbar({
           </span>
         )}
         {chips.map(({ group, label, descriptions, id: key }, index) => {
+          const box = group === "place" && state.place?.startsWith("bbox:");
           const editable =
             key &&
-            (group === "time" ||
+            (box ||
+              group === "time" ||
               group.startsWith("formats_") ||
               catalogField(group));
           return (
@@ -578,7 +724,7 @@ export function ConditionToolbar({
                     {description}
                   </span>
                 ))}
-                {key && (
+                {key && !box && (
                   <button
                     className="condition-remove"
                     type="button"
@@ -655,68 +801,36 @@ export function ConditionToolbar({
         )}
       </div>
       {editor && (
-        <form
+        <Picker
           key={`${editor.source}:${editor.group}:${editor.id ?? ""}`}
-          id={id}
-          ref={form}
-          className={
-            editor.group === "place"
-              ? "condition-editor area-editor"
-              : "condition-editor"
-          }
-          tabIndex={editor.group === "place" ? -1 : undefined}
-          noValidate={editor.group === "place"}
-          aria-label={localize(editorLabel(editor), m)}
-          onSubmit={apply}
+          initial={editor}
+          removedBox={removedBox}
+          state={state}
+          tools={tools}
+          facets={facets}
+          props={{
+            id,
+            form,
+            label: localize(editorLabel(editor), m),
+            disabled,
+            apply,
+            close,
+          }}
+        />
+      )}
+      {onJump && (editor || filtersOpen || moreOpen) && (
+        <button
+          type="button"
+          className="condition-action"
+          onClick={() => {
+            setEditor(null);
+            setFiltersOpen(false);
+            setMoreOpen(false);
+            onJump();
+          }}
         >
-          {editor.group === "place" ? (
-            <MapSearch
-              current={state.place ?? undefined}
-              disabled={disabled}
-              onInvalidate={() => {
-                setValue(null);
-              }}
-              onSelect={(area) =>
-                setValue(
-                  area ? { group: "place", area } : editor.id ? "remove" : null,
-                )
-              }
-            />
-          ) : editor.group === "time" ? (
-            <YearEditor
-              state={state}
-              tools={tools}
-              disabled={disabled}
-              editing={!!editor.id}
-              onChange={setValue}
-            />
-          ) : (
-            <ValueEditor
-              facets={facets}
-              state={state}
-              tools={tools}
-              disabled={disabled}
-              initial={editor}
-              onChange={setValue}
-            />
-          )}
-          <div className="condition-editor-actions">
-            <button
-              className="condition-action condition-apply"
-              type="submit"
-              disabled={disabled || !value}
-            >
-              {m.applyFilters}
-            </button>
-            <button
-              className="condition-action condition-cancel"
-              type="button"
-              onClick={close}
-            >
-              {m.cancel}
-            </button>
-          </div>
-        </form>
+          {m.goToResults}
+        </button>
       )}
     </div>
   );

@@ -232,6 +232,13 @@ export type Notes = PublicCardNote[];
 export type Source1 =
   "remarks" | "process_step" | "resource_description" | "archived_extract";
 export type Text10 = string;
+export type Name2 = string;
+export type Text11 = string;
+/**
+ * @minItems 1
+ * @maxItems 2
+ */
+export type FileDescriptions = PublicFileDescription[];
 /**
  * @maxItems 150
  */
@@ -247,14 +254,14 @@ export type ProcessStep = string;
  */
 export type Language = string[];
 export type InferredLanguage = "zho" | "eng";
-export type Name2 = string;
+export type Name3 = string;
 export type Format = string;
 export type Url2 = string;
 /**
  * @maxItems 3
  */
 export type MatchedResources = PublicResourceLink[];
-export type Name3 = string;
+export type Name4 = string;
 export type Format1 = "CSV";
 export type Url3 = string;
 export type ResourceId = string;
@@ -264,12 +271,30 @@ export type ResourceId = string;
  */
 export type Columns = string[];
 export type Excerpt = "";
+export type Encoding =
+  | "utf-8"
+  | "utf-8-sig"
+  | "utf-16"
+  | "utf-16-le"
+  | "utf-16-be"
+  | "cp950"
+  | "utf-32";
+export type Separator = ("," | ";" | "\t") | null;
+export type HeaderLine = number;
+export type ColumnCount = number;
+export type Certain = boolean;
+/**
+ * @minItems 1
+ * @maxItems 32
+ */
+export type Positions = number[];
+export type OneRow = string;
 /**
  * @minItems 1
  * @maxItems 3
  */
 export type MatchingColumns = number[];
-export type Name4 = string;
+export type Name5 = string;
 export type Format2 = "PDF";
 export type Url4 = string;
 export type ResourceId1 = string;
@@ -361,14 +386,14 @@ export type FollowupNotice =
 export type CatalogSources = PublicResourceLink[];
 export type DatasetId1 = string;
 export type DatasetTitle = string;
-export type Text11 = string;
+export type Text12 = string;
 /**
  * @maxItems 3
  */
 export type Quotes = PublicFileQuote[];
 export type Agent = string;
 export type Kind3 = "text";
-export type Text13 = string;
+export type Text14 = string;
 export type Kind4 = "table";
 /**
  * @minItems 1
@@ -380,7 +405,7 @@ export type Columns2 = string[];
  */
 export type Rows = string[][];
 export type Kind5 = "list";
-export type Text14 = string;
+export type Text15 = string;
 export type Note = string;
 export type Url5 = string;
 /**
@@ -391,8 +416,8 @@ export type Items = Item[];
 /**
  * @maxItems 4
  */
-export type Displays = (Text12 | Table | List)[];
-export type Name5 = string;
+export type Displays = (Text13 | Table | List)[];
+export type Name6 = string;
 export type Date2 = string;
 export type Url6 = string;
 export type ComparisonVisibleCount = number;
@@ -430,7 +455,7 @@ export type MaxYear = number;
 export type SearchVersions = number[];
 export type Version6 = number;
 export type Status5 = "ok" | "none";
-export type Text15 = string;
+export type Text16 = string;
 /**
  * @minItems 1
  * @maxItems 3
@@ -779,6 +804,7 @@ export interface PublicCardNote {
 }
 export interface PublicCardPresentation {
   summary?: PublicCardSummary;
+  file_descriptions?: FileDescriptions;
   filename_years?: FilenameYears;
   missing_links?: MissingLinks;
   duplicate_key?: DuplicateKey;
@@ -788,22 +814,36 @@ export interface PublicCardSummary {
   source: Source1;
   text: Text10;
 }
-export interface PublicResourceLink {
+export interface PublicFileDescription {
   name: Name2;
+  text: Text11;
+}
+export interface PublicResourceLink {
+  name: Name3;
   format: Format;
   url: Url2;
 }
 export interface CsvResourceContext {
-  name: Name3;
+  name: Name4;
   format: Format1;
   url: Url3;
   resource_id: ResourceId;
   columns: Columns;
   excerpt: Excerpt;
+  csv_layout?: CsvLayout;
+  one_row?: OneRow;
   matching_columns?: MatchingColumns;
 }
+export interface CsvLayout {
+  encoding: Encoding;
+  separator: Separator;
+  header_line: HeaderLine;
+  column_count: ColumnCount;
+  certain: Certain;
+  positions: Positions;
+}
 export interface PdfResourceContext {
-  name: Name4;
+  name: Name5;
   format: Format2;
   url: Url4;
   resource_id: ResourceId1;
@@ -872,7 +912,7 @@ export interface PublicFileQuote {
   dataset_id: DatasetId1;
   dataset_title: DatasetTitle;
   file: PublicResourceLink;
-  text: Text11;
+  text: Text12;
 }
 /**
  * The agent that wrote the message, and the results of its tools.
@@ -885,9 +925,9 @@ export interface AgentAnswer {
 /**
  * A result of a tool that the page shows as text.
  */
-export interface Text12 {
+export interface Text13 {
   kind: Kind3;
-  text: Text13;
+  text: Text14;
 }
 /**
  * A result of a tool that the page shows as a table.
@@ -908,12 +948,12 @@ export interface List {
  * One entry of a :class:`List`.
  */
 export interface Item {
-  text: Text14;
+  text: Text15;
   note: Note;
   url: Url5;
 }
 export interface PublicVersionResource {
-  name: Name5;
+  name: Name6;
   date: Date2;
   url: Url6;
 }
@@ -958,7 +998,7 @@ export interface PublicOverview {
   sentences: Sentences;
 }
 export interface PublicOverviewSentence {
-  text: Text15;
+  text: Text16;
   sources: Sources;
 }
 export const PUBLIC_WARNINGS: Readonly<PublicSearch["warnings"]> = ["condition_filter_unavailable","unknown_condition_results_retained","file_browse_verification_unavailable","rerank_fallback","vector_recall_unavailable"];

@@ -1,0 +1,2137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AgentAnswer": {
+      "additionalProperties": false,
+      "description": "The agent that wrote the message, and the results of its tools.",
+      "properties": {
+        "agent": {
+          "pattern": "^[a-z][a-z0-9_]{0,30}$",
+          "title": "Agent",
+          "type": "string"
+        },
+        "title": {
+          "$ref": "#/$defs/AgentTitle"
+        },
+        "displays": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Text"
+              },
+              {
+                "$ref": "#/$defs/Table"
+              },
+              {
+                "$ref": "#/$defs/List"
+              }
+            ]
+          },
+          "maxItems": 4,
+          "title": "Displays",
+          "type": "array"
+        }
+      },
+      "required": ["agent", "title", "displays"],
+      "title": "AgentAnswer",
+      "type": "object"
+    },
+    "AgentTitle": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": ["zh", "en"],
+      "title": "AgentTitle",
+      "type": "object"
+    },
+    "Bounds": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End"
+        }
+      },
+      "required": ["start", "end"],
+      "title": "Bounds",
+      "type": "object"
+    },
+    "CatalogGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "any",
+          "title": "Mode",
+          "type": "string"
+        },
+        "include": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Include",
+          "type": "array"
+        },
+        "exclude": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Exclude",
+          "type": "array"
+        }
+      },
+      "required": ["mode", "include", "exclude"],
+      "title": "CatalogGroup",
+      "type": "object"
+    },
+    "Coded_Literal__ambiguous_place___PlaceChoice_": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "const": "ambiguous_place",
+          "title": "Code",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/PlaceChoice"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["code", "params"],
+      "title": "Coded",
+      "type": "object"
+    },
+    "Coded_Literal__calendar_converted___Conversion_": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "const": "calendar_converted",
+          "title": "Code",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/Conversion"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["code", "params"],
+      "title": "Coded",
+      "type": "object"
+    },
+    "Coded_Literal__conditions_omitted____place_exclusion_unapplied____searched_as_text___Labels_": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "conditions_omitted",
+            "place_exclusion_unapplied",
+            "searched_as_text"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/Labels"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["code", "params"],
+      "title": "Coded",
+      "type": "object"
+    },
+    "Coded_Literal__off_topic____distress____unsafe____missing_topic____search_unchanged____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "off_topic",
+            "distress",
+            "unsafe",
+            "missing_topic",
+            "search_unchanged",
+            "file_contents_unavailable",
+            "preference_unapplied",
+            "no_preferred_area_match",
+            "recency_order",
+            "value_not_answered",
+            "lunar_time_unapplied",
+            "direct_value_unavailable",
+            "version_excluded",
+            "version_unconfirmed",
+            "degraded",
+            "plan_unavailable"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/NoticeRecord"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["code", "params"],
+      "title": "Coded",
+      "type": "object"
+    },
+    "Coded_Literal__range_corrected___Bounds_": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "const": "range_corrected",
+          "title": "Code",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/Bounds"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["code", "params"],
+      "title": "Coded",
+      "type": "object"
+    },
+    "Coded_Literal__version_unlinked___FileVersion_": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "const": "version_unlinked",
+          "title": "Code",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/FileVersion"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["code", "params"],
+      "title": "Coded",
+      "type": "object"
+    },
+    "Conversion": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "maxLength": 1024,
+          "title": "Value",
+          "type": "string"
+        },
+        "date": {
+          "title": "Date",
+          "type": "string"
+        },
+        "inferred": {
+          "title": "Inferred",
+          "type": "boolean"
+        }
+      },
+      "required": ["value", "date", "inferred"],
+      "title": "Conversion",
+      "type": "object"
+    },
+    "CsvResourceContext": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 160,
+          "title": "Name",
+          "type": "string"
+        },
+        "format": {
+          "const": "CSV",
+          "title": "Format",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        },
+        "resource_id": {
+          "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "maxLength": 128,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "excerpt": {
+          "const": "",
+          "title": "Excerpt",
+          "type": "string"
+        },
+        "matching_columns": {
+          "items": {
+            "maximum": 31,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Matching Columns",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "format",
+        "url",
+        "resource_id",
+        "columns",
+        "excerpt"
+      ],
+      "title": "CsvResourceContext",
+      "type": "object"
+    },
+    "DateRange": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End"
+        }
+      },
+      "required": ["start", "end"],
+      "title": "DateRange",
+      "type": "object"
+    },
+    "FileVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "maxLength": 1024,
+          "title": "Value",
+          "type": "string"
+        },
+        "date": {
+          "title": "Date",
+          "type": "string"
+        }
+      },
+      "required": ["value", "date"],
+      "title": "FileVersion",
+      "type": "object"
+    },
+    "Item": {
+      "additionalProperties": false,
+      "description": "One entry of a :class:`List`.",
+      "properties": {
+        "text": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Note",
+          "type": "string"
+        },
+        "url": {
+          "default": "",
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": ["text", "note", "url"],
+      "title": "Item",
+      "type": "object"
+    },
+    "Label": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": ["literal", "excluded", "category"],
+          "title": "Kind",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 1024,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": ["kind", "value"],
+      "title": "Label",
+      "type": "object"
+    },
+    "Labels": {
+      "additionalProperties": false,
+      "properties": {
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/Label"
+          },
+          "maxItems": 128,
+          "title": "Labels",
+          "type": "array"
+        },
+        "explanation": {
+          "const": "unsupported",
+          "title": "Explanation",
+          "type": "string"
+        }
+      },
+      "required": ["labels"],
+      "title": "Labels",
+      "type": "object"
+    },
+    "List": {
+      "additionalProperties": false,
+      "description": "A result of a tool that the page shows as a list with links.",
+      "properties": {
+        "kind": {
+          "const": "list",
+          "default": "list",
+          "title": "Kind",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": ["kind", "items"],
+      "title": "List",
+      "type": "object"
+    },
+    "LunarText": {
+      "additionalProperties": false,
+      "properties": {
+        "calendar": {
+          "const": "lunar",
+          "title": "Calendar",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["calendar", "text"],
+      "title": "LunarText",
+      "type": "object"
+    },
+    "NoticeRecord": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "NoticeRecord",
+      "type": "object"
+    },
+    "PdfResourceContext": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 160,
+          "title": "Name",
+          "type": "string"
+        },
+        "format": {
+          "const": "PDF",
+          "title": "Format",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        },
+        "resource_id": {
+          "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 0,
+          "title": "Columns",
+          "type": "array"
+        },
+        "excerpt": {
+          "maxLength": 320,
+          "pattern": "\\S",
+          "title": "Excerpt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "format",
+        "url",
+        "resource_id",
+        "columns",
+        "excerpt"
+      ],
+      "title": "PdfResourceContext",
+      "type": "object"
+    },
+    "PlaceChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "maxLength": 1024,
+          "title": "Value",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": ["value", "options", "count"],
+      "title": "PlaceChoice",
+      "type": "object"
+    },
+    "PublicCard": {
+      "additionalProperties": false,
+      "properties": {
+        "rank": {
+          "title": "Rank",
+          "type": "integer"
+        },
+        "dataset_id": {
+          "title": "Dataset Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "snippet": {
+          "title": "Snippet",
+          "type": "string"
+        },
+        "organization_title": {
+          "title": "Organization Title",
+          "type": "string"
+        },
+        "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicNamedLicence"
+            },
+            {
+              "$ref": "#/$defs/PublicOwnLicence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Licence"
+        },
+        "file_count": {
+          "minimum": 0,
+          "title": "File Count",
+          "type": "integer"
+        },
+        "resource_formats": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Resource Formats",
+          "type": "array"
+        },
+        "metadata_modified": {
+          "title": "Metadata Modified",
+          "type": "string"
+        },
+        "temporal_coverage": {
+          "$ref": "#/$defs/PublicCoverage"
+        },
+        "coverage_counties": {
+          "items": {
+            "pattern": "^[0-9]{5}$",
+            "type": "string"
+          },
+          "maxItems": 22,
+          "title": "Coverage Counties",
+          "type": "array"
+        },
+        "coverage_source": {
+          "enum": ["files", "text"],
+          "title": "Coverage Source",
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/PublicCardNote"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "presentation": {
+          "$ref": "#/$defs/PublicCardPresentation"
+        },
+        "language": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Language",
+          "type": "array"
+        },
+        "inferred_language": {
+          "enum": ["zho", "eng"],
+          "title": "Inferred Language",
+          "type": "string"
+        },
+        "matched_resources": {
+          "items": {
+            "$ref": "#/$defs/PublicResourceLink"
+          },
+          "maxItems": 3,
+          "title": "Matched Resources",
+          "type": "array"
+        },
+        "resource_context": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CsvResourceContext"
+              },
+              {
+                "$ref": "#/$defs/PdfResourceContext"
+              }
+            ]
+          },
+          "maxItems": 3,
+          "title": "Resource Context",
+          "type": "array"
+        },
+        "condition_status": {
+          "enum": ["match", "unknown", "not_checked"],
+          "title": "Condition Status",
+          "type": "string"
+        },
+        "condition_parts": {
+          "$ref": "#/$defs/PublicConditionParts"
+        },
+        "file_access": {
+          "enum": ["available", "on_request", "none"],
+          "title": "File Access",
+          "type": "string"
+        },
+        "time_relation": {
+          "enum": ["covers", "inside", "partial"],
+          "title": "Time Relation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset_id",
+        "title",
+        "url",
+        "snippet",
+        "organization_title",
+        "resource_formats",
+        "temporal_coverage",
+        "resource_context",
+        "condition_status",
+        "condition_parts"
+      ],
+      "title": "PublicCard",
+      "type": "object"
+    },
+    "PublicCardNote": {
+      "additionalProperties": false,
+      "properties": {
+        "condition": {
+          "enum": [
+            "publisher",
+            "data_type",
+            "language",
+            "licence",
+            "file_access"
+          ],
+          "title": "Condition",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": ["condition", "value"],
+      "title": "PublicCardNote",
+      "type": "object"
+    },
+    "PublicCardPresentation": {
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/PublicCardSummary"
+        },
+        "filename_years": {
+          "items": {
+            "maximum": 2099,
+            "minimum": 1950,
+            "type": "integer"
+          },
+          "maxItems": 150,
+          "title": "Filename Years",
+          "type": "array"
+        },
+        "missing_links": {
+          "items": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "maxItems": 256,
+          "title": "Missing Links",
+          "type": "array"
+        },
+        "duplicate_key": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Duplicate Key",
+          "type": "string"
+        },
+        "process_step": {
+          "maxLength": 320,
+          "minLength": 1,
+          "title": "Process Step",
+          "type": "string"
+        }
+      },
+      "title": "PublicCardPresentation",
+      "type": "object"
+    },
+    "PublicCardSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "enum": [
+            "remarks",
+            "process_step",
+            "resource_description",
+            "archived_extract"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 320,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["source", "text"],
+      "title": "PublicCardSummary",
+      "type": "object"
+    },
+    "PublicConditionChanges": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "$ref": "#/$defs/PublicConditionSet"
+        },
+        "removed": {
+          "$ref": "#/$defs/PublicConditionSet"
+        },
+        "kept": {
+          "$ref": "#/$defs/PublicConditionSet"
+        }
+      },
+      "required": ["added", "removed", "kept"],
+      "title": "PublicConditionChanges",
+      "type": "object"
+    },
+    "PublicConditionCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "match": {
+          "minimum": 0,
+          "title": "Match",
+          "type": "integer"
+        },
+        "unknown": {
+          "minimum": 0,
+          "title": "Unknown",
+          "type": "integer"
+        },
+        "outside": {
+          "minimum": 0,
+          "title": "Outside",
+          "type": "integer"
+        },
+        "not_checked": {
+          "minimum": 0,
+          "title": "Not Checked",
+          "type": "integer"
+        }
+      },
+      "required": ["match", "unknown", "outside", "not_checked"],
+      "title": "PublicConditionCounts",
+      "type": "object"
+    },
+    "PublicConditionEditor": {
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "$ref": "#/$defs/PublicConditionIds"
+        },
+        "formats": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+        },
+        "max_formats": {
+          "exclusiveMinimum": 0,
+          "title": "Max Formats",
+          "type": "integer"
+        },
+        "max_catalog_values": {
+          "const": 4,
+          "title": "Max Catalog Values",
+          "type": "integer"
+        },
+        "min_year": {
+          "exclusiveMinimum": 0,
+          "title": "Min Year",
+          "type": "integer"
+        },
+        "max_year": {
+          "exclusiveMinimum": 0,
+          "title": "Max Year",
+          "type": "integer"
+        }
+      },
+      "required": ["ids", "formats", "max_formats", "min_year", "max_year"],
+      "title": "PublicConditionEditor",
+      "type": "object"
+    },
+    "PublicConditionIds": {
+      "additionalProperties": false,
+      "properties": {
+        "time": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Time",
+          "type": "string"
+        },
+        "place": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Place",
+          "type": "string"
+        },
+        "formats_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Formats Include",
+          "type": "string"
+        },
+        "formats_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Formats Exclude",
+          "type": "string"
+        },
+        "extensions_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Extensions Include",
+          "type": "string"
+        },
+        "extensions_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Extensions Exclude",
+          "type": "string"
+        },
+        "publisher_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Publisher Include",
+          "type": "string"
+        },
+        "publisher_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Publisher Exclude",
+          "type": "string"
+        },
+        "data_type_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Data Type Include",
+          "type": "string"
+        },
+        "data_type_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Data Type Exclude",
+          "type": "string"
+        },
+        "language_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Language Include",
+          "type": "string"
+        },
+        "language_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Language Exclude",
+          "type": "string"
+        },
+        "licence_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Licence Include",
+          "type": "string"
+        },
+        "licence_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Licence Exclude",
+          "type": "string"
+        },
+        "file_access_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "File Access Include",
+          "type": "string"
+        },
+        "file_access_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "File Access Exclude",
+          "type": "string"
+        }
+      },
+      "title": "PublicConditionIds",
+      "type": "object"
+    },
+    "PublicConditionParts": {
+      "additionalProperties": false,
+      "properties": {
+        "place": {
+          "enum": ["match", "unknown"],
+          "title": "Place",
+          "type": "string"
+        },
+        "time": {
+          "enum": ["match", "unknown"],
+          "title": "Time",
+          "type": "string"
+        },
+        "formats": {
+          "enum": ["match", "unknown"],
+          "title": "Formats",
+          "type": "string"
+        },
+        "extensions": {
+          "enum": ["match", "unknown"],
+          "title": "Extensions",
+          "type": "string"
+        },
+        "publisher": {
+          "enum": ["match", "unknown"],
+          "title": "Publisher",
+          "type": "string"
+        },
+        "data_type": {
+          "enum": ["match", "unknown"],
+          "title": "Data Type",
+          "type": "string"
+        },
+        "language": {
+          "enum": ["match", "unknown"],
+          "title": "Language",
+          "type": "string"
+        },
+        "licence": {
+          "enum": ["match", "unknown"],
+          "title": "Licence",
+          "type": "string"
+        },
+        "file_access": {
+          "enum": ["match", "unknown"],
+          "title": "File Access",
+          "type": "string"
+        }
+      },
+      "title": "PublicConditionParts",
+      "type": "object"
+    },
+    "PublicConditionSet": {
+      "additionalProperties": false,
+      "properties": {
+        "publisher": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "data_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "file_access": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "place": {
+          "pattern": "^(?:region:(?:北部|中部|南部|東部|離島)|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?|county:[0-9]{8}|radius:[0-9]{1,3}\\.[0-9]{7},[0-9]{1,2}\\.[0-9]{7},[0-9]{1,3}\\.[0-9]{6}|(?:county:[0-9]{5}(?:[0-9]{3})?|bbox:-?[0-9]{1,3}\\.[0-9]{7}(?:,-?[0-9]{1,3}\\.[0-9]{7}){3}))$",
+          "title": "Place",
+          "type": "string"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formats": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueGroup"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extensions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "unapplied_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LunarText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": ["time", "formats"],
+      "title": "PublicConditionSet",
+      "type": "object"
+    },
+    "PublicConditions": {
+      "additionalProperties": false,
+      "properties": {
+        "publisher": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "data_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "file_access": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SearchTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "place": {
+          "anyOf": [
+            {
+              "pattern": "^(?:region:(?:北部|中部|南部|東部|離島)|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?|county:[0-9]{8}|radius:[0-9]{1,3}\\.[0-9]{7},[0-9]{1,2}\\.[0-9]{7},[0-9]{1,3}\\.[0-9]{6}|(?:county:[0-9]{5}(?:[0-9]{3})?|bbox:-?[0-9]{1,3}\\.[0-9]{7}(?:,-?[0-9]{1,3}\\.[0-9]{7}){3}))$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Place"
+        },
+        "formats": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueGroup"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extensions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": ["time", "place", "formats"],
+      "title": "PublicConditions",
+      "type": "object"
+    },
+    "PublicContext": {
+      "additionalProperties": false,
+      "properties": {
+        "reference_date": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "Reference Date",
+          "type": "string"
+        },
+        "timezone": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        },
+        "reference_time": {
+          "title": "Reference Time",
+          "type": "string"
+        },
+        "local_datetime": {
+          "title": "Local Datetime",
+          "type": "string"
+        }
+      },
+      "required": ["reference_date", "timezone"],
+      "title": "PublicContext",
+      "type": "object"
+    },
+    "PublicCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End"
+        },
+        "status": {
+          "enum": ["complete", "partial", "absent", "invalid"],
+          "title": "Status",
+          "type": "string"
+        },
+        "source": {
+          "enum": ["metadata", "title"],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": ["start", "end", "status"],
+      "title": "PublicCoverage",
+      "type": "object"
+    },
+    "PublicFacet": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        },
+        "count": {
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": ["value", "count"],
+      "title": "PublicFacet",
+      "type": "object"
+    },
+    "PublicFacets": {
+      "additionalProperties": false,
+      "properties": {
+        "publisher": {
+          "items": {
+            "$ref": "#/$defs/PublicFacet"
+          },
+          "title": "Publisher",
+          "type": "array"
+        },
+        "data_type": {
+          "items": {
+            "$ref": "#/$defs/PublicFacet"
+          },
+          "title": "Data Type",
+          "type": "array"
+        },
+        "language": {
+          "items": {
+            "$ref": "#/$defs/PublicFacet"
+          },
+          "title": "Language",
+          "type": "array"
+        },
+        "licence": {
+          "items": {
+            "$ref": "#/$defs/PublicFacet"
+          },
+          "title": "Licence",
+          "type": "array"
+        },
+        "file_access": {
+          "items": {
+            "$ref": "#/$defs/PublicFacet"
+          },
+          "title": "File Access",
+          "type": "array"
+        }
+      },
+      "title": "PublicFacets",
+      "type": "object"
+    },
+    "PublicFileQuote": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset_id": {
+          "title": "Dataset Id",
+          "type": "string"
+        },
+        "dataset_title": {
+          "title": "Dataset Title",
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/PublicResourceLink"
+        },
+        "text": {
+          "maxLength": 2080,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["dataset_id", "dataset_title", "file", "text"],
+      "title": "PublicFileQuote",
+      "type": "object"
+    },
+    "PublicInteraction": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Answer",
+          "type": "string"
+        },
+        "cards": {
+          "items": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Cards",
+          "type": "array"
+        }
+      },
+      "required": ["answer", "cards"],
+      "title": "PublicInteraction",
+      "type": "object"
+    },
+    "PublicNamedLicence": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": ["id"],
+      "title": "PublicNamedLicence",
+      "type": "object"
+    },
+    "PublicOwnLicence": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["text"],
+      "title": "PublicOwnLicence",
+      "type": "object"
+    },
+    "PublicResourceLink": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 160,
+          "title": "Name",
+          "type": "string"
+        },
+        "format": {
+          "maxLength": 40,
+          "title": "Format",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": ["name", "format", "url"],
+      "title": "PublicResourceLink",
+      "type": "object"
+    },
+    "PublicSearch": {
+      "additionalProperties": false,
+      "properties": {
+        "cards": {
+          "items": {
+            "$ref": "#/$defs/PublicCard"
+          },
+          "maxItems": 20,
+          "title": "Cards",
+          "type": "array"
+        },
+        "facets": {
+          "$ref": "#/$defs/PublicFacets"
+        },
+        "warnings": {
+          "items": {
+            "enum": [
+              "condition_filter_unavailable",
+              "unknown_condition_results_retained",
+              "file_browse_verification_unavailable",
+              "rerank_fallback",
+              "vector_recall_unavailable"
+            ],
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "parsed_conditions": {
+          "$ref": "#/$defs/PublicConditions"
+        },
+        "applied_conditions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicConditions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "condition_counts": {
+          "$ref": "#/$defs/PublicConditionCounts"
+        },
+        "relevant_count": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Relevant Count"
+        },
+        "data_version": {
+          "pattern": "^data-[0-9a-f]{24}$",
+          "title": "Data Version",
+          "type": "string"
+        }
+      },
+      "required": ["cards", "warnings", "relevant_count"],
+      "title": "PublicSearch",
+      "type": "object"
+    },
+    "PublicState": {
+      "additionalProperties": false,
+      "properties": {
+        "publisher": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "data_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "file_access": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "place": {
+          "pattern": "^(?:region:(?:北部|中部|南部|東部|離島)|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?|county:[0-9]{8}|radius:[0-9]{1,3}\\.[0-9]{7},[0-9]{1,2}\\.[0-9]{7},[0-9]{1,3}\\.[0-9]{6}|(?:county:[0-9]{5}(?:[0-9]{3})?|bbox:-?[0-9]{1,3}\\.[0-9]{7}(?:,-?[0-9]{1,3}\\.[0-9]{7}){3}))$",
+          "title": "Place",
+          "type": "string"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formats": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueGroup"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extensions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "unapplied_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LunarText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "topic": {
+          "title": "Topic",
+          "type": "string"
+        }
+      },
+      "required": ["time", "formats", "topic"],
+      "title": "PublicState",
+      "type": "object"
+    },
+    "PublicTiming": {
+      "additionalProperties": false,
+      "properties": {
+        "total": {
+          "title": "Total",
+          "type": "number"
+        }
+      },
+      "title": "PublicTiming",
+      "type": "object"
+    },
+    "PublicTraceStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "consent_version": {
+          "anyOf": [
+            {
+              "enum": ["search-trace-v3", "search-trace-v4"],
+              "type": "string"
+            },
+            {
+              "const": "search-trace-v2",
+              "type": "string"
+            }
+          ],
+          "title": "Consent Version"
+        },
+        "retention_days": {
+          "exclusiveMinimum": 0,
+          "title": "Retention Days",
+          "type": "number"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "shared_search_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shared Search Id"
+        },
+        "capture_status": {
+          "enum": [
+            "disabled",
+            "ready",
+            "queued",
+            "captured",
+            "oversize",
+            "queue_full",
+            "session_limit",
+            "network_limit",
+            "total_limit",
+            "unavailable",
+            "revoked",
+            "incomplete",
+            "shutdown",
+            "projection_invalid"
+          ],
+          "title": "Capture Status",
+          "type": "string"
+        },
+        "deletion_status": {
+          "enum": ["none", "pending", "complete", "unavailable"],
+          "title": "Deletion Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "consent_version",
+        "retention_days",
+        "enabled",
+        "shared_search_id",
+        "capture_status",
+        "deletion_status"
+      ],
+      "title": "PublicTraceStatus",
+      "type": "object"
+    },
+    "PublicTurnReply": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "interaction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicInteraction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "result": {
+          "$ref": "#/$defs/PublicTurnResult"
+        },
+        "context_used": {
+          "$ref": "#/$defs/PublicContext"
+        },
+        "trace": {
+          "$ref": "#/$defs/PublicTraceStatus"
+        },
+        "condition_editor": {
+          "$ref": "#/$defs/PublicConditionEditor"
+        },
+        "search_versions": {
+          "items": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Search Versions",
+          "type": "array"
+        }
+      },
+      "required": ["version", "result", "context_used"],
+      "title": "PublicTurnReply",
+      "type": "object"
+    },
+    "PublicTurnResult": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "rejected",
+            "clarification_required",
+            "unavailable",
+            "degraded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____search_unchanged____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____searched_as_text___Labels_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__calendar_converted___Conversion_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__version_unlinked___FileVersion_"
+            },
+            {
+              "$ref": "#/$defs/TextNotice"
+            }
+          ],
+          "title": "Message"
+        },
+        "state": {
+          "$ref": "#/$defs/PublicState"
+        },
+        "changes": {
+          "$ref": "#/$defs/PublicConditionChanges"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicSearch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timing_ms": {
+          "$ref": "#/$defs/PublicTiming"
+        },
+        "notices": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____search_unchanged____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_"
+              },
+              {
+                "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____searched_as_text___Labels_"
+              },
+              {
+                "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_"
+              },
+              {
+                "$ref": "#/$defs/Coded_Literal__calendar_converted___Conversion_"
+              },
+              {
+                "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_"
+              },
+              {
+                "$ref": "#/$defs/Coded_Literal__version_unlinked___FileVersion_"
+              },
+              {
+                "$ref": "#/$defs/TextNotice"
+              }
+            ]
+          },
+          "title": "Notices",
+          "type": "array"
+        },
+        "followup_notice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____search_unchanged____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____searched_as_text___Labels_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__calendar_converted___Conversion_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__version_unlinked___FileVersion_"
+            },
+            {
+              "$ref": "#/$defs/TextNotice"
+            }
+          ],
+          "title": "Followup Notice"
+        },
+        "catalog_sources": {
+          "items": {
+            "$ref": "#/$defs/PublicResourceLink"
+          },
+          "maxItems": 8,
+          "title": "Catalog Sources",
+          "type": "array"
+        },
+        "quotes": {
+          "items": {
+            "$ref": "#/$defs/PublicFileQuote"
+          },
+          "maxItems": 3,
+          "title": "Quotes",
+          "type": "array"
+        },
+        "answer": {
+          "$ref": "#/$defs/AgentAnswer"
+        },
+        "version_resource": {
+          "$ref": "#/$defs/PublicVersionResource"
+        },
+        "comparison_visible_count": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Comparison Visible Count",
+          "type": "integer"
+        },
+        "search_anyway": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Search Anyway",
+          "type": "string"
+        },
+        "earlier_search_version": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Earlier Search Version",
+          "type": "integer"
+        }
+      },
+      "required": ["status", "message", "state", "search", "timing_ms"],
+      "title": "PublicTurnResult",
+      "type": "object"
+    },
+    "PublicVersionResource": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "date": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "Date",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": ["name", "date", "url"],
+      "title": "PublicVersionResource",
+      "type": "object"
+    },
+    "SearchTime": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End"
+        },
+        "field": {
+          "const": "data_coverage",
+          "title": "Field",
+          "type": "string"
+        },
+        "relation": {
+          "const": "overlaps",
+          "title": "Relation",
+          "type": "string"
+        },
+        "endpoints": {
+          "const": "inclusive",
+          "title": "Endpoints",
+          "type": "string"
+        }
+      },
+      "required": ["start", "end", "field", "relation", "endpoints"],
+      "title": "SearchTime",
+      "type": "object"
+    },
+    "Table": {
+      "additionalProperties": false,
+      "description": "A result of a tool that the page shows as a table.",
+      "properties": {
+        "kind": {
+          "const": "table",
+          "default": "table",
+          "title": "Kind",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxItems": 50,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": ["kind", "columns", "rows"],
+      "title": "Table",
+      "type": "object"
+    },
+    "Text": {
+      "additionalProperties": false,
+      "description": "A result of a tool that the page shows as text.",
+      "properties": {
+        "kind": {
+          "const": "text",
+          "default": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["kind", "text"],
+      "title": "Text",
+      "type": "object"
+    },
+    "TextNotice": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": ["text"],
+      "title": "TextNotice",
+      "type": "object"
+    },
+    "ValueGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": ["any", "all"],
+          "title": "Mode",
+          "type": "string"
+        },
+        "include": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Include",
+          "type": "array"
+        },
+        "exclude": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Exclude",
+          "type": "array"
+        }
+      },
+      "required": ["mode", "include", "exclude"],
+      "title": "ValueGroup",
+      "type": "object"
+    }
+  },
+  "$ref": "#/$defs/PublicTurnReply"
+}

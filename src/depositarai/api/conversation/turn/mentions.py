@@ -49,7 +49,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS
-from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.query import HAN, MAX_QUERY_CHARS
 from depositarai.query_text import checked_query
 
 from .file_polarity import (
@@ -129,7 +129,14 @@ def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
 
     The planner can overlook 沙丘 in 改找沙丘，年份照舊.
     """
-    return not is_connecting(own_words(query, mentions).replace(subject, ""))
+    words = own_words(query, mentions)
+    if subject:
+        # Han words can touch their neighbours, as in 2012 年的水鳥.
+        start = "" if HAN.fullmatch(subject[0]) else r"(?<!\w)"
+        end = "" if HAN.fullmatch(subject[-1]) else r"(?!\w)"
+        pattern = start + re.escape(subject) + end
+        words = re.sub(pattern, "", words, flags=re.IGNORECASE).strip()
+    return not is_connecting(words)
 
 
 def words_beside(

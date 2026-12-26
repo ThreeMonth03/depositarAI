@@ -116,13 +116,23 @@ def _located_samples():
     }
 
 
-def sample():
+def sample(*, version: int):
     """Return the records and the texts of their files."""
     csv = _dataset(
         1,
         _CSV,
         ("XLS", "csv", "text/csv"),
         title="河川測站逐月水位",
+        author="Example laboratory",
+        maintainer="Station manager",
+        remarks="Daily readings",
+        process_step="Calibrated before use",
+        keywords=["rainfall"],
+        language=["zho"],
+        data_type=["table"],
+        license_id="cc-by",
+        license_title="Creative Commons Attribution",
+        metadata_created="2024-01-01",
         notes=(
             "<b>觀測日期及流量</b> contact@depositarai.test "
             "<script>Supplemental archive</script>"
@@ -180,8 +190,25 @@ def sample():
     closed = _dataset(17, _PDF, title="Siraya villages")
     closed["resources"][0] |= {"url": "", "description": "未公開，意者請洽"}
     located, texts = _located_samples()
+    csv["resources"][0].update(
+        size=123, created="2024-01-01", last_modified="2024-02-01"
+    )
+    table = _profile(csv, "CSV", "date rainfall_mm")
+    if version >= 6:
+        settings = {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 2,
+            "column_count": 3,
+            "certain": False,
+        }
+        table["csv_read"] = {
+            **settings,
+            "input_sha256": table["content_sha256"],
+        }
+        table["context"]["csv_layout"] = {**settings, "positions": [1, 3]}
     profiles = {
-        csv["id"]: [_profile(csv, "CSV", "date rainfall_mm")],
+        csv["id"]: [table],
         pdf["id"]: [_profile(pdf, "PDF", "測站　觀測　月報")],
         **texts,
     }
@@ -199,4 +226,8 @@ def sample():
         *located,
         closed,
     ]
+    for number, title in enumerate(("Birds", "Rivers", "Forests"), 18):
+        row = _dataset(number, _PDF, title=title)
+        row["organization"]["id"] = _id(99)
+        rows.append(row)
     return rows, profiles

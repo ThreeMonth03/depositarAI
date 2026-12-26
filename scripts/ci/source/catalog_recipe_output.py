@@ -82,7 +82,7 @@ def _bundle_output(built: Mapping[str, Any]):
 
 
 def build_sample(root: Path):
-    rows, profiles = sample()
+    rows, profiles = sample(version=RECIPE_VERSION)
     source = root / "sample.jsonl"
     source.write_bytes(b"".join(canonical_json(row) for row in rows))
     output = root / "bundles"

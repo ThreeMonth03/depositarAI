@@ -41,21 +41,18 @@
   },
   "src/condition-editor.tsx": {
     "@typescript-eslint/no-confusing-void-expression": {
-      "count": 8
+      "count": 7
     },
     "@typescript-eslint/no-invalid-void-type": {
       "count": 1
     },
     "@typescript-eslint/no-misused-promises": {
-      "count": 2
+      "count": 1
     },
     "complexity": {
       "count": 3
     },
     "jsx-a11y-x/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
       "count": 1
     }
   },
@@ -103,9 +100,6 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
     },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
       "count": 1
     },
@@ -121,9 +115,6 @@
       "count": 4
     },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     },
     "complexity": {

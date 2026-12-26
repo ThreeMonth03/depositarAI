@@ -1,10 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { readReload } from "../src/search/reload";
 import { anonymousAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 import {
   advance,
   fixture,
+  reply,
   results,
   sampleCards,
   search,
@@ -90,6 +93,7 @@ async function earlier(
   await expect(page.locator(".result-card").first()).toContainText(
     "河川水質監測紀錄",
   );
+  await searchEnded(page);
   await search(page, "Birds");
   await expect(page.locator(".previous-results")).toHaveCount(1);
 }
@@ -287,6 +291,28 @@ test("a failed question after reload does not announce missing cards", async ({
   await expect(page.locator(".result-card")).toHaveCount(0);
 });
 
+test("a new result after reload offers just the current search", async ({
+  page,
+}) => {
+  await earlier(page);
+  await page.reload();
+  await expect(action(page, 2)).toBeVisible();
+  await page.route("**/api/turn", (route) => reply(route));
+  await search(page, "Only CSV");
+  const current = page.getByRole("button", { name: "Copy current search" });
+  await expect(current).toHaveCount(1);
+  await expect(
+    page.locator(".message.assistant").last().getByRole("button", {
+      name: "Copy current search",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Copy link", exact: true }),
+  ).toHaveCount(0);
+  await current.click();
+  await expect(page.locator(".copy-preview")).toContainText("CSV");
+});
+
 test("reload uses the server’s searches and a reset clears them", async ({
   page,
 }) => {
@@ -314,6 +340,92 @@ test("reload uses the server’s searches and a reset clears them", async ({
 
 const handle = (page: Page) =>
   page.evaluate(() => sessionStorage.getItem("depositar.search"));
+test("reading an expired key removes it even without a reload", () => {
+  const stored = new Map([["depositar.search", "1:expired"]]);
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key),
+      removeItem: (key: string) => stored.delete(key),
+    },
+  });
+  try {
+    expect(readReload()).toBeUndefined();
+    expect(stored.size).toBe(0);
+  } finally {
+    Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
+});
+
+test("discard during a follow-up keeps searches", async ({ page }) => {
+  await earlier(page);
+  const gate = Promise.withResolvers<void>();
+  await page.route("**/api/turn", async (route) => {
+    await gate.promise;
+    await route.abort().catch(() => {});
+  });
+  const sent = page.waitForRequest("**/api/turn");
+  await search(page, "New question");
+  await sent;
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  try {
+    expect(await handle(page)).toMatch(/^\d+:english-fixture$/);
+    await page.reload();
+    await expect(action(page, 2)).toBeVisible();
+    expect(await handle(page)).toBeNull();
+  } finally {
+    gate.resolve();
+  }
+});
+
+test("a turn finishing while hidden survives discard without a second POST", async ({
+  page,
+}) => {
+  const posts: string[] = [];
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/turn") posts.push(request.method());
+    if (path === "/api/session" && request.method() === "GET") reads.push(path);
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "wasDiscarded", { value: true });
+  });
+  // Hide the tab before the first reply and leave it hidden through the
+  // second. The test never sends pagehide to trigger the save.
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "hidden", {
+      value: true,
+      configurable: true,
+    });
+  });
+  await earlier(page);
+  await expect.poll(() => handle(page)).toMatch(/^\d+:english-fixture$/);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      value: false,
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await handle(page)).toBeNull();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      value: true,
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await handle(page)).toMatch(/^\d+:english-fixture$/);
+  await page.goto("/?lang=en&discarded=1");
+  await expect(action(page, 2)).toBeVisible();
+  expect(posts).toEqual(["POST", "POST"]);
+  expect(reads).toEqual(["/api/session"]);
+});
+
 const retry = (page: Page) =>
   page.getByRole("button", { name: "Try again", exact: true });
 
@@ -534,7 +646,7 @@ test("two tabs recover the current version without resending a turn", async ({
   await search(other, "Only CSV");
   await expect(retry(other)).toBeVisible();
   await retry(other).click();
-  await expect(advance(other)).toBeEnabled();
+  await searchEnded(other);
   await expect(action(other, 2)).toBeVisible();
   await expect(advance(other)).toHaveValue("Only CSV");
   await expect(other.locator(".state-notice")).toHaveText(
@@ -560,7 +672,7 @@ test("a dropped search loses its button without offering a retry", async ({
   await expect(page.getByRole("alert")).toContainText("no longer kept");
   await expect(action(page, 1)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
-  await expect(page.getByRole("textbox")).toBeEnabled();
+  await searchEnded(page);
   await expect(page.getByRole("textbox")).toBeFocused();
 });
 

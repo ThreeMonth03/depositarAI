@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { searchEnded } from "./ask";
+
 const latest = (page: Page) => page.locator(".message.assistant").last();
 
 async function ask(page: Page, query: string) {
@@ -8,7 +10,7 @@ async function ask(page: Page, query: string) {
   await composer.fill(query);
   await composer.press("Enter");
   await expect(page.locator(".message.user").last()).toContainText(query);
-  await expect(composer).toBeEnabled();
+  await searchEnded(page);
 }
 
 const copy = {

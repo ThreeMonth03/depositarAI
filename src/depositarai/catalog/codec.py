@@ -170,19 +170,3 @@ def _exact_json_equal(left: Any, right: Any) -> bool:
             _exact_json_equal(a, b) for a, b in zip(left, right)
         )
     return bool(left == right)
-
-
-def _json_wire_copy(value: Any) -> Any:
-    """Return mutable JSON containers at serialization/output boundaries.
-
-    Sealed catalog documents use mapping proxies and tuples so callers cannot
-    alter the data after manifest validation.  The stdlib JSON encoder does not
-    accept ``MappingProxyType`` and direct Python consumers expect JSON arrays
-    to remain lists, so explicitly thaw a copy without exposing the originals.
-    """
-
-    if isinstance(value, Mapping):
-        return {key: _json_wire_copy(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_wire_copy(item) for item in value]
-    return value

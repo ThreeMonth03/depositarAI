@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type {
   Card,
@@ -25,19 +26,23 @@ import {
   serializeResultExport,
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
-import type { ResultSections } from "./search/summary";
+import type { ResultSections, ResultView } from "./search/summary";
+import { mapCounts } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
 import { topicMatcher } from "./topic-match";
 
 function MoreResults({
   count,
   children,
+  open,
+  setOpen,
 }: {
   count: number;
   children: ReactNode;
+  open: boolean;
+  setOpen: (open: boolean) => void;
 }) {
   const m = useMessages();
-  const [open, setOpen] = useState(false);
   const region = useId();
   return (
     <div className="more-results">
@@ -168,6 +173,7 @@ function ExportControls({
 }
 
 type ConditionEditor = {
+  removedBox?: string;
   state: SearchState;
   tools: EditorOptions;
   disabled: boolean;
@@ -218,6 +224,8 @@ function ResultList({
   report,
   anchor,
   canCompare,
+  moreOpen,
+  setMoreOpen,
   feedback,
   children,
 }: {
@@ -228,6 +236,8 @@ function ResultList({
   report?: ReportInteraction;
   anchor?: string;
   canCompare?: boolean;
+  moreOpen: boolean;
+  setMoreOpen: (open: boolean) => void;
   feedback: ReactNode;
   children: ReactNode;
 }) {
@@ -297,7 +307,7 @@ function ResultList({
     <>
       {renderSection(primary, "h3")}
       {moreCount > 0 && (
-        <MoreResults count={moreCount}>
+        <MoreResults count={moreCount} open={moreOpen} setOpen={setMoreOpen}>
           {pending.length > 0 && (
             <MoreResultSection
               title={m.conditionsNotConfirmed}
@@ -344,8 +354,7 @@ function ResultHeader({
   anchor,
   overview,
   onRetryOverview,
-  announceOverview,
-  showOverviewNote,
+  view,
   primary,
   countLabel,
   duration,
@@ -357,8 +366,7 @@ function ResultHeader({
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
-  announceOverview?: boolean;
-  showOverviewNote?: boolean;
+  view: ResultView;
   primary: number;
   countLabel: string;
   duration?: number;
@@ -374,9 +382,9 @@ function ResultHeader({
           overview={overview}
           cards={cards}
           anchor={anchor}
-          onRetry={onRetryOverview}
-          announce={Boolean(announceOverview)}
-          showNote={Boolean(showOverviewNote)}
+          onRetry={view.canRetry ? onRetryOverview : undefined}
+          announce={view.announce}
+          showNote={view.showNote}
         />
       )}
       <div className="result-note">
@@ -503,6 +511,7 @@ function ResultFilters({
   topic,
   conditionEditor,
   keywordOnly,
+  onJump,
 }: {
   search: Search;
   sections: ResultSections;
@@ -510,11 +519,11 @@ function ResultFilters({
   topic: string | null;
   conditionEditor?: ConditionEditor;
   keywordOnly: boolean;
+  onJump?: () => void;
 }) {
   const m = useMessages();
-  const { mapArea, locationCount, unknownLocationCount } = sections;
+  const counts = mapCounts(search, sections);
   const { chips, appliedCount } = filters;
-  const applied = search.applied_conditions;
   return (
     <>
       {!conditionEditor && (
@@ -527,6 +536,7 @@ function ResultFilters({
       {conditionEditor && (
         <ConditionToolbar
           {...conditionEditor}
+          onJump={onJump}
           chips={chips}
           facets={search.facets}
           topic={topic}
@@ -535,15 +545,7 @@ function ResultFilters({
       )}
       {conditionEditor?.notice}
       {keywordOnly && <p className="result-context">{m.keywordSearchNotice}</p>}
-      {mapArea && (
-        <p className="result-context">
-          {m.mapResultCounts(
-            Boolean(applied?.place?.startsWith("bbox:")),
-            locationCount,
-            unknownLocationCount,
-          )}
-        </p>
-      )}
+      {counts && <p className="result-context">{counts}</p>}
     </>
   );
 }
@@ -554,45 +556,44 @@ function ResultFeedback({ overview }: { overview?: OverviewView }) {
 }
 
 export function Results({
-  sections,
-  result,
   report,
   exportSnapshot,
   canExportSnapshot,
   anchor,
   overview,
   onRetryOverview,
-  announceOverview,
-  showOverviewNote,
-  showMore,
+  view,
   canRestore,
-  canCompare,
-  isSettled,
   conditionEditor,
   onRelax,
   disabled,
 }: {
-  sections: ResultSections | undefined;
-  result: TurnResult;
   report?: ReportInteraction;
   exportSnapshot?: ResultExportSnapshot | null;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
-  announceOverview?: boolean;
-  showOverviewNote?: boolean;
-  showMore?: boolean;
+  view: ResultView;
   canRestore?: boolean;
-  canCompare?: boolean;
-  isSettled?: boolean;
   onRelax?: () => void;
   disabled?: boolean;
   conditionEditor?: ConditionEditor;
 }) {
-  if (!result.search || !sections) return null;
+  const { result, sections } = view;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
   const { cards } = result.search;
   const { label: countLabel, primary } = sections;
+  function jumpToFirstCard() {
+    // Commit the closed editor before scrolling to the card. If every
+    // result is folded, reveal the first section in the same update.
+    flushSync(() => {
+      if (primary.length === 0) setMoreOpen(true);
+    });
+    panel.current?.querySelector<HTMLElement>(".result-card")?.focus();
+  }
+
   const keywordOnly = result.search.warnings.includes(
     "vector_recall_unavailable",
   );
@@ -613,14 +614,13 @@ export function Results({
     />
   );
   return (
-    <div className="results">
+    <div className="results" ref={panel}>
       <ResultHeader
         cards={cards}
         anchor={anchor}
         overview={overview}
         onRetryOverview={onRetryOverview}
-        announceOverview={announceOverview}
-        showOverviewNote={showOverviewNote}
+        view={view}
         primary={primary.length}
         countLabel={countLabel}
         duration={result.timing_ms.total}
@@ -642,6 +642,7 @@ export function Results({
         topic={topic}
         conditionEditor={conditionEditor}
         keywordOnly={keywordOnly}
+        onJump={cards.length && anchor ? jumpToFirstCard : undefined}
       />
       {relax}
       <ResultList
@@ -652,13 +653,15 @@ export function Results({
         applied={result.search.applied_conditions}
         report={report}
         anchor={anchor}
-        canCompare={canCompare}
+        canCompare={view.current}
+        moreOpen={moreOpen}
+        setMoreOpen={setMoreOpen}
         feedback={<ResultFeedback overview={overview} />}
       >
         <ListEnd
           hasCards={cards.length > 0}
-          showMore={Boolean(showMore)}
-          isSettled={Boolean(isSettled)}
+          showMore={view.showMore}
+          isSettled={view.isSettled}
           keywordOnly={keywordOnly}
           conditionEditor={conditionEditor}
         />

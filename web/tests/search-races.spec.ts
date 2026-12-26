@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { questionTexts } from "../src/search/question-texts";
+import { searchEnded } from "./ask";
 import {
   advance,
   conditions,
@@ -12,6 +14,7 @@ import {
   sampleCards,
   search,
 } from "./english-fixture";
+import { observeLateReply } from "./late-reply";
 
 function hold() {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -71,6 +74,7 @@ test("a late summary belongs only to its own open results", async ({
   await page.goto("/?lang=en");
   const requested = page.waitForRequest("**/api/overview");
   await search(page, "Rivers");
+  await searchEnded(page);
   await requested;
   await search(page, "Lakes");
   const current = page.locator(".message.assistant").last();
@@ -105,6 +109,48 @@ test("a late summary belongs only to its own open results", async ({
     "id",
     target!.slice(1),
   );
+});
+
+test("a late failure leaves the newer answer and draft alone", async ({
+  page,
+}) => {
+  const first = hold();
+  const read = await observeLateReply(page, "POST", "/api/overview");
+  await fixture(page, (route) => {
+    const lake = route.request().postDataJSON().version === 1;
+    const cards = sampleCards(1);
+    cards[0].title = lake ? "Lake" : "River";
+    return reply(route, results({ cards, relevant_count: 1 }));
+  });
+  await page.route("**/api/overview", async (route) => {
+    if (route.request().postDataJSON().version === 2)
+      return summary(route, "Lakes.", [1]);
+    await first.wait;
+    return route.fulfill({
+      status: 429,
+      json: { error: { code: "rate_limited" } },
+    });
+  });
+  await page.goto("/?lang=en");
+  const requested = page.waitForRequest("**/api/overview");
+  await search(page, "Rivers");
+  await searchEnded(page);
+  await requested;
+  await search(page, "Lakes");
+  await expect(page.locator(".overview-text")).toHaveText(/Lakes/);
+  await page.locator(".previous-results > summary").click();
+  const box = page.getByRole("textbox", { name: "Search or ask a follow-up" });
+  await box.fill("Next question");
+  first.release();
+  await read();
+  await expect(page.locator(".previous-results .overview")).toHaveCount(0);
+  await expect(page.locator(".result-card").last()).toContainText("Lake");
+  await expect(page.locator(".overview-note")).toHaveCount(1);
+  await expect(page.locator(".overview-retry, .overview-status")).toHaveCount(
+    0,
+  );
+  await expect(box).toHaveValue("Next question");
+  await expect(box).toBeFocused();
 });
 
 test("load more rebinds every source and download to the new order", async ({
@@ -188,6 +234,292 @@ test("load more rebinds every source and download to the new order", async ({
     })),
   );
 });
+
+test("only a fresh Enter sends the draft after the answer", async ({
+  page,
+}) => {
+  const gate = hold();
+  const queries: string[] = [];
+  await fixture(page, async (route) => {
+    queries.push(route.request().postDataJSON().query);
+    if (queries.length === 1) await gate.wait;
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page, "Rivers");
+  const box = advance(page);
+  const send = page.locator(".composer button");
+  await expect(page.locator(".search-progress")).toBeVisible();
+  await expect(box).toBeEditable();
+  await box.fill("CSV only");
+  await expect(send).toBeDisabled();
+  await box.press("Enter");
+  await box.evaluate((input) => input.closest("form")?.requestSubmit());
+  await expect(box).toHaveValue("CSV only");
+  await box.dispatchEvent("compositionstart");
+  gate.release();
+  await expect(page.locator(".results")).toBeVisible();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("CSV only");
+  await expect(send).toBeEnabled();
+  await box.press("Enter");
+  await box.dispatchEvent("compositionend");
+  await box.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(box).toHaveValue("CSV only");
+  expect(queries).toEqual(["Rivers"]);
+  await box.press("Enter");
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  expect(queries).toEqual(["Rivers", "CSV only"]);
+});
+
+test("a button press sends the visible word during composition", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  const box = advance(page);
+  await box.focus();
+  await box.dispatchEvent("compositionstart");
+  await box.fill("River");
+  const send = page.locator(".composer button");
+  await expect(send).toBeEnabled();
+  await box.press("Enter");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  const turn = page.waitForRequest("**/api/turn");
+  // The keyboard can finish a word before React sees the input event.
+  await box.evaluate((input: HTMLTextAreaElement) => {
+    input.value = "River stations";
+  });
+  await send.click();
+  expect((await turn).postDataJSON().query).toBe("River stations");
+  await expect(box).toHaveValue("");
+});
+
+test("a focused follow-up stays above the visible keyboard during a reply", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const gate = hold();
+  await fixture(page, async (route) => {
+    if (route.request().postDataJSON().version) await gate.wait;
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  await searchEnded(page);
+  await expect(page.locator(".results")).toBeVisible();
+  await search(page, "Changes since 2021");
+  await expect(page.locator(".search-progress")).toBeVisible();
+  const input = advance(page);
+  await input.fill("Next question");
+  const area = page.locator(".composer-area");
+  const viewport = async (height: number, offsetTop: number, scale = 1) =>
+    page.evaluate(
+      (visibleArea) => {
+        const visible = window.visualViewport!;
+        Object.defineProperties(visible, {
+          height: { value: visibleArea.height, configurable: true },
+          offsetTop: { value: visibleArea.offsetTop, configurable: true },
+          scale: { value: visibleArea.scale, configurable: true },
+        });
+        visible.dispatchEvent(new Event("resize"));
+        visible.dispatchEvent(new Event("scroll"));
+      },
+      { height, offsetTop, scale },
+    );
+  await viewport(340, 0);
+  await expect(area).toHaveCSS("--keyboard-inset", "300px");
+  gate.release();
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Next question");
+  await viewport(340, 80);
+  await expect(area).toHaveCSS("--keyboard-inset", "220px");
+  await expect
+    .poll(async () => {
+      const { y, height } = (await area.boundingBox())!;
+      return y + height;
+    })
+    .toBeLessThanOrEqual(420);
+  await viewport(340, 80, 2);
+  await expect(area).toHaveCSS("--keyboard-inset", "0px");
+  await viewport(640, 0);
+  await expect(area).toHaveCSS("--keyboard-inset", "0px");
+});
+
+test("new search clears both texts and the previous result actions", async ({
+  page,
+}) => {
+  const gate = hold();
+  await fixture(page, async (route) => {
+    if (!route.request().postDataJSON().version) return reply(route);
+    await gate.wait;
+    return route.fulfill({
+      status: 429,
+      json: { error: { code: "rate_limited" } },
+    });
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  await searchEnded(page);
+  await expect(page.locator(".results")).toBeVisible();
+  await search(page, "Find stations");
+  await expect(page.locator(".search-progress")).toBeVisible();
+  await advance(page).fill("Only in 2024");
+  gate.release();
+  await expect(page.locator(".switch-question")).toContainText("Find stations");
+  await page.getByRole("button", { name: "New search" }).click();
+  await expect(advance(page)).toBeFocused();
+  await expect(advance(page)).toHaveValue("");
+  await expect(
+    page.locator(".switch-question, .results, .copy-link"),
+  ).toHaveCount(0);
+  await expect(page.locator(".message")).toHaveCount(0);
+});
+
+test("a submission replaces the question and keeps the newest draft", () => {
+  const a = { text: "A", agent: "maps" };
+  const b = { text: "B" };
+  const c = { text: "C" };
+  const previous = { ...a, isDraft: false };
+  const unsent = { ...b, isDraft: true };
+  for (const [box, alternate, sent, submitting, expected] of [
+    [b, previous, b, true, { box: undefined, alternate: null }],
+    [a, unsent, a, true, { box: unsent, alternate: null }],
+    [a, unsent, a, false, { box: unsent, alternate: previous }],
+    [c, unsent, a, false, { box: c, alternate: previous }],
+    [c, unsent, b, false, { box: c, alternate: { ...b, isDraft: false } }],
+    [b, previous, a, true, { box: b, alternate: null }],
+    [{ text: "" }, null, a, false, { box: a, alternate: null }],
+  ] as const) {
+    expect(questionTexts(box, alternate, sent, submitting)).toEqual(expected);
+  }
+});
+
+for (const flow of [
+  "new search",
+  "new search with 429",
+  "resend",
+  "edit and stop",
+]) {
+  test(`the newest question owns the switch after ${flow}`, async ({
+    page,
+  }) => {
+    let gate = hold();
+    let request = 0;
+    const restart = flow.startsWith("new search");
+    const limited = flow === "new search with 429";
+    await fixture(page, async (route) => {
+      request++;
+      if (restart && request > 1) {
+        if (request !== 2 || !limited) return reply(route);
+      } else await gate.wait;
+      return route.fulfill({
+        status: 429,
+        json: { error: { code: "rate_limited" } },
+      });
+    });
+    await page.goto("/?lang=en");
+    const box = advance(page);
+    const previous = page.getByRole("button", {
+      name: /Edit previous question/,
+    });
+    const attempt = async (question: string, draft: string, stop: boolean) => {
+      const sent = page.waitForRequest("**/api/turn");
+      await search(page, question);
+      await sent;
+      await box.fill(draft);
+      if (stop) {
+        await page.getByRole("button", { name: "Stop waiting" }).click();
+        await page
+          .getByRole("button", { name: /Start a new search and/ })
+          .click();
+      }
+      gate.release();
+      await searchEnded(page);
+      await expect(box).toHaveValue(draft);
+      await expect(previous).toContainText(question);
+      gate = hold();
+    };
+    await attempt("A", "B", restart);
+    if (restart) {
+      await box.press("Enter");
+      if (limited)
+        await page
+          .getByRole("button", { name: "Try this search again" })
+          .click();
+      await expect(page.locator(".results")).toBeVisible();
+      await page.getByRole("button", { name: "Remove filter: CSV" }).click();
+      await expect(page.locator(".message.assistant")).toHaveCount(2);
+      await expect(box).toHaveValue("");
+      await expect(page.locator(".switch-question")).toHaveCount(0);
+      return;
+    }
+    await previous.click();
+    await expect(box).toHaveValue("A");
+    const edited = flow === "edit and stop";
+    await attempt(edited ? "Q2" : "A", "C", edited);
+    await previous.click();
+    await expect(box).toHaveValue(edited ? "Q2" : "A");
+  });
+}
+
+for (const outcome of ["stop", "failure", "missing reply"]) {
+  test(`editing either question after ${outcome} keeps both`, async ({
+    page,
+  }) => {
+    const gate = hold();
+    const original = "Find river data";
+    const draft = "Only in 2024";
+    await fixture(page, async (route) => {
+      await gate.wait;
+      if (outcome === "missing reply") return route.abort();
+      return route.fulfill({
+        status: 429,
+        json: { error: { code: "rate_limited" } },
+      });
+    });
+    if (outcome === "missing reply") {
+      await page.route("**/api/session", (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({ json: { status: "committed", version: 1 } })
+          : route.fallback(),
+      );
+    }
+    await page.goto("/?lang=en");
+    const posted = page.waitForRequest("**/api/turn");
+    await search(page, original);
+    await posted;
+    const box = advance(page);
+    await box.fill(draft);
+    if (outcome === "stop") {
+      await page.getByRole("button", { name: "Stop waiting" }).click();
+      await expect(box).toBeDisabled();
+      await expect(page.locator(".switch-question")).toBeDisabled();
+      await page
+        .getByRole("button", { name: /Start a new search and/ })
+        .click();
+    }
+    gate.release();
+    await expect(page.locator(".search-progress")).toHaveCount(0);
+    await expect(box).toHaveValue(draft);
+    const question = page.getByRole("button", {
+      name: /Edit previous question/,
+    });
+    await expect(question).toContainText(original);
+    // A key press doesn't wait until the new search has started.
+    await expect(question).toBeEnabled();
+    await question.press("Enter");
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue(original);
+    await box.fill("Find lake data");
+    const next = page.getByRole("button", { name: /Edit draft/ });
+    await expect(next).toContainText(draft);
+    await next.click();
+    await expect(box).toHaveValue(draft);
+    await expect(question).toContainText("Find lake data");
+  });
+}
 
 for (const sent of [false, true]) {
   test(
@@ -285,6 +617,68 @@ test("two Help visits keep their own card across a summary", async ({
   await first();
 });
 
+test("switching pickers resets the draft and Apply uses the last change", async ({
+  page,
+}) => {
+  const edits: unknown[] = [];
+  await fixture(page, (route) => {
+    edits.push(route.request().postDataJSON().edit);
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const toolbar = page.locator(".condition-tools");
+  const time = toolbar.getByRole("button", { name: "Time", exact: true });
+  const format = toolbar.getByRole("button", { name: "Format", exact: true });
+  const apply = toolbar.getByRole("button", { name: "Apply" });
+  await time.click();
+  await toolbar.getByLabel("End year").selectOption("2022");
+  await format.click();
+  await expect(apply).toBeDisabled();
+  await toolbar.getByRole("checkbox", { name: "PDF" }).check();
+  await expect(apply).toBeEnabled();
+  await time.click();
+  await expect(toolbar.getByLabel("End year")).toHaveValue("2025");
+  await toolbar.getByLabel("End year").selectOption("2023");
+  await apply.press("Enter");
+  await expect(toolbar.locator("form")).toHaveCount(0);
+  expect(edits.at(-1)).toMatchObject({
+    op: "update",
+    value: { group: "time", start_year: 2020, end_year: 2023 },
+  });
+});
+
+for (const relevant_count of [2, 0]) {
+  test(`the filter jump discards only the preview (strong: ${String(relevant_count)})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    const turns: unknown[] = [];
+    await fixture(page, (route) => {
+      turns.push(route.request().postDataJSON());
+      return reply(route, results({ relevant_count }));
+    });
+    await page.goto("/?lang=en");
+    await search(page);
+    const bar = page.locator(".condition-tools");
+    await bar.locator(".filter-disclosure").click();
+    await bar.getByRole("button", { name: "Format", exact: true }).click();
+    await bar.getByRole("checkbox", { name: "PDF" }).check();
+    await advance(page).fill("Next question");
+    await bar.getByRole("button", { name: "Go to results" }).press("Enter");
+    await expect(bar.locator("form")).toHaveCount(0);
+    await expect(bar.locator(".filter-disclosure")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(page.locator(".result-card").first()).toBeFocused();
+    await expect(page.locator(".result-card").first()).toBeInViewport();
+    await expect(bar.locator(".conditions")).toContainText("CSV");
+    await expect(advance(page)).toHaveValue("Next question");
+    expect(turns).toHaveLength(1);
+  });
+}
+
 test("a click in the box as a filter closes gets the next key", async ({
   page,
 }) => {
@@ -306,11 +700,11 @@ test("a click in the box as a filter closes gets the next key", async ({
   await tools.getByRole("button", { name: "Cancel" }).click();
   await expect(tools.locator(".condition-editor")).toHaveCount(0);
   const box = advance(page);
-  await expect(box).toBeDisabled();
+  await expect(box).toBeEditable();
   const { x, y, width, height } = (await box.boundingBox())!;
   await page.mouse.click(x + width / 2, y + height / 2);
   gate.release();
-  await expect(box).toBeEnabled();
+  await searchEnded(page);
   await page.keyboard.type("a");
   await expect(box).toHaveValue("a");
   await expect(box).toBeFocused();

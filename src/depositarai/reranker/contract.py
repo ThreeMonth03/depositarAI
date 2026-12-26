@@ -6,7 +6,7 @@ import math
 import re
 from hashlib import sha256
 
-from depositarai.catalog.resources import validate_resource_context
+from depositarai.catalog.resources import card_resources
 
 MODEL_ID = "nvidia/llama-nemotron-rerank-1b-v2"
 MODEL_REVISION = "828765652b05bd439c9789d2a6d093db1caa1443"
@@ -36,12 +36,7 @@ def passage(card):
     # Grounded resource excerpts precede long metadata notes so the independent
     # 512-token tokenizer cap can still retain source content.
     context = []
-    resources = card["resource_context"]
-    if isinstance(resources, tuple):
-        resources = [
-            {**row, "columns": list(row["columns"])} for row in resources
-        ]
-    for resource in validate_resource_context(resources):
+    for resource in card_resources(card["resource_context"]):
         context.append(
             "Resource: " + resource["name"] + " (" + resource["format"] + ")"
         )

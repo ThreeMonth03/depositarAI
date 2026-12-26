@@ -19,7 +19,7 @@ from .document import freeze_document
 from .errors import BundleError
 from .manifest import read_bundle_files
 from .metadata import STRING_LIMITS, _clean_unicode
-from .presentation import public_key
+from .presentation import public_key, repeated_descriptions
 from .public_values import citation_text
 from .rows import VerifiedRow, verify_row
 
@@ -61,6 +61,17 @@ def _validate_extent_totals(
     }
     if counts != expected:
         raise BundleError("catalog extent counts differ from the manifest")
+
+
+def _validate_repeated_descriptions(
+    records: list[Mapping[str, Any]], recipe_version: int | None
+):
+    repeated = repeated_descriptions(records, recipe_version)
+    if any(
+        row.get("repeated_descriptions") != repeated.get(row["dataset_id"])
+        for row in records
+    ):
+        raise BundleError("repeated descriptions differ from catalog")
 
 
 @dataclass(frozen=True)
@@ -136,6 +147,7 @@ class CatalogBundle:
         dataset_id_digest = hashlib.sha256()
         source_digest = hashlib.sha256()
         resource_count = 0
+        records = []
 
         for row_lines in zip(
             lines[layout.SOURCE_NAME],
@@ -150,6 +162,7 @@ class CatalogBundle:
                 recipe_version=files.recipe_version,
             )
             document = row.document
+            records.append(row.corpus)
             url = document["url"]
             dataset_id = document["dataset_id"]
             if url in by_url or dataset_id in conditions:
@@ -177,6 +190,7 @@ class CatalogBundle:
                 "catalog resource count differs from its manifest"
             )
         _validate_extent_totals(conditions, manifest)
+        _validate_repeated_descriptions(records, files.recipe_version)
         return cls(
             bundle_id=manifest["bundle_id"],
             manifest_sha256=expected_manifest_sha256,

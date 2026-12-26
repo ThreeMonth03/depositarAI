@@ -2,6 +2,9 @@ import copy
 import unittest
 from unittest.mock import patch
 
+from hypothesis import example, given
+from hypothesis import strategies as st
+
 from depositarai.api.retrieval import metadata as presentation_metadata
 from depositarai.api.retrieval.metadata import (
     DISPLAY_STRING_LIMITS,
@@ -15,8 +18,10 @@ from depositarai.api.retrieval.metadata import (
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.catalog.metadata import STRING_LIMITS
+from depositarai.catalog.presentation import repeated_descriptions
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts
+from depositarai.website_backend.public_models import PublicCardPresentation
 from tests.support.dataset_fixtures import formats
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
@@ -25,6 +30,115 @@ def test_display_limits_match_catalog_normalization():
     assert {
         field: STRING_LIMITS[field] for field in DISPLAY_STRING_LIMITS
     } == DISPLAY_STRING_LIMITS
+
+
+def test_repetition_counts_unrelated_datasets_once_per_publisher():
+    rows = []
+    for number, title in enumerate(
+        ["River salinity", "Bird counts", "Bus routes", "Soil pH"]
+    ):
+        row = _record(number, f"d-{number}")
+        row.update(title=title, notes="")
+        if number == 3:
+            row["organization"]["id"] = "other"
+        file = row["resources"][0]
+        file.update(description="下載本資料集")
+        row["resources"].append(
+            dict(file, id=f"copy-{number}", description="下載本資料集。")
+        )
+        if number == 0:
+            row["resources"].append(
+                dict(file, id="local", description="河口逐日鹽度")
+            )
+        rows.append(row)
+    built = SealedCatalogFixture(rows)
+    try:
+        display = catalog_display_metadata(built.path, built.manifest_sha256)
+        texts = []
+        for document in built.bundle.documents:
+            card = card_presentation(
+                document,
+                display[document["dataset_id"]],
+                {"status": "absent", "start": None, "end": None},
+            )
+            texts.append(
+                [f["text"] for f in card.get("file_descriptions", [])]
+            )
+        assert texts == [["河口逐日鹽度"], [], [], ["下載本資料集。"]]
+    finally:
+        built.close()
+
+
+def _marks(titles):
+    rows = [
+        {
+            "dataset_id": f"d-{index:04d}",
+            "organization": {"id": "lab"},
+            "title": title,
+            "resources": [{"description": "Download the report"}],
+        }
+        for index, title in enumerate(titles)
+    ]
+    return set(repeated_descriptions(rows, 6))
+
+
+def test_a_combined_title_cannot_unmark_183_editions():
+    subjects = ["River salinity", "Bird counts", "Bus routes"]
+    titles = [
+        f"{subject} {year}"
+        for year in range(1960, 2021)
+        for subject in subjects
+    ]
+    assert len(_marks(titles)) == 183
+    combined = " ".join(subjects)
+    assert len(_marks([combined, *titles])) == 184
+    assert len(_marks([*titles, combined])) == 184
+
+
+_title = st.sets(
+    st.sampled_from(["river", "bird", "bus", "soil", "rain", "lake"]),
+    min_size=1,
+).map(" ".join)
+
+
+@given(st.lists(_title, max_size=12), _title)
+@example(["river", "bird", "bus"], "river bird bus")
+def test_an_added_title_preserves_every_existing_mark(titles, added):
+    before = _marks(titles)
+    after = _marks([added, *titles])
+    assert len(after) == len(_marks([*titles, added]))
+    assert len(after) == len(_marks([*reversed(titles), added]))
+    # The inserted record takes d-0000. Count changes on the old IDs.
+    changed = sum(
+        (f"d-{index:04d}" in before) != (f"d-{index + 1:04d}" in after)
+        for index in range(len(titles))
+    )
+    assert changed == (len(titles) if after and not before else 0)
+    if before:
+        assert len(after) == len(before) + 1
+
+
+def test_the_third_subject_can_mark_a_whole_series():
+    titles = ["River salinity"] * 182 + ["Bird counts"]
+    assert not _marks(titles)
+    assert len(_marks([*titles, "Bus routes"])) == 184
+
+
+def test_a_series_of_editions_can_repeat_its_description():
+    rows = []
+    for number in range(3):
+        row = _record(number, f"river-{number}")
+        row.update(title=f"River salinity {2020 + number}", notes="")
+        row["resources"][0]["description"] = "Daily estuary salinity"
+        rows.append(row)
+    built = SealedCatalogFixture(rows)
+    try:
+        display = catalog_display_metadata(built.path, built.manifest_sha256)
+        assert all(
+            not row["repeated_descriptions"] for row in display.values()
+        )
+    finally:
+        built.close()
 
 
 def test_a_card_and_the_filter_see_the_same_licence():
@@ -105,6 +219,137 @@ class CatalogPresentationTests(unittest.TestCase):
             card_presentation(self.document, self.metadata, self.coverage)
         )
 
+    def test_file_descriptions_follow_format_then_topic_before_id(self):
+        files = [
+            ("guide.pdf", "Installation guide", "PDF"),
+            ("salinity.pdf", "Daily estuary salinity", "PDF"),
+            ("readings.csv", "河口逐日鹽度", "CSV"),
+            ("other.csv", "河口逐日鹽度。", "CSV"),
+        ]
+        for ids in ((1, 2, 3, 4), (4, 3, 2, 1)):
+            self.metadata["resources"] = [
+                {
+                    "id": str(i),
+                    "name": name,
+                    "description": text,
+                    "format": fmt,
+                }
+                for i, (name, text, fmt) in zip(ids, files, strict=True)
+            ]
+            shown = card_presentation(
+                self.document,
+                self.metadata,
+                self.coverage,
+                topic="salinity",
+                wanted_formats={"CSV"},
+            )
+            public = PublicCardPresentation.model_validate(
+                validate_card_presentation(shown)
+            ).model_dump(exclude_unset=True)
+            first, second = public["file_descriptions"]
+            self.assertIn(first["name"], ("readings.csv", "other.csv"))
+            self.assertEqual("河口逐日鹽度", first["text"].rstrip("。"))
+            self.assertEqual(
+                {"name": "salinity.pdf", "text": "Daily estuary salinity"},
+                second,
+            )
+            self.assertNotIn("summary", public)
+
+    def test_short_description_and_filename_year_are_separate(self):
+        self.metadata["resources"] = [
+            {"name": "2021.csv", "description": "河口逐日鹽度"},
+            {"name": "2022.csv", "description": "2022.csv"},
+        ]
+        result = self.presentation()
+        self.assertEqual(
+            [{"name": "2021.csv", "text": "河口逐日鹽度"}],
+            result["file_descriptions"],
+        )
+        self.assertEqual([2021, 2022], result["filename_years"])
+        self.assertEqual("absent", self.coverage["status"])
+
+    def test_file_description_validation_copies_and_bounds_each_pair(self):
+        file = {"name": "water.csv", "text": "河口逐日鹽度"}
+        data = {"file_descriptions": [file]}
+        copy = validate_card_presentation(data)
+        self.assertIsNot(file, copy["file_descriptions"][0])
+        for entries in (
+            [],
+            [file, file],
+            [{**file, "name": ""}],
+            [{**file, "text": "字" * 321}],
+            [{**file, "id": "private"}],
+        ):
+            with self.assertRaises(ValueError):
+                validate_card_presentation({"file_descriptions": entries})
+
+    def test_direct_card_uses_the_matching_file_description(self):
+        built = SealedCatalogFixture([_record(1, "water")])
+        self.addCleanup(built.close)
+        document = built.bundle.documents[0]
+        key = document["dataset_id"]
+        identifier = "11111111-1111-4111-8111-111111111111"
+        context = {
+            "resource_id": identifier,
+            "url": document["url"] + "/resource/" + identifier,
+            "format": "CSV",
+            "name": "water.csv",
+            "columns": ["station"],
+            "excerpt": "",
+        }
+        display = {
+            "resources": [
+                {
+                    "id": "other",
+                    "name": "days.csv",
+                    "description": "One row per day.",
+                },
+                {
+                    "id": identifier,
+                    "name": "water.csv",
+                    "description": "One row per station.",
+                },
+            ]
+        }
+        card = catalog_card(
+            {**document, "resource_context": [context]},
+            built.bundle.condition_metadata[key],
+            1,
+            display=display,
+        )
+        self.assertEqual(
+            "One row per station.", card["resource_context"][0]["one_row"]
+        )
+        self.assertNotIn("one_row", context)
+
+    def test_row_evidence_belongs_to_this_file_only(self):
+        descriptions = [
+            "Measurements. Each row represents one station. See notes.",
+            "每一列代表一筆水溫紀錄。另附圖表。",
+            "One row per station? Each row may contain a sample.",
+            "Each row represents a station or a district.",
+            "Each row represents a sample. Each row represents a day.",
+        ]
+        files = [
+            {"id": str(i), "description": text}
+            for i, text in enumerate(descriptions)
+        ]
+        contexts = [
+            {"resource_id": str(i), "format": "CSV"}
+            for i in reversed(range(len(files)))
+        ]
+        presentation_metadata.add_row_descriptions(contexts, files)
+        self.assertEqual(
+            [
+                None,
+                None,
+                None,
+                "每一列代表一筆水溫紀錄。",
+                "Each row represents one station.",
+            ],
+            [item.get("one_row") for item in contexts],
+        )
+
     def test_fallback_order_and_original_description(self):
         resource = {
             "name": "測站",
@@ -115,13 +360,24 @@ class CatalogPresentationTests(unittest.TestCase):
         for field, source in (
             ("remarks", "remarks"),
             ("process_step", "process_step"),
-            ("description", "resource_description"),
+            ("description", "file_descriptions"),
             ("columns", "archived_extract"),
         ):
             with self.subTest(source=source):
-                self.assertEqual(
-                    source, self.presentation()["summary"]["source"]
-                )
+                if field == "description":
+                    self.assertEqual(
+                        [
+                            {
+                                "name": resource["name"],
+                                "text": resource["description"],
+                            }
+                        ],
+                        self.presentation()["file_descriptions"],
+                    )
+                else:
+                    self.assertEqual(
+                        source, self.presentation()["summary"]["source"]
+                    )
                 if field == "description":
                     resource["description"] = resource["name"]
                 elif field == "columns":

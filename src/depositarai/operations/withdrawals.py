@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Mapping, Sequence, Set
-from typing import Any
+from typing import TypedDict
 
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.eligibility import Withdrawals
@@ -48,8 +48,77 @@ class MissingLimitError(WithdrawalError):
         self.datasets = datasets
 
 
-def observed_at(now: float):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+class VisibilityPlan(TypedDict):
+    """Changes to publish together if the check stops before a request."""
+
+    previous: Withdrawals
+    withdraw: dict[str, dict[str, str]]
+    restore: list[str]
+    waiting_for_refresh: int
+    # Unasked IDs in this pass. An uncertain answer raises instead.
+    unknown: int
+    resume: str
+
+
+def plan_visibility(
+    catalog: Mapping[str, str],
+    previous: Withdrawals,
+    *,
+    deadline: float,
+    fetched_at: float | None,
+    accepted: Set[str] = frozenset(),
+    resume: str | None = None,
+) -> VisibilityPlan:
+    """Confirm missing names first, then revisit automatic withdrawals.
+
+    A failed answer discards the whole plan. A limit reached before the
+    next request leaves a partial plan and a cursor for the next check.
+    """
+    try:
+        public = visibility.public_names(deadline)
+    except (OSError, ValueError):
+        raise WithdrawalError("withdrawal_source_unavailable") from None
+    now = time.time()
+    compared = _comparison_time(fetched_at, now)
+
+    missing, automatic = _candidates(catalog, previous.datasets, public)
+    _check_missing_limit(len(catalog), missing, accepted)
+    candidates = missing + automatic
+    start = _resume_index(catalog, previous.datasets, candidates, resume)
+
+    plan = VisibilityPlan(
+        previous=previous,
+        withdraw={},
+        restore=[],
+        waiting_for_refresh=0,
+        unknown=0,
+        resume="",
+    )
+    budget = MAX_CONFIRMATIONS
+    pause = transport.REQUEST_INTERVAL_SECONDS
+    # Leave time for both the pause and the slowest permitted answer.
+    last_start = deadline - pause - visibility.REQUEST_SECONDS
+    for index, key in enumerate(candidates[start:], start):
+        if budget <= 0 or time.monotonic() >= last_start:
+            plan["resume"] = _cursor_after_changes(catalog, public, plan, key)
+            plan["unknown"] = len(candidates) - index
+            break
+        budget -= 1
+        time.sleep(pause)
+        answer = visibility.dataset_state(key, deadline)
+        _apply_answer(plan, key, answer, compared, now)
+    return plan
+
+
+def planned_datasets(plan: VisibilityPlan) -> dict[str, Mapping[str, str]]:
+    """Apply the changes to a copy for publication and cursor calculation."""
+    datasets = {
+        key: entry
+        for key, entry in plan["previous"].datasets.items()
+        if key not in plan["restore"]
+    }
+    datasets.update(plan["withdraw"])
+    return datasets
 
 
 def validate_dataset_id(dataset_id: str | None):
@@ -82,6 +151,21 @@ def manual_restoration(previous: Withdrawals, dataset_id: str):
     }
 
 
+def observed_at(now: float):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+
+def _comparison_time(fetched_at: float | None, now: float) -> str:
+    """Return the catalog's comparison time, or "" if it cannot be used."""
+    if (
+        fetched_at is not None
+        and scan_pair.is_timestamp(fetched_at)
+        and fetched_at <= now
+    ):
+        return observed_at(fetched_at)
+    return ""
+
+
 def _candidates(
     catalog: Mapping[str, str],
     datasets: Mapping[str, Mapping[str, str]],
@@ -101,21 +185,37 @@ def _candidates(
     return missing, automatic
 
 
-def _cursor(
-    catalog: Mapping[str, str],
-    datasets: Mapping[str, Mapping[str, str]],
-    candidates: Sequence[str],
-    index: int,
-):
-    # The prefix is safe to skip only if it still describes the same checks.
-    prefix = [
-        (key, catalog[key], key in datasets) for key in candidates[:index]
-    ]
-    digest = canonical_json_sha256(prefix)
-    return candidates[index] + ":" + digest
+def _check_missing_limit(
+    catalog_size: int, missing: list[str], accepted: Set[str]
+) -> None:
+    """Approved IDs don't count toward the limit but still need answers."""
+    limit = max(ANOMALY_MINIMUM, math.ceil(catalog_size * ANOMALY_FRACTION))
+    if len(set(missing) - accepted) > limit:
+        raise MissingLimitError(missing)
 
 
-def _start(
+def _apply_answer(
+    plan: VisibilityPlan, key: str, answer: str, compared: str, now: float
+) -> None:
+    if answer in visibility.GONE:
+        plan["withdraw"][key] = {
+            "evidence": answer,
+            "observed_at": observed_at(now),
+        }
+        return
+    if answer != visibility.PUBLIC:
+        raise WithdrawalError("withdrawal_source_unavailable")
+
+    entry = plan["previous"].datasets.get(key)
+    if entry is None:
+        return  # A renamed public dataset can stay missing until refresh.
+    if compared > entry["observed_at"]:
+        plan["restore"].append(key)
+    else:
+        plan["waiting_for_refresh"] += 1
+
+
+def _resume_index(
     catalog: Mapping[str, str],
     datasets: Mapping[str, Mapping[str, str]],
     candidates: Sequence[str],
@@ -129,101 +229,32 @@ def _start(
     return 0
 
 
-def _resume(
+def _cursor_after_changes(
     catalog: Mapping[str, str],
     public: Set[str],
-    plan: Mapping[str, Any],
+    plan: VisibilityPlan,
     key: str,
-):
-    # Account for withdrawals and restorations published with the cursor.
+) -> str:
+    """Find the first unchecked ID in the list the next check will see.
+
+    A newly withdrawn ID moves from missing to automatic. Its old position
+    can now point to a different dataset.
+    """
     datasets = planned_datasets(plan)
     missing, automatic = _candidates(catalog, datasets, public)
-    remaining = missing + automatic
-    return _cursor(catalog, datasets, remaining, remaining.index(key))
-
-
-def _apply_answer(
-    plan: dict[str, Any], key: str, answer: str, compared: str, now: float
-):
-    if answer in visibility.GONE:
-        plan["withdraw"][key] = {
-            "evidence": answer,
-            "observed_at": observed_at(now),
-        }
-    elif answer == visibility.PUBLIC:
-        entry = plan["previous"].datasets.get(key)
-        if entry is not None:
-            if compared > entry["observed_at"]:
-                plan["restore"].append(key)
-            else:
-                plan["waiting_for_refresh"] += 1
-    else:
-        raise WithdrawalError("withdrawal_source_unavailable")
-
-
-def plan_visibility(
-    catalog: Mapping[str, str],
-    previous: Withdrawals,
-    *,
-    deadline: float,
-    fetched_at: float | None,
-    accepted: Set[str] = frozenset(),
-    resume: str | None = None,
-):
-    """Decide changes from upstream answers without writing anything.
-
-    A failed confirmation discards the plan. Accepted datasets may be
-    missing without counting toward the limit, but still need confirmation.
-    """
-    try:
-        public = visibility.public_names(deadline)
-    except (OSError, ValueError):
-        raise WithdrawalError("withdrawal_source_unavailable") from None
-    now = time.time()
-    compared = (
-        observed_at(fetched_at)
-        if fetched_at is not None
-        and scan_pair.is_timestamp(fetched_at)
-        and fetched_at <= now
-        else ""
-    )
-    missing, automatic = _candidates(catalog, previous.datasets, public)
-    plan = {
-        "previous": previous,
-        "withdraw": {},
-        "restore": [],
-        "waiting_for_refresh": 0,
-        "unknown": 0,
-        "resume": "",
-    }
-    limit = max(ANOMALY_MINIMUM, math.ceil(len(catalog) * ANOMALY_FRACTION))
-    if len(set(missing) - accepted) > limit:
-        raise MissingLimitError(missing)
-    budget = MAX_CONFIRMATIONS
-    pause = transport.REQUEST_INTERVAL_SECONDS
-    # Only ask if a slow answer still fits. An answer that the end of the
-    # check cut off would discard the earlier ones.
-    last_start = deadline - pause - visibility.REQUEST_SECONDS
-    # Renamed public datasets can stay missing until the next refresh.
     candidates = missing + automatic
-    start = _start(catalog, previous.datasets, candidates, resume)
-    for index, key in enumerate(candidates[start:], start):
-        if budget <= 0 or time.monotonic() >= last_start:
-            plan["resume"] = _resume(catalog, public, plan, key)
-            plan["unknown"] += len(candidates) - index
-            break
-        budget -= 1
-        time.sleep(pause)
-        answer = visibility.dataset_state(key, deadline)
-        _apply_answer(plan, key, answer, compared, now)
-    return plan
+    return _cursor(catalog, datasets, candidates, candidates.index(key))
 
 
-def planned_datasets(plan: Mapping[str, Any]):
-    datasets = {
-        key: entry
-        for key, entry in plan["previous"].datasets.items()
-        if key not in plan["restore"]
-    }
-    datasets.update(plan["withdraw"])
-    return datasets
+def _cursor(
+    catalog: Mapping[str, str],
+    datasets: Mapping[str, Mapping[str, str]],
+    candidates: Sequence[str],
+    index: int,
+):
+    # The prefix is safe to skip only if it still describes the same checks.
+    prefix = [
+        (key, catalog[key], key in datasets) for key in candidates[:index]
+    ]
+    digest = canonical_json_sha256(prefix)
+    return candidates[index] + ":" + digest

@@ -14,18 +14,20 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.layout import MANIFEST_NAME
 
 
-def _has_point_in(
+def _intersects(
     polygon: Sequence[Sequence[Sequence[float]]],
     shape: Mapping[str, Any] | None,
 ):
-    """Tell if one of the points lies in an area of the map."""
+    """Use the catalog's intersection test without township tolerance."""
     if not shape:
         return False
-    points = shape["coordinates"]
     area = spatial._membership_rings(polygon)
+    work = geometry.Work(uncapped=True)
     return any(
-        spatial._membership_contains(area, point, geometry.Work(uncapped=True))
-        for point in ([points] if shape["type"] == "Point" else points)
+        spatial._intersects(
+            line, spatial._membership_rings(part or (line,)), area, 0, work
+        )
+        for line, part in spatial._parts(shape)
     )
 
 
@@ -52,7 +54,8 @@ def evaluate(query: Mapping[str, Any], flat: Mapping[str, Any]):
     if kind == "terms":
         return any(value in expected for value in values)
     if kind == "geo_shape":
-        return _has_point_in(expected["shape"]["coordinates"], actual)
+        assert expected["relation"] == "intersects"
+        return _intersects(expected["shape"]["coordinates"], actual)
     if kind == "range":
         # One range matches when a single value meets all its bounds.
         compare = {"lt": lt, "lte": le, "gt": gt, "gte": ge}

@@ -17,7 +17,22 @@ import {
 } from "./result-conditions";
 import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
 
-function omittedConditionNames(result: TurnResult): string[] {
+export function omittedConditionNames(result: TurnResult): string[] {
+  return [...new Set([...otherOmissions(result), ...placeExclusions(result)])];
+}
+
+function placeExclusions(result: TurnResult) {
+  const m = getMessages();
+  return new Set(
+    (result.notices ?? []).flatMap((notice) =>
+      hasNoticeCode(notice, "place_exclusion_unapplied")
+        ? noticeLabels(notice.params.labels, m)
+        : [],
+    ),
+  );
+}
+
+function otherOmissions(result: TurnResult): string[] {
   const m = getMessages();
   const names = new Set<string>();
   for (const notice of result.notices ?? []) {
@@ -49,7 +64,7 @@ function conditionCaption(
   const m = getMessages();
   const { search } = result;
   const applied = search?.applied_conditions;
-  const omitted = omittedConditionNames(result);
+  const omitted = otherOmissions(result);
   if (omitted.length > 0) return omissionCaption(result, omitted);
   if (applied === undefined) return m.conditionsUnknown;
   if (!unconfirmed) return null;
@@ -168,14 +183,7 @@ export function ResultNotices({
       </div>
     );
   const notices = result.notices ?? [];
-  const places = new Set(
-    notices.flatMap((notice) =>
-      hasNoticeCode(notice, "place_exclusion_unapplied")
-        ? noticeLabels(notice.params.labels, m)
-        : [],
-    ),
-  );
-  const label = [...places].join(m.listSeparator);
+  const label = [...placeExclusions(result)].join(m.listSeparator);
   const standaloneNotice = (notice: TurnResult["message"]) =>
     ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
     (hasNoticeCode(notice, "calendar_converted") && notice.params.inferred);

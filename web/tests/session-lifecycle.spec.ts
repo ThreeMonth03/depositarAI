@@ -7,6 +7,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 
 function reply(version: number, referenceDate: string): Reply {
   return {
@@ -84,10 +85,10 @@ test("a new search deletes the session and starts another at version zero", asyn
   await submit(page, "河川水質");
   await expect(page.locator(".message")).toHaveCount(2);
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   await submit(page, "只要 CSV");
   await expect(page.locator(".message")).toHaveCount(4);
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   await page.getByRole("button", { name: "新搜尋" }).click();
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
@@ -95,7 +96,7 @@ test("a new search deletes the session and starts another at version zero", asyn
   await submit(page, "氣候");
   await expect(page.locator(".message")).toHaveCount(2);
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await searchEnded(page);
   expect(sessions).toBe(2);
   expect(turns).toEqual([
     { query: "河川水質", version: 0, authorization: "Bearer session-1" },
@@ -375,7 +376,7 @@ for (const next of ["reply", "message"] as const)
     await page.goto("/");
     await submit(page, "河川水質");
     await expect(cards).toHaveCount(1);
-    await expect(input).toBeEnabled();
+    await searchEnded(page);
     if (next === "reply") {
       await submit(page, "只要 CSV");
       await expect.poll(() => turns.length).toBe(2);
@@ -698,14 +699,14 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   await page.keyboard.type(RIVER);
   await page.keyboard.press("Enter");
   await expect(page.locator(".result-card:visible")).toHaveCount(1);
-  await expect(input).toBeEnabled();
+  await searchEnded(page);
   await expect(page.getByRole("heading", { name: "搜尋結果" })).toBeFocused();
   await input.focus();
   await page.keyboard.type("改成最近，只要 PDF");
   await page.keyboard.press("Enter");
   const notice = page.locator(".turn-notice").last();
   await expect(notice).toContainText("新條件尚未套用");
-  await expect(input).toBeEnabled();
+  await searchEnded(page);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -714,9 +715,9 @@ test("a clarification is answered from the same input at 320 CSS px without a po
   // The note is plain text: it adds no control and takes no focus.
   await expect(notice.locator("a, button, input, [tabindex]")).toHaveCount(0);
   await expect(announcement).toHaveText("「最近」指多久？ 新條件尚未套用。");
-  // The copy button has its own empty region beside the turn announcement.
-  await expect(page.locator("[aria-live], [role='status']")).toHaveCount(2);
-  await expect(page.locator(".copy-link [aria-live]")).toBeEmpty();
+  // Each copy button has its own empty region beside the turn announcement.
+  await expect(page.locator("[aria-live], [role='status']")).toHaveCount(3);
+  await expect(page.locator(".copy-link [aria-live]")).toHaveText(["", ""]);
   await expect(page.getByRole("status")).toHaveCount(0);
 
   await expect(
@@ -814,7 +815,7 @@ for (const cause of [
     await expect(input).toBeEnabled();
     await submit(page, "河川水質");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await expect(input).toBeEnabled();
+    await searchEnded(page);
     await submit(page, "只要 CSV");
     await expect(
       page.getByText(
@@ -848,7 +849,7 @@ for (const cause of [
     await expect(input).toBeEnabled();
     await submit(page, "氣候");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
-    await expect(input).toBeEnabled();
+    await searchEnded(page);
     await expect(page.locator(".message")).toHaveCount(2);
     expect(sessions).toBe(2);
     expect(deletes).toBe(cause === "Redis outage" ? 2 : 1);
@@ -963,16 +964,16 @@ for (const failure of [
       );
       await expect(page.locator(".result-card:visible")).toHaveCount(1);
       await expect(retry).toHaveCount(0);
-      await expect(input).toBeEnabled();
+      await searchEnded(page);
       await submit(page, "查看目前結果");
       await expect(page.locator(".message")).toHaveCount(6);
-      await expect(input).toBeEnabled();
+      await searchEnded(page);
     } else {
       await expect(page.locator(".message")).toHaveCount(4);
       await expect(page.locator(".result-card:visible")).toContainText(
         "本輪 CSV 搜尋結果",
       );
-      await expect(input).toBeEnabled();
+      await searchEnded(page);
     }
     await expect(retry).toHaveCount(0);
     expect(attempt).toMatch(/^v2:1:[a-f0-9]{32}$/);

@@ -6,7 +6,10 @@ import type { Messages } from "./locale-zh-tw";
 
 export function progressPhase(waiting: TurnWait | null, m: Messages): string {
   if (waiting?.kind === "reconnect") return m.progressReconnect;
-  if (waiting?.kind === "busy") return m.progressBusy;
+  if (waiting?.kind === "busy") {
+    const { seconds, retry, attempts } = waiting;
+    return `${m.progressBusy} ${m.busyHint(seconds, retry, attempts)}`;
+  }
   return m.progressSearching;
 }
 
@@ -49,7 +52,9 @@ export function SearchProgress({
     <div className="search-progress" ref={panel}>
       <div className="progress">
         <span className="pulse" aria-hidden="true" />
-        <span aria-hidden="true">{phase}</span>
+        <span aria-hidden="true">
+          {waiting?.kind === "busy" ? messages.progressBusy : phase}
+        </span>
         <span className="elapsed" role="timer" aria-live="off">
           {messages.progressElapsed(seconds)}
         </span>
@@ -65,6 +70,9 @@ export function SearchProgress({
               )}
         </p>
       )}
+      <p className="progress-reminder" aria-live="polite" aria-atomic="true">
+        {seconds >= 20 && messages.progressKeepQuestion}
+      </p>
       <button
         ref={stop}
         type="button"

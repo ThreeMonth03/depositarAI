@@ -3,14 +3,13 @@
 import asyncio
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import (
-    AbstractContextManager,
     asynccontextmanager,
     nullcontext,
 )
 from pathlib import Path
-from typing import Any, ClassVar, Generic, TypeVar
+from typing import Any, ClassVar, TypeVar
 
 from django.core.handlers.asgi import ASGIRequest
 from django.http import HttpRequest, HttpResponse, JsonResponse
@@ -105,6 +104,8 @@ from .wire.types import EligibilityCheck, EligibilityReply, TurnRequest
 _Payload = TypeVar(
     "_Payload", TurnRequest | ConditionEditRequest, OverviewRequest
 )
+_TURN_REQUEST = TypeAdapter(TurnRequest | ConditionEditRequest)
+_OVERVIEW_REQUEST = TypeAdapter(OverviewRequest)
 
 
 def error_response(status: int, request_id: str, retry_after: int = 2):
@@ -112,10 +113,29 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
     return Response(data, status=status, headers=headers)
 
 
+def _downgrade_search(search: dict[str, Any]):
+    # Remove after 2027-03-31: contract 35 validates cards strictly.
+    search.pop("filter_suggestions", None)
+    for card in search.get("cards", ()):
+        card.pop("citation", None)
+        presentation = card.get("presentation") or {}
+        if files := presentation.pop("file_descriptions", None):
+            presentation.setdefault(
+                "summary",
+                {
+                    "source": "resource_description",
+                    "text": files[0]["text"],
+                },
+            )
+        for resource in card["resource_context"]:
+            resource.pop("csv_layout", None)
+            resource.pop("one_row", None)
+
+
 def _fit_turn_facets(data: dict[str, Any], headers: Mapping[str, str]):
     search = data.get("search") or {}
     if headers.get(TURN_CONTRACT_HEADER) != str(CONVERSATION_CONTRACT_VERSION):
-        search.pop("filter_suggestions", None)
+        _downgrade_search(search)
     if not (facets := search.get("facets")):
         return
     renderer = JSONRenderer()
@@ -359,111 +379,102 @@ def _attach_stages(
         pass
 
 
-_Reply = TypeVar("_Reply", TurnResponse, OverviewResponse)
+def _validate_request(request: Request, adapter: TypeAdapter[_Payload]):
+    request_id = request.scope["state"]["request_id"]
+    try:
+        keys = admission_keys(request)
+    except ValueError:
+        return error_response(400, request_id)
+    try:
+        payload = adapter.validate_python(request.data)
+    except ValidationError:
+        return error_response(422, request_id)
+    return payload, request_id, keys
 
 
-class SlotSearch(PrivateView, Generic[_Payload, _Reply]):
-    """Validate one request and run it within the engine's admission."""
-
-    http_method_names: ClassVar[list[str]] = ["post"]
-    request_model: TypeAdapter[_Payload] | None = None
-    public_plain_slots = None
-
-    async def run(
-        self,
-        payload: _Payload,
-        request_id: str,
-        keys: tuple[str | None, str | None, ScoreSession | None],
+async def _run_with_stage_capture(
+    request: Request,
+    payload: TurnRequest | ConditionEditRequest | OverviewRequest,
+    request_id: str,
+    network: str | None,
+    run: Callable[[], Awaitable[TurnResponse | OverviewResponse]],
+    event: TurnEvent | None = None,
+):
+    value = None
+    calls = ModelCalls() if event is not None else None
+    with (
+        capture_stages(
+            request.headers.get(STAGE_TRACE_HEADER) == "1",
+            metrics=request.headers.get(STAGE_METRICS_HEADER) == "1",
+        ) as trace,
+        model_caller(network, calls),
     ):
-        raise NotImplementedError
+        try:
+            value = await run()
+        except Busy as busy:
+            response = error_response(429, request_id, busy.retry_after)
+        except InvalidCatalogConditionError:
+            response = error_response(422, request_id)
+        except BackendFailure:
+            response = error_response(503, request_id)
+        else:
+            response = _respond(value, request.headers)
+        finally:
+            if event is not None and calls is not None:
+                event.model_calls = calls.snapshot()
+                event.planner_retry_reason = calls.retry_reason
+    if value is not None:
+        _attach_stages(response, trace, payload)
+    if event is not None:
+        event.http_status = response.status_code
+        if value is None:
+            event.reason = ERRORS.get(response.status_code, ERRORS[500])[0]
+        elif isinstance(value, TurnResponse):
+            event.returned(value)
+    return response
+
+
+def _respond(
+    value: TurnResponse | OverviewResponse, headers: Mapping[str, str]
+):
+    if value.status == "degraded":
+        mark_event("degraded")
+    data = value.model_dump()
+    if isinstance(value, TurnResponse):
+        if details := notice_details(value):
+            data["notice_details"] = details
+        data = _turn_response_data(value, data, headers)
+    response = Response(
+        data, status=503 if value.status == "unavailable" else 200
+    )
+    if (
+        isinstance(value, OverviewResponse)
+        and value._sentence_counts is not None
+    ):
+        response[OVERVIEW_COUNTS_HEADER] = json.dumps(value._sentence_counts)
+    return response
+
+
+class Turn(PrivateView):
+    http_method_names: ClassVar[list[str]] = ["post"]
+    engine: ConversationEngine | None = None
+    public_plain_slots = None
+    events = None
 
     async def post(self, request: Request):
-        request_id = request.scope["state"]["request_id"]
-        try:
-            keys = admission_keys(request)
-        except ValueError:
-            return error_response(400, request_id)
-        adapter = self.request_model
-        assert adapter is not None
-        try:
-            payload = adapter.validate_python(request.data)
-        except ValidationError:
-            return error_response(422, request_id)
+        validated = _validate_request(request, _TURN_REQUEST)
+        if isinstance(validated, Response):
+            return validated
+        payload, request_id, keys = validated
         with self.observe(request, payload, request_id) as event:
-            return await self.execute(
-                request, payload, request_id, keys, event
+            return await _run_with_stage_capture(
+                request,
+                payload,
+                request_id,
+                keys[1],
+                lambda: self.run_turn(payload, request_id, keys),
+                event,
             )
-
-    def observe(
-        self,
-        request: Request,
-        payload: _Payload,
-        request_id: str,
-    ) -> AbstractContextManager[TurnEvent | None]:
-        return nullcontext()
-
-    async def execute(
-        self,
-        request: Request,
-        payload: _Payload,
-        request_id: str,
-        keys: tuple[str | None, str | None, ScoreSession | None],
-        event: TurnEvent | None,
-    ):
-        value = None
-        calls = ModelCalls() if event is not None else None
-        with (
-            capture_stages(
-                request.headers.get(STAGE_TRACE_HEADER) == "1",
-                metrics=request.headers.get(STAGE_METRICS_HEADER) == "1",
-            ) as trace,
-            model_caller(keys[1], calls),
-        ):
-            try:
-                value = await self.run(payload, request_id, keys)
-            except Busy as busy:
-                response = error_response(429, request_id, busy.retry_after)
-            except InvalidCatalogConditionError:
-                response = error_response(422, request_id)
-            except BackendFailure:
-                response = error_response(503, request_id)
-            else:
-                response = self.respond(value)
-            finally:
-                if event is not None and calls is not None:
-                    event.model_calls = calls.snapshot()
-                    event.planner_retry_reason = calls.retry_reason
-        if value is not None:
-            _attach_stages(response, trace, payload)
-        if event is not None:
-            event.http_status = response.status_code
-            if value is None:
-                event.reason = ERRORS.get(response.status_code, ERRORS[500])[0]
-            else:
-                event.returned(value)
-        return response
-
-    def respond(self, value: _Reply):
-        if value.status == "degraded":
-            mark_event("degraded")
-        return Response(
-            self.response_data(value),
-            status=503 if value.status == "unavailable" else 200,
-        )
-
-    def response_data(self, value: _Reply):
-        data = value.model_dump()
-        if isinstance(value, TurnResponse) and (
-            details := notice_details(value)
-        ):
-            data["notice_details"] = details
-        return data
-
-
-class Turn(SlotSearch[TurnRequest | ConditionEditRequest, TurnResponse]):
-    engine: ConversationEngine | None = None
-    request_model = TypeAdapter(TurnRequest | ConditionEditRequest)
-    events = None
 
     def observe(
         self,
@@ -487,7 +498,7 @@ class Turn(SlotSearch[TurnRequest | ConditionEditRequest, TurnResponse]):
             scope_override=getattr(payload, "scope_override", False),
         )
 
-    async def run(
+    async def run_turn(
         self,
         payload: TurnRequest | ConditionEditRequest,
         request_id: str,
@@ -510,60 +521,51 @@ class Turn(SlotSearch[TurnRequest | ConditionEditRequest, TurnResponse]):
         finally:
             PUBLIC_PLAIN_SLOTS.reset(token)
 
-    def response_data(self, value: TurnResponse):
-        data = super().response_data(value)
-        headers = self.request.headers
-        if headers.get(OVERVIEW_PUBLISHER_HEADER) != "1" and data["search"]:
-            for card in data["search"]["cards"]:
-                card.pop("organization_id", None)
-        # Remove after 2027-03-31: the previous website requests publisher
-        # IDs and strictly validates the old turn and retrieval fields.
-        if (
-            headers.get(OVERVIEW_PUBLISHER_HEADER) == "1"
-            and TURN_CONTRACT_HEADER not in headers
-        ):
-            if "log_without_question" in data:
-                data["private"] = data.pop("log_without_question")
-            if data["search"]:
-                data["search"]["api_version"] = "1-draft"
-        _fit_turn_facets(data, headers)
-        replay = value.search._rerank_replay if value.search else None
-        if (
-            replay is not None
-            and len(canonical_json(replay)) <= MAX_REPLAY_BYTES
-        ):
-            proposed = {**data, RERANK_REPLAY_FIELD: replay}
-            renderer = JSONRenderer()
-            if len(renderer.render(proposed)) <= turn_response_budget(
-                proposed
-            ):
-                return proposed
-        return data
 
-
-class Overview(SlotSearch[OverviewRequest, OverviewResponse]):
-    engine: OverviewEngine | None = None
-    request_model = TypeAdapter(OverviewRequest)
-
-    def respond(self, value: OverviewResponse):
-        response = super().respond(value)
-        if value._sentence_counts is not None:
-            response[OVERVIEW_COUNTS_HEADER] = json.dumps(
-                value._sentence_counts
-            )
-        return response
-
-    async def run(
-        self,
-        payload: OverviewRequest,
-        request_id: str,
-        keys: tuple[str | None, str | None, ScoreSession | None],
+def _turn_response_data(
+    value: TurnResponse, data: dict[str, Any], headers: Mapping[str, str]
+):
+    if headers.get(OVERVIEW_PUBLISHER_HEADER) != "1" and data["search"]:
+        for card in data["search"]["cards"]:
+            card.pop("organization_id", None)
+    # Remove after 2027-03-31: the previous website requests publisher
+    # IDs and strictly validates the old turn and retrieval fields.
+    if (
+        headers.get(OVERVIEW_PUBLISHER_HEADER) == "1"
+        and TURN_CONTRACT_HEADER not in headers
     ):
-        # Overviews follow admitted turns one to one, so turn fairness
-        # already bounds them per client.
+        if "log_without_question" in data:
+            data["private"] = data.pop("log_without_question")
+        if data["search"]:
+            data["search"]["api_version"] = "1-draft"
+    _fit_turn_facets(data, headers)
+    replay = value.search._rerank_replay if value.search else None
+    if replay is not None and len(canonical_json(replay)) <= MAX_REPLAY_BYTES:
+        proposed = {**data, RERANK_REPLAY_FIELD: replay}
+        renderer = JSONRenderer()
+        if len(renderer.render(proposed)) <= turn_response_budget(proposed):
+            return proposed
+    return data
+
+
+class Overview(PrivateView):
+    http_method_names: ClassVar[list[str]] = ["post"]
+    engine: OverviewEngine | None = None
+
+    async def post(self, request: Request):
+        validated = _validate_request(request, _OVERVIEW_REQUEST)
+        if isinstance(validated, Response):
+            return validated
+        payload, request_id, (_, network, _) = validated
         engine = self.engine
         assert engine is not None
-        return await engine.overview(payload, request_id)
+        return await _run_with_stage_capture(
+            request,
+            payload,
+            request_id,
+            network,
+            lambda: engine.overview(payload, request_id),
+        )
 
 
 async def missing_endpoint(request: ASGIRequest):

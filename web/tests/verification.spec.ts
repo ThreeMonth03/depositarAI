@@ -123,6 +123,66 @@ test("first access verifies in the same tab and accepts the first search", async
   expect(context.pages()).toEqual([page]);
 });
 
+test("verification keeps the question and the draft while the box is locked", async ({
+  page,
+}) => {
+  const gate = Promise.withResolvers<void>();
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      "depositar.verification.redirectedAt",
+      String(Date.now()),
+    );
+  });
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", async (route) => {
+    await gate.promise;
+    return requireVerification(route);
+  });
+  await stubVerification(page, (route) => route.fulfill({ status: 503 }));
+  await page.goto("/");
+  await search(page, "A");
+  await input(page).fill("B");
+  gate.resolve();
+  await expect(page.locator(".switch-question")).toBeDisabled();
+  await expect(input(page)).toHaveValue("B");
+  await retryButton(page).click();
+  await expect(page).toHaveURL(/\/verify$/);
+  const saved = await page.evaluate(
+    (key) => sessionStorage.getItem(key),
+    queryKey,
+  );
+  expect(JSON.parse(saved!)).toMatchObject({ query: "A", followUp: "B" });
+});
+
+test("verification replays only the question and restores the draft", async ({
+  page,
+}) => {
+  const visits = await stubVerification(page);
+  const gate = Promise.withResolvers<void>();
+  const turns: string[] = [];
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", async (route) => {
+    if (visits.length) return session(route, "verification-test");
+    await gate.promise;
+    return requireVerification(route);
+  });
+  await page.route("**/api/turn", (route) => {
+    turns.push(route.request().postDataJSON().query);
+    return reply(route, 1);
+  });
+  await page.goto("/");
+  await search(page, "河川水質");
+  await input(page).fill("只要 CSV");
+  gate.resolve();
+  await expect(page.locator(".assistant")).toContainText(replyMessage);
+  await expect(input(page)).toHaveValue("只要 CSV");
+  expect(turns).toEqual(["河川水質"]);
+});
+
 test("an explicit English URL survives first-visit verification", async ({
   page,
 }) => {

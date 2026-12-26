@@ -706,6 +706,27 @@ h1[tabindex="-1"]:focus,
   margin-block-start: var(--space-4);
 }
 
+.switch-question {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: var(--target);
+  margin-block-end: var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.switch-question span {
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .home .composer-area {
   margin-block-start: 0;
 }
@@ -716,6 +737,10 @@ h1[tabindex="-1"]:focus,
   inset-block-end: var(--conversation-inset);
   z-index: 2;
   overflow-anchor: none;
+}
+
+.has-conversation .composer-area:focus-within {
+  inset-block-end: calc(var(--conversation-inset) + var(--keyboard-inset, 0px));
 }
 
 /* A sticky input can cover what the keyboard reaches, even when the browser
@@ -1388,14 +1413,21 @@ h1[tabindex="-1"]:focus,
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+  column-gap: var(--space-3);
   /* The tall button reaches into the padding, so that the bubble stays low. */
   margin-block: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
-.copy-link span:not(:empty) {
-  margin-inline-start: var(--space-2);
+.copy-preview {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.copy-preview p {
+  margin-block: var(--space-1);
 }
 
 .copy-link button {
@@ -1605,6 +1637,23 @@ figure.resource-context,
   border-radius: var(--radius-sm);
   background: var(--subtle);
   white-space: pre-wrap;
+}
+
+.csv-example {
+  margin-block: var(--space-2);
+}
+
+.csv-example button {
+  min-height: var(--space-6);
+  margin-inline-end: var(--space-2);
+}
+
+.csv-example pre {
+  padding: var(--space-2);
+  overflow: auto;
+  background: var(--subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .resource-context p {
@@ -1969,10 +2018,15 @@ figure.resource-context,
   font-variant-numeric: tabular-nums;
 }
 
-.progress-hint {
+.progress-hint,
+.progress-reminder {
   margin: var(--space-1) 0 var(--space-4);
   color: var(--ink);
   font-size: var(--text-sm);
+}
+
+.progress-reminder:empty {
+  margin: 0;
 }
 
 .search-progress > button {

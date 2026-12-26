@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 import { useId } from "react";
 
 import type { Card, ReportInteraction } from "./api/endpoints";
-import { comparisonRows } from "./comparison-rows";
+import { comparisonDescription, comparisonRows } from "./comparison-rows";
 import { useMessages } from "./locale";
 import { DatasetLink, reportDatasetOpen } from "./result-cards";
 import { unknownFields, unknownLabel } from "./result-conditions";
@@ -96,8 +96,15 @@ export function Comparison({
   const m = useMessages();
   const text = m.comparison;
   const heading = useId();
+  const description = useId();
   const count = selected.length;
-  const chosen = selected.map((index) => cards[index]);
+  const rows =
+    count >= 2
+      ? comparisonRows(
+          selected.map((index) => cards[index]),
+          m,
+        )
+      : [];
   return (
     <>
       <span role="status" className="comparison-status sr-only">
@@ -105,7 +112,12 @@ export function Comparison({
         {count === 1 && ` · ${text.more}`}
       </span>
       {count >= 2 && (
-        <dialog ref={dialog} className="comparison" aria-labelledby={heading}>
+        <dialog
+          ref={dialog}
+          className="comparison"
+          aria-labelledby={heading}
+          aria-describedby={description}
+        >
           <div className="comparison-heading">
             <h2 id={heading}>{text.title}</h2>
             <button
@@ -117,6 +129,9 @@ export function Comparison({
               {text.back}
             </button>
           </div>
+          <p id={description} className="sr-only">
+            {comparisonDescription(rows, m)}
+          </p>
           {count === 3 && <p>{text.scroll}</p>}
           <div
             className="comparison-scroll"
@@ -142,7 +157,7 @@ export function Comparison({
                 </tr>
               </thead>
               <tbody>
-                {comparisonRows(chosen, m).map(({ label, values, same }) => (
+                {rows.map(({ label, values, same }) => (
                   <tr key={label} className={same ? "same" : undefined}>
                     <th scope="row">{label}</th>
                     {values.map((value, index) => (

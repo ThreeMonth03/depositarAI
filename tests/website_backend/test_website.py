@@ -29,7 +29,7 @@ import httpx
 
 from depositarai import eligibility
 from depositarai.api.conversation.actions import EditConditions
-from depositarai.api.conversation.app import Turn
+from depositarai.api.conversation.app import _turn_response_data
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.engine import ConversationEngine
@@ -112,6 +112,7 @@ from tests.support.dataset_fixtures import (
     ranked_with_digests,
     report,
     result,
+    without_first_dataset,
 )
 from tests.support.session_cache_fixture import (
     GenerationCacheFixture,
@@ -1025,14 +1026,8 @@ class WebHTTPTests(unittest.TestCase):
         self.assertNotIn("retrieval_text", str(resume))
         self.assertNotIn("cards", str(resume))
 
-        def current_catalog(payload: dict[str, Any]):
-            found = report(
-                payload["query"], count=2, conditions=payload["conditions"]
-            )
-            found["results"].pop(0)
-            return found
-
-        backend.retrieve = current_catalog
+        original = backend.retrieve.side_effect
+        backend.retrieve.side_effect = without_first_dataset
         edit = {"op": "restore", "version": 1}
         restored = self.edit(edit, version=2).json()
         self.assertEqual(3, restored["version"])
@@ -1046,7 +1041,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(saved, session.state)
         self.assertNotIn("previous_message", self.upstream.calls[-1])
         self.assertNotIn("previous_dataset_ids", self.upstream.calls[-1])
-        del backend.retrieve
+        backend.retrieve.side_effect = original
         backend.plan = {"kind": "refine", "topic": None}
         later = self.turn(query="只要 2021 年", version=3).json()
         self.assertEqual(saved.topic, later["result"]["state"]["topic"])
@@ -3816,16 +3811,16 @@ class TransportTests(unittest.TestCase):
                     {**old, "log_without_question": flag}
                 )
 
-        api = Turn()
-        api.request = SimpleNamespace(
-            headers={"X-Depositar-Overview-Publishers": "1"}
-        )
-        reply = api.response_data(result)
+        headers = {"X-Depositar-Overview-Publishers": "1"}
+        reply = _turn_response_data(result, result.model_dump(), headers)
         self.assertTrue(reply["private"])
         self.assertNotIn("log_without_question", reply)
         self.assertEqual(reply["search"]["api_version"], "1-draft")
-        api.request.headers[TURN_CONTRACT_HEADER] = "34"
-        self.assertEqual(api.response_data(result), result.model_dump())
+        headers[TURN_CONTRACT_HEADER] = "34"
+        self.assertEqual(
+            _turn_response_data(result, result.model_dump(), headers),
+            result.model_dump(),
+        )
 
     def test_current_search_response_passes_the_bff_boundary(self):
         value = self.search_response()
@@ -4223,11 +4218,12 @@ class TransportTests(unittest.TestCase):
             "remarks": "以每月觀測值彙整",
             "resources": [
                 {
+                    "id": "climate-2021",
                     "name": "climate-2021.csv",
                     "description": "",
                     "url": "https://archive.example.test/climate-2021.csv",
                 },
-                {"name": "原始觀測紀錄", "description": ""},
+                {"id": "records", "name": "原始觀測紀錄", "description": ""},
             ],
         }
         bundle = SimpleNamespace(
@@ -4258,7 +4254,7 @@ class TransportTests(unittest.TestCase):
 
         class Worker(LocalBackend):
             def dispatch(self, operation: str, payload: dict[str, Any]):
-                return retrieval_index.search(payload, fixture.settings)
+                return retrieval_index.retrieve(payload, fixture.settings)
 
         class Backend(ConversationFixture):
             async def call(
@@ -4333,7 +4329,10 @@ class TransportTests(unittest.TestCase):
         branches = dict.fromkeys(("lexical", "vector"), documents)
         display = {
             key: {
-                "resources": [{"name": "無連結來源", "description": ""}] * 256,
+                "resources": [
+                    {"id": "file", "name": "無連結來源", "description": ""}
+                ]
+                * 256,
                 "citation": {"author": "𠀀" * 512, "version": "版" * 512},
             }
             for key in documents
@@ -4342,7 +4341,7 @@ class TransportTests(unittest.TestCase):
 
         class Worker(LocalBackend):
             def dispatch(self, operation: str, payload: dict[str, Any]):
-                envelope = retrieval_index.search(payload, fixture.settings)
+                envelope = retrieval_index.retrieve(payload, fixture.settings)
                 envelopes.append(envelope)
                 return envelope
 

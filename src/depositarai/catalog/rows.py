@@ -72,7 +72,8 @@ def _validate_source_and_corpus(
     if (
         not isinstance(corpus, Mapping)
         or set(corpus)
-        - {"extent", "spatial_issues", *(step.field for step in steps.STEPS)}
+        - {"extent", "spatial_issues", "repeated_descriptions"}
+        - {step.field for step in steps.STEPS}
         - _OLD_FIELDS
         != _CORPUS_KEYS
         or not _exact_int(corpus.get("schema_version"), minimum=2, maximum=2)
@@ -291,6 +292,17 @@ def verify_row(
 
     source_id, source_resources = _validate_source_and_corpus(source, corpus)
     _validate_dataset_identity(source_id, corpus, document)
+    if "repeated_descriptions" in corpus:
+        positions = corpus["repeated_descriptions"]
+        if (
+            not isinstance(positions, list)
+            or not positions
+            or not all(
+                _exact_int(item, maximum=corpus["resource_count"] - 1)
+                for item in positions
+            )
+        ):
+            raise BundleError("invalid repeated description positions")
     enrichment = _validated_enrichment(context_row, document)
     files = [entry["index_text"] for entry in enrichment]
     verified_spatial = _validate_extent(source, corpus, verify_membership)

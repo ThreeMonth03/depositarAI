@@ -4,6 +4,7 @@ A test's folder decides which CI job runs it.
 scripts/ci/runner/run-pytest.sh has the list.
 """
 
+import hashlib
 import os
 import runpy
 import tempfile
@@ -62,6 +63,13 @@ OWN = pytest.StashKey[set[pytest.Item]]()
 
 
 def pytest_addoption(parser):
+    parser.addoption(
+        "--shuffle",
+        type=int,
+        metavar="SEED",
+        help="Run tests in seeded order on one worker. Repeat with the "
+        "same seed to reproduce the order.",
+    )
     parser.addoption("--ci-test-suite", help="Report this CI suite's counts.")
     parser.addoption("--ci-worker-budget", help="Share local CI worker slots.")
 
@@ -118,6 +126,10 @@ class PytestWorkerBudget:
 
 
 def pytest_configure(config):
+    if config.getoption("--shuffle") is not None and config.getoption(
+        "numprocesses", default=0
+    ):
+        raise pytest.UsageError("--shuffle needs a single process. Use -n 0.")
     if directory := config.getoption("--ci-worker-budget"):
         from scripts.ci.runner.ci_worker_budget import worker_slot
 
@@ -209,6 +221,23 @@ def pytest_collection_modifyitems(session, config, items):
     if job:
         own = job if job in docker_jobs else None
         config.stash[OWN] = {i for i in items if docker_job(i) == own}
+    if (seed := config.getoption("--shuffle")) is not None:
+        reporter = config.pluginmanager.get_plugin("terminalreporter")
+        if reporter:
+            reporter.write_line(f"Test order: --shuffle={seed}")
+
+        def order(item):
+            # Keep module and class fixtures together. Each name has its own
+            # key so removing tests preserves the order of the survivors.
+            module, _, _ = item.nodeid.partition("::")
+            cls = item.getparent(pytest.Class)
+            group = cls.nodeid if cls else module
+            return tuple(
+                hashlib.sha256(f"{seed}:{name}".encode()).digest()
+                for name in (module, group, item.nodeid)
+            )
+
+        items.sort(key=order)
 
 
 def pytest_collection_finish(session):

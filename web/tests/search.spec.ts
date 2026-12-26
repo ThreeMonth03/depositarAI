@@ -1,12 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
-
-async function ask(page: import("@playwright/test").Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-}
+import { ask } from "./ask";
 
 const latest = (page: import("@playwright/test").Page) =>
   page.locator(".results").last();
@@ -104,6 +99,38 @@ test("composer keeps multiline and composing input until plain Enter", async ({
   expect((await turn).postDataJSON().query).toBe(query);
   await expect(input).toHaveValue("");
   await expect(page.getByRole("heading", { name: "搜尋結果" })).toBeFocused();
+});
+
+test("Zhuyin confirmation after compositionend leaves Enter for the next key", async ({
+  page,
+}) => {
+  const queries: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/turn")
+      queries.push(request.postDataJSON().query);
+  });
+  await page.goto("/?lang=zh-TW");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  const send = page.getByRole("button", { name: "送出搜尋" });
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveAttribute("enterkeyhint", "search");
+  await input.focus();
+  await input.dispatchEvent("compositionstart");
+  await input.fill("臺");
+  await expect(send).toBeEnabled();
+  await input.dispatchEvent("compositionend", { data: "臺" });
+  await input.dispatchEvent("keydown", {
+    key: "Enter",
+    isComposing: false,
+    keyCode: 229,
+  });
+  await expect(input).toHaveValue("臺");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  await input.fill("臺北河川");
+  expect(queries).toEqual([]);
+  await input.press("Enter");
+  await expect(page.locator(".message.assistant")).toHaveCount(1);
+  expect(queries).toEqual(["臺北河川"]);
 });
 
 test("offers a keyboard-accessible search after a first off-topic refusal", async ({
@@ -371,6 +398,26 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
       .toBeGreaterThanOrEqual(15);
     await expect(live).toHaveText("正在處理你的搜尋");
     expect(await updates.jsonValue()).toEqual(["正在處理你的搜尋"]);
+    const hint = page.locator(".search-progress [aria-live='polite']");
+    const hints = await hint.evaluateHandle((region) => {
+      const spoken: string[] = [];
+      new MutationObserver(() => {
+        if (region.textContent) spoken.push(region.textContent);
+      }).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      return spoken;
+    });
+    await page.clock.fastForward(4_000);
+    await expect(hint).toBeEmpty();
+    await page.clock.fastForward(1_000);
+    const message = "你可以停止等待，問題會保留下來。";
+    await expect(hint).toHaveText(message);
+    await page.clock.fastForward(5_000);
+    expect(await hints.jsonValue()).toEqual([message]);
+    expect(await updates.jsonValue()).toEqual(["正在處理你的搜尋"]);
     await expect(page.locator(".results")).toHaveCount(0);
     await expect(progress).not.toContainText(/完成|排序中/);
     await page.screenshot({ path: "test-results/waiting.png", fullPage: true });
@@ -548,7 +595,9 @@ test("expired session demands a new search, never silently loses conditions", as
       body: '{"error":{"code":"session_expired"}}',
     }),
   );
-  await ask(page, "氣候").catch(() => {});
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await expect(page.locator(".search-progress")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
@@ -621,6 +670,9 @@ test("waived time and a dismissible place exclusion explain the search", async (
     name: "清除未套用提示：排除台北市",
   });
   await expect(remove).toBeVisible();
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "未套用：排除台北市。",
+  );
   await expect(latest(page).getByText("未套用：排除台北市")).toBeVisible();
   await expect(page.locator(".calendar-note").last()).toContainText(
     "結果可能包含這些地區",

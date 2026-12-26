@@ -161,10 +161,10 @@ export const results = {
         that manage references, such as Zotero.
       </p>
       <p>
-        To send a search to somebody, select “Copy link” below your first
-        question. Whoever opens the link finds the question in the search box,
-        and the search starts when they send it. The link leaves out your later
-        questions and filters, and their results may differ from yours.
+        “Copy link” shares your first question. “Copy current search” turns your
+        topic and filters into a new question. Check it before copying. The page
+        names any filters it leaves out. Whoever opens the link can edit the
+        question before sending it. Their results may differ.
       </p>
     </>
   ),

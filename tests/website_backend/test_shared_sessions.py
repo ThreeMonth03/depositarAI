@@ -23,7 +23,7 @@ from redis.exceptions import (
     TimeoutError as RedisTimeoutError,
 )
 
-from depositarai.api.conversation.app import Turn
+from depositarai.api.conversation.app import _turn_response_data
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -43,14 +43,14 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from depositarai.api.shared.admission import FairQueue
+from depositarai.api.shared.admission import FairQueue, Slots
 from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions, sessions
-from depositarai.website_backend.app import create_app
+from depositarai.website_backend.app import _observe_website_turn, create_app
 from depositarai.website_backend.public_models import PublicSearch
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import (
@@ -73,7 +73,7 @@ from depositarai.website_backend.sessions import (
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.stores import capture_store, session_store
 from depositarai.website_backend.trace import SearchTrace
-from depositarai.website_backend.turn import admitted_overview
+from depositarai.website_backend.turn import queue_overview
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
 from tests.support import dataset_fixtures
@@ -86,6 +86,124 @@ from tests.support.web_support import (
     plain_search,
 )
 from tests.trace.fixtures import NOTICE_VERSION
+
+
+def full_search_reply():
+    card = _card(dataset_fixtures.result(1, 1.0), 1)
+    identifier = "11111111-1111-4111-8111-111111111111"
+    context = {
+        "resource_id": identifier,
+        "name": "water.csv",
+        "format": "CSV",
+        "url": card["url"] + "/resource/" + identifier,
+        "columns": ["station", "date"],
+        "excerpt": "",
+        "csv_layout": {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 1,
+            "column_count": 2,
+            "positions": [1, 2],
+            "certain": True,
+        },
+        "matching_columns": [0],
+        "one_row": "One row per station.",
+    }
+    card["resource_context"] = [context]
+    card.update(
+        condition_status="match",
+        condition_parts={"formats": "match", "time": "match"},
+        file_access="available",
+        time_relation="covers",
+        coverage_counties=["10002"],
+        coverage_source="files",
+        notes=[{"condition": "file_access", "value": "available"}],
+        language=["eng"],
+        inferred_language="eng",
+        citation={"author": "Example", "version": "2", "doi": "10.1234/test"},
+        matched_resources=[
+            {
+                "name": context["name"],
+                "url": context["url"],
+                "format": "CSV",
+            }
+        ],
+        presentation={
+            "file_descriptions": [
+                {"name": "water.csv", "text": "Water levels"},
+                {"name": "depth.csv", "text": "Depth readings"},
+            ],
+            "filename_years": [2020],
+            "missing_links": ["missing.csv"],
+            "duplicate_key": "a" * 64,
+            "process_step": "Measured daily",
+        },
+    )
+    group = {
+        "formats": {"include": ["CSV"]},
+        "time": {"start": "2022", "end": "2022"},
+    }
+    return TurnResponse.model_validate(
+        {
+            "status": "ok",
+            "message": "Example",
+            "state": {"topic": "氣候", **group},
+            "revision": "b" * 40,
+            "plan": SEARCH_PLAN,
+            "comparison_visible_count": 1,
+            "retrieval_text": {"query": "氣候"},
+            "ranking_query": "climate",
+            "log_without_question": True,
+            "notices": ["Example notice"],
+            "followup_notice": "Example follow-up",
+            "search": {
+                **plain_search().model_dump(),
+                "cards": [card],
+                "parsed_conditions": group,
+                "applied_conditions": group,
+                "filter_scope": "index_prefilter",
+                "facets": {"language": [{"value": "eng", "count": 1}]},
+                "filter_suggestions": [
+                    {"group": "formats_include", "count": 6}
+                ],
+                "candidate_count": 1,
+            },
+        }
+    )
+
+
+def previous_turn():
+    reply = full_search_reply()
+    current = PublicSearch.model_validate(reply.model_dump()["search"])
+    search = current.model_dump(mode="json")
+    card = search["cards"][0]
+    # A new optional field requires a value in this fixture.
+    assert set(search) == PublicSearch.model_fields.keys() - {"data_version"}
+    assert set(card) == type(current.cards[0]).model_fields.keys()
+    assert (
+        set(card["resource_context"][0])
+        == type(current.cards[0].resource_context[0]).model_fields.keys()
+    )
+    assert set(card["presentation"]) == (
+        type(current.cards[0].presentation).model_fields.keys() - {"summary"}
+    )
+    data = _turn_response_data(
+        reply, reply.model_dump(), {TURN_CONTRACT_HEADER: "35"}
+    )
+    public = browser_turn(
+        {
+            "version": 1,
+            "result": data,
+            "context_used": {
+                "reference_date": "2026-01-01",
+                "timezone": "Asia/Taipei",
+            },
+        },
+        SETTINGS.key_file,
+    )
+    # The website may ignore new fields that the older API reader rejects.
+    assert data["search"]["cards"] == public["result"]["search"]["cards"]
+    return public
 
 
 class SessionSchemaTests(unittest.TestCase):
@@ -103,9 +221,9 @@ class SessionSchemaTests(unittest.TestCase):
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
             (
-                35,
-                "cc4ea494858ffbd755d80a6a89c543ef"
-                "50607e1d6f716049e860a64c0eeb570c",
+                36,
+                "52e6183e97a2a2b2afb5888dfa65df55"
+                "f09eda785939348526238235382adea3",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -133,15 +251,13 @@ class SessionSchemaTests(unittest.TestCase):
                 },
             }
         )
-        api = Turn()
-        api.request = SimpleNamespace(headers={TURN_CONTRACT_HEADER: "34"})
-        self.assertNotIn(
-            "filter_suggestions", api.response_data(reply)["search"]
-        )
-        api.request.headers[TURN_CONTRACT_HEADER] = str(
-            CONVERSATION_CONTRACT_VERSION
-        )
-        search = api.response_data(reply)["search"]
+        headers = {TURN_CONTRACT_HEADER: "34"}
+        old = _turn_response_data(reply, reply.model_dump(), headers)
+        self.assertNotIn("filter_suggestions", old["search"])
+        headers[TURN_CONTRACT_HEADER] = str(CONVERSATION_CONTRACT_VERSION)
+        search = _turn_response_data(reply, reply.model_dump(), headers)[
+            "search"
+        ]
         public = PublicSearch.model_validate(search).model_dump()
         self.assertEqual([suggestion], public["filter_suggestions"])
         for invalid in (
@@ -157,6 +273,24 @@ class SessionSchemaTests(unittest.TestCase):
                         "search": {**search, "filter_suggestions": invalid},
                     }
                 )
+
+    def test_csv_fields_follow_the_turn_contract(self):
+        reply = full_search_reply()
+        context = reply.model_dump()["search"]["cards"][0]["resource_context"][
+            0
+        ]
+        data = _turn_response_data(
+            reply,
+            reply.model_dump(),
+            {TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION)},
+        )
+        public = PublicSearch.model_validate(data["search"]).model_dump()
+        self.assertEqual(public["cards"][0]["resource_context"][0], context)
+        search = previous_turn()["result"]["search"]
+        old = search["cards"][0]["resource_context"][0]
+        self.assertNotIn("csv_layout", old)
+        self.assertNotIn("one_row", old)
+        self.assertEqual(old["columns"], context["columns"])
 
     def test_the_size_limit_counts_bytes(self):
         session = Session(1, message="水" * 512)
@@ -299,9 +433,144 @@ class SessionSchemaTests(unittest.TestCase):
                 )
 
 
+class ClaimTests(unittest.IsolatedAsyncioTestCase):
+    """Pause the real turn at the Redis command boundary."""
+
+    def setUp(self):
+        self.store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(self.store.close)
+        self.raw = _encode(Session(0), shared=True)
+        self.claim = None
+        self.released = []
+        self.releasing = asyncio.Event()
+        self.resume_release = asyncio.Event()
+        self.resume_release.set()
+        self.store._script = self.script
+        self.store._call = mock.AsyncMock(side_effect=lambda *_: self.raw)
+        self.trace_sink = mock.Mock()
+        self.trace = SearchTrace(SETTINGS, self.trace_sink)
+        self.events = mock.Mock()
+        self.slots = Slots(2)
+
+    async def script(self, script, keys, *args):
+        if script == redis_sessions._READ_TURN:
+            return [self.raw, self.claim, None, 999999]
+        if script == redis_sessions._CLAIM:
+            if self.claim:
+                return 2
+            self.claim = args[1]
+            return [0, 999999]
+        if script == redis_sessions._UPDATE:
+            if self.claim != args[2]:
+                return -1
+            self.raw = args[1]
+            return 1
+        self.assertEqual(script, redis_sessions._RELEASE)
+        self.releasing.set()
+        await self.resume_release.wait()
+        self.released.append(args[0])
+        if self.claim == args[0]:
+            self.claim = None
+        return None
+
+    async def turn(self, upstream, name):
+        request = SimpleNamespace(
+            data={"query": "水質", "version": 0},
+            headers=httpx.Headers({"Authorization": "Bearer " + "a" * 43}),
+            scope={
+                "state": {
+                    "owner": None,
+                    "request_id": name,
+                    "access": SimpleNamespace(network=None),
+                }
+            },
+        )
+        return await _observe_website_turn(
+            request,
+            upstream,
+            self.store,
+            self.store,
+            self.slots,
+            self.trace,
+            "b" * 40,
+            self.events,
+        )
+
+    async def test_only_the_winner_commits_a_search_after_lease_loss(self):
+        first, second = Upstream(), Upstream()
+        first.resume.clear()
+        second.resume.clear()
+        old = asyncio.create_task(self.turn(first, "old"))
+        await first.entered.wait()
+        self.claim = None  # The lease expired.
+        new = asyncio.create_task(self.turn(second, "new"))
+        await second.entered.wait()
+        first.resume.set()
+        self.assertEqual(409, (await old).status_code)
+        second.resume.set()
+        self.assertEqual(200, (await new).status_code)
+        self.trace_sink.enqueue.assert_not_called()
+        lost, saved = [
+            call.args[0].fields(False)
+            for call in self.events.submit.call_args_list
+        ]
+        self.assertEqual(409, lost["http_status"])
+        self.assertEqual("session_changed", lost["reason"])
+        self.assertIsNone(lost["turn_version"])
+        self.assertFalse(lost["has_search"])
+        self.assertEqual(1, saved["turn_version"])
+        self.assertTrue(saved["has_search"])
+
+    async def cancel_during_release(self, *, replace_claim):
+        upstream = Upstream()
+        upstream.resume.clear()
+        self.resume_release.clear()
+        task = asyncio.create_task(self.turn(upstream, "old"))
+        await upstream.entered.wait()
+        original = self.claim
+        task.cancel()
+        await self.releasing.wait()
+        if replace_claim:
+            self.claim = "newer"
+        task.cancel()
+        await asyncio.sleep(0)
+        self.resume_release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual([original], self.released)
+
+    async def test_failed_release_preserves_cancellation(self):
+        self.resume_release.clear()
+
+        async def fail(*args):
+            await self.script(*args)
+            raise SessionError(503, "store_unavailable")
+
+        self.store._script = fail
+        task = asyncio.create_task(
+            self.store._release_claim("key", "claim", "", 1)
+        )
+        await self.releasing.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        self.resume_release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(self.released, ["claim"])
+
+    async def test_cancellation_during_release_allows_another_turn(self):
+        await self.cancel_during_release(replace_claim=False)
+        response = await self.turn(Upstream(), "next")
+        self.assertEqual(200, response.status_code)
+
+    async def test_cancelled_release_cannot_free_a_new_claim(self):
+        await self.cancel_during_release(replace_claim=True)
+        self.assertEqual("newer", self.claim)
+
+
 class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_open_search_and_pending_overview_survive_an_update(self):
-        # cf8e37da, admitted_turn and _record_turn with the fixture Upstream.
+        # Exercise the turn and _record_turn with the fixture Upstream.
         # Keep the Redis session and the actual compressed _save_snapshot
         # argument together. Only the Redis transport is replaced here.
         path = Path(__file__).with_name("fixtures") / "previous_search.json"
@@ -344,7 +613,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.state, session.saved_search(1).state)
         # A rollback reads the same fields, including the unspent request.
         self.assertEqual(saved["session"], json.loads(_encode(session)))
-        reply = await admitted_overview(
+        reply = await queue_overview(
             session, 1, upstream, FairQueue(), mock.Mock(), mock.Mock()
         )
         self.assertEqual(200, reply.status_code)

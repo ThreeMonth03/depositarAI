@@ -2,6 +2,9 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { boxKey } from "../src/map-area";
+import { privateAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
+import { conditions, fixture, reply, results } from "./english-fixture";
 
 test("a box must still have an area after rounding for the search", () => {
   expect(boxKey([120, 22, 120.00000001, 23])).toBeUndefined();
@@ -144,6 +147,9 @@ for (const state of ["complete", "interactive"])
     await expect(panel(page).locator(".map-load-status")).toHaveText(
       "地圖無法載入。仍可選縣市或輸入座標。",
     );
+    await expect(
+      panel(page).getByRole("button", { name: "使用目前顯示的範圍" }),
+    ).toBeDisabled();
     await expect(card).toBeVisible();
     await panel(page).getByLabel("縣市").selectOption({ label: "臺北市" });
     await apply(page).click();
@@ -152,6 +158,183 @@ for (const state of ["complete", "interactive"])
     ).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+test("the keyboard can preview the visible area and hear the counts", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  await query(page, "地圖土壤樣本");
+  await area(page).press("Enter");
+  const visible = panel(page).getByRole("button", {
+    name: "使用目前顯示的範圍",
+  });
+  await expect(visible).toBeEnabled();
+  await panel(page)
+    .getByRole("button", { name: "世界", exact: true })
+    .press("Enter");
+  await visible.press("Enter");
+  await expect(panel(page).getByRole("alert")).toHaveText(
+    "目前顯示的範圍太大，每邊最長 10°。請放大地圖再試一次。",
+  );
+  await expect(visible).toBeFocused();
+  await expect(apply(page)).toBeDisabled();
+  await panel(page)
+    .getByRole("button", { name: "臺灣", exact: true })
+    .press("Enter");
+  await map(page).press("+");
+  await map(page).press("ArrowRight");
+  await visible.press("Enter");
+  await expect(visible).toBeFocused();
+  const status = panel(page).getByRole("status");
+  for (const name of ["西界經度", "南界緯度", "東界經度", "北界緯度"])
+    await expect(status).toContainText(name);
+  await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  await expect(map(page).locator(".map-selection")).toBeVisible();
+  const request = page.waitForRequest("**/api/turn");
+  await apply(page).press("Enter");
+  expect((await request).postDataJSON()).toMatchObject({
+    edit: {
+      op: "add",
+      value: { group: "place", area: expect.stringMatching(/^bbox:/) },
+    },
+  });
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "框選範圍內 1 筆 · 無法確認 1 筆",
+  );
+});
+
+test("preview removing and restoring the same box before each search", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  await query(page, "地圖土壤樣本");
+  await area(page).click();
+  for (const [name, value] of Object.entries({
+    西界經度: "139.5",
+    南界緯度: "35.5",
+    東界經度: "140",
+    北界緯度: "36",
+  }))
+    await panel(page).getByRole("spinbutton", { name }).fill(value);
+  await panel(page).getByRole("button", { name: "預覽座標" }).click();
+  await apply(page).click();
+  await expect(latest(page).getByText(/框選範圍內/)).toBeVisible();
+  const requests: unknown[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/turn")
+      requests.push(request.postDataJSON());
+  });
+  await area(page).click();
+  const clear = panel(page).getByRole("button", {
+    name: "搜尋時不限制這個範圍",
+  });
+  const west = panel(page).getByRole("spinbutton", { name: "西界經度" });
+  await clear.press("Enter");
+  await west.fill("139");
+  await expect(apply(page)).toBeDisabled();
+  await clear.press("Enter");
+  await expect(apply(page)).toBeEnabled();
+  await expect(panel(page).getByRole("status")).toContainText(
+    "搜尋時不限制這個範圍",
+  );
+  await expect(map(page).locator(".map-selection")).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await apply(page).click();
+  await expect(
+    latest(page).getByRole("link", { name: "臺北土壤樣本" }),
+  ).toBeVisible();
+  await expect(page.locator(".message.user").last()).toContainText(
+    "移除條件：地圖框選",
+  );
+  expect(requests[0]).toMatchObject({
+    edit: { op: "remove", id: expect.any(String) },
+  });
+  await area(page).click();
+  const restore = panel(page).getByRole("button", { name: "恢復範圍" });
+  await restore.press("Enter");
+  await expect(west).toBeFocused();
+  await west.fill("139");
+  await expect(apply(page)).toBeDisabled();
+  await restore.press("Enter");
+  await expect(west).toBeFocused();
+  await expect(apply(page)).toBeEnabled();
+  await expect(panel(page).getByRole("status")).toContainText("西界經度 139.5");
+  await expect(map(page).locator(".map-selection")).toBeVisible();
+  expect(requests).toHaveLength(1);
+  await apply(page).click();
+  await expect(latest(page).getByText(/框選範圍內/)).toBeVisible();
+  expect(requests[1]).toMatchObject({
+    edit: {
+      op: "add",
+      value: { group: "place", area: boxKey([139.5, 35.5, 140, 36]) },
+    },
+  });
+});
+
+test("clear focuses coordinates without a county list", async ({ page }) => {
+  const place = boxKey([120, 23, 121, 24])!;
+  await fixture(page, (route) =>
+    reply(
+      route,
+      results({
+        applied_conditions: { ...conditions, place },
+      }),
+    ),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...privateAccess,
+        site: {
+          address: "https://example.test",
+          name: { zh: "資料", en: "Data" },
+          title: "Search",
+        },
+      },
+    }),
+  );
+  await page.goto("/?lang=zh-TW");
+  await query(page, "雨量");
+  await showFilters(page);
+  await area(page).click();
+  await expect(panel(page).getByRole("combobox")).toHaveCount(0);
+  await panel(page)
+    .getByRole("button", { name: "搜尋時不限制這個範圍" })
+    .press("Enter");
+  await expect(
+    panel(page).getByRole("spinbutton", { name: "西界經度" }),
+  ).toBeFocused();
+});
+
+test("one card shades its counties beneath the search outline locally", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  await query(page, "北部的地圖土壤樣本");
+  const card = latest(page)
+    .getByRole("article")
+    .filter({ hasText: "臺北土壤樣本" });
+  const show = card.getByText("顯示涵蓋範圍", { exact: true });
+  await expect(show).toBeVisible();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/turn")
+      requests.push(request.url());
+  });
+  await show.press("Enter");
+  await expect(card.getByText("涵蓋的縣市 · 臺北市")).toBeVisible();
+  await expect(card.locator(".map-coverage")).toHaveCount(1);
+  await expect(card.locator(".map-selection").first()).toBeVisible();
+  await show.press("Enter");
+  await expect(card.locator(".map-canvas")).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
 
 test("drawing applies to the current result and keeps the two result groups", async ({
   page,
@@ -221,6 +404,7 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(unknown).toBeHidden();
   await latest(page).getByText("查看其他 1 筆可能相關的結果").press("Enter");
   await expect(unknown).toBeVisible();
+  await searchEnded(page);
   await query(page, "請繼續搜尋");
   await expect(
     latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),

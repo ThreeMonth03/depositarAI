@@ -1,6 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { comparisonDescription, comparisonRows } from "../src/comparison-rows";
+import en from "../src/locale-en";
+import zhTW from "../src/locale-zh-tw";
 import { privateAccess } from "./access-fixture";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
@@ -32,6 +35,50 @@ const labels = {
 };
 
 type Language = keyof typeof labels;
+
+test("a field can differ between two cards and be missing on a third", () => {
+  const cards = sampleCards(3);
+  delete cards[2].file_count;
+  for (const catalog of [en, zhTW]) {
+    const m = catalog("Example", "Example");
+    const rows = comparisonRows(cards, m);
+    const files = rows.find(({ label }) => label === m.resultFiles);
+    expect(files).toMatchObject({ incomplete: true, different: true });
+    const description = comparisonDescription(rows, m);
+    expect(description.split(m.resultFiles)).toHaveLength(3);
+    expect(
+      comparisonDescription(comparisonRows([cards[0], cards[0]], m), m),
+    ).toContain(m.comparison.incomplete(m.areaFilter).split(m.areaFilter)[0]);
+  }
+});
+
+for (const [language, description] of [
+  [
+    "en",
+    "Different: Dataset files, Language. Missing information: Licence, Area, Record updated.",
+  ],
+  ["zh-TW", "不同：資料檔案、語言。資料不全：授權、地區、目錄中的更新日期。"],
+] as const) {
+  test(`distinguishes differences from missing facts (${language})`, async ({
+    page,
+  }) => {
+    await fixture(page, (route) => reply(route, results()));
+    await page.goto(`/?lang=${language}`);
+    const input = page.getByRole("textbox", { name: labels[language].input });
+    await input.fill("River water quality");
+    await input.press("Enter");
+    const choices = page.locator(".compare-choice input");
+    await choices.first().press("Space");
+    await choices.nth(1).press("Space");
+    await page
+      .getByRole("button", { name: labels[language].view })
+      .last()
+      .press("Enter");
+    await expect(page.getByRole("dialog")).toHaveAccessibleDescription(
+      description,
+    );
+  });
+}
 
 async function showCards(page: Page, language: Language) {
   const cards = sampleCards(5);

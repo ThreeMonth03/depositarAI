@@ -6,6 +6,7 @@ import {
   licenceText,
   noteText,
 } from "./card-facts";
+import { columnPreview } from "./csv";
 import type { Messages } from "./locale-zh-tw";
 import { byCodeUnit, coverageLabel } from "./result-conditions";
 
@@ -34,10 +35,13 @@ function files(card: Card, m: Messages) {
 
 function csvPreview(card: Card, m: Messages) {
   return card.resource_context
-    .filter(({ format, columns }) => format === "CSV" && columns.length > 0)
-    .map(({ name, columns }) =>
-      [name.trim(), columns.join(m.listSeparator)].filter(Boolean).join("\n"),
-    )
+    .filter((file) => file.format === "CSV")
+    .map((file) => {
+      const { count, names } = columnPreview(file, m);
+      return [file.name.trim(), count, names.join(m.listSeparator)]
+        .filter(Boolean)
+        .join("\n");
+    })
     .join("\n\n");
 }
 
@@ -73,11 +77,40 @@ export function comparisonRows(cards: Card[], m: Messages) {
     fields.push([m.csvExcerpt, (card) => csvPreview(card, m)]);
 
   const rows = fields.map(([label, read]) => {
-    const values = cards.map(
-      (card) => read(card)?.trim() || comparison.unknown,
-    );
+    const cells = cards.map((card) => read(card)?.trim());
+    const known = cells.filter(Boolean);
+    const values = cells.map((value) => value || comparison.unknown);
     const same = values.every((value) => value === values[0]);
-    return { label, values, same };
+    return {
+      label,
+      values,
+      same,
+      incomplete: known.length < cells.length,
+      different: new Set(known).size > 1,
+    };
   });
   return rows.sort((a, b) => Number(a.same) - Number(b.same));
+}
+
+export function comparisonDescription(
+  rows: ReturnType<typeof comparisonRows>,
+  m: Messages,
+) {
+  const { comparison, listSeparator } = m;
+  const different: string[] = [];
+  const incomplete: string[] = [];
+  for (const row of rows) {
+    if (row.incomplete) incomplete.push(row.label);
+    if (row.different) different.push(row.label);
+  }
+  return (
+    [
+      different.length && comparison.different(different.join(listSeparator)),
+      incomplete.length &&
+        comparison.incomplete(incomplete.join(listSeparator)),
+    ]
+      .filter(Boolean)
+      .join("")
+      .trim() || comparison.allSame
+  );
 }

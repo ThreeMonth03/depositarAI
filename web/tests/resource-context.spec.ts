@@ -1,13 +1,16 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import type { ResourceContext, ResourceLink } from "../src/api/endpoints";
+import type { Card, ResourceContext, ResourceLink } from "../src/api/endpoints";
 import { decodeReply } from "../src/api/turn";
+import { comparisonRows } from "../src/comparison-rows";
+import { importExamples, rowMeaning } from "../src/csv";
 import type {
   PublicFileQuote,
   PublicSession,
   PublicVersionResource,
 } from "../src/generated/public-types";
+import en from "../src/locale-en";
 import { privateAccess } from "./access-fixture";
 import { results, sampleCards } from "./english-fixture";
 
@@ -54,11 +57,35 @@ test("card facts survive public validation with or without the new fields", () =
     resource_context: [{ ...csv, matching_columns: [0, 2] }],
   };
   expect(read(facts)).toMatchObject(facts);
+  const file = { name: "readings.csv", text: "河口逐日鹽度" };
+  const presentation = { file_descriptions: [file] };
+  expect(read({ presentation }).presentation).toEqual(presentation);
   for (const fields of [
+    { presentation: { file_descriptions: [file, file, file] } },
+    { presentation: { file_descriptions: [{ ...file, name: "" }] } },
     { file_access: "unknown" },
     { time_relation: "unknown" },
     { presentation: { process_step: "" } },
     { presentation: { process_step: "字".repeat(321) } },
+    ...[
+      [1, 2],
+      [1, 1, 3],
+      [1, 3, 41],
+    ].map((positions) => ({
+      resource_context: [
+        {
+          ...csv,
+          csv_layout: {
+            encoding: "utf-8",
+            separator: ",",
+            header_line: 1,
+            column_count: 40,
+            positions,
+            certain: true,
+          },
+        },
+      ],
+    })),
     ...[[], [-1], [1, 1], [2, 1], [3], [0, 1, 2, 3], [0.5]].map(
       (matching_columns) => ({
         resource_context: [{ ...csv, matching_columns }],
@@ -68,12 +95,120 @@ test("card facts survive public validation with or without the new fields", () =
     expect(() => read(fields)).toThrow("invalid_turn_response");
 });
 
+test("comparison shows physical gaps and old files give only the name count", () => {
+  const cards = sampleCards(2);
+  const layout = {
+    encoding: "utf-8" as const,
+    separator: ";" as const,
+    header_line: 4,
+    column_count: 40,
+    positions: [1, 39, 40],
+    certain: true,
+  };
+  cards[0].resource_context = [{ ...csv, csv_layout: layout }];
+  cards[1].resource_context = [csv];
+  const m = en("", "");
+  const row = comparisonRows(cards, m).find(
+    ({ label }) => label === m.csvExcerpt,
+  );
+  expect(row?.values[0]).toContain("40 columns");
+  expect(row?.values[0]).toContain("採樣日期, …, 測站");
+  expect(row?.values[1]).toContain("3 names shown");
+  expect(row?.values[1]).not.toContain("40 columns");
+});
+
+test("local examples skip physical lines and preserve codes as text", () => {
+  const layout = {
+    encoding: "utf-8-sig" as const,
+    separator: "\t" as const,
+    header_line: 4,
+    column_count: 3,
+    positions: [1, 2, 3],
+    certain: true,
+  };
+  const examples = importExamples(layout);
+  expect(examples?.python).toContain("range(3)");
+  expect(examples?.python).toContain('delimiter="\\t"');
+  expect(examples?.python).toContain("csv.reader");
+  expect(examples?.r).toContain("skip=3");
+  expect(examples?.r).toContain('colClasses="character", na.strings=NULL');
+  expect(importExamples({ ...layout, certain: false })).toBeUndefined();
+  expect(importExamples({ ...layout, encoding: "cp950" })).toBeUndefined();
+});
+
+test("row evidence is suppressed only for the same displayed file", () => {
+  if (csv.format !== "CSV") throw new Error("Expected a CSV");
+  const one_row = "One row per station.";
+  const file = { ...csv, one_row };
+  const description = { name: file.name, text: "Water data. " + one_row };
+  const m = en("Example", "Example");
+  expect(rowMeaning(file, [description], m)).toBe("");
+  expect(rowMeaning(file, [{ ...description, name: "other.csv" }], m)).toBe(
+    m.oneRow(one_row),
+  );
+  expect(rowMeaning(file, [{ ...description, text: "Water data." }], m)).toBe(
+    m.oneRow(one_row),
+  );
+  expect(rowMeaning(csv, [description], m)).toBe("");
+});
+
+test("opening a CSV offers local text imports only for a checked layout", async ({
+  page,
+}) => {
+  const layout = {
+    encoding: "utf-8-sig" as const,
+    separator: ";" as const,
+    header_line: 4,
+    column_count: 40,
+    positions: [1, 39, 40],
+    certain: true,
+  };
+  await mockSearch(page, [
+    { ...csv, csv_layout: layout, one_row: "每列代表一筆觀測。" },
+    {
+      ...csv,
+      resource_id: pdf.resource_id,
+      url: pdf.url,
+      csv_layout: { ...layout, certain: false },
+    },
+  ]);
+  await ask(page);
+  const files = page.locator(".resource-contexts");
+  await expect(files.getByText("每列代表一筆觀測。")).toBeVisible();
+  await expect(files.getByText("開啟這個檔案")).toHaveCount(1);
+  await files.getByText("開啟這個檔案").click();
+  await expect(files).toContainText("第 4 行");
+  await expect(files.locator("pre").first()).toContainText("csv.reader");
+  await expect(files.locator("pre").last()).toContainText("colClasses");
+  await files.getByText("CSV 欄位（節錄）").first().click();
+  await expect(files.locator(".resource-columns").first()).toContainText("…");
+});
+
+test("a row sentence already shown in a file description appears once", async ({
+  page,
+}) => {
+  const one_row = "每列代表一筆觀測。";
+  await mockSearch(
+    page,
+    [{ ...csv, one_row }],
+    undefined,
+    undefined,
+    undefined,
+    {
+      file_descriptions: [{ name: csv.name, text: "逐日水質。" + one_row }],
+    },
+  );
+  await ask(page);
+  await expect(page.getByText(one_row)).toHaveCount(1);
+});
+
 async function mockSearch(
   page: Page,
   context: unknown,
   versionResource?: PublicVersionResource,
   resource?: ResourceLink,
   quotes?: PublicFileQuote[],
+  presentation?: Card["presentation"],
 ) {
   await page.route("**/api/**", (route) => {
     const request = route.request();
@@ -124,6 +259,7 @@ async function mockSearch(
                     },
                     condition_status: "unknown",
                     condition_parts: {},
+                    presentation,
                     matched_resources: resource ? [resource] : undefined,
                     ...(context === undefined
                       ? {}

@@ -100,9 +100,9 @@ def run(operation: str, payload: Mapping[str, Any], settings: Settings):
     if operation == "scope":
         return _scope(payload, settings)
     if operation == "retrieve":
-        from .retrieval.index import search
+        from .retrieval.index import retrieve
 
-        return search(payload, settings)
+        return retrieve(payload, settings)
     if operation == "ready":
         with setup_errors.noted("not ready"):
             return _ready(settings)
@@ -209,12 +209,12 @@ def _check_model(role: str, name: str, digest: str):
 
 def _ready(settings: Settings):
     """Check required catalog and models before optional reranker health."""
-    from .retrieval.index import search
+    from .retrieval.index import retrieve
 
     bundle = sealed_bundle(settings)
     # Both requests use the same query-only index and catalog authority.
     for conditions in ({}, {"time": {"start": "2025", "end": "2025"}}):
-        report = search(
+        report = retrieve(
             {
                 "query": "氣候",
                 "top_k": 1,

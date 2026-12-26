@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { searchEnded } from "./ask";
 import {
   fixture,
   reply,
@@ -76,6 +77,7 @@ test("a later search cannot mark an earlier result", async ({ page }) => {
   await search(page, "River");
   const marks = page.locator(".card-title mark");
   await expect(marks).toHaveText(["River"]);
+  await searchEnded(page);
   await search(page, "rainfall");
   await expect(marks).toHaveText(["River", "rainfall"]);
 });

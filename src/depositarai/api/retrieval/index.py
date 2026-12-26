@@ -33,7 +33,6 @@ from depositarai.api.shared.stages import RankedHit, current_trace
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
-from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.index_name import (
     scoped_query_user,
@@ -59,14 +58,19 @@ from depositarai.conditions.query import (
 )
 from depositarai.private_files import is_private_file
 from depositarai.secrets import read_secret
-from depositarai.serialization import strict_json
+from depositarai.serialization import mutable_json, strict_json
 from depositarai.transport.http import (
     HTTPRequest,
     HTTPTransport,
     UrllibTransport,
 )
 
-from .metadata import card_coverage, card_licence, card_presentation
+from .metadata import (
+    add_row_descriptions,
+    card_coverage,
+    card_licence,
+    card_presentation,
+)
 from .query import (
     catalog_filter,
     drawn_area,
@@ -430,11 +434,13 @@ def inspect_target(
 ):
     """Check the same sealed metadata even for a prefiltered dataset."""
     trace = current_trace.get()
-    if trace is not None and (key := trace.target) is not None:
-        trace.terms = queries
-        trace.filters = conditions
-        trace.withdrawn = key in withdrawn
-        trace.parts = condition_parts(
+    explanation = trace.explanation if trace else None
+    if explanation is not None:
+        key = explanation.dataset_id
+        explanation.terms = queries
+        explanation.filters = conditions
+        explanation.withdrawn = key in withdrawn
+        explanation.parts = condition_parts(
             key, bundle.condition_metadata[key], conditions, area_ids
         )
 
@@ -504,7 +510,7 @@ def validate_hits(
             or source.get("url") != document["url"]
             or source.get("depositar_document_sha256")
             != document["depositar_document_sha256"]
-            or context != _json_wire_copy(document["resource_context"])
+            or context != mutable_json(document["resource_context"])
             or source.get(filters.FIELD) != expected
             or any(
                 source.get(k) != list(document[k])
@@ -668,15 +674,30 @@ def _result_rows(
     branches: Mapping[str, Sequence[str]],
     documents: Mapping[str, Mapping[str, Any]],
     conditions: Mapping[str, Mapping[str, Any]],
-    display_metadata: Mapping[str, Mapping[str, Any]],
+    topic: str,
+    wanted_formats: set[str],
 ):
+    if not fused:
+        return
+    display_metadata = catalog_display_metadata(
+        settings.bundle_path, settings.manifest_sha256
+    )
     for hit in fused:
         document = documents[hit.id]
-        row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
+        row = {k: mutable_json(document[k]) for k in METADATA_FIELDS}
         metadata = conditions[hit.id]
         coverage = card_coverage(metadata)
+        contexts = mutable_json(document["resource_context"])
         if display := display_metadata.get(hit.id):
-            if presentation := card_presentation(document, display, coverage):
+            add_row_descriptions(contexts, display["resources"])
+            if presentation := card_presentation(
+                document,
+                display,
+                coverage,
+                topic=topic,
+                wanted_formats=wanted_formats,
+                evidence=metadata.get("resource_evidence", ()),
+            ):
                 row["presentation"] = presentation
             if citation := card_citation(settings, hit.id, display):
                 row["citation"] = citation
@@ -685,7 +706,7 @@ def _result_rows(
         row.update(
             licence=card_licence(document, metadata),
             language=list(metadata.get("language", ())),
-            resource_context=_json_wire_copy(document["resource_context"]),
+            resource_context=contexts,
             temporal_coverage=coverage,
             rank_fusion_score=hit.score,
             searchers=[
@@ -697,7 +718,7 @@ def _result_rows(
         yield row
 
 
-def search(payload: Mapping[str, Any], settings: Settings):
+def retrieve(payload: Mapping[str, Any], settings: Settings):
     """Retrieve fused candidates for one bounded request.
 
     ``alternates`` is optional: other forms of the query, such as its
@@ -746,13 +767,6 @@ def search(payload: Mapping[str, Any], settings: Settings):
     fused, branches, vector_fallback = retrieve_with_embedding(
         client, queries, conditions, payload["top_k"]
     )
-    display_metadata = (
-        catalog_display_metadata(
-            settings.bundle_path, settings.manifest_sha256
-        )
-        if fused
-        else {}
-    )
     envelope = {
         "manifest_sha256": bundle.manifest_sha256,
         "query_sha256": hashlib.sha256(query.encode()).hexdigest(),
@@ -765,7 +779,8 @@ def search(payload: Mapping[str, Any], settings: Settings):
                 branches,
                 client.by_id,
                 bundle.condition_metadata,
-                display_metadata,
+                query,
+                set(include),
             )
         ),
     }

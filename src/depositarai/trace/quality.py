@@ -5,8 +5,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.codec import _json_wire_copy
 from depositarai.quality.contract import validate_cases
+from depositarai.serialization import mutable_json
 
 from .contract import TraceManifest, validate_event
 
@@ -145,7 +145,7 @@ def capture(
             else []
         )
         metadata = {
-            key: _json_wire_copy(bundle.condition_metadata[key])
+            key: mutable_json(bundle.condition_metadata[key])
             for key in identifiers
             if key in bundle.condition_metadata
         }

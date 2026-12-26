@@ -67,6 +67,59 @@ def run(query, roles, topic=None, kind="refine", state=None):
     return apply_roles(previous, mentions, numbered, topic, kind)
 
 
+@pytest.mark.parametrize(
+    ("query", "field", "value"),
+    [
+        ("no CC BY", "licence", "cc-by"),
+        ("不要 CC BY", "licence", "cc-by"),
+        ("no English", "language", "eng"),
+        ("不要英文資料", "language", "eng"),
+        ("no CSV", "formats", "CSV"),
+    ],
+)
+def test_refusal_cannot_lift_an_exclusion(query, field, value):
+    state = SearchState.model_validate(
+        {"topic": "birds", field: {"exclude": [value]}}
+    )
+    (mention,) = read_mentions(query, CLOCK)
+    applied = run(query, ["remove"], state=state.model_dump())
+    assert applied.state == state
+    assert "remove" not in allowed_roles(mention, state)
+    assert applied.notices
+
+
+def test_publisher_refusal_cannot_lift_an_exclusion():
+    state = SearchState(topic="birds", publisher={"exclude": ["北岸台"]})
+    mention = Mention("publisher", "北岸台", ("北岸台",), "undecided")
+    applied = apply_roles(state, (mention,), {"1": "remove"}, None, "refine")
+    assert applied.state == state
+    assert "remove" not in allowed_roles(mention, state)
+    assert applied.notices
+
+
+def test_place_refusal_cannot_silently_lift_a_limit():
+    state = SearchState(topic="birds", place=f"county:{YILAN}")
+    applied = run("不要宜蘭", ["remove"], state=state.model_dump())
+    assert applied.state == state
+    assert applied.notices
+
+
+@pytest.mark.parametrize(
+    ("query", "extra"),
+    [
+        ("2012, winter, CSV", "winter"),
+        ("2012, waterbirdsong, CSV", "waterbirdsong"),
+        ("2012, WaterBirdSong, CSV", "WaterBirdSong"),
+    ],
+)
+def test_only_the_unapplied_condition_is_named(query, extra):
+    state = SearchState(topic="waterbirds")
+    applied = run(query, ["include", "unsure"], state=state.model_dump())
+    notices = turn_notices(query, state, read_mentions(query, CLOCK), applied)
+    assert "CSV" in "".join(notices)
+    assert extra not in "".join(notices)
+
+
 def test_a_future_quarter_does_not_use_this_year():
     applied = run("明年第一季", ["include"] * 2, state={"topic": "水質"})
     assert applied.state.time is None

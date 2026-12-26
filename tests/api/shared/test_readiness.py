@@ -208,7 +208,7 @@ class WorkerReadinessTests(unittest.TestCase):
             "depositarai.api.shared.catalog.CatalogBundle.load"
         )
         self.bundle.return_value = SimpleNamespace(documents=[{}] * 5)
-        self.query = self.patch("depositarai.api.retrieval.index.search")
+        self.query = self.patch("depositarai.api.retrieval.index.retrieve")
         self.query.side_effect = lambda payload, _settings: report(
             payload["query"], count=1, conditions=payload["conditions"]
         )

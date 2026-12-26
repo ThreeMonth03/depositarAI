@@ -16,6 +16,7 @@ from depositarai import eligibility
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.reranker.contract import rank_scores
 from depositarai.trace.worker import TraceSink
@@ -86,13 +87,14 @@ class Catalog(ConversationFixture):
             manifest_sha256="b" * 64,
         )
 
-    def retrieve(self, payload: dict[str, Any]):
+    def _retrieve(self, payload: dict[str, Any], settings: Settings):
         exact = set(payload.get("exact_ids", ()))
         known = {dataset_id(number) for number in self.scores}
         # The index refuses the search when it doesn't know an exact ID.
         assert exact <= known, "exact recall IDs disagree with the catalog"
         hidden = {dataset_id(number) for number in self.only_by_id} - exact
         found = report(payload["query"], conditions=payload["conditions"])
+        found["manifest_sha256"] = settings.manifest_sha256
         found["results"] = [
             row
             for row in self.rows()

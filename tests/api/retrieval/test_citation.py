@@ -35,6 +35,8 @@ def test_citation_from_verified_catalog_on_both_card_paths():
         url="https://doi.org/10.5555/gauge(2)",
     )
     first["resources"][0]["version"] = "file-v3"
+    first["notes"] = ""
+    first["resources"][0]["description"] = "河口逐日鹽度"
     second = _record(2, "stream")
     second.update(doi="10.5555/shared", maintainer="Not the author")
     third = _record(3, "lake")
@@ -74,7 +76,7 @@ def test_citation_from_verified_catalog_on_both_card_paths():
                 card.setdefault("condition_parts", {})
             public = [
                 PublicCard.model_validate(card).model_dump(exclude_unset=True)
-                for card in cards
+                for card in sorted(cards, key=lambda row: row["dataset_id"])
             ]
             assert [card.get("citation") for card in public] == [
                 {
@@ -87,6 +89,9 @@ def test_citation_from_verified_catalog_on_both_card_paths():
                 None,
             ]
             assert public[0]["title"] == first["title"]
+            assert public[0]["presentation"]["file_descriptions"] == [
+                {"name": "測站 CSV", "text": "河口逐日鹽度"}
+            ]
             assert public[0]["organization_title"] == "研究室"
             assert public[0]["url"].endswith("/dataset/river")
     finally:

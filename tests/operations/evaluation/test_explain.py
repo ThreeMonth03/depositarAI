@@ -98,10 +98,12 @@ def site(monkeypatch, built):
             retrieve=recall,
         )
 
+    worker = retrieval_backend.RetrievalBackend(settings=settings)
+
     async def call(operation, payload, timeout):
         if operation in {"retrieve", "condition_states"}:
             backend.traces.append(current_trace.get())
-            result = retrieval_backend.run(operation, payload, settings)
+            result = worker.dispatch(operation, payload)
             if backend.withdraw_after_recall:
                 backend.withdrawn.add(backend.ids[0])
             return result
@@ -211,7 +213,13 @@ def test_each_form_and_final_place(site, capsys, caplog):
     assert lines[-1] == "Page: 1"
     assert current_trace.get() is None
     assert "雨量" not in caplog.text
-    assert "雨量" not in str(site.traces[0].turn_data())
+    trace = site.traces[0]
+    assert trace.explanation.dataset_id == site.ids[0]
+    assert trace.explanation.terms == ["雨量", "rain"]
+    stages = trace.turn_data()
+    assert "雨量" not in str(stages)
+    trace.explanation = None
+    assert trace.turn_data() == stages
 
 
 def test_version(site, capsys):
@@ -285,7 +293,7 @@ def test_folded_duplicate(site, capsys, monkeypatch):
     monkeypatch.setattr(
         index,
         "card_presentation",
-        lambda *args: {"duplicate_key": "a" * 64},
+        lambda *args, **kwargs: {"duplicate_key": "a" * 64},
     )
     lines = run(capsys, "rain-2", top=2)
     assert lines[0] == "Folded duplicate"

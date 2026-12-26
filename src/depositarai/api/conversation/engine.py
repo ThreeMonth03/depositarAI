@@ -74,8 +74,8 @@ class ConversationEngine:
         """Plan and search one turn. Without a search in force, fall back
         to a plain search if the line is full or the planner fails.
 
-        :raises Busy: when the line refuses the turn and a plain search
-            would replace a search in force or is otherwise unavailable.
+        :raises Busy: when neither the queue nor a plain search can take
+            the turn. After admission, lost capacity yields unavailable.
         """
         now = time.monotonic()
         services = (self.settings, self.backend, self.search)
@@ -88,28 +88,31 @@ class ConversationEngine:
             started=now,
             extensions=self.extensions,
         )
-        async with AsyncExitStack() as admitted:
-            queue_busy = await self._admit_turn(
-                turn, client, network, admitted
+        async with AsyncExitStack() as claims:
+            without_turn_slot = await self._claim_turn_or_reserve_plain_search(
+                turn, client, network, claims
             )
             turn.started = time.monotonic()
             turn.timing["queue"] = round(
                 (turn.started - turn.arrived) * 1000, 3
             )
-            reply = await self._run(turn, queue_busy)
+            reply = await self._run_with_deadline(turn, without_turn_slot)
         # Nothing of a search belongs to the answer of an agent.
         if reply.status == "degraded" or reply.answer:
             return reply
         return await finish_reply(turn, reply)
 
-    async def _admit_turn(
+    async def _claim_turn_or_reserve_plain_search(
         self,
         turn: TurnContext,
         client: str | None,
         network: str | None,
         stack: AsyncExitStack,
     ):
-        """Return whether the line is full and a plain search has room."""
+        """Return True for a plain search outside the queue.
+
+        A refused turn raises Busy before the planner can change its state.
+        """
         try:
             await stack.enter_async_context(self.slots.claim(client, network))
         except Busy as busy:
@@ -136,16 +139,16 @@ class ConversationEngine:
             return True
         return False
 
-    async def _run(
+    async def _run_with_deadline(
         self,
         turn: TurnContext,
-        queue_busy: bool,
+        without_turn_slot: bool,
     ):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + turn.deadline - time.monotonic()
         try:
             async with asyncio.timeout_at(deadline):
-                if queue_busy:
+                if without_turn_slot:
                     turn.step = "plain"
                     _, reply = await PlainSearch().run(turn, NoPlan(None))
                     return reply
@@ -155,12 +158,10 @@ class ConversationEngine:
         except InvalidCatalogConditionError:
             raise
         except Exception as error:
-            # A piece can raise anything. After admission, even lost capacity
-            # must not answer 429, which callers read as never admitted.
-            if queue_busy and isinstance(error, Busy):
+            if without_turn_slot and isinstance(error, Busy):
                 raise
-            # No query, model output, credentials or exception text in
-            # logs.
+            # After admission, a 429 would refund an attempt that already ran.
+            # Exception text can contain the question or model output.
             LOGGER.warning(
                 "conversation_failed request_id=%s stage=%s kind=%s step=%s%s",
                 turn.request_id,

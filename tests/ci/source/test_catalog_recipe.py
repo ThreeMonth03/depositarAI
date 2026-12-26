@@ -15,7 +15,7 @@ from unittest.mock import Mock
 import pytest
 
 from depositarai.catalog import steps
-from depositarai.catalog.build import storage
+from depositarai.catalog.build import identity, storage
 from depositarai.catalog.build.identity import (
     RECIPE_VERSION,
     SAMPLE_SHA256,
@@ -36,6 +36,7 @@ from depositarai.catalog.policy import (
 )
 from depositarai.operations.catalog import build_inputs, chunks, reuse
 from depositarai.operations.shared.paths import repository_root
+from scripts.ci.source import catalog_recipe_output
 from scripts.ci.source.catalog_recipe_check import (
     IDENTITY,
     OPENSEARCH_DOCKERFILE,
@@ -92,6 +93,24 @@ def _check(root: Path, base: str, head: str):
             "CI_BASE_SHA": base,
             "CI_HEAD_SHA": head,
         },
+    )
+
+
+def test_sample_exercises_repeated_descriptions_and_csv_layout(tmp_path):
+    built = build_sample(tmp_path)
+    bundle = CatalogBundle.load(
+        built["bundle_path"],
+        expected_manifest_sha256=built["manifest_sha256"],
+        retain_display=True,
+    )
+    repeated = [
+        row for row in bundle.display.values() if row["repeated_descriptions"]
+    ]
+    assert len(repeated) == 3
+    assert any(
+        "csv_layout" in file
+        for row in bundle.documents
+        for file in row["resource_context"]
     )
 
 
@@ -327,6 +346,9 @@ def test_previous_release_reader_loads_written_bundle(
     # It refuses what a newer step finds. release.md says how to go back.
     known = [step for step in steps.STEPS if step.since < 3]
     monkeypatch.setattr(steps, "STEPS", known)
+    # The rollback readers predate both CSV layouts and repeated descriptions.
+    monkeypatch.setattr(identity, "RECIPE_VERSION", 2)
+    monkeypatch.setattr(catalog_recipe_output, "RECIPE_VERSION", 2)
     built = build_sample(tmp_path)
     manifest = built["manifest"]
     legacy_tree = tmp_path / "legacy"
@@ -381,7 +403,7 @@ def test_previous_release_reader_loads_written_bundle(
             expected_recipe_version=RECIPE_VERSION + 1,
         )
     builder = manifest["builder"]
-    assert builder["source_sha256"] == recipe_source_identity(RECIPE_VERSION)
+    assert builder["source_sha256"] == recipe_source_identity(2)
     assert not valid_bundle_builder(dict(builder, recipe_version=True))
     assert not valid_bundle_builder(
         dict(builder, source_sha256=recipe_source_identity(0))

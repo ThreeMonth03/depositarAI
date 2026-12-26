@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.resources import MAX_CSV_COLUMNS, validate_csv_read
 from depositarai.operations import dockerfile, image_recipes
 from depositarai.operations.shared.bounded_process import captured_pipes
 from depositarai.operations.shared.paths import repository_root
@@ -24,7 +25,6 @@ EXTRACTOR_SCHEMA_VERSION = 1
 MAX_INPUT_BYTES = 16 * 1024**2
 MAX_REPORT_BYTES = 512 * 1024
 MAX_TEXT_CHARS = 65536
-MAX_COLUMNS = 256
 MAX_COLUMN_CHARS = 512
 MAX_COLUMN_TOTAL_CHARS = 8192
 MAX_ROWS_OBSERVED = 10000
@@ -139,6 +139,7 @@ def _validate_fields(value: Mapping[str, Any]):
     error = "document_extractor_report_invalid"
     if type(value) is not dict or set(value) not in (
         _REPORT_KEYS,
+        _REPORT_KEYS | {"csv_read"},
         _REPORT_KEYS | {"page_count", "pages_with_text"},
     ):
         raise ExtractorError(error)
@@ -159,7 +160,7 @@ def _validate_fields(value: Mapping[str, Any]):
     ):
         raise ExtractorError(error)
     columns = value["columns"]
-    if type(columns) is not list or len(columns) > MAX_COLUMNS:
+    if type(columns) is not list or len(columns) > MAX_CSV_COLUMNS:
         raise ExtractorError(error)
     for column in columns:
         _string(column, MAX_COLUMN_CHARS)
@@ -231,6 +232,34 @@ def _validate_coverage(value: Mapping[str, Any], status: str, mime: str):
         raise ExtractorError("document_extractor_report_invalid")
 
 
+def _csv_read(value: Mapping[str, Any], columns: list[str]):
+    error = "document_extractor_report_invalid"
+    facts = value["csv_read"]
+    if (
+        type(facts) is not dict
+        or facts.get("input_sha256") != value["input_sha256"]
+    ):
+        raise ExtractorError(error)
+    settings = dict(facts)
+    del settings["input_sha256"]
+    try:
+        settings = validate_csv_read(settings)
+    except ValueError:
+        raise ExtractorError(error) from None
+    if (
+        not columns
+        or len(columns) != settings["column_count"]
+        or settings["certain"]
+        and (
+            (value["rows_observed"] or 0) < 2
+            or any(not name.strip() for name in columns)
+            or len(set(columns)) != len(columns)
+        )
+    ):
+        raise ExtractorError(error)
+    return {**settings, "input_sha256": value["input_sha256"]}
+
+
 def validate_report(
     value: Mapping[str, Any],
     *,
@@ -268,7 +297,10 @@ def validate_report(
         )
         if mime not in allowed:
             raise ExtractorError(error)
-    return {**value, "columns": list(columns)}
+    result = {**value, "columns": list(columns)}
+    if "csv_read" in value:
+        result["csv_read"] = _csv_read(value, columns)
+    return result
 
 
 def _run(

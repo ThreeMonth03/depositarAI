@@ -2,16 +2,11 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { anonymousAccess, privateAccess } from "./access-fixture";
+import { ask } from "./ask";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
 // one overview sentence citing both; "摘要失敗" makes the overview model fail.
 // "火星探測影像" has no relevant result.
-async function ask(page: Page, query: string) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-}
-
 function overview(page: Page) {
   return page.getByRole("region", { name: "AI 摘要" });
 }

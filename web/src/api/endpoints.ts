@@ -22,7 +22,6 @@ export type {
   PublicFacets as CatalogFacets,
   PublicConditionEditor as ConditionEditor,
   PublicConditionSet as ConditionSet,
-  ValueGroup as ExtensionCondition,
   ValueGroup as FormatCondition,
   InferredLanguage,
   PublicOverview as Overview,

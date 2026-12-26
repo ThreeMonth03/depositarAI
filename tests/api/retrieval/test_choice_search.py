@@ -18,7 +18,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.retrieval import index
-from depositarai.api.retrieval.retrieval_backend import RetrievalBackend, run
+from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import steps
@@ -91,12 +91,12 @@ class RealRetrieval(ConversationFixture):
 
     def __init__(self, settings):
         super().__init__()
-        self.settings = settings
+        self.worker = RetrievalBackend(settings=settings)
 
     async def call(self, operation, payload, timeout):
         if operation in self.operations:
             self.record(operation, payload, timeout)
-            return run(operation, payload, self.settings)
+            return self.worker.dispatch(operation, payload)
         return await super().call(operation, payload, timeout)
 
 

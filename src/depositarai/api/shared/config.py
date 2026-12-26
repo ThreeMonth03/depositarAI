@@ -13,6 +13,7 @@ from depositarai.transport.version import (
 
 # The highest value of each number. SEARCH_API_TURN_SLOTS sets turn_slots.
 NUMBERS = {
+    # Match catalog.query.MAX_TOP_K without loading the catalog at startup.
     "rerank_candidates": 20,
     "turn_slots": 4,
     "scope_slots": 2,

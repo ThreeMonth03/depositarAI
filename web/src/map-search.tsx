@@ -1,24 +1,18 @@
 import leafletLicense from "leaflet/LICENSE?url&no-inline";
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type { ComponentProps } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 
 import { localize, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
 import {
   areaLabel,
   areas,
+  boxCoordinates,
   boxIssue,
   boxKey,
+  coordinates,
   isMapArea,
   MAX_BOX_DEGREES,
-  regions,
 } from "./map-area";
 import { loadMap } from "./preload";
 
@@ -35,14 +29,85 @@ function MissingMap({ onReady }: { onReady: (status: "error") => void }) {
 }
 
 const counties = Object.entries(areas).filter(([code]) => code.length === 5);
-const coordinates = ["west", "south", "east", "north"] as const;
 
-function areaCodes(area?: string): Set<string> {
-  const [kind, name] = area?.split(":") ?? [];
-  if (kind === "region") return new Set(regions[name]);
-  if (kind === "near" && areas[name])
-    return new Set([name, ...areas[name].neighbors]);
-  return new Set(kind === "prefer" || kind === "county" ? [name] : []);
+function MapViewport({
+  message,
+  ...props
+}: ComponentProps<typeof MapCanvas> & { message: string }) {
+  const m = useMessages();
+  return (
+    <>
+      <div className="map-viewport">
+        <Suspense>
+          <MapCanvas {...props} />
+        </Suspense>
+        {message && (
+          <div className="map-load-status" aria-hidden="true">
+            {message}
+          </div>
+        )}
+      </div>
+      <div className="map-attribution">
+        <span>
+          <a
+            href={leafletLicense}
+            download="Leaflet-LICENSE.txt"
+            aria-label={m.mapLeafletLicense}
+          >
+            Leaflet
+          </a>
+          {m.mapAttribution}
+        </span>
+      </div>
+    </>
+  );
+}
+
+export function CoverageMap({
+  area,
+  coverage,
+  label,
+}: {
+  area?: string;
+  coverage: string[];
+  label: string;
+}) {
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<"ready" | "error">();
+  const message =
+    status === "error"
+      ? m.coverageUnavailable
+      : status === "ready"
+        ? ""
+        : m.mapLoading;
+  return (
+    <details
+      name="dataset-coverage"
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+        setStatus(undefined);
+      }}
+    >
+      <summary>{m.showCoverage}</summary>
+      {open && (
+        <>
+          <p>
+            {m.countiesTouched} · {label}
+          </p>
+          <span className="sr-only" role="status">
+            {message}
+          </span>
+          <MapViewport
+            area={area}
+            coverage={coverage}
+            onReady={setStatus}
+            message={message}
+          />
+        </>
+      )}
+    </details>
+  );
 }
 
 function CoordinateForm({
@@ -156,22 +221,26 @@ function CoordinateForm({
 
 export default function MapSearch({
   current,
+  removedBox,
+  pending,
   disabled,
   onSelect,
   onInvalidate,
 }: {
   current?: string;
+  removedBox?: string;
+  pending: boolean;
   disabled: boolean;
   onSelect: (area: string | undefined) => void;
   onInvalidate: () => void;
 }) {
   const m = useMessages();
   const [area, setArea] = useState(current);
+  const removingBox = !area && current?.startsWith("bbox:");
   const county = useRef<HTMLSelectElement>(null);
   const township =
     isMapArea(current) && current.startsWith("county:") ? current.slice(7) : "";
   const [view, setView] = useState<{ area: "world" | "taiwan" }>();
-  const codes = useMemo(() => areaCodes(area), [area]);
   const [mode, setMode] = useState<"pan" | "draw">("pan");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -182,7 +251,8 @@ export default function MapSearch({
       : status === "error"
         ? m.mapUnavailable
         : "";
-  const [error, setError] = useState(false);
+  const [refused, setRefused] = useState<"drawn" | "visible">();
+  const visibleBounds = useRef<() => Bounds | undefined>(null);
   const [fittedBounds, setFittedBounds] = useState<Bounds>();
   const [boundsFor, setBoundsFor] = useState(area);
   if (boundsFor !== area) {
@@ -191,16 +261,24 @@ export default function MapSearch({
   }
 
   function select(key?: string) {
-    setError(false);
+    setRefused(undefined);
     setMode("pan");
     setArea(key);
     onSelect(key);
   }
 
-  function draw(bounds: Bounds) {
+  function focusCoordinates(button: HTMLButtonElement) {
+    const west = button.form?.querySelector<HTMLInputElement>('[name="west"]');
+    west?.focus();
+  }
+
+  function draw(bounds: Bounds, source: "drawn" | "visible" = "drawn") {
     const key = boxKey(bounds);
     if (key) select(key);
-    else setError(true);
+    else {
+      onInvalidate();
+      setRefused(source);
+    }
   }
 
   return (
@@ -216,6 +294,17 @@ export default function MapSearch({
           >
             {mode === "draw" && <span aria-hidden="true">✓ </span>}
             {mode === "draw" ? m.mapCancelDraw : m.mapDraw}
+          </button>
+          <button
+            type="button"
+            className="condition-action"
+            disabled={disabled || status !== "ready"}
+            onClick={() => {
+              const bounds = visibleBounds.current?.();
+              if (bounds) draw(bounds, "visible");
+            }}
+          >
+            {m.useVisibleArea}
           </button>
           <button
             type="button"
@@ -256,18 +345,35 @@ export default function MapSearch({
               ))}
             </select>
           </label>
+          {!current && removedBox && (
+            <button
+              type="button"
+              className="condition-action"
+              disabled={disabled || (pending && area === removedBox)}
+              onClick={(event) => {
+                focusCoordinates(event.currentTarget);
+                select(removedBox);
+              }}
+            >
+              {m.restoreArea}
+            </button>
+          )}
           <button
             type="button"
             className="condition-action"
             onClick={(event) => {
               // Clearing the selection disables this button.
-              if (document.activeElement === event.currentTarget)
-                county.current?.focus();
+              if (document.activeElement === event.currentTarget) {
+                if (usesTaiwan()) county.current?.focus();
+                else focusCoordinates(event.currentTarget);
+              }
               select();
             }}
-            disabled={disabled || !area}
+            disabled={disabled || (!area && (!removingBox || pending))}
           >
-            {m.selectMapAreaClear}
+            {current?.startsWith("bbox:")
+              ? m.withoutArea
+              : m.selectMapAreaClear}
           </button>
         </div>
         <CoordinateForm
@@ -279,56 +385,34 @@ export default function MapSearch({
       </div>
       <div role="status">
         <span className="sr-only">{loadMessage}</span>
-        {(area || mode === "draw") && (
+        {(area || removingBox || mode === "draw") && (
           <div className="map-feedback">
+            {removingBox && m.withoutArea}
             {area && m.mapSelected(areaLabel(area, m) ?? "")}
             {area?.startsWith("bbox:") && (
-              <span className="sr-only">
-                {area
-                  .slice(5)
-                  .split(",")
-                  .map((value, index) => {
-                    const label = m.mapCoordinates[coordinates[index]];
-                    return `${label} ${String(Number(value))}`;
-                  })
-                  .join(" · ")}
-              </span>
+              <span className="sr-only">{boxCoordinates(area, m)}</span>
             )}
             {mode === "draw" && <> {m.mapDrawHint}</>}
           </div>
         )}
       </div>
-      {error && <p role="alert">{m.mapInvalidArea(MAX_BOX_DEGREES)}</p>}
-      <div className="map-viewport">
-        <Suspense>
-          <MapCanvas
-            area={area}
-            codes={codes}
-            drawing={!disabled && mode === "draw"}
-            view={view}
-            onDraw={draw}
-            onBounds={setFittedBounds}
-            onReady={setStatus}
-          />
-        </Suspense>
-        {loadMessage && (
-          <div className="map-load-status" aria-hidden="true">
-            {loadMessage}
-          </div>
-        )}
-      </div>
-      <div className="map-attribution">
-        <span>
-          <a
-            href={leafletLicense}
-            download="Leaflet-LICENSE.txt"
-            aria-label={m.mapLeafletLicense}
-          >
-            Leaflet
-          </a>
-          {m.mapAttribution}
-        </span>
-      </div>
+      {refused && (
+        <p role="alert">
+          {refused === "visible"
+            ? m.mapVisibleTooLarge(MAX_BOX_DEGREES)
+            : m.mapInvalidArea(MAX_BOX_DEGREES)}
+        </p>
+      )}
+      <MapViewport
+        ref={visibleBounds}
+        area={area}
+        drawing={!disabled && mode === "draw"}
+        view={view}
+        onDraw={draw}
+        onBounds={setFittedBounds}
+        onReady={setStatus}
+        message={loadMessage}
+      />
     </div>
   );
 }

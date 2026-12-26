@@ -317,6 +317,77 @@
       "title": "Conversion",
       "type": "object"
     },
+    "CsvLayout": {
+      "additionalProperties": false,
+      "properties": {
+        "encoding": {
+          "enum": [
+            "utf-8",
+            "utf-8-sig",
+            "utf-16",
+            "utf-16-le",
+            "utf-16-be",
+            "cp950",
+            "utf-32"
+          ],
+          "title": "Encoding",
+          "type": "string"
+        },
+        "separator": {
+          "anyOf": [
+            {
+              "enum": [
+                ",",
+                ";",
+                "\t"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Separator"
+        },
+        "header_line": {
+          "maximum": 16777216,
+          "minimum": 1,
+          "title": "Header Line",
+          "type": "integer"
+        },
+        "column_count": {
+          "maximum": 256,
+          "minimum": 1,
+          "title": "Column Count",
+          "type": "integer"
+        },
+        "certain": {
+          "title": "Certain",
+          "type": "boolean"
+        },
+        "positions": {
+          "items": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Positions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "encoding",
+        "separator",
+        "header_line",
+        "column_count",
+        "certain",
+        "positions"
+      ],
+      "title": "CsvLayout",
+      "type": "object"
+    },
     "CsvResourceContext": {
       "additionalProperties": false,
       "properties": {
@@ -354,6 +425,15 @@
         "excerpt": {
           "const": "",
           "title": "Excerpt",
+          "type": "string"
+        },
+        "csv_layout": {
+          "$ref": "#/$defs/CsvLayout"
+        },
+        "one_row": {
+          "maxLength": 320,
+          "pattern": "\\S",
+          "title": "One Row",
           "type": "string"
         },
         "matching_columns": {
@@ -1004,6 +1084,15 @@
       "properties": {
         "summary": {
           "$ref": "#/$defs/PublicCardSummary"
+        },
+        "file_descriptions": {
+          "items": {
+            "$ref": "#/$defs/PublicFileDescription"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "File Descriptions",
+          "type": "array"
         },
         "filename_years": {
           "items": {
@@ -1847,6 +1936,29 @@
         "sharing"
       ],
       "title": "PublicFeatures",
+      "type": "object"
+    },
+    "PublicFileDescription": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 320,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "text"
+      ],
+      "title": "PublicFileDescription",
       "type": "object"
     },
     "PublicFileQuote": {

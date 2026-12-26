@@ -14,6 +14,22 @@ import type { resumeSearch } from "./reload";
 import { withShownChanges } from "./summary";
 import { useTrace } from "./trace";
 
+// Keep a removed box only through edits to the same search. Restoring an
+// earlier search or starting a new topic must not borrow its predecessor's box.
+function removedBox(
+  messages: SearchMessage[],
+  attempt: Attempt,
+  result: Reply["result"],
+) {
+  if (!attempt.edit || attempt.edit.op === "restore" || result.state.place)
+    return undefined;
+  const previous = messages.filter(({ result: turn }) => turn?.search).at(-1);
+  if (previous?.result?.state.topic !== result.state.topic) return undefined;
+  // The reply to an edit in the filter bar doesn't list what it changed.
+  const { place } = previous.result.state;
+  return place?.startsWith("bbox:") ? place : previous.removedBox;
+}
+
 type OpenSession = { session: Session; expiresAt: number };
 
 type Conversation = {
@@ -167,6 +183,7 @@ export function useConversation() {
       expandedResults: attempt.edit?.op === "repeat" && result.status === "ok",
       requestedTopK: attempt.topK,
       conditionEditor: reply.condition_editor,
+      removedBox: removedBox(conversation.messages, attempt, result),
       exportSnapshot: createResultExport(
         reply,
         attempt.topK,

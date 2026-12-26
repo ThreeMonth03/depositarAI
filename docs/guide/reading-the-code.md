@@ -27,7 +27,7 @@ far, which is the topic and the conditions in force, and passes everything on.
 | The website server checks where the request comes from | `WebBoundary` | [boundary.py] |
 | It loads the session | `TurnView.post`, `_turn` | [website app.py] |
 | It adds the search so far | `upstream_turn` | [user_turn.py] |
-| It sends `POST /v1/turn` to the search API | `admitted_turn`, `Upstream.turn` | [website turn.py], [upstream.py] |
+| It sends `POST /v1/turn` to the search API | `send_turn_and_update_session`, `Upstream.turn` | [website turn.py], [upstream.py] |
 
 The search API remembers nothing. It gets the search so far with every question and
 returns the new one, and the website server stores it.
@@ -53,7 +53,8 @@ imports `Piece` from `depositarai.api.conversation.flow`, and the types from the
 
 **A step can't reach every message.** If the queue is full, a first question skips all of them, and
 `PlainSearch` answers it. If `JudgeMessage` refuses a message, or finds that somebody is in distress,
-the steps after it never see it. A rule for every message belongs in `admitted_turn` of the website.
+the steps after it never see it. A rule for every message belongs in
+`send_turn_and_update_session` in [website turn.py].
 
 This command draws the picture from our file:
 
@@ -167,7 +168,7 @@ If at least one card is relevant, the page sends a second request,
 | --- | --- | --- |
 | Before it sends the cards, the website server stores up to five relevant datasets for the summary, at most two of the same publisher | `_overview_request` | [website turn.py] |
 | The page asks for the summary | `useOverviews` | [overview.ts] |
-| The website server sends these datasets to the search API | `admitted_overview` | [website turn.py] |
+| The website server sends these datasets to the search API | `queue_overview` | [website turn.py] |
 | The search API starts the steps under `summary` in [flow.yaml], and waits at most 30 seconds for all of them | `OverviewEngine.overview` | [overview reply.py] |
 | It reads the records of the datasets, and makes sure that none was withdrawn | `CollectRecords` | [overview ask.py] |
 | The answer model, or the model for the summary if there is one, describes up to three of them | `WriteDrafts` | [overview ask.py] |
@@ -187,7 +188,7 @@ the name to find the other side:
 | --- | --- | --- |
 | `scope` | The model for the [subject check](reference/questions.md#when-a-message-is-refused), if the site has one | `run` in [backend_operations.py] |
 | `conversation_…` | Answer model. `MODEL_TASKS` lists the names. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
-| `retrieve` | OpenSearch and the embedding model | `search` in [index.py] |
+| `retrieve` | OpenSearch and the embedding model | `retrieve` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |
 
 ## Why did a search go wrong?
@@ -203,8 +204,8 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A normal question was refused | `JudgeMessage` in [message.py] | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | `_retrieve_with_embedding` in [pipeline.py], which finds the datasets, then `render_cards` in [cards.py], which cuts the list | `tests/api/retrieval` |
 | A strange order | `as_shown` in [website turn.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
-| "We searched for your message as you typed it", without conditions | `PlainSearch.run` in [engine.py] if the planner failed, and `_run` there if the queue was full. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
-| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview`. | `tests/api/conversation/test_overview.py` |
+| "We searched for your message as you typed it", without conditions | `PlainSearch.run` in [engine.py] if the planner failed, and `_claim_turn_or_reserve_plain_search` there if the queue was full. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
+| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview` in [website app.py]. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
 
 **Replaced or left out?** After a follow-up, the page says what the message did, for
@@ -247,8 +248,8 @@ formats CSV ('CSV',)
 The tests run the real search API and replace only the models and OpenSearch. So
 you can stop in the middle of a request:
 
-1. Add a line `breakpoint()` in `ApplyPlan.run` in [actions.py], just after
-   `request, previous = turn.request, turn.request.state`.
+1. Add a line `breakpoint()` in `apply_plan` in [actions.py], just after
+   `previous = request.state`.
 2. Run a test in which somebody asks for last year instead of 2022:
 
     ```sh
@@ -264,7 +265,7 @@ you can stop in the middle of a request:
     '改找去年'
     (Pdb) p [(m.text, m.values) for m in mentions]
     [('去年', ('2025', '2025'))]
-    (Pdb) p state.time
+    (Pdb) p previous.time
     Interval(start='2022', end='2022', role='coverage')
     ```
 
@@ -276,7 +277,7 @@ A new address such as `/api/example` needs a change in five places:
 
 1. [website app.py]: write the view. In `create_app`, add its `path(…)` and log
    class to `routes`. If it answers `GET` and changes nothing, add it to
-   `access_check` too.
+   `access_check` in [boundary.py] too.
 2. [public_models.py] and [public_reply.py]: describe the reply, add it to
    `PUBLIC_RESPONSES`, and set `public_reply` on the view.
 3. [gateway_config.py]: add a `route(…)`. Without it, the tests of the website server
@@ -302,7 +303,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 
 | FastAPI | Here |
 | --- | --- |
-| The decorator `app.get("/healthz")` | `path("healthz", Health.as_view())` in `create_app` |
+| The decorator `app.get("/healthz")` | `path("healthz", HealthView.as_view())` in `create_app` |
 | A function for a request | A method named after the HTTP method, such as `async def get(self, request)` |
 | A Pydantic model as argument | `Model.model_validate(request.data)` at the start of the method |
 | `response_model=` | `public_reply` on the view, checked in `finalize_response` |

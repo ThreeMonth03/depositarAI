@@ -8,8 +8,10 @@ that the page shows, so only an error outside them goes unnoticed.
 """
 
 import argparse
+import asyncio
 import json
 import sys
+import time
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict
 from functools import partial
@@ -18,10 +20,21 @@ from typing import Any
 
 from pydantic import Field
 
+from depositarai.api.conversation.actions import apply_plan
 from depositarai.api.conversation.changes import condition_changes
+from depositarai.api.conversation.commit import PlannedSearch
+from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.message import Judged, Read
+from depositarai.api.conversation.planning import (
+    NoPlan,
+    Planned,
+    PlanSearch,
+    Question,
+)
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     Order,
+    PlannerRequest,
     Reply,
     Values,
     generate,
@@ -30,10 +43,24 @@ from depositarai.api.conversation.turn.ask import (
 )
 from depositarai.api.conversation.turn.mentions import (
     committed_year,
+    only_conditions,
     read_mentions,
 )
-from depositarai.api.conversation.wire.types import SearchState, ShownRecord
+from depositarai.api.conversation.turn.roles import KINDS
+from depositarai.api.conversation.wire.types import (
+    SearchState,
+    ShownRecord,
+    TurnRequest,
+)
+from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import QueryContext
+from depositarai.api.shared.backend_contract import (
+    BackendFailure,
+    BackendTimeout,
+    CallDeadline,
+)
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_slots import ModelSlots, current_model_slots
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -56,14 +83,175 @@ def rotated(places: int, values: Values) -> Values:
     return (*values[start:], *values[:start])
 
 
+def reply_order(raw: str, schema: dict[str, Any]):
+    """Compare the written order with the menu, before any role is applied."""
+    answer = strict_json(raw.encode())
+    fields = schema.get("anyOf", [schema])[0]["properties"]
+    order = list(answer)
+    roles = list(answer["roles"])
+    return {
+        "field_order": order,
+        "role_order": roles,
+        "field_mismatch": order != list(fields),
+        "role_mismatch": roles != list(fields["roles"]["properties"]),
+    }
+
+
+def _format_effects(request: PlannerRequest, read: Read):
+    """Show consequences only for one uncontested file format."""
+    if len(read.mentions) != 1 or not read.state.has_search:
+        return request
+    (mention,) = read.mentions
+    if mention.field != "formats" or not mention.values:
+        return request
+    message = json.loads(request.message)
+    slot = message["conditions"].get("1")
+    if not slot:
+        return request
+    effects = _effects(read, slot["roles"])
+    if not effects:
+        return request
+    slot["effects"] = effects
+    return request.model_copy(
+        update={"message": json.dumps(message, ensure_ascii=False)}
+    )
+
+
+def _effects(read: Read, roles: Sequence[str]):
+    effects: dict[str, str] = {}
+    for role in roles:
+        if role in {"topic", "unsure"}:
+            continue
+        applied = apply_roles(
+            read.state, read.mentions, {"1": role}, None, "refine"
+        )
+        if applied.placed["1"] != "state":
+            continue
+        group = applied.state.formats
+        if not group:
+            effects[role] = "any format"
+            continue
+        join = " and " if group.mode == "all" else " or "
+        parts = [join.join(group.include)] if group.include else []
+        effects[role] = ", ".join(parts + [f"no {v}" for v in group.exclude])
+    return effects
+
+
+class _Replay:
+    """Supply the planner backend, recording each attempt in order."""
+
+    def __init__(self, planner: AnswerModelClient, read: Read, hints: bool):
+        self.planner = planner
+        self.read = read
+        self.hints = hints
+        self.slots = ModelSlots()
+        self.calls: list[dict[str, Any]] = []
+
+    async def call(
+        self, operation: str, payload: dict[str, Any], timeout: float
+    ):
+        if operation != "conversation_plan":
+            raise ValueError("expected a planner request")
+        request = PlannerRequest.model_validate(payload)
+        if self.hints:
+            request = _format_effects(request, self.read)
+        call: dict[str, Any] = {"second_try": request.second_try}
+        self.calls.append(call)
+        # ModelTransport uses the caller's deadline through the model slot.
+        token = current_model_slots.set(self.slots)
+        start = time.monotonic()
+        try:
+            result = CallDeadline(timeout).run(generate, self.planner, request)
+            raw = result["visible_output"]
+            call.update(
+                raw=raw,
+                status=result["status"],
+                model_ms=result["model_http_ms"],
+            )
+        except (
+            TimeoutError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            BackendFailure,
+        ) as error:
+            call["status"] = (
+                "timeout"
+                if isinstance(error, (BackendTimeout, TimeoutError))
+                else "failed"
+            )
+            raise BackendFailure("planner call failed") from error
+        else:
+            if result["status"] == "ok":
+                return {"reply": raw}
+            return {"error": "planner_incomplete"}
+        finally:
+            current_model_slots.reset(token)
+            call.setdefault("model_ms", (time.monotonic() - start) * 1000)
+
+    async def decide(self, turn: RecordedTurn):
+        request = TurnRequest(
+            query=turn.query, state=turn.state, context=turn.context
+        )
+        now = time.monotonic()
+        # The decision and application steps need only the fixed records and
+        # the planner. No catalog, retrieval, scope or answer calls run here.
+        settings = Settings("a" * 40, "b" * 64, Path(), Path())
+        context = TurnContext(
+            settings,
+            self,
+            RetrievalEngine(None, settings),
+            request,
+            "replay",
+            arrived=now,
+            started=now,
+        )
+        judged = Judged(self.read, KINDS)
+        _, decision = await PlanSearch().decide(context, judged, turn.shown)
+        row = {
+            "id": turn.id,
+            "query": turn.query,
+            "calls": self.calls,
+            "state": turn.state.model_dump(),
+            "notices": [],
+            "record": None,
+            "latest_first": False,
+        }
+        if isinstance(decision, Question):
+            return {**row, "kind": "record_question", "record": decision.rank}
+        if isinstance(decision, NoPlan):
+            return {**row, "kind": "unavailable"}
+        if not isinstance(decision, Planned):
+            return {**row, "kind": "unsafe"}
+        applied = apply_plan(request, decision, {})
+        if not isinstance(applied, PlannedSearch):
+            return {**row, "kind": "clarify", "notices": list(applied.notices)}
+        return {
+            **row,
+            "kind": applied.plan.action,
+            "state": applied.state.model_dump(),
+            "notices": list(applied.notices),
+            "latest_first": applied.latest_first,
+        }
+
+
 def replay(
-    planner: AnswerModelClient, turn: RecordedTurn, order: Order
+    planner: AnswerModelClient,
+    turn: RecordedTurn,
+    order: Order = tuple,
+    *,
+    production: bool = False,
+    hints: bool = False,
 ) -> dict[str, Any]:
-    """Run one turn and account for everything the planner returned."""
+    """Replay the first answer or the decision with retries and overrides."""
     query = checked_query(turn.query)
     context = turn.context.model_dump() if turn.context else None
     year = committed_year(turn.state.time)
     mentions = read_mentions(query, context, year)
+    if production:
+        read = Read(turn.state, mentions, only_conditions(query, mentions))
+        return asyncio.run(_Replay(planner, read, hints).decide(turn))
     shown = {record.rank: record.title for record in turn.shown}
     request = planner_request(query, turn.state, mentions, shown, order)
     result = generate(planner, request)
@@ -95,6 +283,7 @@ def replay(
         "changes": changes.model_dump() if changes else None,
         "notices": [str(notice) for notice in applied.notices],
         "raw": raw,
+        **(reply_order(raw, request.reply_schema) if not error else {}),
         "model_ms": result["model_http_ms"],
     }
 
@@ -126,16 +315,19 @@ def main(
         ModelTransport("answer", keep_alive=-1)
     )
     order = partial(rotated, args.rotate_enums)
-    failed = 0
+    failed = fields = roles = 0
     # Without a clock, 去年 and other relative periods only reach a notice.
     clockless = [turn.context for turn in turns].count(None)
     with args.output.open("x", encoding="utf-8") as output:
         for turn in turns:
             row = replay(planner, turn, order)
             failed += row["error"] is not None
+            fields += row.get("field_mismatch", False)
+            roles += row.get("role_mismatch", False)
             print(json.dumps(row, ensure_ascii=False), file=output, flush=True)
     print(
-        f"turns={len(turns)} unreadable={failed} without_clock={clockless}",
+        f"turns={len(turns)} unreadable={failed} without_clock={clockless} "
+        f"field_mismatches={fields} role_mismatches={roles}",
         file=sys.stderr,
     )
     return 0

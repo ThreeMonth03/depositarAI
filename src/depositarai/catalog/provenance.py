@@ -37,7 +37,8 @@ def validate_enrichment_resources(value: Any) -> list[dict[str, Any]]:
     if type(value) is not list or len(value) > MAX_RESOURCES:
         raise ValueError("invalid resource enrichment list")
     if any(
-        type(item) is not dict or set(item) != _ENRICHMENT_FIELDS
+        type(item) is not dict
+        or item.keys() - {"csv_read"} != _ENRICHMENT_FIELDS
         for item in value
     ):
         raise ValueError("invalid resource enrichment fields")
@@ -46,6 +47,23 @@ def validate_enrichment_resources(value: Any) -> list[dict[str, Any]]:
         _validated_entry(item, context)
         for item, context in zip(value, contexts, strict=True)
     ]
+
+
+def _bind_csv_read(item: Mapping[str, Any], copied: dict[str, Any]) -> None:
+    layout = copied["context"].get("csv_layout")
+    if layout is None and "csv_read" not in item:
+        return
+    if layout is None or type(item.get("csv_read")) is not dict:
+        raise ValueError("missing CSV provenance")
+    facts = dict(layout)
+    del facts["positions"]
+    facts["input_sha256"] = copied["content_sha256"]
+    if item["csv_read"] != facts or any(
+        type(item["csv_read"][key]) is not type(value)
+        for key, value in facts.items()
+    ):
+        raise ValueError("CSV settings disagree with file provenance")
+    copied["csv_read"] = facts
 
 
 def _validated_entry(
@@ -84,4 +102,5 @@ def _validated_entry(
         "extractor_source_sha256",
     ):
         copied[name] = _sha256(item[name])
+    _bind_csv_read(item, copied)
     return copied

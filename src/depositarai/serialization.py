@@ -6,6 +6,7 @@ It reads no configuration and performs no IO.
 """
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -42,3 +43,17 @@ def strict_json(raw: bytes):
         object_pairs_hook=unique_object,
         parse_constant=invalid,
     )
+
+
+def mutable_json(value: Any) -> Any:
+    """Copy sealed JSON into plain dictionaries and lists.
+
+    A sealed catalog document is made of mapping proxies and tuples, so that
+    no caller changes it after its digest is checked. The JSON encoder of the
+    standard library refuses a mapping proxy.
+    """
+    if isinstance(value, Mapping):
+        return {key: mutable_json(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [mutable_json(item) for item in value]
+    return value

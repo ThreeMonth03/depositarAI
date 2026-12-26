@@ -8,6 +8,7 @@ import {
 } from "../src/api/errors";
 import { manualRetryUntil, sendTurn } from "../src/api/turn";
 import { anonymousAccess } from "./access-fixture";
+import { searchEnded } from "./ask";
 
 test("maintenance honors the full manual retry deadline", () => {
   const now = Date.now();
@@ -89,7 +90,7 @@ for (const outage of [
 
     await submit(page);
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 12_000 });
-    await expect(input(page)).toBeEnabled();
+    await searchEnded(page);
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.locator(".message.user")).toHaveCount(1);
     expect(posts[0].identity.attempt).toMatch(/^0:[a-f0-9]{32}$/);
@@ -293,13 +294,14 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
     await new Promise((resolve) =>
       setTimeout(resolve, Math.max(0, 10_400 - (performance.now() - lostAt))),
     );
-    await expect(input(page)).toBeDisabled({ timeout: 1_000 });
+    await expect(input(page)).toBeEditable();
+    await expect(page.locator(".composer button")).toBeDisabled();
     await expect(page.getByRole("alert")).toHaveCount(0);
   } finally {
     release();
   }
   await expect(page.locator(".results")).toHaveCount(1, { timeout: 7_000 });
-  await expect(input(page)).toBeEnabled();
+  await searchEnded(page);
   expect(posts).toHaveLength(1);
   expect(lookups).toEqual([posts[0], posts[0]]);
 });
@@ -381,18 +383,20 @@ test("a confirmed upstream failure preserves the current search and manual retry
   await expect(page.locator(".results")).toHaveCount(1);
 
   const attempts: { token?: string; body: unknown }[] = [];
+  const gate = Promise.withResolvers<void>();
   let lookups = 0;
   await page.route("**/api/session", (route) => {
     if (route.request().method() !== "GET") return route.continue();
     lookups++;
     return route.fulfill({ status: 502 });
   });
-  await page.route("**/api/turn", (route) => {
+  await page.route("**/api/turn", async (route) => {
     const request = route.request();
     attempts.push({
       token: identity(request).token,
       body: request.postDataJSON(),
     });
+    await gate.promise;
     return attempts.length === 1
       ? route.fulfill({
           status: 503,
@@ -403,6 +407,8 @@ test("a confirmed upstream failure preserves the current search and manual retry
 
   await input(page).fill("只要 CSV");
   await page.getByRole("button", { name: "送出搜尋" }).click();
+  await input(page).fill("限 2024 年");
+  gate.resolve();
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(page.getByRole("alert")).toContainText(
     "畫面上仍是先前的結果。",
@@ -411,7 +417,7 @@ test("a confirmed upstream failure preserves the current search and manual retry
     },
   );
   await expect(retry).toBeVisible();
-  await expect(input(page)).toBeEnabled();
+  await searchEnded(page);
   await expect(page.locator(".results")).toHaveCount(1);
 
   const reply = page.waitForResponse("**/api/turn");
@@ -419,6 +425,11 @@ test("a confirmed upstream failure preserves the current search and manual retry
   const committed = await (await reply).json();
   expect(committed.version).toBe(2);
   expect(committed.result.state.formats.include).toEqual(["CSV"]);
+  await expect(page.locator(".search-progress")).toHaveCount(0);
+  await expect(input(page)).toHaveValue("限 2024 年");
+  await expect(
+    page.getByRole("button", { name: /編輯上一個問題/ }),
+  ).toHaveCount(0);
   expect(attempts).toEqual([attempts[0], attempts[0]]);
   expect(lookups).toBe(0);
 });
@@ -718,7 +729,7 @@ for (const failure of ["connection", "entry"] as const)
     await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(input(page)).toBeEnabled();
+    await searchEnded(page);
     await expect(input(page)).toHaveValue("");
     const attempt = attemptOf(exchanges[0]);
     expect(attempt).toMatch(/^0:[a-f0-9]{32}$/);
@@ -773,7 +784,7 @@ test("a guest whose reply is gone gets the question back", async ({ page }) => {
       route.fulfill({ json: { status: "committed", version: 1 } }),
   });
   await expect(page.locator(".assistant")).toContainText("結果已無法取回");
-  await expect(input(page)).toBeEnabled();
+  await searchEnded(page);
   await expect(input(page)).toHaveValue("氣候資料");
   expect(exchanges).toHaveLength(2);
 });
