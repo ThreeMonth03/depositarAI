@@ -132,6 +132,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     noCsv: "未列出 CSV 檔案",
     shared: "與其他資料集相同的欄名",
     noShared: "預覽中沒有相同欄名",
+    repeated: "這個檔案有名稱相同的欄位。",
     version: "版本",
     identifier: "資料集識別碼",
     save: "下載比較結果（文字檔）",

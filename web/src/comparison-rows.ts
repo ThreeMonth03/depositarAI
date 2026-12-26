@@ -54,7 +54,11 @@ function csvPreview(card: Card, m: Messages) {
       const { count, names } = columnPreview(file, m);
       const meaning = rowMeaning(file, undefined, m);
       const columns = columnList(names, m.listSeparator);
-      const text = [file.name.trim(), count, columns, meaning]
+      const keys = file.columns.map((name) =>
+        name.normalize("NFKC").toLowerCase(),
+      );
+      const warning = new Set(keys).size < keys.length && m.comparison.repeated;
+      const text = [file.name.trim(), count, columns, warning, meaning]
         .filter(Boolean)
         .join("\n");
       return { text, columns: file.columns };
@@ -90,7 +94,7 @@ function sharedPreview(card: Card, shared: Set<string>, m: Messages) {
   );
   if (!previews.length) return undefined;
   const lines = previews.flatMap(({ name, columns }) => {
-    const names = [...new Set(columns.filter((column) => shared.has(column)))];
+    const names = columns.filter((column) => shared.has(column));
     if (!names.length) return [];
     return [
       [name.trim(), columnList(names, m.listSeparator)]
