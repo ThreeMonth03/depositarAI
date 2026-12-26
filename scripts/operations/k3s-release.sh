@@ -13,30 +13,10 @@ guard() { # Refuse to fill a disk from which the kubelet would delete images.
     guard "$K3S_IMAGE_STORE" "$@"
 }
 
-pull_images() {
-  jq --rawfile release "$work/release.yaml" -f deploy/k3s/image-pull.jq \
-    "$work/images.json" > "$work/pull.json"
-  kubectl get nodes -o json > "$work/nodes.json"
-  if ! jq -e --slurpfile nodes "$work/nodes.json" '
-    [$nodes[0].items[].status.images[]?.names[]] as $cached |
-    all(.spec.containers[]; .image as $image | $cached | index($image) != null)
-  ' "$work/pull.json" > /dev/null; then
-    python3 -I -B deploy/charts/observability/files/image-filesystem.py \
-      reserve "$K3S_IMAGE_STORE"
-  fi
-  pod=(pod/image-pull "${scope[@]}")
-  kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s
-  guard kubectl create "${scope[@]}" -f "$work/pull.json"
-  if ! kubectl wait "${pod[@]}" --timeout=30m \
-    --for=jsonpath='{.status.phase}'=Succeeded; then
-    kubectl describe "${pod[@]}" >&2
-    return 1
-  fi
-}
-
 cleanup() { # A Pod that stays behind doesn't fail the release.
   rm -rf -- "$work"
-  [[ ! -v pod ]] || kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s || true
+  [[ ! -v pulling ]] || kubectl delete pod/image-pull "${scope[@]}" \
+    --ignore-not-found --request-timeout=60s || true
 }
 
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
@@ -103,7 +83,8 @@ fi
 "${settings[@]}" ${pull_only:+--pull-only} "$namespace" "$work" "$@"
 set -- -f "$work/normalized.json" -f "$work/settings.json"
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" > "$work/release.yaml"
-pull_images
+pulling=1
+bash scripts/operations/k3s-pull-images.sh "$work" "$namespace"
 [[ -z $pull_only ]] || exit 0
 
 "${preflight[@]}" --release-tls "$work/release.yaml" --kubeconfig "$KUBECONFIG" \

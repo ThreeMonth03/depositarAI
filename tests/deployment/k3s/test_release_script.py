@@ -325,7 +325,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
         ({"PENDING": "1"}, "--active-refresh-slot"),
         ({"NO_POLICY": "1"}, "release.settings site"),
         ({"VALUE_REFUSED": "1"}, "helm template"),
-        ({"NO_SPACE": "1"}, "image-filesystem.py reserve"),
+        ({"NO_SPACE": "1"}, "kubectl delete pod/image-pull"),
         ({"FULL_AT": "1"}, "kubectl delete pod/image-pull"),
         ({"PULL_FAILS": "1"}, "kubectl delete pod/image-pull"),
         ({"EXPIRED": "1"}, "kubectl delete pod/image-pull"),
