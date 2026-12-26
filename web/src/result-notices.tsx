@@ -17,7 +17,7 @@ import {
 } from "./result-conditions";
 import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
 
-function omittedConditionNames(result: TurnResult): string[] {
+export function omittedConditionNames(result: TurnResult): string[] {
   const m = getMessages();
   const names = new Set<string>();
   for (const notice of result.notices ?? []) {

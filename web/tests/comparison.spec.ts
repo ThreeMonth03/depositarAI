@@ -33,6 +33,34 @@ const labels = {
 
 type Language = keyof typeof labels;
 
+for (const [language, description] of [
+  [
+    "en",
+    "Different: Dataset files, Language. Missing information: Licence, Area, Record updated.",
+  ],
+  ["zh-TW", "不同：資料檔案、語言。資料不全：授權、地區、目錄中的更新日期。"],
+] as const) {
+  test(`distinguishes differences from missing facts (${language})`, async ({
+    page,
+  }) => {
+    await fixture(page, (route) => reply(route, results()));
+    await page.goto(`/?lang=${language}`);
+    const input = page.getByRole("textbox", { name: labels[language].input });
+    await input.fill("River water quality");
+    await input.press("Enter");
+    const choices = page.locator(".compare-choice input");
+    await choices.first().press("Space");
+    await choices.nth(1).press("Space");
+    await page
+      .getByRole("button", { name: labels[language].view })
+      .last()
+      .press("Enter");
+    await expect(page.getByRole("dialog")).toHaveAccessibleDescription(
+      description,
+    );
+  });
+}
+
 async function showCards(page: Page, language: Language) {
   const cards = sampleCards(5);
   cards[1].resource_formats.reverse();

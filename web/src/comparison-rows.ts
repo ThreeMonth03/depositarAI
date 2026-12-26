@@ -77,11 +77,40 @@ export function comparisonRows(cards: Card[], m: Messages) {
     fields.push([m.csvExcerpt, (card) => csvPreview(card, m)]);
 
   const rows = fields.map(([label, read]) => {
-    const values = cards.map(
-      (card) => read(card)?.trim() || comparison.unknown,
-    );
+    const cells = cards.map((card) => read(card)?.trim());
+    const known = cells.filter(Boolean);
+    const values = cells.map((value) => value || comparison.unknown);
     const same = values.every((value) => value === values[0]);
-    return { label, values, same };
+    return {
+      label,
+      values,
+      same,
+      incomplete: known.length < cells.length,
+      different: new Set(known).size > 1,
+    };
   });
   return rows.sort((a, b) => Number(a.same) - Number(b.same));
+}
+
+export function comparisonDescription(
+  rows: ReturnType<typeof comparisonRows>,
+  m: Messages,
+) {
+  const { comparison, listSeparator } = m;
+  const different: string[] = [];
+  const incomplete: string[] = [];
+  for (const row of rows) {
+    if (row.incomplete) incomplete.push(row.label);
+    if (row.different) different.push(row.label);
+  }
+  return (
+    [
+      different.length && comparison.different(different.join(listSeparator)),
+      incomplete.length &&
+        comparison.incomplete(incomplete.join(listSeparator)),
+    ]
+      .filter(Boolean)
+      .join("")
+      .trim() || comparison.allSame
+  );
 }

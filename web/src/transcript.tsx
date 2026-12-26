@@ -13,8 +13,8 @@ import {
 import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { loadLaterParts } from "./preload";
-import { conditionChanges } from "./result-conditions";
-import { TurnNotice } from "./result-notices";
+import { conditionChanges, shortConditionList } from "./result-conditions";
+import { omittedConditionNames, TurnNotice } from "./result-notices";
 import type { ResultExportSnapshot } from "./search/export";
 import type { SearchMessage } from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
@@ -102,7 +102,11 @@ function announcementFor(
     const count = sections.emptyMessage
       ? m.turnComplete(sections.emptyMessage)
       : m.turnFound(sections.countLabel);
-    return [count, mapCounts(result.search, sections)]
+    const omitted = omittedConditionNames(result);
+    const warning = omitted.length
+      ? m.sentenceEnd(m.filtersOmitted(shortConditionList(omitted)))
+      : "";
+    return [count, warning, mapCounts(result.search, sections)]
       .filter(Boolean)
       .join(" ");
   }

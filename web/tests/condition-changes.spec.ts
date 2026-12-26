@@ -6,6 +6,7 @@ import type {
   PublicConditionSet,
 } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
+import { fixture, reply, results } from "./english-fixture";
 
 const NONE: PublicConditionSet = { time: null, formats: null };
 const line = (page: Page) =>
@@ -42,6 +43,31 @@ const copy = {
     announced: /^Found .+\. Added: CSV\./,
   },
 };
+
+for (const [locale, expected] of [
+  ["en", "Found 2 strong matches. Not applied: spreadsheets."],
+  ["zh-TW", "找到 2 筆高度相關。 未套用：試算表。"],
+]) {
+  test(`announces a dropped filter with the count (${locale})`, async ({
+    page,
+  }) => {
+    await fixture(page, (route) => {
+      const result = results({ applied_conditions: null });
+      result.notices = [
+        {
+          code: "conditions_omitted",
+          params: {
+            labels: [{ kind: "literal", value: "spreadsheet_format" }],
+          },
+        },
+      ];
+      return reply(route, result);
+    });
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, locale === "en" ? "Spreadsheets only" : "只要試算表");
+    await expect(page.locator(".turn-announcement")).toHaveText(expected);
+  });
+}
 
 for (const [locale, words] of Object.entries(copy)) {
   test(`says what a follow-up did to the conditions (${locale})`, async ({
