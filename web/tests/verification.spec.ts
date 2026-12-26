@@ -123,7 +123,7 @@ test("first access verifies in the same tab and accepts the first search", async
   expect(context.pages()).toEqual([page]);
 });
 
-test("verification keeps the draft behind the switched question", async ({
+test("verification keeps the question and the draft while the box is locked", async ({
   page,
 }) => {
   const gate = Promise.withResolvers<void>();
@@ -145,8 +145,8 @@ test("verification keeps the draft behind the switched question", async ({
   await search(page, "A");
   await input(page).fill("B");
   gate.resolve();
-  await page.locator(".switch-question").click();
-  await expect(input(page)).toHaveValue("A");
+  await expect(page.locator(".switch-question")).toBeDisabled();
+  await expect(input(page)).toHaveValue("B");
   await retryButton(page).click();
   await expect(page).toHaveURL(/\/verify$/);
   const saved = await page.evaluate(

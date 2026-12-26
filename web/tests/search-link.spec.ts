@@ -315,8 +315,8 @@ test("a shared question opened during a turn stays editable after its reply", as
   await search(page, "en", "Rivers");
   await expect(page.locator(".search-progress")).toBeVisible();
   const input = box(page, "en");
-  await page.evaluate((hash) => {
-    location.hash = hash;
+  await page.evaluate((address) => {
+    location.hash = address.slice(1);
   }, linkTo("Lake levels"));
   await expect(input).toHaveValue("Lake levels");
   await input.fill("Lake levels in 2024");

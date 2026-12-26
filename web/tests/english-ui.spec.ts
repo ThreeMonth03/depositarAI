@@ -367,7 +367,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
         } finally {
           lookup.resolve();
         }
-        await expect(page.locator(".message.assistant")).toHaveCount(3);
+        // The site never got this question, so the page offers it again.
+        await expect(
+          page.getByRole("button", { name: "Try this search again" }),
+        ).toBeVisible();
         await search(page, "Simulate maintenance");
         await expect(
           page

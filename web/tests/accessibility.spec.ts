@@ -360,6 +360,8 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   const citation = summary(page).getByRole("link").first();
   await expect(citation).toHaveAccessibleName(/^來源：第 1 筆「.+」$/);
   await page.keyboard.press("Tab");
+  await expectFocusMark(page.getByRole("button", { name: "複製目前搜尋" }));
+  await page.keyboard.press("Tab");
   await expectFocusMark(citation);
   const cited = page.locator((await citation.getAttribute("href"))!);
   await page.keyboard.press("Enter");

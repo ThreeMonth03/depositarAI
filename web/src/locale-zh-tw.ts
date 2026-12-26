@@ -499,7 +499,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   mapInvalidArea: (max: number) =>
     `請輸入有效範圍，每邊最長 ${max}°，且範圍不可跨越換日線。`,
   mapVisibleTooLarge: (max: number) =>
-    `目前顯示的範圍太大，每邊最長 ${max}°。請放大地圖再試一次。`,
+    `目前顯示的範圍太大，每邊最長 ${String(max)}°。請放大地圖再試一次。`,
   mapCancelDraw: "取消框選",
   mapDraw: "框選範圍",
   useVisibleArea: "使用目前顯示的範圍",

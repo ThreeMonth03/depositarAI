@@ -555,7 +555,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   mapInvalidArea: (max: number) =>
     `Each side must be ${max}° or less. The area can’t cross the antimeridian.`,
   mapVisibleTooLarge: (max: number) =>
-    `The map shows too large an area. Each side must be ${max}° or less. Zoom in and try again.`,
+    `The map shows too large an area. Each side must be ${String(max)}° or less. Zoom in and try again.`,
   mapCancelDraw: "Cancel drawing",
   mapDraw: "Draw area",
   useVisibleArea: "Use visible area",
