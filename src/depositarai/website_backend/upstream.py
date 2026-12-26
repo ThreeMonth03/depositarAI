@@ -6,7 +6,10 @@ verification, no redirects or proxies.
 # pyright: reportPrivateUsage=false
 import asyncio
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from time import monotonic
 from typing import Any, TypeVar
 
 import httpx
@@ -71,6 +74,17 @@ _Reply = TypeVar(
 TURN_TIMEOUT = 125
 OVERVIEW_TIMEOUT = 35
 READ_MARGIN_SECONDS = 3
+_turn_end = ContextVar("turn_end", default=float("inf"))
+
+
+@asynccontextmanager
+async def turn_budget() -> AsyncIterator[None]:
+    """Give all private requests of one website turn the same deadline."""
+    token = _turn_end.set(monotonic() + TURN_TIMEOUT)
+    try:
+        yield
+    finally:
+        _turn_end.reset(token)
 
 
 def stage_trace(
@@ -425,6 +439,9 @@ class Upstream:
         deadline: float,
         admission: Mapping[str, str] | None = None,
     ):
+        deadline = min(deadline, _turn_end.get() - monotonic())
+        if deadline <= READ_MARGIN_SECONDS:
+            raise UpstreamError()
         try:
             async with asyncio.timeout(deadline):
                 async with httpx.AsyncClient(
@@ -432,7 +449,8 @@ class Upstream:
                     trust_env=False,
                     follow_redirects=False,
                     timeout=httpx.Timeout(
-                        deadline - READ_MARGIN_SECONDS, connect=5
+                        deadline - READ_MARGIN_SECONDS,
+                        connect=min(5, deadline),
                     ),
                 ) as client:
                     headers = {

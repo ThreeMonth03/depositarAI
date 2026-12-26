@@ -74,6 +74,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
 from depositarai.serialization import compact_json
 from depositarai.website_backend import site_notice
+from depositarai.website_backend import upstream as api
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.boundary import WebBoundary
 from depositarai.website_backend.identity import EdgeIdentity
@@ -3173,6 +3174,65 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 **headers,
             },
         )
+
+    async def test_private_calls_share_the_turn_budget(self):
+        clock = 10
+        limits = []
+        result = TurnResponse(
+            status="ok",
+            reason="catalog_count",
+            message="1 dataset",
+            state=SearchState(),
+            revision="b" * 40,
+        )
+
+        def handle(request: httpx.Request):
+            nonlocal clock
+            if request.method == "POST":
+                clock += post_seconds
+                return httpx.Response(200, json=result.model_dump())
+            clock += 6
+            return httpx.Response(
+                200,
+                json={
+                    "conversation_contract_version": 999,
+                    "catalog_manifest_sha256": "b" * 64,
+                    "eligibility": {"sha256": "c" * 64},
+                },
+            )
+
+        factory = httpx.AsyncClient
+
+        def private_client(**kwargs):
+            limits.append(kwargs["timeout"].read)
+            return factory(transport=httpx.MockTransport(handle), **kwargs)
+
+        attempt = {"X-Search-Turn": "v2:0:" + "a" * 32}
+        client = self.website(
+            create_app(SETTINGS, Upstream(SETTINGS), self.store)
+        )
+        with (
+            patch.object(api, "monotonic", lambda: clock),
+            patch.object(api, "read_secret", return_value="1" * 64),
+            patch.object(api.httpx, "AsyncClient", side_effect=private_client),
+        ):
+            for duration, last_check in ((108, [2]), (113, [])):
+                post_seconds = duration
+                limits.clear()
+                token = self.store.create()
+                reply = await client.post(
+                    "/api/turn",
+                    json={"query": "氣候", "version": 0, "locale": "en"},
+                    headers={
+                        "Origin": ORIGIN,
+                        "Authorization": "Bearer " + token,
+                        **attempt,
+                    },
+                )
+                self.assertEqual(200, reply.status_code, reply.text)
+                self.assertEqual([5, 5, 110, *last_check], limits)
+                saved = self.store.get(token).saved_reply
+                self.assertEqual(bool(last_check), bool(saved.count_snapshot))
 
     async def test_count_recovery_checks_both_sides_of_the_turn(self):
         initial = ("b" * 64, "c" * 64)
