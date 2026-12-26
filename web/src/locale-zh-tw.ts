@@ -97,7 +97,6 @@ const zhTW = (site: string, siteTitle: string) => ({
   csvColumns: (n: number) => `共 ${String(n)} 欄`,
   namesShown: (n: number) => `顯示 ${String(n)} 個欄名`,
   oneRow: (text: string) => `每列代表什麼 · ${text}`,
-  unknownRow: "每列的意義不明",
   openCsv: "開啟這個檔案",
   csvSeparators: { ",": "逗號", ";": "分號", "\t": "定位字元" },
   csvSettings: (encoding: string, separator: string, line: number) =>

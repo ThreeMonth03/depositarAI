@@ -149,7 +149,7 @@ test("row evidence is suppressed only for the same displayed file", () => {
   expect(rowMeaning(file, [{ ...description, text: "Water data." }], m)).toBe(
     m.oneRow(one_row),
   );
-  expect(rowMeaning(csv, [description], m)).toBe(m.unknownRow);
+  expect(rowMeaning(csv, [description], m)).toBe("");
 });
 
 test("opening a CSV offers local text imports only for a checked layout", async ({
@@ -175,7 +175,6 @@ test("opening a CSV offers local text imports only for a checked layout", async 
   await ask(page);
   const files = page.locator(".resource-contexts");
   await expect(files.getByText("每列代表一筆觀測。")).toBeVisible();
-  await expect(files.getByText("每列的意義不明")).toBeVisible();
   await expect(files.getByText("開啟這個檔案")).toHaveCount(1);
   await files.getByText("開啟這個檔案").click();
   await expect(files).toContainText("第 4 行");
@@ -201,7 +200,6 @@ test("a row sentence already shown in a file description appears once", async ({
   );
   await ask(page);
   await expect(page.getByText(one_row)).toHaveCount(1);
-  await expect(page.getByText("每列的意義不明")).toHaveCount(0);
 });
 
 async function mockSearch(

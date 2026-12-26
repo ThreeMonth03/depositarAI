@@ -7,7 +7,7 @@ export function rowMeaning(
   m: Messages,
 ) {
   const sentence = file.one_row;
-  if (!sentence) return m.unknownRow;
+  if (!sentence) return "";
   if (
     descriptions?.some(
       ({ name, text }) => name === file.name && text.includes(sentence),

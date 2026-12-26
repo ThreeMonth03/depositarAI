@@ -101,7 +101,6 @@ const en = (site: string, siteTitle: string): Messages => ({
   csvColumns: (n: number) => `${String(n)} ${n === 1 ? "column" : "columns"}`,
   namesShown: (n: number) => `${String(n)} ${n === 1 ? "name" : "names"} shown`,
   oneRow: (text: string) => `One row · ${text}`,
-  unknownRow: "Row meaning unknown",
   openCsv: "Open this file",
   csvSeparators: { ",": "comma", ";": "semicolon", "\t": "tab" },
   csvSettings: (encoding: string, separator: string, line: number) =>
