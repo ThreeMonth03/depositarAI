@@ -29,27 +29,37 @@ nav:
       - 告警: operations/alarms.md
       - 訊息與代碼: operations/messages.md
       - 發行與退回: operations/release.md
+      - 手動變更網站: operations/release-by-hand.md
       - 每晚更新: operations/nightly-refresh.md
+      - 移除資料集: operations/withdraw-a-dataset.md
       - 訪客資料: operations/visitor-data.md
       - 修復: operations/recovery.md
       - 憑證: operations/certificates.md
       - 更新 k3s: operations/k3s-update.md
   - 架設網站:
       - 安裝: operations/install.md
-      - 接另一個 CKAN 網站: operations/another-ckan-site.md
+      - 更新、變更或移除網站: operations/update-the-site.md
+      - 選擇模型: operations/models.md
+      - 連接其他 CKAN 網站: operations/another-ckan-site.md
       - 自己的代理與工具: operations/your-own-agents.md
       - 開放給訪客: operations/open-to-visitors.md
+      - 以電子郵件接收告警: operations/alarms-by-e-mail.md
+      - 前置機器: operations/machine-in-front.md
+      - 連到前置機器的通道: operations/tunnel.md
   - 修改程式:
       - 第一次修改: development.md
       - 跟著一次搜尋讀程式碼: reading-the-code.md
   - 參考:
       - API: reference/api.md
+      - 網頁使用的介面: reference/website-api.md
       - 問題如何解讀: reference/questions.md
       - 結果如何排序和摘要: reference/results.md
       - 資料集目錄: reference/catalog.md
+      - 變更目錄的建立方式: reference/catalog-build.md
       - 限制和容量: reference/limits.md
       - 紀錄和事件: reference/logs.md
       - 評估搜尋品質: reference/quality.md
+      - 所有設定: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md
 
 theme:
   language: zh-TW

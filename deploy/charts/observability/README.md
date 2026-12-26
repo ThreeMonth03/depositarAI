@@ -40,13 +40,16 @@ The monitoring is a release of its own, in a namespace of its own.
 4. Write your values: `storageClassName`, `grafana.credentialsSecret`, `productPodSelector`, and
    the address and port of the Kubernetes API in `apiServer`. The last two are in the
    EndpointSlice of the Service `kubernetes`, not in the Service itself.
-5. Look at the result, and then install it with the same options and `helm upgrade --install`:
+5. Set the [names in the commands](../../../docs/guide/operations.md#names-in-the-commands),
+   `KUBE_VERSION` to the version of your Kubernetes, and `OBS_SITE_VALUES` to the file with your
+   values. Look at the result, and then install it with the same options and
+   `helm upgrade --install`:
 
     ```sh
     helm template "$OBS_RELEASE" deploy/charts/observability \
       --namespace "$OBS_NAMESPACE" --kube-version "$KUBE_VERSION" \
       -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
-      --set-string "productNamespace=$PRODUCT_NAMESPACE"
+      --set-string "productNamespace=$SITE_NAMESPACE"
     ```
 
 You need the right to create one Role, one RoleBinding and one ConfigMap in the namespace of the
@@ -61,11 +64,11 @@ of the entry has refused in the last hour, day or week. One request can count in
 
 | What you want | Setting |
 | --- | --- |
-| Alarms by e-mail | `grafana.healthchecks.secret`, see [the steps](../../../docs/guide/operations/alarms.md#get-the-alarms-by-e-mail). It can't be combined with `grafana.alertRulesConfigMap`. |
+| Alarms by e-mail | `grafana.healthchecks.secret`, see [the steps](../../../docs/guide/operations/alarms-by-e-mail.md). It can't be combined with `grafana.alertRulesConfigMap`. |
 | Countries, without storing an address | `collectCountry` here, and `countryCollector.namespace` and `.release` in the chart of the site |
 | Requests with address and browser | `observability_access` in the [`entryPolicy`](../../../docs/guide/reference/limits.md#quotas) of the site |
 | Questions in full | `rawQuestionEvents` in the chart of the site |
-| An alarm before a certificate ends | `productHealth.secretNames` with the Secrets of the site. For the office VM also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
+| An alarm before a certificate ends | `productHealth.secretNames` with the Secrets of the site. For the machine in front of the site also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
 | An alarm when the disk with the images gets full | [`imageFilesystem.claimName`](#the-disk-with-the-images) |
 
 Before you collect addresses or full questions,

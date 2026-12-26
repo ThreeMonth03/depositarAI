@@ -5,9 +5,9 @@ read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 
 | What happened | Go to |
 | --- | --- |
-| The new version has a problem. | [Go back](release.md#go-back) |
+| The new version has a problem. | [Go back with `install`](update-the-site.md#go-back-to-the-version-before) if it made your site. Otherwise, [go back with a release](release.md#go-back). |
 | The machine was off. | [After a restart of the machine](#after-a-restart-of-the-machine) |
-| The refresh was cut off, and its record has a `pending` slot. | [Finish an interrupted refresh](#finish-an-interrupted-refresh) |
+| The refresh was cut off, and its record names a new catalog as `pending`. | [Finish an interrupted refresh](#finish-an-interrupted-refresh) |
 | The refresh worked, but the new catalog is wrong. | [Leave a wrong catalog](#leave-a-wrong-catalog) |
 | A disk is full, or Redis doesn't start. | [Full storage](#full-storage) |
 | The index is damaged. | [Build it again](#the-index-is-gone-or-damaged) |
@@ -22,8 +22,10 @@ the refresh works](../operations.md#what-runs-when):
 1. On the host, open `tmux`, so that a lost connection stops nothing.
 2. Go to your own checkout, and set the [names in the
    commands](../operations.md#names-in-the-commands).
-3. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page).
-   Open the public address. **Go on only if** you see the page there.
+3. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page). Open
+   the public address. **Go on only if** you see the page there. A site without a machine in front
+   has no such page, so do [this instead](../operations.md#on-a-site-from-install), also when you
+   are done.
 4. [Save what is running](#see-what-is-running), and wait two and a half minutes. A search that has
    already started can take two minutes.
 5. Turn off the timer of the refresh:
@@ -35,7 +37,7 @@ the refresh works](../operations.md#what-runs-when):
 
     Wait until the second command prints `inactive` or `failed`.
 
-5. <a id="hold-the-lock"></a>Hold the lock of the refresh in a second window, until you press
+6. <a id="hold-the-lock"></a>Hold the lock of the refresh in a second window, until you press
    Ctrl+C:
 
     ```sh
@@ -53,7 +55,7 @@ the refresh works](../operations.md#what-runs-when):
 2. Let go of the lock, and [check the refresh](nightly-refresh.md#check-it-without-running-it). This
    passes only if the searches go to the right catalog, and exactly one API answers them.
 3. Take the maintenance page off, and search at once. If there are no results, show the page again.
-4. [Read the check](alarms.md#read-both-checks) of the office VM. It must say `ok`.
+4. [Read the check](alarms.md#read-both-checks) of the machine in front. It must say `ok`.
 5. Turn on the timer of the refresh, and give back the lease with `exec 8<&-`:
 
     ```sh
@@ -118,14 +120,18 @@ soon as you see that it was off.** Leave it on until the first five of these are
    record](#the-site-record), and the [check of the
    refresh](nightly-refresh.md#check-it-without-running-it) passes.
 6. Take the page off, and search at once. If there are no results, show it again. [The
-   check](alarms.md#read-both-checks) of the office VM must say `ok`.
+   check](alarms.md#read-both-checks) of the machine in front must say `ok`.
 
 If you had turned off the timer of the refresh, turn it on now.
 
 ## Finish an interrupted refresh
 
-The refresh builds a new copy of the catalog, called a slot, and then moves the searches to it. If
-it stops between the two, its record keeps the new slot as `pending`. Until you clear this, no
+The refresh builds a new copy of the catalog, called a slot, and then moves the searches to it.
+Before it builds the index, it notes the new slot as `pending` in its record. It removes this note
+when the searches have moved. After a failure, it first checks that the old slot answers, and then
+removes the note too.
+
+If this check also fails, or if the refresh is cut off, the note stays. Until you clear it, no
 refresh and no release starts, and the hourly check and the command to withdraw a dataset fail. This
 shows whether there is one:
 
@@ -150,7 +156,7 @@ repair the cause, and run it again.
 
 Often you don't need to go back:
 
-- A few datasets must not appear: [take them out](nightly-refresh.md#withdraw-a-dataset). This works
+- A few datasets must not appear: [take them out](withdraw-a-dataset.md). This works
   within minutes.
 - The source had a mistake: the next refresh reads it again.
 - A new version of the code made the mistake: release a corrected one, and wait for the next
@@ -219,7 +225,7 @@ df -h "$data_path"
 | Quotas (`quota-redis`) | 512 MiB to start and to rewrite its file, 112 MiB for one file | Redis doesn't start, or the entry refuses new searches. |
 | Open conversations (`session-redis`) | 512 MiB. Nothing enforces it. | New searches fail when the disk is full. |
 | Model files | 64 GiB | [The check](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-a-shared-host) warns above 80 % and refuses another copy above 95 %. |
-| Folder of `stage-catalog` (`--state-root`) | 16 MiB and 128 receipts | `stage-catalog` stops with `product_operation_failed` and `ValueError`. |
+| Folder of `stage-catalog` (`--state-root`) | 16 MiB and 128 reports | `stage-catalog` stops with `product_operation_failed` and `ValueError`. |
 | Searches that visitors shared | 100 MiB | No new ones are stored. The search goes on. |
 
 **If a Redis store grows,** it can't write its new, smaller file, which it does once an hour. Its
@@ -234,13 +240,12 @@ codes](messages.md#a-line-in-a-log) explains the lines in its log.
 ## What can't come back
 
 There is no backup, because almost everything can be made again. [The installation](install.md)
-does that, but it takes hours or days. When a disk is gone, you lose this:
+does that, but it takes [some hours](install.md#tested). When a disk is gone, you lose this:
 
 | What | What it means for you |
 | --- | --- |
-| The file of the [scope model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#scope-model-and-answer-model) | You can't download it, because we haven't published it yet. **Without a copy, you can't build the site again as it was.** So keep one on another machine. |
-| The other models, images, code | Nothing is lost. They come from the internet again. |
-| Catalog and index | Nothing is lost. The site reads the source again and computes everything, which takes more than ten hours. |
+| Models, images, code | Nothing is lost. They come from the internet again. Only models of your own need a copy on another machine. |
+| Catalog and index | Nothing is lost. The site reads the source again and computes everything. |
 | Datasets that you took out by hand | They come back into the search, if they are still public at the source. So keep a list. |
 | Open conversations and quotas | Visitors start again, with the full quota. |
 | Searches that visitors shared | They are gone. |
@@ -265,16 +270,17 @@ Write these down now, in a private place that doesn't depend on the site. They a
 
 ## The index is gone or damaged
 
-If `install` made the site, [make the catalog anew](install.md#make-the-catalog-anew). Otherwise,
-[start from nothing](#rebuild-from-empty-storage). Until the index is ready, nobody can search.
+If `install` made the site, [make the catalog anew](update-the-site.md#make-the-catalog-anew).
+Otherwise, [start from nothing](#rebuild-from-empty-storage). Until the index is ready, nobody can
+search.
 
 ## Rebuild from empty storage
 
 This makes the whole site again in a new folder. You need the site record, and time for the vectors.
 [What you need](install.md#what-you-need) for an installation says how long they take.
 
-1. If the office VM still runs, show its [maintenance page](release.md#show-the-maintenance-page).
-   It stays on until the end.
+1. If the [machine in front](machine-in-front.md) still runs, show its [maintenance
+   page](release.md#show-the-maintenance-page). It stays on until the end.
 2. If the machine or its disk is new, [prepare the machine](install.md#prepare-the-machine).
    If k3s still runs, do [the other steps before a repair](#before-you-repair-something) instead, and
    look at the volumes with `kubectl get persistentvolumes`. **Go on only if** those of the site have
@@ -306,7 +312,7 @@ This makes the whole site again in a new folder. You need the site record, and t
    installation](install.md#start-the-installation).
 5. The refresh runs again, now as your account and in the new folder. If another account ran it
    before, its timers must stay off.
-6. Take the datasets of your list [out of the search](nightly-refresh.md#withdraw-a-dataset) again.
+6. Take the datasets of your list [out of the search](withdraw-a-dataset.md) again.
 7. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the volumes are
    new.
 8. Take the page off, and search at once. If there are no results, show it again.

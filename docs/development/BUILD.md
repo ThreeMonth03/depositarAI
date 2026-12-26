@@ -5,7 +5,8 @@ other change, [Make your first change](../guide/development.md) is enough.
 
 Suppose you want a newer Hadolint. You change its version, address and checksum in
 `scripts/ci/install/tools.env`, and nothing else. The installer, the CI image and the tests
-all read that file. Every version in this repository has one such place.
+all read that file. Most versions in this repository have only one such place, and a table names
+[those with more](#versions-that-you-move-by-hand).
 
 `tools.env` also decides the CI image, and GitHub lets a fork publish no image here. So the job
 `prepare-ci-image` fails in a pull request from a fork. Test the change with `make ci-dev`, which
@@ -67,8 +68,8 @@ Dependabot can't change these, because each of them stands in more than one file
 | Java | The base image, only from one long-term release to the next |
 | Redis | The base image, after you have read the comment about old files |
 
-A new base image of OpenSearch also needs a
-[new version of the catalog](../guide/reference/catalog.md#change-how-it-is-built).
+A new base image of OpenSearch also needs a [new version of the
+catalog](../guide/reference/catalog-build.md).
 
 ## Install in one way
 

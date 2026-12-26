@@ -17,41 +17,41 @@ quality data of Tainan from 2016, only CSV". Two programs handle it:
 
 ### From the page to the search API
 
-The page sends the sentence to the website server. The server adds the conditions
-that are already in force and passes everything on.
+The page sends the sentence to the website server. The server adds the search so
+far, which is the topic and the conditions in force, and passes everything on.
 
 | What happens | Function | File |
 | --- | --- | --- |
-| The visitor sends a question | `submit`, `deliver` | [session.ts] |
-| The page opens a session if there is none, and sends `POST /api/turn` | `sendTurn` | [turn.ts] |
-| The website server checks where the request comes from | `WebBoundary` | [website app.py] |
+| The visitor sends a question, and the page opens a session if there is none | `submit`, `deliver` | [session.ts] |
+| The page sends `POST /api/turn`, and tries again if the site is busy | `sendTurn` | [turn.ts] |
+| The website server checks where the request comes from | `WebBoundary` | [boundary.py] |
 | It loads the session | `TurnView.post`, `_turn` | [website app.py] |
-| It adds the conditions in force | `upstream_turn` | [user_turn.py] |
+| It adds the search so far | `upstream_turn` | [user_turn.py] |
 | It sends `POST /v1/turn` to the search API | `admitted_turn`, `Upstream.turn` | [website turn.py], [upstream.py] |
 
-The search API remembers nothing. It gets the conditions in force with every
-question and returns the new ones, and the website server stores them.
+The search API remembers nothing. It gets the search so far with every question and
+returns the new one, and the website server stores it.
 
 ### From the sentence to the conditions
 
-A program finds the conditions in the sentence and numbers them:
+A program finds the phrases that can be conditions, and numbers them:
 
 ```text
 1 = 2016 年 (time)   2 = 臺南 (place)   3 = CSV (format)
 ```
 
-The answer model then gives each number a role, such as "must match" or "remove",
-and names the topic, 水質 (water quality). It never writes a year, a place or a
-format, so it can't invent one.
+The answer model then gives each number a role, such as `include` or `remove`, and
+names the topic, 水質 (water quality). It never writes a year, a place or a format, so
+it can't invent one.
 
 | What happens | Function | File |
 | --- | --- | --- |
 | The search API checks its key | `BoundaryMiddleware` | [middleware.py] |
 | The question waits for a free place | `ConversationEngine.turn` | [engine.py] |
-| A program finds the conditions | `read_mentions` | [mentions.py] |
+| A program finds these phrases | `read_mentions` | [mentions.py] |
 | Two models say whether this is a search for data | `classify`, `asks_for` | [scope.py], [second_opinion.py] |
 | The answer model gives the roles and the topic | `planner_request`, `read_reply` | [ask.py] |
-| A program changes the search | `apply_roles` | [apply.py] |
+| A program applies the roles to the search | `apply_roles` | [apply.py] |
 
 `ConversationEngine._planned` calls the last four in this order.
 [How a question is read](reference/questions.md) explains the rules behind them.
@@ -69,8 +69,9 @@ ones first.
 | Both searches run in OpenSearch, with the conditions as filters | `retrieve_with_embedding` | [pipeline.py] |
 | The two lists become one | `_reciprocal_rank_fusion` | [pipeline.py] |
 | The reranker scores each dataset | `rerank_candidates` | [rerank.py] |
-| The search API sorts the datasets, mainly by their scores | `ordered_rows` | [ranking.py] |
-| The website server puts the ones that fit all conditions first | `_as_shown` | [website turn.py] |
+| The search API sorts the datasets, mainly by their scores, and leaves out the last ones | `render_cards`, `ordered_rows` | [cards.py], [ranking.py] |
+| It moves some to the front, if the visitor asked for the newest data, named a place or loads more results | `_ordered` | [answer.py] |
+| The website server puts the relevant ones that fit all conditions first | `_as_shown` | [website turn.py] |
 
 The website server then removes all fields that the browser doesn't need
 (`browser_turn` in [public_reply.py]), and the page shows the cards.
@@ -83,10 +84,12 @@ If at least one card is relevant, the page sends a second request,
 
 | What happens | Function | File |
 | --- | --- | --- |
+| Before it sends the cards, the website server stores up to five relevant datasets for the summary, at most two of the same publisher | `_overview_request` | [website turn.py] |
 | The page asks for the summary | `useOverviews` | [overview.ts] |
-| The website server names the datasets on the page | `admitted_overview` | [website turn.py] |
+| The website server sends these datasets to the search API | `admitted_overview` | [website turn.py] |
 | The answer model, or the model for the summary if there is one, describes up to three of them | `generate` | [overview ask.py] |
 | A program checks each sentence and adds title, period and formats | `checked_sentences` | [sentences.py] |
+| The website server gives each source the number of its card on the page | `_overview_sentences` | [website turn.py] |
 
 ### Calls to the models
 
@@ -95,8 +98,8 @@ the name to find the other side:
 
 | Name | Goes to | Function |
 | --- | --- | --- |
-| `scope` | Scope model | `run` in [backend_operations.py] |
-| `conversation_…` | Answer model, for the subject check too on a site without a scope model. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
+| `scope` | The model for the [subject check](reference/questions.md#when-a-message-is-refused), if the site has one | `run` in [backend_operations.py] |
+| `conversation_…` | Answer model. `MODEL_TASKS` lists the names. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
 | `retrieve` | OpenSearch and the embedding model | `search` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |
 
@@ -111,8 +114,8 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [ask.py] | `tests/api/conversation/turn` |
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | `_judge` in [engine.py] | `tests/api/conversation/test_second_opinion.py` |
-| A dataset is missing | `_retrieve_with_embedding` in [pipeline.py] | `tests/api/retrieval` |
-| A strange order | `_as_shown` in [website turn.py], which sorts last, then `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/api/retrieval` |
+| A dataset is missing | `_retrieve_with_embedding` in [pipeline.py], which finds the datasets, then `render_cards` in [cards.py], which cuts the list | `tests/api/retrieval` |
+| A strange order | `_as_shown` in [website turn.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
 | "I searched using your original words", without conditions | `_run` in [engine.py]. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview`. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
@@ -183,9 +186,9 @@ you can stop in the middle of a request:
 
 A new address such as `/api/example` needs a change in five places:
 
-1. [website app.py]: write the view, add its `path(…)` in `create_app`, and add the
-   address to `_WEB_ROUTES`. If it answers `GET`, add it to `access_check` too, but
-   only if it changes nothing.
+1. [website app.py]: write the view, and add its `path(…)` in `create_app`. In
+   [boundary.py], add the address to `_WEB_ROUTES`. If it answers `GET`, add it to
+   `access_check` too, but only if it changes nothing.
 2. [public_models.py] and [public_reply.py]: describe the reply, add it to
    `PUBLIC_RESPONSES`, and set `public_reply` on the view.
 3. [gateway_config.py]: add a `route(…)`. Without it, the tests of the website server
@@ -217,7 +220,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 | `response_model=` | `public_reply` on the view, checked in `finalize_response` |
 | `Depends(…)` | Arguments of `as_view(…)`, or variables of `create_app` |
 | `request.state` | `request.scope["state"]` |
-| `HTTPException` | `problem(status, code)` in [website app.py] |
+| `HTTPException` | `problem(status, code)` in [boundary.py] |
 | `TestClient(app)` | `ASGITestClient(app)` in `tests/support` |
 | `/docs` | [The API](reference/api.md), written by hand |
 
@@ -225,6 +228,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [overview.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/overview.ts
 [turn.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/turn.ts
 [endpoints.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts
+[boundary.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/boundary.py
 [website app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py
 [user_turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/user_turn.py
 [website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
@@ -242,11 +246,13 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
+[answer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/answer.py
 [overview ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
 [rerank.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/rerank.py
 [retrieval engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/engine.py
 [pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
+[cards.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/cards.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
 [index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py

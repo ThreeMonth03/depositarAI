@@ -9,7 +9,7 @@ where.
 | [charts/observability/](charts/observability/README.md) | The Helm chart of the monitoring |
 | [docker/](docker/) | One folder for each image that we build. [How to change one](../docs/development/BUILD.md#images) |
 | [config/](config/) | Settings of Nginx, OpenSearch, Redis and the public entry |
-| [edge-tls/](edge-tls/) | The proxy on the office VM in front of [our own site](../docs/development/OUR_SITE.md), and its counterpart on the machine of the site |
+| [edge-tls/](edge-tls/) | The proxy on [the machine in front of the site](../docs/guide/operations/machine-in-front.md), and its counterpart on the machine of the site |
 | [models/](models/README.md) | Source, licence and digests of the models, and how to get their files |
 | [systemd/](systemd/) | The timers of the machine |
 

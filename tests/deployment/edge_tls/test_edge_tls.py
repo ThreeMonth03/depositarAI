@@ -349,23 +349,30 @@ class EdgeTransportTests(unittest.TestCase):
 
 class VmRunbookTests(unittest.TestCase):
     def test_vm_deployments_share_retention_gate(self):
-        guide = repository_root() / "docs/development/OUR_SITE.md"
-        page = guide.read_text()
+        docs = repository_root() / "docs"
 
-        def blocks(heading):
-            section = page.split(f"\n## {heading}\n", 1)[1]
+        def blocks(page, heading):
+            text = (docs / page).read_text()
+            section = text.split(f"\n## {heading}\n", 1)[1]
             section = section.split("\n## ", 1)[0]
             return re.findall(
                 r"^ *```bash\n(.*?)^ *```$", section, re.M | re.S
             )
 
-        setup, direct_deploy = blocks("Set up the VM")
-        reverse_deploy = blocks("Use a tunnel")[-1]
+        guide = "guide/operations"
+        setup, direct_deploy = blocks(
+            f"{guide}/machine-in-front.md", "Set up the machine"
+        )
+        reverse_deploy = blocks(f"{guide}/tunnel.md", "Set it up")[-1]
+        # The guide lets people look. Our own site has a script for it.
+        [open_vm] = blocks("development/OUR_SITE.md", "The office VM")
         for path, recipe, generation in (
             ("direct deploy", direct_deploy, "initial VM"),
             ("reverse deploy", reverse_deploy, "reverse VM"),
         ):
             with self.subTest(path=path):
+                then = f'EDGE_TLS_VM_DIR="$FIXTURE_VM_DIR"\n{open_vm}'
+                recipe = f"{recipe.rstrip()} && {{ {then}}}"
                 self.assert_vm_start_gate(setup, recipe, generation)
 
     def assert_vm_start_gate(self, setup, recipe, generation):

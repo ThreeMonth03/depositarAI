@@ -1,8 +1,8 @@
 # Use another CKAN site
 
-Without a setting, the site searches data.depositar.io. For another catalog, write its address and
-the names of its fields into the part `site` of your [settings](install.md#write-the-settings).
-Only `title` can be left out:
+This page is for you if your site should search your own CKAN catalog. Without a setting, it
+searches data.depositar.io. For another catalog, write its address and the names of its fields into
+the part `site` of your [settings](install.md#write-the-settings). Only `title` can be left out:
 
 ```yaml
 site:
@@ -25,7 +25,7 @@ site:
 
 If a key is wrong, `install` stops before it changes anything. The message names the
 key and what it should be. After a change of these keys, [make the catalog
-anew](install.md#make-the-catalog-anew). Only another `title` doesn't need that.
+anew](update-the-site.md#make-the-catalog-anew). Only another `title` doesn't need that.
 
 The nightly refresh and the hourly check for withdrawn datasets use the same keys.
 
@@ -110,12 +110,11 @@ Three rules apply to a named field, even if the site uses the same name:
 datasets have a description and a value in each named field. A `WARNING` means none.
 
 A record that the catalog can't read is skipped, for example because it is larger than 1 MiB, or has
-more than 128 tags or 256 files. The
-[receipt](../reference/catalog.md#build-one-yourself)
-counts such records and says why. If there are more than 5 and more than 2 % of
-all records, the download stops, because the table probably misses a field. A
-record that isn't public always stops it. CKAN doesn't show such records to
-anonymous readers, so something is wrong at the source.
+more than 128 tags or 256 files. The [report of the
+download](../reference/catalog.md#build-one-yourself) counts such records and says why. If there are
+more than 5 and more than 2 % of all records, the download stops, because the table probably misses
+a field. A record that isn't public always stops it. CKAN doesn't show such records to anonymous
+readers, so something is wrong at the source.
 
 ### Give the keys to another command
 

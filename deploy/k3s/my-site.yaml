@@ -30,23 +30,24 @@ publicEntry: {enabled: false}
 monitoringKeepsLogs: false
 
 # The language models, here from one service in the format of the OpenAI API. The key
-# is in the Secret model-key. docs/REFERENCE.md#models has the other ways, such as
+# is in the Secret model-key. docs/guide/operations/models.md has the other ways, such as
 # a card in this machine.
 models:
-  # Reads each question and writes the AI summary. Left out: our own model, on two
-  # NVIDIA cards. The address needs https. Only a service with a private address, such as
-  # one in your own network, can have http.
+  # Reads each question and writes the AI summary. Don't leave it out: the chart would
+  # start our own model, and you can't download that yet. The address needs https. Only a
+  # service with a private address, such as one in your own network, can have http.
   answer:
     api: openai
     address: https://models.example/v1
     model: name-of-the-model
     keySecret: model-key
     provider: Example Ltd.
-  # Checks whether a message asks for data, here with the model of answer. Left out:
-  # our own model for it, on an NVIDIA card.
+  # Checks whether a message asks for data, here with the model of answer. Don't leave it
+  # out: the chart would start our own model for it, and you can't download that yet.
   scope: {use: answer}
   # Sorts the results again, and chooses the datasets for the AI summary. Left out:
   # our own model, on an NVIDIA card. With false, there is no AI summary.
+  # docs/guide/operations/models.md#use-your-own-card-for-the-reranker says how to use your card.
   reranker: {enabled: false}
   # summary: a service of its own for the AI summary. Left out: the model of answer.
   # embedding: finds texts with the same meaning. Left out: our own model, on the CPU.

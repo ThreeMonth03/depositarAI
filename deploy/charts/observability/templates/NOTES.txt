@@ -4,4 +4,4 @@ Alarms go to Healthchecks. Send a test alarm:
 Alarms reach nobody. They show only in Grafana, because
 grafana.healthchecks.secret is empty. To get them by e-mail:
 {{- end }}
-https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#get-the-alarms-by-e-mail
+https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms-by-e-mail.md

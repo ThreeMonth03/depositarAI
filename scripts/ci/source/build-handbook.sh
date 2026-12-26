@@ -61,5 +61,5 @@ moved ../zh-TW/architecture/ architecture.zh-TW
 moved ../zh-TW/reading-the-code/ reading-the-code.zh-TW
 moved ../../zh-TW/operations/ operations/daily.zh-TW
 maintainers=https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development
-moved "$maintainers/OUR_SITE.md" {,zh-TW/}operations/office-entry
+moved ../machine-in-front/ {,zh-TW/}operations/office-entry
 moved "$maintainers/BUILD.md" {,zh-TW/}build-style

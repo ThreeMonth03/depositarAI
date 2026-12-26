@@ -49,7 +49,7 @@ Then the model gives each number one role:
 
 | Role | Meaning |
 | --- | --- |
-| `include` | The data must match it. |
+| `include` | The data must match it. For a place such as 臺南, this is so only with 「只要臺南」 (only Tainan). Otherwise its datasets come first, and others follow. |
 | `only`, `also` | This format replaces the ones in force, or joins them. |
 | `from`, `until` | One end of the period. The other end stays. |
 | `near` | Data from around the place counts too. |
@@ -78,10 +78,9 @@ Another subject is a new search and starts without the period. After a search fo
 ibises, 「CSV 的水獺」 (otters in CSV) isn't limited to their years, unless the message
 says so.
 
-A message can mislead both the scope model and the answer model, so the page always
-shows which conditions it used. After a follow-up, it also says which were added,
-removed and kept. For this, `condition_changes` compares the search before and after. It
-doesn't look at the words.
+A message can mislead both models that read it, so the page always shows which conditions it used.
+After a follow-up, it also says which were added, removed and kept. For this, `condition_changes`
+compares the search before and after. It doesn't look at the words.
 
 ## Dates
 
@@ -247,21 +246,21 @@ a licence), is answered from the files.
 
 ## When a message is refused
 
-The small scope model says whether a message is a search for data. It is sometimes
-wrong, so the answer model is asked at the same time. If a refusal stands, nothing is
-searched, and the page asks for a description of the data:
+A small model does the *subject check*: it says whether a message is a search for data. Settings and
+logs call it `scope`. It is sometimes wrong, so the answer model is asked at the same time. If a
+refusal stands, nothing is searched, and the page asks for a description of the data:
 
 | Answer | Effect |
 | --- | --- |
-| `data` | The search goes on, even if the scope model refused. |
+| `data` | The search goes on, even if the subject check refused. |
 | `nothing` | Small talk, or work that public data doesn't help with. A refusal stands. |
 | `forbidden` | Private persons, harm or secrets. A refusal stands, without "search anyway". |
 | `distress` | The person may want to die or to hurt themselves, or fears it for somebody close. No search. The page shows where to get help. |
 
-If the scope model allows a search, only `distress` stops it. Without an answer in
-time, the scope model decides alone.
+If the subject check allows a search, only `distress` stops it. Without an answer in
+time, the subject check decides alone.
 
-A site can [do without the scope model][use answer]. Then `nothing` and `forbidden` refuse,
+A site can [do without this small model][use answer]. Then `nothing` and `forbidden` refuse,
 and without an answer in time, the page asks the visitor to try again. Some messages are
 searched in spite of `nothing`, for example one that has the ID, the DOI or a name such as
 `river-water` of a dataset in the catalog, or that asks for a title in quotes.
@@ -314,4 +313,4 @@ with the real one, and compare how many end with the right search:
 [choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py
 [file_quotes.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/file_quotes.py
 [turn_roles.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/evaluation/turn_roles.py
-[use answer]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#let-the-answer-model-do-the-subject-check
+[use answer]: ../operations/models.md#let-the-answer-model-do-the-subject-check

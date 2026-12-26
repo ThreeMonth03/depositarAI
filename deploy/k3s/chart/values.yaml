@@ -31,7 +31,7 @@ placement:
   dataNodeLabel: ""
   gpuNodeLabel: ""
   gpuRuntimeClass: nvidia
-# Where each model runs: docs/REFERENCE.md#models. As it stands, the chart starts
+# Where each model runs: docs/guide/operations/models.md. As it stands, the chart starts
 # our own four, the embedding on the CPU and the others on cards that the NVIDIA
 # device plug-in hands out.
 #
@@ -168,7 +168,7 @@ entry:
     bindAddress: ""
     bindPort: ""
     vmCIDR: ""
-    # SHA-256 of the VM's client certificate, or of the old and the new one.
+    # SHA-256 of the client certificate of the machine in front, or of the old and the new one.
     clientFingerprints: []
     settings: ""
     tls: ""

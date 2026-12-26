@@ -11,7 +11,7 @@ Which way you take depends on the site. Most programs need the first one:
 | You want to | Use |
 | --- | --- |
 | Work with the datasets in your own program | The whole catalog as one file, `/catalog.sqlite.gz` on the site. No key is needed. The operator decides whether the site [offers this file](../operations/nightly-refresh.md#offer-the-catalog-as-a-file); without it, the address answers 404. A new one comes with each refresh, usually every night. The [skill][skill] explains its tables. |
-| Search on a site that you run yourself | The [interface of the website](#what-the-browser-uses), from the machine of the site. No puzzle is needed there. |
+| Search on a site that you run yourself | The [interface of the website](website-api.md), from the machine of the site. No puzzle is needed there. |
 | Search on somebody else's site | The page in a browser. Programs can't get in, because the entry asks each browser to solve a puzzle. |
 
 **The search API itself is closed to your own programs,** also on your own site. The
@@ -19,7 +19,13 @@ network rules of the cluster let only the website server through, and the Helm c
 no setting that changes this. This page describes it for people who change the website
 server or test the search API.
 
-## Your first request
+<a id="your-first-request"></a>
+
+## Try the search API with invented data
+
+**To search on your own site from a program, use the [requests of the
+website](website-api.md) instead.** This section is for people who change our code. It
+shows what the website server sends to the search API.
 
 The smallest request has only a question. It goes to `/v1/turn` with POST, and the
 service key stands in the header `Authorization`:
@@ -265,13 +271,14 @@ without duplicate keys.
 | --- | --- |
 | `query` | The topic of the search |
 | `catalog_manifest_sha256` | From `search` in the reply. If the catalog has changed since then, there is no summary. |
-| `dataset_ids` | The first relevant cards, at most five, in their order |
-| `confirmed_sources` | The places in this list, from 1, of the datasets that meet all conditions. Leave it out if there were no conditions. |
+| `dataset_ids` | The first relevant cards, at most five, in their order. The website takes at most two of the same publisher. If the publishers of the cards are A, A, A, B and C, it sends cards 1, 2, 4 and 5. |
+| `confirmed_sources` | The places in this list, from 1, of the datasets that meet all conditions. Leave it out if there were no conditions. With an empty list, there is no summary. |
 | `output_language` | `zh-TW` or `en`. Without it, the language of the query decides. |
 
 The reply has a `status`: `ok` with `sentences`, `none` if no sentence passed the
 [checks](results.md#what-is-checked), or `unavailable` with the HTTP status 503. Each
-sentence has `text` and `sources`, the places of its datasets in your list.
+sentence has `text` and `sources`, the places of its datasets in your list. The website server
+turns them into the numbers of the cards. In the example with A, B and C, source 3 is card 4.
 
 ## Other addresses
 
@@ -281,66 +288,13 @@ sentence has `text` and `sources`, the places of its datasets in your list.
 | `GET /readyz` | The catalog and the models answer. If not, the log says `not ready:` with the reason. |
 | `GET /v1/version` | The versions of the code, the catalog and the contract, and the list of [withdrawn datasets](catalog.md#datasets-that-disappear) |
 
+<a id="if-the-connection-breaks"></a>
+
 ## What the browser uses
 
-The page talks to the website server, not to the search API. The website server keeps the
-conversation, so the browser sends only a token and a number:
-
-| Request | What it does |
-| --- | --- |
-| `GET /api/access` | Confirms access with `access_verified` and gives the limits. It checks no quota. |
-| `POST /api/session` | Starts a conversation and returns a `token` |
-| `POST /api/turn` | Searches, or changes one condition |
-| `POST /api/overview` | Gets the summary of the last search |
-| `GET /api/session` | Asks what became of a search when the connection broke |
-| `PATCH /api/session` | Stops [sharing the search](logs.md#shared-searches) |
-| `DELETE /api/session` | Ends the conversation |
-
-To try it, start the example site. It prints its address:
-
-```sh
-PYTHONPATH=src python3 -B -m tests.support.web_spec_server
-```
-
-This program starts a conversation and searches in it. Put the address into `site`:
-
-```python
-import httpx
-
-site = "http://127.0.0.1:PORT"
-with httpx.Client(base_url=site, headers={"Origin": site}, timeout=60) as page:
-    token = page.post("/api/session", json={}).json()["token"]
-    page.headers["Authorization"] = f"Bearer {token}"
-    question = {"query": "找颱風路徑", "version": 0, "timezone": "Asia/Taipei"}
-    print(page.post("/api/turn", json=question).json())
-```
-
-For a shared search, send the `consent_version` of the words the visitor read. The
-policy lists the accepted `consent_versions`. The reply gives the `shared_search_id`
-for deletion. A `network_limit` stops sharing for this search.
-
-`version` is the number of the last answer. If another tab was faster, the reply is 409
-`session_changed`, so an old page can't overwrite a newer search. `Origin` must be the
-address of the site.
-
-The replies leave out what only operators need, such as the versions of the code and the
-time of each step. [public-schema.json] describes them, and `make format` writes the
-TypeScript types from it.
-
-**On your own site,** open the [way to the site](../operations/install.md#open-a-way-to-the-site)
-with `kubectl port-forward`, and put `http://127.0.0.1:18083` into `site`. This way needs
-no puzzle, so keep it on this machine. There, `/_depositar_operator/api/turn` in place of
-`/api/turn` gives the full reply. The public entry never offers this address.
-The page gets the condition IDs and bounds in `condition_editor`. The operator route
-sends them in `X-Search-Condition-Editor`.
-
-### If the connection breaks
-
-A page can lose the reply of a search that has run. So it sends `X-Search-Turn` with the
-version and a random number of its own. With `GET /api/session` and the same header, it
-then gets the reply, or learns that the search never started. The public entry never
-sends a search twice by itself, because each one counts toward the quota. The rules are
-in [errors.ts] and [session.ts].
+The page talks to the website server and not to this API. [The requests of the
+website](website-api.md) describes that way. A program on the machine of your own site can use it
+too.
 
 ## When the format changes
 
@@ -370,9 +324,6 @@ must stay for one more release.
 [types.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/types.py
 [choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py
 [condition_edits.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/condition_edits.py
-[public-schema.json]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/generated/public-schema.json
-[errors.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/errors.ts
-[session.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts
 [schemas.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/schemas.py
 [results.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/results.py
 [public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py

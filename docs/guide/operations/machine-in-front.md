@@ -1,0 +1,394 @@
+# The machine in front of the site
+
+Visitors never reach the machine of your site itself. They open a second machine, which passes each
+request on. This page is for operators who [open their site to visitors](open-to-visitors.md). It
+says how you set up this machine and the connection between the two, and how you change them later:
+
+```text
+browser → machine in front (HTTPS) → listener on the machine of the site (HTTPS with a client certificate)
+        → browser check and quotas → website
+```
+
+The listener is a part of the site. It accepts only the machine in front, and knows it by its
+address and by the fingerprint of its certificate. Commands and settings call this machine `vm` or
+`office`, because ours is a small virtual machine in an office.
+
+**We have used this only for our own site,** with visitors from the network of an institute, and
+with certificates that weren't made with the commands below. Nobody has tried it yet with a site
+from `install`, or with visitors from the whole internet. So keep the maintenance page on until all
+checks have passed.
+
+## Prepare the network
+
+Settle these things with whoever runs the network:
+
+1. The address and port of the machine in front that visitors can reach, and those of the site's
+   machine that the machine in front can reach. If it can't reach the site at all, [use a
+   tunnel](tunnel.md).
+2. The one address from which its requests arrive at the site. Other machines may share this
+   address. They have no certificate, so the listener turns them away.
+3. A firewall that lets only this address reach the port of the listener.
+4. The networks of your visitors, such as `192.0.2.0/24`. The machine in front lets in only networks
+   on your list, and refuses `0.0.0.0/0`. It must see the real address of each visitor. If a router
+   in front of it forwards the port, it sees only the address of the router, and all visitors share
+   one quota.
+
+## Make the certificates
+
+The certificate for the browsers comes from the CA that they trust. The other two, for the
+connection between the two machines, can come from a CA of your own. The certificates between the
+listener and the entry are on
+[another page](certificates.md#create-the-certificates-inside-the-site), and `install` makes them.
+Each file name is fixed. Folders have the mode 0700, and files 0600:
+
+| File | Where | What it is |
+| --- | --- | --- |
+| `server.crt`, `server.key` | Machine in front | The certificate of the website for its public host name |
+| `office-ca.crt` | Machine in front | The CA of that certificate |
+| `client.crt`, `client.key` | Machine in front | With these, it proves to the listener who it is. |
+| `origin-ca.crt` | Machine in front | The CA of the listener's certificate |
+| `server.crt`, `server.key` | Secret `entry.proxy.tls` | The listener's certificate. Its name differs from the public host name. |
+| `vm-ca.crt` | Secret `entry.proxy.tls` | The CA of `client.crt` |
+
+These commands make a CA of your own and the two certificates between the machines. Run them in a
+checkout of the code. `LINK_CA` is a new folder for the CA, and `NEW_FILES` an empty folder with the
+mode 0700. `listener.example.org` and `front.example.org` are names of your choice, which visitors
+never see:
+
+```bash
+umask 077
+PYTHONPATH=src python3 -m depositarai.operations.deployment.tls create-ca "$LINK_CA"
+issue() {    # the files, the name in the certificate, and its use
+  openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$2" -keyout "$1.key" -out "$1.csr" &&
+    openssl x509 -req -sha256 -days 365 -in "$1.csr" -CA "$LINK_CA/ca.pem" -CAkey "$LINK_CA/ca.key" \
+      -set_serial "0x$(openssl rand -hex 16)" -out "$1.crt" -extfile <(
+      printf '%s\n' 'basicConstraints=critical,CA:FALSE' \
+        'keyUsage=critical,digitalSignature,keyEncipherment' \
+        "extendedKeyUsage=$3" "subjectAltName=DNS:$2"
+    ) && rm -- "$1.csr"
+}
+issue "$NEW_FILES/listener" listener.example.org serverAuth
+issue "$NEW_FILES/client" front.example.org clientAuth
+```
+
+Copy `client.crt` and `client.key` to the machine in front, and `ca.pem` from `LINK_CA` too, under
+the name `origin-ca.crt`. The same `ca.pem` is `vm-ca.crt` in the Secret. This makes the Secret for
+a site from `install`, with [its names](install.md#set-the-names):
+
+```sh
+hop="$REFRESH_ROOT/private/hop"
+kubectl --namespace "$SITE_NAMESPACE" create secret generic listener-tls \
+  --from-file=server.crt="$NEW_FILES/listener.crt" \
+  --from-file=server.key="$NEW_FILES/listener.key" \
+  --from-file=vm-ca.crt="$LINK_CA/ca.pem" --from-file=office-hop-ca.pem="$hop/ca.pem" \
+  --from-file="$hop/office-origin-hop.pem" --from-file="$hop/office-origin-hop.key"
+```
+
+## Set up the listener
+
+The listener is the Deployment `office-origin`. Fill in `entry.proxy` in the values of the site:
+
+| Value | What it is |
+| --- | --- |
+| `bindAddress`, `bindPort` | The address and port on which the listener waits. With a [tunnel](tunnel.md), the loopback address and `k3s_origin_port`. |
+| `vmCIDR` | The address from which the requests arrive, with `/32`. With a tunnel, the address of the site's machine in the network of the Pods: `ip -4 address show cni0` |
+| `clientFingerprints` | The SHA-256 of the certificate of the machine in front: `openssl x509 -in client.crt -outform DER \| sha256sum` |
+| `tls` | The Secret with the certificates, here `listener-tls` |
+
+Also set `images.office-origin` to the full name of the `public-edge` image with its digest. [Turn
+on the entry](open-to-visitors.md#turn-on-the-entry) shows how you find it, and has an example. A
+release never changes this image by itself. Only one listener can hold the port, so the entry is
+down for a moment whenever the listener gets a new Pod.
+
+### Check the listener without visitors
+
+Do this on a new machine, before the first visitor comes in. The whole site runs then, but only its
+own machine can reach the listener.
+
+You need certificates for a test that are valid for more than 14 days, from a CA of your own: one
+for the host name of the site, one for a client, and one for a second client that the listener
+doesn't know. `issue` from [above](#make-the-certificates) makes them, with another `LINK_CA`. Then
+make a second Secret, in the same way as the real one.
+
+1. Give the site these values. With `install`, write them into its settings and start it again, as
+    in [Turn on the entry](open-to-visitors.md#turn-on-the-entry), and go on with step 3. Otherwise,
+    write them into the file `OFFICE_PRECHECK_VALUES`:
+
+    ```yaml
+    entry:
+      proxy:
+        precheck: true
+        enabled: false
+        vmCIDR: 127.0.0.1/32
+        clientFingerprints: [<SHA-256 of the test client certificate>]
+        tls: <name of the test Secret>
+    images:
+      office-origin: <the full name of the public-edge image, with its digest>
+    ```
+
+2. Look at which cluster you are going to change. **Stop if** this isn't the right one. Then
+    release. `SITE_VALUES` is the file with the other values of the site:
+
+    ```sh
+    export K3S_IMAGE_STORE=    # a folder on the disk with the images of k3s
+    kubectl cluster-info && kubectl get nodes,namespaces
+    bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" \
+      -f "$SITE_VALUES" -f "$OFFICE_PRECHECK_VALUES"
+    ```
+
+3. Open a way to the listener, and leave the command running:
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" port-forward --address 127.0.0.1 \
+      deployment/office-origin 18443:8443
+    ```
+
+4. In a second terminal, set `PUBLIC_ORIGIN` to the address of the site and the other names to the
+    files of the test:
+
+    ```bash
+    probe() {
+      curl --disable --noproxy '*' --connect-to ::127.0.0.1:18443 --cacert "$TEST_SERVER_CA" \
+        --max-time 10 --silent --output /dev/null --write-out '%{http_code}\n' "$@" \
+        "$PUBLIC_ORIGIN/_edge_healthz"
+    }
+    known=(--cert "$TEST_CLIENT_CRT" --key "$TEST_CLIENT_KEY")
+    probe "${known[@]}"
+    probe "${known[@]}" --header 'Host: invalid.example.test'
+    probe --cert "$UNKNOWN_CRT" --key "$UNKNOWN_KEY"
+    probe
+    ```
+
+    It must print `200` for the known client, `421` for the wrong host name, `403` for the unknown
+    client, and an error such as `400` or `000` without a certificate. **Stop if** one of them
+    differs, because the listener could let in somebody else, or nobody.
+
+Afterwards the site needs the real values, with `precheck: false` and `enabled: true`.
+
+## Set up the machine
+
+The machine in front runs one container with Nginx. It needs Docker Compose, a checkout of the
+commit that the site runs, and a new folder for each set of files. Set these names there:
+
+| Name | What it is |
+| --- | --- |
+| `EDGE_TLS_VM_DIR` | The new folder, with the [certificates of this machine](#make-the-certificates) in it |
+| `EDGE_TLS_VM_BIND`, `EDGE_TLS_PUBLIC_PORT` | The address and port that visitors open |
+| `public_origin` | The address in the browser, for example `https://search.example.org` |
+| `origin_address`, `origin_port` | The address and port of the listener |
+| `origin_dns` | The name in the listener's certificate, here `listener.example.org` |
+| `office_ca` | The path of `office-ca.crt` |
+| `office_client_cidrs_file` | A file with the networks that may come in, one in each line, such as `192.0.2.0/24` |
+
+First define these functions. The last one puts up the maintenance page, starts the container, and
+checks that its log stays small:
+
+```bash
+office_vm_direct_compose() {
+  docker compose -f deploy/edge-tls/vm.compose.json "$@"
+}
+office_vm_compose() {
+  docker compose -f deploy/edge-tls/vm.compose.json \
+    -f deploy/edge-tls/vm.ssh-reverse.compose.yaml "$@"
+}
+office_vm_start_closed() (
+  set -o pipefail
+  : "${EDGE_TLS_VM_DIR:?}" &&
+  umask 077 &&
+  printf '%s\n' unknown > "$EDGE_TLS_VM_DIR/maintenance" &&
+  "$@" config --format json |
+    jq -e '(.services | length > 0) and all(.services[].logging;
+      .driver == "local" and .options["max-size"] == "10m"
+      and .options["max-file"] == "3")' >/dev/null &&
+  "$@" up -d --pull never &&
+  edge_id=$("$@" ps -q edge) || return
+  docker inspect --format '{{json .HostConfig.LogConfig}}' "${edge_id:?}" |
+    jq -e '.Type == "local" and .Config["max-size"] == "10m"
+      and .Config["max-file"] == "3"' >/dev/null ||
+    { printf '%s\n' vm_listener_logging_policy_invalid >&2; return 1; }
+)
+```
+
+If another proxy runs already, visitors must see its maintenance page before you stop it. It reads
+the page from its own folder, so `running_vm_dir` is the folder of the proxy that runs now:
+
+```sh
+echo unknown > "$running_vm_dir/maintenance"
+curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" |
+  grep -Eic '^HTTP/[0-9.]+ 503|^X-DepositAR-Maintenance: planned'
+```
+
+**Go on only if** this prints `2`. Stop the old proxy with its own Compose file and its own
+`EDGE_TLS_VM_DIR`, and keep its folder. Then make the settings of Nginx and start:
+
+```bash
+umask 077
+export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
+export EDGE_TLS_VM_DIR EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
+mapfile -t office_client_cidrs < "$office_client_cidrs_file"
+office_allow=()
+for cidr in "${office_client_cidrs[@]}"; do
+  office_allow+=(--allow-client-cidr "$cidr")
+done
+python3 scripts/depositarai.py edge-tls render-vm --public-origin "$public_origin" \
+  --origin-name "$origin_dns" --origin-address "$origin_address" \
+  --origin-port "$origin_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
+office_vm_direct_compose pull &&
+office_vm_start_closed office_vm_direct_compose
+```
+
+### Take the maintenance page off
+
+Visitors still see the maintenance page. Take it off only when all of this is true:
+
+1. A computer of a visitor gets this page, and the `curl` command from above prints `2` there.
+2. `docker ps --all` shows no other container of an old proxy, except the one that is your way back.
+   A stopped container keeps its log until you delete it with `docker rm`.
+3. On the machine of the site, [old data is deleted](visitor-data.md#see-that-it-is-deleted).
+
+```sh
+rm -- "$EDGE_TLS_VM_DIR/maintenance"
+```
+
+### Check the machine in front
+
+If the site doesn't answer 60 seconds after that, [go back to the old
+folder](#go-back-to-the-old-folder). Otherwise:
+
+1. [Search like a visitor](#search-like-a-visitor). Each cookie in the browser must be `Secure`.
+2. Try the site from a computer in each network on the list, and from one that isn't on it. **Stop
+   the proxy if** the last one gets an answer. A router in front of the machine then hides the real
+   addresses.
+3. Search from one network, from another one, and from the first one again, and run this on the
+    machine of the site after each search. It prints a name for the network of the newest search.
+    Nobody else may search meanwhile:
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" exec quota-redis-0 -- \
+      sh -c 'cat "$(ls -t /data/appendonlydir/*.incr.aof | head -n 1)"' |
+      grep -ao 'network:[0-9a-f]\{64\}' | tail -n 1
+    ```
+
+    The first and the third name must be the same, and the second one another. If all three are the
+    same, all visitors share one quota, and the cause is the same router.
+
+## Search like a visitor
+
+This opens the site in a real browser, passes the browser check, searches, and clicks on a result.
+Do it after each switch, release and way back. You need a Linux computer that can reach the site and
+trusts its certificate. Install the tools once, in the checkout:
+
+```sh
+bash scripts/ci/install/install-tool.sh node "$HOME/.local/depositarai-node"
+export PATH="$HOME/.local/depositarai-node/bin:$PATH"
+bash scripts/ci/install/install-npm.sh web
+(cd web && npm exec -- playwright install chromium)
+```
+
+Then ask two questions for which your catalog has results. `evidence_dir` is a private folder:
+
+```sh
+node scripts/operations/office-smoke.cjs --entry "$public_origin" --output "$evidence_dir" \
+  'river water quality' 'air quality in 2024'
+```
+
+It exits with 0 if all is well, and with 1 if the entry, a search or the click failed. With
+`monitoring_unknown`, the website [doesn't know the
+periods](visitor-data.md#what-visitors-can-read-about-it) that its page shows to
+visitors. 2 means that the tool itself failed, which says nothing about the site. Each run makes a
+folder with a screenshot of each search and `summary.json`. With the `interaction_request_id` in it,
+you can [follow the click through the logs](alarms.md#follow-one-request).
+
+## Change the settings of the machine in front
+
+All settings of the machine in front are in `nginx.conf` in its folder. Don't edit it by hand. Set
+the names and define the functions as in [Set up the machine](#set-up-the-machine). `vm_compose` is
+the function that started the running proxy:
+
+```bash
+vm_compose=office_vm_direct_compose    # with a tunnel: office_vm_compose
+docker inspect --format \
+  '{{range .Mounts}}{{if eq .Destination "/run/edge-tls"}}{{.Source}}{{end}}{{end}}' \
+  "$("$vm_compose" ps -q edge)"
+```
+
+**Go on only if** this prints the path in `EDGE_TLS_VM_DIR`. Otherwise you would change the wrong
+file.
+
+1. Save the present file as `nginx.conf.before`:
+
+    ```sh
+    cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.before"
+    ```
+
+2. Make the new one with the same `render-vm` command as at the start, but write it to
+    `nginx.conf.new`. With a tunnel, this is the command with `--transport ssh-reverse`. Then look
+    at the difference. **Go on only if** nothing else has changed than what you wanted:
+
+    ```sh
+    diff -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.new"
+    ```
+
+3. Let the running Nginx check the new file, put it in place and load it, without a break for the
+    visitors:
+
+    ```bash
+    "$vm_compose" exec -T edge nginx -t -c /run/edge-tls/nginx.conf.new &&
+      mv -- "$EDGE_TLS_VM_DIR/nginx.conf.new" "$EDGE_TLS_VM_DIR/nginx.conf" &&
+      "$vm_compose" exec -T edge nginx -s reload -c /run/edge-tls/nginx.conf
+    ```
+
+4. Look at the answer of the site. This must print `2`, or `1` for a name with `--no-hsts`:
+
+    ```sh
+    curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/healthz" |
+      grep -Eic '^HTTP/[0-9.]+ 200|^Strict-Transport-Security: max-age=86400'
+    ```
+
+    If it prints less, copy `nginx.conf.before` to `nginx.conf` and load it again.
+
+For another network, keep an SSH connection to this machine open, and then try the site from each
+network. For another address of the site, make a new folder with new certificates, and leave the
+running one as it is. HSTS makes browsers insist on HTTPS for one day, so the certificate must stay
+valid for that long, also if you go back.
+
+## Renew the certificates
+
+This shows how long the certificates on the machine in front are still valid. Run it there.
+`EDGE_TLS_VM_DIR` is the folder of the running proxy:
+
+```sh
+python3 scripts/depositarai.py edge-tls inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
+```
+
+`status` is `warning` with 21 days or less left, and `error` with 7 days or less or if a file can't
+be read. `key_code` is about the private key. If it isn't `ok`, make the key an ordinary file
+without links that belongs to the account of the proxy, with the mode 0600, in the same folder.
+
+**To renew one,** put all files into a new folder on the machine in front, and keep the old one as
+the way back. Then follow the row of what changes. If its CA changes too, the other side must first
+trust both CAs:
+
+| What changes | Order |
+| --- | --- |
+| `server.crt` on the machine in front | [Start the proxy](#set-up-the-machine) with the new folder. |
+| `client.crt` | [Change the settings](release.md#change-a-setting) of the site, with the fingerprints of the old **and** the new one in `entry.proxy.clientFingerprints`, and with both CAs in `vm-ca.crt` if the CA changes. Start the proxy with the new folder. When it works, take the old fingerprint out of the settings. |
+| `server.crt` of the listener | If its CA changes, put both into `origin-ca.crt` on the machine in front first. Then make a new Secret, and write its name into `tls`. |
+
+If the site doesn't answer 60 seconds after you stopped the old proxy, [start the old
+folder](#go-back-to-the-old-folder) at once. So check before that its certificates are still valid.
+
+### Go back to the old folder
+
+A folder works only with the listener that it was made for. If the listener has other values than
+before, first [put the old ones back](release.md#change-a-setting). With the order above, this isn't
+necessary. Then define the functions of [Set up the machine](#set-up-the-machine), export its names,
+and start the old folder with the function for its kind of connection, `office_vm_direct_compose` or
+`office_vm_compose`:
+
+```bash
+EDGE_TLS_VM_DIR="$old_vm_dir" office_vm_start_closed "$old_compose"
+```
+
+At last, [take the maintenance page off](#take-the-maintenance-page-off), in this folder, and
+[search like a visitor](#search-like-a-visitor).

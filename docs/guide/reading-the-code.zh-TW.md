@@ -11,37 +11,37 @@
 
 ### 從網頁到搜尋 API
 
-網頁把句子送到網站伺服器，網站伺服器補上目前已套用的條件，再一起交給搜尋 API。
+網頁把句子送到網站伺服器，網站伺服器補上目前搜尋的主題和已套用的條件，再一起交給搜尋 API。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
-| 訪客送出問題 | `submit`、`deliver` | [session.ts] |
-| 還沒有 session 時先建立一個，再送出 `POST /api/turn` | `sendTurn` | [turn.ts] |
-| 網站伺服器檢查請求從哪裡來 | `WebBoundary` | [website app.py] |
+| 訪客送出問題，還沒有 session 時由網頁先建立一個 | `submit`、`deliver` | [session.ts] |
+| 網頁送出 `POST /api/turn`，網站忙碌時會重試 | `sendTurn` | [turn.ts] |
+| 網站伺服器檢查請求從哪裡來 | `WebBoundary` | [boundary.py] |
 | 取出這次搜尋的 session | `TurnView.post`、`_turn` | [website app.py] |
-| 補上已套用的條件 | `upstream_turn` | [user_turn.py] |
+| 補上目前的主題和條件 | `upstream_turn` | [user_turn.py] |
 | 向搜尋 API 送出 `POST /v1/turn` | `admitted_turn`、`Upstream.turn` | [website turn.py]、[upstream.py] |
 
-搜尋 API 不會記住任何事。每個問題都附上目前的條件，搜尋 API 回傳新的條件，再由網站伺服器保存。
+搜尋 API 不會記住任何事。每個問題都附上目前的主題和條件，搜尋 API 回傳更新後的內容，再由網站伺服器保存。
 
 ### 從句子到條件
 
-程式先找出句子裡的條件，並編上號碼：
+程式先找出句子裡可以作為條件的詞句，並編上號碼：
 
 ```text
 1 = 2016 年（時間）   2 = 臺南（地點）   3 = CSV（格式）
 ```
 
-接著由回答模型決定每個號碼的用途，例如「必須符合」或「移除」，並指出主題是「水質」。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
+接著由回答模型決定每個號碼的用途，例如 `include` 或 `remove`，並指出主題是「水質」。模型不會自己寫出年份、地點或格式，因此無法捏造條件。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
 | 搜尋 API 檢查金鑰 | `BoundaryMiddleware` | [middleware.py] |
 | 問題排隊等候處理 | `ConversationEngine.turn` | [engine.py] |
-| 程式找出條件 | `read_mentions` | [mentions.py] |
+| 程式找出這些詞句 | `read_mentions` | [mentions.py] |
 | 兩個模型判斷這是不是在找資料 | `classify`、`asks_for` | [scope.py]、[second_opinion.py] |
 | 回答模型決定用途和主題 | `planner_request`、`read_reply` | [ask.py] |
-| 程式更新搜尋條件 | `apply_roles` | [apply.py] |
+| 程式依照用途更新搜尋 | `apply_roles` | [apply.py] |
 
 後四步由 `ConversationEngine._planned` 依序呼叫。背後的規則請見[問題如何解讀](reference/questions.md)。
 
@@ -56,8 +56,9 @@
 | 在 OpenSearch 同時進行兩種搜尋，並用條件篩選 | `retrieve_with_embedding` | [pipeline.py] |
 | 合併兩份結果 | `_reciprocal_rank_fusion` | [pipeline.py] |
 | 重排模型為每個資料集評分 | `rerank_candidates` | [rerank.py] |
-| 搜尋 API 主要依分數排序 | `ordered_rows` | [ranking.py] |
-| 網站伺服器把符合所有條件的資料集移到前面 | `_as_shown` | [website turn.py] |
+| 搜尋 API 主要依分數排序，並捨去最後面的資料集 | `render_cards`、`ordered_rows` | [cards.py]、[ranking.py] |
+| 如果訪客要找最新的資料、指定了地點，或載入更多結果，再將部分資料集移到前面 | `_ordered` | [answer.py] |
+| 網站伺服器把相關且符合所有條件的資料集移到最前面 | `_as_shown` | [website turn.py] |
 
 最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。細節請見[結果如何排序和摘要](reference/results.md)。
 
@@ -67,10 +68,12 @@
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
+| 網站伺服器在送出卡片之前，先為摘要存下最多五個相關的資料集，同一個發布者最多兩個 | `_overview_request` | [website turn.py] |
 | 網頁要求摘要 | `useOverviews` | [overview.ts] |
-| 網站伺服器列出頁面上的資料集 | `admitted_overview` | [website turn.py] |
+| 網站伺服器把這些資料集送到搜尋 API | `admitted_overview` | [website turn.py] |
 | 回答模型說明其中最多三個。如果另外設定了撰寫摘要的模型，則由該模型說明 | `generate` | [overview ask.py] |
 | 程式檢查每個句子，並補上標題、期間和格式 | `checked_sentences` | [sentences.py] |
+| 網站伺服器把每個來源換成頁面上的卡片編號 | `_overview_sentences` | [website turn.py] |
 
 ### 呼叫模型
 
@@ -78,8 +81,8 @@
 
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
-| `scope` | 範圍模型 | [backend_operations.py] 的 `run` |
-| `conversation_…` | 回答模型。如果網站沒有範圍模型，也由它判斷提問是否在找資料。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
+| `scope` | 判斷提問是否在找資料的模型，僅限另外設定了這個模型的網站 | [backend_operations.py] 的 `run` |
+| `conversation_…` | 回答模型。`MODEL_TASKS` 列出所有名稱。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
 | `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `search` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
 
@@ -93,8 +96,8 @@
 | 條件讀對了，卻取代了別的條件，或沒有套用 | [apply.py] 的 `apply_roles`，再看 [ask.py] 裡的提示詞 | `tests/api/conversation/turn` |
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | [engine.py] 的 `_judge` | `tests/api/conversation/test_second_opinion.py` |
-| 少了某個資料集 | [pipeline.py] 的 `_retrieve_with_embedding` | `tests/api/retrieval` |
-| 順序不合理 | 最後一次排序是 [website turn.py] 的 `_as_shown`，前一次是 [ranking.py] 的 `ordered_rows`。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/api/retrieval` |
+| 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
+| 順序不合理 | 最後一次排序是 [website turn.py] 的 `_as_shown`，之前依序是 [ranking.py] 的 `ordered_rows` 和 [answer.py] 的 `_ordered`。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
 | 出現「本輪以原文搜尋」，條件沒有套用 | [engine.py] 的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 `overview` 紀錄中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
@@ -156,7 +159,7 @@ formats CSV ('CSV',)
 
 新增 `/api/example` 這類網址時，需要修改五個地方：
 
-1. [website app.py]：撰寫 view，在 `create_app` 加入 `path(…)`，並把網址加進 `_WEB_ROUTES`。如果它接受 `GET`，而且不會更動任何資料，也要加進 `access_check`。
+1. [website app.py]：撰寫 view，並在 `create_app` 加入 `path(…)`。接著在 [boundary.py] 把網址加進 `_WEB_ROUTES`。如果它接受 `GET`，而且不會更動任何資料，也要加進 `access_check`。
 2. [public_models.py] 和 [public_reply.py]：定義回覆的欄位，加進 `PUBLIC_RESPONSES`，並在 view 設定 `public_reply`。
 3. [gateway_config.py]：加入 `route(…)`。少了這一步，網站伺服器的測試仍會通過，但公開的網站會回傳 404。
 4. [http.conf] 和 [abuse.conf]：設定這個網址在紀錄檔中屬於哪一類。
@@ -182,7 +185,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 | `response_model=` | view 上的 `public_reply`，由 `finalize_response` 檢查 |
 | `Depends(…)` | `as_view(…)` 的參數，或 `create_app` 裡的變數 |
 | `request.state` | `request.scope["state"]` |
-| `HTTPException` | [website app.py] 的 `problem(status, code)` |
+| `HTTPException` | [boundary.py] 的 `problem(status, code)` |
 | `TestClient(app)` | `tests/support` 裡的 `ASGITestClient(app)` |
 | `/docs` | 人工撰寫的 [API 說明](reference/api.md) |
 
@@ -190,6 +193,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [overview.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/overview.ts
 [turn.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/turn.ts
 [endpoints.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts
+[boundary.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/boundary.py
 [website app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py
 [user_turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/user_turn.py
 [website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
@@ -207,11 +211,13 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
+[answer.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/answer.py
 [overview ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
 [rerank.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/rerank.py
 [retrieval engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/engine.py
 [pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
+[cards.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/cards.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
 [index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
@@ -219,4 +225,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
-<!-- English: c43d833df259 -->
+<!-- English: bfe68f5710e5 -->

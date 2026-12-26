@@ -14,23 +14,24 @@ Suppose that somebody writes:
 
 1. **The site checks that this is a search for data.** Two models read the sentence. If either
    of them takes it for a search, it goes on. Otherwise the site asks for a description of the data.
+   A smaller site leaves this check to one model.
 2. **It takes the sentence apart.** A program finds the parts that can be a filter: "2024",
-   "Taipei City" and "CSV". The larger of the two models, the answer model, then says what
-   each part is for, and what the topic is. Here, the year and the format are required, and
-   data from Taipei should come first.
+   "Taipei City" and "CSV". A large language model, the answer model, then says what each part
+   is for, and what the topic is. Here, the year and the format are required, and data from
+   Taipei should come first.
 3. **It translates the topic.** Many datasets are described only in Chinese or only in
    English. So the site looks for "river water quality" and also for its Chinese name.
 4. **It searches in two ways.** One search looks for the same words. The other compares the
    meaning, so it also finds a dataset about "monitoring of streams". Both leave out datasets
    that clearly don't fit the filters, for example one that ended in 2019. The two lists become
    one, and a dataset that is near the top of both comes first.
-5. **It puts the best 40 in a better order.** Another model, the reranker, reads the question
-   together with each of these datasets and says how well they fit. This is more exact than the
+5. **It puts the best ones in a better order.** Another model, the reranker, reads the question
+   together with each of up to 40 datasets and says how well they fit. This is more exact than the
    search before, but too slow for the whole catalog. A site without a graphics card can leave this
    step out. Then it has no summary either, because only datasets that fit well get into one.
-6. **It shows the list.** Datasets that clearly fit come first, and the weaker ones are behind
-   a button. If a dataset doesn't say which years it covers, it stays in the list with the mark
-   "Unconfirmed".
+6. **It shows the list,** which has up to ten datasets, and up to twenty after **Load more
+   results**. Those that clearly fit come first, and the weaker ones are behind a button. If a
+   dataset doesn't say which years it covers, it stays in the list with the mark "Unconfirmed".
 
 A follow-up such as "change the year to 2022" goes the same way, but changes only one filter.
 
@@ -48,10 +49,11 @@ There are two exceptions:
 The page shows the list first and then asks for the summary. If the site is busy,
 you may have to ask for the summary again.
 
-The answer model chooses up to three datasets from the list and describes each in a few words.
-The program adds the title, the years and the formats from the catalog, so these always agree
-with the list. It also checks the description, and removes it if it contains a link, contact
-details, or a number, format or name that isn't in the catalog.
+The answer model gets up to five datasets that fit well, at most two from the same publisher. It
+chooses up to three of them and describes each in a few words. The program adds the title, the
+years and the formats from the catalog, so these always agree with the list. It also checks the
+description, and removes it if it contains a link, contact details, or a number, format or name
+that isn't in the catalog.
 
 But the program can't check whether the description is right. So each sentence has a number that
 leads to its dataset. Look there before you rely on it.
@@ -62,9 +64,11 @@ word.
 
 ## Where your question goes
 
-**It stays on the site's own machine.** All models run there, and no other company counts the
-visitors. An operator can [choose an AI service of another company](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet)
-instead. Then that service gets the questions, and the site's page **Data and privacy** names it.
+**It goes to the models that the operator of the site has chosen.** On our own site, all of them run
+on its own machine, and no other company gets a question. The example settings for a new site name
+[a service on the internet](operations/models.md#use-a-service-on-the-internet)
+instead. This service then gets each question word for word, before anything is masked, and the
+site's page **Data and privacy** names it. No other company counts the visitors.
 
 The page in your browser talks only to the website server. It can't reach the search or the
 models, because the network of a site lets each part talk only to the parts that it needs. Before
@@ -78,14 +82,14 @@ site keeps, for how long, and who can read it.
 
 The site doesn't search depositar itself, but a copy of its descriptions. It makes a new copy
 once a day, so you find a new dataset on the next day. A dataset that was deleted or made
-private disappears sooner, because the site checks for that every hour.
+private usually disappears sooner, because the site asks for that every hour.
 
 A search never opens the files. For some datasets, we have read the names of the columns in a
 CSV file or the beginning of a PDF file beforehand, and the search uses these words too.
 
 The new copy is made next to the old one. Only when it is complete and checked do the searches
 move over, so nobody notices the change. If many datasets are suddenly missing, the site keeps
-the old copy until a maintainer has checked the reason.
+the old copy until its operator has checked the reason.
 
 ## The parts of a site
 
@@ -93,10 +97,10 @@ the old copy until a maintainer has checked the reason.
 
 | Part | What it does |
 | --- | --- |
-| Entry | Keeps out automated programs, and counts the questions of each visitor and network |
+| Entry | Checks that the browser has solved the puzzle, and limits the questions of each visitor and network |
 | Website server | Remembers your search for 30 minutes, and gives the page only what is public |
 | Search API | Does the steps above |
-| Models | Four of them, each in a program of its own |
+| Models | Up to four, each in a program of its own |
 | Search index | OpenSearch, an open-source search engine. It finds descriptions by their words and meaning. |
 | Nightly refresh | Makes the new copy of the catalog |
 
@@ -105,6 +109,8 @@ for Kubernetes, installs it. [Is it for you?](is-it-for-you.md#what-it-needs) sa
 machine is.
 
 ## The models
+
+Our own site uses these. The operator of another site can choose others:
 
 | Task | Model | Made by | Licence |
 | --- | --- | --- | --- |
@@ -121,8 +127,8 @@ says where each one comes from.
 
 This section is for developers.
 
-- **The models run on the site's own machine**, because the questions of visitors shouldn't go
-  to somebody else. That is why our site needs graphics cards.
+- **All models can run on the site's own machine,** so that no question has to go to somebody
+  else. That is why our site has graphics cards.
 - **A model can't invent a filter,** because a program finds the years, places and formats in the
   sentence. The model only decides what each of them is for. It can still misread the sentence,
   so the page always shows which filters it used.

@@ -61,8 +61,9 @@ results, and it appears in no card and in no summary. After a change, it takes a
 minute until the API sees the new list.
 
 **Without a readable list, there are no results.** The search then answers
-`unavailable`, because finding nothing is better than showing what was withdrawn.
-[Withdraw a dataset](../operations/nightly-refresh.md#withdraw-a-dataset) explains how
+`unavailable`, because finding nothing is better than showing what was withdrawn. The same
+happens if a dataset goes on the list while a search is ranking it. The next search works.
+[Withdraw a dataset](../operations/withdraw-a-dataset.md) explains how
 you do it by hand.
 
 What a visitor has open or downloaded stays with the visitor. Also, a
@@ -163,109 +164,13 @@ a new folder.
 - `--snapshot FILE` reads a JSONL file that you have, without the network.
 - `--cache-ttl-seconds 3600` uses the last download again if it is at most an hour old.
 
+<a id="add-a-field-of-your-own"></a>
+<a id="let-visitors-choose-by-a-field"></a>
+
 ## Change how it is built
 
-Suppose you change how a period is read from a title. The search compares each result
-from the index with the rules of its own code, so an index that was built with the old
-rule no longer fits. Therefore:
-
-1. Raise `RECIPE_VERSION` in [identity.py].
-2. Print the new digest of the sample, look at what has changed in the output, and then
-   replace `SAMPLE_SHA256`:
-
-    ```sh
-    PYTHONPATH=src python3 -B -m scripts.ci.source.catalog_recipe_output
-    ```
-
-3. Say in the pull request what is different for visitors.
-
-The next refresh then builds a new catalog, even if nothing changed at the source. The
-same goes for the data files of the build, such as the table of places, and for the
-settings of the index. A change that only affects how a question is read needs no new
-version. CI compares the sample and fails if you forget it.
-
-### Add a field of your own
-
-Suppose you want to know the scale of a map, and your source has no field for it. Then
-add a *step*. This is a small class in [steps.py], which reads a record and fills one
-field:
-
-```python
-class Scale(Step):
-    """The scale of a map, such as 1:25000."""
-
-    field = "inferred_scale"
-    since = 5
-
-    def given(self, catalog):
-        return False
-
-    def find(self, record):
-        found = re.search(r"1:(\d+)", record.catalog["title"])
-        return found and found[0]
-```
-
-- `since` is the new `RECIPE_VERSION`. A site that runs already keeps its old catalog until
-  the next refresh, and nobody expects the field there.
-- `given` says whether the publisher has filled this in. Then the step doesn't run,
-  because the publisher knows it better.
-- `find` returns the value, or `None` if the text leaves a doubt. All texts that it gets
-  are cleaned: without HTML and without control characters. `record.files` has the texts of
-  the files.
-- If `find` leaves something out, it can call `self.refuse(record, "too_many")`. The
-  manifest of the catalog then counts these datasets. List such words in `reasons`.
-
-Put `Scale()` into the list `STEPS` at the end of the file, and raise `RECIPE_VERSION` as
-above. The rest works by itself. The build saves the value with the record, the check of a
-finished bundle computes it again, and the search finds it in `condition_metadata`.
-
-If the new field fills more than 200 datasets, the refresh stops once and [waits for
-you](../operations/nightly-refresh.md#after-a-version-that-fills-a-new-field).
-
-### Let visitors choose by a field
-
-The conditions of the search are a table in [choices.py]. One entry makes a filter out of a
-field, whether it comes from CKAN or from a step:
-
-```python
-Choice(
-    "map_scale",
-    Text("比例尺", "Scale"),
-    derived="inferred_scale",
-    unknown_if_missing=True,
-)
-```
-
-Each filter checks the whole dataset, so one file may match the format and another
-may provide the download link.
-
-Also add `map_scale` to the two types at the top of the file. The button, the list with its
-counts, the search, the notices, the help page and the downloaded list read the table, so
-none of them needs a change. The other fields of an entry are optional:
-
-| Field | What it does |
-| --- | --- |
-| `source` | The field in CKAN. If it is empty, only the step gives a value. |
-| `common` | The button is always in the row. All others are behind **More**, until a search uses them. |
-| `value_labels` | What people read in place of a value |
-| `on_card` | What a result says if it has this value, such as "No files provided." |
-| `ask_publisher` | For these values, the result also has a link to the page of the publisher. |
-| `words` | What people write for a value. The answer model still decides whether a search should include it. |
-| `examples` | Some of these words, for the help page |
-
-[File access](results.md#files-that-you-cant-download) uses all of them except `source`. A new
-condition changes what the website and the search API send each other, so
-[raise the contract](api.md#when-the-format-changes) too.
-
-As long as no dataset in the catalog has a value, the page doesn't show the button. If a
-question asks for the condition, a notice says that it wasn't applied. This is so until the
-first refresh after a new step, and for good on a CKAN site that never fills the field.
-
-**What a refresh reuses.** It copies the vectors of all datasets with the same title and
-text, if the embedding model, the template and the settings for the pieces are the same
-too. It stops if more than 50 datasets need new vectors and these are more than 5% of the
-catalog. After a change of the embedding model or the template, [make the catalog
-anew](../operations/install.md#make-the-catalog-anew).
+[Change how the catalog is built](catalog-build.md) says what you do after a change of the program,
+and how you add a field of your own or let visitors choose by it.
 
 ## Codes
 
@@ -323,13 +228,9 @@ error stops the run, because it can come from your disk or the network.
 | --- | --- |
 | `checked` | All was checked. |
 | `incomplete` | There were too many to ask. The clear answers count, and the next check goes on. |
-| `anomaly` | More datasets are missing than 20 or 2% of the catalog, whichever is more. This looks like a fault at the source, so nothing was changed. |
-| `failed` | The source didn't answer (`withdrawal_source_unavailable`), or something on the site stopped the check (`k3s_visibility_blocked`). [`cause` says what](../operations/nightly-refresh.md#if-it-cant-be-taken-out). |
+| `anomaly` | More datasets are missing than 20 or 2% of the catalog, whichever is more. This looks like a fault at the source, so nothing was changed. The nightly refresh has [a limit of its own](../operations/nightly-refresh.md#see-whether-it-worked). |
+| `failed` | The source didn't answer (`withdrawal_source_unavailable`), or something on the site stopped the check (`k3s_visibility_blocked`). [`cause` says what](../operations/withdraw-a-dataset.md#if-it-cant-be-taken-out). |
 | `skipped` | The refresh or another check is running. |
 
 After `anomaly`, look at the source. If the datasets are really gone, you can
 [accept the change](../operations/nightly-refresh.md#accept-a-large-change).
-
-[identity.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/build/identity.py
-[steps.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/steps.py
-[choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py

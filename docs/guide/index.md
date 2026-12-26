@@ -29,6 +29,8 @@ datasets.
   get, what it needs, and what doesn't work yet. [How it works](architecture.md) follows one
   question through the site.
 - **You look after a site.** Begin with [the work of an operator](operations.md).
+- **Your site should answer other questions too.** [Add your own agents and
+  tools](operations/your-own-agents.md), for example one that knows your opening hours.
 - **You want to change the code.** Begin with [Make your first change](development.md).
 
 You can [ask a question or report a problem on GitHub](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml),

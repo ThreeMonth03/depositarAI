@@ -27,7 +27,7 @@ names() {
   export SSL_CERT_FILE=$HOME/stand-ins/trusted.pem XDG_RUNTIME_DIR=/run/user/$UID
   follow 'Set the names'
   # As the page says, somebody with other names writes those.
-  site_folder=$(sed -n 's/^  folder: //p' "$HOME/my-site.yaml")
+  REFRESH_ROOT=$(sed -n 's/^  folder: //p' "$HOME/my-site.yaml")
   [[ ! -v other ]] || export SITE_NAMESPACE=$other HELM_RELEASE=$other
 }
 
@@ -41,7 +41,7 @@ objects() { # Everything that a second run must leave alone, with its version
     jq -r '.items[] | "\(.kind) \(.metadata.name) \(.metadata.resourceVersion)"' |
     grep -v ' sh\.helm\.release' | sort
   kubectl --namespace "$SITE_NAMESPACE" get pods --output name | sort
-  (cd "$site_folder/private" && find . -type f ! -name objects.json -print0 |
+  (cd "$REFRESH_ROOT/private" && find . -type f ! -name objects.json -print0 |
     sort -z | xargs -0 sha256sum)
 }
 
@@ -190,14 +190,14 @@ go_on() {
   time follow 'Start the installation'
   # The vectors of the killed run were not computed again.
   jq --exit-status '.computed_documents > .written_this_invocation' \
-    "$site_folder"/build/*/catalog-build.json
+    "$REFRESH_ROOT"/build/*/catalog-build.json
 }
 
 search() { # Search for data about street lights, or about this word.
   names
   open_site
   ours first_search "$@"
-  follow 'Test the models' ../../REFERENCE.md
+  follow 'Test the models' models.md
 }
 
 revision() {
@@ -243,7 +243,7 @@ other_site() { # Another folder must not touch what somebody else made.
   SITE_NAMESPACE=$theirs refused "the namespace $theirs has things of others" "$HOME/other.yaml"
   # One folder has one site.
   kubectl --namespace "$theirs" delete configmap theirs
-  SITE_NAMESPACE=$theirs refused "$site_folder must be empty, or made for this" \
+  SITE_NAMESPACE=$theirs refused "$REFRESH_ROOT must be empty, or made for this" \
     "$HOME/my-site.yaml"
   left=$(ls -A /srv/other)
   [[ -z $left ]]
@@ -277,7 +277,7 @@ index_ready() { # Whether the index gets ready within this time
 }
 
 end_certificate() { # Let the index run with a certificate that has ended.
-  local private=$site_folder/private secret
+  local private=$REFRESH_ROOT/private secret
   secret=$(value .inputs.catalogTLS)
   openssl req -new -key "$private/index/node-key.pem" -subj /CN=opensearch-search \
     -addext 'subjectAltName=DNS:opensearch-search,IP:127.0.0.1' |
@@ -335,7 +335,7 @@ renew() { # The certificates of Kubernetes too, long before they end
   local after before
   names
   before=$(kubeconfig_end)
-  follow 'Renew the certificates'
+  follow 'Renew the certificates' update-the-site.md
   after=$(kubeconfig_end)
   echo "$before, and now $after"
   [[ $before != "$after" ]]
@@ -350,19 +350,19 @@ go_back() { # The version before runs on the same data, and then the new one aga
   # What the page asks for before each new version, as it was then
   settings "$before"
   git -C "$HOME/depositarAI" switch --quiet --detach "$before"
-  follow 'Keep what runs now'
+  follow 'Keep what runs now' update-the-site.md
   settings main
-  follow 'Go back to the version before'
+  follow 'Go back to the version before' update-the-site.md
   runs "$before"
   search 路燈 before
-  follow 'Get a new version'
+  follow 'Get a new version' update-the-site.md
   runs main
   search
 }
 
 lost_index() { # The index can be built again while the site is installed.
   names
-  follow 'Make the catalog anew'
+  follow 'Make the catalog anew' update-the-site.md
   search
 }
 
@@ -378,9 +378,9 @@ from_nothing() { # The same site can be made again in another folder.
 remove() { # Nothing of the site stays in the cluster, and its folder is gone.
   names
   show
-  follow 'See that the names are right' | grep "^$SITE_NAMESPACE "
-  follow 'Delete everything'
-  [[ ! -e $site_folder && ! -e $HOME/model-key.txt ]]
+  follow 'See that the names are right' update-the-site.md | grep "^$SITE_NAMESPACE "
+  follow 'Delete everything' update-the-site.md
+  [[ ! -e $REFRESH_ROOT && ! -e $HOME/model-key.txt ]]
   kubectl get namespaces,persistentvolumes --output name | tee "$HOME/left"
   never grep -E "$SITE_NAMESPACE|persistentvolume" "$HOME/left"
   never systemctl --user cat depositarai-k3s-refresh.timer
@@ -416,7 +416,7 @@ unit() { # Start a service of the refresh, and print what it says.
 }
 
 night() { # A dataset changes, and the refresh brings it into the search.
-  local settings=$site_folder/refresh-settings.json
+  local settings=$REFRESH_ROOT/refresh-settings.json
   systemctl --user is-enabled depositarai-k3s-{refresh,visibility}.timer
   systemctl --user set-environment "SSL_CERT_FILE=$SSL_CERT_FILE"
   # The real service of the refresh starts, but it works only at 19:30 UTC.
@@ -433,14 +433,14 @@ night() { # A dataset changes, and the refresh brings it into the search.
 }
 
 another_catalog() { # The site reads a second CKAN site, after nights with the first one.
-  local settings=$site_folder/refresh-settings.json
+  local settings=$REFRESH_ROOT/refresh-settings.json
   sed --in-place -e 's|https://ckan.example.org|https://second.example.org|' \
     -e 's|organization:parks|organization:roads|' "$HOME/my-site.yaml"
   # Without the commands of the page, the site and its nights stay as they are.
   refused 'invalid public metadata cache marker' "$HOME/my-site.yaml"
   search 海龜
   systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer
-  follow 'Make the catalog anew'
+  follow 'Make the catalog anew' update-the-site.md
   search | tee "$HOME/second.log"
   grep -q 'https://second.example.org/dataset/' "$HOME/second.log"
   systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer

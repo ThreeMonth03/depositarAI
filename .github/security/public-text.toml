@@ -99,8 +99,8 @@ description = "Every address of the container itself."
 regexes = ['''^0\.0\.0\.0:''']
 
 [[rules.allowlists]]
-description = "Not a host: a graphics card, a map projection, a certificate, a key, a status, an image, an area."
-regexes = ['''^(?:cuda|EPSG|pathlen|rsa|SUCCESS|eclipse-temurin):\d+$''', '''^county:\d{5}$''']
+description = "Not a host: a graphics card, a map projection, a certificate, a key, a status, an image, a header, an area."
+regexes = ['''^(?:cuda|EPSG|pathlen|rsa|SUCCESS|eclipse-temurin|v2):\d+$''', '''^county:\d{5}$''']
 
 [[rules.allowlists]]
 description = "The tag of an image from Docker Hub in a Dockerfile."
@@ -122,5 +122,5 @@ regexes = [
   '''^fixture-obs-qa:''',
   '''^webodm\.twgrid\.org:''',
   '''(?i)^fd00[:]1$''',
-  '''^(?:ark|i|near|prefer|turn|v2):\d+$''',
+  '''^(?:ark|i|near|prefer|turn):\d+$''',
 ]

@@ -1,28 +1,31 @@
 # Get the model files
 
-You need this page only if one of our models should run on your own machine. It says where the four
-models come from, and how you put them into folders. The command
-[`install`](../../docs/guide/operations/install.md) gets the embedding model by itself, and expects
-the others in the folder `models` of `storage.folder`. The commands here check every file against a
-digest in the source code. You need no GPU and no Ollama for them.
+**For a site of your own, you need only [the reranker](#reranker) from this page,** and only if you
+have [a card for it](../../docs/guide/operations/models.md#use-your-own-card-for-the-reranker). The command
+[`install`](../../docs/guide/operations/install.md) gets the embedding model by itself. The other
+two models need a file that we haven't published, so a [service or a model of your
+own](../../docs/guide/operations/models.md) does their work.
+
+The page says where our four models come from, and how you put them into the folder `models` of
+`storage.folder`. The commands check every file against a digest in the source code. You need no GPU
+and no Ollama for them.
 
 | Folder | Model | Source |
 | --- | --- | --- |
-| `api` | Scope model, `ministral-3:ac8-r16-q4-k-m` | [Our training](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) of Ministral 3 8B |
+| `api` | Subject check (`scope`), `ministral-3:ac8-r16-q4-k-m` | [Our training](https://github.com/ThreeMonth03/depositarAI-research/blob/4e61594e30fd97ab2729d91843c4d2eeb2abb915/scopeft/MODEL_CARD.md) of Ministral 3 8B |
 | `api` | Answer model, `gpt-oss:20b` | [OpenAI](https://huggingface.co/openai/gpt-oss-20b) |
 | `embedding` | Embedding model, `embeddinggemma-2:270m-q8-local` | [Google](https://huggingface.co/google/embeddinggemma-2), in [this text-only file](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf) |
 | `reranker` | Reranker, `llama-nemotron-rerank-1b-v2` | [NVIDIA](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443) |
-
-**You can't get the scope model.** We haven't published its file. A [service or a model of your
-own](../../docs/REFERENCE.md#models) can do its work and that of the answer model, and then you don't
-need the folder `api`. You can also [do without the
-reranker](../../docs/REFERENCE.md#do-without-the-reranker).
 
 **Licences.** This repository contains no weights. Each model has its own licence, which you must
 follow when you use it or pass it on. [serving-manifest.json](serving-manifest.json) names them.
 For the reranker, read its licence and also the terms of Llama in its model card.
 
-## Scope model and answer model
+<a id="scope-model-and-answer-model"></a>
+
+## Subject check and answer model
+
+This needs the file of the model for the subject check, which only the maintainers have.
 
 1. Set `scope_gguf` to the absolute path of `ministral-r16-q4_k_m.gguf`. The file has
    5,198,393,184 bytes and this SHA-256:
@@ -73,8 +76,8 @@ digest of the C1 manifest. The search index must then be built with the same mod
 
 ## Reranker
 
-Set `reranker_model_root` to the absolute path of an empty folder. This downloads six files, about
-2.5 GB:
+Set `reranker_model_root` to the absolute path of an empty folder, for example
+`/srv/depositarai/models/reranker`. Then this downloads six files, about 2.5 GB:
 
 ```bash
 (

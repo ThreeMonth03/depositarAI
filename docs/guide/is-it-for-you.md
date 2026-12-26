@@ -19,7 +19,8 @@ It then lists the datasets, marks what it couldn't confirm, and writes a short s
 links to its sources. [Search for data](using-search.md) shows this from a visitor's side.
 
 The website is in Chinese and English. It doesn't replace your catalog, because every result
-leads to its page there.
+leads to its page there. If your visitors also ask for other things, such as your opening hours, you
+can [add your own agents and tools](operations/your-own-agents.md).
 
 ## How good the results are
 
@@ -35,7 +36,7 @@ Both sizes are for one Linux machine (x86-64) with k3s, a small version of Kuber
 
 | Part | To try it, without a graphics card | Our own site |
 | --- | --- | --- |
-| Language models | A service on the internet, or models of your own | Our models, on this machine |
+| Language models | A service on the internet, which then gets every question of your visitors word for word, or models of your own | Our models, on this machine |
 | Graphics cards | None. Then there is no AI summary, and no model checks how well each result fits. | Four from NVIDIA. No card used more than about 7 GB of its memory, even when eight people asked at once. |
 | Processor | 4 cores | 10.5 cores always reserved, 2.5 more during an update, and up to 43 when all models are busy |
 | Memory | 16 GB | 72 GB, and 2 GB more during an update |
@@ -67,9 +68,8 @@ The work on this is in [Issue #1239](https://github.com/ThreeMonth03/depositarAI
 ## What you can do today
 
 1. [Try the website on your machine](try-it.md) with invented datasets, in a few minutes.
-2. Read [how it works](architecture.md) and where your visitors' questions go.
-3. [Install a site](operations/install.md) for your own catalog, and search in it.
-4. [Ask us on GitHub](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml),
-   and tell us which catalog you have.
-
-The code has no licence yet. Ask us before you use it for a site of your own.
+2. Read [how it works](architecture.md) and [where your visitors' questions
+   go](architecture.md#where-your-question-goes).
+3. [Ask us on GitHub](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)
+   whether you may use the code, because it has no licence yet. Tell us which catalog you have.
+4. [Install a site](operations/install.md) for your own catalog, and search in it.

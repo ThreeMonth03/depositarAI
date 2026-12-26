@@ -12,6 +12,10 @@
   {% if page and page.meta and page.meta.untranslated %}
     <meta name="robots" content="noindex">
   {% endif %}
+  {#- The theme would load any 11.x. A browser runs this one only if it is unchanged. -#}
+  {% if page and page.content and '<pre class="mermaid">' in page.content %}
+    <script src="https://unpkg.com/mermaid@11.17.2/dist/mermaid.min.js" integrity="sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2" crossorigin="anonymous"></script>
+  {% endif %}
 {% endblock %}
 
 {#- build-handbook.sh marks the pages of the Chinese site that need a note. -#}

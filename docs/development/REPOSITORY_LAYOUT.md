@@ -16,7 +16,7 @@ together, read [Follow one search](../guide/reading-the-code.md).
 | `examples/` | Files to start from. `examples/agents/` has an agent with its tools. |
 | `skills/` | A skill with which coding agents search a catalog |
 | `docs/guide/` | The handbook, which is also a website. `docs/theme/` has a few templates for it. |
-| `docs/development/` | This page, [MAINTAINING](MAINTAINING.md), [BUILD](BUILD.md), and [our own site](OUR_SITE.md) |
+| `docs/development/` | This page, [MAINTAINING](MAINTAINING.md), [HANDBOOK](HANDBOOK.md), [BUILD](BUILD.md), and [our own site](OUR_SITE.md) |
 
 In `src/depositarai/`, a folder imports only from those below it in this table. CI checks this.
 
@@ -91,6 +91,6 @@ it helps to know them:
   the site stays without them.
 - **Who may import whom.** `[tool.importlinter]` in `pyproject.toml` has the order of the packages. A
   package imports only from those below it. A new package needs a place there.
-- **What makes the catalog.** Mostly the code in `src/depositarai/catalog/build/`. If its result changes,
-  [raise `RECIPE_VERSION`](../guide/reference/catalog.md#change-how-it-is-built). Never give an old catalog a
-  new version to avoid building it.
+- **What makes the catalog.** Mostly the code in `src/depositarai/catalog/build/`. If its result
+  changes, [raise `RECIPE_VERSION`](../guide/reference/catalog-build.md). Never give an old catalog
+  a new version to avoid building it.

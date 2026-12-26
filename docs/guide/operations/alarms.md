@@ -14,23 +14,24 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
    refresh runs, so change nothing on the host. If visitors see something wrong, [show the
    maintenance page](release.md#show-the-maintenance-page) and wait until it has ended.
 4. Go to the section with the name of your alarm. The command after **First** is the first one to
-   type: on the office VM for `depositar-office-vm`, and on the host for all others. There, set the
-   [names in the commands](../operations.md#names-in-the-commands) before.
+   type: on the [machine in front of the site](machine-in-front.md) for `depositar-office-vm`, and
+   on the machine of the site, here called the host, for all others. There, set the [names in the
+   commands](../operations.md#names-in-the-commands) before.
 
 ## Checks from outside
 
-Every five minutes, the office VM opens the website, and the host looks at how the last nightly
-refresh ended. Both report to Healthchecks, and Grafana sends it a sign of life.
+Every five minutes, the machine in front opens the website, and the host looks at how the last
+nightly refresh ended. Both report to Healthchecks, and Grafana sends it a sign of life.
 
 ### depositar-office-vm
 
-**What it means.** The office VM couldn't open the health page, the home page, or a script or style
-on it. It takes the same way as a visitor.
+**What it means.** The machine in front couldn't open the health page, the home page, or a script or
+style on it. It takes the same way as a visitor.
 
 **Is it urgent?** Yes. Visitors probably can't use the site either.
 
-**First,** log in to the office VM with an account that may use `sudo`, and read what the last checks
-have found. There is a new line every five minutes:
+**First,** log in to the machine in front with an account that may use `sudo`, and read what the
+last checks have found. There is a new line every five minutes:
 
 ```sh
 check=website
@@ -40,14 +41,14 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 | `code` | What to do |
 | --- | --- |
 | `ok` in the last line | It was short, and `UP` comes by itself. |
-| No line from the last ten minutes | The VM or the timer was off, and the website may be well. [Turn the timer on](open-to-visitors.md#set-up-the-checks-from-outside). |
+| No line from the last ten minutes | The machine or the timer was off, and the website may be well. [Turn the timer on](open-to-visitors.md#set-up-the-checks-from-outside). |
 | `health_failed`, `homepage_failed` or `asset_failed` | The website answers, but not with a working page. If you see the maintenance page, first [find out why](#why-is-the-maintenance-page-on). If somebody has released in the last 24 hours, [go back](release.md#go-back). Otherwise, begin with step 2 below. |
 | `SSLCertVerificationError` | [See whether the certificate of the address has ended](certificates.md#see-what-expires). |
 | Another name of an error | Nothing answered in time, or the answer was cut off. Go on below. |
 
 **If that doesn't help,** find the place where the way ends:
 
-1. **The proxy on the VM:**
+1. **The proxy on the machine in front:**
 
     ```sh
     docker ps --all --filter name=depositar-office-edge
@@ -55,13 +56,11 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 
     `STATUS` must begin with `Up`. If it doesn't, start the proxy with `docker start` and the name
     from the last column. If it ends again, `docker logs --tail 20` with this name shows why. If
-    the list is empty, [set up the VM
-    again](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm).
+    the list is empty, [set up the machine
+    again](machine-in-front.md#set-up-the-machine).
 
-2. **The tunnel,** if the VM uses
-    [one](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#use-a-tunnel).
-    Look at it on the host, with the account that runs it. `ls /var/lib/systemd/linger` lists the
-    accounts that it can be:
+2. **The tunnel,** if the machine in front uses [one](tunnel.md). Look at it on the host, with the
+    account that runs it. `ls /var/lib/systemd/linger` lists the accounts that it can be:
 
     ```sh
     systemctl --user is-active depositar-edge-tls-reverse.service
@@ -71,11 +70,11 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
     the tunnel again, and `journalctl --user -n 20 -u` with it shows why it ended. You can start the
     proxy and the tunnel at any time, also during the refresh.
 
-3. **The programs on the host.** If the VM shows its own error page with 502 or 504, the host
-   doesn't answer. If it was off, do [After a restart of the
+3. **The programs on the host.** If the machine in front shows its own error page with 502 or 504,
+   the host doesn't answer. If it was off, do [After a restart of the
    machine](recovery.md#after-a-restart-of-the-machine). Otherwise, find [the Pod that isn't
-   ready](#search-workload-has-unready-or-missing-pods), above all `office-origin`, `public-edge`
-   or `web-nginx`.
+   ready](#search-workload-has-unready-or-missing-pods), above all `office-origin`, `public-edge` or
+   `web-nginx`.
 
 #### Why is the maintenance page on?
 
@@ -84,7 +83,7 @@ reason, and the [site record](recovery.md#the-site-record) should say which one.
 at when the page came, and whether the host has restarted since:
 
 ```sh
-ls -l "$EDGE_TLS_VM_DIR/maintenance"    # on the office VM: who has put it there, and when
+ls -l "$EDGE_TLS_VM_DIR/maintenance"    # on the machine in front: who has put it there, and when
 uptime --since                          # on the host: when it started
 ```
 
@@ -97,10 +96,10 @@ repair](recovery.md#when-you-are-done), and only then take the page off.
 **What it means.** The nightly refresh didn't do its work, or it waits for you. The site still shows
 the catalog of the last good night.
 
-**Is it urgent?** Today, but visitors notice nothing. Look at it before the next refresh starts at
-19:30 UTC, which is 3:30 in Taiwan. If [a slot is still
-`pending`](recovery.md#finish-an-interrupted-refresh), that refresh doesn't start, and neither does a
-release.
+**Is it urgent?** Today, also if the searches work. The next refresh starts at 19:30 UTC, which is
+3:30 in Taiwan. Before that, [see whether a slot is still
+`pending`](recovery.md#finish-an-interrupted-refresh). With one, no refresh and no release starts,
+and you can't take a dataset out of the search.
 
 **First,** read the result and the log on the host:
 
@@ -126,7 +125,7 @@ A run by hand doesn't end this alarm. Only the next good night does.
 
 ### Read both checks
 
-Do this after a release, a repair or a restart. On the VM, use the commands of
+Do this after a release, a repair or a restart. On the machine in front, use the commands of
 [depositar-office-vm](#depositar-office-vm). On the host, use the same ones, but begin with
 `check=refresh`. Wait for a line that is newer than your work. It should end like this:
 
@@ -146,8 +145,8 @@ it can't send.
 
 **Is it urgent?** Today. The site itself goes on, but no other alarm of Grafana reaches you.
 
-**First,** search on the site yourself. Then look at Grafana. `OBS_NAMESPACE` is the namespace of
-the monitoring:
+**First,** search on the site yourself. Then look at Grafana, with the [names in the
+commands](../operations.md#names-in-the-commands) on the host:
 
 ```sh
 kubectl --namespace "$OBS_NAMESPACE" get pods
@@ -163,7 +162,7 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
   means that the way out is closed: compare `grafana.healthchecks.addresses` with [the list of
   Healthchecks](https://healthchecks.io/ipv4.txt). 404 means that the ping key is wrong.
 - If all looks well, delete the Pod of Grafana, as in the last command of [Change the ping
-  key](#change-the-ping-key).
+  key](alarms-by-e-mail.md#change-the-ping-key).
 
 ## Alarms about the search
 
@@ -208,8 +207,8 @@ maintenance page](release.md#show-the-maintenance-page) until the refresh has en
     If the new one isn't ready after ten minutes, leave the maintenance page on. For
     `conversation-api`, go back to [the catalog of the day
     before](recovery.md#leave-a-wrong-catalog). For `opensearch-search`, the index may be damaged.
-    To [build it again](recovery.md#rebuild-from-empty-storage) takes days, so read the log with a
-    second person first.
+    While you [build it again](recovery.md#the-index-is-gone-or-damaged), nobody can search for
+    [some hours](install.md#tested), so read the log with a second person first.
 
 ### Half or more of edge turn responses are 5xx
 
@@ -300,7 +299,7 @@ images](recovery.md#the-disk-with-the-images) has the commands.
 the search then leaves them out. This hasn't worked for three hours.
 
 **Is it urgent?** Today. A dataset that was made private can still be found. If you know which one,
-[take it out by hand](nightly-refresh.md#withdraw-a-dataset) now.
+[take it out by hand](withdraw-a-dataset.md) now.
 
 **First,** read the log of the check on the host:
 
@@ -321,7 +320,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 - `anomaly`: too many datasets were missing at once, and the check changed nothing. If they are
   really gone, [accept it](nightly-refresh.md#accept-a-large-change).
 - `k3s_visibility_blocked`: something stopped the check. `cause` says what, and [this
-  table](nightly-refresh.md#if-it-cant-be-taken-out) says what to do.
+  table](withdraw-a-dataset.md#if-it-cant-be-taken-out) says what to do.
 
 ## Unusual traffic
 
@@ -362,28 +361,44 @@ they are real visitors, compare their number with the
 
 ### Close or limit the entry
 
-The entry reads its state from the key `open` in the ConfigMap of `inputs.entryMode`. `ENTRY_MODE`
-is the name of this ConfigMap. The change works after about a minute, without a restart:
+The switch for this is the key `open` in a ConfigMap. **It works only if `entryPolicy` has
+`tightened_quotas`,** also for closing. So put these smaller quotas into your settings before you
+need them, as in the example of [Turn on the entry](open-to-visitors.md#turn-on-the-entry). The
+first command prints the name of the ConfigMap, and the second one the six numbers:
+
+```sh
+ENTRY_MODE=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -r .inputs.entryMode) && echo "$ENTRY_MODE"
+helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq .entryPolicy.tightened_quotas
+```
+
+If the second one prints `null`, the switch changes nothing. Then only the [maintenance
+page](release.md#show-the-maintenance-page) keeps visitors out. Otherwise, each of these changes
+works after about a minute, without a restart. Look at the site through its public address then.
+
+**Limit the entry** to the smaller quotas:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
   --type merge --patch '{"data":{"open":"tightened"}}'
 ```
 
-| `open` | What happens |
-| --- | --- |
-| `"normal"` | The usual quotas |
-| `"tightened"` | The smaller quotas in `tightened_quotas` |
-| `null` | The site is closed. The home page answers with 503. |
+**Close it.** This deletes the key. Without it, the home page and every search answer with 503:
 
-Afterwards, look at the site through its public address. For planned work, use the [maintenance
-page](release.md#show-the-maintenance-page) instead, because it says that somebody works on the
-site.
+```sh
+kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
+  --type merge --patch '{"data":{"open":null}}'
+```
 
-`tightened` works only if `entryPolicy` has `tightened_quotas`, so prepare it before you need it. It
-has six numbers: `quota_per_guest`, `quota_per_network`, `quota_global`, `session_per_guest`,
-`session_per_network` and `session_global`. None may be larger than the usual one, and at least one
-must be smaller.
+**Open it again** with the usual quotas:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
+  --type merge --patch '{"data":{"open":"normal"}}'
+```
+
+For planned work, use the maintenance page instead, because it says that somebody works on the site.
 
 ## Follow one request
 
@@ -405,134 +420,44 @@ request_lines web web
 request_lines conversation-api conversation-api
 ```
 
-This is the way of a request, from the listener for the office VM to the search API. **The last part
-that knows the request is where it ended.** Compare `event`, `status` and `duration_ms`, and look up
-the errors in [Messages and codes](messages.md#the-entry-answers-with-an-error).
+This is the way of a request, from the listener for the machine in front to the search API. **The
+last part that knows the request is where it ended.** Compare `event`, `status` and `duration_ms`,
+and look up the errors in [Messages and codes](messages.md#the-entry-answers-with-an-error).
 
 - After the first refresh, the last name is `conversation-api-<slot>`. `kubectl get deployments`
   shows it.
 - The command reads one Pod and its newest log file. For another Pod, write `pod/<name>`. Older
   files are in `/var/log/pods` on the host.
-- On the office VM, use `docker logs --since "$from_utc"` with the ID of the container, and the same
-  `jq`.
+- On the machine in front, use `docker logs --since "$from_utc"` with the ID of the container, and
+  the same `jq`.
+
+### If one search was slow
+
+The search worked, but took too long. In the browser, open the developer tools at **Network**, and
+search again. Copy the `X-Request-ID` of `POST /api/turn` into `request_id`. Then ask the search
+API, under the name that it has now, where the time went:
+
+```bash
+request_lines conversation-api conversation-api |
+  jq 'select(.event == "turn") | {timing_ms, model_calls}'
+```
+
+| In the output | What it means |
+| --- | --- |
+| `timing_ms.queue` | The search waited for its turn, because others were searching. |
+| `model_calls.planner.queue_ms` | It waited for the answer model. |
+| `model_calls.planner.service_ms` | The answer model worked on it. If `attempts` is 2, it had to [plan twice](../reference/logs.md#one-plan-or-two). |
+| The other numbers in `timing_ms` | They are the [steps of a search](../reference/limits.md#where-the-time-goes). |
+
+The AI summary comes with a request of its own, `POST /api/overview`. For this one, the logs have
+only `duration_ms`.
+
+<a id="set-it-up"></a>
+<a id="send-a-test-alarm"></a>
+<a id="what-leaves-the-site"></a>
+<a id="change-the-ping-key"></a>
 
 ## Get the alarms by e-mail
 
-Grafana reports its alarms to Healthchecks, which already has the [two checks from
-outside](open-to-visitors.md#set-up-the-checks-from-outside) and writes the e-mails. Until you set this up,
-the alarms show only in Grafana.
-
-Each alarm gets its own check, because Healthchecks writes only when a check changes. With one check
-for all, a certificate that ends in 30 days would hide everything after it. A free account has 20
-checks. This takes 12, and the checks from outside take 2.
-
-### Set it up
-
-You need the names of the namespace and the Helm release of the monitoring in `OBS_NAMESPACE` and
-`OBS_RELEASE`, and its file with your settings in `OBS_SITE_VALUES`.
-
-1. In Healthchecks, open the project with the two checks, and then **Settings**. Under **API
-   Access**, create the **API key** and the **ping key**. The API key can change every check, and
-   you need it only for the next step. With the ping key, Grafana can only report.
-2. Create the checks. First type this line alone, paste the API key, which doesn't show, and press
-    Enter:
-
-    ```bash
-    read -rs api_key && export api_key
-    ```
-
-    Then run this in a checkout of the version that you install:
-
-    ```bash
-    make_check() {
-      jq -n --arg slug "$1" --argjson timeout "$2" --argjson grace "$3" --arg name "$4" \
-        '{$slug, $name, $timeout, $grace, channels: "*", unique: ["slug"], api_key: env.api_key}' |
-        curl --fail --silent --show-error --max-time 20 --output /dev/null \
-          --write-out "%{http_code} $4\n" --data @- https://healthchecks.io/api/v3/checks/
-    }
-    awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' \
-      deploy/charts/observability/files/*alert*.yaml |
-      while read -r slug name; do make_check "$slug" 31536000 3600 "$name"; done
-    make_check depositar-grafana 300 600 Grafana
-    make_check depositar-test 31536000 3600 "Test alarm"
-    unset api_key
-    ```
-
-    You should see 14 lines with 201, or with 200 for a check that was there already. The numbers
-    are the time in seconds that a check may stay silent: a year for an alarm, and 5 minutes for the
-    sign of life, with 10 more as grace. Now revoke the API key in Healthchecks.
-
-3. Put the ping key into a Secret. Run the command, paste the key, press Enter and then Ctrl+D:
-
-    ```sh
-    kubectl --namespace "$OBS_NAMESPACE" create secret generic depositarai-healthchecks \
-      --from-file=ping-key=/dev/stdin
-    ```
-
-4. Write the name of the Secret into your settings file:
-
-    ```yaml
-    grafana:
-      healthchecks:
-        secret: depositarai-healthchecks
-    ```
-
-5. Take the site lease and update the monitoring. Its Pods restart, and the site goes on:
-
-    ```sh
-    helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
-      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES"
-    ```
-
-    The last lines say where the alarms go. If you changed on Grafana's page who gets which alarm,
-    the chart replaces it.
-
-6. After some minutes, the check **Grafana** in Healthchecks is up. If it stays new, see
-   [Grafana](#grafana). Then send a test alarm.
-
-If a later version brings a new alarm, do step 2 again. If you forget it, the first alarm creates
-its check, but a day after its end you get one more `DOWN` for no reason.
-
-### Send a test alarm
-
-1. Open a way to Grafana, and leave the command running:
-
-    ```sh
-    kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-grafana" 3000
-    ```
-
-2. Open `http://127.0.0.1:3000` and log in. Go to **Alerting**, **Notification configuration**,
-   **Contact points**. At **Healthchecks**, click **View**, then **Test**, then **Send test
-   notification**.
-3. The e-mail `DOWN | Test alarm` comes within a minute or two.
-4. In Healthchecks, open the check **Test alarm** and click **Ping Now!**. The e-mail
-   `UP | Test alarm` comes. Don't leave this out: while the check is down, a second test sends
-   nothing.
-
-### What leaves the site
-
-A report has the name of the alarm, whether it is active or over, the link to this page, and those
-of its labels that are called `edge`, `key`, `rule`, `secret` or `workload`. Questions and addresses
-of visitors are never in it.
-
-A NetworkPolicy can't name a host. So the chart opens port 443 of the four addresses of
-`hc-ping.com`, and only for the Pod of Grafana. Another website at one of these addresses would be
-open too. If Healthchecks moves, the reports stop, and the check [Grafana](#grafana) tells you.
-
-### Change the ping key
-
-Grafana also keeps the ping key in its database, where its administrators can read it. Who has it
-can send false reports, but can't read or change a check. For a new key, revoke the old one in
-Healthchecks, create the next, and replace the Secret. The last command lets Grafana start again and
-read it:
-
-```sh
-kubectl --namespace "$OBS_NAMESPACE" delete secret depositarai-healthchecks
-kubectl --namespace "$OBS_NAMESPACE" create secret generic depositarai-healthchecks \
-  --from-file=ping-key=/dev/stdin
-kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
-  "app.kubernetes.io/instance=$OBS_RELEASE,app.kubernetes.io/component=grafana"
-```
-
-To stop the e-mails, empty `grafana.healthchecks.secret`, update the monitoring, revoke the ping
-key, and pause the checks.
+Until you [set this up](alarms-by-e-mail.md), the alarms show only in Grafana. The same page says
+how you send a test alarm, and how you change the ping key.

@@ -12,9 +12,8 @@ The site lists up to ten datasets that fit, each with its publisher, its licence
 of its files. Select a title to open the page of the dataset on depositar, where you find the
 files and the terms of use.
 
-The site keeps your questions for one year. Copies in its log files have no fixed limit. Only its
-maintainers and the administrators of the server can read them. [What happens to your
-question](#what-happens-to-your-question) says more.
+The site keeps your questions, and some sites also send them to an AI service of another company.
+[What happens to your question](#what-happens-to-your-question) says more.
 
 ## Narrow the results
 
@@ -111,20 +110,26 @@ The site's **Help** page says how many questions you can ask in an hour.
 
 ## What happens to your question
 
-Your question stays on the site's own machine. No other company gets it, unless the site's page
-**Data and privacy** names an AI service.
+**Some sites send your question to an AI service of another company,** word for word and before
+anything is masked. On our own site, all models run on its own machine, and no other company gets
+the question. The page **Data and privacy** of each site says how it is there, and names the
+service.
 
-The site keeps your questions, your filters and the results that you open for one year, to make
-the search better. Before that, it masks e-mail addresses, telephone numbers and Taiwanese ID
-numbers. It can't recognize names and postal addresses, so please leave them out. Only the
-maintainers and the administrators of the server can read these records.
+To make the search better, the site also keeps your questions, your filters and the results that you
+open. Its monitoring keeps them for one year at most. The programs of the site also write them into
+log files. A full file is deleted within two days, but the newest one stays until it is full or its
+program is replaced, so it has no fixed limit.
 
-If you turn on **Help improve search**, the site also saves your next search in your own words,
-without masking anything. It deletes this record after seven days at the latest, and you can
-withdraw it earlier.
+Before the site keeps your question, it masks e-mail addresses, telephone numbers, and the numbers
+of Taiwanese IDs and residence permits in their usual forms, unless its operator has chosen to keep
+your own words. It can't recognize names and postal addresses, so please leave them out. Only the
+people who maintain the site and its server can read these records.
 
-An operator can choose to keep the questions without masking anything. The site's page **Data and
-privacy** says so then. It has all the details and is binding.
+If you turn on **Help improve search**, the site also records your whole next search in your own
+words, without masking anything. It deletes this record after seven days, or earlier if you ask for
+it.
+
+The page **Data and privacy** has all the details and is binding.
 
 ## Get the whole catalog
 
@@ -137,3 +142,5 @@ publishes the most data about water quality?" Give the tool the file and
 [our instructions for it](https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md).
 
 **There is no public API,** which would let your own program use the search. Use the file instead.
+Only if you run a site of your own, your program can search there with [the requests of the
+website](reference/website-api.md).

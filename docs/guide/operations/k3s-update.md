@@ -1,9 +1,9 @@
 # Update k3s
 
-k3s is the small Kubernetes that runs all parts of the site. Its own certificates are valid
-for one year. **It renews them only when it starts, and only in their last 120 days.** If it
-runs on until they end, `kubectl`, releases and the nightly refresh stop working, and nothing
-replaces a Pod that fails.
+This page tells the operator of a site when to update k3s, and how. k3s is the small Kubernetes that
+runs all parts of the site. Its own certificates are valid for one year. **It renews them only when
+it starts, and only in their last 120 days.** If it runs on until they end, `kubectl`, releases and
+the nightly refresh stop working, and nothing replaces a Pod that fails.
 
 ## When
 

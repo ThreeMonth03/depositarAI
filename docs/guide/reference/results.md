@@ -45,8 +45,9 @@ The search looks at three places, in this order:
 
 1. **The period in the catalog.** A year stays a year, and a missing end stays
    missing.
-2. **The title,** only if the catalog has neither a start nor an end. Only years of
-   the Taiwanese calendar count there, such as 「111年度」 for 2022.
+2. **The title,** only if the catalog has neither a start nor an end. For depositar, only
+   years of the Taiwanese calendar count there, such as 「111年度」 for 2022. For another
+   CKAN site, only years with four digits count.
 3. **The names of the files,** only if the period says that the dataset doesn't fit.
 
 A period only has to overlap. Data from 2020 to 2025 fits a search for 2024.
@@ -128,8 +129,9 @@ One search looks for the same words, and the other for a similar meaning. Both u
 the same conditions, and both leave out withdrawn datasets. Then the two lists become
 one:
 
-1. Each search returns its 20 best datasets for each wording of the topic.
-2. Reciprocal rank fusion (RRF) joins the lists. It looks only at the places, so a
+1. Each search returns its 20 best datasets for each wording of the topic. If a place is a
+   condition, each adds up to ten more from this place.
+2. Reciprocal rank fusion (RRF) joins the lists. It looks only at the positions, so a
    dataset that stands high in both lists comes first.
 3. The reranker reads the topic and the text of up to 40 datasets, and gives each one
    a score. The best 20 stay.
@@ -166,6 +168,12 @@ A dataset is relevant if its score passes two limits: a fixed one, and one relat
 the best score of this search. The constants `CALIBRATED_RELEVANCE_FLOOR` and
 `RELEVANCE_MARGIN` in [schemas.py] set them.
 
+One dataset can be relevant with a lower score, and then it stands first. There are two cases:
+
+- The visitor named it, for example with its ID.
+- No dataset passes the limits, and this one has the best score. It fits all conditions, among
+  them a year or a format, and it is the only one with the topic in its title.
+
 The cards then stand in this order:
 
 1. Relevant datasets that fit all conditions
@@ -175,9 +183,12 @@ The cards then stand in this order:
    removed.
 
 The groups count more than the scores: a dataset of the second group never stands above one
-of the first, even with a much higher score. Within a group, the scores decide. A dataset
-that the visitor named stands above all others only if it fits all conditions and the
-message has its ID, or its title and at most one other word for every four words of the
+of the first, even with a much higher score. Within a group, the scores decide, unless the
+visitor asked for the newest data. Then the dates do. If the visitor named a place, its
+datasets come first among those with almost the same score.
+
+A dataset that the visitor named stands above all others only if it fits all conditions and
+the message has its ID, or its title and at most one other word for every four words of the
 title. In Chinese, each character counts as a word.
 
 `relevant_count` in the reply says how many cards are relevant. It is `null` if there
@@ -189,15 +200,19 @@ equal as the same. The website server then makes the groups above.
 ## Load more
 
 "Load more results" repeats the search with the same words and conditions and asks for
-more cards. The cards on the page keep their order, and the new ones follow. Two
-exceptions are possible: a card leaves the list if it isn't found again, for example
-after it was withdrawn, and a relevant dataset stands before a weaker one.
+more cards. The cards on the page keep their order, and the new ones follow. There are two
+exceptions:
+
+- A card leaves the list if it isn't found again, for example after it was withdrawn.
+- The groups above still count. Suppose that A and B are on the page. Both are relevant, but
+  only A says which years it covers. If the new card C fits as well as A, the page shows A,
+  C, B.
 
 ## The AI summary
 
 The answer model, or [a model of its own for the summary][summary model], gets the first
-relevant datasets, at most five. It chooses up to three and writes one short explanation for
-each. A program writes the rest:
+relevant datasets, at most five, and at most two of the same publisher. It chooses up to
+three and writes one short explanation for each. A program writes the rest:
 
 ```text
 〈河川水質監測〉收錄全臺主要河川每月的採樣結果（2015–2020 年，CSV）。
@@ -244,7 +259,7 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 
 | You want to change | File | After it |
 | --- | --- | --- |
-| Which formats and endings are known | [formats.py] | Build a [new catalog](catalog.md#change-how-it-is-built). |
+| Which formats and endings are known | [formats.py] | Build a [new catalog](catalog-build.md). |
 | How years are read from titles and file names | [coverage.py] | Build a new catalog. |
 | When a period or a format fits | [predicates.py] | Build a new catalog. |
 | How the lists are joined | [pipeline.py] | [Measure the results](quality.md). |
@@ -261,4 +276,4 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
-[summary model]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#take-another-model-for-the-summary
+[summary model]: ../operations/models.md#take-another-model-for-the-summary

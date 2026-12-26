@@ -277,7 +277,7 @@ line, move the logic to a place where it can.
 | `container-images.yml` | Ready pull requests, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
 | `contribution.yml` | Ready pull requests | Checks the headings, the closing words, and private data in the text |
 | `main-push.yml` | `main` | Publishes the CI image |
-| `handbook.yml` | `main`, when the handbook changed | [Publishes the handbook](#publish-the-handbook) |
+| `handbook.yml` | `main`, when the handbook changed | [Publishes the handbook](HANDBOOK.md#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
 | `install.yml` | Every Wednesday, or when you start it | [Installs a site](../guide/operations/install.md) on an empty machine, with the commands of the page |
 | `old-images.yml` | Every Monday | Lists [images that nobody needs](OUR_SITE.md#old-images-in-the-registry) |
@@ -316,7 +316,8 @@ version updates every month. For each of them:
 2. Add the four sections to the text. Link security updates to
    [#811](https://github.com/ThreeMonth03/depositarAI/issues/811) and the monthly ones to
    [#894](https://github.com/ThreeMonth03/depositarAI/issues/894).
-3. Merge it when the checks pass.
+3. Squash and merge it on GitHub when the checks pass. [The script](#merge-a-pull-request) refuses
+   it, because it merges only pull requests of the maintainer.
 4. Accept an image on the site after the merge, because the site runs only images that `main`
    has signed:
 
@@ -345,13 +346,13 @@ The name and the digests of a model stand in several places. Change them togethe
 
 | Model | In the code | Manifest |
 | --- | --- | --- |
-| Scope model, answer model | [model_policy.py](../../src/depositarai/model_policy.py) | [models/ollama/](../../deploy/models/ollama/) |
+| Subject check (`scope`), answer model | [model_policy.py](../../src/depositarai/model_policy.py) | [models/ollama/](../../deploy/models/ollama/) |
 | Embedding model | [catalog/embedding.py](../../src/depositarai/catalog/embedding.py) | [models/ollama/](../../deploy/models/ollama/) |
 | Reranker | [reranker/contract.py](../../src/depositarai/reranker/contract.py), [reranker/model.py](../../src/depositarai/reranker/model.py) | – |
 
 1. Add the model to the [list of all models](../../deploy/models/serving-manifest.json), with
    its source, its licence and the country of its developer. Tests compare it with the code.
-2. For the scope model, change the health check in
+2. For the subject check, change the health check in
    [workloads.yaml](../../deploy/k3s/chart/workloads.yaml) too. For the embedding model, change the
    name there, and `identity.embeddingManifest` in the values of the site.
 3. A new embedding model needs a [new index](../guide/operations/recovery.md#rebuild-from-empty-storage),
@@ -382,80 +383,14 @@ a change of the icon or the name, install `rsvg-convert` and the font DejaVu San
 [apple-design]: https://github.com/dickwu/apple-design-skill
 [design-skill-review]: https://github.com/ThreeMonth03/depositarAI/issues/1015#issuecomment-7853240408
 
+<a id="chinese-pages"></a>
+<a id="publish-the-handbook"></a>
+<a id="take-the-pictures-of-the-readme"></a>
+
 ## The handbook
 
-MkDocs builds the handbook from `docs/guide/`. To see a change at once, in English only:
-
-```sh
-bash scripts/ci/install/packages.sh /absolute/private/depositarai docs
-TMPDIR=$(mktemp -d) /absolute/private/depositarai/docs/bin/python -m mkdocs serve
-```
-
-`TMPDIR` is a new folder, because a package loads its cache from there without a check.
-
-To see both languages, build it as CI does, and open <http://127.0.0.1:8000>:
-
-```sh
-preview=$(mktemp -d)
-PATH="/absolute/private/depositarai/docs/bin:$PATH" \
-  bash scripts/ci/source/build-handbook.sh "$preview/handbook"
-python3 -m http.server --bind 127.0.0.1 --directory "$preview/handbook" 8000
-```
-
-A new page needs a line in the menus of `mkdocs.yml` and `mkdocs.zh-TW.yml`, also if it is only
-in English. If you move or delete a page, add its old address at the end of
-`scripts/ci/source/build-handbook.sh`.
-
-People read the pages on the website and on GitHub, so:
-
-- Link to another page of the handbook with a relative path, and to any other file with its
-  address on GitHub.
-- Put four spaces before a command or a paragraph that belongs to a list item. With three, the
-  numbers start again at 1 on the website.
-- Don't link from an English page to a `.zh-TW.md` file. That link is dead on the website, and the
-  build doesn't notice it. The button leads there.
-- Don't begin a page with front matter. The build writes its own there.
-
-### Chinese pages
-
-The button **中文** on the website leads to the same page in Chinese. The translation of `page.md`
-is `page.zh-TW.md` in the same folder. Without one, the website shows the English text and says so.
-
-- Give both pages the same headings in the same order. If a link leads to a heading, put the
-  English anchor above the Chinese one, such as `<a id="names-in-the-commands"></a>`.
-- Write each paragraph in one line. A line break between two Chinese characters shows as a space.
-- Link to the Chinese file of a page if there is one.
-
-**The last line of a translation names the English text that it was made from.** When you change the
-English page, change the Chinese one too, and the build prints the new last line. If you don't write
-Chinese, leave the translation as it is. The website then tells its readers that the English page is
-newer. To see what has changed since a translation, take the number in its last line:
-
-```sh
-git diff NUMBER HEAD:docs/guide/architecture.md
-```
-
-### Publish the handbook
-
-After a merge that changes the handbook, the workflow `Handbook` publishes it within a few
-minutes. To publish `main` again without a change, use `gh workflow run handbook.yml`.
-
-If the workflow fails, the old pages stay, and an Issue tells you. Open the failed run on GitHub
-and choose **Re-run all jobs**. **Re-run failed jobs** can publish older pages, because it doesn't
-build them again.
-
-### Take the pictures of the README
-
-```sh
-bash scripts/ci/install/install-npm.sh web
-(cd web && npx playwright install chromium)
-node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/guide/images "$DEMO_QUERY" zh-TW
-```
-
-Choose a question that shows cards and a summary, and that isn't in your
-[questions for measuring](../guide/reference/quality.md). The script writes `home.png` and
-`results.png`, and stops if one has more than 300 KB. Look at both for private data before you
-commit them.
+[Change the handbook](HANDBOOK.md) says how you preview it, translate a page, publish it, and take
+the pictures of the README.
 
 ## Where these rules come from
 

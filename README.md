@@ -38,9 +38,9 @@ This shows the pages, but no real search. These are the ways to run it:
 
 | | On your machine, as above | [With your own catalog](docs/guide/operations/install.md) | Our own site |
 | --- | --- | --- | --- |
-| Datasets | A few invented ones | Yours, from a CKAN site | Those of depositar |
-| Who reads the questions | Nobody. The answers are prepared. | The AI service that you choose, or models on your own graphics card | Models on our own machine |
-| AI summary | Prepared | Only with an NVIDIA card | Yes |
+| Datasets | A few invented ones | Yours, from a CKAN site | Those of [depositar](https://data.depositar.io) |
+| Who reads the questions | Nobody. The answers are prepared. | The AI service that you choose, or a model on your own Ollama | Models on our own machine |
+| AI summary | Prepared | Only with [the reranker on an NVIDIA card](docs/guide/operations/models.md#use-your-own-card-for-the-reranker) | Yes |
 | What it takes | A few minutes | About an hour of your time, then some hours of computing | Four graphics cards |
 
 ## Where to go on
@@ -54,6 +54,7 @@ The [handbook](https://www.threemonth03.com/depositarAI/) is in English and Chin
 | Try it with your own CKAN catalog | [Install the site](docs/guide/operations/install.md) |
 | Know what happens to a question, and which models read it | [How it works](docs/guide/architecture.md) |
 | Look after a site | [The work of an operator](docs/guide/operations.md) |
+| Let your site answer other questions, with tools of your own | [Your own agents and tools](docs/guide/operations/your-own-agents.md) |
 | Change the code | [Make your first change](docs/guide/development.md), [contributing](CONTRIBUTING.md) |
 | Look up an interface, a rule or a setting | [The API](docs/guide/reference/api.md) and the pages beside it, [settings](docs/REFERENCE.md) |
 
