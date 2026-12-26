@@ -1191,6 +1191,7 @@ def test_picture_shares_the_judge_and_plain_search():
     assert graph.count("PlainSearch<br>may ask embedding") == 1
     assert "step_judge -->|full, allowed| step_plain" in graph
     assert "AskAgents<br>may ask answer, embedding, reranker" in graph
+    assert "CountCatalog<br>may ask answer" in graph
     assert "scope, answer in parallel" in graph
 
 

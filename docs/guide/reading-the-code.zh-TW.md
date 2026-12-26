@@ -73,7 +73,7 @@ flowchart TD
     step_plan -->|no_plan · NoPlan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
-    step_count[CountCatalog]
+    step_count[CountCatalog<br>may ask answer]
     step_count -->|answered · TurnResponse| end_reply
     step_count -->|search · PlannerDecision| step_apply
     step_apply[ApplyPlan]
@@ -311,4 +311,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: b258dbbed42a -->
+<!-- English: e7544ce8b73e -->

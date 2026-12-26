@@ -38,9 +38,10 @@ A follow-up such as "change the year to 2022" goes the same way, but changes onl
 
 In a new search, you can also ask for a number, for example "How many datasets have a CSV file?" The
 program counts in the whole catalog and gives two numbers, one for datasets that match and one for
-those where it can't tell. If the question has a topic such as water, it counts the datasets that have
-the word in their title or description. You can also ask which publisher has the most datasets, or
-which years they cover. The answer to such a question is only text, without a list or a summary.
+those where it can't tell. If the question has a topic such as "air quality", it counts the datasets
+that have these words or their translation, 「空氣品質」, in the title or description. The answer
+names the words that it counted. You can also ask which publisher has the most datasets, or which
+years they cover. The answer to such a question is only text, without a list or a summary.
 
 There are two exceptions:
 

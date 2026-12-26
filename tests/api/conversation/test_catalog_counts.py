@@ -1,15 +1,22 @@
 """Exercise catalog questions through the same planner and turn as search."""
 
 import asyncio
+import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from depositarai.api.conversation import translation
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.execute.search import TRANSLATION_DEADLINE_S
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.index import code_area_members
+from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.stages import capture_stages
+from tests.support.answer_model import answering
 from tests.support.dataset_fixtures import ConversationFixture, browse_bundle
 
 BROWSE = "depositarai.api.conversation.execute.periods"
@@ -40,8 +47,10 @@ class CatalogQuestions(unittest.TestCase):
             patch(f"{BROWSE}.sealed_bundle", return_value=self.bundle)
         )
 
-    def run_turn(self, **fields):
-        return asyncio.run(self.engine.turn(TurnRequest(**fields), "test"))
+    def run_turn(self, session=None, **fields):
+        return asyncio.run(
+            self.engine.turn(TurnRequest(**fields), "test", session=session)
+        )
 
     def ask(self, query, kind="count", topic=None, **fields):
         self.backend.plan = {"kind": kind, "topic": topic}
@@ -50,11 +59,247 @@ class CatalogQuestions(unittest.TestCase):
         self.assertEqual(reply.reason, "catalog_count")
         self.assertIsNone(reply.plan)
         self.assertIsNone(reply.search)
-        self.assertEqual(
-            [op for op, *_ in self.backend.calls],
-            ["scope", "conversation_plan"],
-        )
+        operations = ["scope", "conversation_plan"]
+        if topic and topic != "發布者" and reply.status == "ok":
+            operations.append("conversation_translate")
+        self.assertEqual(operations, [op for op, *_ in self.backend.calls])
         return reply
+
+    def test_both_languages_count_each_dataset_once(self):
+        for doc, title, notes in zip(
+            self.bundle.documents,
+            (
+                "每日空氣品質監測",
+                "Report",
+                "Air quality",
+                "air quality2",
+                "Smog",
+            ),
+            ("", "每日AIR QUALITY指標", "空氣品質", "badAir quality", ""),
+            strict=True,
+        ):
+            doc.update(title=title, notes=notes)
+        self.backend.translation = {"topic_zh": "空氣品質"}
+        self.backend.english = {"topic_en": ["air quality", "smog"]}
+        self.backend.plan = {"kind": "count", "topic": "air quality"}
+        english = self.run_turn(
+            query="How many datasets are about air quality?"
+        )
+        self.assertEqual(
+            "3 datasets match: title or description contains "
+            "“air quality” or “空氣品質”.",
+            english.message,
+        )
+        self.backend.plan = {"kind": "count", "topic": "空氣品質資料集"}
+        chinese = self.run_turn(query="空氣品質資料集有幾筆？")
+        self.assertEqual(
+            "有 3 筆資料集符合：標題或描述包含「空氣品質」或「air quality」。",
+            chinese.message,
+        )
+        self.assertEqual(
+            ("conversation_translate", {"topic": "空氣品質"}, 15),
+            self.backend.calls[-1],
+        )
+
+    def test_han_translation_can_touch_letters_on_both_sides(self):
+        self.bundle.documents[0].update(title="A空氣品質B", notes="")
+        self.backend.translation = {"topic_zh": "空氣品質"}
+        result = self.ask(
+            "How many air quality datasets?", topic="air quality"
+        )
+        self.assertIn("1 dataset matches:", result.message)
+
+    def test_translation_respects_conditions_and_unknowns(self):
+        for doc in self.bundle.documents:
+            doc.update(title="空氣品質", notes="")
+        self.bundle.documents[1]["notes"] = "air quality"
+        self.rows[1]["resource_declared_formats"] = [""]
+        self.backend.translation = {"topic_zh": "空氣品質"}
+        reply = self.ask(
+            "How many air quality datasets have CSV files?",
+            topic="air quality",
+        )
+        self.assertIn("1 dataset matches:", reply.message)
+        self.assertIn(
+            "“air quality” or “空氣品質”, format CSV.", reply.message
+        )
+        self.assertIn("1 more can’t be checked", reply.message)
+
+    def test_zero_in_page_language_names_both_forms(self):
+        self.backend.translation = {"topic_zh": "空氣品質"}
+        result = self.ask(
+            "How many air quality datasets?",
+            topic="air quality",
+            locale="zh-TW",
+        )
+        self.assertEqual(
+            "沒有資料集符合：標題或描述包含「air quality」或「空氣品質」。",
+            result.message,
+        )
+
+    def test_count_reuses_search_translation_only_in_its_session(self):
+        session = ScoreSession("first", int(time.time() * 1000) + 60_000)
+        self.backend.translation = {"topic_zh": "空氣品質"}
+        self.backend.plan = {"kind": "new_search", "topic": "air quality"}
+        search = self.run_turn(query="Find air quality", session=session)
+        self.assertEqual("空氣品質", search.retrieval_text.query_zh)
+        self.backend.translation = {"topic_zh": "空氣污染"}
+        self.backend.plan = {"kind": "count", "topic": "Air quality"}
+        result = self.run_turn(
+            query="How many Air quality datasets?", session=session
+        )
+        self.assertIn("“Air quality” or “空氣品質”", result.message)
+        self.assertNotIn("conversation_translate", result.timing_ms)
+        other = self.run_turn(
+            query="How many Air quality datasets?",
+            session=replace(session, key="second"),
+        )
+        self.assertIn("“Air quality” or “空氣污染”", other.message)
+        self.assertIn("conversation_translate", other.timing_ms)
+
+    def test_translation_failures_count_original_and_retry(self):
+        self.bundle.documents[0].update(title="Air quality", notes="")
+        self.bundle.documents[1].update(title="空氣品質", notes="")
+        session = ScoreSession("first", int(time.time() * 1000) + 60_000)
+        call = self.backend.call
+
+        async def late(operation, payload, timeout):
+            if operation == "conversation_translate":
+                raise TimeoutError
+            return await call(operation, payload, timeout)
+
+        self.backend.plan = {"kind": "count", "topic": "air quality"}
+        self.backend.translation = {"topic_zh": "空氣品質"}
+        query = "How many air quality datasets?"
+        with patch.object(self.backend, "call", late):
+            result = self.run_turn(query=query, session=session)
+        self.assertEqual(
+            "1 dataset matches: title or description contains “air quality”.",
+            result.message,
+        )
+        self.backend.fail = "conversation_translate"
+        self.assertEqual(
+            result.message, self.ask(query, topic="air quality").message
+        )
+        self.backend.fail = None
+        retry = self.run_turn(query=query, session=session)
+        self.assertIn("2 datasets match:", retry.message)
+        self.assertIn("“空氣品質”", retry.message)
+
+    def test_bad_primary_cannot_promote_a_further_word(self):
+        self.backend.english = {"topic_en": ["unknown", "air quality"]}
+        reply = self.ask("空氣品質有幾筆資料集？", topic="空氣品質")
+        self.assertEqual(
+            "沒有資料集符合：標題或描述包含「空氣品質」。", reply.message
+        )
+
+    def test_count_records_the_answer_model_call(self):
+        call = self.backend.call
+
+        async def worker(operation, payload, timeout):
+            if operation == "conversation_translate":
+                self.assertEqual(TRANSLATION_DEADLINE_S, timeout)
+                self.backend.record(operation, payload, timeout)
+                return translation.generate(payload)
+            return await call(operation, payload, timeout)
+
+        with (
+            patch.object(self.backend, "call", worker),
+            capture_stages(True, metrics=True) as trace,
+            answering('{"topic_zh":"空氣品質"}', eval_count=19),
+        ):
+            result = self.ask(
+                "How many air quality datasets?", topic="air quality"
+            )
+        self.assertIn("conversation_translate", result.timing_ms)
+        calls = trace.turn_data()["model_calls"]["conversation_translate"]
+        self.assertEqual([19], [entry["eval_count"] for entry in calls])
+        self.assertIn("“air quality” or “空氣品質”", result.message)
+
+    def test_cancelled_translation_releases_the_turn_without_counting(self):
+        self.backend.plan = {"kind": "count", "topic": "air quality"}
+        request = TurnRequest(query="How many air quality datasets?")
+        entered = asyncio.Event()
+        call = self.backend.call
+
+        async def pause(operation, payload, timeout):
+            if operation == "conversation_translate":
+                entered.set()
+                await asyncio.Future()
+            return await call(operation, payload, timeout)
+
+        async def cancel():
+            task = asyncio.create_task(self.engine.turn(request, "test"))
+            await asyncio.wait(
+                {task, asyncio.create_task(entered.wait())},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            self.assertTrue(entered.is_set())
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        with (
+            patch.object(self.backend, "call", pause),
+            patch(f"{BROWSE}.sealed_bundle") as read,
+        ):
+            asyncio.run(cancel())
+        read.assert_not_called()
+        self.assertEqual(0, self.engine.slots.used)
+
+    def test_full_line_and_literal_site_skip_count_translation(self):
+        request = TurnRequest(query="How many air quality datasets?")
+        self.backend.plan = {"kind": "count", "topic": "air quality"}
+        self.engine.slots = FairQueue(waiting=0)
+
+        async def full():
+            async with self.engine.slots.claim("holder"):
+                return await self.engine.turn(request, "test", "guest")
+
+        result = asyncio.run(full())
+        self.assertEqual("degraded", result.status)
+        self.assertNotIn("conversation_translate", result.timing_ms)
+        self.backend.calls.clear()
+        settings = replace(
+            self.engine.settings, literal_search=True, rerank_enabled=False
+        )
+        self.engine = ConversationEngine(settings, self.backend)
+        result = self.run_turn(query=request.query)
+        self.assertIsNotNone(result.search)
+        self.assertNotIn("conversation_translate", result.timing_ms)
+        self.assertEqual(["retrieve"], [op for op, *_ in self.backend.calls])
+
+    def test_count_waits_for_the_search_slot_before_translating(self):
+        self.backend.plan = {"kind": "count", "topic": "air quality"}
+        self.backend.translation = {"topic_zh": "空氣品質"}
+        request = TurnRequest(query="How many air quality datasets?")
+
+        async def queued():
+            async with self.engine.slots.claim("search"):
+                task = asyncio.create_task(
+                    self.engine.turn(request, "test", "guest")
+                )
+                await asyncio.sleep(0)
+                self.assertFalse(task.done())
+                self.assertEqual([], self.backend.calls)
+            return await task
+
+        result = asyncio.run(queued())
+        self.assertIn("“air quality” or “空氣品質”", result.message)
+        self.assertEqual(0, self.engine.slots.used)
+
+    def test_busy_translation_is_not_a_missing_translation(self):
+        call = self.backend.call
+
+        async def busy(operation, payload, timeout):
+            if operation == "conversation_translate":
+                raise Busy()
+            return await call(operation, payload, timeout)
+
+        self.backend.plan = {"kind": "count", "topic": "air quality"}
+        with patch.object(self.backend, "call", busy):
+            reply = self.run_turn(query="How many air quality datasets?")
+        self.assertEqual("unavailable", reply.status)
 
     def test_count_is_a_text_reply_without_a_summary_offer(self):
         from depositarai.website_backend.sessions import Session

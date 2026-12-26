@@ -199,8 +199,9 @@ Look at `status` first:
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
 
 For `catalog_count`, show `message` alone and keep the state. There is no search
-or summary. The count covers the whole selection before pagination. A topic
-matches literally in the title or description. A full queue can give a plain
+or summary. The count covers the whole selection before pagination. A dataset
+counts once if its title or description contains the topic or its main
+translation. The message names the forms used. A full queue can give a plain
 search instead.
 
 If `reason` is `earlier_search`, the question was about a dataset of an earlier search, and
