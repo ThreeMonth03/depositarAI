@@ -16,13 +16,14 @@ from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.policy import INFERRED_LANGUAGES
 from depositarai.catalog.query import normalize_query
 from depositarai.catalog.resources import (
+    card_resources,
     is_dataset_url,
     publisher_url,
-    validate_resource_context,
 )
 from depositarai.ckan_ids import CKAN_UUID
 
 from .metadata import (
+    add_row_descriptions,
     bounded_text,
     card_coverage,
     card_licence,
@@ -138,9 +139,7 @@ def _copy_catalog_context(row: Mapping[str, Any]):
             "temporal_coverage": validate_temporal_coverage(
                 row["temporal_coverage"]
             ),
-            "resource_context": validate_resource_context(
-                row["resource_context"]
-            ),
+            "resource_context": card_resources(row["resource_context"]),
         }
         if "language" in row:
             context["language"] = validate_published_languages(row["language"])
@@ -309,7 +308,7 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         "metadata_modified": row["metadata_modified"],
         "temporal_coverage": dict(row["temporal_coverage"]),
         **_inferred_language(row),
-        "resource_context": validate_resource_context(row["resource_context"]),
+        "resource_context": card_resources(row["resource_context"]),
     }
     if languages := row.get("language"):
         card["language"] = list(languages)
@@ -386,6 +385,7 @@ def catalog_card(
     if inferred := metadata.get("inferred_language"):
         row["inferred_language"] = inferred
     if display:
+        add_row_descriptions(row["resource_context"], display["resources"])
         row["presentation"] = card_presentation(
             document,
             display,

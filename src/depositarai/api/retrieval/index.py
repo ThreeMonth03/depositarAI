@@ -66,7 +66,12 @@ from depositarai.transport.http import (
     UrllibTransport,
 )
 
-from .metadata import card_coverage, card_licence, card_presentation
+from .metadata import (
+    add_row_descriptions,
+    card_coverage,
+    card_licence,
+    card_presentation,
+)
 from .query import (
     catalog_filter,
     drawn_area,
@@ -683,7 +688,9 @@ def _result_rows(
         row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
         metadata = conditions[hit.id]
         coverage = card_coverage(metadata)
+        contexts = _json_wire_copy(document["resource_context"])
         if display := display_metadata.get(hit.id):
+            add_row_descriptions(contexts, display["resources"])
             if presentation := card_presentation(
                 document,
                 display,
@@ -700,7 +707,7 @@ def _result_rows(
         row.update(
             licence=card_licence(document, metadata),
             language=list(metadata.get("language", ())),
-            resource_context=_json_wire_copy(document["resource_context"]),
+            resource_context=contexts,
             temporal_coverage=coverage,
             rank_fusion_score=hit.score,
             searchers=[

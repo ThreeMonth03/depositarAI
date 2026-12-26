@@ -15,6 +15,7 @@ import {
   licenceText,
   noteText,
 } from "./card-facts";
+import { CsvPreview } from "./csv-preview";
 import { useMessages } from "./locale";
 import type { AppliedConditions } from "./result-conditions";
 import {
@@ -90,9 +91,11 @@ function fileExcerpt(text: string) {
 
 function ResourcePreview({
   resource,
+  descriptions,
   onOpen,
 }: {
   resource: ResourceContext;
+  descriptions: Card["presentation"];
   onOpen: () => void;
 }) {
   const m = useMessages();
@@ -120,30 +123,10 @@ function ResourcePreview({
         )}
       </div>
       {resource.format === "CSV" ? (
-        <details>
-          <summary>
-            {resource.matching_columns ? (
-              <span className="matching-columns">
-                {resource.matching_columns
-                  .map((index) => resource.columns[index])
-                  .join(m.listSeparator)}
-              </span>
-            ) : (
-              m.csvExcerpt
-            )}
-          </summary>
-          <div
-            className="resource-columns"
-            // Keyboard users must be able to scroll the columns sideways.
-            // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex
-            tabIndex={0}
-            aria-label={m.csvExcerptLabel}
-          >
-            {resource.columns.map((column, index) => (
-              <code key={index}>{column}</code>
-            ))}
-          </div>
-        </details>
+        <CsvPreview
+          file={resource}
+          descriptions={descriptions?.file_descriptions}
+        />
       ) : (
         <details>
           <summary>{m.fileExcerpt}</summary>
@@ -384,6 +367,7 @@ function CardResources({
         <ResourcePreview
           key={resource.resource_id}
           resource={resource}
+          descriptions={card.presentation}
           onOpen={reportClick}
         />
       ))}

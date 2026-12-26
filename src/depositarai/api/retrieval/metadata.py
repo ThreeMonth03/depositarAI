@@ -276,6 +276,48 @@ def _ellipsize(text: str, limit: int):
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
+# Only direct statements about a row in this file count. Keep the whole
+# sentence, including its punctuation, and decline competing statements.
+_ROW_SENTENCE = re.compile(
+    r"(?i)(?:(?:each|every|one) row (?:represents|is|contains) "
+    r"|one row per |每(?:一)?列(?:代表|表示|是|為|記錄))"
+    r"[^。.!?！？;；]+[。.]"
+)
+_ROW_UNCERTAIN = re.compile(
+    r"(?i)\b(?:may|might|could|or|usually|typically|if|not)\b|"
+    r"可能|或|通常|不一定|若|如果"
+)
+
+
+def _one_row(description: str) -> str:
+    sentence = ""
+    for part in re.split(r"(?<=[。！？])|(?<=[.!?])\s+", description):
+        part = part.strip()
+        if not _ROW_SENTENCE.fullmatch(part):
+            continue
+        if (
+            sentence
+            or _ROW_UNCERTAIN.search(part)
+            or len(part) > MAX_SUMMARY_CHARS
+            or _display_text(part, MAX_SUMMARY_CHARS) != part
+        ):
+            return ""
+        sentence = part
+    return sentence
+
+
+def add_row_descriptions(
+    contexts: Sequence[dict[str, Any]], files: Sequence[Mapping[str, Any]]
+) -> None:
+    """Attach only the description of the file with this resource ID."""
+    descriptions = {file["id"]: file["description"] for file in files}
+    for context in contexts:
+        if context["format"] == "CSV" and (
+            sentence := _one_row(descriptions.get(context["resource_id"], ""))
+        ):
+            context["one_row"] = sentence
+
+
 def _archived_extract(contexts: Sequence[Mapping[str, Any]]):
     for entry in contexts:
         text = _display_text(

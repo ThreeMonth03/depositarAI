@@ -18,6 +18,7 @@ from depositarai.api.retrieval.schemas import (
     CatalogLabel,
     CitationDOI,
     CitationText,
+    CsvLayout,
     FilterSuggestion,
 )
 from depositarai.api.shared.schemas import with_choices
@@ -178,6 +179,10 @@ class CsvResourceContext(PublicResourceContext):
         Field(min_length=1, max_length=32)
     )
     excerpt: Literal[""]
+    csv_layout: CsvLayout | MISSING = MISSING
+    one_row: Annotated[str, Field(max_length=320, pattern=r"\S")] | MISSING = (
+        MISSING
+    )
     matching_columns: (
         Annotated[
             list[Annotated[int, Field(ge=0, le=31)]],

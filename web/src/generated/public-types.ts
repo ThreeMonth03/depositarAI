@@ -271,6 +271,24 @@ export type ResourceId = string;
  */
 export type Columns = string[];
 export type Excerpt = "";
+export type Encoding =
+  | "utf-8"
+  | "utf-8-sig"
+  | "utf-16"
+  | "utf-16-le"
+  | "utf-16-be"
+  | "cp950"
+  | "utf-32";
+export type Separator = ("," | ";" | "\t") | null;
+export type HeaderLine = number;
+export type ColumnCount = number;
+export type Certain = boolean;
+/**
+ * @minItems 1
+ * @maxItems 32
+ */
+export type Positions = number[];
+export type OneRow = string;
 /**
  * @minItems 1
  * @maxItems 3
@@ -812,7 +830,17 @@ export interface CsvResourceContext {
   resource_id: ResourceId;
   columns: Columns;
   excerpt: Excerpt;
+  csv_layout?: CsvLayout;
+  one_row?: OneRow;
   matching_columns?: MatchingColumns;
+}
+export interface CsvLayout {
+  encoding: Encoding;
+  separator: Separator;
+  header_line: HeaderLine;
+  column_count: ColumnCount;
+  certain: Certain;
+  positions: Positions;
 }
 export interface PdfResourceContext {
   name: Name5;

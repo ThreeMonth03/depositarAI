@@ -6,6 +6,7 @@ import {
   licenceText,
   noteText,
 } from "./card-facts";
+import { columnPreview } from "./csv";
 import type { Messages } from "./locale-zh-tw";
 import { byCodeUnit, coverageLabel } from "./result-conditions";
 
@@ -34,10 +35,13 @@ function files(card: Card, m: Messages) {
 
 function csvPreview(card: Card, m: Messages) {
   return card.resource_context
-    .filter(({ format, columns }) => format === "CSV" && columns.length > 0)
-    .map(({ name, columns }) =>
-      [name.trim(), columns.join(m.listSeparator)].filter(Boolean).join("\n"),
-    )
+    .filter((file) => file.format === "CSV")
+    .map((file) => {
+      const { count, names } = columnPreview(file, m);
+      return [file.name.trim(), count, names.join(m.listSeparator)]
+        .filter(Boolean)
+        .join("\n");
+    })
     .join("\n\n");
 }
 

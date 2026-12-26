@@ -224,6 +224,73 @@ class CatalogPresentationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_card_presentation({"file_descriptions": entries})
 
+    def test_direct_card_uses_the_matching_file_description(self):
+        built = SealedCatalogFixture([_record(1, "water")])
+        self.addCleanup(built.close)
+        document = built.bundle.documents[0]
+        key = document["dataset_id"]
+        identifier = "11111111-1111-4111-8111-111111111111"
+        context = {
+            "resource_id": identifier,
+            "url": document["url"] + "/resource/" + identifier,
+            "format": "CSV",
+            "name": "water.csv",
+            "columns": ["station"],
+            "excerpt": "",
+        }
+        display = {
+            "resources": [
+                {
+                    "id": "other",
+                    "name": "days.csv",
+                    "description": "One row per day.",
+                },
+                {
+                    "id": identifier,
+                    "name": "water.csv",
+                    "description": "One row per station.",
+                },
+            ]
+        }
+        card = catalog_card(
+            {**document, "resource_context": [context]},
+            built.bundle.condition_metadata[key],
+            1,
+            display=display,
+        )
+        self.assertEqual(
+            "One row per station.", card["resource_context"][0]["one_row"]
+        )
+        self.assertNotIn("one_row", context)
+
+    def test_row_evidence_belongs_to_this_file_only(self):
+        descriptions = [
+            "Measurements. Each row represents one station. See notes.",
+            "每一列代表一筆水溫紀錄。另附圖表。",
+            "One row per station? Each row may contain a sample.",
+            "Each row represents a station or a district.",
+            "Each row represents a sample. Each row represents a day.",
+        ]
+        files = [
+            {"id": str(i), "description": text}
+            for i, text in enumerate(descriptions)
+        ]
+        contexts = [
+            {"resource_id": str(i), "format": "CSV"}
+            for i in reversed(range(len(files)))
+        ]
+        presentation_metadata.add_row_descriptions(contexts, files)
+        self.assertEqual(
+            [
+                None,
+                None,
+                None,
+                "每一列代表一筆水溫紀錄。",
+                "Each row represents one station.",
+            ],
+            [item.get("one_row") for item in contexts],
+        )
+
     def test_fallback_order_and_original_description(self):
         resource = {
             "name": "測站",

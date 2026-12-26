@@ -1607,6 +1607,23 @@ figure.resource-context,
   white-space: pre-wrap;
 }
 
+.csv-example {
+  margin-block: var(--space-2);
+}
+
+.csv-example button {
+  min-height: var(--space-6);
+  margin-inline-end: var(--space-2);
+}
+
+.csv-example pre {
+  padding: var(--space-2);
+  overflow: auto;
+  background: var(--subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .resource-context p {
   margin: var(--space-1) 0 0;
   white-space: pre-wrap;

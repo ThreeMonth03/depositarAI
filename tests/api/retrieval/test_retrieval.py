@@ -465,6 +465,17 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 strict=True,
             )
         ]
+        row["resource_context"][0].update(
+            csv_layout={
+                "encoding": "utf-8-sig",
+                "separator": ",",
+                "column_count": 22,
+                "header_line": 4,
+                "positions": [1, 2, 20, 21, 22],
+                "certain": True,
+            },
+            one_row="Each row represents a sample.",
+        )
         result = await self.engine.search(
             RetrievalRequest(query=query, top_k=1), "test"
         )

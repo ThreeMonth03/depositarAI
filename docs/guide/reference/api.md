@@ -248,6 +248,12 @@ it, send the usual edit of this group. The list is empty if no condition helps.
   the card can show up to two such pairs, with the requested format first.
 - In each CSV, `matching_columns` lists up to three zero-based indices in
   that file's `columns` that match the question.
+- A CSV can have `csv_layout` with the original `column_count` and the
+  one-based `positions` of the names in `columns`. The reader reports its
+  `encoding`, `separator` (null for a single column) and physical
+  `header_line`, counting from one. `certain` means one layout fit and
+  at least two records confirmed the width. Older readings can lack it.
+- `one_row` quotes a statement about a row from this file's description.
 - `resource_context` has up to three files with their column names or the beginning of
   their text, if the catalog [has them](catalog.md#contents-of-csv-and-pdf-files).
 
