@@ -1029,6 +1029,11 @@
         },
         "citation": {
           "$ref": "#/$defs/PublicCitation"
+        },
+        "snippet_truncated": {
+          "const": true,
+          "title": "Snippet Truncated",
+          "type": "boolean"
         }
       },
       "required": [

@@ -2,7 +2,17 @@ import type { Card } from "./api/endpoints";
 import { getMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
-import { languageLabel, valueLabel } from "./result-conditions";
+import { coverageLabel, languageLabel, valueLabel } from "./result-conditions";
+
+export function cardPeriod(card: Card, m: Messages) {
+  const coverage = coverageLabel(card.temporal_coverage);
+  const years = card.presentation?.filename_years;
+  if (!years?.length) return { coverage };
+  const names = years.join(m.listSeparator);
+  return coverage
+    ? { coverage: coverage + " · " + m.unconfirmedFileYears(names) }
+    : { filename: m.filenameYears(names) };
+}
 
 export function licenceText(
   licence: NonNullable<Card["licence"]>,

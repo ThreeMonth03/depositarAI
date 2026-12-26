@@ -13914,7 +13914,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"title": "Time Relation",
 				"type": "string"
 			},
-			"citation": { "$ref": "#/$defs/PublicCitation" }
+			"citation": { "$ref": "#/$defs/PublicCitation" },
+			"snippet_truncated": {
+				"const": true,
+				"title": "Snippet Truncated",
+				"type": "boolean"
+			}
 		},
 		"required": [
 			"dataset_id",
@@ -17207,6 +17212,33 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																													}
 																													var valid0 = _errs138 === errors;
 																												} else var valid0 = true;
+																												if (valid0) {
+																													if (data.snippet_truncated !== void 0) {
+																														let data61 = data.snippet_truncated;
+																														const _errs147 = errors;
+																														if (typeof data61 !== "boolean") {
+																															validate86.errors = [{
+																																instancePath: instancePath + "/snippet_truncated",
+																																schemaPath: "#/properties/snippet_truncated/type",
+																																keyword: "type",
+																																params: { type: "boolean" },
+																																message: "must be boolean"
+																															}];
+																															return false;
+																														}
+																														if (true !== data61) {
+																															validate86.errors = [{
+																																instancePath: instancePath + "/snippet_truncated",
+																																schemaPath: "#/properties/snippet_truncated/const",
+																																keyword: "const",
+																																params: { allowedValue: true },
+																																message: "must be equal to constant"
+																															}];
+																															return false;
+																														}
+																														var valid0 = _errs147 === errors;
+																													} else var valid0 = true;
+																												}
 																											}
 																										}
 																									}
@@ -17270,7 +17302,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"condition_parts": true,
 			"file_access": true,
 			"time_relation": true,
-			"citation": true
+			"citation": true,
+			"snippet_truncated": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false

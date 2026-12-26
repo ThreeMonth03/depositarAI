@@ -82,6 +82,14 @@ for (const [language, description] of [
 
 async function showCards(page: Page, language: Language) {
   const cards = sampleCards(5);
+  for (const card of cards.slice(0, 2)) {
+    card.temporal_coverage = {
+      start: "2019",
+      end: "2025",
+      status: "complete",
+    };
+  }
+  cards[0].presentation = { filename_years: [2026] };
   cards[1].resource_formats.reverse();
   cards[0].metadata_modified = "2024-05-06T00:00:00";
   cards[1].metadata_modified = "2024-02-30";
@@ -179,6 +187,17 @@ for (const width of [360, 768, 1280]) {
             "zh-Hant-TW",
           );
           const row = table.getByRole("row").filter({ hasText: text.licence });
+          const period = table.getByRole("row").filter({
+            hasText: language === "en" ? "Time coverage" : "涵蓋期間",
+          });
+          await expect(period.getByRole("cell")).toHaveText(
+            language === "en"
+              ? [
+                  "2019–2025 · File name mentions 2026 (unconfirmed)",
+                  "2019–2025",
+                ]
+              : ["2019～2025 年 · 檔名提到 2026 年（待確認）", "2019～2025 年"],
+          );
           await expect(row.getByRole("cell")).toHaveText([
             "CC BY",
             text.unknown,
@@ -226,6 +245,53 @@ for (const width of [360, 768, 1280]) {
     }
   }
 }
+
+test("different reasons for blank cells are visible by keyboard", async ({
+  page,
+}) => {
+  const cards = sampleCards(3);
+  for (const card of cards) {
+    card.temporal_coverage = { start: null, end: null, status: "absent" };
+    card.presentation = undefined;
+    card.resource_formats = ["CSV"];
+    card.licence = null;
+  }
+  cards[0].file_count = 0;
+  cards[0].resource_formats = [];
+  cards[1].resource_formats = ["PDF"];
+  cards[1].temporal_coverage = {
+    start: "2025",
+    end: "2019",
+    status: "invalid",
+  };
+  await fixture(page, (route) =>
+    reply(route, results({ cards, relevant_count: 3 })),
+  );
+  await page.goto("/?lang=en");
+  const input = page.getByRole("textbox", { name: labels.en.input });
+  await input.fill("River water quality");
+  await input.press("Enter");
+  const choices = page.locator(".compare-choice input");
+  for (const index of [0, 1, 2]) await choices.nth(index).press("Space");
+  await page
+    .getByRole("button", { name: "View comparison (3)" })
+    .last()
+    .press("Enter");
+  const table = page.getByRole("table");
+  const cells = (label: string) =>
+    table.getByRole("row").filter({ hasText: label }).getByRole("cell");
+  await expect(cells("Time coverage")).toHaveText([
+    "Coverage dates are missing",
+    "Coverage dates couldn’t be read",
+    "Coverage dates are missing",
+  ]);
+  await expect(cells("CSV field preview")).toHaveText([
+    "No files provided.",
+    "No CSV listed",
+    "No column preview",
+  ]);
+  await expect(cells("Licence")).toHaveText(["Unknown", "Unknown", "Unknown"]);
+});
 
 test("three columns scroll on a phone and a fourth choice is blocked", async ({
   page,
@@ -283,7 +349,10 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
     "Files not public. Ask the publisher.",
   );
   const csv = table.getByRole("row").filter({ hasText: "CSV field preview" });
-  await expect(csv.getByRole("cell").first()).toHaveText("Unknown");
+  await expect(csv.getByRole("cell").first()).toHaveText(
+    "Files not public. Ask the publisher.",
+  );
+  await expect(csv.getByRole("cell").last()).toHaveText("No column preview");
   await expect(csv.getByRole("cell").nth(1)).toContainText("Station");
   const region = page.getByRole("region", { name: "Dataset information" });
   await expect(region).toBeVisible();

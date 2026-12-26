@@ -310,6 +310,19 @@ for (const language of ["zh-TW", "en"] as const)
     );
   });
 
+test("only a server cut changes the description action", async ({ page }) => {
+  const snippet = "Water ".repeat(40) + "…";
+  await show(page, "en", [{ snippet, snippet_truncated: true }, { snippet }]);
+  const toggles = page.locator(".description-toggle");
+  await expect(toggles).toHaveText([
+    "Show full excerpt",
+    "Show full description",
+  ]);
+  await expect(toggles.first()).toHaveAccessibleName(/^Show full excerpt:/);
+  await toggles.first().press("Enter");
+  await expect(toggles.first()).toHaveText("Show less");
+});
+
 test("matching headers stay beside each CSV on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const files = ["a.csv", "b.csv", "c.csv"].map((name, index) => {
@@ -320,7 +333,10 @@ test("matching headers stay beside each CSV on a phone", async ({ page }) => {
       url: `https://example.test/dataset/water-0/resource/${resource_id}`,
       format: "CSV" as const,
       excerpt: "" as const,
-      columns: ["Station_ID", "水質", "Depth", "Date"],
+      columns:
+        index === 2
+          ? ["Date", "Region", "Station", "Count", "Unit"]
+          : ["Station_ID", "水質", "Depth", "Date"],
       matching_columns: [[0, 2], [1], undefined][index],
     };
   });
@@ -328,6 +344,12 @@ test("matching headers stay beside each CSV on a phone", async ({ page }) => {
   const resources = page.locator(".result-card").first();
   const previews = resources.locator(".matching-columns");
   await expect(previews).toHaveText(["Station_ID, Depth", "水質"]);
+  const fallback = resources.locator(".resource-context").last();
+  await expect(fallback.locator("summary")).toContainText(
+    "Column names: Date, Region, Station +2 more",
+  );
+  await fallback.locator("summary").press("Enter");
+  await expect(fallback.locator("code")).toHaveText(files[2].columns);
   const columns = resources.locator(".resource-columns").first();
   await expect(columns).toBeHidden();
   await resources.locator(".resource-context summary").first().click();

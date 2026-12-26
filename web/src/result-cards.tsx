@@ -9,6 +9,7 @@ import type {
 } from "./api/endpoints";
 import { safeDatasetUrl, safePublisherUrl } from "./api/endpoints";
 import {
+  cardPeriod,
   countyNames,
   datasetLanguage,
   lacksFiles,
@@ -20,7 +21,6 @@ import { useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
 import type { AppliedConditions } from "./result-conditions";
 import {
-  coverageLabel,
   gap,
   goal,
   unknownFields,
@@ -384,9 +384,8 @@ function CardCoverage({
   applied: AppliedConditions;
 }) {
   const m = useMessages();
-  const filename_years = card.presentation?.filename_years ?? [];
   const language = datasetLanguage(card, m);
-  const timeCoverage = coverageLabel(card.temporal_coverage);
+  const { coverage: timeCoverage, filename } = cardPeriod(card, m);
   return (
     <div className="format-tags" aria-label={m.datasetInfo}>
       {timeCoverage && (
@@ -401,9 +400,7 @@ function CardCoverage({
       {card.resource_formats.map((format) => (
         <DatasetChip key={format} label={format} name={m.cardFormat(format)} />
       ))}
-      {filename_years.length > 0 && (
-        <span>{m.filenameYears(filename_years.join(m.listSeparator))}</span>
-      )}
+      {filename && <span>{filename}</span>}
       {language && <span>{language}</span>}
       {card.condition_status === "unknown" && (
         <UnknownNote card={card} applied={applied} />
@@ -428,6 +425,7 @@ function CardDescription({
         <MarkedText {...{ matchTopic }} text={card.snippet} />
       </p>
     ) : null;
+  const action = card.snippet_truncated ? m.expandExcerpt : m.expandDescription;
   return (
     <>
       <p id={description} className={expanded ? "excerpt" : "excerpt clamped"}>
@@ -439,14 +437,14 @@ function CardDescription({
         aria-expanded={expanded}
         aria-controls={description}
         aria-label={m.descriptionAction(
-          expanded,
+          expanded ? m.collapseDescription : action,
           card.title.trim() || m.untitledDataset,
         )}
         onClick={() => {
           setExpanded(!expanded);
         }}
       >
-        {expanded ? m.collapseDescription : m.expandDescription}
+        {expanded ? m.collapseDescription : action}
       </button>
     </>
   );

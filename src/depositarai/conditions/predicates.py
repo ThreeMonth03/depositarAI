@@ -440,6 +440,18 @@ def _query_years(low: int, high: int):
     return date.fromordinal(low).year, date.fromordinal(high).year
 
 
+def queried_file_years(
+    meta: Mapping[str, Any], interval: tuple[int, int]
+) -> list[int]:
+    """Return the out-of-coverage file years touched by the query."""
+    first, last = _query_years(*interval)
+    return [
+        year
+        for year in meta["file_years_outside_coverage"]
+        if first <= year <= last
+    ]
+
+
 def _time_filters(low: int, high: int):
     c, logic = _comparison, _logic
     overlap = logic(
@@ -625,9 +637,7 @@ def _time_state(meta: Mapping[str, Any], low: int, high: int):
     ):
         # A file-name year in the query withholds the mismatch; file-name
         # years never create a match.
-        first, last = _query_years(low, high)
-        years = meta["file_years_outside_coverage"]
-        if any(first <= year <= last for year in years):
+        if queried_file_years(meta, (low, high)):
             return "unknown"
         return "outside"
     if (

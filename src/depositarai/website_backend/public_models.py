@@ -307,6 +307,7 @@ class PublicCard(PublicModel):
     file_access: Literal["available", "on_request", "none"] | MISSING = MISSING
     time_relation: Literal["covers", "inside", "partial"] | MISSING = MISSING
     citation: PublicCitation | MISSING = MISSING
+    snippet_truncated: Literal[True] | MISSING = MISSING
 
 
 class PublicFacet(PublicModel):

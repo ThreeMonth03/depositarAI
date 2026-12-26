@@ -69,7 +69,9 @@ CHANGES = (
     "A short result list can suggest up to two filters to remove. "
     "Cards can show two file descriptions with their names. "
     "CSV previews can carry the layout and original column positions. "
-    "A CSV can quote the publisher’s statement about what one row represents.",
+    "A CSV can quote the publisher’s statement about what one row represents. "
+    "Cards can flag truncated descriptions and show requested filename years "
+    "outside the stated period.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

@@ -322,6 +322,7 @@ export type TimeRelation = "covers" | "inside" | "partial";
 export type Author = string;
 export type Version5 = string;
 export type Doi = string;
+export type SnippetTruncated = true;
 /**
  * @maxItems 20
  */
@@ -784,6 +785,7 @@ export interface PublicCard {
   file_access?: FileAccess1;
   time_relation?: TimeRelation;
   citation?: PublicCitation;
+  snippet_truncated?: SnippetTruncated;
 }
 export interface PublicNamedLicence {
   id: Id1;

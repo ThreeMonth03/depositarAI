@@ -474,6 +474,7 @@ class Card(StrictModel):
     title: str
     url: str
     snippet: str
+    snippet_truncated: Literal[True] | None = OMITTED
     organization_title: str
     citation: Citation | None = OMITTED
     # Private BFF source selection. Older retrieval replies have no ID here.

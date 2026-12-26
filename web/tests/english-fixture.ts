@@ -233,7 +233,6 @@ export function sampleCards(count: number): Card[] {
               source: "remarks",
               text: "Includes station coordinates and dates.",
             },
-            filename_years: [2020, 2024],
             missing_links: ["observations-2024.csv", ""],
           }
         : undefined,

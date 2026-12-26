@@ -51,6 +51,7 @@ test("card facts survive public validation with or without the new fields", () =
 
   expect(read({})).toEqual(card);
   const facts = {
+    snippet_truncated: true,
     file_access: "available",
     time_relation: "inside",
     presentation: { process_step: "逐月彙整。" },
@@ -63,6 +64,7 @@ test("card facts survive public validation with or without the new fields", () =
   for (const fields of [
     { presentation: { file_descriptions: [file, file, file] } },
     { presentation: { file_descriptions: [{ ...file, name: "" }] } },
+    { snippet_truncated: false },
     { file_access: "unknown" },
     { time_relation: "unknown" },
     { presentation: { process_step: "" } },
@@ -379,8 +381,10 @@ test("CSV columns and PDF excerpts keep one dataset card and escape source text"
   await expect(link).toHaveAttribute("href", csv.url);
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   await expect(link).toHaveAttribute("target", "_blank");
-  await expect(files.getByText("採樣日期", { exact: true })).toBeHidden();
-  await files.getByText("CSV 欄位（節錄）", { exact: true }).click();
+  await expect(files.locator("code").first()).toBeHidden();
+  const summary = files.locator("summary").first();
+  await expect(summary).toContainText(`欄位名稱：${csv.columns.join("、")}`);
+  await summary.click();
   await expect(files.locator("code")).toHaveText(csv.columns);
   const excerpt = files.getByText(pdf.excerpt, { exact: true });
   await expect(excerpt).toBeHidden();
@@ -401,8 +405,13 @@ test("displays a plain snippet and marks a capped excerpt from the API", async (
   const { result } = await (await reply).json();
   const fromAPI = result.search.cards[0];
   expect(fromAPI.snippet).toMatch(/^研究摘要: 合成觀測資料 .*…$/u);
+  expect(fromAPI.snippet_truncated).toBe(true);
   expect(fromAPI.resource_context[0].excerpt).toHaveLength(320);
   const card = page.locator(".result-card").first();
+  await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
+  const toggle = card.getByRole("button", { name: /^展開完整摘錄：/ });
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
   const excerpt = card.getByText(/ report…$/u);
   await expect(excerpt).toBeHidden();
@@ -454,7 +463,9 @@ test("bounded file context fits a narrow screen at the supported limits", async 
   await ask(page);
   const files = page.getByLabel("資料檔案");
   await expect(files.locator(".resource-context")).toHaveCount(3);
-  await files.getByText("CSV 欄位（節錄）", { exact: true }).first().click();
+  const summary = files.locator("summary").first();
+  await expect(summary).toContainText("另有 29 欄");
+  await summary.click();
   await expect(files.locator("code:visible")).toHaveCount(32);
   expect(
     await page.evaluate(

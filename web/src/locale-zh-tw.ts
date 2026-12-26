@@ -106,6 +106,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   codeCopied: "已複製",
   copyCodeByHand: "無法自動複製，請選取程式碼後自行複製。",
   csvExcerptLabel: "CSV 欄位節錄",
+  moreColumns: (label: string, count: string) => `${label}（另有 ${count} 欄）`,
   columnNames: "欄位名稱：",
   noLicence: "沒有標示授權",
   publisherPage: "發布者的頁面",
@@ -127,6 +128,9 @@ const zhTW = (site: string, siteTitle: string) => ({
     incomplete: (fields: string) => `資料不全：${fields}。`,
     allSame: "顯示的資料都相同。",
     period: "涵蓋期間",
+    invalidDate: "更新日期無法判讀",
+    noCsv: "未列出 CSV 檔案",
+    noPreview: "沒有欄位預覽",
     updated: "目錄中的更新日期",
     scroll: "左右滑動即可查看 3 筆資料集。",
   },
@@ -227,9 +231,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   overview: "AI 摘要",
   overviewSource: (rank: number, title: string) =>
     `來源：第 ${rank} 筆「${title}」`,
-  descriptionAction: (open: boolean, title: string) =>
-    `${open ? "收合描述" : "展開描述"}：${title}`,
+  descriptionAction: (action: string, title: string) => `${action}：${title}`,
   filenameYears: (value: string) => `檔名年份：${value}`,
+  unconfirmedFileYears: (value: string) => `檔名提到 ${value} 年（待確認）`,
   inferredLanguage: (label: string) => `推測：${label}`,
   showPossibleMatches: (count: number) => `查看其他 ${count} 筆可能相關的結果`,
   conditionsNotConfirmed: "條件無法確認",
@@ -255,6 +259,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   untitledDataset: "未命名資料集",
   collapseDescription: "收合描述",
   expandDescription: "展開描述",
+  expandExcerpt: "展開完整摘錄",
   timeRelation: {
     covers: "涵蓋你選的期間",
     inside: "在你選的期間內",

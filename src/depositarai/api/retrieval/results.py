@@ -20,12 +20,14 @@ from depositarai.catalog.resources import (
     publisher_url,
 )
 from depositarai.ckan_ids import CKAN_UUID
+from depositarai.conditions.predicates import project
 from depositarai.serialization import mutable_json
 
 from .metadata import (
     add_row_descriptions,
     bounded_text,
     card_coverage,
+    card_file_years,
     card_licence,
     card_presentation,
     validate_card_licence,
@@ -278,7 +280,7 @@ def _validated_rows(
     return copied
 
 
-def _card_snippet(notes: str) -> str:
+def _card_snippet(notes: str) -> dict[str, str | bool]:
     text = _MARKDOWN_HEADING.sub("", notes[:_MAX_SNIPPET_SOURCE_CHARS])
     text = _MARKDOWN_LINK.sub(r"\1", text)
     text = _MARKDOWN_EMPHASIS.sub(r"\2", text).strip()
@@ -287,11 +289,11 @@ def _card_snippet(notes: str) -> str:
         len(text) <= MAX_SNIPPET_CHARS
         and len(notes) <= _MAX_SNIPPET_SOURCE_CHARS
     ):
-        return text
+        return {"snippet": text}
     cut = text[: MAX_SNIPPET_CHARS - 1]
     if re.fullmatch(r"[a-zA-Z0-9]{2}", text[len(cut) - 1 : len(cut) + 1]):
         cut = re.sub(r"(?<=\s)[a-zA-Z0-9]{1,32}$", "", cut)
-    return cut.rstrip() + "…"
+    return {"snippet": cut.rstrip() + "…", "snippet_truncated": True}
 
 
 def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
@@ -300,7 +302,7 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         "dataset_id": row["dataset_id"],
         "title": row["title"],
         "url": row["url"],
-        "snippet": _card_snippet(row["notes"]),
+        **_card_snippet(row["notes"]),
         "organization_title": row["organization_title"],
         "licence": validate_card_licence(row["licence"]),
         "file_count": row["resource_count"],
@@ -382,12 +384,15 @@ def catalog_card(
     *,
     display: Mapping[str, Any] | None = None,
     wanted_formats: set[str] | None = None,
+    interval: tuple[int, int] | None = None,
 ):
     """Render a directly selected sealed record in the normal card shape."""
+    projected = project(metadata)
+    years = card_file_years(projected, interval)
     row = {
         **document,
         "licence": card_licence(document, metadata),
-        "temporal_coverage": card_coverage(metadata),
+        "temporal_coverage": card_coverage(metadata, projected=projected),
         "language": list(metadata.get("language", ())),
         "resource_context": mutable_json(document["resource_context"]),
     }
@@ -400,8 +405,11 @@ def catalog_card(
             display,
             row["temporal_coverage"],
             wanted_formats=wanted_formats,
+            requested_years=years,
             evidence=metadata.get("resource_evidence", ()),
         )
+    elif years:
+        row["presentation"] = {"filename_years": years}
     card = _card(row, rank)
     add_card_facts(card, row, metadata)
     return card

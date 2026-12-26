@@ -111,6 +111,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   codeCopied: "Copied",
   copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
   csvExcerptLabel: "CSV field preview",
+  moreColumns: (label: string, count: string) => `${label} +${count} more`,
   columnNames: "Column names: ",
   noLicence: "No licence listed",
   publisherPage: "Publisher’s page",
@@ -133,6 +134,9 @@ const en = (site: string, siteTitle: string): Messages => ({
     incomplete: (fields) => `Missing information: ${fields}.`,
     allSame: "All displayed values match.",
     period: "Time coverage",
+    invalidDate: "Update date couldn’t be read",
+    noCsv: "No CSV listed",
+    noPreview: "No column preview",
     updated: "Record updated",
     scroll: "Scroll sideways to see all three datasets.",
   },
@@ -238,9 +242,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   fileVersion: (date: string) => `File version ${date}`,
   overview: "AI summary",
   overviewSource: (rank: number, title: string) => `Source ${rank}: ${title}`,
-  descriptionAction: (open: boolean, title: string) =>
-    `${open ? "Show less" : "Show full description"}: ${title}`,
+  descriptionAction: (action: string, title: string) => `${action}: ${title}`,
   filenameYears: (value: string) => `Years in file names: ${value}`,
+  unconfirmedFileYears: (value: string) =>
+    `File name mentions ${value} (unconfirmed)`,
   inferredLanguage: (label: string) => `Inferred language: ${label}`,
   showPossibleMatches: (count: number) =>
     `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
@@ -271,6 +276,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   untitledDataset: "Untitled dataset",
   collapseDescription: "Show less",
   expandDescription: "Show full description",
+  expandExcerpt: "Show full excerpt",
   timeRelation: {
     covers: "Covers your period",
     inside: "Within your period",
