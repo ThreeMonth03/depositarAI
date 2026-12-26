@@ -833,7 +833,10 @@ def test_renewed_server_leaves_the_refresh_copy_expiring(
         }
         record = json.loads(nightly.status.STATUS_FILE.read_bytes())
         assert record["kubeconfig"] == report["kubeconfig"]
-        assert nightly.status.check() == "refresh_certificate_expiring"
+        assert nightly.status.check() == "ok"
+        assert nightly.status.check_certificate() == (
+            "refresh_certificate_expiring"
+        )
 
 
 def test_two_runs_a_year_keep_all_certificates(machine, folder):
