@@ -74,20 +74,10 @@ class ShortScanTests(unittest.TestCase):
                 difference, "_confirmed_missing", return_value=False
             ) as confirm,
         ):
-            for deltas, expected in (
-                ([1, 1], "paused"),
-                ([1, 0], "changed"),
-                ([1], "changed"),
-            ):
-                result = difference.review(
-                    cluster,
-                    {"root": "fixture"},
-                    {},
-                    diff,
-                    None,
-                    [{"max_delta": n} for n in deltas],
-                )
-                self.assertEqual(expected, result["status"])
+            result = difference.review(
+                cluster, {"root": "fixture"}, {}, diff, None
+            )
+            self.assertEqual("paused", result["status"])
             confirm.assert_called_once_with({"a"}, 1)
 
     def test_only_unconfirmed_removals_need_another_source_request(self):
@@ -98,7 +88,6 @@ class ShortScanTests(unittest.TestCase):
             "missing": ["a"],
             "review_reasons": [],
         }
-        scans = [{"max_delta": 1}] * 2
         with (
             patch.object(difference, "accepted", return_value=set()),
             patch.object(difference, "confirmed_gone", return_value={"a"}),
@@ -106,14 +95,14 @@ class ShortScanTests(unittest.TestCase):
         ):
             cluster = SimpleNamespace(deadline=1)
             result = difference.review(
-                cluster, {"root": "fixture"}, {}, diff, None, scans
+                cluster, {"root": "fixture"}, {}, diff, None
             )
             self.assertEqual("changed", result["status"])
             confirm.assert_not_called()
             diff["review_reasons"] = ["dataset_count_more_than_doubled"]
             diff["missing"] = ["b"]
             result = difference.review(
-                cluster, {"root": "fixture"}, {}, diff, None, scans
+                cluster, {"root": "fixture"}, {}, diff, None
             )
             self.assertEqual("refresh_count_anomaly", result["reason"])
             confirm.assert_not_called()
@@ -326,6 +315,12 @@ class RecipeRetirementTests(DifferenceFixture):
 
 class NightlyDifferenceTests(DifferenceFixture):
     document_count = 45
+
+    def setUp(self):
+        super().setUp()
+        self.use_patch(
+            visibility, "dataset_state", return_value=visibility.NOT_FOUND
+        )
 
     def assert_paused(self, result, reason):
         self.assertEqual(

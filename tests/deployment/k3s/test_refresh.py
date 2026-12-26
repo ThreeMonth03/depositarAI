@@ -246,6 +246,7 @@ class RefreshFixture(unittest.TestCase):
         )
         self.use_patch(refresh_export, "datetime", self.clock)
         self.use_patch(difference, "datetime", self.clock)
+        self.use_patch(difference.transport, "time", self.time)
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -1170,6 +1171,17 @@ class RefreshTests(RefreshFixture):
 
         self.use_patch(sys.modules[__name__], "keyset_page", short_page)
         return self.use_patch(visibility, "dataset_state")
+
+    def test_exact_counts_cannot_hide_a_public_dataset(self):
+        missing = self.rows.pop()["id"]
+        lookup = self.use_patch(
+            visibility, "dataset_state", return_value=visibility.PUBLIC
+        )
+        result = self.run_window()
+        self.assertEqual("paused", result["status"])
+        self.assertEqual("refresh_unconfirmed_missing", result["reason"])
+        self.assertEqual(missing, lookup.call_args.args[0])
+        self.assertFalse(self.patches)
 
     def test_short_scans_keep_public_datasets_until_confirmed(self):
         missing = self.rows.pop()["id"]
@@ -2211,9 +2223,11 @@ class RefreshTests(RefreshFixture):
 
     def test_a_record_that_is_too_large_is_left_out_and_named(self):
         self.rows[0]["notes"] = "x" * MAX_LINE_BYTES
+        lookup = self.use_patch(visibility, "dataset_state")
         self.set_window()
         _, result = self.run_cli()
         self.assertEqual("refreshed", result["status"])
+        lookup.assert_not_called()
         self.assertEqual([self.rows[0]["id"]], result["oversized_record_ids"])
         self.assertEqual(
             len(self.rows) - 1, self.state()["active"]["documents"]

@@ -164,7 +164,12 @@ def prepare_catalog(
     progress.oversized_record_ids = last.get("oversized_record_ids")
     remaining(cluster.deadline, 1)
     result = difference.review(
-        cluster, cfg, spec, report["diff"], bundle, checks
+        cluster,
+        cfg,
+        spec,
+        report["diff"],
+        bundle,
+        oversized=progress.oversized_record_ids or (),
     )
     if rejected(state, report.get("bundle_id", active["bundle_id"])):
         return {"status": "paused", "reason": "catalog_rejected"}

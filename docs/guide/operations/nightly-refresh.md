@@ -77,7 +77,7 @@ serving slot in place.
 | `refresh_recipe_changed` | The previous catalog has an older or unknown recipe. The refresh needs your approval to delete it. | If you no longer want to go back, [accept it](#accept-a-large-change). |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
-| `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |
+| `refresh_unconfirmed_missing` | The refresh couldn't confirm every missing dataset, even if both scans agreed. | See whether the source works. The refresh tries again the next night. |
 | `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
 | `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
 

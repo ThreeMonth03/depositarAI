@@ -227,7 +227,7 @@ def confirmed_gone(cluster: Cluster, spec: Mapping[str, Any]):
 
 
 def _confirmed_missing(missing: set[str], deadline: float):
-    """Apply the hourly check's rule to new absences in two short scans."""
+    """Apply the hourly check's rule to new absences."""
     if len(missing) > withdrawals.MAX_CONFIRMATIONS:
         return False
     pace = transport.Pace()
@@ -253,7 +253,8 @@ def review(
     spec: Mapping[str, Any],
     diff: Mapping[str, Any],
     before: CatalogBundle,
-    checks: Sequence[Mapping[str, Any]],
+    *,
+    oversized: Sequence[str] = (),
 ):
     """Compare what changed at the source with the limits."""
     root = config["root"]
@@ -271,12 +272,11 @@ def review(
         waived=waived,
     )
     # Approval waives a size limit. Only the source can confirm an absence.
-    unconfirmed = missing - gone
+    # Both scans saw these IDs but the records exceeded the catalog limit.
+    unconfirmed = missing - gone - set(oversized)
     if (
         status == "changed"
         and unconfirmed
-        and len(checks) == 2
-        and all(check["max_delta"] > 0 for check in checks)
         and not _confirmed_missing(unconfirmed, cluster.deadline)
     ):
         status, reason = "paused", "refresh_unconfirmed_missing"
