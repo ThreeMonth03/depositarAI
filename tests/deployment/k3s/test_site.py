@@ -540,3 +540,23 @@ def test_site_reports_missing_catalog_download(site, capsys):
     output = capsys.readouterr().out
     assert "Catalog download" in output
     assert ended in output
+
+
+def test_site_reports_when_file_reading_stopped(site, capsys):
+    since = "2026-01-01T20:00:00+00:00"
+    site.write(
+        status.STATUS_FILE,
+        {
+            "status": "unchanged",
+            "reason": "files_reader_failed",
+            "ended_at": "2026-01-03T20:00:00Z",
+            "files_nights": 3,
+            "files_since": since,
+        },
+    )
+    assert report(capsys)["last_refresh"]["files_since"] == since
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert since in output
+    assert "files_reader_failed" in output
+    assert "files-of-new-datasets" in output

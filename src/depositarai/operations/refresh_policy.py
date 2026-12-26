@@ -47,11 +47,11 @@ _BUILD = (
     f"(see {_PAGE}#when-the-index-must-be-built-again)"
 )
 # The other reasons, such as too little time, need nobody.
-_FILES_NOT_READ = {
-    "reader_failed",
-    "reader_not_started",
-    "source_refused",
-    "step_failed",
+FILE_REASONS = {
+    "files_reader_failed",
+    "files_reader_not_started",
+    "files_source_refused",
+    "files_step_failed",
 }
 _FILES = (
     "The refresh worked, but it couldn't read the files of new datasets. If "
@@ -114,8 +114,10 @@ def next_step(result: Mapping[str, Any]):
     if code in _NEEDS_NEW_INDEX:
         return {"next_step": _BUILD}
     stopped_by = (result.get("files") or {}).get("stopped_by")
-    if code is None and stopped_by in _FILES_NOT_READ:
-        return {"reason": f"files_{stopped_by}", "next_step": _FILES}
+    if code is None and f"files_{stopped_by}" in FILE_REASONS:
+        code = f"files_{stopped_by}"
+    if code in FILE_REASONS:
+        return {"reason": code, "next_step": _FILES}
     return {}
 
 

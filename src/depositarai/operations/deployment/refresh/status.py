@@ -107,6 +107,46 @@ def _credential(report: Mapping[str, Any]):
     return {"code": UNAVAILABLE}
 
 
+def _file_streak(record: Mapping[str, Any]):
+    """Accept only known stops and a consistent range of scheduled nights."""
+    try:
+        reason = record.get("reason")
+        if record["status"] not in SUCCEEDED:
+            return {}
+        if reason not in refresh_policy.FILE_REASONS:
+            return {}
+        ended = datetime.fromisoformat(record["ended_at"])
+        since = datetime.fromisoformat(
+            record.get("files_since", record["ended_at"])
+        )
+        nights = (ended.date() - since.date()).days + 1
+        if not since.tzinfo or not ended.tzinfo or since > ended:
+            return {}
+        if nights != record.get("files_nights", 1):
+            return {}
+        return {
+            "reason": reason,
+            "files_since": since.isoformat(),
+            "files_nights": nights,
+        }
+    except _INVALID:
+        return {}
+
+
+def _record_files(status: dict[str, Any], previous: Mapping[str, Any]):
+    if not _file_streak(status):
+        return
+    status.update(files_since=status["ended_at"], files_nights=1)
+    if streak := _file_streak(previous):
+        last_day = datetime.fromisoformat(previous["ended_at"]).date()
+        today = datetime.fromisoformat(status["ended_at"]).date()
+        if today == last_day + timedelta(days=1):
+            status.update(
+                files_since=streak["files_since"],
+                files_nights=streak["files_nights"] + 1,
+            )
+
+
 def _publish(result: Mapping[str, Any]):
     now = datetime.now(timezone.utc).isoformat()
     previous = _previous()
@@ -130,6 +170,7 @@ def _publish(result: Mapping[str, Any]):
         status["next_step"] = result["next_step"]
     if "kubeconfig" in result:
         status["kubeconfig"] = _credential(result)
+    _record_files(status, previous)
     # Two starts can overlap, so each writes its own temporary file.
     temporary = STATUS_FILE.with_suffix(f".{os.getpid()}.tmp")
     temporary.write_bytes(canonical_json(status))
@@ -208,6 +249,7 @@ def last_refresh():
             result["reason"] = reason
         if "kubeconfig" in record:
             result["kubeconfig"] = _credential(record)
+        result.update(_file_streak(record))
         if since := _download_failure():
             result["download_failed_since"] = since
     except _INVALID:
@@ -236,6 +278,9 @@ def check():
             return "refresh_stale"
         if _download_failure():
             return DOWNLOAD_FAILED
+        streak = _file_streak(status)
+        if streak.get("files_nights", 0) >= 3:
+            return streak["reason"]
     except _INVALID:
         return "refresh_unavailable"
     return "ok"
