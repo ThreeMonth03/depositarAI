@@ -26,12 +26,9 @@ import {
   serializeResultExport,
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
-import {
-  missingDatasetLink,
-  type ResultSections,
-  type ResultView,
-} from "./search/summary";
-import { mapCounts } from "./search/summary";
+import { missingDatasetLink } from "./search/missing-dataset-link";
+import { mapCounts, type ResultSections } from "./search/result-sections";
+import type { ResultView } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import { restoreCard, visibleCard } from "./search-position";
 import { topicMatcher } from "./topic-match";

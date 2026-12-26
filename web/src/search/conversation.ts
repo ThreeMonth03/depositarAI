@@ -15,7 +15,7 @@ import {
   expandedResults,
   questionForSearch,
   withShownChanges,
-} from "./summary";
+} from "./turn-views";
 import { useTrace } from "./trace";
 
 // Keep a removed box only through edits to the same search. Restoring an

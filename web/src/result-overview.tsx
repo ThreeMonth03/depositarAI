@@ -5,7 +5,7 @@ import { citationStart } from "./graphemes";
 import { localize, useMessages } from "./locale";
 import { cardAnchor } from "./result-cards";
 import type { OverviewView } from "./search/messages";
-import { overviewAnchor } from "./search/summary";
+import { overviewAnchor } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import { useRetryCountdown } from "./search-progress";
 

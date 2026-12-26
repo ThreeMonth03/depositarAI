@@ -19,8 +19,8 @@ import { omittedConditionNames, TurnNotice } from "./result-notices";
 import type { ResultExportSnapshot } from "./search/export";
 import type { SearchMessage } from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
-import type { ResultSections, ResultView, selectTurns } from "./search/summary";
-import { mapCounts } from "./search/summary";
+import { mapCounts, type ResultSections } from "./search/result-sections";
+import type { ResultView, selectTurns } from "./search/turn-views";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import { Results } from "./search-results";
 

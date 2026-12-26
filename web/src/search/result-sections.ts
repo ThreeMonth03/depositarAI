@@ -1,0 +1,156 @@
+import type { Card, TurnResult } from "../api/endpoints";
+import { catalogFields } from "../api/endpoints";
+import { getMessages } from "../locale";
+import { isAreaPreference, isMapArea } from "../map-area";
+
+type Search = NonNullable<TurnResult["search"]>;
+
+function keywordOnly(search: Search) {
+  return search.warnings.includes("vector_recall_unavailable");
+}
+
+export function checkFailed(search: Search) {
+  return (
+    search.warnings.includes("file_browse_verification_unavailable") ||
+    (search.cards.length === 0 && keywordOnly(search))
+  );
+}
+
+function filtersByArea(search: Search) {
+  const place = search.applied_conditions?.place;
+  return !!place && !isAreaPreference(place);
+}
+
+// Whether this search applied any committed condition.
+function conditionsApplied(search: Search, areaFilter: boolean): boolean {
+  const applied = search.applied_conditions;
+  return Boolean(
+    areaFilter ||
+    applied?.time ||
+    applied?.formats ||
+    applied?.extensions ||
+    catalogFields.some((field) => applied?.[field]),
+  );
+}
+
+function resultLabel(
+  shown: number[],
+  relevant: number | null,
+  conditioned: boolean,
+) {
+  const m = getMessages();
+  if (relevant === null && conditioned)
+    return m.resultCountConfirmed(shown.length);
+  if (relevant !== null && shown.every((index) => index < relevant))
+    return m.resultCountRelevant(shown.length);
+  return m.resultCountGeneral(shown.length);
+}
+
+export function resultSections(search: Search, comparisonVisibleCount = 0) {
+  const { cards, relevant_count: relevant } = search;
+  const mapArea = isMapArea(search.applied_conditions?.place);
+  const areaFilter = filtersByArea(search);
+  const conditioned = conditionsApplied(search, areaFilter);
+  const visibleCount = Math.max(
+    relevant ?? cards.length,
+    comparisonVisibleCount,
+  );
+  const primary: number[] = [];
+  const weaker: number[] = [];
+  const pending: number[] = [];
+  const noLocation: number[] = [];
+  for (const [index, card] of cards.entries()) {
+    if (index >= visibleCount) weaker.push(index);
+    else if (areaFilter && card.condition_parts.place === "unknown")
+      noLocation.push(index);
+    else if (conditioned && card.condition_status !== "match")
+      pending.push(index);
+    else primary.push(index);
+  }
+  const duplicates = groupDuplicates(cards, [
+    ...primary,
+    ...pending,
+    ...noLocation,
+    ...weaker,
+  ]);
+  const representatives = (indexes: number[]) =>
+    indexes.filter((index) => duplicates.has(index));
+  const shown = representatives(primary);
+  // The map counts groups whose members all have an unknown place, including
+  // those below the relevance cut.
+  const unknownLocationCount = mapArea
+    ? [...duplicates].filter(([index, members]) =>
+        [index, ...members].every(
+          (member) => cards[member].condition_parts.place === "unknown",
+        ),
+      ).length
+    : 0;
+  const locationCount = mapArea ? duplicates.size - unknownLocationCount : 0;
+  const label = resultLabel(shown, relevant, conditioned);
+  return {
+    conditioned,
+    keywordOnly: keywordOnly(search),
+    checkFailed: cards.length === 0 && checkFailed(search),
+    emptyMessage: emptyMessage(search, conditioned),
+    primary: shown,
+    weaker: representatives(weaker),
+    pending: representatives(pending),
+    noLocation: representatives(noLocation),
+    moreCount: duplicates.size - shown.length,
+    duplicates,
+    label,
+    countLabel: `${shown.length} ${label}`,
+    mapArea,
+    locationCount,
+    unknownLocationCount,
+    relevant,
+  };
+}
+
+export type ResultSections = ReturnType<typeof resultSections>;
+
+export function mapCounts(search: Search, sections: ResultSections) {
+  if (!sections.mapArea) return "";
+  return getMessages().mapResultCounts(
+    Boolean(search.applied_conditions?.place?.startsWith("bbox:")),
+    sections.locationCount,
+    sections.unknownLocationCount,
+  );
+}
+
+function emptyMessage(search: Search, conditioned: boolean): string {
+  if (search.cards.length === 0) {
+    const m = getMessages();
+    if (keywordOnly(search)) return m.noKeywordResults;
+    if (checkFailed(search)) return m.fileBrowseVerificationUnavailable;
+    if (
+      !conditioned &&
+      search.warnings.includes("condition_filter_unavailable")
+    )
+      return m.onlyFilterUnavailable;
+    return conditioned ? m.noFilteredResults : m.noResults;
+  }
+  return "";
+}
+
+/** Preserve the source indexes used by citations and result feedback. */
+function groupDuplicates(
+  cards: readonly Pick<Card, "presentation">[],
+  order: readonly number[],
+) {
+  const byKey = new Map<string, number[]>();
+  const groups = new Map<number, number[]>();
+  order.forEach((index) => {
+    const { presentation } = cards[index];
+    const key = presentation?.duplicate_key;
+    const previous = key && byKey.get(key);
+    if (previous) {
+      previous.push(index);
+    } else {
+      const duplicates: number[] = [];
+      groups.set(index, duplicates);
+      if (key) byKey.set(key, duplicates);
+    }
+  });
+  return groups;
+}

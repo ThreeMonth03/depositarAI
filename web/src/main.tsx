@@ -25,7 +25,7 @@ import {
   queryTooLong,
   useSearchSession,
 } from "./search/session";
-import { selectTurns } from "./search/summary";
+import { selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import {
   followMovedChapter,

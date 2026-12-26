@@ -1,0 +1,150 @@
+import { expect, test } from "@playwright/test";
+
+import type { TurnResult } from "../src/api/endpoints";
+import { overviewSources } from "../src/api/turn";
+import { getLocale, getMessages, setLocale } from "../src/locale";
+import { missingDatasetLink } from "../src/search/missing-dataset-link";
+import { resultSections } from "../src/search/result-sections";
+import { results, sampleCards } from "./english-fixture";
+
+test("an empty unscored list makes no claim about relevance", () => {
+  const search = results({
+    cards: [],
+    relevant_count: null,
+    applied_conditions: null,
+  }).search!;
+  expect(resultSections(search).label).toBe(
+    getMessages().resultCountGeneral(0),
+  );
+  expect(resultSections({ ...search, relevant_count: 0 }).label).toBe(
+    getMessages().resultCountRelevant(0),
+  );
+});
+
+test("an empty keyword fallback can be retried with or without filters", async () => {
+  const previous = getLocale();
+  try {
+    await setLocale("en");
+    const search = results({
+      cards: [],
+      relevant_count: null,
+      warnings: ["vector_recall_unavailable"],
+      data_version: "data-" + "a".repeat(24),
+    }).search!;
+    const email = ["help", "example.test"].join("@");
+    for (const applied_conditions of [search.applied_conditions, null]) {
+      const empty = { ...search, applied_conditions };
+      const sections = resultSections(empty);
+      expect(sections.emptyMessage).toBe(
+        "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
+      );
+      expect(sections.checkFailed).toBe(true);
+      expect(missingDatasetLink(empty, email)).toBeUndefined();
+    }
+    await setLocale("zh-TW");
+    expect(resultSections(search).emptyMessage).toBe(
+      "這次只能比對你輸入的字詞，沒有找到資料。請稍後再試一次。",
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("empty filtered searches distinguish unavailable catalog verification", async () => {
+  const search: NonNullable<TurnResult["search"]> = {
+    cards: [],
+    warnings: [],
+    relevant_count: null,
+    applied_conditions: {
+      place: null,
+      time: null,
+      formats: { mode: "any", include: ["PDF"], exclude: [] },
+    },
+  };
+  const resultSummary = (value: typeof search) =>
+    resultSections(value).emptyMessage;
+  const previous = getLocale();
+  try {
+    await setLocale("en");
+    expect(resultSummary(search)).toBe(
+      "No results match these filters. Try removing a filter.",
+    );
+    expect(
+      resultSummary({
+        ...search,
+        applied_conditions: {
+          place: null,
+          time: null,
+          formats: null,
+          extensions: { mode: "any", include: ["pdf"], exclude: [] },
+        },
+      }),
+    ).toBe(resultSummary(search));
+    const unverified = {
+      ...search,
+      warnings: ["file_browse_verification_unavailable"] as NonNullable<
+        TurnResult["search"]
+      >["warnings"],
+    };
+    expect(resultSummary(unverified)).toBe(
+      "The catalog check couldn’t finish. Try again in a moment.",
+    );
+    expect(
+      resultSummary({
+        ...unverified,
+        applied_conditions: null,
+        warnings: [...unverified.warnings, "condition_filter_unavailable"],
+      }),
+    ).toBe(resultSummary(unverified));
+    expect(
+      resultSummary({
+        ...unverified,
+        warnings: ["rerank_fallback", ...unverified.warnings],
+      }),
+    ).toBe(resultSummary(unverified));
+    await setLocale("zh-TW");
+    expect(resultSummary(unverified)).toBe(
+      "暫時無法完成目錄查核，請稍後再試。",
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("the disclosure counts groups across hidden sections", () => {
+  const cards = sampleCards(5);
+  cards[1].condition_status = "unknown";
+  cards[2].presentation = cards[3].presentation = {
+    duplicate_key: "a".repeat(64),
+  };
+  const search = results({ cards, relevant_count: 2 }).search!;
+  const sections = resultSections(search);
+  expect(sections.primary).toEqual([0]);
+  expect(sections.pending).toEqual([1]);
+  expect(sections.weaker).toEqual([2, 4]);
+  expect(sections.moreCount).toBe(3);
+});
+
+test("a missing filter blocks overview and explains the browse", async () => {
+  const search: NonNullable<TurnResult["search"]> = {
+    cards: [],
+    warnings: ["condition_filter_unavailable"],
+    relevant_count: null,
+    parsed_conditions: { time: null, formats: null, place: "county:10002" },
+    applied_conditions: null,
+  };
+  expect(overviewSources({ ...search, relevant_count: 1 })).toBe(0);
+  const previous = getLocale();
+  try {
+    await setLocale("en");
+    expect(resultSections(search).emptyMessage).toBe(
+      "We can’t apply this filter right now, so there are no results. Please try again.",
+    );
+    await setLocale("zh-TW");
+    expect(resultSections(search).emptyMessage).toBe(
+      "目前無法套用這項條件，因此沒有顯示任何結果。請再試一次。",
+    );
+  } finally {
+    await setLocale(previous);
+  }
+});

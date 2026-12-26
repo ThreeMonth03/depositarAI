@@ -2,7 +2,7 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
-import { expandedResults, selectTurns } from "../src/search/summary";
+import { expandedResults, selectTurns } from "../src/search/turn-views";
 import { privateAccess } from "./access-fixture";
 import { ask, pressEnter, searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";

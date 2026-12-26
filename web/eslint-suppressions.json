@@ -146,7 +146,7 @@
       "count": 1
     }
   },
-  "src/search/summary.ts": {
+  "src/search/result-sections.ts": {
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
     },
