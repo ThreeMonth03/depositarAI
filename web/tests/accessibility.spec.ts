@@ -351,7 +351,9 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Enter");
 
   const turn = page.getByRole("heading", { name: "搜尋結果", exact: true });
-  await expectFocusMark(turn);
+  await expect(turn).toBeFocused();
+  await expect(turn).toHaveCSS("outline-style", "none");
+  await expect(turn).toBeInViewport();
   await expect(summary(page).getByRole("link")).toHaveCount(2);
   const citation = summary(page).getByRole("link").first();
   await expect(citation).toHaveAccessibleName(/^來源：第 1 筆「.+」$/);

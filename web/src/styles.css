@@ -133,6 +133,7 @@ summary {
 
 .pointer-navigation-focus:focus,
 h1[tabindex="-1"]:focus,
+.turn-heading:focus,
 .page-card h2:focus {
   outline: none;
 }
@@ -1737,6 +1738,8 @@ figure.resource-context,
 }
 
 .overview-preview[data-absent="false"] {
+  display: flex;
+  flex-direction: column;
   min-block-size: calc(
     var(--overview-lines) * 1.85rem + var(--overview-footer)
   );
@@ -1769,7 +1772,8 @@ figure.resource-context,
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1) var(--space-4);
-  margin-block-start: var(--space-2);
+  margin-block-start: auto;
+  padding-block-start: var(--space-2);
 }
 
 .overview-footer > * {
