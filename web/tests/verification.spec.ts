@@ -5,7 +5,12 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  pauseClock,
+  privateAccess,
+} from "./access-fixture";
 
 const queryKey = "depositar.verification.query";
 const cooldownKey = "depositar.verification.redirectedAt";
@@ -229,6 +234,7 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
   page,
   context,
 }) => {
+  await pauseClock(page);
   const visits = await stubVerification(page);
   let sessions = 0;
   const turns: { query: string; version: number; authorization: string }[] = [];
@@ -249,7 +255,6 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
       ? requireVerification(route)
       : reply(route, version + 1);
   });
-
   await page.goto("/");
   await search(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(replyMessage);
@@ -259,8 +264,8 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
   );
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   await expect(page.getByText("河川水質", { exact: true })).toBeVisible();
-  // Wait past the automatic redirect delay while keeping real navigation timing.
-  await page.waitForTimeout(1600);
+  await expect(retryButton(page)).toBeEnabled();
+  await page.clock.runFor(1400);
   expect(visits).toEqual([]);
   expect(
     await page.evaluate((key) => sessionStorage.getItem(key), queryKey),
@@ -305,8 +310,7 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
 test("expiry while waiting for verification saves a manual draft", async ({
   page,
 }) => {
-  await page.clock.install({ time: new Date("2026-10-16T12:00:00Z") });
-  await page.clock.pauseAt(new Date("2026-10-16T12:00:01Z"));
+  await pauseClock(page, new Date("2026-10-16T12:00:00Z"));
   await stubVerification(page);
   const turns: string[] = [];
   await page.route("**/api/access", (route) =>

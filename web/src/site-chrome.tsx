@@ -43,7 +43,10 @@ export function BrandMark({
         )}
         <img src={logo ?? searchSymbol} alt="" width="64" height="64" />
       </picture>
-      <span id={nameId}>
+      <span
+        id={nameId}
+        className={/\p{Script=Han}/u.test(name) ? undefined : "latin-wordmark"}
+      >
         {name}
         {ai && <span className="brand-accent">{ai}</span>}
       </span>
@@ -99,7 +102,7 @@ function LocaleToggle() {
         </span>
       </button>
       {failed && (
-        <span className="sr-only" role="alert">
+        <span className="locale-error" role="alert">
           {messages.languageLoadFailed}
         </span>
       )}

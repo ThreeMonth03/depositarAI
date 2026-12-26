@@ -211,6 +211,60 @@ def test_a_file_without_its_header_column_is_refused(catalog, tmp_path):
         catalog["validate"](path)
 
 
+@pytest.mark.parametrize("raw", ["null", "[]", "42"])
+def test_non_object_file_metadata_keeps_search_working(catalog, tmp_path, raw):
+    path = tmp_path / "catalog.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE files SET raw = ? WHERE id = 'daily'", (raw,))
+    catalog["validate"](path)
+    (item,) = catalog["search_datasets"](**QUERY)["items"]
+    detail = catalog["inspect_dataset"](item["ref"])
+    assert "last_modified" not in detail["files"][0]
+
+
+def test_inspect_distinguishes_same_named_files(catalog, tmp_path, capsys):
+    phone = "0912-345-678"
+    changed = "2025-03-01T11:30:00"
+    daily = dict(
+        file("readings"),
+        id="daily",
+        description=f"Daily readings {phone}",
+        last_modified=changed,
+        size=0,
+    )
+    monthly = dict(file("readings"), id="monthly", description="Monthly")
+    write(
+        tmp_path,
+        package(1, resources=[daily, monthly, file("undated")]),
+        contents=saved_contents(
+            tmp_path,
+            *(
+                ("id-0001", key, "CSV", ["date"], "")
+                for key in ("daily", "monthly")
+            ),
+        ),
+    )
+    (item,) = catalog["search_datasets"]()["items"]
+    fields = {"description", "size", "last_modified"}
+    assert all(fields.isdisjoint(f) for f in item["files"])
+    assert catalog["search_datasets"](terms=["Monthly"])["matched"] == 0
+    detail = catalog["inspect_dataset"](item["ref"])
+    first, second, third = detail["files"]
+    assert first["columns_seen"] == second["columns_seen"] == ["date"]
+    assert first["description"].startswith("Daily readings")
+    assert phone not in json.dumps(detail)
+    assert first["size"] == 0
+    assert first["last_modified"] == changed
+    assert second["description"] == "Monthly"
+    assert "size" not in second and "last_modified" not in second
+    assert fields.isdisjoint(third)
+    catalog["human"](detail)
+    shown = capsys.readouterr().out
+    assert "Daily readings" in shown and "Monthly" in shown
+    assert "size 0" in shown and changed in shown
+    assert phone not in shown
+
+
 def test_same_file_and_unknowns(catalog):
     search = catalog["search_datasets"]
     result = search(**QUERY)

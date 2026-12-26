@@ -3,10 +3,10 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { consentVersion } from "./api/endpoints";
-import { featuresOf } from "./features";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { besideSearch, siteHref } from "./site-chrome";
+import { siteFeaturesOf } from "./site-features";
 
 function captureMessage(status: CaptureStatus, m: Messages): string {
   switch (status) {
@@ -86,7 +86,7 @@ export function TraceChoice({
   const canShare =
     policy.available && !!policy.consent_versions?.includes(consentVersion);
   const unavailable =
-    featuresOf(policy).sharing &&
+    siteFeaturesOf(policy).sharing &&
     !policy.available &&
     policy.unavailable_reason;
   if ((!canShare || hasSession) && !hasTrace && !error && !unavailable)

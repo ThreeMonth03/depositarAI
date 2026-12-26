@@ -74,6 +74,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
 from depositarai.serialization import compact_json
 from depositarai.website_backend import site_notice
+from depositarai.website_backend import upstream as api
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.boundary import WebBoundary
 from depositarai.website_backend.identity import EdgeIdentity
@@ -1831,14 +1832,24 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(1, reply["version"])
         self.assertNotIn("interaction", reply)
         after = vars(self.store.get(self.token))
-        moving = {"expires", "last_seen", "busy", "upstream_busy"}
+        moving = {
+            "expires",
+            "last_seen",
+            "busy",
+            "upstream_busy",
+            "help_reply",
+            "help_expires",
+        }
         self.assertEqual(
             {k: v for k, v in before.items() if k not in moving},
             {k: v for k, v in after.items() if k not in moving},
         )
-        # The page can ask again for a reply that got lost.
         lost = self.client.get("/api/session", headers=self.headers)
-        self.assertEqual("not_admitted", lost.headers["X-Search-Turn-Status"])
+        self.assertEqual(reply, lost.json())
+        self.assertEqual(
+            204,
+            self.client.get("/api/session", headers=self.headers).status_code,
+        )
 
     def test_search_anyway_rejects_a_stale_refusal(self):
         backend = self.use_conversation_engine()
@@ -3174,6 +3185,124 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_distress_reply_is_read_once_by_the_sending_attempt(self):
+        self.upstream.status, self.upstream.reason = "rejected", "distress"
+        self.upstream.log_without_question = True
+        for prefix in ("", "v2:"):
+            with self.subTest(prefix=prefix):
+                token = self.store.create()
+                attempt = "0:" + "a" * 32
+                reply = await self.turn(
+                    token, **{"X-Search-Turn": prefix + attempt}
+                )
+                self.assertEqual(200, reply.status_code, reply.text)
+                self.assertTrue(reply.json()["result"]["search_anyway"])
+                session = self.store.get(token)
+                self.assertEqual(0, session.version)
+                self.assertEqual((), session.history)
+                self.assertNotIn("氣候", repr(session))
+                self.assertIsNone(session.saved_reply)
+                headers = {
+                    "Origin": ORIGIN,
+                    "Authorization": "Bearer " + token,
+                }
+                for lookup, expected in (
+                    ("0:" + "b" * 32, 204),
+                    (attempt, 200),
+                    (attempt, 204),
+                ):
+                    recovered = await self.client.get(
+                        "/api/session",
+                        headers={**headers, "X-Search-Turn": lookup},
+                    )
+                    self.assertEqual(expected, recovered.status_code)
+                    if expected == 200:
+                        self.assertEqual(reply.json(), recovered.json())
+                        self.assertNotIn("interaction", recovered.json())
+                self.assertFalse(session.admitted_attempts)
+
+    async def test_help_expires_without_retiring_the_previous_reply(self):
+        now = 0
+        self.store.clock = lambda: now
+        token = self.store.create()
+        prior = "a" * 32
+        await self.turn(token, **{"X-Search-Turn": "0:" + prior})
+        self.upstream.status, self.upstream.reason = "rejected", "distress"
+        now = 1
+        attempt = "b" * 32
+        await self.turn(token, 1, **{"X-Search-Turn": "1:" + attempt})
+        _, status, saved = await self.store.reconcile(token, None, 0, [prior])
+        self.assertEqual("committed", status)
+        self.assertIsNotNone(saved)
+        now = self.store.get(token).help_expires
+        _, status, saved = await self.store.reconcile(
+            token, None, 1, [attempt]
+        )
+        self.assertEqual("not_admitted", status)
+        self.assertIsNone(saved)
+
+    async def test_private_calls_share_the_turn_budget(self):
+        from tests.api.conversation.test_catalog_counts import in_memory
+
+        clock = 10
+        limits = []
+        result = TurnResponse(
+            status="ok",
+            reason="catalog_count",
+            message="1 dataset",
+            state=SearchState(),
+            revision="b" * 40,
+        )
+
+        def handle(request: httpx.Request):
+            nonlocal clock
+            if request.method == "POST":
+                clock += post_seconds
+                return httpx.Response(200, json=result.model_dump())
+            clock += 2
+            return httpx.Response(
+                200,
+                json={
+                    "conversation_contract_version": 999,
+                    "catalog_manifest_sha256": "b" * 64,
+                    "eligibility": {"sha256": "c" * 64},
+                },
+            )
+
+        factory = httpx.AsyncClient
+
+        def private_client(**kwargs):
+            limits.append(kwargs["timeout"].read)
+            return factory(transport=httpx.MockTransport(handle), **kwargs)
+
+        attempt = {"X-Search-Turn": "v2:0:" + "a" * 32}
+        client = self.website(
+            create_app(SETTINGS, Upstream(SETTINGS), self.store)
+        )
+        with (
+            patch.object(asyncio, "to_thread", in_memory),
+            patch.object(api, "monotonic", lambda: clock),
+            patch.object(api, "read_secret", return_value="1" * 64),
+            patch.object(api.httpx, "AsyncClient", side_effect=private_client),
+        ):
+            for duration, last_check in ((118, [2]), (121, [])):
+                post_seconds = duration
+                limits.clear()
+                token = self.store.create()
+                reply = await client.post(
+                    "/api/turn",
+                    json={"query": "氣候", "version": 0, "locale": "en"},
+                    headers={
+                        "Origin": ORIGIN,
+                        "Authorization": "Bearer " + token,
+                        **attempt,
+                    },
+                )
+                self.assertEqual(200, reply.status_code, reply.text)
+                self.assertEqual([5, 122, *last_check], limits)
+                saved = self.store.get(token).saved_reply
+                self.assertEqual(bool(last_check), bool(saved.count_snapshot))
+
     async def test_count_recovery_checks_both_sides_of_the_turn(self):
         initial = ("b" * 64, "c" * 64)
         changed = (initial[0], "d" * 64)
@@ -3259,7 +3388,8 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             await open_session(self.store, identity) for identity in identities
         ]
         api = cache_api()
-        api.backend.pause_on = "scope"
+        # The overflow runs scope too, but never reaches the planner.
+        api.backend.pause_on = "conversation_plan"
         queued = []
         degraded = 0
         for burst in range(4):
@@ -3294,18 +3424,33 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
     ):
         api.backend.entered.clear()
         api.backend.release.clear()
-        turns = asyncio.gather(
-            *(
-                cache_turn(api, scope, topic)
+        queued = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        admissions = 0
+
+        def observe(event):
+            nonlocal admissions
+            if event == "queue":
+                admissions += 1
+                if admissions == 4:
+                    # Measure ten milliseconds from the last admission.
+                    loop.call_later(0.01, queued.set)
+
+        with patch.object(api.slots, "observe", observe):
+            turns = [
+                asyncio.create_task(cache_turn(api, scope, topic))
                 for (_, scope), topic in zip(sessions, topics, strict=True)
-            )
-        )
-        try:
-            await asyncio.wait_for(api.backend.entered.wait(), 5)
-            await asyncio.sleep(0.02)
-        finally:
-            api.backend.release.set()
-            replies = await asyncio.wait_for(turns, 5)
+            ]
+            try:
+                async with asyncio.timeout(5):
+                    await api.backend.entered.wait()
+                    await queued.wait()
+                    overflow = await turns[-1]
+                    self.assertEqual(overflow.status, "degraded")
+                    self.assertEqual(admissions, 4)
+            finally:
+                api.backend.release.set()
+                replies = await asyncio.wait_for(asyncio.gather(*turns), 5)
         return replies
 
     def test_public_owner_sessions_share_one_key_per_process(self):
@@ -3998,49 +4143,6 @@ class TransportTests(unittest.TestCase):
                 ),
             )
             return value
-
-    def test_an_older_api_gets_only_fields_that_it_knows(self):
-        from tests.api.conversation.test_catalog_counts import in_memory
-
-        with patch("asyncio.to_thread", in_memory):
-            response = self.search_response()
-        saved = {"query": "氣候", "search_words": "rain"}
-        for version in (35, 36, 37):
-            for payload in (
-                {"query": "氣候", "locale": "en"},
-                {"query": "那雨量呢", "previous_search": saved},
-                {
-                    "edit": {"op": "repeat"},
-                    "state": {"topic": "氣候"},
-                    "locale": "zh-TW",
-                    "retrieval_text": saved,
-                },
-            ):
-                with self.subTest(version=version, payload=payload):
-                    sent = []
-
-                    def handler(request: httpx.Request):
-                        if request.url.path == "/v1/version":
-                            return httpx.Response(
-                                200,
-                                json={
-                                    "conversation_contract_version": version
-                                },
-                            )
-                        sent.append(json.loads(request.content))
-                        return httpx.Response(200, json=response)
-
-                    self.invoke(handler, payload)
-                    self.assertEqual(len(sent), 1)
-                    if version >= 37:
-                        self.assertEqual(sent[0], payload)
-                    else:
-                        self.assertNotIn("locale", sent[0])
-                        self.assertNotIn("search_words", str(sent[0]))
-                        self.assertEqual(
-                            payload.keys() - sent[0].keys(),
-                            payload.keys() & {"locale"},
-                        )
 
     def test_fixed_endpoint_credential_and_schema(self):
         def handler(request: httpx.Request):

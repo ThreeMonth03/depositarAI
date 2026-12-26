@@ -44,9 +44,10 @@ from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
 from depositarai.operations.deployment.release import commands, settings, units
 from depositarai.operations.deployment.release import run as release
+from depositarai.operations.deployment.release.retired_settings import RENAMES
 from depositarai.operations.metadata_sync import cache
 from depositarai.operations.models import preparation
-from depositarai.operations.shared import openssl
+from depositarai.operations.shared import kubernetes_yaml, openssl
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
 from depositarai.transport.http import HTTPResponse
@@ -603,7 +604,7 @@ def render(tmp_path, made, file, namespace="depositarai"):
 def pods(text):
     return {
         row["metadata"]["name"]: row["spec"]["template"]["spec"]
-        for row in yaml.safe_load_all(text)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] in {"Deployment", "StatefulSet", "Job"}
     }
 
@@ -875,7 +876,7 @@ def test_the_chart_takes_what_the_command_makes(
         known = machine.of_kind("configmap") | {"gateway", "sessions"}
         known |= {
             row["metadata"]["name"]
-            for row in yaml.safe_load_all(text)
+            for row in kubernetes_yaml.objects(text)
             if row["kind"] == "ConfigMap"
         }
         for volume in itertools.chain.from_iterable(
@@ -894,7 +895,7 @@ def test_a_site_can_have_any_namespace(machine, file, tmp_path, name):
     for _, made, _ in machine.releases:
         text = render(tmp_path, made, file, name)
         assert validate(text).returncode == 0
-        for row in yaml.safe_load_all(text):
+        for row in kubernetes_yaml.objects(text):
             assert row["metadata"].get("namespace", name) == name
             claim = row.get("spec", {}).get("claimRef", {})
             assert claim.get("namespace", name) == name
@@ -906,7 +907,7 @@ def test_a_site_can_have_any_namespace(machine, file, tmp_path, name):
 def test_each_volume_is_a_folder_that_stays(machine, folder, file, tmp_path):
     installed(file)
     made = machine.releases[-1][1]
-    rows = [*yaml.safe_load_all(render(tmp_path, made, file))]
+    rows = [*kubernetes_yaml.objects(render(tmp_path, made, file))]
     volumes = [row for row in rows if row["kind"] == "PersistentVolume"]
     # Only the public entry counts the searches of each visitor.
     assert len(volumes) == len(inputs.VOLUMES) - 1
@@ -1952,7 +1953,7 @@ def test_two_cards_install_and_warm_only_the_answer(
     } in answer["volumeMounts"]
     ingress = [
         row["spec"]["ingress"]
-        for row in yaml.safe_load_all(text)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] == "NetworkPolicy"
         and row["spec"]["podSelector"]
         .get("matchLabels", {})
@@ -2008,7 +2009,7 @@ def templates(machine, tmp_path, file):
     text = render(tmp_path, machine.releases[-1][1], file)
     return {
         row["metadata"]["name"]: row["spec"]["template"]
-        for row in yaml.safe_load_all(text)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] in {"Deployment", "StatefulSet", "Job"}
     }
 
@@ -2552,16 +2553,54 @@ def test_it_never_moves_the_visitors_of_a_refreshed_site(
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
 def test_old_setting_names_are_checked_before_writes(machine, file, flags):
-    legacy = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
+    values = yaml.safe_load(file.read_text())
+    values["site"]["title"] = values["page"].pop("title")
+    values["monitoring"] = values.pop("monitoringKeepsLogs")
+    values["storage"]["quota"] = "512Mi"
+    values["entryPolicy"] = {
+        "session_limit": 7,
+        "quota_individual_window_seconds": 7200,
+        "tightened_quotas": {"session_limit": 4},
+    }
+    legacy = yaml.safe_dump(values)
     file.write_text(legacy)
     code, out, err = invoke(file, *flags)
     assert code == 0, err
-    notice = "monitoring: use monitoringKeepsLogs by 2027-03-31."
-    assert (out + err).count(notice) == 1
+    lines = (out + err).splitlines()
+    for old in (
+        "site.title",
+        "monitoring",
+        "storage.quota",
+        "entryPolicy.session_limit",
+        "entryPolicy.quota_individual_window_seconds",
+        "entryPolicy.tightened_quotas.session_limit",
+    ):
+        assert lines.count(f"{old}: use {RENAMES[old]} by 2027-03-31.") == 1
     assert file.read_text() == legacy
     if flags:
         assert not machine.changes and not machine.asked
         assert out.startswith("Would install ")
+
+
+def test_check_names_every_replacement_in_the_previous_release(machine, file):
+    # Include release-owned keys. The check must name their replacements
+    # before it refuses them in an install file.
+    values = yaml.safe_load(file.read_text())
+    values["site"]["title"] = values["page"].pop("title")
+    values["monitoring"] = values.pop("monitoringKeepsLogs")
+    for old, new in RENAMES.items():
+        target = values
+        *parts, key = old.split(".")
+        for part in parts:
+            target = target.setdefault(part, {})
+        target.setdefault(key, True if new is None else "")
+    file.write_text(yaml.safe_dump(values))
+    code, _, err = invoke(file, "--check")
+    assert code == 1 and "Delete it from your settings" in err
+    for old, new in RENAMES.items():
+        action = f"use {new}" if new else "remove"
+        assert err.splitlines().count(f"{old}: {action} by 2027-03-31.") == 1
+    assert not machine.changes and not machine.asked
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])

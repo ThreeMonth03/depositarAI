@@ -36,11 +36,19 @@ def evaluate(query: Mapping[str, Any], flat: Mapping[str, Any]):
         value = query["bool"]
         return (
             all(evaluate(q, flat) for q in value.get("filter", []))
+            and all(evaluate(q, flat) for q in value.get("must", []))
             and not any(evaluate(q, flat) for q in value.get("must_not", []))
             and sum(evaluate(q, flat) for q in value.get("should", []))
             >= value.get("minimum_should_match", 0)
         )
     kind, values = next(iter(query.items()))
+    if kind == "multi_match":
+        # The fixture uses single words, without stemming or synonyms.
+        assert values["type"] == "phrase"
+        return any(
+            values["query"] in flat.get(name.split("^")[0], "").split()
+            for name in values["fields"]
+        )
     field, expected = next(iter(values.items()))
     actual = flat.get(field)
     if kind == "ids":

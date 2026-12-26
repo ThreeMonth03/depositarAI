@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { readReload } from "../src/search/reload";
-import { activeAlert, anonymousAccess } from "./access-fixture";
+import { readReload } from "../src/search/resume-after-reload";
+import { activeAlert, anonymousAccess, installClock } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {
   advance,
@@ -32,9 +32,11 @@ async function earlier(
   page: Page,
   beforeResume?: () => Promise<number | void>,
   beforeOverview?: Promise<void>,
+  topic = "River water quality",
 ) {
   const first = results();
   const fresh = results({ cards: sampleCards(5).slice(1) });
+  first.state.topic = fresh.state.topic = topic;
   const second = results({ applied_conditions: null });
   second.state.topic = "Birds";
   const searches = [first, second].map(({ state }, index) => ({
@@ -96,7 +98,22 @@ async function earlier(
   await searchEnded(page);
   await search(page, "Birds");
   await expect(page.locator(".previous-results")).toHaveCount(1);
+  await expect(action(page, 1)).toBeEnabled();
 }
+
+test("a restored saved topic keeps its help and cannot be shared", async ({
+  page,
+}) => {
+  await earlier(page, undefined, undefined, "suicide rates");
+  await page.reload();
+  await action(page, 1).click();
+  const answer = page.locator(".message.assistant").last();
+  await expect(answer.locator(".help-note + .results")).toHaveCount(1);
+  await expect(answer.locator('a[href^="tel:"]')).toHaveCount(4);
+  await expect(
+    page.getByRole("button", { name: "Copy current search" }),
+  ).toHaveCount(0);
+});
 
 test("headings keep their own topic and filters after a late summary", async ({
   page,
@@ -272,6 +289,30 @@ test("a dropped list keeps its notice without the restore button", async ({
   await expect(answer).toContainText("River water quality");
   await expect(action(page, 1)).toHaveCount(0);
 });
+
+for (const reload of [false, true]) {
+  test(`edit a restored empty search after reload: ${String(reload)}`, async ({
+    page,
+  }) => {
+    await earlier(page);
+    if (reload) {
+      await page.reload();
+      await expect(action(page, 2)).toBeVisible();
+    }
+    await page.route("**/api/turn", (route) =>
+      reply(
+        route,
+        results({ cards: [], applied_conditions: null, relevant_count: null }),
+      ),
+    );
+    await action(page, 1).click();
+    const edit = page.getByRole("button", { name: "Edit search", exact: true });
+    await edit.click();
+    await expect(advance(page)).toHaveValue(
+      reload ? "River water quality" : "Find river monitoring data",
+    );
+  });
+}
 
 test("a failed question after reload does not announce missing cards", async ({
   page,
@@ -488,21 +529,6 @@ test("a failed access check keeps the search for retry", async ({ page }) => {
   expect(await handle(page)).toBeNull();
 });
 
-/** The fake clock hides how the page was opened, and so every reload. */
-async function installClock(page: Page, time: Date) {
-  await page.addInitScript(() => {
-    const opened = performance.getEntriesByType("navigation");
-    let clock = performance;
-    Object.defineProperty(window, "performance", {
-      get: () => clock,
-      set: (fake: Performance) => {
-        clock = Object.assign(fake, { getEntriesByType: () => opened });
-      },
-    });
-  });
-  await page.clock.install({ time });
-}
-
 const endings = ["expired", "empty", "abandon", "deadline", "identity"];
 for (const outcome of endings) {
   test(`a reload clears the handle on ${outcome}`, async ({ page }) => {
@@ -657,6 +683,43 @@ test("two tabs recover the current version without resending a turn", async ({
   await advance(other).press("Enter");
   await expect(other.locator(".result-card").first()).toBeVisible();
   expect(turns).toEqual([2, 3]);
+});
+
+test("a stopped conflict loads the latest search with both drafts", async ({
+  page,
+}) => {
+  let version = 2;
+  await earlier(page, async () => version);
+  const sent = Promise.withResolvers<void>();
+  const turns: number[] = [];
+  await page.route("**/api/turn", async (route) => {
+    turns.push(route.request().postDataJSON().version);
+    sent.resolve();
+  });
+  await page.route("**/api/session", (route) =>
+    route.request().headers()["x-search-turn"]
+      ? route.fulfill({
+          status: 409,
+          json: { error: { code: "session_changed" } },
+        })
+      : route.fallback(),
+  );
+  await search(page, "Only CSV");
+  await sent.promise;
+  await advance(page).fill("More stations");
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  version = 3;
+  const check = page.getByRole("button", { name: "Check for results" });
+  await check.click();
+  await expect(retry(page)).toBeVisible();
+  await expect(check).toHaveCount(0);
+  await retry(page).click();
+  await expect(page.locator(".state-notice")).toHaveText(
+    "This is the latest version of your search.",
+  );
+  await expect(advance(page)).toHaveValue("More stations");
+  await expect(page.locator(".switch-question")).toContainText("Only CSV");
+  expect(turns).toEqual([2]);
 });
 
 test("a dropped search loses its button without offering a retry", async ({

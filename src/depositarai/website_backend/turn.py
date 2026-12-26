@@ -63,8 +63,8 @@ def _settle(
     turn: TurnRequest | ConditionEditRequest,
 ):
     if result.reason == "distress":
-        # The next turn starts where this one did, and a lost reply can be
-        # asked for again.
+        # Release the admission without advancing the conversation.
+        # Only the fixed reply can be recovered, never the question.
         session.upstream_busy = True
         return
     if result.log_without_question and session.capture_enabled:

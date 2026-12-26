@@ -143,7 +143,7 @@ async def session_status(
         )
     if status == "failed":
         return Response({"status": status, "trace": trace.status(session)})
-    if reply is not None:
+    if status == "committed" and reply is not None:
         replayable = await _can_replay(reply, upstream)
         # During the check the session can end, advance, or lose its reply.
         # Recheck across Redis workers. A lost or ineligible reply leaves
@@ -161,9 +161,14 @@ async def session_status(
             "result": reply.result,
             "context_used": reply.context_used,
             "trace": trace.status(session),
-            "interaction": interaction_proofs(session, reply.result),
         }
     )
+    if status == "help":
+        response.data["result"]["state"] = session.state.model_dump()
+    else:
+        response.data["interaction"] = interaction_proofs(
+            session, reply.result
+        )
     return add_turn_metadata(
         response,
         session,

@@ -13,7 +13,7 @@ from contextlib import ExitStack, closing, contextmanager
 from http.client import HTTPConnection, HTTPException
 from ipaddress import IPv4Network, ip_network
 from pathlib import Path
-from socket import create_connection, socket
+from socket import create_connection
 from threading import Event
 from urllib.parse import urlsplit
 
@@ -36,11 +36,11 @@ from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
+    reserve_port,
     stage_entry,
 )
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
-    _port,
 )
 from tests.integration.public_entry.office_edge_fixture import (
     DOWNLOAD_BYTES,
@@ -440,6 +440,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
                 "depositar-search-web-nginx:ci",
             ),
             render_route=cls.render_route,
+            listener=cls.enterClassContext(reserve_port()),
         )
         cls.command(
             [
@@ -734,7 +735,16 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
 
     @classmethod
     def profile_overrides(cls, root):
-        return {**super().profile_overrides(root), "loopback_port": _port()}
+        cls.listener = cls.enterClassContext(reserve_port())
+        return {
+            **super().profile_overrides(root),
+            "loopback_port": cls.listener.getsockname()[1],
+        }
+
+    @classmethod
+    def start_entry(cls):
+        cls.listener.close()
+        super().start_entry()
 
     @staticmethod
     def render_route(alias, *, native_public):
@@ -885,9 +895,8 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         native = super().profile_overrides(root)
         subnet = ip_network(cls.subnet)
         office = ip_network((subnet.broadcast_address + 1, subnet.prefixlen))
-        with socket() as reserved:
-            reserved.bind(("127.0.0.1", 0))
-            cls.public_port = reserved.getsockname()[1]
+        cls.listener = cls.enterClassContext(reserve_port())
+        cls.public_port = cls.listener.getsockname()[1]
         public_origin = f"https://public.test:{cls.public_port}"
         cls.office = OfficeEdgeFixture(cls, root, office, public_origin)
         return {
@@ -902,45 +911,65 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         super().configure_website(root, services)
         cls.office.start_origin(transport=proxy_tls_config.SSH_REVERSE)
 
-    def assert_vm_ready(self):
+    @classmethod
+    def start_entry(cls):
+        super().start_entry()
+        cls.forward = cls.enterClassContext(ExitStack())
+        cls.relay = cls.forward.enter_context(
+            loopback_forwarder(cls.office.origin_port)
+        )
+        forward_port = cls.relay.server_address[1]
+        cls.vm = vm = cls.office.reverse_vm_command(forward_port)
+        cls.addClassCleanup(cls.command, [*vm, "down", "--timeout", "2"])
+        merged = json.loads(
+            cls.command([*vm, "config", "--format", "json"]).stdout
+        )["services"]["edge"]
+        if merged["network_mode"] != "host" or merged.get("ports"):
+            raise AssertionError("expected host network without publication")
+        cls.command(
+            [
+                *vm,
+                "run",
+                "--rm",
+                "--no-deps",
+                "--pull",
+                "never",
+                "edge",
+                "-t",
+                "-c",
+                "/run/edge-tls/nginx-rendered.conf",
+            ]
+        )
+        cls.listener.close()
+        try:
+            cls.command([*vm, "up", "--wait", "--pull", "never"])
+            cls.assert_vm_ready()
+        except AssertionError as error:
+            logs = cls.command([*vm, "logs", "--tail", "10", "edge"])
+            raise AssertionError(
+                f"{error}\n{logs.stdout}\n{logs.stderr}"
+            ) from None
+        cls.identity = cls.command([*vm, "ps", "-q", "edge"]).stdout.strip()
+        if not cls.identity:
+            raise AssertionError("missing VM fixture")
+
+    @classmethod
+    def assert_vm_ready(cls):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             try:
-                self.assertTrue(self.office.published_health(self.public_port))
+                if not cls.office.published_health(cls.public_port):
+                    raise AssertionError("VM health check failed")
             except ConnectionRefusedError:
                 time.sleep(0.1)
             else:
                 return
-        self.fail("VM HTTPS listener did not start")
+        raise AssertionError("VM HTTPS listener did not start")
 
     def test_forwarded_mtls_reaches_apisix_and_fails_closed(self):
-        with loopback_forwarder(self.office.origin_port) as relay:
+        with self.forward:
+            relay = self.relay
             forward_port = relay.server_address[1]
-            vm = self.office.reverse_vm_command(forward_port)
-            self.addCleanup(self.command, [*vm, "down", "--timeout", "2"])
-            merged = json.loads(
-                self.command([*vm, "config", "--format", "json"]).stdout
-            )["services"]["edge"]
-            self.assertEqual(merged["network_mode"], "host")
-            self.assertFalse(merged.get("ports"))
-            self.command(
-                [
-                    *vm,
-                    "run",
-                    "--rm",
-                    "--no-deps",
-                    "--pull",
-                    "never",
-                    "edge",
-                    "-t",
-                    "-c",
-                    "/run/edge-tls/nginx-rendered.conf",
-                ]
-            )
-            self.command([*vm, "up", "--wait", "--pull", "never"])
-            identity = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
-            self.assertTrue(identity)
-            self.assert_vm_ready()
             self.assert_vm_rejects_unlisted_peer()
             relay.stalled.set()
             self.assert_vm_outage_html(504)
@@ -969,8 +998,10 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             self.office.origin_port, listen_port=forward_port
         ):
             self.assert_vm_ready()
-            current = self.command([*vm, "ps", "-q", "edge"]).stdout.strip()
-            self.assertEqual(current, identity)
+            current = self.command(
+                [*self.vm, "ps", "-q", "edge"]
+            ).stdout.strip()
+            self.assertEqual(current, self.identity)
 
     def assert_vm_outage_html(
         self, status, *, method="GET", path="/", accept=HTML_ACCEPT

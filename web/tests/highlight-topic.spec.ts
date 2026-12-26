@@ -1,12 +1,16 @@
 import { expect, test } from "@playwright/test";
 
-import { topicMatcher } from "../src/topic-match";
+import { makeTopicHighlighter } from "../src/highlight-topic";
 
 test("a topic marks one literal span in the original text", () => {
   const examples = [
     ["河川水質", "每月河川水質監測", "河川水質"],
     ["河川水質", "水質監測", "水質"],
     ["水質", "𠀀水質水質", "水質"],
+    ["水質", "𠀀水質\u{E0100}監測", "水質\u{E0100}"],
+    ["水質", "👩‍水質", "水質"],
+    ["水質", "水質\u0301", "水質\u0301"],
+    ["水質", "\u0600水質", "\u0600水質"],
     ["river water", "RIVER Water quality", "RIVER Water"],
     ["water quality", "Water and QUALITY", "QUALITY"],
     ["water", "groundwater, waters, WATER", "WATER"],
@@ -19,11 +23,14 @@ test("a topic marks one literal span in the original text", () => {
     ["rain", "rain rain", "rain"],
   ];
   for (const [topic, text, expected] of examples) {
-    const span = topicMatcher(topic)(text);
+    const span = makeTopicHighlighter(topic)(text);
     expect(span && text.slice(span.start, span.end), topic).toBe(expected);
   }
-  expect(topicMatcher("水質")("𠀀水質水質")).toEqual({ start: 2, end: 4 });
-  const rain = topicMatcher("rain");
+  expect(makeTopicHighlighter("水質")("𠀀水質水質")).toEqual({
+    start: 2,
+    end: 4,
+  });
+  const rain = makeTopicHighlighter("rain");
   expect(rain("wet rain")).toEqual({ start: 4, end: 8 });
   expect(rain("rain rain")).toEqual({ start: 0, end: 4 });
 });
@@ -46,7 +53,7 @@ test("no invented translations, partial words or isolated characters", () => {
     ["水", "水溫"],
     ["2024", "2024"],
   ]) {
-    expect(topicMatcher(topic)(text), topic).toBeNull();
+    expect(makeTopicHighlighter(topic)(text), topic).toBeNull();
   }
-  expect(topicMatcher(null)("rain")).toBeNull();
+  expect(makeTopicHighlighter(null)("rain")).toBeNull();
 });

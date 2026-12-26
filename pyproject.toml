@@ -285,6 +285,8 @@ markers = [
 max-complexity-allowed = 15
 
 [tool.coverage.run]
+# Python's own monitoring slows the tests less than the older tracer.
+core = "sysmon"
 patch = ["subprocess"]
 relative_files = true
 source = ["."]

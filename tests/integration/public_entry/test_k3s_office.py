@@ -25,6 +25,8 @@ from depositarai.operations.deployment.public_entry.policy import (
     MODE_OPEN_FILE,
 )
 from depositarai.operations.image_recipes import NGINX_BASE
+from tests.integration.network_fixture import BIND_CONFLICT
+from tests.integration.public_entry.entry_fixture import reserve_port
 from tests.support.public_entry_images import office_vm_service
 
 pytestmark = pytest.mark.docker(job="entry-policy-runtime")
@@ -40,16 +42,6 @@ ORIGIN_POD_IP = "127.0.0.2"
 LOOPBACK = "127.0.0.1"
 
 
-def reserve_ports():
-    with ExitStack() as stack:
-        addresses = []
-        for _ in range(5):
-            sock = stack.enter_context(socket.socket())
-            sock.bind((LOOPBACK, 0))
-            addresses.append(sock.getsockname()[1])
-        return addresses
-
-
 def local_config(directory, config, port):
     return (
         config.replace("/tmp/", f"{directory}/")
@@ -62,7 +54,7 @@ def local_config(directory, config, port):
 
 
 @contextmanager
-def running_proxy(launcher, directory, config, port):
+def running_proxy(launcher, directory, config, port, listeners):
     path = directory / "nginx.conf"
     path.write_text(config)
     command = [
@@ -75,6 +67,8 @@ def running_proxy(launcher, directory, config, port):
         "stderr",
     ]
     subprocess.run([*command, "-t"], check=True, timeout=5)
+    for listener in listeners:
+        listener.close()
     with (
         (directory / "nginx.stderr").open("w+") as log,
         subprocess.Popen(
@@ -299,11 +293,12 @@ def issue_certificates(certs):
     (certs / "origin/office-hop-ca.pem").symlink_to(certs / "hop/ca.pem")
 
 
-def test_k3s_office_preserves_client_address(tmp_path):
-    vm_port, origin_port, edge_port, hop_port, gateway_port = reserve_ports()
-    certs = tmp_path / "tls"
-    issue_certificates(certs)
-    edge_dir = tmp_path / "edge"
+def start_proxies(stack, tmp_path, certs, edge_dir):
+    reservations = [stack.enter_context(reserve_port()) for _ in range(5)]
+    vm_port, origin_port, edge_port, hop_port, gateway_port = (
+        listener.getsockname()[1] for listener in reservations
+    )
+
     edge, origin = render_edge(
         certs, edge_dir, edge_port, hop_port, gateway_port
     )
@@ -320,6 +315,27 @@ def test_k3s_office_preserves_client_address(tmp_path):
         f"set $office_edge {service};",
         f"proxy_bind {ORIGIN_POD_IP}; set $office_edge {LOOPBACK}:{hop_port};",
     )
+    for image, directory, config, port, listeners in (
+        (NGINX_BASE, edge_dir, edge, edge_port, reservations[2:]),
+        (NGINX_BASE, certs / "origin", origin, origin_port, reservations[1:2]),
+        (office_vm_service()["image"], vm_dir, vm, vm_port, reservations[:1]),
+    ):
+        stack.enter_context(
+            running_proxy(
+                nginx_launcher(tmp_path, image),
+                directory,
+                local_config(directory, config, port),
+                port,
+                listeners,
+            )
+        )
+    return vm_port, edge_port, hop_port
+
+
+def test_k3s_office_preserves_client_address(tmp_path):
+    certs = tmp_path / "tls"
+    issue_certificates(certs)
+    vm_dir = certs / "vm"
     context = ssl.create_default_context(cafile=str(certs / "ca/office.crt"))
     context.check_hostname = False
 
@@ -333,19 +349,16 @@ def test_k3s_office_preserves_client_address(tmp_path):
         )
 
     with ExitStack() as stack:
-        for image, directory, config, port in (
-            (NGINX_BASE, edge_dir, edge, edge_port),
-            (NGINX_BASE, certs / "origin", origin, origin_port),
-            (office_vm_service()["image"], vm_dir, vm, vm_port),
-        ):
-            stack.enter_context(
-                running_proxy(
-                    nginx_launcher(tmp_path, image),
-                    directory,
-                    local_config(directory, config, port),
-                    port,
+        for attempt in range(4):
+            try:
+                vm_port, edge_port, hop_port = start_proxies(
+                    stack, tmp_path, certs, tmp_path / f"edge-{attempt}"
                 )
-            )
+                break
+            except AssertionError as error:
+                if attempt == 3 or not BIND_CONFLICT.search(str(error)):
+                    raise
+                stack.close()
         assert send_request(connect()) == f"{CLIENT_IP}||"
         (vm_dir / "access.log").write_text("")
         assert_many_browsers_open_the_page(certs, vm_port)

@@ -83,6 +83,36 @@ for (const language of ["zh-TW", "en"] as const)
     await expect(bylines(page)).toContainText(terms);
   });
 
+test("a long publisher wraps but its file count stays together", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const publisher = "臺灣水資源觀測研究中心".repeat(5);
+  await show(page, "zh-TW", [
+    { organization_title: publisher, file_count: 3, licence: undefined },
+    {},
+  ]);
+  const source = bylines(page).first();
+  await expect(source).toHaveText(publisher + "\u00a0· 3\u00a0個檔案");
+  await expect(source).toHaveCSS("word-break", "normal");
+  const count = source.locator(".card-file-count");
+  await expect(count).toHaveCSS("white-space", "nowrap");
+  const lines = await source.evaluate(async (element) => {
+    await document.fonts.ready;
+    const name = document.createRange();
+    name.selectNodeContents(element.firstChild!);
+    const files = element.querySelector(".card-file-count")!;
+    return {
+      publisher: name.getClientRects().length,
+      count: files.getClientRects().length,
+      overflow: element.scrollWidth > element.clientWidth,
+    };
+  });
+  expect(lines.publisher).toBeGreaterThan(1);
+  expect(lines.count).toBe(1);
+  expect(lines.overflow).toBe(false);
+});
+
 test("words of a publisher never pass as a licence that the site knows", async ({
   page,
 }) => {

@@ -15,7 +15,7 @@ import type {
 } from "../src/generated/public-types";
 import { getMessages } from "../src/locale";
 import { gap } from "../src/result-conditions";
-import { resultSections } from "../src/search/summary";
+import { resultSections } from "../src/search/result-sections";
 import { privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 

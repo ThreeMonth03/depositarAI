@@ -40,6 +40,138 @@ const labels = {
 
 type Language = keyof typeof labels;
 
+test("common years intersect all declared periods once in the download", () => {
+  const cards = sampleCards(3);
+  cards[0].temporal_coverage = {
+    start: "2012-3",
+    end: "2019-01-01",
+    status: "complete",
+  };
+  cards[1].temporal_coverage = {
+    start: "2015",
+    end: "2023",
+    status: "complete",
+  };
+  cards[2].temporal_coverage = {
+    start: "2014",
+    end: "2020",
+    status: "complete",
+  };
+  for (const [locale, label, range, year, none] of [
+    [
+      en,
+      "Years with data in every dataset",
+      "2015–2019",
+      "2019",
+      "No year in common",
+    ],
+    [
+      zhTW,
+      "各資料集都有資料的年份",
+      "2015～2019 年",
+      "2019 年",
+      "沒有共同年份",
+    ],
+  ] as const) {
+    const m = locale("Example", "Example");
+    const rows = comparisonRows(cards, m);
+    expect(rows.find((row) => row.label === label)?.values).toEqual([range]);
+    expect(comparisonDescription(rows, m)).not.toContain(label);
+    const notes = comparisonNotes(
+      cards.map((card) => ({ card, weak: false })),
+      rows,
+      m,
+      "today",
+    );
+    expect(notes.split(label + "\n  " + range)).toHaveLength(2);
+    const years = () =>
+      comparisonRows(cards, m).find((row) => row.label === label)?.values;
+    cards[2].temporal_coverage.start = "2019-12-31";
+    expect(years()).toEqual([year]);
+    cards[2].temporal_coverage.start = "2020";
+    expect(years()).toEqual([none]);
+    cards[2].temporal_coverage.start = "2014";
+  }
+});
+
+test("missing, open, title and split periods cannot supply common years", () => {
+  const cards = sampleCards(3);
+  const m = en("Example", "Example");
+  const zh = zhTW("Example", "Example");
+  const years = () =>
+    comparisonRows(cards, m).find(
+      ({ label }) => label === "Years with data in every dataset",
+    );
+  expect(years()).toBeUndefined();
+  cards[0].temporal_coverage.source = "metadata";
+  cards[1].title = "Survey 2020";
+  cards[1].presentation = { filename_years: [2020] };
+  cards[2].title = "Returns";
+  for (const coverage of [
+    { start: null, end: null, status: "absent" },
+    { start: "2015", end: null, status: "partial" },
+    { start: null, end: "2019", status: "partial" },
+    { start: "2015, 2018", end: "2016, 2019", status: "invalid" },
+  ] as const) {
+    cards[2].temporal_coverage = coverage;
+    expect(years()?.values).toEqual([
+      "No confirmed period for Survey 2020, Returns",
+    ]);
+    expect(
+      comparisonRows(cards, zh).find(
+        ({ label }) => label === "各資料集都有資料的年份",
+      )?.values,
+    ).toEqual(["無法確認涵蓋期間：Survey 2020、Returns"]);
+  }
+  cards[0].temporal_coverage = cards[2].temporal_coverage;
+  expect(years()).toBeUndefined();
+});
+
+test("row meaning follows each CSV and is omitted without a statement", () => {
+  const cards = sampleCards(2);
+  const m = en("Example", "Example");
+  const file = {
+    resource_id: "11111111-1111-4111-8111-111111111111",
+    name: "stations.csv",
+    url: cards[0].url,
+    format: "CSV" as const,
+    excerpt: "" as const,
+    columns: ["Station", "Date"],
+  };
+  cards[0].resource_context = [file];
+  const meaning = () =>
+    comparisonRows(cards, m).find(
+      ({ label }) => label === "What one row means",
+    );
+  expect(meaning()).toBeUndefined();
+  cards[0].resource_context = [
+    { ...file, one_row: "One row per station." },
+    {
+      ...file,
+      resource_id: "22222222-2222-4222-8222-222222222222",
+      name: "days.csv",
+      one_row: "Each row represents one day.",
+    },
+  ];
+  expect(meaning()?.values).toEqual([
+    "stations.csv\nOne row per station.\n\ndays.csv\nEach row represents one day.",
+    "Unknown",
+  ]);
+  const zh = zhTW("Example", "Example");
+  expect(
+    comparisonRows(cards, zh).find(({ label }) => label === "每列代表什麼")
+      ?.values,
+  ).toEqual([meaning()?.values[0], "未知"]);
+  const rows = comparisonRows(cards, m);
+  const notes = comparisonNotes(
+    cards.map((card) => ({ card, weak: false })),
+    rows,
+    m,
+    "today",
+  );
+  expect(notes.split("One row per station.")).toHaveLength(2);
+});
+
 test("separators inside CSV names survive comparison and download", () => {
   for (const language of [en, zhTW]) {
     const m = language("Example", "Example");
@@ -137,18 +269,17 @@ test("a field can differ between two cards and be missing on a third", () => {
     expect(files).toMatchObject({ incomplete: true, different: true });
     const description = comparisonDescription(rows, m);
     expect(description.split(m.resultFiles)).toHaveLength(3);
+    expect(rows.map(({ label }) => label)).not.toContain(m.areaFilter);
+    expect(rows.map(({ label }) => label)).not.toContain(m.comparison.updated);
     expect(
       comparisonDescription(comparisonRows([cards[0], cards[0]], m), m),
-    ).toContain(m.comparison.incomplete(m.areaFilter).split(m.areaFilter)[0]);
+    ).toBe(m.comparison.allSame);
   }
 });
 
 for (const [language, description] of [
-  [
-    "en",
-    "Different: Dataset files, Language. Missing information: Licence, Area, Record updated.",
-  ],
-  ["zh-TW", "不同：資料檔案、語言。資料不全：授權、地區、目錄中的更新日期。"],
+  ["en", "Different: Dataset files, Language. Missing information: Licence."],
+  ["zh-TW", "不同：資料檔案、語言。資料不全：授權。"],
 ] as const) {
   test(`distinguishes differences from missing facts (${language})`, async ({
     page,
@@ -267,6 +398,18 @@ for (const width of [360, 768, 1280]) {
           await expect(back).toBeFocused();
           const table = dialog.getByRole("table", { name: text.title });
           await expect(table.getByRole("columnheader")).toHaveCount(3);
+          const years = table.getByRole("rowheader", {
+            name:
+              language === "en"
+                ? "Years with data in every dataset"
+                : "各資料集都有資料的年份",
+          });
+          await expect(years).toHaveAttribute("scope", "row");
+          const answer = years.locator("..").getByRole("cell");
+          await expect(answer).toHaveAttribute("colspan", "2");
+          await expect(answer).toHaveText(
+            language === "en" ? "2019–2025" : "2019～2025 年",
+          );
           const links = table.getByRole("link");
           await expect(links.first()).toHaveAttribute(
             "href",
@@ -381,7 +524,8 @@ test("different reasons for blank cells are visible by keyboard", async ({
     "No CSV listed",
     "No column preview",
   ]);
-  await expect(cells("Licence")).toHaveText(["Unknown", "Unknown", "Unknown"]);
+  await expect(cells("Licence")).toHaveCount(0);
+  await expect(cells("Years with data in every dataset")).toHaveCount(0);
 });
 
 test("three columns scroll on a phone and a fourth choice is blocked", async ({
@@ -401,6 +545,13 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   await view.last().press("Enter");
   const table = page.getByRole("table", { name: "Compare datasets" });
   await expect(table.getByRole("columnheader")).toHaveCount(4);
+  const years = table
+    .getByRole("row")
+    .filter({ hasText: "Years with data in every dataset" });
+  await expect(years.getByRole("cell")).toHaveAttribute("colspan", "3");
+  await expect(years.getByRole("cell")).toHaveText(
+    "No confirmed period for " + "Water".repeat(20),
+  );
   await page.evaluate(() => document.fonts.ready);
   const heading = table.getByRole("columnheader", {
     name: "Dataset information",
@@ -463,6 +614,12 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   );
   expect(overflow).toBe(true);
   await region.press("End");
+  // The browser glides to the end. Before that, it would undo the focus.
+  await expect
+    .poll(() =>
+      region.evaluate((el) => el.scrollTop + el.clientHeight - el.scrollHeight),
+    )
+    .toBeGreaterThan(-2);
   await links.last().focus();
   await expect(links.last()).toBeInViewport();
   await expect(table.getByRole("rowheader").first()).toBeInViewport();
@@ -487,6 +644,7 @@ test("save just the chosen datasets and their shared CSV fields", async ({
     card.resource_context = [
       {
         resource_id: id,
+        one_row: index === 0 ? "One row per station." : undefined,
         name: `water-${String(index)}.csv`,
         url: `${card.url}/resource/${id}`,
         format: "CSV",
@@ -518,6 +676,12 @@ test("save just the chosen datasets and their shared CSV fields", async ({
   await choices.first().check();
   await page.getByRole("button", { name: labels.en.view }).first().click();
   const dialog = page.getByRole("dialog");
+  const meaning = dialog.getByRole("rowheader", { name: "What one row means" });
+  await expect(meaning).toHaveAttribute("scope", "row");
+  await expect(meaning.locator("..").getByRole("cell")).toHaveText([
+    "Unknown",
+    "water-0.csv One row per station.",
+  ]);
   const shared = dialog.getByRole("row").filter({
     hasText: "Column names shared with other datasets",
   });
@@ -547,6 +711,9 @@ test("save just the chosen datasets and their shared CSV fields", async ({
   expect(second).toBeGreaterThanOrEqual(0);
   expect(second).toBeLessThan(saved.indexOf(cards[0].url));
   expect(saved).toContain(cards[0].resource_context[0].url);
+  expect(saved).toContain(
+    "What one row means\n  water-0.csv\n  One row per station.",
+  );
   expect(saved).not.toContain(cards[2].url);
   expect(saved).not.toContain("River water quality");
   expect(saved.match(/My notes/g)).toHaveLength(2);

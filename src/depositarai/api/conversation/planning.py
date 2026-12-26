@@ -24,6 +24,7 @@ from depositarai.http_server.request_audit import log_diagnostic
 from . import catalog_answers, cues
 from .context import TurnContext
 from .execute.periods import count_catalog
+from .execute.search import topic_forms
 from .execute.shown_record import (
     ANSWER_TIMEOUT_S,
     answer_record_question,
@@ -392,16 +393,34 @@ def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
     return replace(reply, kind="new_search", topic=topic or None)
 
 
-def _basis(state: SearchState, mentions: tuple[Mention, ...], lang: int):
+async def _count_forms(turn: TurnContext[TurnRequest], topic: str):
+    """Count only the subject and its main translation, in that order."""
+    if not topic:
+        return ()
+    if turn.settings.literal_search:
+        return (topic,)
+    forms = await topic_forms(turn, topic)
+    return (topic, *forms[:1])
+
+
+def _topic_basis(forms: tuple[str, ...], lang: int):
+    if lang:
+        words = " or ".join(f"“{form}”" for form in forms)
+        return f"title or description contains {words}"
+    words = "或".join(f"「{form}」" for form in forms)
+    return f"標題或描述包含{words}"
+
+
+def _basis(
+    state: SearchState,
+    forms: tuple[str, ...],
+    mentions: tuple[Mention, ...],
+    lang: int,
+):
     """Name the topic and the filters of a count in one line."""
     parts = []
-    if state.topic:
-        parts.append(
-            (
-                f"標題或描述包含「{state.topic}」",
-                f"title or description contains “{state.topic}”",
-            )[lang]
-        )
+    if forms:
+        parts.append(_topic_basis(forms, lang))
     for item in mentions:
         if item.field == "formats" and state.formats:
             label = ("格式", "format")[lang]
@@ -421,6 +440,7 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
     """Answer catalog questions before a search can commit a new state."""
 
     Input = PlannerDecision
+    possible_models = ("answer",)
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
         "search": PlannerDecision,
@@ -449,13 +469,15 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             )
         fields = [item.field for item in read.condition_mentions]
         record_planning("Check", {"action": Action.COUNT, "fields": fields})
+        forms = await _count_forms(turn, scope.topic)
         answer = await asyncio.to_thread(
             count_catalog,
             turn.settings,
             scope,
+            forms,
             reply.kind,
             lang,
-            _basis(scope, read.condition_mentions, lang),
+            _basis(scope, forms, read.condition_mentions, lang),
         )
         return "answered", turn.response(
             "ok",

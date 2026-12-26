@@ -20,6 +20,8 @@ from uuid import uuid4
 import pytest
 
 from depositarai.operations.deployment import proxy_tls_config as edge
+from tests.integration.network_fixture import retry_networks
+from tests.integration.public_entry.entry_fixture import reserve_port
 from tests.support.public_entry_images import office_vm_service
 
 pytestmark = pytest.mark.docker(job="entry-gateway")
@@ -98,14 +100,11 @@ class NativeClient(HTTPSConnection):
 
 class NativeFirstHopBudgetTests(unittest.TestCase):
     @classmethod
+    @retry_networks
     def setUpClass(cls):
         directory = tempfile.TemporaryDirectory(prefix="native-https-fixture-")
         cls.addClassCleanup(directory.cleanup)
         root = Path(directory.name)
-        with socket.socket() as reservation:
-            reservation.bind((PEER, 0))
-            cls.port = reservation.getsockname()[1]
-        cls.authority = f"{NAME}:{cls.port}"
         cls.start_upstream()
         cls.start_edge(root)
 
@@ -140,6 +139,9 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
         cls.context = ssl.create_default_context(cafile=context)
         config = directory / "nginx.conf"
         config.touch(mode=0o600)
+        listener = cls.enterClassContext(reserve_port())
+        cls.port = listener.getsockname()[1]
+        cls.authority = f"{NAME}:{cls.port}"
         rendered = render_first_hop(cls.port, cls.entry_port)
         config.write_bytes(rendered)
         project = "depositar-native-https-test-" + uuid4().hex[:12]
@@ -163,7 +165,12 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
             "NATIVE_TLS_IMAGE": office_vm_service()["image"],
         }
         cls.addClassCleanup(cls.command, "down", "--timeout", "2")
-        cls.command("up", "--wait", "--pull", "never")
+        listener.close()
+        try:
+            cls.command("up", "--wait", "--pull", "never")
+        except AssertionError as error:
+            logs = cls.command("logs", "--tail", "10", "edge")
+            raise AssertionError(f"{error}\n{logs}") from None
         cls.await_ready()
 
     @classmethod

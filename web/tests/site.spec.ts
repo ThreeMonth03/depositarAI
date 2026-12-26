@@ -333,6 +333,27 @@ test("another site without a title keeps the one of the page", async ({
   await expect(page.getByText(title!)).toHaveCount(0);
 });
 
+test("a Chinese wordmark keeps normal spacing beside the AI accent", async ({
+  page,
+}) => {
+  const title = "研究資料 AI";
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: { ...privateAccess, site: { ...site, title } } }),
+  );
+  await page.goto("/?lang=zh-TW");
+  const brand = page.locator(".home-title");
+  await expect(brand).toHaveText(title);
+  await expect(brand.locator("#home-name")).toHaveCSS(
+    "letter-spacing",
+    "normal",
+  );
+  const tracking = await brand.locator(".brand-accent").evaluate((node) => {
+    const style = getComputedStyle(node);
+    return parseFloat(style.letterSpacing) / parseFloat(style.fontSize);
+  });
+  expect(tracking).toBeCloseTo(-0.065, 3);
+});
+
 test("the longest title fits on a narrow page", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   for (const title of [

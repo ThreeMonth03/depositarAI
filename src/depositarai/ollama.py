@@ -16,6 +16,7 @@ from depositarai.model_policy import (
 )
 from depositarai.transport.http import HTTPRequest, HTTPTransport
 
+MAX_VISIBLE_CHARS = 8192
 OPTIONS = {"num_ctx": 16384, "num_predict": 2048, "temperature": 0, "seed": 11}
 
 
@@ -86,12 +87,17 @@ class AnswerModelClient:
             raise ValueError("model HTTP failure")
         raw = json.loads(response.body)
         message = raw.get("message", {})
-        visible = message.get("content", "")
+        visible = message.get("content") or ""
         thinking = message.get("thinking")
-        complete = raw.get("done") is True and raw.get("done_reason") == "stop"
+        complete = (
+            raw.get("done") is True
+            and raw.get("done_reason") == "stop"
+            and bool(visible.strip())
+            and len(visible) <= MAX_VISIBLE_CHARS
+        )
         return {
             "status": "ok" if complete else "incomplete",
-            "visible_output": visible[:8192],
+            "visible_output": visible[:MAX_VISIBLE_CHARS],
             "visible_characters": len(visible),
             "thinking_characters": len(thinking)
             if isinstance(thinking, str)

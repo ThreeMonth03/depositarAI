@@ -1,7 +1,7 @@
 {
   "entry": [
     "src/main.tsx",
-    "src/page-start.ts",
+    "src/startup-recovery.ts",
     "acceptance/readme-screenshots.mjs",
     "acceptance/run-private-runtime.mjs",
     "acceptance/private-runtime.spec.ts",

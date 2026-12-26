@@ -3,9 +3,9 @@ import { useState } from "react";
 import type { TurnResult } from "./api/endpoints";
 import { bringsHelp } from "./crisis-lines";
 import { useMessages } from "./locale";
-import { currentQuestion } from "./search/current-question";
-import { linkToSearch } from "./search/link";
 import type { SearchMessage } from "./search/messages";
+import { questionFromFilters } from "./search/question-from-filters";
+import { linkToSearch } from "./search/question-link";
 
 export function topicLink(source: SearchMessage, reply?: SearchMessage) {
   if (
@@ -32,7 +32,7 @@ function Preview({
   pending: boolean;
 }) {
   const m = useMessages();
-  const { text, tooLong, omitted, notApplied } = currentQuestion(
+  const { text, tooLong, omitted, notApplied } = questionFromFilters(
     result.state,
     result.search,
   );

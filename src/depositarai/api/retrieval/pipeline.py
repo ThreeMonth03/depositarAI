@@ -51,11 +51,19 @@ def retrieve_with_embedding(
     queries: Sequence[str],
     conditions: Mapping[str, Any],
     top_k: int,
+    *,
+    probe: bool = False,
 ):
     """Retrieve keyword hits and fuse any vector hits within their budget."""
     deadline = current_deadline.get() or CallDeadline(RETRIEVAL_TIMEOUT_S)
     return deadline.run(
-        _retrieve_with_embedding, client, queries, conditions, top_k, deadline
+        _retrieve_with_embedding,
+        client,
+        queries,
+        conditions,
+        top_k,
+        deadline,
+        probe,
     )
 
 
@@ -65,6 +73,7 @@ def _retrieve_with_embedding(
     conditions: Mapping[str, Any],
     top_k: int,
     deadline: CallDeadline,
+    probe: bool,
 ):
     vector_deadline = CallDeadline(
         min(_VECTOR_BUDGET_S, deadline.remaining() / 2)
@@ -79,6 +88,16 @@ def _retrieve_with_embedding(
             if vector is not None:
                 vector.cancel()
     deadline.remaining()
+    # Every eligible keyword hit has a vector. An empty branch is then a
+    # failed recall, even if the index reported success. Only a probe with
+    # a sparse filter accepts it.
+    if (
+        not probe
+        and vector_hits is not None
+        and any(lexical.values())
+        and not any(vector_hits.values())
+    ):
+        vector_hits = None
     if vector_hits is None:
         log_diagnostic(
             LOGGER, "retrieval_degraded", stage="vector", fallback="keyword"
@@ -221,10 +240,8 @@ class _RankedHit:
 
 
 def _reciprocal_rank_fusion(
-    rankings: list[list[tuple[str, float]]], top_k: int | None
+    rankings: list[list[tuple[str, float]]],
 ) -> list[_RankedHit]:
-    if top_k is not None and top_k <= 0:
-        raise ValueError("top_k must be greater than 0.")
     if not rankings:
         return []
 
@@ -241,7 +258,7 @@ def _reciprocal_rank_fusion(
 
     # Every occurrence contributes. Stable sorting keeps first-seen ties.
     hits = [_RankedHit(key, score / scale) for key, score in scores.items()]
-    return sorted(hits, key=lambda hit: hit.score, reverse=True)[:top_k]
+    return sorted(hits, key=lambda hit: hit.score, reverse=True)
 
 
 def _fuse(
@@ -252,7 +269,7 @@ def _fuse(
     reserve_unknown: bool = False,
     exact_ids: Sequence[str] = (),
 ):
-    ranked = _reciprocal_rank_fusion(rankings, None)
+    ranked = _reciprocal_rank_fusion(rankings)
     if len(ranked) <= top_k:
         return ranked
 

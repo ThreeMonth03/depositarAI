@@ -2,8 +2,7 @@
 
 import unittest
 
-import yaml
-
+from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.k3s.test_chart import cpu_millicores, helm
 
 ALLOCATABLE_CPU_M = 16_000
@@ -25,7 +24,7 @@ class RefreshBudgetTests(unittest.TestCase):
         self.assertEqual(0, rendered.returncode, rendered.stderr)
         specs = {
             row["metadata"]["name"]: row["spec"]
-            for row in yaml.safe_load_all(rendered.stdout)
+            for row in kubernetes_yaml.objects(rendered.stdout)
             if row and row["kind"] in {"Deployment", "StatefulSet"}
         }
         total = sum(

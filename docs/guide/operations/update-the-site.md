@@ -5,10 +5,13 @@ here, [set the names](install.md#set-the-names).
 
 ## Change a setting
 
-Change `~/my-site/site.yaml`. If you changed something under `site`, [make the catalog
-anew](#make-the-catalog-anew). For everything else, [start `install`
-again](install.md#start-the-installation). It keeps the catalog, and the site may stop answering for
-a minute.
+Change `~/my-site/site.yaml`. What comes next depends on the setting:
+
+- **Your catalog**, which is everything below the key `site`, such as the address or the name of a
+  field: [make the catalog anew](#make-the-catalog-anew).
+- **Everything else**, such as the title below `page` or a language model: [start `install`
+  again](install.md#start-the-installation). It keeps the catalog, and the site may stop answering
+  for a minute.
 
 ## See which release runs
 
@@ -76,7 +79,8 @@ version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
 1. [Take the site lease and show the maintenance page](release.md#show-the-maintenance-page).
    Without a machine in front, [stop the way in](../operations.md#on-a-site-from-install)
    instead of showing the page.
-2. Stop both timers, because an older version could bring back a catalog that you have rejected:
+2. Stop both timers, because an older version could bring back a catalog that you have rejected.
+   A site with `refresh: {enabled: false}` has no timers, so skip this step there.
 
     ```sh
     systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer

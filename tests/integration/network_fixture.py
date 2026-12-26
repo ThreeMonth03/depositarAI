@@ -8,11 +8,14 @@ import shutil
 import uuid
 from functools import wraps
 
+BIND_CONFLICT = re.compile(
+    r"bind(?:\(\))?[^\n]*[Aa]ddress already in use|port is already allocated"
+)
 CHANGED = re.compile(r"Pool overlaps|network \S+ not found")
 
 
 def retry_networks(set_up):
-    """Set up again if another check creates or removes a network meanwhile."""
+    """Repeat setup after a confirmed network or listener collision."""
 
     @wraps(set_up)
     def retry(test):
@@ -23,7 +26,10 @@ def retry_networks(set_up):
             try:
                 return set_up(test)
             except AssertionError as error:
-                if not CHANGED.search(str(error)):
+                if not (
+                    CHANGED.search(str(error))
+                    or BIND_CONFLICT.search(str(error))
+                ):
                     raise
                 cls.doClassCleanups()
                 if cls.tearDown_exceptions:

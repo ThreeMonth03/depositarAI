@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import yaml
 
+from depositarai.operations.shared import kubernetes_yaml
 from tests.deployment.observability.test_chart import (
     CHART,
     HELM,
@@ -151,7 +152,7 @@ class ImageFilesystemAlertTests(unittest.TestCase):
     def test_alerts_fire_at_exact_thresholds_and_clear_on_recovery(self):
         result = render("--set", "imageFilesystem.claimName=fixture-imagefs")
         self.assertEqual(result.returncode, 0, result.stderr)
-        items = list(yaml.safe_load_all(result.stdout))
+        items = list(kubernetes_yaml.objects(result.stdout))
         data = next(
             item["data"] for item in items if item["kind"] == "ConfigMap"
         )

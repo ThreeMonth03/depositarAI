@@ -27,7 +27,7 @@ REF = "Use a ref from search_datasets."
 YEAR = "Use a year such as 2024 for 民國113年, or a range such as 2020–2024."
 FILES = """
 SELECT f.dataset_id, f.name, f.link, {format} AS format, c.kind, c.columns,
-       {complete} AS header_complete, c.text
+       {complete} AS header_complete, c.text, f.description, f.size, f.raw
 FROM files f LEFT JOIN file_contents c
 ON f.dataset_id = c.dataset_id AND f.id = c.file_id
 ORDER BY f.dataset_id, f.id
@@ -185,6 +185,15 @@ def read_catalog():
         db.row_factory = sqlite3.Row
         for row in db.execute(files_query(site)):
             file = dict(row)
+            record = json.loads(file.pop("raw") or "{}")
+            file["last_modified"] = (
+                record.get("last_modified")
+                if isinstance(record, dict)
+                else None
+            )
+            for key in ("description", "size", "last_modified"):
+                if file[key] in (None, ""):
+                    del file[key]
             file["format"] = file["format"] or file["kind"]
             file["columns_seen"] = json.loads(file.pop("columns") or "[]")
             file["column_collisions"] = collisions(file["columns_seen"])
@@ -488,7 +497,12 @@ def tool(name, description, properties, required):
 
 TOOLS = [
     tool("search_datasets", "Count datasets and find files.", PROPERTIES, []),
-    tool("inspect_dataset", "Read saved columns.", {"ref": STRING}, ["ref"]),
+    tool(
+        "inspect_dataset",
+        "Read file descriptions, sizes, last changes and saved columns.",
+        {"ref": STRING},
+        ["ref"],
+    ),
 ]
 METHODS = {"initialize", "server/discover", "tools/list", "tools/call", "ping"}
 # Both 2025 revisions use initialize and support structured tool results.
@@ -569,6 +583,9 @@ def print_item(item):
             print(" ", field, item[field])
     for file in item["files"]:
         print(" ", file["name"], file["format"], file["link"])
+        for field in ("description", "size", "last_modified"):
+            if field in file:
+                print("  ", field, file[field])
         for group in file["column_collisions"]:
             print("  Saved names", *group, "match. Check the original header.")
         for field in (

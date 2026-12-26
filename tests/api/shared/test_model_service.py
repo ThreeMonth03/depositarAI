@@ -389,10 +389,11 @@ class ServiceCallTests(ServiceCase):
         """Both calls start before the service says to wait."""
         calls = backend(turn_slots=2)
         line = calls.model_slots._slots["answer"]
-        queued = threading.Event()
+        queued, escaped = threading.Event(), threading.Event()
 
         def refuse(_body):
-            queued.wait(5)
+            if not queued.wait(5):
+                escaped.set()
             return refusal(429, Retry_After="60")
 
         async def both():
@@ -402,9 +403,12 @@ class ServiceCallTests(ServiceCase):
                 asyncio.to_thread(*one),
                 return_exceptions=True,
             )
-            while not line._waiting() and not results.done():
-                await asyncio.sleep(0.01)
-            queued.set()
+            try:
+                while not line._waiting() and not results.done():
+                    await asyncio.sleep(0.01)
+                self.assertTrue(line._waiting())
+            finally:
+                queued.set()
             return await results
 
         def slowly(*pause):
@@ -417,6 +421,7 @@ class ServiceCallTests(ServiceCase):
             patch.object(model_service, "_pause", slowly),
         ):
             failures = asyncio.run(both())
+        self.assertFalse(escaped.is_set())
         self.assertEqual(
             [BackendFailure] * 2, [type(failure) for failure in failures]
         )

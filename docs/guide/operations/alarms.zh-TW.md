@@ -15,7 +15,7 @@
 
 ## 從外部進行的檢查
 
-前置機器每五分鐘開啟一次網站。主機每五分鐘查看最近一次每晚更新的結果，以及更新所用憑證的剩餘效期。這三項結果都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
+前置機器每五分鐘開啟一次網站。主機每五分鐘查看最近一次每晚更新的結果，以及更新所用憑證的剩餘效期，並檢查磁碟空間。這四項結果都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
 
 ### depositar-office-vm
 
@@ -109,11 +109,32 @@ uptime --since                          # 在主機上：何時啟動
 
 只有排定的每晚更新會記下到期日，因此告警要到下一晚更新之後才會解除。
 
+### depositar-disk
+
+**意思。** 網站使用的某個磁碟只剩 20% 或更少。`disk_index_blocks` 代表索引所在的磁碟空間不足。`disk_index_inodes` 代表即使還有空間，也無法再建立太多檔案。如果多個資料夾位於同一個磁碟，代碼只列出第一個。
+
+**是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。
+
+**首先，** 在主機上執行 `depositarai site`。`Disk` 這一行的代碼和[上方的檢查](#depositar-office-vm)使用 `check=disk` 時相同。代碼會指出是哪個資料夾：
+
+- `site`：`HEARTBEAT_STORAGE` 指定的資料夾，`index`、`sessions`、`quota` 和 `cache` 都在其中。
+- `k3s`：k3s 資料庫所在的資料夾。
+- `images`：存放映像的資料夾。請[清出空間](recovery.zh-TW.md#the-disk-with-the-images)。
+- `status`：存放每晚更新結果的資料夾。
+
+**如果代碼以 `readonly` 結尾，** 請找出磁碟變成只能讀取的原因。常見的原因是磁碟損壞。
+
+**如果代碼以 `timeout` 或 `unavailable` 結尾，** 請確認磁碟已經掛載，而且執行檢查的帳號可以開啟這個資料夾。
+
+**如果代碼是 `disk_config`，** 表示 `HEARTBEAT_STORAGE` 的路徑不正確。請填寫資料夾的完整路徑，不要使用符號連結。
+
+有兩種情況檢查不出來。網路資料夾會略過，請自行留意。主機重新開機後，如果有磁碟沒有掛載，留下的空資料夾看起來仍然正常。網站找不到索引就無法啟動，這時由 `check=website` 通知你。
+
 <a id="read-both-checks"></a>
 
-### 查看三項檢查的結果
+### 查看四項檢查的結果
 
-發行、修復或重新啟動之後，請查看這三項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，並執行兩次：第一次將第一行改為 `check=refresh`，第二次改為 `check=refresh-certificate`。每次都等到出現比你的工作更新的一行，它的結尾應為：
+發行、修復或重新啟動之後，請查看這四項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，執行三次，將第一行分別改為 `check=refresh`、`check=refresh-certificate` 和 `check=disk`。每次都等到出現比你的工作更新的一行，它的結尾應為：
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -234,6 +255,14 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 ## 可以稍後處理的告警
 
 k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）。
+
+### Product certificate source unreadable
+
+**意思。** 監控已經連續五分鐘無法讀取某張憑證，信中會列出所屬的 Secret 或入口。其他憑證的到期日仍持續監看。
+
+**是否緊急？** 請在當天處理。修復之前，這張憑證即將到期時不會有提醒。
+
+**首先，** 確認 `productHealth.secretNames` 或 `productHealth.edgeTargets` 中的名稱。若是 Secret，請確認其中仍有憑證。若是入口，請檢查位址和連接埠。接著[查看哪些憑證即將到期](certificates.md#see-what-expires)。
 
 ### Product certificate expires within 30 days
 
@@ -408,4 +437,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 21e105323ed9 -->
+<!-- English: ecfb0f53e1d2 -->

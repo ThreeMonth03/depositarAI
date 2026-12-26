@@ -23,11 +23,10 @@ class PipelineTests(unittest.TestCase):
         path = repository_root() / "tests/support/fixture_data/rrf.json"
         for case in json.loads(path.read_text(encoding="utf-8")):
             with self.subTest(case=case["case"]):
-                rows = pipeline._reciprocal_rank_fusion(
-                    case["rankings"], case["top_k"]
-                )
+                rows = pipeline._reciprocal_rank_fusion(case["rankings"])
                 self.assertEqual(
-                    case["expected"], [[row.id, row.score] for row in rows]
+                    case["expected"],
+                    [[row.id, row.score] for row in rows[: case["top_k"]]],
                 )
 
     def test_translations_keep_each_leader_in_fused_order(self):
@@ -41,7 +40,7 @@ class PipelineTests(unittest.TestCase):
                 for n, leg in enumerate(legs[2:])
             ]
             lists = legs + alternate
-            full = pipeline._reciprocal_rank_fusion(lists, None)
+            full = pipeline._reciprocal_rank_fusion(lists)
             self.assertEqual(2 * shared, [h.id for h in full].index("0"))
             pool = pipeline._fuse(lists, 40, None)
             self.assertEqual(40, len(pool))
@@ -225,12 +224,14 @@ class PipelineTests(unittest.TestCase):
         class Client:
             def embed(self, queries):
                 entered.set()
-                release.wait(2)
+                if not release.wait(2):
+                    raise AssertionError("embedding escaped before release")
                 return [[1.0] for _ in queries]
 
             def retrieve(self, query, conditions, branch, vector):
                 if branch == "lexical":
-                    entered.wait(2)
+                    if not entered.wait(2):
+                        raise AssertionError("embedding never started")
                     raise error
                 raise AssertionError("cancelled vector arm called the index")
 
@@ -280,6 +281,39 @@ class PipelineTests(unittest.TestCase):
         self.assertNotEqual(caller, calls[0][2])
         self.assertEqual(("vector", "水質", calls[0][2]), calls[2])
 
+    def test_empty_vector_branch_with_eligible_hits_is_degraded(self):
+        class Client:
+            def embed(self, queries):
+                return [[1.0] * 768 for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                return [(query, 1.0)] if branch == "lexical" else []
+
+        with self.assertLogs(pipeline.LOGGER, "WARNING"):
+            rows, _, fallback = retrieve_with_embedding(
+                Client(), ["water"], {}, 1
+            )
+        self.assertTrue(fallback)
+        self.assertEqual(["water"], [row.id for row in rows])
+
+    def test_empty_filtered_results_and_partial_vector_hits_are_normal(self):
+        class Client:
+            def embed(self, queries):
+                return [[1.0] * 768 for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                if conditions or (branch == "vector" and query == "water"):
+                    return []
+                return [(query, 1.0)]
+
+        for filters in ({"formats": ["CSV"]}, {}):
+            rows, found, fallback = retrieve_with_embedding(
+                Client(), ["water", "水"], filters, 2
+            )
+            self.assertFalse(fallback)
+            self.assertEqual([] if filters else ["水"], found["vector"])
+            self.assertEqual(bool(rows), not filters)
+
     def test_vector_failure_keeps_keyword_hits_and_records_warning(self):
         class Client:
             def embed(self, queries):
@@ -328,7 +362,7 @@ class PipelineTests(unittest.TestCase):
                 self.check_vector_timeout(slow_branch)
 
     def check_vector_timeout(self, slow_branch):
-        entered, release = Event(), Event()
+        entered, release, escaped = Event(), Event(), Event()
         slots = BoundedSemaphore(1)
         calls = []
 
@@ -337,14 +371,18 @@ class PipelineTests(unittest.TestCase):
                 calls.append("embed")
                 if slow_branch == "embed":
                     entered.set()
-                    release.wait(3)
+                    if not release.wait(3):
+                        escaped.set()
                 return [[1.0] for _ in queries]
 
             def retrieve(self, query, conditions, branch, vector):
                 calls.append(branch)
                 if branch == "vector":
                     entered.set()
-                    release.wait(3)
+                    if not release.wait(3):
+                        escaped.set()
+                elif not entered.wait(2):
+                    raise AssertionError("vector work never started")
                 return [(branch, 1.0)]
 
         with (
@@ -369,6 +407,7 @@ class PipelineTests(unittest.TestCase):
                 release.set()
             self.assertTrue(slots.acquire(timeout=2))
             slots.release()
+        self.assertFalse(escaped.is_set())
         expected = ["embed", "lexical", "lexical"]
         if slow_branch == "vector":
             expected.append("vector")

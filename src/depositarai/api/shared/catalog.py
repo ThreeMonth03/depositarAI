@@ -23,6 +23,7 @@ from depositarai.catalog.presentation import public_key
 from .config import Settings
 
 _bundle_lock = threading.Lock()
+_file_lock = threading.Lock()
 _withdrawal_lock = threading.Lock()
 _public_key_lock = threading.Lock()
 _cached = {}
@@ -68,8 +69,14 @@ def catalog_display_metadata(path: Path, manifest_sha256: str):
     return _bound_bundle(path, manifest_sha256).display
 
 
-@lru_cache(maxsize=1)
 def file_texts(path: Path, manifest_sha256: str):
+    """Share the verified file texts even on concurrent first reads."""
+    with _file_lock:
+        return _file_texts(path, manifest_sha256)
+
+
+@lru_cache(maxsize=1)
+def _file_texts(path: Path, manifest_sha256: str):
     """Read what the refresh found in the files of each dataset.
 
     The first question about a file pays for it. It takes about 70 MiB.
@@ -138,7 +145,8 @@ def clear():
     """Forget the verified copy; tests use this between fixture catalogs."""
     with _bundle_lock:
         _cached.clear()
-    file_texts.cache_clear()
+    with _file_lock:
+        _file_texts.cache_clear()
     with _public_key_lock:
         _public_keys.cache_clear()
     with _withdrawal_lock:

@@ -9,7 +9,6 @@ import unittest
 import zlib
 from contextlib import nullcontext
 from dataclasses import replace
-from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -48,7 +47,6 @@ from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
-from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions, sessions
 from depositarai.website_backend.app import _observe_website_turn, create_app
 from depositarai.website_backend.public_models import PublicSearch
@@ -152,7 +150,7 @@ def full_search_reply():
             "revision": "b" * 40,
             "plan": SEARCH_PLAN,
             "comparison_visible_count": 1,
-            "retrieval_text": {"query": "氣候"},
+            "retrieval_text": {"query": "氣候", "search_words": "rain"},
             "ranking_query": "climate",
             "log_without_question": True,
             "notices": ["Example notice"],
@@ -209,68 +207,7 @@ def previous_turn():
 
 
 class SessionSchemaTests(unittest.TestCase):
-    def test_wire_field_changes_require_a_contract_version(self):
-        models = (TurnRequest, ConditionEditRequest, TurnResponse)
-        fields = {}
-        for model in models:
-            schema = model.model_json_schema()
-            definitions = {**schema.get("$defs", {}), model.__name__: schema}
-            fields[model.__name__] = {
-                name: sorted(definition["properties"])
-                for name, definition in definitions.items()
-                if "properties" in definition
-            }
-        fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
-        self.assertEqual(
-            (
-                37,
-                "3fc9e68b00f61e2dc934909e2456fc63"
-                "409eb92efc25186521daa5e21d3b769a",
-            ),
-            (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
-            "Add an entry to CHANGES in transport/version.py. Review the "
-            "changed fields and the rollback, then update this pair. A field "
-            "that goes or changes its meaning stays for one more release, "
-            "because open pages still read it.",
-        )
-
-    def test_turn_fields_match_the_two_previous_contracts(self):
-        for version in ("35", "36"):
-            headers = {TURN_CONTRACT_HEADER: version}
-            reply = full_search_reply()
-            data = reply.model_dump()
-            data["retrieval_text"]["search_words"] = "rain"
-            result = _turn_response_data(reply, data, headers)
-            search = result["search"]
-            self.assertNotIn("search_words", result["retrieval_text"])
-            self.assertNotIn("more_relevant", search)
-            self.assertNotIn("snippet_truncated", search["cards"][0])
-            # The first website with contract 35 knew none of these fields.
-            card = search["cards"][0]
-            for field, fields in (
-                ("citation", card),
-                ("filter_suggestions", search),
-                ("csv_layout", card["resource_context"][0]),
-            ):
-                self.assertEqual(field in fields, version == "36", field)
-            for status, reason in (
-                ("ok", "catalog_metadata"),
-                ("clarification_required", "missing_topic"),
-            ):
-                count = TurnResponse(
-                    status=status,
-                    reason="catalog_count",
-                    message="Text",
-                    state=SearchState(),
-                    revision="b" * 40,
-                )
-                adapted = _turn_response_data(
-                    count, count.model_dump(), headers
-                )
-                self.assertEqual(adapted["reason"], reason)
-                self.assertEqual(adapted["message"], count.message)
-
-    def test_suggestions_cross_only_the_new_contract(self):
+    def test_public_suggestions_and_invalid_counts(self):
         group = {"formats": {"include": ["CSV"]}}
         suggestion = {"group": "formats_include", "count": 6}
         reply = TurnResponse.model_validate(
@@ -289,13 +226,7 @@ class SessionSchemaTests(unittest.TestCase):
                 },
             }
         )
-        headers = {TURN_CONTRACT_HEADER: "34"}
-        old = _turn_response_data(reply, reply.model_dump(), headers)
-        self.assertNotIn("filter_suggestions", old["search"])
-        headers[TURN_CONTRACT_HEADER] = str(CONVERSATION_CONTRACT_VERSION)
-        search = _turn_response_data(reply, reply.model_dump(), headers)[
-            "search"
-        ]
+        search = reply.model_dump()["search"]
         public = PublicSearch.model_validate(search).model_dump()
         self.assertEqual([suggestion], public["filter_suggestions"])
         for invalid in (
@@ -311,24 +242,6 @@ class SessionSchemaTests(unittest.TestCase):
                         "search": {**search, "filter_suggestions": invalid},
                     }
                 )
-
-    def test_csv_fields_follow_the_turn_contract(self):
-        reply = full_search_reply()
-        context = reply.model_dump()["search"]["cards"][0]["resource_context"][
-            0
-        ]
-        data = _turn_response_data(
-            reply,
-            reply.model_dump(),
-            {TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION)},
-        )
-        public = PublicSearch.model_validate(data["search"]).model_dump()
-        self.assertEqual(public["cards"][0]["resource_context"][0], context)
-        search = previous_turn()["result"]["search"]
-        old = search["cards"][0]["resource_context"][0]
-        self.assertNotIn("csv_layout", old)
-        self.assertNotIn("one_row", old)
-        self.assertEqual(old["columns"], context["columns"])
 
     def test_the_size_limit_counts_bytes(self):
         session = Session(1, message="水" * 512)
@@ -434,6 +347,57 @@ class SessionSchemaTests(unittest.TestCase):
             query="What is it?", state=session.state, **session.previous_turn()
         )
         self.assertNotIn("earlier_topics", turn.model_dump())
+
+    def test_long_topics_with_the_same_prefix_stay_distinct(self):
+        from depositarai.api.conversation.turn.ask import read_list
+
+        session = Session(1)
+        prefix = "water " * 22
+        for topic in (prefix + "Taipei", prefix + "Tainan", "rain"):
+            session.advance_turn()
+            session.state = SearchState(topic=topic)
+            session.remember_search()
+        topics = session.previous_turn()["earlier_topics"]
+        reply = json.dumps({"list": topics[1], "words": "Taipei"})
+        number = read_list(reply, "Taipei", "rain", topics)
+        self.assertEqual(1, session.earlier_searches()[number - 1].version)
+        self.assertIn("Taipei", topics[1])
+
+    def test_tied_labels_cannot_replace_another_topic_or_the_page(self):
+        prefix = "水" * 128
+        suffix = "河" * 64
+        unique = "rain" * 40
+        session = Session(1)
+        for topic in (unique, prefix + "甲" + suffix, prefix + "乙" + suffix):
+            session.advance_turn()
+            session.state = SearchState(topic=topic)
+            session.remember_search()
+        for page in (prefix, "水" * 61 + "..." + suffix):
+            session.state = SearchState(topic=page)
+            labels = session.previous_turn()["earlier_topics"]
+            self.assertEqual(3, len(set(labels)))
+            self.assertNotIn(page, labels)
+            self.assertEqual(unique[:128], labels[-1])
+            self.assertTrue(all(len(label) <= 128 for label in labels))
+
+        session.advance_turn()
+        session.state = SearchState(topic="all datasets")
+        session.remember_search()
+        session.state = SearchState(browse=True)
+        labels = session.previous_turn()["earlier_topics"]
+        self.assertNotIn("all datasets", labels)
+
+    def test_a_version_prefix_can_also_be_a_saved_label(self):
+        session = Session(0)
+        prefix = "水" * 128
+        suffix = "河" * 64
+        for topic in (prefix + "甲" + suffix, prefix + "乙" + suffix):
+            session.advance_turn()
+            session.state = SearchState(topic=topic)
+            session.remember_search()
+        session.state = SearchState(topic=("1. " + prefix)[:128])
+        labels = session.previous_turn()["earlier_topics"]
+        self.assertEqual(labels[1], (".1. " + prefix)[:128])
 
     def test_memory_and_redis_keep_their_own_owner_formats(self):
         session = Session(0, owner="guest:" + "a" * 64)
@@ -1503,6 +1467,30 @@ class SharedSessionsTests(SharedSessionsFixture):
         )
         await self.store_a.clear(token, None, bool)
         self.assertIsNone(await self.store_b.redis.get(key))
+
+    async def test_distress_is_read_once_across_workers_without_a_commit(self):
+        self.upstream_a.status, self.upstream_a.reason = "rejected", "distress"
+        self.upstream_a.log_without_question = True
+        for protected in (False, True):
+            token = await self.start(self.a)
+            key = self.store_a._key(token)
+            before = await self.store_a.redis.get(key)
+            reply = await self.turn(
+                self.a, token, 0, attempt="a" * 32, protected=protected
+            )
+            self.assertEqual(200, reply.status_code)
+            self.assertEqual(before, await self.store_b.redis.get(key))
+            self.assertEqual(
+                204,
+                (await self.reconcile(token, attempt="b" * 32)).status_code,
+            )
+            reads = await asyncio.gather(
+                self.reconcile(token), self.reconcile(token)
+            )
+            self.assertEqual([200, 204], sorted(r.status_code for r in reads))
+            saved = next(r for r in reads if r.status_code == 200)
+            self.assertEqual(reply.json(), saved.json())
+            self.assertNotIn("interaction", saved.json())
 
     async def test_failed_attempts_are_fenced_across_bffs(self):
         token = await self.start(self.a)

@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
@@ -113,6 +114,50 @@ class SharedHTTPTransportTests(unittest.TestCase):
         self.assertEqual(
             response.fp.raw._sock.settimeout.call_args_list,
             [mock.call(3), mock.call(2)],
+        )
+
+    def test_a_short_body_is_rejected_even_when_json_is_complete(self):
+        response = self.response(b"{}")
+        response.headers["Content-Length"] = "9"
+        with self.assertRaises(OSError):
+            self.transport(response).send(
+                self.request, timeout=1, max_bytes=64
+            )
+        response.close.assert_called_once()
+
+    def test_length_counts_bytes_except_for_bodyless_responses(self):
+        for method, status, body, length in (
+            ("GET", 200, "水".encode(), "003"),
+            ("HEAD", 200, b"", "9"),
+            ("GET", 204, b"", "9"),
+            ("GET", 304, b"", "9"),
+        ):
+            with self.subTest(method=method, status=status):
+                response = self.response(body)
+                response.code = status
+                response.headers["content-length"] = length
+                request = HTTPRequest(method, self.request.url, ())
+                result = self.transport(response).send(
+                    request, timeout=1, max_bytes=64
+                )
+                self.assertEqual(body, result.body)
+
+    def test_only_http_whitespace_may_surround_one_length(self):
+        response = self.response()
+        response.headers["Content-Length"] = " \t002\t "
+        reply = self.transport(response).send(
+            self.request, timeout=1, max_bytes=64
+        )
+        self.assertEqual(b"{}", reply.body)
+        for value in ("\n2", "2\u00a0", "0 2", "2,2"):
+            headers = (("Content-Length", value),)
+            self.assertFalse(
+                http.HTTPResponse(200, headers, b"{}", "").length_matches()
+            )
+        self.assertFalse(
+            http.HTTPResponse(
+                200, reply.headers * 2, b"{}", ""
+            ).length_matches()
         )
 
     def test_at_the_limit_the_next_byte_decides(self):
@@ -458,16 +503,24 @@ class SecureConnectionTests(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ, trust))
         deadline = CallDeadline(30)
 
-        def connected(connection):
-            deadline.bind_socket(connection)
-            threading.Timer(0.2, deadline.cancel).start()
+        read = HTTPResponse.read1
+        reading = threading.Event()
+        timer = threading.Timer(0.2, deadline.cancel)
+
+        def read_body(response, size):
+            if not reading.is_set():
+                reading.set()
+                timer.start()
+            return read(response, size)
+
+        self.enterContext(mock.patch.object(HTTPResponse, "read1", read_body))
 
         # Each byte arrives in time, but all of them take longer than the
         # timeout. Python reports the end only if the read had begun. The
         # caller checks its deadline after each reply, so it never uses a
         # part of one.
         try:
-            reply = UrllibTransport(on_connect=connected).send(
+            reply = UrllibTransport(on_connect=deadline.bind_socket).send(
                 self.request, timeout=30, max_bytes=1024
             )
         except TimeoutError:
@@ -476,6 +529,12 @@ class SecureConnectionTests(unittest.TestCase):
             pass
         else:
             self.assertLess(len(reply.body), 1000)
+        finally:
+            if reading.is_set():
+                timer.join(1)
+        self.assertFalse(timer.is_alive())
+        self.assertTrue(reading.is_set())
+        self.assertTrue(deadline.stopped.is_set())
         self.assertFalse(self.sent.is_set())
 
     def test_an_unknown_certificate_is_refused_before_any_request(self):

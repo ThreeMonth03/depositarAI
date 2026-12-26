@@ -1,6 +1,6 @@
-"""Print the first commands under a heading of the installation page.
+"""Print the first commands, or another block, under a heading.
 
-  python -m tests.deployment.k3s.install.page HEADING [PAGE]
+  python -m tests.deployment.k3s.install.page HEADING [PAGE [BLOCK]]
 
 The hosted installation runs only these, as a reader would.
 """
@@ -10,8 +10,8 @@ import sys
 from tests.support.handbook import commands_under
 
 
-def main(heading, page="install.md"):
-    print(commands_under(page, heading), end="")
+def main(heading, page="install.md", block="1"):
+    print(commands_under(page, heading, block=int(block)), end="")
 
 
 if __name__ == "__main__":

@@ -323,7 +323,11 @@ class OwnerSessionTests(unittest.TestCase):
         )
         self.assertEqual({first, third}, store.items.keys())
         self.assertNotIn(second, store.items)
-        self.assertIsNotNone(store.create(BOB))
+        other = store.create(BOB)
+        self.assertEqual({first, third, other}, store.items.keys())
+        self.assertEqual(BOB, store.get(other, BOB).owner)
+        self.assertTrue(store.get(first, ALICE).busy)
+        self.assertTrue(store.get(third, ALICE).busy)
 
     def test_a_new_session_never_ends_a_recorded_search(self):
         store = Sessions(clock=iter(range(100)).__next__)
@@ -339,17 +343,20 @@ class OwnerSessionTests(unittest.TestCase):
 
     def test_a_refused_session_leaves_the_earlier_ones(self):
         here, elsewhere = "203.0.113.0/24", "198.51.100.0/24"
-        store = Sessions(network_capacity=2)
-        own = [store.create(ALICE, network=here) for _ in range(2)]
-        for owner in (BOB, "guest:" + "c" * 64):
+        store = Sessions(network_capacity=2, clock=iter(range(100)).__next__)
+        first, second = [store.create(ALICE, network=here) for _ in range(2)]
+        others = {
             store.create(owner, network=elsewhere)
+            for owner in (BOB, "guest:" + "c" * 64)
+        }
         with self.assertRaises(SessionError) as caught:
             store.create(ALICE, network=elsewhere)
         self.assertEqual("session_capacity", caught.exception.code)
-        self.assertLessEqual({*own}, store.items.keys())
+        self.assertEqual({first, second} | others, store.items.keys())
         # In a full network, the ended session makes the room for the new one.
-        self.assertIsNotNone(store.create(ALICE, network=here))
-        self.assertEqual(4, len(store.items))
+        replacement = store.create(ALICE, network=here)
+        self.assertEqual({second, replacement} | others, store.items.keys())
+        self.assertEqual(ALICE, store.get(replacement, ALICE).owner)
 
     def test_expiry_releases_capacity_and_keeps_absolute_ttl(self):
         now = [0]
@@ -370,10 +377,13 @@ class OwnerSessionTests(unittest.TestCase):
             store.create("guest:" + "c" * 64, network="203.0.113.0/24")
         self.assertEqual(caught.exception.code, "session_capacity")
         # Another network, or a session without a capped network, still fits.
-        self.assertIsNotNone(
-            store.create("guest:" + "c" * 64, network="198.51.100.0/24")
-        )
-        self.assertIsNotNone(store.create("guest:" + "e" * 64))
+        owner = "guest:" + "c" * 64
+        other = store.create(owner, network="198.51.100.0/24")
+        self.assertIsNotNone(store.get(other, owner).network)
+        uncapped = "guest:" + "e" * 64
+        token = store.create(uncapped)
+        self.assertIsNone(store.get(token, uncapped).network)
+        self.assertEqual(4, len(store.items))
         # The store keeps only an opaque key of the network.
         self.assertNotIn(
             "203.0.113.0/24",

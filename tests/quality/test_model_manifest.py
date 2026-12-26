@@ -124,10 +124,12 @@ def test_k3s_serving_profile(records, workloads):
 
 
 def test_checked_in_k3s_embedding_values(records, workloads):
+    checked = set()
     for directory in (K3S, K3S_FIXTURES):
         for path in sorted(directory.rglob("values*.yaml")):
             values = _read_yaml(path)
             if values.get("identity", {}).get("embeddingManifest"):
+                checked.add(path)
                 _check_profile(
                     [
                         _chart_embedding(
@@ -136,6 +138,7 @@ def test_checked_in_k3s_embedding_values(records, workloads):
                     ],
                     records,
                 )
+    assert K3S_FIXTURES / "values.yaml" in checked
 
 
 def test_k3s_model_workloads_use_local_artifacts(workloads):

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
+import { pressEnter } from "./ask";
 
 export const toolbar = (page: Page) =>
   page.getByRole("group", { name: "調整搜尋條件" });
@@ -13,6 +14,7 @@ export const filterToggle = (page: Page) =>
 const moreToggle = (page: Page) => byName(page, "更多");
 
 export async function revealFilters(page: Page) {
+  await expect(toolbar(page)).toBeVisible();
   for (const toggle of [filterToggle(page), moreToggle(page)])
     if (
       (await toggle.isVisible()) &&
@@ -24,7 +26,7 @@ export async function revealFilters(page: Page) {
 /** Open the list of a condition, which can be behind another button. */
 export async function openList(page: Page, name: string) {
   await revealFilters(page);
-  await byName(page, name).press("Enter");
+  await pressEnter(byName(page, name));
 }
 
 export async function turn(

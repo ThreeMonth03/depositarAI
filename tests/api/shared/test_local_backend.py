@@ -7,6 +7,8 @@ import importlib
 import importlib.util
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -113,29 +115,22 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_deadline_returns_without_blocking_the_event_loop(self):
         release, finished = threading.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        heartbeat = asyncio.Event()
 
         def adapter(_operation, _payload):
+            loop.call_soon_threadsafe(heartbeat.set)
             release.wait(20)
             finished.set()
             return {"late": True}
 
-        ticks = 0
-
-        async def ticker():
-            nonlocal ticks
-            for _ in range(5):
-                ticks += 1
-                await asyncio.sleep(0.01)
-
         try:
             with self.assertRaises(BackendTimeout):
-                await asyncio.gather(
-                    StubBackend(adapter).call("scope", {}, 0.1), ticker()
-                )
+                await StubBackend(adapter).call("scope", {}, 0.1)
+            await asyncio.wait_for(heartbeat.wait(), 0.1)
             self.assertFalse(finished.is_set())
         finally:
             release.set()
-        self.assertEqual(5, ticks)
 
     def test_retrieval_can_return_the_full_candidate_pool(self):
         reply = report("rain", count=MAX_RETRIEVED)
@@ -336,17 +331,90 @@ class SealedBundleTests(unittest.TestCase):
             self.assertIs(loaded, catalog.sealed_bundle(self.settings()))
         self.assertEqual(2, load.call_count)
 
+    def test_a_cached_bundle_is_available_during_the_first_file_read(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def read(*_args):
+            entered.set()
+            release.wait()
+            return []
+
+        with (
+            patch.object(catalog.CatalogBundle, "load") as load,
+            patch.object(catalog, "verified_rows", side_effect=read),
+            ThreadPoolExecutor(max_workers=1) as worker,
+        ):
+            settings = self.settings()
+            bundle = catalog.sealed_bundle(settings)
+            pending = worker.submit(
+                catalog.file_texts,
+                settings.bundle_path,
+                settings.manifest_sha256,
+            )
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertTrue(catalog._bundle_lock.acquire(blocking=False))
+                catalog._bundle_lock.release()
+                self.assertIs(bundle, catalog.sealed_bundle(settings))
+            finally:
+                release.set()
+            pending.result()
+            load.assert_called_once()
+
+    def test_concurrent_first_file_questions_share_one_read(self):
+        first_read = threading.Event()
+        second_arrived = threading.Event()
+        lock = threading.Lock()
+
+        def acquire():
+            if lock.locked():
+                second_arrived.set()
+            return lock.acquire()
+
+        def read(*_args):
+            if first_read.is_set():
+                second_arrived.set()
+            first_read.set()
+            self.assertTrue(second_arrived.wait(5))
+            return []
+
+        with (
+            patch.object(catalog, "_file_lock") as observed,
+            patch.object(catalog, "verified_rows", side_effect=read) as load,
+            ThreadPoolExecutor(max_workers=2) as workers,
+        ):
+            observed.__enter__.side_effect = acquire
+            observed.__exit__.side_effect = lambda *_: lock.release()
+            first = workers.submit(catalog.file_texts, Path("a"), "a" * 64)
+            self.assertTrue(first_read.wait(5))
+            other = workers.submit(catalog.file_texts, Path("a"), "a" * 64)
+            self.assertIs(first.result(), other.result())
+            load.assert_called_once()
+
     def test_concurrent_first_callers_share_one_load(self):
         gate, loaded = threading.Event(), SimpleNamespace(documents=())
 
+        lock = threading.Lock()
+        contended = threading.Event()
+
+        def acquire():
+            if lock.locked():
+                contended.set()
+            return lock.acquire()
+
         def slow(*_args, **_kwargs):
-            gate.wait(5)
+            self.assertTrue(gate.wait(5))
             return loaded
 
         results = []
-        with patch.object(
-            catalog.CatalogBundle, "load", side_effect=slow
-        ) as load:
+        with (
+            patch.object(catalog, "_bundle_lock") as observed,
+            patch.object(
+                catalog.CatalogBundle, "load", side_effect=slow
+            ) as load,
+        ):
+            observed.__enter__.side_effect = acquire
+            observed.__exit__.side_effect = lambda *_: lock.release()
             threads = [
                 threading.Thread(
                     target=lambda: results.append(
@@ -357,9 +425,13 @@ class SealedBundleTests(unittest.TestCase):
             ]
             for thread in threads:
                 thread.start()
-            gate.set()
-            for thread in threads:
-                thread.join(5)
+            try:
+                self.assertTrue(contended.wait(5))
+            finally:
+                gate.set()
+                for thread in threads:
+                    thread.join(5)
+                    self.assertFalse(thread.is_alive())
         self.assertEqual([loaded] * 4, results)
         load.assert_called_once()
 

@@ -70,6 +70,26 @@ class HTTPResponse:
     body: bytes
     url: str
 
+    def length_matches(self) -> bool:
+        """Check a declared body length in bytes, including on early EOF."""
+        lengths = [
+            value
+            for key, value in self.headers
+            if key.lower() == "content-length"
+        ]
+        if not lengths:
+            return True
+        if len(lengths) != 1:
+            return False
+        length = lengths[0].strip(" \t")
+        if not re.fullmatch("[0-9]+", length):
+            return False
+        return (length.lstrip("0") or "0") == str(len(self.body))
+
+
+class ResponseLengthError(OSError):
+    """The response body conflicts with its declared length."""
+
 
 class HTTPTransport(Protocol):
     def send(
@@ -205,8 +225,6 @@ class UrllibTransport:
             # Python 3.13 clears ``HTTPResponse.fp`` immediately when a
             # small Content-Length-delimited body is consumed by read1().
             # That is a normal EOF, not a loss of deadline enforcement.
-            # A prematurely short declared body is still rejected later by
-            # the exact Content-Length check in _OllamaAdapter._send().
             is_closed = getattr(read_response, "isclosed", None)
             if callable(is_closed) and is_closed():
                 break
@@ -243,7 +261,7 @@ class UrllibTransport:
             body = self._read_bounded_body(
                 response, deadline=deadline, max_bytes=max_bytes
             )
-            return HTTPResponse(
+            reply = HTTPResponse(
                 status=int(response.code),
                 headers=tuple(
                     (str(name), str(value))
@@ -252,8 +270,16 @@ class UrllibTransport:
                 body=body,
                 url=str(response.geturl()),
             )
+            if (
+                request.method != "HEAD"
+                and reply.status not in {204, 304}
+                and not reply.length_matches()
+            ):
+                raise ResponseLengthError("inconsistent response length")
         except socket.timeout:
             raise TimeoutError("Ollama transport deadline expired") from None
+        else:
+            return reply
         finally:
             try:  # noqa: SIM105
                 response.close()

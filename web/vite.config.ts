@@ -6,17 +6,17 @@ export default defineConfig({
     react(),
     {
       // Build the start script as a file of its own and load it first.
-      name: "page-start",
+      name: "startup-recovery",
       apply: "build",
       buildStart() {
-        const id = "src/page-start.ts";
-        this.emitFile({ type: "chunk", id, name: "page-start" });
+        const id = "src/startup-recovery.ts";
+        this.emitFile({ type: "chunk", id, name: "startup-recovery" });
       },
       transformIndexHtml: {
         order: "post",
         handler(_html, { bundle = {} }) {
           return Object.values(bundle)
-            .filter(({ name }) => name === "page-start")
+            .filter(({ name }) => name === "startup-recovery")
             .map(({ fileName }) => ({
               tag: "script",
               attrs: { src: `/${fileName}` },

@@ -289,12 +289,7 @@ def _elsewhere(request: HTTPRequest):
 def _terminal(role: str, request: HTTPRequest, response: HTTPResponse):
     if response.url != request.url:
         return False
-    lengths = [
-        value
-        for key, value in response.headers
-        if key.lower() == "content-length"
-    ]
-    if lengths and lengths != [str(len(response.body))]:
+    if not response.length_matches():
         return False
     try:
         value = strict_json(response.body)

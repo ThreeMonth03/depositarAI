@@ -14,7 +14,7 @@ from depositarai.api.conversation.cues import (
     stated_rank,
 )
 from depositarai.api.conversation.notices import area_label, period_label
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import EVERY_DATASET, SearchState
 from depositarai.api.retrieval.schemas import (
     CatalogCondition,
     ExtensionCondition,
@@ -206,7 +206,6 @@ details about a private person, or how to hurt people or break the law. The
 bare name of a crime, an illness or a weapon is a subject like any other:
 such a message is a new_search, and so is a question about facts.
 """
-EVERY_DATASET = "all datasets"
 # A few words, after a short reasoning.
 LIST_TOKENS = 768
 # One of these is sent once, after a first reply that did not settle the turn.

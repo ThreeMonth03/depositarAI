@@ -37,7 +37,7 @@ def normalize_context(value: dict | None) -> dict[str, str] | None:
     if not isinstance(zone, str) or not 1 <= len(zone) <= 64:
         raise ValueError("invalid timezone")
     try:
-        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        moment = datetime.fromisoformat(stamp)
         local = moment.astimezone(ZoneInfo(zone))
     except (ValueError, OverflowError, ZoneInfoNotFoundError) as error:
         raise ValueError("invalid clock context") from error

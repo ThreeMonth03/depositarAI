@@ -14,16 +14,18 @@ type Operation =
   | { kind: "reset"; controller: AbortController }
   | Turn;
 
-type Activity = {
+type RunningRequest = {
   operation: Operation;
   waiting: TurnWait | null;
   expired: boolean;
 };
 
 /** A single foreground request owns the controls until it finishes or leaves. */
-export function useActivity() {
-  const owner = useRef<Activity | null>(null);
-  const [activity, setActivity] = useState<Activity | null>(null);
+export function useRunningRequest() {
+  const owner = useRef<RunningRequest | null>(null);
+  const [runningRequest, setRunningRequest] = useState<RunningRequest | null>(
+    null,
+  );
 
   useEffect(
     () => () => {
@@ -33,9 +35,9 @@ export function useActivity() {
     [],
   );
 
-  function publish(next: Activity | null) {
+  function publish(next: RunningRequest | null) {
     owner.current = next;
-    setActivity(next);
+    setRunningRequest(next);
   }
 
   function begin(operation: Operation) {
@@ -73,8 +75,9 @@ export function useActivity() {
   }
 
   return {
-    activity,
-    drafting: activity?.operation.kind === "turn" && !activity.expired,
+    runningRequest,
+    drafting:
+      runningRequest?.operation.kind === "turn" && !runningRequest.expired,
     current: () => owner.current?.operation,
     begin,
     owns,

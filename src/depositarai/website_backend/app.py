@@ -82,7 +82,7 @@ from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
 from .turn import WebsiteResponse, queue_overview, send_turn_and_update_session
-from .upstream import Upstream
+from .upstream import Upstream, turn_budget
 from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
 
 
@@ -187,6 +187,27 @@ def _record_turn(
             judged=not upstream_result.log_without_question,
         )
     if session.version == payload.version:
+        if attempt is not None and result["reason"] == "distress":
+            # The reply is fixed. Keep neither the question nor the state,
+            # which the reader can take from the unchanged conversation.
+            fields = (
+                "status",
+                "reason",
+                "message",
+                "notice_details",
+                "search_anyway",
+                "timing_ms",
+                "notices",
+                "search",
+            )
+            session.help_reply = (
+                attempt[1],
+                SavedReply(
+                    revision=revision,
+                    result={k: result[k] for k in fields if k in result},
+                    context_used=response.data["context_used"],
+                ),
+            )
         add_turn_metadata(
             response, session, sessions, revision, operator=operator
         )
@@ -251,18 +272,22 @@ async def _turn(
     network = request.scope["state"]["access"].network
     try:
         async with slots.claim(public=network is not None):
-            async with sessions.turn(
-                session_token(request),
-                payload.version,
-                request.scope["state"]["owner"],
-                attempt=attempt[1] if attempt is not None else None,
-                protect_attempt=attempt is not None and attempt[2],
-            ) as session:
+            async with (
+                turn_budget(),
+                sessions.turn(
+                    session_token(request),
+                    payload.version,
+                    request.scope["state"]["owner"],
+                    attempt=attempt[1] if attempt is not None else None,
+                    protect_attempt=attempt is not None and attempt[2],
+                ) as session,
+            ):
                 event.session_id = sessions.event_session_id(session)
                 turn = upstream_turn(payload, session, sessions, context)
                 event.scope_override = getattr(turn, "scope_override", False)
                 # The API chooses the kind of answer. Bracket recoverable
                 # questions with the catalog and withdrawal identities.
+                # The turn uses the first reply for its contract too.
                 before = (
                     await upstream.catalog_snapshot()
                     if attempt and isinstance(payload, UserTurn)

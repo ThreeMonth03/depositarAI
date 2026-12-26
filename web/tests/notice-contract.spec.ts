@@ -47,6 +47,32 @@ function replyHasCode(result: PublicTurnResult, code: string) {
   ].some((value) => value && "code" in value && value.code === code);
 }
 
+for (const direct of [false, true]) {
+  test(`no file to open for an empty value search (direct: ${String(direct)})`, async ({
+    page,
+  }) => {
+    await fixture(page, async (route) => {
+      const result = results({
+        cards: [],
+        applied_conditions: null,
+        relevant_count: null,
+      });
+      result.notices = [{ code: "value_not_answered", params: {} }];
+      if (direct)
+        result.followup_notice = {
+          code: "direct_value_unavailable",
+          params: {},
+        };
+      await answer(route, result);
+    });
+    await page.goto("/?lang=en");
+    await submit(page, "How warm was the river yesterday?");
+    await expect(page.getByText(copy.direct_value_unavailable)).toBeVisible();
+    await expect(page.getByText(copy.direct_value_unavailable)).toHaveCount(1);
+    await expect(page.getByText("Open a dataset to check")).toHaveCount(0);
+  });
+}
+
 test("the place buttons name the options once in the page language", async ({
   page,
 }) => {
@@ -77,13 +103,14 @@ test("the place buttons name the options once in the page language", async ({
 });
 
 async function submit(page: Page, query: string): Promise<Response> {
+  const input = page.getByRole("textbox");
+  await input.fill(query);
+  await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
   const pending = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/turn") &&
       response.request().method() === "POST",
   );
-  const input = page.getByRole("textbox");
-  await input.fill(query);
   await input.press("Enter");
   return pending;
 }
@@ -113,8 +140,13 @@ for (const [code, expected] of Object.entries(copy)) {
     const disclosure = page
       .getByText("About these results", { exact: true })
       .last();
-    if (!(await notice.isVisible()) && (await disclosure.isVisible()))
-      await disclosure.click();
+    await expect
+      .poll(
+        async () =>
+          (await notice.isVisible()) || (await disclosure.isVisible()),
+      )
+      .toBe(true);
+    if (!(await notice.isVisible())) await disclosure.click();
     await expect(notice).toBeVisible();
     await expect(notice).not.toHaveText(EAST_ASIAN);
     await expect(page.getByText("測試備用文字", { exact: true })).toHaveCount(

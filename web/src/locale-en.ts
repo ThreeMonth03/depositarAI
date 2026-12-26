@@ -141,6 +141,10 @@ const en = (site: string, siteTitle: string): Messages => ({
     incomplete: (fields) => `Missing information: ${fields}.`,
     allSame: "All displayed values match.",
     period: "Time coverage",
+    commonYears: "Years with data in every dataset",
+    noCommonYear: "No year in common",
+    missingPeriod: (names) => `No confirmed period for ${names}`,
+    rowMeaning: "What one row means",
     invalidDate: "Update date couldn’t be read",
     noCsv: "No CSV listed",
     shared: "Column names shared with other datasets",
@@ -181,6 +185,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   citeDataset: (title: string) => `Cite ${title}`,
   citationFailed: "Couldn’t download the citation. Try again.",
   download: "Download",
+  resultsExpiring:
+    "This search expires within two minutes. Its results and filters will then disappear.",
   copyLink: "Copy link",
   copyCurrent: "Copy current search",
   copyDraft: "Copy this link",
@@ -446,6 +452,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
   noResults: "No results found. Try a different search.",
+  noKeywordResults:
+    "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
   identityChanged: "Your browser’s access was renewed. Start a new search.",
   resetUnconfirmed:
     "We couldn’t confirm the new search. Try again. You can still see this conversation for now.",
@@ -454,8 +462,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   traceWithdrawalUnconfirmed:
     "We couldn’t confirm that sharing stopped. Try again before searching.",
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
-  stoppedSent:
-    "Stopped waiting. Your question may have reached the server. Start a new search before sending it again.",
+  stoppedSent: "Stopped waiting. Your question may have reached the server.",
+  checkReply: "Check for results",
+  stoppedEditFailed: "This search was stopped before it had results.",
+  stoppedFailed:
+    "This search was stopped before it had results. You can send your question again.",
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
@@ -635,19 +646,12 @@ const en = (site: string, siteTitle: string): Messages => ({
     turnResultMissing: "The results are no longer here. Please search again.",
     siteDescription: `Search ${site} datasets.`,
     linkCopied: "Link copied. It contains the words you searched for.",
-    examples: [{ label: "Water quality", query: "water quality" }],
+    examples: ["water quality"],
   },
   searchExamples: [
-    {
-      label: "Northern Taiwan soil temperature (CSV)",
-      query: "Find soil temperature in northern Taiwan, 2022, CSV only.",
-    },
-    {
-      label: "Taipei river water quality (CSV)",
-      query:
-        "Find Taipei City river water quality monitoring data for 2024, CSV only.",
-    },
-    { label: "Typhoon tracks", query: "Find typhoon track data" },
+    "Typhoon tracks",
+    "River water quality in Taipei City, 2024, CSV only",
+    "How many datasets are about water quality?",
   ],
   newSearch: "+ New search",
   explorePrefix: "Explore ",

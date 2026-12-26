@@ -1,18 +1,23 @@
 import { useState } from "react";
 
-import { columnPreview, firstNames, importExamples, rowMeaning } from "./csv";
+import {
+  columnPreview,
+  firstNames,
+  importExamples,
+  rowMeaning,
+} from "./csv-preview-text";
 import type { CsvResourceContext } from "./generated/public-types";
 import { useMessages } from "./locale";
 
 function Example({ language, code }: { language: string; code: string }) {
   const m = useMessages();
-  const [message, setMessage] = useState("");
+  const [outcome, setOutcome] = useState<"codeCopied" | "copyCodeByHand">();
   async function copy() {
     try {
       await navigator.clipboard.writeText(code);
-      setMessage(m.codeCopied);
+      setOutcome("codeCopied");
     } catch {
-      setMessage(m.copyCodeByHand);
+      setOutcome("copyCodeByHand");
     }
   }
   return (
@@ -20,7 +25,7 @@ function Example({ language, code }: { language: string; code: string }) {
       <button type="button" onClick={() => void copy()}>
         {m.copyCode(language)}
       </button>
-      <span aria-live="polite">{message}</span>
+      <span aria-live="polite">{outcome && m[outcome]}</span>
       <pre>{code}</pre>
     </div>
   );

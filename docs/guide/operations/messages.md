@@ -245,12 +245,12 @@ one.
 
 ## A check from outside
 
-Each of the [three checks](alarms.md#checks-from-outside) prints one line. `code` is the result, and `delivery`
+Each of the [four checks](alarms.md#checks-from-outside) prints one line. `code` is the result, and `delivery`
 says whether the report reached Healthchecks:
 
 | Value | What it means, and what to do |
 | --- | --- |
-| `code`: `health_failed`, `homepage_failed`, `asset_failed`, or a name that starts with `refresh_` | See [the alarm](alarms.md#checks-from-outside). |
+| `code`: `health_failed`, `homepage_failed`, `asset_failed`, or a name that starts with `refresh_` or `disk_` | See [the alarm](alarms.md#checks-from-outside). |
 | `code`: `StalledError` | The check took longer than a minute. Look for a slow name lookup, network or website. |
 | `code`: `IncompleteRead` | A page was cut off, or has more than 4 MiB. |
 | `code`: `KeyError` or `AttributeError` | In the settings file, `HEARTBEAT_SITE` is missing or doesn't start with `https://`. |

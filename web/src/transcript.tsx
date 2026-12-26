@@ -4,12 +4,13 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
 import { CopyLink, topicLink } from "./copy-link";
-import { bringsHelp, HelpLines, HelpNote, helpText } from "./crisis-lines";
+import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
 import {
   describeSearch,
   EarlierResults,
   RestoreSearch,
 } from "./earlier-results";
+import { shortQuery } from "./graphemes";
 import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { loadLaterParts } from "./preload";
@@ -18,8 +19,8 @@ import { omittedConditionNames, TurnNotice } from "./result-notices";
 import type { ResultExportSnapshot } from "./search/export";
 import type { SearchMessage } from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
-import type { ResultSections, ResultView, selectTurns } from "./search/summary";
-import { mapCounts } from "./search/summary";
+import { mapCounts, type ResultSections } from "./search/result-sections";
+import type { ResultView, selectTurns } from "./search/turn-views";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import { Results } from "./search-results";
 
@@ -30,21 +31,16 @@ function copyControls(
   literal?: boolean,
 ) {
   const first = messages[0];
-  if (first.role === "user" && bringsHelp(first, messages[1])) return null;
-  if (source === first) return topicLink(source);
+  if (source === first) return topicLink(source, messages[1]);
   if (literal) return topicLink(source, messages[messages.indexOf(source) + 1]);
   if (source !== latestResult || helpReply || inDistress(latest?.result))
     return null;
+  if (searchHasHelp(source)) return null;
   return currentLink(source.result);
 }
 
 function currentLink(result: SearchMessage["result"]) {
   return result?.status === "ok" ? <CopyLink current={result} /> : null;
-}
-
-function shortQuery(text: string): string {
-  const characters = Array.from(text);
-  return characters.length > 24 ? `${characters.slice(0, 24).join("")}…` : text;
 }
 
 function topicOf(message?: SearchMessage) {
@@ -323,6 +319,7 @@ type TranscriptProps = Actions & {
   editCurrent: SubmitEdit;
   retryOverview: (id: string) => void;
   canExportSnapshot: (snapshot: ResultExportSnapshot) => boolean;
+  expiring: boolean;
 };
 
 export function Transcript({
@@ -340,6 +337,7 @@ export function Transcript({
   editCurrent,
   retryOverview,
   canExportSnapshot,
+  expiring,
   disabled,
   fillQuery,
   searchInstead,
@@ -366,6 +364,7 @@ export function Transcript({
   function currentResults(source: SearchMessage, view: ResultView) {
     const tools = conditionTurn?.conditionEditor;
     const state = conditionTurn?.result?.state;
+    const question = source.question ?? view.result.state.topic;
     return (
       <Results
         operatorEmail={operatorEmail}
@@ -373,13 +372,18 @@ export function Transcript({
         report={source.reportInteraction}
         exportSnapshot={source.exportSnapshot ?? null}
         canExportSnapshot={canExportSnapshot}
+        expiring={expiring}
         anchor={source.id}
         overview={source.overview}
         disabled={disabled}
         canRestore={messages.some(goesBack)}
-        onRelax={() => {
-          fillQuery(view.result.state.topic);
-        }}
+        onRelax={
+          question
+            ? () => {
+                fillQuery(question);
+              }
+            : undefined
+        }
         onRetryOverview={() => {
           retryOverview(source.id);
         }}

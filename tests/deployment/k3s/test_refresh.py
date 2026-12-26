@@ -76,6 +76,7 @@ from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
 from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
+from tests.catalog.test_export import saved_contents
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.sync_fixture import dataset
 
@@ -1825,6 +1826,59 @@ class RefreshTests(RefreshFixture):
                 [("Water",)],
                 db.execute("SELECT text FROM file_contents").fetchall(),
             )
+
+    def test_same_filename_keeps_only_the_public_datasets_columns(self):
+        self.set_window()
+        self.run_cli()
+        removed, kept = self.rows[:2]
+        for row, key in ((removed, "old"), (kept, "new")):
+            row["resources"] = [
+                {"id": key, "name": "data.csv", "format": "CSV"}
+            ]
+        self.withdrawn[removed["id"]] = {
+            "evidence": "manual",
+            "observed_at": "2026-07-01T00:00:00Z",
+        }
+        contents = saved_contents(
+            self.root,
+            (removed["id"], "old", "CSV", ["depth"], ""),
+            (kept["id"], "new", "CSV", ["station", "rainfall"], ""),
+        )
+        module = refresh_export
+        with (
+            patch.object(
+                module.export, "read_records", return_value=[removed, kept]
+            ),
+            patch.object(
+                module.export, "read_contents", return_value=contents
+            ),
+            private_io.locked_directory(self.root) as fd,
+        ):
+            module._write(self.cfg, fd, keep_current=False)
+
+        self.assertEqual({kept["id"]}, self.downloaded())
+        with gzip.open(module.offered(self.root)) as packed:
+            (self.root / "catalog.sqlite").write_bytes(packed.read())
+        program = (
+            module.repository_root()
+            / "skills/ckan-catalog/previous/catalog.py"
+        )
+
+        def read(*args):
+            return json.loads(
+                subprocess.check_output(
+                    [sys.executable, "-I", "-B", program, *args, "--json"],
+                    cwd=self.root,
+                    timeout=30,
+                )
+            )
+
+        [result] = read("search")["items"]
+        item = read("show", result["ref"])
+        self.assertEqual(kept["id"], item["id"])
+        [file] = item["files"]
+        self.assertEqual("data.csv", file["name"])
+        self.assertEqual(["station", "rainfall"], file["columns_seen"])
 
     def test_old_download_is_gone_before_the_new_record_is_written(self):
         self.set_window()

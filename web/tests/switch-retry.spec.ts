@@ -9,6 +9,7 @@ import {
 import { manualRetryUntil, sendTurn } from "../src/api/turn";
 import { activeAlert, anonymousAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
+import { observeLateReply } from "./late-reply";
 
 test("maintenance honors the full manual retry deadline", () => {
   const now = Date.now();
@@ -844,3 +845,118 @@ test("a guest whose search has ended keeps the question", async ({ page }) => {
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue("氣候資料");
 });
+
+test("a stopped search shows its answer later and empties the box", async ({
+  page,
+}) => {
+  const sent = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const committed = Promise.withResolvers<void>();
+  const exchanges = await searchAsGuest(page, {
+    reply: async (route) => {
+      sent.resolve();
+      await release.promise;
+      expect((await route.fetch()).status()).toBe(200);
+      committed.resolve();
+      await route.abort().catch(() => {});
+    },
+    lookup: (route) => route.continue(),
+  });
+  await sent.promise;
+  await page.getByRole("button", { name: "停止等待" }).click();
+  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  await expect(input(page)).toHaveValue("氣候資料");
+  release.resolve();
+  await committed.promise;
+  await check.click();
+  await expect(page.locator(".results")).toHaveCount(1);
+  await expect(input(page)).toHaveValue("");
+  await expect(check).toHaveCount(0);
+  expect(exchanges).toEqual([exchanges[0], `GET ${attemptOf(exchanges[0])}`]);
+});
+
+test("a stopped conflict without history offers reset alone", async ({
+  page,
+}) => {
+  const posted = Promise.withResolvers<void>();
+  await searchAsGuest(page, {
+    reply: async () => {
+      posted.resolve();
+    },
+    lookup: (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: { code: "session_changed" } },
+      }),
+  });
+  await posted.promise;
+  await page.getByRole("button", { name: "停止等待" }).click();
+  const check = page.getByRole("button", { name: "查看搜尋結果" });
+  await check.click();
+  await expect(check).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "開始新搜尋並保留問題" }),
+  ).toBeVisible();
+  await expect(input(page)).toBeDisabled();
+});
+
+for (const outcome of ["ready", "failed", "reset"] as const) {
+  test(`checking a stopped search only reads the reply: ${outcome}`, async ({
+    page,
+  }) => {
+    const post = Promise.withResolvers<void>();
+    const lookup = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const late = await observeLateReply(page, "GET", "/api/session");
+    const exchanges = await searchAsGuest(page, {
+      reply: async (route) => {
+        expect((await route.fetch()).status()).toBe(200);
+        post.resolve();
+        await lookup.promise;
+        await route.abort().catch(() => {});
+      },
+      lookup: async (route) => {
+        if (outcome === "reset") {
+          const response = await route.fetch();
+          started.resolve();
+          await lookup.promise;
+          return route.fulfill({ response });
+        }
+        started.resolve();
+        if (outcome === "failed")
+          return route.fulfill({ json: { status: "failed" } });
+        return route.continue();
+      },
+    });
+    await post.promise;
+    await input(page).fill("只看去年");
+    await page.getByRole("button", { name: "停止等待" }).click();
+    const check = page.getByRole("button", { name: "查看搜尋結果" });
+    await expect(check).toBeEnabled();
+    expect(exchanges).toHaveLength(1);
+    await check.click();
+    await started.promise;
+    if (outcome === "reset") {
+      await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+      await expect(input(page)).toBeEnabled();
+      await input(page).fill("新的問題");
+      lookup.resolve();
+      await late();
+      await expect(input(page)).toHaveValue("新的問題");
+      await expect(page.locator(".results")).toHaveCount(0);
+    } else {
+      lookup.resolve();
+      if (outcome === "ready") {
+        await expect(page.locator(".results")).toHaveCount(1);
+        await expect(page.getByText("已停止等待", { exact: true })).toHaveCount(
+          0,
+        );
+      } else {
+        await expect(activeAlert(page)).toContainText("這次搜尋已中斷");
+      }
+      await expect(input(page)).toHaveValue("只看去年");
+      await expect(page.locator(".switch-question")).toContainText("氣候資料");
+    }
+    expect(exchanges).toEqual([exchanges[0], `GET ${attemptOf(exchanges[0])}`]);
+  });
+}

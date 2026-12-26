@@ -337,7 +337,11 @@ def add_card_facts(
 
 
 def coverage_counties(metadata: Mapping[str, Any]) -> list[str] | None:
-    """The counties on a card. None means unknown, [] means outside Taiwan."""
+    """Return the counties on a card.
+
+    None means unknown. An empty list means a mapped area without a county,
+    for example at sea.
+    """
     extent = metadata.get("extent", spatial.UNKNOWN)
     if extent["provenance"] != "unknown":
         return sorted({code[:5] for code in extent["codes"]})

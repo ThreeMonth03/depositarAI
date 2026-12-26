@@ -10,7 +10,7 @@ import {
   missingConditions,
   wholeUnits,
 } from "../result-conditions";
-import { queryTooLong } from "./session";
+import { queryTooLong } from "./question-texts";
 
 function period(time: NonNullable<SearchState["time"]>) {
   const m = getMessages();
@@ -76,7 +76,7 @@ function omissions(state: SearchState, location: string, time: string) {
 }
 
 /** Write a fresh question from committed values, never from the draft. */
-export function currentQuestion(
+export function questionFromFilters(
   state: SearchState,
   search?: TurnResult["search"],
 ) {

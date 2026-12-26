@@ -8,7 +8,7 @@ import {
   noteText,
   processingSteps,
 } from "./card-facts";
-import { columnPreview, rowMeaning } from "./csv";
+import { columnPreview } from "./csv-preview-text";
 import type { Messages } from "./locale-zh-tw";
 import { byCodeUnit, unknownFields, unknownLabel } from "./result-conditions";
 
@@ -47,18 +47,26 @@ function columnList(names: string[], separator: string) {
     .join(separator);
 }
 
+function rowStatements(card: Card, m: Messages) {
+  const lines = card.resource_context.flatMap((file) => {
+    if (file.format !== "CSV" || !file.one_row) return [];
+    const name = file.name.trim() || m.unnamedFile;
+    return [name + "\n" + file.one_row];
+  });
+  return lines.join("\n\n");
+}
+
 function csvPreview(card: Card, m: Messages) {
   const previews = card.resource_context
     .filter((file) => file.format === "CSV")
     .map((file) => {
       const { count, names } = columnPreview(file, m);
-      const meaning = rowMeaning(file, undefined, m);
       const columns = columnList(names, m.listSeparator);
       const keys = file.columns.map((name) =>
         name.normalize("NFKC").toLowerCase(),
       );
       const warning = new Set(keys).size < keys.length && m.comparison.repeated;
-      const text = [file.name.trim(), count, columns, warning, meaning]
+      const text = [file.name.trim(), count, columns, warning]
         .filter(Boolean)
         .join("\n");
       return { text, columns: file.columns };
@@ -114,8 +122,49 @@ function updated(card: Card, m: Messages) {
   return m.calendarDate(date);
 }
 
+// The API validates endpoints and their order before marking a period complete.
+// A missing bound gives no evidence about the years beyond the stated date.
+function declaredYears(card: Card) {
+  const { status, source, start, end } = card.temporal_coverage;
+  if (source === "title" || status !== "complete" || !start || !end)
+    return undefined;
+  return { start: start.slice(0, 4), end: end.slice(0, 4) };
+}
+
+function commonYears(cards: Card[], m: Messages) {
+  const missing: string[] = [];
+  const starts: string[] = [];
+  const ends: string[] = [];
+  for (const card of cards) {
+    const period = declaredYears(card);
+    if (!period) {
+      missing.push(card.title.trim() || m.untitledDataset);
+      continue;
+    }
+    starts.push(period.start);
+    ends.push(period.end);
+  }
+  if (!starts.length || cards.length < 2) return undefined;
+  if (missing.length)
+    return m.comparison.missingPeriod(missing.join(m.listSeparator));
+  const first = starts.reduce((a, b) => (a > b ? a : b));
+  const last = ends.reduce((a, b) => (a < b ? a : b));
+  if (first > last) return m.comparison.noCommonYear;
+  if (first === last) return m.calendarDate(first);
+  return m.yearRange(first, last);
+}
+
+type Row = {
+  label: string;
+  values: string[];
+  same: boolean;
+  incomplete: boolean;
+  different: boolean;
+  spansColumns?: boolean;
+};
+
 /** Compare the displayed facts, keeping the order within each group. */
-export function comparisonRows(cards: Card[], m: Messages) {
+export function comparisonRows(cards: Card[], m: Messages): Row[] {
   const { comparison, catalogNames } = m;
   type Read = (
     card: Card,
@@ -148,6 +197,7 @@ export function comparisonRows(cards: Card[], m: Messages) {
       (card) =>
         card.metadata_modified?.trim() ? comparison.invalidDate : undefined,
     ],
+    [comparison.rowMeaning, (card) => rowStatements(card, m)],
     [
       m.csvExcerpt,
       (card) => csvPreview(card, m),
@@ -163,7 +213,7 @@ export function comparisonRows(cards: Card[], m: Messages) {
       (card) => sharedPreview(card, shared, m),
       (card) => missingColumns(card, m),
     ]);
-  const rows = fields.flatMap(([label, read, reason]) => {
+  const rows: Row[] = fields.flatMap(([label, read, reason]) => {
     const facts = cards.map(read);
     const cells = facts.map((field) =>
       typeof field === "string" ? field.trim() : field?.text,
@@ -175,9 +225,7 @@ export function comparisonRows(cards: Card[], m: Messages) {
       cells[i] ? undefined : (reason?.(card) ?? comparison.unknown),
     );
     const differentReasons = new Set(blanks.filter(Boolean)).size > 1;
-    if (label === m.csvExcerpt && !differentReasons && !known.length) {
-      return [];
-    }
+    if (!differentReasons && !known.length) return [];
     const values = cells.map(
       (value, i) =>
         value || (differentReasons && blanks[i]) || comparison.unknown,
@@ -194,13 +242,21 @@ export function comparisonRows(cards: Card[], m: Messages) {
       },
     ];
   });
-  return rows.sort((a, b) => Number(a.same) - Number(b.same));
+  rows.sort((a, b) => Number(a.same) - Number(b.same));
+  const years = commonYears(cards, m);
+  if (years)
+    rows.unshift({
+      label: comparison.commonYears,
+      values: [years],
+      spansColumns: true,
+      same: false,
+      incomplete: false,
+      different: false,
+    });
+  return rows;
 }
 
-export function comparisonDescription(
-  rows: ReturnType<typeof comparisonRows>,
-  m: Messages,
-) {
+export function comparisonDescription(rows: Row[], m: Messages) {
   const { comparison, listSeparator } = m;
   const different: string[] = [];
   const incomplete: string[] = [];
@@ -208,6 +264,7 @@ export function comparisonDescription(
     if (row.incomplete) incomplete.push(row.label);
     if (row.different) different.push(row.label);
   }
+  if (!rows.length) return comparison.unknown;
   return (
     [
       different.length && comparison.different(different.join(listSeparator)),
@@ -235,10 +292,14 @@ function fileLinks(card: Card, m: Messages) {
 /** Keep the table and its links readable offline. */
 export function comparisonNotes(
   chosen: { card: Card; weak: boolean }[],
-  rows: ReturnType<typeof comparisonRows>,
+  rows: Row[],
   m: Messages,
   saved: string,
 ) {
+  const facts = rows.filter((row) => !row.spansColumns);
+  const summary = rows
+    .filter((row) => row.spansColumns)
+    .map(({ label, values }) => `${label}\n  ${values[0]}`);
   const sections = chosen.map(({ card, weak }, index) => {
     const lines = [
       card.title.trim() || m.untitledDataset,
@@ -249,7 +310,7 @@ export function comparisonNotes(
         `${m.comparison.version} ${card.citation.version}`,
       weak && m.weakerLabel,
       card.condition_status === "unknown" && unknownLabel(unknownFields(card)),
-      ...rows.map(
+      ...facts.map(
         ({ label, values }) =>
           `${label}\n  ${values[index].replaceAll("\n", "\n  ")}`,
       ),
@@ -260,8 +321,11 @@ export function comparisonNotes(
     return lines.filter(Boolean).join("\n");
   });
   return (
-    [m.comparison.title, m.comparison.saved + " " + saved, ...sections].join(
-      "\n\n",
-    ) + "\n"
+    [
+      m.comparison.title,
+      m.comparison.saved + " " + saved,
+      ...summary,
+      ...sections,
+    ].join("\n\n") + "\n"
   );
 }

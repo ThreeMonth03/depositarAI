@@ -386,6 +386,7 @@ class WorkerTests(unittest.TestCase):
             self.assertFalse(write.finished.is_set())
             write.release.set()
             sink._thread.join(STALL_SECONDS)
+            self.assertFalse(sink._thread.is_alive())
         self.assertFalse(sink.store.export(IDENTIFIER)["complete"])
 
     def test_unknown_ready_and_idle_never_fake_disk_recovery(self):
@@ -397,7 +398,7 @@ class WorkerTests(unittest.TestCase):
         ):
             self.sink.start()
             wait_for(lambda: not self.sink._healthy)
-            time.sleep(0.15)
+            self.sink._maintenance(self.sink.store)
             self.assertEqual(
                 self.sink.status(IDENTIFIER)["capture_status"], "unavailable"
             )
@@ -433,6 +434,7 @@ class WorkerTests(unittest.TestCase):
             self.assertFalse(write.finished.is_set())
             write.release.set()
             self.sink._thread.join(2)
+            self.assertFalse(self.sink._thread.is_alive())
         exported = self.sink.store.export(IDENTIFIER)
         self.assertFalse(exported["complete"])
         self.assertTrue((self.root / IDENTIFIER / ".unsealed.json").exists())
@@ -454,4 +456,5 @@ class WorkerTests(unittest.TestCase):
                 )
             )
             closer.join(1)
+            self.assertFalse(closer.is_alive())
         self.assertFalse((self.root / IDENTIFIER).exists())

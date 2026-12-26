@@ -5,6 +5,7 @@ import type { Locator, Page, Response, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Overview, Reply } from "../src/api/endpoints";
+import { citationStart } from "../src/graphemes";
 import { activeAlert, privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 
@@ -115,14 +116,54 @@ async function previewFixture(
   });
 }
 
-async function citationFixture(page: Page) {
+async function citationFixture(page: Page, sentences = citationSentences) {
   // The server's line is shared with the other tests and can be full.
   await page.route("**/api/overview", async (route) => {
     const { version } = route.request().postDataJSON();
-    const summary: Overview = { status: "ok", sentences: citationSentences };
+    const summary: Overview = { status: "ok", sentences };
     await route.fulfill({ json: { version, overview: summary } });
   });
 }
+
+test("a citation takes the last grapheme and trailing punctuation", () => {
+  for (const end of ["𠮷", "禰\u{E0100}", "e\u0301", "🇹🇼", "👩‍🔬"]) {
+    const text = "資料" + end + "。」";
+    expect(text.slice(citationStart(text))).toBe(end + "。」");
+  }
+  expect(citationStart("")).toBe(0);
+  expect(citationStart("…")).toBe(0);
+});
+
+test("a citation can wrap on a narrow screen without Intl.Segmenter", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.addInitScript(() => {
+    Object.defineProperty(Intl, "Segmenter", { value: undefined });
+  });
+  await previewFixture(page);
+  const text = "觀測資料".repeat(20) + "𠮷";
+  await citationFixture(page, [{ text, sources: [1] }]);
+  await page.goto("/");
+  await search(page, "颱風路徑");
+  const summary = overview(page).locator(".overview-text");
+  await expect(summary.locator(".overview-citation-tail")).toHaveText("𠮷1");
+  expect(await summary.evaluate((p) => p.scrollWidth <= p.clientWidth)).toBe(
+    true,
+  );
+});
+
+test("the citation stays with the whole last character and punctuation", async ({
+  page,
+}) => {
+  const ending = "👩‍🔬。」";
+  await previewFixture(page);
+  await citationFixture(page, [{ text: "觀測員" + ending, sources: [1] }]);
+  await page.goto("/");
+  await search(page, "颱風路徑");
+  const tail = overview(page).locator(".overview-citation-tail");
+  await expect(tail).toHaveText(ending + "1");
+});
 
 async function search(page: Page, query: string) {
   await textbox(page).fill(query);
@@ -261,16 +302,14 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const path = new URL(request.url()).pathname;
       if (path === "/api/session" || path === "/api/turn") requests.push(path);
     });
-    await page.getByRole("button", { name: /^北部土壤溫度（CSV）/ }).click();
+    await page.getByRole("button", { name: /^颱風路徑/ }).click();
     await expect(textbox(page)).toBeFocused();
-    await expect(textbox(page)).toHaveValue(
-      "找北部的土壤溫度，2022 年，只要 CSV",
-    );
+    await expect(textbox(page)).toHaveValue("颱風路徑");
     await page
-      .getByRole("button", { name: /^臺北市河川水質（CSV）/ })
+      .getByRole("button", { name: /^2024 年臺北市的河川水質/ })
       .press("Enter");
     await expect(textbox(page)).toHaveValue(
-      "找 2024 年臺北市的河川水質監測資料，只要 CSV",
+      "2024 年臺北市的河川水質，只要 CSV",
     );
     expect(requests).toEqual([]);
     await capture(page, `ux735-${device}`, "example-draft");
@@ -454,7 +493,7 @@ async function verifyHomeBrand(page: Page, height: number) {
   });
   expect(fontSize).toBeGreaterThanOrEqual(16);
   expect(lines).toBe(1);
-  const topics = page.getByRole("region", { name: "搜尋主題" });
+  const topics = page.getByRole("region", { name: "搜尋範例" });
   const top = (await heading.boundingBox())!.y;
   const bottom = (await topics.boundingBox())!;
   const center = (top + bottom.y + bottom.height) / 2 / height;

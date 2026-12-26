@@ -1,5 +1,10 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
+
+export async function pressEnter(button: Locator) {
+  await expect(button).toBeEnabled();
+  await button.press("Enter");
+}
 
 export async function searchEnded(page: Page, timeout?: number) {
   await expect(page.locator(".search-progress")).toHaveCount(0, { timeout });

@@ -25,12 +25,10 @@ import {
   openSession,
   sendTurn,
 } from "../api/turn";
-import limits from "../generated/limits";
 import type { LocalizedText } from "../locale";
 import { localize } from "../locale";
+import { useRetryCountdown } from "../search-progress";
 import { useAccess } from "./access";
-import type { Turn } from "./activity";
-import { useActivity } from "./activity";
 import type {
   Attempt,
   AttemptOptions,
@@ -48,28 +46,22 @@ import {
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
-import { questionTexts } from "./question-texts";
+import { useSearchExpiry } from "./expiry";
+import {
+  MAX_QUERY_LENGTH,
+  queryTooLong,
+  questionTexts,
+} from "./question-texts";
 import {
   readReload,
   rememberForReload,
   resumeSearch,
   searchEnded,
-} from "./reload";
+} from "./resume-after-reload";
+import type { Turn } from "./running-request";
+import { useRunningRequest } from "./running-request";
+import { useStoppedReply } from "./stopped";
 import { canReplay } from "./verification";
-
-export const MAX_QUERY_LENGTH = limits.questionCharacters;
-
-export function queryTooLong(text: string): boolean {
-  // Match the BFF's code point limits before and after NFKC and space folding.
-  if (Array.from(text).length > MAX_QUERY_LENGTH) return true;
-  const normalized = text
-    .normalize("NFKC")
-    // Python str.split() treats these four separators as whitespace.
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\p{White_Space}\u001c-\u001f]+/gu, " ")
-    .replace(/^ | $/g, "");
-  return Array.from(normalized).length > MAX_QUERY_LENGTH;
-}
 
 type Draft = { text: string; agent?: string };
 type Retry = {
@@ -83,7 +75,11 @@ type Notice = {
   tone: "error" | "info";
 } & (
   | { retry?: Retry; reset?: never; resume?: never }
-  | { reset: { restart?: Draft }; retry?: never; resume?: boolean }
+  | {
+      reset: { restart?: Draft; lookup?: Attempt };
+      retry?: never;
+      resume?: boolean;
+    }
 );
 
 function reloadFailed(): Notice {
@@ -127,15 +123,19 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const { messages, versions, clock, opened, epoch } = history.conversation;
   const { trace, recording, changeMessages } = history;
   const [feedback, setNotice] = useState<Notice | null>(null);
+  const [filterUntil, setFilterUntil] = useState<number | null>(null);
+  const filterWaiting = useRetryCountdown(filterUntil) > 0;
   const [reload, setReload] = useState(() => readReload());
   const hidden = useRef(false);
-  const [draft, setDraft] = useState<{ text: string } | null>(null);
+  const [draft, setDraft] = useState<{ text: string; clear?: string } | null>(
+    null,
+  );
   const [alternate, setAlternate] = useState<
     (Draft & { isDraft: boolean }) | null
   >(null);
   const [agent, setAgent] = useState<string>();
-  const work = useActivity();
-  const { activity } = work;
+  const work = useRunningRequest();
+  const { runningRequest } = work;
 
   function setError(message: LocalizedText) {
     setNotice({ message, tone: "error" });
@@ -180,11 +180,20 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const requiredReset = notice?.reset;
   const mustReset = !!requiredReset;
   const restart = requiredReset?.restart;
+  const stopped = useStoppedReply(
+    requiredReset?.lookup,
+    () => history.current()?.session,
+    recording.generation,
+    endIfDue,
+    applyStopped,
+    stoppedFailure,
+  );
 
   function clearSession(
     traceStatus: TraceStatus | null = null,
     saved?: typeof reload,
   ) {
+    setFilterUntil(null);
     history.clear(traceStatus);
     check.end();
     setDraft(null);
@@ -280,7 +289,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   // the tab. Recheck eligibility when the turn settles or the search ends.
   useLayoutEffect(() => {
     if (document.hidden && !hidden.current) save(false);
-  }, [activity, opened, versions, mustReset, trace.isBlocked, reload]);
+  }, [runningRequest, opened, versions, mustReset, trace.isBlocked, reload]);
 
   useEffect(() => {
     const onVisibility = () => {
@@ -386,19 +395,19 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         ? {
             tone: "info",
             message: (m) => m.stoppedSent,
-            reset: { restart: retained },
+            reset: { restart: retained, lookup: attempt },
           }
         : { tone: "info", message: (m) => m.stoppedUnsent },
     );
   }
 
-  const isResetting = activity?.operation.kind === "reset";
-  const isRunning = !!activity && !isResetting;
+  const isResetting = runningRequest?.operation.kind === "reset";
+  const isRunning = !!runningRequest && !isResetting;
   const disabled = !canSearch();
 
   function canSearch() {
     return (
-      !activity &&
+      !runningRequest &&
       !reload &&
       !trace.isBlocked &&
       !mustReset &&
@@ -409,28 +418,34 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   function canSend(message: NewAttempt) {
     if (endIfDue(message.edit ? undefined : message)) return false;
+    // An edit sends its ID or values. Its label stays in the transcript.
+    if (!message.edit && queryTooLong(message.text)) {
+      setError((m) => m.queryLength(MAX_QUERY_LENGTH));
+      return false;
+    }
+
     return !!history.current() || !(message.edit || message.searchAnyway);
+  }
+
+  function canSubmit() {
+    return !isBusy() && !disabled;
   }
 
   async function submit(
     query: LocalizedText,
     options: AttemptOptions = { agent },
+    onReject?: (message: LocalizedText, until?: number | null) => boolean,
   ): Promise<false | undefined> {
     const text = localize(query);
-    if (isBusy() || disabled || !text) return undefined;
+    if (!text || !canSubmit()) return undefined;
+    if (options.edit && filterWaiting) return false;
     const message = newAttempt(text, messages, options);
     if (!canSend(message)) return undefined;
-    // An edit sends its ID or values. Its label stays in the transcript.
-    if (!message.edit && queryTooLong(text)) {
-      setError((m) => m.queryLength(MAX_QUERY_LENGTH));
-      return undefined;
-    }
-
     const turn = beginAttempt(query, message);
     try {
       await deliver(turn);
     } catch (err) {
-      if (isCurrent(turn)) return applyFailure(turn.attempt, err);
+      if (isCurrent(turn)) return applyFailure(turn.attempt, err, onReject);
     } finally {
       work.finish(turn);
     }
@@ -520,12 +535,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return box.text;
   }
 
-  function swap() {
-    if (!alternate) return boxText();
+  function swap(next = alternate) {
     const text = boxText();
-    setAlternate(text ? { text, agent, isDraft: !alternate.isDraft } : null);
-    setAgent(agentOf(alternate.agent));
-    return alternate.text;
+    if (!next || next.text === text) return text;
+    if (text) setAlternate({ text, agent, isDraft: !next.isDraft });
+    else if (next === alternate || !alternate?.isDraft) setAlternate(null);
+    setAgent(agentOf(next.agent));
+    return next.text;
   }
 
   function pendingQuestion() {
@@ -559,18 +575,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setNotice({ tone: "error", message: (m) => m.sessionExpired, reset: {} });
   }
 
-  const onExpiry = useEffectEvent(() => {
+  const expiring = useSearchExpiry(opened, !!reload, () => {
     endIfDue();
   });
-  useEffect(() => {
-    if (!opened || reload) return undefined;
-    const timer = setTimeout(() => {
-      onExpiry();
-    }, opened.expiresAt - Date.now());
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [opened, reload]);
 
   function sendAttempt(turn: Turn, current: Session) {
     const { attempt, controller } = turn;
@@ -590,6 +597,40 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       // The public entry counts what a guest sends, unless the site is busy.
       access.info?.mode === "private",
     );
+  }
+
+  function stoppedFailure(attempt: Attempt, error: unknown) {
+    if (!requiredReset || offerRefresh(attempt, error)) return;
+    const { message } = classifySearchError(error);
+    const actions = isSessionChanged(error)
+      ? { restart: requiredReset.restart }
+      : requiredReset;
+    setNotice({ message, tone: "error", reset: actions });
+  }
+
+  function applyStopped(
+    attempt: Attempt,
+    current: Session,
+    sent: TurnReconciliation,
+  ) {
+    if ("uncommitted" in sent) {
+      recording.update(current, sent.trace, attempt.traceGeneration);
+      setNotice({
+        message: (m) => (attempt.edit ? m.stoppedEditFailed : m.stoppedFailed),
+        tone: "info",
+      });
+      return;
+    }
+    applySent(attempt, current, sent);
+    if ("reply" in sent && !attempt.edit && boxText() === attempt.text)
+      setDraft({ text: "", clear: attempt.text });
+    if (current.version < current.max_turns) setNotice(null);
+    if (attempt.id)
+      changeMessages((prev) =>
+        prev.map((message) =>
+          message.id === attempt.id ? { ...message, stopped: false } : message,
+        ),
+      );
   }
 
   function applySent(
@@ -620,8 +661,12 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     checkTurnLimit(current);
   }
 
-  /** Say what went wrong. Return false when only the browser check is due. */
-  function applyFailure(attempt: Attempt, err: unknown): false | undefined {
+  /** Return false to keep the editor open for verification or correction. */
+  function applyFailure(
+    attempt: Attempt,
+    err: unknown,
+    onReject?: (message: LocalizedText, until?: number | null) => boolean,
+  ): false | undefined {
     const current = attempt.session;
     if (current)
       recording.update(current, traceOf(err), attempt.traceGeneration);
@@ -637,7 +682,32 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       messages.some((item) => item.result?.search?.cards.length),
     );
     const action = offerRecovery(attempt, err, recovery);
-    const declined = !current && isRecordingDeclined(err);
+    if (err instanceof ApiError && onReject?.(message, action.retry?.until)) {
+      removeRefusedEdit(attempt, action, message);
+      return false;
+    }
+    showFailure(attempt, err, message, action);
+    return undefined;
+  }
+
+  function removeRefusedEdit(
+    attempt: Attempt,
+    action: ReturnType<typeof offerRecovery>,
+    message: LocalizedText,
+  ) {
+    if (action.retry?.until) setFilterUntil(action.retry.until);
+    changeMessages((prev) => prev.filter(({ id }) => id !== attempt.id));
+    // A stale condition ID still requires a new search.
+    if (action.reset) setNotice({ message, tone: "error", ...action });
+  }
+
+  function showFailure(
+    attempt: Attempt,
+    err: unknown,
+    message: LocalizedText,
+    action: ReturnType<typeof offerRecovery>,
+  ) {
+    const declined = !attempt.session && isRecordingDeclined(err);
     if (declined) trace.setChosen(false);
     setNotice({
       ...action,
@@ -646,7 +716,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         : message,
       tone: isPublicEntryMaintenance(err) ? "info" : "error",
     });
-    return undefined;
   }
 
   function offerRefresh(attempt: Attempt, err: unknown) {
@@ -722,16 +791,19 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   return {
     messages,
+    expiring,
     versions,
     retryOverview: history.retryOverview,
     canExportSnapshot: history.canExportSnapshot,
     disabled,
+    filterWaiting,
     isRunning,
     drafting: work.drafting,
     alternate,
     swap,
+    editQuestion: (text: string) => swap({ text, agent, isDraft: false }),
     stopWaiting,
-    waiting: activity?.waiting ?? null,
+    waiting: runningRequest?.waiting ?? null,
     isResetting,
     trace,
     hasSession: opened !== null,
@@ -743,6 +815,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       }
     },
     notice,
+    checkingReply: stopped.checking,
+    checkReply: stopped.check,
     mustReset,
     clock,
     epoch,
@@ -765,7 +839,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     agent,
     setAgent,
     searchInstead: (query: string) => submit(query, { agent: "search" }),
-    editConditions: (edit: ConditionEdit, label: LocalizedText) =>
-      submit(label, { edit, agent }),
+    editConditions: (
+      edit: ConditionEdit,
+      label: LocalizedText,
+      onReject?: (message: LocalizedText, until?: number | null) => boolean,
+    ) => submit(label, { edit, agent }, onReject),
   };
 }

@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type {
   CatalogFacets,
@@ -14,6 +14,7 @@ import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import MapSearch from "./map-search";
 import { valueLabel } from "./result-conditions";
+import { RetryCountdown, useRetryCountdown } from "./search-progress";
 
 // A list shows this many values of one line without scrolling. Only a longer
 // one needs a box to find a value.
@@ -70,9 +71,12 @@ type ToolProps = {
   facets?: CatalogFacets;
 };
 
+type Reject = (message: LocalizedText, until?: number | null) => boolean;
+
 export type SubmitEdit = (
   edit: ConditionEdit,
   label: LocalizedText,
+  onReject?: Reject,
 ) => Promise<false | void>;
 
 type Draft = ConditionValue | "remove" | null;
@@ -81,7 +85,7 @@ type FormProps = {
   form: RefObject<HTMLFormElement | null>;
   label: string;
   disabled: boolean;
-  apply: (value: Draft) => Promise<void>;
+  apply: (value: Draft, reject: Reject) => Promise<void>;
   close: () => void;
 };
 
@@ -97,6 +101,54 @@ function EditorForm({
   children,
 }: FormProps & { value: Draft; area?: boolean; children: ReactNode }) {
   const m = useMessages();
+  const [error, setError] = useState<{
+    message: LocalizedText;
+    until?: number | null;
+    choice: ConditionValue | "remove";
+  }>();
+  const left = useRetryCountdown(error?.until);
+  const [sending, setSending] = useState(false);
+  const alert = useRef<HTMLParagraphElement>(null);
+
+  useLayoutEffect(() => {
+    if (error && form.current?.contains(document.activeElement))
+      alert.current?.focus();
+  }, [error, form]);
+
+  const blocked = disabled || left > 0;
+  const canSubmit = !blocked && !sending && !!value;
+  async function send(choice: ConditionValue | "remove") {
+    const submitted = form.current;
+    setSending(true);
+    setError(undefined);
+    try {
+      await apply(choice, (message, deadline) => {
+        if (form.current !== submitted) return false;
+        setError({ message, until: deadline, choice });
+        return true;
+      });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function retryButton() {
+    if (!error?.until) return null;
+    return (
+      <>
+        <RetryCountdown left={left} />
+        <button
+          className="condition-action"
+          type="button"
+          disabled={blocked || sending}
+          onClick={() => void send(error.choice)}
+        >
+          {m.retrySearch}
+        </button>
+      </>
+    );
+  }
+
   return (
     <form
       id={id}
@@ -105,17 +157,28 @@ function EditorForm({
       tabIndex={area ? -1 : undefined}
       noValidate={area}
       aria-label={label}
+      onChange={() => {
+        setError(undefined);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled && value) void apply(value);
+        if (canSubmit) void send(value);
       }}
     >
       {children}
+      {error && (
+        <p className="condition-error" role="alert" ref={alert} tabIndex={-1}>
+          {localize(error.message, m)}
+        </p>
+      )}
+
+      {retryButton()}
       <div className="condition-editor-actions">
         <button
           className="condition-action condition-apply"
           type="submit"
-          disabled={disabled || !value}
+          disabled={!sending && !canSubmit}
+          aria-disabled={sending || undefined}
         >
           {m.applyFilters}
         </button>
@@ -221,13 +284,7 @@ function YearEditor({ state, tools, initial, props }: PickerProps) {
 
 const searchForm = (text: string) => text.normalize("NFKC").toLowerCase();
 
-function DelayedCount({
-  lookup,
-  message,
-}: {
-  lookup: string;
-  message: string;
-}) {
+function DelayedCount({ message }: { message: string }) {
   const [settled, setSettled] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -236,7 +293,7 @@ function DelayedCount({
     return () => {
       clearTimeout(timer);
     };
-  }, [lookup, message]);
+  }, [message]);
   return settled;
 }
 
@@ -254,7 +311,7 @@ function FacetStatus({
   return (
     <span className="sr-only facet-status" role="status" aria-atomic="true">
       {matches && lookup ? (
-        <DelayedCount lookup={lookup} message={message} />
+        <DelayedCount key={lookup} message={message} />
       ) : (
         message
       )}
@@ -288,6 +345,18 @@ function visibleOptions(
   return { term, matching, options };
 }
 
+function choicesFor(
+  tools: ConditionEditor,
+  facets: CatalogFacets | undefined,
+  field: CatalogField | undefined,
+) {
+  const formats = () => tools.formats.map((value) => ({ value, count: null }));
+  return {
+    available: field ? (facets?.[field] ?? []) : formats(),
+    maximum: field ? (tools.max_catalog_values ?? 0) : tools.max_formats,
+  };
+}
+
 function valueOptions({
   state,
   initial,
@@ -305,10 +374,9 @@ function valueOptions({
 }) {
   const filter = state[field ?? "formats"];
   const current = filter?.[side] ?? [];
-  const other = filter?.[side === "include" ? "exclude" : "include"] ?? [];
-  const available = field
-    ? (facets?.[field] ?? [])
-    : tools.formats.map((value) => ({ value, count: null }));
+  const opposite = side === "include" ? "exclude" : "include";
+  const other = filter?.[opposite] ?? [];
+  const { available, maximum } = choicesFor(tools, facets, field);
   const shown = visibleOptions(
     available,
     field,
@@ -318,22 +386,30 @@ function valueOptions({
     current,
     Boolean(initial.id),
   );
-  const retained =
-    initial.id && field
-      ? current.filter(
-          (value) => !available.some((option) => value === option.value),
-        )
-      : [];
-  const maximum = field ? (tools.max_catalog_values ?? 0) : tools.max_formats;
+  function retainedValues() {
+    if (!initial.id || !field) return [];
+    return current.filter(
+      (value) => !available.some((option) => value === option.value),
+    );
+  }
   const limit = maximum - (initial.id ? 0 : current.length);
   const combined = initial.id ? values : [...current, ...values];
-  const overBudget =
-    field !== undefined &&
-    values.length > 0 &&
-    catalogConditionBytes(state, field, side, combined) >
-      MAX_CATALOG_CONDITION_BYTES;
+  function exceedsBudget() {
+    return (
+      field !== undefined &&
+      values.length > 0 &&
+      catalogConditionBytes(state, field, side, combined) >
+        MAX_CATALOG_CONDITION_BYTES
+    );
+  }
 
-  return { ...shown, retained, limit, overBudget, available };
+  return {
+    ...shown,
+    retained: retainedValues(),
+    limit,
+    overBudget: exceedsBudget(),
+    available,
+  };
 }
 
 function ValueEditor({ state, tools, initial, facets, props }: PickerProps) {
@@ -500,6 +576,15 @@ function Picker(props: PickerProps) {
   return <ValueEditor {...props} />;
 }
 
+function canEdit(group: ConditionGroup, box?: boolean) {
+  return (
+    box ||
+    group === "time" ||
+    group.startsWith("formats_") ||
+    catalogField(group)
+  );
+}
+
 export function ConditionToolbar({
   tools,
   state,
@@ -557,7 +642,7 @@ export function ConditionToolbar({
     trigger.current?.focus();
   }
 
-  async function apply(value: Draft) {
+  async function apply(value: Draft, reject: Reject) {
     if (!editor || !value || disabled) return;
     const submittedForm = form.current;
     const edit: ConditionEdit | undefined =
@@ -570,7 +655,7 @@ export function ConditionToolbar({
           : { op: "add", value };
     if (!edit) return;
     const label = submissionLabel(editor, value);
-    const applied = await onEdit(edit, label);
+    const applied = await onEdit(edit, label, reject);
     if (applied !== false && form.current === submittedForm) close();
   }
 
@@ -645,6 +730,46 @@ export function ConditionToolbar({
     );
   }
 
+  function jumpButton() {
+    if (!onJump || !(editor || filtersOpen || moreOpen)) return null;
+    return (
+      <button
+        type="button"
+        className="condition-action"
+        onClick={() => {
+          setEditor(null);
+          setFiltersOpen(false);
+          setMoreOpen(false);
+          onJump();
+        }}
+      >
+        {m.goToResults}
+      </button>
+    );
+  }
+
+  function picker() {
+    if (!editor) return null;
+    return (
+      <Picker
+        key={`${editor.source}:${editor.group}:${editor.id ?? ""}`}
+        initial={editor}
+        removedBox={removedBox}
+        state={state}
+        tools={tools}
+        facets={facets}
+        props={{
+          id,
+          form,
+          label: localize(editorLabel(editor), m),
+          disabled,
+          apply,
+          close,
+        }}
+      />
+    );
+  }
+
   return (
     <div
       className="condition-tools"
@@ -691,12 +816,8 @@ export function ConditionToolbar({
         )}
         {chips.map(({ group, label, descriptions, id: key }, index) => {
           const box = group === "place" && state.place?.startsWith("bbox:");
-          const editable =
-            key &&
-            (box ||
-              group === "time" ||
-              group.startsWith("formats_") ||
-              catalogField(group));
+          const editable = key && canEdit(group, box);
+          const openChip = editor?.source === "chip" && editor.id === key;
           return (
             <span className="condition-group" key={group}>
               {index > 0 && (
@@ -710,14 +831,8 @@ export function ConditionToolbar({
                   <button
                     type="button"
                     aria-label={m.modifyCondition(label())}
-                    aria-expanded={
-                      !!editor && editor.id === key && editor.source === "chip"
-                    }
-                    aria-controls={
-                      editor?.id === key && editor.source === "chip"
-                        ? id
-                        : undefined
-                    }
+                    aria-expanded={openChip}
+                    aria-controls={openChip ? id : undefined}
                     disabled={disabled}
                     onClick={(event) =>
                       open(event.currentTarget, {
@@ -813,44 +928,15 @@ export function ConditionToolbar({
           </>
         )}
       </div>
-      {editor && (
-        <Picker
-          key={`${editor.source}:${editor.group}:${editor.id ?? ""}`}
-          initial={editor}
-          removedBox={removedBox}
-          state={state}
-          tools={tools}
-          facets={facets}
-          props={{
-            id,
-            form,
-            label: localize(editorLabel(editor), m),
-            disabled,
-            apply,
-            close,
-          }}
-        />
-      )}
-      {onJump && (editor || filtersOpen || moreOpen) && (
-        <button
-          type="button"
-          className="condition-action"
-          onClick={() => {
-            setEditor(null);
-            setFiltersOpen(false);
-            setMoreOpen(false);
-            onJump();
-          }}
-        >
-          {m.goToResults}
-        </button>
-      )}
+      {picker()}
+      {jumpButton()}
     </div>
   );
 }
 
 export function RelaxConditions({
   choices,
+  showHint,
   topic,
   disabled,
   onEdit,
@@ -860,6 +946,7 @@ export function RelaxConditions({
     id: string;
     count?: number;
   })[];
+  showHint: boolean;
   topic: string | null;
   disabled?: boolean;
   onEdit?: SubmitEdit;
@@ -872,7 +959,7 @@ export function RelaxConditions({
     : [m.editQuery, m.rephraseHint];
   return (
     <div className="relax-conditions" role="group" aria-label={name}>
-      <p>{hint}</p>
+      {showHint && <p>{hint}</p>}
       {choices.map(({ id, label, group, count }) => (
         <button
           className="condition-action"

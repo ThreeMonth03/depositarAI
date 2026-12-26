@@ -2,8 +2,9 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
-import { expandedResults, selectTurns } from "../src/search/summary";
-import { searchEnded } from "./ask";
+import { expandedResults, selectTurns } from "../src/search/turn-views";
+import { privateAccess } from "./access-fixture";
+import { ask, pressEnter, searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 test("stopping a repeat leaves the earlier summary quiet", () => {
@@ -26,6 +27,11 @@ test("stopping a repeat leaves the earlier summary quiet", () => {
   expect(after.results.get("first")?.announce).toBe(true);
 });
 
+test("a retry after an empty list updates the results", () => {
+  const before = [{ result: results({ cards: [], relevant_count: null }) }];
+  expect(expandedResults(before, results())).toBe("updated");
+});
+
 test("a smaller list can still add a dataset", () => {
   const cards = sampleCards(10);
   const before = [{ result: results({ cards }) }];
@@ -37,7 +43,11 @@ test("a smaller list can still add a dataset", () => {
 
 test("a weak map card can leave a strong result for Load more", () => {
   const cards = sampleCards(10);
-  const view = (more_relevant: boolean, requestedTopK = 10) =>
+  const view = (
+    more_relevant: boolean | undefined,
+    requestedTopK = 10,
+    relevant_count: number | null = 9,
+  ) =>
     selectTurns([
       {
         id: "map",
@@ -51,7 +61,7 @@ test("a weak map card can leave a strong result for Load more", () => {
             formats: null,
             place: "county:63000",
           },
-          relevant_count: 9,
+          relevant_count,
           more_relevant,
         }),
       },
@@ -59,6 +69,10 @@ test("a weak map card can leave a strong result for Load more", () => {
   expect(view(true)).toBe(true);
   expect(view(false)).toBe(false);
   expect(view(true, 20)).toBe(false);
+  expect(view(undefined)).toBe(false);
+  expect(view(undefined, 10, null)).toBe(true);
+  expect(view(undefined, 10, 10)).toBe(true);
+  expect(view(false, 10, 10)).toBe(false);
 });
 
 const labels = {
@@ -145,7 +159,7 @@ test("withdrawals update the list without claiming growth", async ({
   await page.route("**/api/turn", (route) =>
     reply(route, results({ cards: sampleCards(6), relevant_count: null })),
   );
-  await list.getByRole("button", { name: labels.en.load }).press("Enter");
+  await pressEnter(list.getByRole("button", { name: labels.en.load }));
   await expect(page.locator(".turn-announcement")).toHaveText(
     "Results updated. Found 6 confirmed matches.",
   );
@@ -167,9 +181,7 @@ for (const locale of ["zh-TW", "en"] as const) {
     await page.route("**/api/turn", (route) =>
       reply(route, results({ cards: sampleCards(20), relevant_count: 10 })),
     );
-    await list
-      .getByRole("button", { name: labels[locale].load })
-      .press("Enter");
+    await pressEnter(list.getByRole("button", { name: labels[locale].load }));
     await expect(page.locator(".turn-heading").last()).toBeFocused();
     await expect(announcement).toHaveText(
       locale === "en"
@@ -301,13 +313,31 @@ for (const { name, answer, stop, cards } of [
   });
 }
 
+test("a failed stopped edit does not invite another question", async ({
+  page,
+}) => {
+  const list = await showResults(page, "en", 10, 10, false);
+  await page.route("**/api/turn", () => Promise.resolve());
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ json: { status: "failed" } }),
+  );
+  await list.getByRole("button", { name: labels.en.load }).click();
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  await page.getByRole("button", { name: "Check for results" }).click();
+  await expect(page.locator(".state-notice")).toHaveText(
+    "This search was stopped before it had results.",
+  );
+});
+
 test("stopping Load more never repeats the first answer", async ({ page }) => {
   const list = await showResults(page, "en", 10, 10, false);
   const live = list.locator(".overview [aria-live]");
   await expect(live).toHaveText("AI summary is ready.");
+  const load = list.getByRole("button", { name: labels.en.load });
+  await expect(load).toBeEnabled();
   const requested = page.waitForRequest("**/api/turn");
   await page.route("**/api/turn", () => Promise.resolve());
-  await list.getByRole("button", { name: labels.en.load }).press("Enter");
+  await load.press("Enter");
   await requested;
   await page.getByRole("button", { name: "Stop waiting" }).click();
   await expect(page.locator(".search-progress")).toHaveCount(0);
@@ -342,6 +372,94 @@ for (const action of ["stop", "fail"]) {
     await expect(page.locator(".turn-announcement")).toBeEmpty();
   });
 }
+
+test("a failed only filter explains the empty list once", async ({ page }) => {
+  const place = "county:10002";
+  const result = results({
+    cards: [],
+    relevant_count: null,
+    applied_conditions: null,
+    parsed_conditions: { time: null, formats: null, place },
+    warnings: ["condition_filter_unavailable"],
+  });
+  result.state.place = place;
+  result.notices = [
+    {
+      code: "conditions_omitted",
+      params: { labels: [{ kind: "category", value: "place county:10002" }] },
+    },
+  ];
+  await fixture(page, (route) =>
+    reply(route, result, { ids: { place: "d".repeat(64) } }),
+  );
+  await page.goto("/?lang=en");
+  await ask(page, "Only in Yilan County");
+  await expect(
+    page.locator(".message.assistant").getByText("We can’t apply this filter"),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(".results").last().locator(".condition-caption"),
+  ).toHaveText("Not applied: Yilan County");
+});
+
+for (const [warning, text] of [
+  [
+    "file_browse_verification_unavailable",
+    "The catalog check couldn’t finish. Try again in a moment.",
+  ],
+  [
+    "vector_recall_unavailable",
+    "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
+  ],
+] as const)
+  test(`retry the same search with its filters after ${warning}`, async ({
+    page,
+  }) => {
+    const failed = results({
+      cards: [],
+      relevant_count: null,
+      warnings: [warning],
+      data_version: "data-" + "a".repeat(24),
+    });
+    await fixture(page, (route) =>
+      reply(route, route.request().postDataJSON().edit ? results() : failed),
+    );
+    await page.route("**/api/access", (route) =>
+      route.fulfill({
+        json: {
+          ...privateAccess,
+          trace_policy: {
+            available: false,
+            consent_version: "search-trace-v3",
+            retention_days: 3,
+            operator: {
+              name: "Library",
+              email: ["help", "example.test"].join("@"),
+            },
+          },
+        },
+      }),
+    );
+    await page.goto("/?lang=en");
+    await ask(page, "River temperatures");
+    const answer = page.locator(".message.assistant");
+    await expect(answer.locator(".message-text")).toHaveText(text);
+    await expect(page.locator(".turn-announcement")).toHaveText(
+      `Search complete. ${text}`,
+    );
+    await expect(answer.locator(".relax-conditions")).toHaveCount(0);
+    await expect(answer.locator('a[href^="mailto:"]')).toHaveCount(0);
+    const sent = page.waitForRequest("**/api/turn");
+    await answer.getByRole("button", { name: "Try this search again" }).click();
+    expect((await sent).postDataJSON().edit).toEqual({ op: "repeat" });
+    const refreshed = page.locator(".results").last();
+    await expect(refreshed.locator(".result-card").first()).toBeVisible();
+    await expect(refreshed.locator(".conditions")).toContainText("CSV");
+    await expect(refreshed.locator(".conditions")).toContainText("2020–2025");
+    await expect(page.locator(".turn-announcement")).toContainText(
+      "Results updated",
+    );
+  });
 
 test("a search without results has no list that could end", async ({
   page,

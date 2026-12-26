@@ -20,6 +20,7 @@ from depositarai.api.conversation.wire.agent_settings import (
 from depositarai.api.shared import model_service
 from depositarai.operations.deployment.refresh import record as refresh
 from depositarai.operations.deployment.release.run import Release
+from depositarai.operations.shared import kubernetes_yaml
 from depositarai.transport.http import ADDRESS
 from tests.deployment.k3s.test_chart import (
     CHART,
@@ -54,7 +55,7 @@ def agents(tmp_path, file, machine):
 def deployment(text, name):
     [row] = [
         row
-        for row in yaml.safe_load_all(text)
+        for row in kubernetes_yaml.objects(text)
         if row["kind"] == "Deployment" and row["metadata"]["name"] == name
     ]
     return row["spec"]
@@ -187,7 +188,7 @@ def test_only_the_named_services_can_be_reached(
     api = new_slot(deployment(text, "conversation-api"), None)
     labels = api["template"]["metadata"]["labels"]
     rules = {}
-    for row in yaml.safe_load_all(text):
+    for row in kubernetes_yaml.objects(text):
         if row["metadata"]["name"].endswith("-service"):
             spec = row["spec"]
             assert spec["policyTypes"] == ["Egress"]
@@ -336,7 +337,7 @@ def test_a_service_gets_a_rule_for_its_address(address, rule):
     assert validate(result.stdout).returncode == 0
     [policy] = [
         row
-        for row in yaml.safe_load_all(result.stdout)
+        for row in kubernetes_yaml.objects(result.stdout)
         if row["metadata"]["name"] == "conversation-api-to-maps-service"
     ]
     assert policy["spec"]["egress"] == rule

@@ -6,7 +6,7 @@ import hmac
 import secrets
 import zlib
 from collections.abc import Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from typing import Any
 
@@ -58,7 +58,8 @@ _FORGET = """
 local function forget(record, generation, indexes)
     local saved = redis.call('GET', record)
     redis.call('DEL', record, record .. ':turn', record .. ':attempts',
-        record .. ':cache-generation', record .. ':feedback')
+        record .. ':cache-generation', record .. ':feedback',
+        record .. ':reply:help')
     for index in pairs(indexes) do
         redis.call('ZREM', index, record)
     end
@@ -175,7 +176,7 @@ if ARGV[3] ~= '' and redis.call('GET', KEYS[2]) ~= ARGV[3] then
 end
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
-if KEYS[3] then redis.call('DEL', KEYS[3]) end
+if KEYS[3] then redis.call('DEL', KEYS[3], KEYS[4]) end
 return 1
 """
 
@@ -207,6 +208,28 @@ return {
 }
 """
 )
+
+# The help reply has one bounded slot per session. Its prefix binds it to
+# the primary attempt. Only the claimant can write, and only a reader of
+# the same idle session can take it, even across workers.
+_SAVE_HELP = """
+local ttl = math.min(redis.call('PTTL', KEYS[1]), tonumber(ARGV[3]))
+if ttl > 0 and redis.call('GET', KEYS[2]) == ARGV[1] then
+    redis.call('SET', KEYS[3], ARGV[2], 'PX', ttl)
+end
+"""
+
+_TAKE_HELP = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] or redis.call('GET', KEYS[2]) then
+    return false
+end
+local value = redis.call('GET', KEYS[3])
+if value and string.sub(value, 1, #ARGV[2]) == ARGV[2] then
+    redis.call('DEL', KEYS[3])
+    return string.sub(value, #ARGV[2] + 1)
+end
+return false
+"""
 
 _SAVE_SNAPSHOT = """
 local ttl = math.min(redis.call('PTTL', KEYS[1]), tonumber(ARGV[3]))
@@ -460,7 +483,7 @@ class RedisSessions(Sessions):
         attempts: Sequence[str],
     ):
         key = self._key(token)
-        _, session, claim, ledger = await self._load_turn(key, owner)
+        raw, session, claim, ledger = await self._load_turn(key, owner)
         seen_version, *seen = (ledger or b"").decode("ascii").split(":")
         status = session.reconcile(
             version,
@@ -468,6 +491,15 @@ class RedisSessions(Sessions):
             busy=claim is not None,
             admitted_attempts=seen if seen_version == str(version) else (),
         )
+        if status == "not_admitted":
+            saved = await self._script(
+                _TAKE_HELP,
+                [key, key + ":turn", key + ":reply:help"],
+                raw,
+                attempts[0],
+            )
+            if saved:
+                return session, "help", SavedReply.model_validate_json(saved)
         if status != "committed" or session.snapshot_id is None:
             return session, status, None
         reply = await self._read_snapshot(key, session.snapshot_id)
@@ -497,6 +529,21 @@ class RedisSessions(Sessions):
             return SavedReply.model_validate(strict_json(data))
         except (SessionError, ValueError, RecursionError, zlib.error):
             return None
+
+    async def _save_help(
+        self, key: str, claim: str, help_reply: tuple[str, SavedReply]
+    ):
+        attempt, reply = help_reply
+        value = attempt + reply.model_dump_json()
+        # Like a snapshot, recovery is optional for the live reply.
+        with suppress(SessionError):
+            await self._script(
+                _SAVE_HELP,
+                [key, key + ":turn", key + ":reply:help"],
+                claim,
+                value,
+                SNAPSHOT_TTL_SECONDS * 1000,
+            )
 
     async def _save_snapshot(
         self, key: str, reply: SavedReply | None, claim: str
@@ -612,7 +659,7 @@ class RedisSessions(Sessions):
     ):
         keys = [key, key + ":turn"]
         if claim:
-            keys.append(key + ":attempts")
+            keys.extend([key + ":attempts", key + ":reply:help"])
         return await self._script(
             _UPDATE, keys, raw, encode_session(value, shared=True), claim
         )
@@ -663,6 +710,8 @@ class RedisSessions(Sessions):
                 await self._commit(key, owner, version, session, claim)
                 committed = True
                 await self._save_snapshot(key, session.saved_reply, claim)
+            elif session.help_reply is not None:
+                await self._save_help(key, claim, session.help_reply)
         finally:
             try:
                 await self._release_claim(

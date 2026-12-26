@@ -23,7 +23,9 @@ export type SearchMessage = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  question?: string;
   localizedText?: LocalizedText;
+  afterDistress?: boolean;
   result?: TurnResult;
   searchVersion?: number;
   savedSearch?: PublicSavedSearch;

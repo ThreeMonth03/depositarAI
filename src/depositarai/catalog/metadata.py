@@ -328,14 +328,12 @@ def _normalize_bbox(package: Mapping[str, Any]) -> dict[str, Any]:
     names = ("x_min", "y_min", "x_max", "y_max")
     raw = [package.get(name) for name in names]
     present = [item not in (None, "") for item in raw]
+
+    def empty(status: str):
+        return {"status": status, **dict.fromkeys(names)}
+
     if not any(present):
-        return {
-            "status": "absent",
-            "x_min": None,
-            "y_min": None,
-            "x_max": None,
-            "y_max": None,
-        }
+        return empty("absent")
     if not all(present):
         coordinates: list[Optional[float]] = []
         try:
@@ -344,37 +342,19 @@ def _normalize_bbox(package: Mapping[str, Any]) -> dict[str, Any]:
                 for item, flag in zip(raw, present)
             ]
         except MetadataError:
-            return {
-                "status": "invalid",
-                "x_min": None,
-                "y_min": None,
-                "x_max": None,
-                "y_max": None,
-            }
+            return empty("invalid")
         return dict(
             zip(("status",) + names, ("partial",) + tuple(coordinates))
         )
     try:
         coordinates_full = [_parse_coordinate(item) for item in raw]
     except MetadataError:
-        return {
-            "status": "invalid",
-            "x_min": None,
-            "y_min": None,
-            "x_max": None,
-            "y_max": None,
-        }
+        return empty("invalid")
     if (
         coordinates_full[0] > coordinates_full[2]
         or coordinates_full[1] > coordinates_full[3]
     ):
-        return {
-            "status": "invalid",
-            "x_min": None,
-            "y_min": None,
-            "x_max": None,
-            "y_max": None,
-        }
+        return empty("invalid")
     return dict(
         zip(("status",) + names, ("complete",) + tuple(coordinates_full))
     )

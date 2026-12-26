@@ -6,8 +6,8 @@ import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
-import { activeAlert, anonymousAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { activeAlert, anonymousAccess, pauseClock } from "./access-fixture";
+import { pressEnter, searchEnded } from "./ask";
 import {
   apply,
   byName,
@@ -47,7 +47,7 @@ test("an empty suggestion list still offers filter removal", async ({
     if (reply.result.search) reply.result.search.filter_suggestions = [];
     await route.fulfill({ response, json: reply });
   });
-  await byName(page, "時間").press("Enter");
+  await pressEnter(byName(page, "時間"));
   await setYears(page, "2090");
   await expect(relax(page).getByRole("button").first()).toBeVisible();
 });
@@ -84,7 +84,8 @@ test("the suggested removal uses the current chip ID on Enter", async ({
     .getByRole("checkbox", { name: "CSV", exact: true })
     .check();
   await apply(page);
-  await byName(page, "時間").press("Enter");
+  await expect(byName(page, "修改條件：CSV")).toBeVisible();
+  await pressEnter(byName(page, "時間"));
   const empty = await setYears(page, "2090");
   const buttons = relax(page).getByRole("button");
   const caption = page.locator(".condition-caption");
@@ -102,17 +103,15 @@ test("the suggested removal uses the current chip ID on Enter", async ({
     "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
     "移除「2090 年」：另有 2 筆「颱風」的資料集可能符合",
   ]);
+  const remove = relax(page).getByRole("button", {
+    name: "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
+  });
+  await expect(remove).toBeEnabled();
   const sent = page.waitForRequest(
     (request) =>
       request.method() === "POST" && request.url().endsWith("/api/turn"),
   );
-  await turn(page, () =>
-    relax(page)
-      .getByRole("button", {
-        name: "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
-      })
-      .press("Enter"),
-  );
+  await turn(page, () => remove.press("Enter"));
   expect((await sent).postDataJSON().edit).toEqual({
     op: "remove",
     id: empty.condition_editor?.ids.formats_include,
@@ -167,6 +166,7 @@ test("area preference stays removable without becoming a filter", async ({
   expect(saved.metadata.applied_conditions.place).toBeNull();
 
   const remove = byName(page, `移除條件：${label}`);
+  await expect(remove).toBeEnabled();
   const third = await turn(page, () => remove.press("Enter"));
   expect(third.result.state.place).toBeUndefined();
   await expect(remove).toHaveCount(0);
@@ -518,6 +518,81 @@ test("load more is offered once when an expanded search still returns ten", asyn
   await expect(more).toHaveCount(0);
 });
 
+test("a refused filter stays editable and waits before retrying", async ({
+  page,
+}) => {
+  await pauseClock(page);
+  await firstSearch(page);
+  const edits: ConditionEdit[] = [];
+  await page.route("**/api/turn", (route) => {
+    edits.push(route.request().postDataJSON().edit);
+    return edits.length > 1
+      ? route.continue()
+      : route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "80" },
+          json: { error: { code: "rate_limited" } },
+        });
+  });
+  await openList(page, "時間");
+  const form = toolbar(page).getByRole("form");
+  await form.getByLabel("起始年份").selectOption("2024");
+  const submit = byName(page, "套用");
+  await submit.click();
+  const retry = form.getByRole("button", { name: "重試這次搜尋" });
+  await expect(form.locator(".retry-countdown")).toContainText("80");
+  await expect(retry).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(page.locator(".message.user")).toHaveCount(1);
+  await page.clock.runFor(79_000);
+  await expect(submit).toBeDisabled();
+  await expect(retry).toBeDisabled();
+  expect(edits).toHaveLength(1);
+  await page.clock.runFor(1000);
+  await expect(submit).toBeEnabled();
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(form).toHaveCount(0);
+  expect(edits).toEqual([edits[0], edits[0]]);
+  await expect(page.locator(".message.user")).toHaveCount(2);
+});
+
+for (const move of [false, true]) {
+  test(`a rejected year stays editable, focus moved: ${String(move)}`, async ({
+    page,
+  }) => {
+    await firstSearch(page);
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/api/turn", async (route) => {
+      await gate.promise;
+      await route.fulfill({
+        status: 422,
+        json: { error: { code: "invalid_condition_edit" } },
+      });
+    });
+    await openList(page, "時間");
+    const form = toolbar(page).getByRole("form");
+    const year = form.getByLabel("起始年份");
+    await year.selectOption("2024");
+    const sent = page.waitForRequest("**/api/turn");
+    await byName(page, "套用").press("Enter");
+    await sent;
+    const box = page.getByRole("textbox", { name: "搜尋或追問" });
+    if (move) await box.focus();
+    gate.resolve();
+    const error = form.getByRole("alert");
+    await expect(error).toContainText("無法套用這項條件");
+    await expect(year).toHaveValue("2024");
+    await expect(move ? box : error).toBeFocused();
+    await expect(page.locator(".state-notice")).toHaveCount(0);
+    await year.selectOption("2023");
+    await expect(error).toHaveCount(0);
+    await page.unroute("**/api/turn");
+    await apply(page);
+    await expect(form).toHaveCount(0);
+  });
+}
+
 test("a challenged condition edit keeps the result and selected years until re-verification", async ({
   page,
 }) => {
@@ -577,7 +652,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
   page,
 }) => {
   await firstSearch(page);
-  await byName(page, "時間").press("Enter");
+  await pressEnter(byName(page, "時間"));
   await expect(toolbar(page).getByLabel("起始年份")).toBeFocused();
   const empty = await setYears(page, "2090");
   expectTime(empty, "2090");
@@ -589,9 +664,9 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
     if (new URL(request.url()).pathname === "/api/turn")
       removal = request.postDataJSON().edit;
   });
-  const relaxed = await turn(page, () =>
-    relax(page).getByRole("button", { name: "不限年份" }).press("Enter"),
-  );
+  const unlimited = relax(page).getByRole("button", { name: "不限年份" });
+  await expect(unlimited).toBeEnabled();
+  const relaxed = await turn(page, () => unlimited.press("Enter"));
   expect(removal).toEqual({
     op: "remove",
     id: empty.condition_editor?.ids.time,
@@ -602,7 +677,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
 
   await byName(page, "時間").click();
   expectTime(await setYears(page, "2024"), "2024");
-  await byName(page, "修改條件：2024 年").press("Enter");
+  await pressEnter(byName(page, "修改條件：2024 年"));
   await expect(toolbar(page).getByLabel("結束年份")).toHaveValue("2024");
   expectTime(await setYears(page, "2023"), "2023");
 
@@ -613,7 +688,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
   expectFormats(await apply(page), ["CSV"], []);
 
   const csv = byName(page, "修改條件：CSV");
-  await csv.press("Enter");
+  await pressEnter(csv);
   await expect(toolbar(page).getByLabel("符合方式")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(csv).toBeFocused();
@@ -634,7 +709,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
     .getByRole("checkbox", { name: "PDF", exact: true })
     .check();
   expectFormats(await apply(page), ["JSON"], ["PDF"]);
-  await byName(page, "修改條件：不含 PDF").press("Enter");
+  await pressEnter(byName(page, "修改條件：不含 PDF"));
   await toolbar(page)
     .getByRole("checkbox", { name: "PDF", exact: true })
     .uncheck();
@@ -698,12 +773,12 @@ for (const operation of ["remove", "update"] as const) {
         response.status() === 200,
     );
     if (operation === "remove") {
-      await byName(page, "移除條件：2024 年").press("Enter");
+      await pressEnter(byName(page, "移除條件：2024 年"));
     } else {
-      await byName(page, "修改條件：2024 年").press("Enter");
+      await pressEnter(byName(page, "修改條件：2024 年"));
       await toolbar(page).getByLabel("起始年份").selectOption("2023");
       await toolbar(page).getByLabel("結束年份").selectOption("2023");
-      await byName(page, "套用").press("Enter");
+      await pressEnter(byName(page, "套用"));
     }
     const recovered = await reconciliation;
     const reply: Reply = await recovered.json();
@@ -723,6 +798,37 @@ for (const operation of ["remove", "update"] as const) {
     expect(lookups).toEqual(attempts.map((attempt) => attempt.slice(3)));
   });
 }
+
+test("a year added after resizing keeps the CSV search", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await firstSearch(page);
+  await openList(page, "格式");
+  await toolbar(page)
+    .getByRole("checkbox", { name: "CSV", exact: true })
+    .check();
+  const csv = await apply(page);
+  await expect(byName(page, "套用")).toBeHidden();
+  await expect(byName(page, "修改條件：CSV")).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await openList(page, "時間");
+  const sent = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/turn"),
+  );
+  const result = await setYears(page, "2024");
+  const body = (await sent).postDataJSON();
+  expect(body.version).toBe(csv.version);
+  expect(body.edit).toEqual({
+    op: "add",
+    value: { group: "time", start_year: 2024, end_year: 2024 },
+  });
+  expectTime(result, "2024");
+  expectFormats(result, ["CSV"], []);
+  await revealFilters(page);
+  await expect(byName(page, "修改條件：CSV")).toBeVisible();
+  await expect(byName(page, "移除條件：2024 年")).toBeVisible();
+});
 
 test("the toolbar combines flat format groups with one ordered time interval", async ({
   page,
@@ -861,12 +967,15 @@ for (const [device, viewport] of Object.entries({
       );
       await capture(page, `${prefix}-results`, page.locator(".results").last());
       await showFilters();
-      await byName(page, "時間").press("Enter");
+      await pressEnter(byName(page, "時間"));
       await setYears(page, "2090");
       await expect(
         page.locator(".results").last().locator(".result-total"),
       ).toContainText("0 筆確認符合");
-      await expect(relax(page)).toContainText("放寬條件再試");
+      await expect(page.locator(".message.assistant").last()).toContainText(
+        "這組條件沒有找到資料。可以放寬條件再試。",
+      );
+      await expect(relax(page)).not.toContainText("放寬條件再試");
       await expect(relax(page).getByRole("button")).toHaveText([
         "不限年份",
         "移除 CSV 條件",
@@ -900,7 +1009,7 @@ for (const [device, viewport] of Object.entries({
         expect(metrics.removeTargets.every((size) => size >= 44)).toBe(true);
         await capture(page, `${prefix}-wrapped`, toolbar(page));
       }
-      await byName(page, "修改條件：2090 年").press("Enter");
+      await pressEnter(byName(page, "修改條件：2090 年"));
       const editor = toolbar(page).getByRole("form");
       const start = editor.getByLabel("起始年份");
       await expect(start).toBeFocused();
@@ -1106,9 +1215,9 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
       tools.getByRole("button", { name: label, exact: true });
     await button(name).click();
     await tools.getByRole("checkbox", { name: open, exact: true }).check();
-    const { result } = await turn(page, () =>
-      tools.locator(".condition-apply").press("Enter"),
-    );
+    const submit = tools.locator(".condition-apply");
+    await expect(submit).toBeEnabled();
+    const { result } = await turn(page, () => submit.press("Enter"));
     expect(result.state.licence?.include).toEqual(["open"]);
     expect(
       result.search?.cards.map((card) => card.condition_parts.licence),

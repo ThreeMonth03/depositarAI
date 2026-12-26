@@ -20,8 +20,8 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
 ## Checks from outside
 
 Every five minutes, the machine in front opens the website. The host looks at how the last nightly
-refresh ended, and at how long its certificate is still valid. Healthchecks gets all three results,
-and a sign of life from Grafana.
+refresh ended, how long its certificate is valid and how much room is left on the disks.
+Healthchecks gets all four results and a sign of life from Grafana.
 
 ### depositar-office-vm
 
@@ -136,14 +136,42 @@ can start.
 
 The alarm ends after the next night, because only a scheduled refresh writes down the date.
 
+### depositar-disk
+
+**What it means.** A disk of the site has 20% or less left. `disk_index_blocks` says that the
+disk with the index runs out of space. `disk_index_inodes` says that it can't take many more
+files, even if there is space. If several folders are on one disk, the code names only the first.
+
+**Is it urgent?** Today. A full disk can stop searches or the next refresh.
+
+**First,** run `depositarai site` on the host. The line `Disk` gives the same codes as the
+[check above](#depositar-office-vm) with `check=disk`. The code names the folder:
+
+- `site` is the folder in `HEARTBEAT_STORAGE`. `index`, `sessions`, `quota` and `cache` are in it.
+- `k3s` is the folder with the database of k3s.
+- `images` is the folder with the images. [Make room for images](recovery.md#the-disk-with-the-images).
+- `status` is the folder with the result of the nightly refresh.
+
+**If the code ends in `readonly`,** find out why the disk became read-only. Often it is damaged.
+
+**If it ends in `timeout` or `unavailable`,** look whether the disk is mounted and whether the
+account of the check may open the folder.
+
+**If it is `disk_config`,** the path in `HEARTBEAT_STORAGE` is wrong. It must be the full path of the
+real folder, without a symbolic link.
+
+The check can't see two things. It skips network folders, so watch those yourself. And if a disk
+wasn't mounted after a restart, its empty folder looks healthy. Without its index the site doesn't
+start, and `check=website` tells you.
+
 <a id="read-both-checks"></a>
 
-### Read the three checks
+### Read the four checks
 
 Do this after a release, a repair or a restart. On the machine in front, use the commands of
-[depositar-office-vm](#depositar-office-vm). On the host, use the same ones twice, once beginning
-with `check=refresh` and once with `check=refresh-certificate`. Each time, wait for a line that is
-newer than your work. It should end like this:
+[depositar-office-vm](#depositar-office-vm). On the host, use the same ones three times, beginning
+with `check=refresh`, with `check=refresh-certificate` and with `check=disk`. Each time, wait for a
+line that is newer than your work. It should end like this:
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -301,6 +329,17 @@ is used up.
 ## Alarms that leave you time
 
 The alarm for the certificates of k3s itself is in [Update k3s](k3s-update.md#the-alarm).
+
+### Product certificate source unreadable
+
+**What it means.** The monitoring hasn't been able to read one certificate for five minutes. The
+message names its Secret or its entry. The dates of the other certificates are still watched.
+
+**Is it urgent?** Today. Until this is repaired, nothing warns you before this certificate ends.
+
+**First,** check the name in `productHealth.secretNames` or `productHealth.edgeTargets`.
+For a Secret, check that it still holds a certificate. For an entry, check the address and port.
+Then [see what expires](certificates.md#see-what-expires).
 
 ### Product certificate expires within 30 days
 

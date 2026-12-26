@@ -456,6 +456,16 @@ def _topic_pattern(text: str):
     return re.compile(pattern)
 
 
+def _mentions_topic(
+    doc: Mapping[str, Any], patterns: tuple[re.Pattern[str], ...]
+):
+    for key in ("title", "notes"):
+        text = cues.literal_text(doc[key])
+        if any(pattern.search(text) for pattern in patterns):
+            return True
+    return False
+
+
 def _publishers(rows: list[Mapping[str, Any]], lang: int):
     counts: Counter[str] = Counter()
     missing = 0
@@ -554,6 +564,7 @@ def _total(count: int, unknown: int, basis: str, lang: int):
 def count_catalog(
     settings: Settings,
     state: SearchState,
+    forms: tuple[str, ...],
     kind: str,
     lang: int,
     basis: str,
@@ -563,14 +574,11 @@ def count_catalog(
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, candidates = selection
-    topic = _topic_pattern(state.topic) if state.topic else None
+    patterns = tuple(_topic_pattern(form) for form in forms)
     rows = []
     unknown = 0
     for match, doc in candidates:
-        if topic and not any(
-            topic.search(cues.literal_text(doc[key]))
-            for key in ("title", "notes")
-        ):
+        if patterns and not _mentions_topic(doc, patterns):
             continue
         if match:
             rows.append(bundle.condition_metadata[doc["dataset_id"]])

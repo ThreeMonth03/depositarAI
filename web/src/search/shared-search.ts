@@ -11,8 +11,8 @@ const refusals: Partial<Record<CaptureStatus, LocalizedText>> = {
   unavailable: (m) => m.traceNotStarted,
 };
 
-/** The record of a test search: the visitor's choice, and what became of it. */
-export function useTrace(isOpen: (session: Session) => boolean) {
+/** A shared search: the visitor's choice, and what became of it. */
+export function useSharedSearch(isOpen: (session: Session) => boolean) {
   const [isChosen, setChosen] = useState(false);
   const [status, setStatus] = useState<TraceStatus | null>(null);
   const [error, setError] = useState<

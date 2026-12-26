@@ -1,6 +1,6 @@
 """Explain one dataset in a new turn of the serving conversation engine."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any, cast
 
@@ -14,6 +14,7 @@ from depositarai.api.shared.stages import (
     DatasetSearchExplanation,
     StageTrace,
     capture_stages,
+    first_dataset_rank,
 )
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.presentation import public_key
@@ -57,13 +58,6 @@ def _resolve(settings: Settings, name: str) -> list[str] | None:
     ]
 
 
-def _place(rows: Sequence[Mapping[str, Any]], target: str):
-    return next(
-        (i for i, row in enumerate(rows, 1) if row["dataset_id"] == target),
-        None,
-    )
-
-
 def _recall(trace: StageTrace, evidence: DatasetSearchExplanation):
     """Use only branches that contributed to the fused list."""
     best = None
@@ -71,7 +65,7 @@ def _recall(trace: StageTrace, evidence: DatasetSearchExplanation):
         if branch == "vector" and not evidence.vector_used:
             continue
         for form in forms.values():
-            rank = _place(form["candidates"], evidence.dataset_id)
+            rank = first_dataset_rank(form["candidates"], evidence.dataset_id)
             if rank is not None and (best is None or rank < best):
                 best = rank
     if evidence.exact:

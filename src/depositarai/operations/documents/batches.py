@@ -143,14 +143,6 @@ def _selection_file(path: str | Path):
     return values
 
 
-def _source_sha256(bundle_path: str | Path, manifest_sha256: str):
-    changed = BatchError("document_batch_plan_changed")
-    manifest = storage.bundle_manifest(
-        bundle_path, manifest_sha256, changed, ValueError
-    )
-    return manifest["artifacts"]["source.jsonl.gz"]["sha256"]
-
-
 def _entries(selected: Sequence[tuple[str, Mapping[str, Any]]]):
     rows = [
         {
@@ -460,7 +452,11 @@ def prepare(
         {
             "schema_version": 1,
             "catalog_manifest_sha256": manifest_sha256,
-            "source_sha256": _source_sha256(bundle_path, manifest_sha256),
+            "source_sha256": storage.bundle_source_sha256(
+                bundle_path,
+                manifest_sha256,
+                BatchError("document_batch_plan_changed"),
+            ),
             "extractor_source_sha256": extractor.source_identity(
                 _source_root(source_root)
             ),
@@ -688,7 +684,11 @@ def run(
             raise BatchError("document_batch_plan_changed") from None
         if (
             _entries(selected) != plan["resources"]
-            or _source_sha256(bundle_path, plan["catalog_manifest_sha256"])
+            or storage.bundle_source_sha256(
+                bundle_path,
+                plan["catalog_manifest_sha256"],
+                BatchError("document_batch_plan_changed"),
+            )
             != plan["source_sha256"]
         ):
             raise BatchError("document_batch_plan_changed")

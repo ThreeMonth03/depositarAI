@@ -47,20 +47,44 @@ def _metadata(origin: str, size: int, date: str):
     return json.dumps(data, ensure_ascii=False).replace("<", r"\u003c")
 
 
-def _html(size: int, date: str, metadata: str):
+def _preview(origin: str, title: str):
+    url = escape(origin + "/catalog")
+    image = ""
+    # The built-in image has the site's name printed on it.
+    if site.SITE == site.BUILT_IN:
+        image = f"""
+<meta property="og:image" content="{escape(origin)}/social-preview.png">
+<meta property="og:image:alt" content="{escape(site.SITE.title)}">"""
+    description = (
+        "下載資料集與檔案說明 · "
+        "Download dataset and file descriptions as SQLite (gzip)."
+    )
+    return f"""<link rel="canonical" href="{url}">
+<meta property="og:url" content="{url}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{description}">{image}"""
+
+
+def _html(origin: str, size: int, date: str, metadata: str):
     zh = escape(site.SITE.name["zh"])
     en = escape(site.SITE.name["en"])
+    title = f"{zh} 資料集目錄 · {en} catalog"
     return f"""<!doctype html>
 <html lang="zh-TW">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{zh} 資料集目錄 · {en} catalog</title>
+<title>{title}</title>
+{_preview(origin, title)}
 <script type="application/ld+json">{metadata}</script>
 </head>
 <body>
 <main>
 <h1>{zh} 資料集目錄 · <span lang="en">{en} catalog</span></h1>
+<p><a href="/">搜尋資料集 · Search datasets</a> ·
+<a href="{escape(site.SITE.address)}" rel="noreferrer">
+原始資料集目錄 · Source catalog</a></p>
 <p><a rel="item" href="/{FILE.name}">下載 · Download SQLite (gzip)</a>
 ({size:,} 位元組 / bytes · 檔案建立日期 / File built
 <time>{date}</time> UTC)</p>
@@ -130,4 +154,4 @@ def catalog_page(origin: str):
         "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
         "form-action 'none'"
     )
-    return _html(info.st_size, date, metadata), policy
+    return _html(origin, info.st_size, date, metadata), policy

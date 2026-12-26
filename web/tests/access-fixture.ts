@@ -6,6 +6,26 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 
+/** The fake clock hides how the page was opened, and so every reload. */
+export async function installClock(page: Page, time: Date) {
+  await page.addInitScript(() => {
+    const opened = performance.getEntriesByType("navigation");
+    let clock = performance;
+    Object.defineProperty(window, "performance", {
+      get: () => clock,
+      set: (fake: Performance) => {
+        clock = Object.assign(fake, { getEntriesByType: () => opened });
+      },
+    });
+  });
+  await page.clock.install({ time });
+}
+
+export async function pauseClock(page: Page, start = new Date()) {
+  await installClock(page, start);
+  await page.clock.pauseAt(start.getTime() + 1000);
+}
+
 export const privateAccess: Access = {
   mode: "private",
   principal: { kind: "private", id: null },

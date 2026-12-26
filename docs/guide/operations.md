@@ -19,6 +19,9 @@ first line says which parts of this handbook are for you: those for `install`, o
 with `make release`. If the cluster has two sites, add `--namespace` and `--release`. All times are
 in UTC. The command doesn't look at the [machine in front](operations/machine-in-front.md).
 
+If your account may read the database of k3s, `site` also shows how large it is.
+[The disk alarm](operations/alarms.md#depositar-disk) says when that number matters.
+
 If it says `unknown` for the settings of the refresh, give their path after `site`. If the refresh has
 paused, `Reason` leads you to [what to do](operations/nightly-refresh.md#it-has-paused).
 
@@ -97,7 +100,7 @@ refresh](operations/recovery.md#finish-an-interrupted-refresh) today. Until then
 | --- | --- | --- | --- |
 | Nightly refresh | 19:30–20:48 | 3:30–4:48 | It gets the new catalog, and moves the searches to it at about 20:40, which is 4:40 in Taiwan. |
 | Hourly check | Five past every hour | The same | It takes datasets out of the search that are no longer public. This can take 21 minutes. |
-| Checks from outside | Every five minutes | The same | The machine in front opens the website, and the host looks at how the last refresh ended. |
+| Checks from outside | Every five minutes | The same | The machine in front opens the website, and the host checks the refresh, its certificate and disk space. |
 | Deletion of old logs | Every day at midnight, by the clock of the host | The same | It deletes [old logs of the containers](operations/visitor-data.md#what-is-kept-and-for-how-long). |
 
 At these times, leave the site alone:
@@ -304,6 +307,8 @@ error code or a message that you don't know, look it up in
 | **Today** | [Grafana](operations/alarms.md#grafana) | Nothing was heard from Grafana for 15 minutes. Until it is repaired, none of its alarms reaches you, so look at the site yourself. |
 | **Today** | [Dataset visibility check stale](operations/alarms.md#dataset-visibility-check-stale) | For three hours, nobody has checked which datasets are no longer public. |
 | **Today** | [`depositar-k3s-refresh`](operations/alarms.md#depositar-k3s-refresh) | The last refresh failed, waits for you, came late or didn't run, or none has worked for 50 hours. Look at it before the next one starts at 19:30 UTC, which is 3:30 in Taiwan. |
+| **Today** | [`depositar-disk`](operations/alarms.md#depositar-disk) | A disk of the site is nearly full, or the host couldn't check it. |
+| **Today** | [Product certificate source unreadable](operations/alarms.md#product-certificate-source-unreadable) | Check the Secret or entry named in the message. |
 | **Depends** | [Product certificate expires…](operations/alarms.md#product-certificate-expires-within-30-days) | A certificate of the site ends soon. With 30 days left, act within two weeks. With 7 days left, act today. From 14 days on, releases and the refresh stop. |
 | **Depends** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | A certificate of k3s itself ends soon. With 90 days left, find an hour in the next weeks. With 14 days left, act in the next days. After the end, releases and the refresh stop. An update or a restart of k3s renews it. |
 | **Depends** | [k3s image filesystem…](operations/alarms.md#k3s-image-filesystem-at-75-percent) | The disk with the images gets full. At 75%, act in the next days. At 80%, act today, and don't import images or release. |

@@ -1,3 +1,5 @@
+import { graphemes } from "./graphemes";
+
 const han = /\p{Script=Han}/u;
 const wordChar = "[\\p{Script=Latin}\\p{M}\\p{N}_]";
 
@@ -34,7 +36,7 @@ function wholeTerm(term: string) {
 }
 
 /** Prepare the topic once for all cards. Return UTF-16 slice offsets. */
-export function topicMatcher(topic: string | null) {
+export function makeTopicHighlighter(topic: string | null) {
   const phrase = topic?.trim() ?? "";
   const patterns = candidates(phrase)
     .filter((term) => worthMarking(term, term === phrase))
@@ -43,11 +45,15 @@ export function topicMatcher(topic: string | null) {
     for (const pattern of patterns) {
       const match = pattern.exec(text);
       if (match) {
-        return { start: match.index, end: match.index + match[0].length };
+        const parts = graphemes(text);
+        const first = parts?.containing(match.index);
+        const last = parts?.containing(match.index + match[0].length - 1);
+        if (!first || !last) return null;
+        return { start: first.index, end: last.index + last.segment.length };
       }
     }
     return null;
   };
 }
 
-export type TopicMatcher = ReturnType<typeof topicMatcher>;
+export type TopicHighlighter = ReturnType<typeof makeTopicHighlighter>;

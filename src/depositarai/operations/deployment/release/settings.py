@@ -541,7 +541,11 @@ def _dictionary_folder(namespace: str, values: Mapping[str, Any]):
     if folder := values.get("storage", {}).get("folder"):
         return Path(folder, "dictionary")
     # A site made by hand can mount a separate local volume.
-    claim = values["inputs"]["catalogDictionary"]
+    return volume_folder(namespace, values["inputs"]["catalogDictionary"])
+
+
+def volume_folder(namespace: str, claim: str):
+    """Find the local folder bound to this site's claim."""
     pvc = strict_json(get(namespace, "pvc", claim, output="json"))
     pv = strict_json(
         get(namespace, "pv", pvc["spec"]["volumeName"], output="json")

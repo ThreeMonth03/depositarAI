@@ -14,7 +14,6 @@ from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.catalog.choices import CatalogGroup
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
-from depositarai.query_text import checked_query
 
 from .catalog_edits import GROUP_EDITS, CatalogInclude, CatalogValues
 from .file_edits import FormatValues, IncludeEdit
@@ -26,6 +25,7 @@ from .types import (
     InterfaceLocale,
     MapArea,
     SearchState,
+    checked_optional_query,
 )
 
 
@@ -236,10 +236,7 @@ class ConditionEditRequest(StrictModel):
     context: QueryContext | None = None
     top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
 
-    @field_validator("previous_message")
-    @classmethod
-    def message_text(cls, value: str | None):
-        return checked_query(value) if value is not None else None
+    message_text = field_validator("previous_message")(checked_optional_query)
 
     @property
     def query(self):

@@ -6,11 +6,18 @@ verification, no redirects or proxies.
 # pyright: reportPrivateUsage=false
 import asyncio
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from time import monotonic
 from typing import Any, TypeVar
 
 import httpx
 
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
 from depositarai.api.conversation.wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
     OverviewResponse,
@@ -55,6 +62,8 @@ from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
+    OLDEST_VERSION,
+    PLACE_CHOICES_VERSION,
     TURN_LOCALE_VERSION,
 )
 
@@ -66,6 +75,40 @@ _Reply = TypeVar(
 TURN_TIMEOUT = 125
 OVERVIEW_TIMEOUT = 35
 READ_MARGIN_SECONDS = 3
+
+
+@dataclass
+class _TurnBudget:
+    end: float
+    version: dict[str, Any] | None = None
+
+
+_budget = ContextVar[_TurnBudget | None]("turn_budget", default=None)
+
+
+def _timeouts(path: str, deadline: float):
+    # The turn's margin belongs to its original allowance. A late snapshot
+    # still needs its own margin within the time left.
+    read_limit = deadline - READ_MARGIN_SECONDS
+    if (budget := _budget.get()) is not None:
+        deadline = min(deadline, budget.end - monotonic())
+    if deadline <= READ_MARGIN_SECONDS:
+        raise UpstreamError()
+    if path != "/v1/turn":
+        read_limit = deadline - READ_MARGIN_SECONDS
+    return deadline, httpx.Timeout(
+        min(read_limit, deadline), connect=min(5, deadline)
+    )
+
+
+@asynccontextmanager
+async def turn_budget() -> AsyncIterator[None]:
+    """Give all private requests of one website turn the same deadline."""
+    token = _budget.set(_TurnBudget(monotonic() + TURN_TIMEOUT))
+    try:
+        yield
+    finally:
+        _budget.reset(token)
 
 
 def stage_trace(
@@ -204,6 +247,39 @@ def retry_hint(value: str | None):
     return 2
 
 
+def _downgrade_edit(payload: dict[str, Any], version: int, group: str):
+    edit = payload.get("edit") or {}
+    if version <= OLDEST_VERSION:
+        payload.pop("earlier_topics", None)
+        if group.startswith("file_access_"):
+            raise UpstreamError(422)
+    # Repeat on the resolved state to keep the saved translations and
+    # avoid reinterpreting a saved search as a new question.
+    if edit.get("op") == "restore" and version <= OLDEST_VERSION:
+        payload["state"] = edit["state"]
+        payload["edit"] = {"op": "repeat"}
+    elif group == "place_choice":
+        request = ConditionEditRequest.model_validate(payload)
+        payload["state"] = request.plan().apply(request.state).model_dump()
+        payload["edit"] = {"op": "repeat"}
+    elif edit.get("op") == "restore":
+        payload["edit"] = {
+            **edit,
+            "state": _older_state(edit["state"], version),
+        }
+    if "state" in payload:
+        payload["state"] = _older_state(payload["state"], version)
+
+
+def _older_state(state: Mapping[str, Any], version: int):
+    # Dropping an active filter would silently broaden the search.
+    if version <= OLDEST_VERSION and state.get("file_access"):
+        raise UpstreamError(422)
+    return {
+        key: value for key, value in state.items() if key != "place_choices"
+    }
+
+
 class Upstream:
     def __init__(self, settings: WebSettings):
         self.settings = settings
@@ -303,27 +379,52 @@ class Upstream:
             raise UpstreamError() from None
         return value
 
+    async def _contract(self):
+        budget = _budget.get()
+        info = budget.version if budget is not None else None
+        if info is None:
+            info = await self._version()
+        version = info.get("conversation_contract_version")
+        return version if type(version) is int else OLDEST_VERSION
+
     async def _turn_payload(self, payload: Mapping[str, Any]):
         """Leave out what an API of the previous release would refuse."""
-        texts = {
-            name: payload[name]
-            for name in ("retrieval_text", "previous_search")
-            if (payload.get(name) or {}).get("search_words")
-        }
-        if not payload.get("locale") and not texts:
+        edit = payload.get("edit") or {}
+        state = payload.get("state") or {}
+        group = edit.get("group") or (edit.get("value") or {}).get("group", "")
+        texts = ("retrieval_text", "previous_search")
+        if not (
+            payload.get("locale")
+            or payload.get("earlier_topics")
+            or state.get("place_choices")
+            or state.get("file_access")
+            or edit.get("op") == "restore"
+            or group == "place_choice"
+            or group.startswith("file_access_")
+            or any(
+                "search_words" in (payload.get(name) or {}) for name in texts
+            )
+        ):
             return payload
-        version = (await self._version()).get("conversation_contract_version")
-        if type(version) is int and version >= TURN_LOCALE_VERSION:
+        version = await self._contract()
+        if version >= TURN_LOCALE_VERSION:
             return payload
-        old = {k: v for k, v in payload.items() if k != "locale"}
-        for name, text in texts.items():
-            old[name] = {k: v for k, v in text.items() if k != "search_words"}
+        old = dict(payload)
+        old.pop("locale", None)
+        for name in texts:
+            if name in old and old[name] is not None:
+                old[name] = dict(old[name])
+                old[name].pop("search_words", None)
+        if version < PLACE_CHOICES_VERSION:
+            _downgrade_edit(old, version, group)
         return old
 
     async def catalog_snapshot(self) -> tuple[str, str] | None:
         """Name the catalog and the withdrawals that a count was made from."""
         try:
             version = await self._version()
+            if (budget := _budget.get()) is not None:
+                budget.version = version
             manifest = version["catalog_manifest_sha256"]
             withdrawals = version["eligibility"]["sha256"]
             for digest in (manifest, withdrawals):
@@ -370,15 +471,14 @@ class Upstream:
         deadline: float,
         admission: Mapping[str, str] | None = None,
     ):
+        deadline, timeout = _timeouts(path, deadline)
         try:
             async with asyncio.timeout(deadline):
                 async with httpx.AsyncClient(
                     verify=self.tls_context,
                     trust_env=False,
                     follow_redirects=False,
-                    timeout=httpx.Timeout(
-                        deadline - READ_MARGIN_SECONDS, connect=5
-                    ),
+                    timeout=timeout,
                 ) as client:
                     headers = {
                         **(admission or {}),

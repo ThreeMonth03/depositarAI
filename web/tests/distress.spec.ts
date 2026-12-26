@@ -1,9 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { namesSubject } from "../src/crisis-lines";
+import { helpPlace, namesSubject } from "../src/crisis-lines";
+import type { SearchMessage } from "../src/search/messages";
+import { searchNeedsHelp } from "../src/search/turn-views";
 import { activeAlert } from "./access-fixture";
 import { ask } from "./ask";
+import { results as sampleResults } from "./english-fixture";
 
 const languages = {
   "zh-TW": {
@@ -61,15 +64,130 @@ for (const [language, copy] of Object.entries(languages)) {
   }
 }
 
-test("a wrong reply leads to the search with one click", async ({ page }) => {
+test("a stopped distress reply still gives help and the original choice", async ({
+  page,
+}) => {
   await page.goto("/?lang=zh-TW");
-  await ask(page, "求助測試", 15_000);
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/turn",
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      ready.resolve();
+      await release.promise;
+      await route.abort().catch(() => {});
+    },
+    { times: 1 },
+  );
+  await page.getByRole("textbox").fill("求助測試");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await ready.promise;
+  await page.getByRole("button", { name: "停止等待" }).click();
+  release.resolve();
+  await page.getByRole("button", { name: "查看搜尋結果" }).click();
+  await expect(numbers(lastReply(page))).toHaveText(NUMBERS);
+  await expect(
+    page.getByRole("button", { name: "我是要找資料集" }),
+  ).toBeEnabled();
+  await expect(page.locator(".answer-feedback")).toHaveCount(0);
+});
+
+test("the click carries help even when the words name nothing", () => {
+  const click: SearchMessage = {
+    id: "1",
+    role: "user",
+    text: "求助測試",
+    afterDistress: true,
+  };
+  const reply: SearchMessage = { id: "2", role: "assistant", text: "" };
+  expect(helpPlace([click, reply])?.reply).toBe(reply);
+});
+
+test("restoring and editing inherit help from the chosen search", () => {
+  const first: SearchMessage = {
+    id: "1",
+    role: "assistant",
+    text: "",
+    result: sampleResults(),
+    searchVersion: 1,
+    afterDistress: true,
+    question: "rain",
+  };
+  const second: SearchMessage = {
+    id: "2",
+    role: "assistant",
+    text: "",
+    result: sampleResults(),
+    searchVersion: 2,
+    question: "birds",
+  };
+  const messages = [first, second];
+  const restore = (version: number) =>
+    searchNeedsHelp(messages, {
+      text: "Back",
+      edit: { op: "restore", version },
+    });
+  expect(restore(1)).toBe(true);
+  expect(restore(2)).toBe(false);
+  const restored = { ...first, id: "3", afterDistress: restore(1) };
+  expect(helpPlace([...messages, restored])?.reply).toBe(restored);
+  expect(
+    searchNeedsHelp([...messages, restored], {
+      text: "More",
+      edit: { op: "repeat" },
+    }),
+  ).toBe(true);
+  expect(helpPlace([...messages, restored, second])).toBeNull();
+  const saved: SearchMessage = {
+    id: "4",
+    role: "assistant",
+    text: "",
+    searchVersion: 4,
+    savedSearch: {
+      version: 4,
+      state: { ...sampleResults().state, topic: "suicide" },
+    },
+  };
+  expect(
+    searchNeedsHelp([saved], {
+      text: "Back",
+      edit: { op: "restore", version: 4 },
+    }),
+  ).toBe(true);
+});
+
+test("help stays through edits until the next question", async ({ page }) => {
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "求助測試，氣候觀測樣本", 15_000);
   const search = page.getByRole("button", { name: "我是要找資料集" });
   await expect(search).toBeVisible();
-  // Nobody is asked to share such a message.
-  await expect(page.getByRole("button", { name: "複製連結" })).toHaveCount(0);
+  const copy = page.getByRole("button", { name: /複製連結|複製目前搜尋/ });
+  await expect(copy).toHaveCount(0);
+  async function checkHelp() {
+    const reply = lastReply(page);
+    await expect(reply.locator(".help-note + .results")).toHaveCount(1);
+    await expect(numbers(reply)).toHaveText(NUMBERS);
+    await expect(page.locator(".help-note")).toHaveCount(1);
+    await expect(copy).toHaveCount(0);
+  }
   await search.click();
-  await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
+  await checkHelp();
+  const filters = page.getByRole("group", { name: "調整搜尋條件" });
+  await filters.getByRole("button", { name: "時間", exact: true }).click();
+  await filters.getByLabel("起始年份").selectOption("2023");
+  await filters.getByRole("button", { name: "套用", exact: true }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(3);
+  await checkHelp();
+  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(4);
+  await checkHelp();
+  await ask(page, "颱風路徑", 15_000);
+  await expect(page.locator(".help-note")).toHaveCount(0);
+  await page.locator(".restore-search").last().click();
+  await expect(page.locator(".message.assistant")).toHaveCount(6);
+  await checkHelp();
 });
 
 test("no link is offered for a question that brings the help lines", async ({
@@ -86,7 +204,7 @@ test("no link is offered for a question that brings the help lines", async ({
   await ask(page, "typhoon tracks", 15_000);
   await expect(page.locator(".message.assistant")).toHaveCount(2);
   await expect(page.locator(".help-note")).toHaveCount(0);
-  await expect(copy).toHaveCount(0);
+  await expect(copy).toHaveText("Copy current search");
 });
 
 test("a search works before and after the reply", async ({ page }) => {

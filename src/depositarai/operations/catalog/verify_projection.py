@@ -17,6 +17,7 @@ from depositarai import private_io
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import valid_catalog_index
+from depositarai.catalog.index_response import complete_shards
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import chunks
@@ -85,16 +86,18 @@ def request(
     return response
 
 
-def _ok(
+def request_object(
     client: OpenSearchClient,
     method: str,
     path: str,
-    payload: dict[str, Any] | None = None,
+    payload: dict[str, Any] | str | None = None,
+    *,
+    failure: ValueError | None = None,
     **kwargs: Any,
 ):
     status, value = request(client, method, path, payload, **kwargs)
     if status != 200 or type(value) is not dict:
-        raise ProjectionError("catalog_projection_request_failed")
+        raise failure or ProjectionError("catalog_projection_request_failed")
     return value
 
 
@@ -132,7 +135,7 @@ def _condition_mapping(actual: Mapping[str, Any] | None):
 def _check_mapping(
     client: OpenSearchClient, index: str, *, max_url_length: int
 ):
-    value = _ok(client, "GET", "/" + index + "/_mapping")
+    value = request_object(client, "GET", "/" + index + "/_mapping")
     if set(value) != {index}:
         raise ProjectionError("catalog_projection_index_changed")
     properties = {}
@@ -165,19 +168,6 @@ def _check_mapping(
         raise ProjectionError("catalog_projection_mapping_changed")
     if not _condition_mapping(properties.get(filters.FIELD)):
         raise ProjectionError("catalog_projection_mapping_changed")
-
-
-def complete_shards(value: Mapping[str, Any]):
-    shards = value.get("_shards", {})
-    return (
-        type(shards) is dict
-        and type(shards.get("total")) is int
-        and shards["total"] >= 1
-        and type(shards.get("successful")) is int
-        and shards["successful"] == shards["total"]
-        and type(shards.get("failed")) is int
-        and shards["failed"] == 0
-    )
 
 
 def require_complete_shards(value: Mapping[str, Any]):
@@ -217,7 +207,7 @@ def _inventory_page(
     query: dict[str, Any] | None = None,
 ):
     """One complete, untimed page of the index in URL order."""
-    response = _ok(
+    response = request_object(
         client,
         "POST",
         "/" + index + "/_search",

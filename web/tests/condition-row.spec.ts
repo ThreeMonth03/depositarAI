@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
 import choices from "../src/generated/choices";
+import { pauseClock } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {
   apply,
@@ -101,7 +102,7 @@ test("the page needs no line of its own for a condition of the table", async ({
 test("typing announces matches separately from checked options", async ({
   page,
 }) => {
-  await page.clock.install();
+  await pauseClock(page);
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
     const reply: Reply = await response.json();
@@ -123,23 +124,28 @@ test("typing announces matches separately from checked options", async ({
   await box.fill("測試");
   await box.fill("值 1");
   await expect(status).toHaveText("");
-  await page.clock.fastForward(300);
+  await page.clock.runFor(300);
   await expect(status).toHaveText("4 個選項符合，已選 1 個。");
   await box.fill("值 3");
   await box.fill("無");
   await expect(status).toHaveText("沒有符合的選項，已選 1 個。");
   await expect(editor.getByRole("checkbox")).toHaveCount(1);
-  await page.clock.fastForward(300);
+  await page.clock.runFor(300);
   await expect(status).toHaveText("沒有符合的選項，已選 1 個。");
   await box.fill("值 3");
   await expect(status).toHaveText("");
-  await page.clock.fastForward(300);
+  await page.clock.runFor(300);
+  await expect(status).toHaveText("1 個選項符合，已選 1 個。");
+  // Another lookup with the same count must empty the live region first.
+  await box.fill("值 4");
+  await expect(status).toHaveText("");
+  await page.clock.runFor(300);
   await expect(status).toHaveText("1 個選項符合，已選 1 個。");
   await box.clear();
   await expect(status).toHaveText("");
   await box.fill("值 1");
   await expect(status).toHaveText("");
-  await page.clock.fastForward(300);
+  await page.clock.runFor(300);
   await expect(status).toHaveText("4 個選項符合，已選 1 個。");
 });
 
@@ -284,6 +290,9 @@ for (const language of ["zh-TW", "en"] as const)
         await page.goto(`/?lang=${language}`);
         const box = page.getByRole("textbox", { name: text.box });
         await box.fill("樣本觀測");
+        await expect(
+          page.getByRole("search").getByRole("button"),
+        ).toBeEnabled();
         await turn(page, () => box.press("Enter"));
         const row = page.locator(".condition-tools");
         const capture = (state: string) =>
@@ -327,7 +336,10 @@ for (const language of ["zh-TW", "en"] as const)
         // The button of a condition that is set stays, also without "More".
         await other.click();
         await row.getByRole("checkbox").first().check();
-        await turn(page, () => row.locator(".condition-apply").press("Enter"));
+        const submit = row.locator(".condition-apply");
+        await expect(submit).toBeEnabled();
+        await turn(page, () => submit.press("Enter"));
+        await expect(row.locator(".condition-control")).toHaveCount(1);
         const toggle = row.getByRole("button", { name, exact: !phone });
         if ((await toggle.getAttribute("aria-expanded")) === "true")
           await toggle.click();

@@ -2,7 +2,6 @@
 
 import json
 import os
-import signal
 import subprocess
 import tempfile
 import unittest
@@ -15,10 +14,6 @@ from unittest.mock import patch
 
 from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release import preflight
-from depositarai.operations.model_integrity import (
-    ModelIntegrityError,
-    bounded_model_io,
-)
 
 NOW = 2_000_000_000
 GIB = 1024**3
@@ -167,20 +162,6 @@ class PreflightTests(unittest.TestCase):
         self.assertGreater(report["capacity"]["projected_bytes"], 2 * GIB)
         self.evidence["cache"]["inode"] += 1
         self.check("preflight_evidence_incomplete")
-
-    def test_a_stuck_or_failing_storage_read_does_not_hang(self):
-        def fail():
-            raise OSError("synthetic storage failure")
-
-        for action, timeout, code in (
-            (signal.pause, 0.1, "product_model_source_timeout"),
-            (fail, 5, "product_model_tree_unreadable"),
-        ):
-            with (
-                self.subTest(code=code),
-                self.assertRaisesRegex(ModelIntegrityError, code),
-            ):
-                bounded_model_io(action, timeout=timeout)
 
     def test_storage_readonly_and_symlink_are_refused(self):
         self.vfs.f_flag = os.ST_RDONLY

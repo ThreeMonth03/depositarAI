@@ -18,15 +18,11 @@ def test_home_examples_state_literal_conditions(locale):
         r"searchExamples: \[(.*?)^\s*\],", source, re.M | re.S
     )
     assert examples is not None
-    queries = re.findall(r'\bquery:\s*("(?:[^"\\]|\\.)*")', examples[1])
+    queries = re.findall(r'"(?:[^"\\]|\\.)*"', examples[1])
     expected = [
+        {},
         {
-            "place": ("region:北部",),
-            "time": ("2022", "2022"),
-            "formats": ("CSV",),
-        },
-        {
-            "place": (f"county:{63000}",),
+            "place": ("county:63000",),
             "time": ("2024", "2024"),
             "formats": ("CSV",),
         },

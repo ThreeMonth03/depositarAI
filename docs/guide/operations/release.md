@@ -479,9 +479,10 @@ doesn't need them.
 
 - The kubeconfig is `/etc/rancher/k3s/k3s.yaml`.
 - The images are on the disk of `/var/lib/rancher/k3s`. If yours are somewhere else, set
-  `K3S_IMAGE_STORE` to a folder on [that disk](recovery.md#the-disk-with-the-images). It must be less
-  than 80% full. All images together have about 12 GB, and if one of them is missing on the node,
-  there must be room for all of them below these 80%.
+  `K3S_IMAGE_STORE` to a folder on [that disk](recovery.md#the-disk-with-the-images). Set it for
+  `depositarai site` and in `heartbeat-disk.env` too. The disk must be less than 80% full. All
+  images together have about 12 GB, and if one of them is missing on the node, there must be room
+  for all of them below these 80%.
 - If the registry answers 403, the package isn't public or doesn't exist yet.
 - The release checks no signature for `images.frontMachineListener`, because it comes from your values.
   Check this digest yourself when you set it.

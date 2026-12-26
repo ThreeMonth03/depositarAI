@@ -24,6 +24,109 @@ function hold() {
 const help = (page: Page) =>
   page.getByRole("banner").getByRole("link", { name: "Help" });
 
+test("editing an empty linked search keeps the draft typed while waiting", async ({
+  page,
+}) => {
+  const gate = hold();
+  const question = "Where can I find river temperatures?";
+  const draft = "What about lakes?";
+  await fixture(page, async (route) => {
+    await gate.wait;
+    await reply(
+      route,
+      results({ cards: [], relevant_count: null, applied_conditions: null }),
+    );
+  });
+  await page.goto("/?lang=en#q=" + encodeURIComponent(question));
+  const box = advance(page);
+  await expect(box).toHaveValue(question);
+  const sent = page.waitForRequest("**/api/turn");
+  await box.press("Enter");
+  await sent;
+  await box.fill(draft);
+  gate.release();
+  const edit = page.getByRole("button", { name: "Edit search", exact: true });
+  await expect(edit).toBeEnabled();
+  await expect(page.getByText("Try other words:")).toHaveCount(0);
+  await expect(box).toHaveValue(draft);
+  await edit.click();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue(question);
+  await edit.click();
+  const switcher = page.getByRole("button", { name: /Edit draft/ });
+  await expect(switcher).toContainText(draft);
+  await switcher.click();
+  await expect(box).toHaveValue(draft);
+  await expect(
+    page.getByRole("button", { name: /Edit previous question/ }),
+  ).toContainText(question);
+});
+
+test("a manual removal keeps the second question, not its button label", async ({
+  page,
+}) => {
+  const question = "Do you have any measurements of river temperature?";
+  await fixture(page, (route) => {
+    const { version, edit } = route.request().postDataJSON();
+    if (!version) return reply(route);
+    return reply(
+      route,
+      results({
+        cards: [],
+        relevant_count: null,
+        applied_conditions: edit ? null : { ...conditions, time: null },
+      }),
+    );
+  });
+  await page.goto("/?lang=en");
+  await search(page, "Find river stations");
+  await expect(page.locator(".results")).toBeVisible();
+  await search(page, question);
+  const current = page.locator(".results").last();
+  await current.getByRole("button", { name: "Remove filter: CSV" }).click();
+  await current
+    .getByRole("button", { name: "Edit search", exact: true })
+    .click();
+  await expect(advance(page)).toHaveValue(question);
+});
+
+test("a busy plain search with no cards offers the submitted words", async ({
+  page,
+}) => {
+  const question = "Find water samples from 2024";
+  const plain = results({
+    cards: [],
+    relevant_count: null,
+    applied_conditions: null,
+  });
+  plain.status = "degraded";
+  plain.state.topic = question;
+  plain.message = { code: "degraded", params: {} };
+  await fixture(page, (route) => reply(route, plain));
+  await page.goto("/?lang=en");
+  await search(page, question);
+  await expect(page.locator(".turn-notice")).toContainText("Search is busy.");
+  await page.getByRole("button", { name: "Edit search", exact: true }).click();
+  await expect(advance(page)).toHaveValue(question);
+});
+
+test("a title with no matches can be edited as written", async ({ page }) => {
+  const question = "Where is the dataset “River survey on Mars”?";
+  await fixture(page, (route) =>
+    reply(
+      route,
+      results({ cards: [], relevant_count: 0, applied_conditions: null }),
+    ),
+  );
+  await page.goto("/?lang=en");
+  await search(page, question);
+  await expect(page.locator(".message.assistant .message-text")).toHaveText(
+    "No results found. Try a different search.",
+  );
+  await page.getByRole("button", { name: "Edit search", exact: true }).click();
+  await expect(advance(page)).toHaveValue(question);
+});
+
 async function openHelpAt(page: Page, rank: number) {
   const card = page.locator(".result-card").nth(rank - 1);
   await card.evaluate((element) => element.scrollIntoView({ block: "start" }));
@@ -682,6 +785,7 @@ test("switching pickers resets the draft and Apply uses the last change", async 
   await time.click();
   await expect(toolbar.getByLabel("End year")).toHaveValue("2025");
   await toolbar.getByLabel("End year").selectOption("2023");
+  await expect(apply).toBeEnabled();
   await apply.press("Enter");
   await expect(toolbar.locator("form")).toHaveCount(0);
   expect(edits.at(-1)).toMatchObject({
@@ -732,6 +836,7 @@ test("a click in the box as a filter closes gets the next key", async ({
   await page.goto("/?lang=en");
   await search(page);
   const tools = page.locator(".condition-tools");
+  await expect(tools).toBeVisible();
   const filters = tools.locator(".filter-disclosure");
   if (await filters.isVisible()) await filters.click();
   await tools.getByRole("button", { name: "Format", exact: true }).click();
@@ -751,3 +856,73 @@ test("a click in the box as a filter closes gets the next key", async ({
   await expect(box).toHaveValue("a");
   await expect(box).toBeFocused();
 });
+
+for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
+  test(`the results use the first deadline after ${scenario}`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const cards = sampleCards(2).map((card, index) => ({
+      ...card,
+      rank: index + 1,
+      metadata_modified: "2026-10-14",
+    }));
+    await fixture(page, (route) =>
+      reply(
+        route,
+        results({
+          cards,
+          parsed_conditions:
+            scenario === "unavailable" ? undefined : conditions,
+        }),
+      ),
+    );
+    await page.goto("/?lang=zh-TW");
+    const box = page.getByRole("search").getByRole("textbox");
+    await box.fill("氣候");
+    await box.press("Enter");
+    await searchEnded(page);
+    const warning = page.locator(".results .result-expiry").filter({
+      hasText: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
+    });
+    await page.clock.fastForward(27 * 60_000);
+    await box.fill("再搜尋");
+    await box.press("Enter");
+    await searchEnded(page);
+    await box.fill("下一個問題");
+    await expect(warning).toHaveCount(0);
+    if (scenario === "timer") {
+      await page.clock.fastForward(60_000);
+    } else {
+      const now = await page.evaluate(() => Date.now());
+      const minutes = scenario === "too late" ? 4 : 2;
+      await page.clock.setSystemTime(now + minutes * 60_000);
+      await page.evaluate(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new PageTransitionEvent("pageshow"));
+      });
+    }
+    if (scenario === "too late") {
+      await expect(page.locator(".results")).toHaveCount(0);
+      await expect(box).toHaveValue("下一個問題");
+      return;
+    }
+    await expect(warning).toHaveCount(1);
+    await expect(warning).toBeVisible();
+    await expect(box).toBeFocused();
+    const link = warning.getByRole("link", { name: "下載" });
+    if (scenario === "unavailable") {
+      await expect(link).toHaveCount(0);
+    } else {
+      await link.press("Enter");
+      await expect(
+        page.getByRole("button", { name: "下載清單 CSV" }),
+      ).toBeVisible();
+      await expect(page.locator(".result-export > summary")).toBeFocused();
+    }
+    await page.clock.fastForward(2 * 60_000);
+    await expect(warning).toHaveCount(0);
+    await expect(page.locator(".results")).toHaveCount(0);
+    await expect(box).toHaveValue("下一個問題");
+  });
+}

@@ -4,19 +4,19 @@ This page is for the operator who sets up the monitoring. What to do when an ala
 [Alarms](alarms.md).
 
 Grafana reports its alarms to Healthchecks, which already has the
-[three checks from outside](open-to-visitors.md#set-up-the-checks-from-outside) and writes the
+[four checks from outside](open-to-visitors.md#set-up-the-checks-from-outside) and writes the
 e-mails. Until you set this up, the alarms show only in Grafana.
 
 Each alarm gets its own check, because Healthchecks writes only when a check changes. With one check
 for all, a certificate that ends in 30 days would hide everything after it. A free account has 20
-checks. This takes 15, and the checks from outside take 3.
+checks. This takes 16, and the checks from outside take 4.
 
 ## Set it up
 
 Set the [names in the commands](../operations.md#names-in-the-commands), and `OBS_SITE_VALUES` to
 the file with your settings of the monitoring.
 
-1. In Healthchecks, open the project with the three checks, and then **Settings**. Under **API
+1. In Healthchecks, open the project with the four checks, and then **Settings**. Under **API
    Access**, create the **API key** and the **ping key**. The API key can change every check, and
    you need it only for the next step. With the ping key, Grafana can only report.
 2. Create the checks. First type this line alone, paste the API key, which doesn't show, and press
@@ -43,7 +43,7 @@ the file with your settings of the monitoring.
     unset api_key
     ```
 
-    You should see 15 lines with 201, or with 200 for a check that was there already. The numbers
+    You should see 16 lines with 201, or with 200 for a check that was there already. The numbers
     are the time in seconds that a check may stay silent: a year for an alarm, and 5 minutes for the
     sign of life, with 10 more as grace. Now revoke the API key in Healthchecks.
 
@@ -99,7 +99,8 @@ its check, but a day after its end you get one more `DOWN` for no reason.
 
 A report has the name of the alarm, whether it is active or over, the link to its section in
 [Alarms](alarms.md), and those of its labels that are called `edge`, `key`, `rule`, `secret` or
-`workload`. The alarm about plain results also has the reason, `queue` or `planner`. Questions and
+`workload`. For an unreadable certificate, it also names the Secret or entry.
+The alarm about plain results also has the reason, `queue` or `planner`. Questions and
 addresses of visitors are never in it.
 
 A NetworkPolicy can't name a host. So the chart opens port 443 of the four addresses of

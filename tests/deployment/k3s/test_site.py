@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from depositarai.operations import cli
+from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.refresh import (
     inspection,
     record,
@@ -156,6 +157,16 @@ class Site:
                     }
                 },
             }
+        if "pvc" in words:
+            return {"spec": {"volumeName": words[words.index("pvc") + 1]}}
+        if "pv" in words:
+            claim = words[words.index("pv") + 1]
+            return {
+                "spec": {
+                    "claimRef": {"namespace": "library", "name": claim},
+                    "local": {"path": str(self.root / claim)},
+                }
+            }
         if "configmap" in words:
             return {"data": {"previous": "normal", "extra": SECRET}}
         assert "pods" in words and "app.kubernetes.io/name=site" in words
@@ -212,6 +223,7 @@ class Site:
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "check", lambda folder, **kw: "ok")
     monkeypatch.setattr(status, "STATUS_FILE", tmp_path / "last-run.json")
     monkeypatch.setenv("KUBECONFIG", "/example/config")
     monkeypatch.setenv("SITE_LEASE", "/example/lease")
@@ -228,6 +240,35 @@ def report(capsys, *args: str, code: int = 0):
     out, err = capsys.readouterr()
     assert SECRET not in out and not err
     return json.loads(out)
+
+
+def test_site_shows_the_disk_check_without_healthchecks(
+    site, capsys, monkeypatch
+):
+    def check(folder):
+        assert folder == str(site.root)
+        return "disk_index_blocks"
+
+    monkeypatch.setattr(storage, "check", check)
+    assert report(capsys)["disk"] == "disk_index_blocks"
+    assert cli.main(["site"]) == 0
+    assert "Disk  disk_index_blocks" in capsys.readouterr().out
+
+
+def test_a_release_checks_its_own_volume_folders(site, capsys, monkeypatch):
+    site.install = False
+
+    def check(folder, *, volumes):
+        assert folder is None
+        assert volumes["index"] == site.root / "data-index-opensearch-search-0"
+        assert (
+            volumes["sessions"] == site.root / "data-sessions-session-redis-0"
+        )
+        assert volumes["quota"] == site.root / "data-quota-quota-redis-0"
+        return "disk_index_unavailable"
+
+    monkeypatch.setattr(storage, "check", check)
+    assert report(capsys)["disk"] == "disk_index_unavailable"
 
 
 def test_settings_without_environment_keep_the_old_namespace(

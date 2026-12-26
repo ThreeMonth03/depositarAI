@@ -336,6 +336,8 @@ class ReplayHTTPBridge:
     async def request(self, request):
         response = await self.transport.handle_async_request(request)
         raw = await response.aread()
+        if request.method == "GET":
+            return response
         value = response.json()
         self.sent_stage_headers.append(
             (

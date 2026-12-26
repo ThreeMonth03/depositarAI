@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect as baseExpect, test } from "@playwright/test";
 
-import { activeAlert, privateAccess } from "./access-fixture";
+import { activeAlert, pauseClock, privateAccess } from "./access-fixture";
 
 // A page that loads again by itself takes a few seconds longer.
 const expect = baseExpect.configure({ timeout: 10_000 });
@@ -60,10 +60,12 @@ for (const [path, file] of [
 
 test("a page that works does not load again", async ({ page }) => {
   // Without the English texts, the page appears in Chinese.
+  await pauseClock(page);
   const seen = await refuse(page, "**/assets/locale-en-*.js", 1);
   await page.goto("/?lang=en");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   await expect(page.getByRole("main")).toBeVisible();
-  await page.waitForTimeout(latestReloadMs);
+  await page.clock.runFor(latestReloadMs);
   expect(seen).toEqual({ loads: 1, refused: 1 });
 });
 
@@ -85,6 +87,7 @@ for (const locale of locales)
   });
 
 test("the page does not reload itself without storage", async ({ page }) => {
+  await pauseClock(page);
   await page.addInitScript(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException("blocked", "SecurityError");
@@ -93,7 +96,7 @@ test("the page does not reload itself without storage", async ({ page }) => {
   const seen = await refuse(page, program, Infinity);
   await page.goto("/");
   await expect(activeAlert(page)).toBeVisible();
-  await page.waitForTimeout(latestReloadMs);
+  await page.clock.runFor(latestReloadMs);
   expect(seen).toEqual({ loads: 1, refused: 1 });
 });
 

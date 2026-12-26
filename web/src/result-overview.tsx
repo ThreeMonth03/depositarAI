@@ -1,24 +1,13 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 
 import type { Card } from "./api/endpoints";
+import { citationStart } from "./graphemes";
 import { localize, useMessages } from "./locale";
 import { cardAnchor } from "./result-cards";
 import type { OverviewView } from "./search/messages";
-import { overviewAnchor } from "./search/summary";
+import { overviewAnchor } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import { useRetryCountdown } from "./search-progress";
-
-/** Open what hides a card, so that the browser can scroll to it. */
-function unfold(id: string) {
-  let parent = document.getElementById(id)?.parentElement;
-  for (; parent; parent = parent.parentElement) {
-    if (parent instanceof HTMLDetailsElement) parent.open = true;
-    else if (parent.hidden)
-      document
-        .querySelector<HTMLElement>(`[aria-controls="${parent.id}"]`)
-        ?.click();
-  }
-}
 
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
   if (overview.state === "loading" && overview.manual)
@@ -109,6 +98,7 @@ export function OverviewPanel({
   cards,
   anchor,
   onRetry,
+  onRevealCard,
   announce,
   showNote,
 }: {
@@ -116,6 +106,7 @@ export function OverviewPanel({
   cards: Card[];
   anchor: string;
   onRetry?: () => void;
+  onRevealCard: (id: string) => void;
   announce: boolean;
   showNote: boolean;
 }) {
@@ -179,14 +170,12 @@ export function OverviewPanel({
             >
               {overview.sentences.map((sentence, index) => {
                 const text = sentence.text.trimEnd();
-                // A sentence has at most 400 characters.
-                // eslint-disable-next-line sonarjs/super-linear-regex
-                const ending = /\S\p{M}*\p{P}*$/u.exec(text)?.[0] ?? text;
+                const start = citationStart(text);
                 return (
                   <Fragment key={index}>
-                    {text.slice(0, text.length - ending.length)}
+                    {text.slice(0, start)}
                     <span className="overview-citation-tail">
-                      {ending}
+                      {text.slice(start)}
                       <span className="overview-citations">
                         {sentence.sources.map((rank) => (
                           <a
@@ -197,8 +186,8 @@ export function OverviewPanel({
                               rank,
                               cards[rank - 1]?.title ?? "",
                             )}
-                            onClick={() => {
-                              unfold(cardAnchor(anchor, rank));
+                            onClick={({ currentTarget }) => {
+                              onRevealCard(currentTarget.hash.slice(1));
                             }}
                           >
                             {rank}

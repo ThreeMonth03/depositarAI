@@ -15,7 +15,7 @@ test("literal examples follow the catalog and its page settings", () => {
     setSite({ ...startSite, address: "https://example.org" });
     const m = getMessages();
     expect(examplesFor(m, true)).toEqual([]);
-    m.searchExamples = [{ label: "Tides", query: "Tides" }];
+    m.searchExamples = ["Tides"];
     expect(examplesFor(m, true)).toEqual(m.searchExamples);
   } finally {
     setSite(startSite);
@@ -128,7 +128,7 @@ test("the help link and browser Back restore the live search, draft, and scroll"
     await expect(page.locator(".assistant")).toContainText(answer);
     await expect(input).toHaveValue(draft);
     await expect(link).toBeFocused();
-    expect(await page.evaluate(() => window.scrollY)).toBe(saved);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(saved);
   }
   expect(documentPaths).toEqual(["/"]);
 });
@@ -206,20 +206,26 @@ test("the help page leads to the catalog file and to its instructions", async ({
   const links = page
     .locator('section[aria-labelledby="catalog"]')
     .getByRole("link");
-  await expect(links).toHaveCount(3);
+  await expect(links).toHaveCount(4);
   await expect(links.nth(1)).toHaveAttribute(
     "href",
     "/skills/ckan-catalog/catalog.py",
   );
   await expect(links.first()).toHaveAttribute("href", "/catalog.sqlite.gz");
-  await expect(links.last()).toHaveAttribute(
+  await expect(links.nth(2)).toHaveAttribute(
     "href",
     /\/skills\/ckan-catalog\/SKILL\.md$/,
   );
+  await expect(links.last()).toHaveAccessibleName("下載頁面");
+  await expect(links.last()).toHaveAttribute("href", "/catalog");
+  await expect(links.last()).toHaveAttribute("target", "_blank");
   await page.screenshot({
     path: "test-results/ui-preview/help-catalog.png",
     fullPage: true,
   });
+  await page.goto("/help?lang=en#catalog");
+  await expect(links.last()).toHaveAccessibleName("download page");
+  await expect(links.last()).toHaveAttribute("href", "/catalog");
 });
 
 for (const [lang, button] of [
@@ -287,7 +293,7 @@ test("help leaves out the summary and the file of a site without them", async ({
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Water quality/ }),
+    page.getByRole("button", { name: /^water quality/ }),
   ).toBeVisible();
 });
 

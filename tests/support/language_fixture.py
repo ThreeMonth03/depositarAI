@@ -62,7 +62,7 @@ def language_report(built, payload):
     bundle = built.bundle
     by_id = {row["dataset_id"]: row for row in bundle.documents}
 
-    def recall(client, _queries, conditions, top_k):
+    def recall(client, _queries, conditions, top_k, *, probe=False):
         query = condition_filter(conditions)
         hits = []
         for identifier, row in bundle.condition_metadata.items():

@@ -98,7 +98,7 @@ flowchart TD
     step_plan -->|no_plan · NoPlan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
-    step_count[CountCatalog]
+    step_count[CountCatalog<br>may ask answer]
     step_count -->|answered · TurnResponse| end_reply
     step_count -->|search · PlannerDecision| step_apply
     step_apply[ApplyPlan]

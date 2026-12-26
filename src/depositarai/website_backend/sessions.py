@@ -1,5 +1,6 @@
 """Search sessions and the in-memory backend for standalone websites."""
 
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,7 @@ from depositarai.api.conversation.wire.condition_edits import (
 )
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.conversation.wire.types import (
+    EVERY_DATASET,
     MAX_SAVED_SEARCHES,
     MAX_SAVED_TOPIC_CHARS,
     DatasetId,
@@ -145,6 +147,9 @@ class Session:
     snapshot_id: str | None = None
     saved_reply: SavedReply | None = None
     reply_expires: float = 0.0
+    # A single-use reply, separate from the last committed snapshot.
+    help_reply: tuple[str, SavedReply] | None = None
+    help_expires: float = 0.0
     # Server-owned identity used for owner-less admission and cache scoping.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
     cache_generation: int = 0
@@ -185,14 +190,36 @@ class Session:
                 latest.setdefault(topic, saved)
         return list(latest.values())
 
+    def _earlier_topics(self):
+        """Keep the return-link order and change only ambiguous labels."""
+        saved = self.earlier_searches()
+        limit = MAX_SAVED_TOPIC_CHARS
+        labels = [item.state.topic[:limit] for item in saved]
+        page = self.state.topic or EVERY_DATASET
+        counts = Counter([page, *labels])
+        used = set(counts)
+        for index, item in enumerate(saved):
+            if counts[labels[index]] == 1:
+                continue
+            topic = item.state.topic
+            half = limit // 2
+            label = topic[: half - 3] + "..." + topic[-half:]
+            if label in used:
+                # Even the ends can agree, or match another saved label.
+                prefix = f"{item.version}. "
+                label = (prefix + topic)[:limit]
+                while label in used:
+                    prefix = "." + prefix
+                    label = (prefix + topic)[:limit]
+            labels[index] = label
+            used.add(label)
+        return labels
+
     def previous_turn(self):
         """Return what a new message can go on with."""
         found = self.has_previous_results
         return {
-            "earlier_topics": [
-                saved.state.topic[:MAX_SAVED_TOPIC_CHARS]
-                for saved in self.earlier_searches()
-            ],
+            "earlier_topics": self._earlier_topics(),
             "previous_answer": self.previous_answer,
             "previous_search": self.retrieval_text if found else None,
             "previous_dataset_ids": list(self.previous_dataset_ids),
@@ -351,6 +378,8 @@ class Sessions:
             session = self.items[token]
             if session.reply_expires <= now:
                 session.saved_reply = None
+            if session.help_expires <= now:
+                session.help_reply = None
             if session.expires <= now and not (
                 session.owner is not None and session.busy
             ):
@@ -581,6 +610,11 @@ class Sessions:
             busy=session.busy,
             admitted_attempts=session.admitted_attempts,
         )
+        if status == "not_admitted" and session.help_reply is not None:
+            attempt, reply = session.help_reply
+            if attempt == attempts[0]:
+                session.help_reply = None
+                return session, "help", reply
         return (
             session,
             status,
@@ -625,15 +659,15 @@ class Sessions:
                 raise SessionError(410, "session_expired")
         finally:
             if session.version != version:
+                session.help_reply = None
                 session.admitted_attempts.clear()
                 if session.saved_reply is not None:
                     session.reply_expires = self.clock() + SNAPSHOT_TTL_SECONDS
-            elif (
-                session.upstream_busy
-                and attempt is not None
-                and protect_attempt
-            ):
-                session.admitted_attempts.discard(attempt)
+            elif session.upstream_busy and attempt is not None:
+                if protect_attempt:
+                    session.admitted_attempts.discard(attempt)
+                if session.help_reply and session.help_reply[0] == attempt:
+                    session.help_expires = self.clock() + SNAPSHOT_TTL_SECONDS
             session.upstream_busy = False
             session.busy = False
 

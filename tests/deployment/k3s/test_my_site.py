@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_chart import (
     DEPLOY,
@@ -38,7 +39,7 @@ def render(*options):
 def pods(text):
     return [
         item["spec"]["template"]["spec"]
-        for item in yaml.safe_load_all(text)
+        for item in kubernetes_yaml.objects(text)
         if item["kind"] in {"Deployment", "StatefulSet", "Job"}
     ]
 
@@ -82,7 +83,7 @@ class MySiteTests(unittest.TestCase):
 
     def test_the_chart_brings_no_password(self):
         for text in self.steps.values():
-            kinds = {item["kind"] for item in yaml.safe_load_all(text)}
+            kinds = {item["kind"] for item in kubernetes_yaml.objects(text)}
             self.assertNotIn("Secret", kinds)
 
     def test_the_website_needs_nothing_of_the_public_entry(self):

@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -203,6 +204,15 @@ class ModelIdentityTests(unittest.TestCase):
 
     def test_complete_artifact_inventory_verifies(self):
         model.verify_model(self.directory)
+        for name, content in self.artifacts.items():
+            path = self.directory / name
+            with self.subTest(name=name):
+                path.write_bytes(content + b"changed")
+                try:
+                    with self.assertRaisesRegex(ValueError, "identity"):
+                        model.verify_model(self.directory)
+                finally:
+                    path.write_bytes(content)
 
     def test_verified_snapshot_uses_local_bpe_and_eager_fp32(self):
         torch = SimpleNamespace(
@@ -529,17 +539,9 @@ class HTTPTests(unittest.TestCase):
 
     def in_background(self, raw):
         """Send ``raw`` from another thread; join it for the reply."""
-        reply = {}
-        thread = threading.Thread(
-            target=lambda: reply.update(value=self.request(raw)), daemon=True
-        )
-        thread.start()
-
-        def join():
-            thread.join(5)
-            return reply["value"]
-
-        return join
+        executor = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        reply = executor.submit(self.request, raw)
+        return lambda: reply.result(timeout=5)
 
     def test_busy_after_the_bounded_wait_keeps_the_existing_slot(self):
         self.server.lock_wait = 0.2
@@ -561,18 +563,20 @@ class HTTPTests(unittest.TestCase):
             running.append(True)
             if len(overlap) == 1:
                 entered.set()
-                finish.wait(5)
+                self.assertTrue(finish.wait(5))
             running.pop()
             return [1] * len(passages)
 
         self.ranker._score_batch.side_effect = score
         raw = json.dumps({"query": "find data", "passages": ["one", "two"]})
         first = self.in_background(raw)
-        self.assertTrue(entered.wait(3))
-        second = self.in_background(raw)
-        # The second request reached the held GPU slot before it was freed.
-        self.assertTrue(self.server.inference.contended.wait(3))
-        finish.set()
+        try:
+            self.assertTrue(entered.wait(3))
+            second = self.in_background(raw)
+            # The second request reached the held GPU slot before it was freed.
+            self.assertTrue(self.server.inference.contended.wait(3))
+        finally:
+            finish.set()
         self.assertEqual(first()[0], 200)
         self.assertEqual(second(), (200, contract.rank_scores([1, 1])))
         self.assertEqual(overlap, [False, False])
@@ -877,14 +881,15 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.server.inference.locked())
 
     async def test_cancelled_adapter_stops_queued_and_active_work(self):
-        entered, release = threading.Event(), threading.Event()
+        entered, release, escaped = (threading.Event() for _ in range(3))
         batches = []
 
         def score(query, documents, _deadline):
             batches.append(query)
             if query == "active":
                 entered.set()
-                release.wait(2)
+                if not release.wait(2):
+                    escaped.set()
             return [1] * len(documents)
 
         self.ranker._score_batch.side_effect = score
@@ -909,20 +914,22 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         finally:
             release.set()
             await asyncio.gather(*tasks, return_exceptions=True)
+        self.assertFalse(escaped.is_set())
         self.assertEqual(["active", "healthy"], batches)
 
     async def test_managed_slot_drains_cancelled_ranker_before_next_exchange(
         self,
     ):
         backend = RerankingBackend(turn_slots=2, scope_slots=1, answer_slots=1)
-        entered, release = threading.Event(), threading.Event()
+        entered, release, escaped = (threading.Event() for _ in range(3))
         batches = []
 
         def score(query, documents, _deadline):
             batches.append(query)
             if query == "active":
                 entered.set()
-                release.wait(2)
+                if not release.wait(2):
+                    escaped.set()
             return [1] * len(documents)
 
         def submit(query, passages):
@@ -955,6 +962,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         finally:
             release.set()
             await asyncio.gather(*tasks, return_exceptions=True)
+        self.assertFalse(escaped.is_set())
 
     async def test_reranker_failure_is_not_reported_as_busy(self):
         self.ranker._score_batch.side_effect = RuntimeError("PRIVATE")

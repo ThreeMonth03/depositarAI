@@ -16,15 +16,12 @@ import { AgentChoice, useAgentTitle } from "./agents";
 import type { Access } from "./api/endpoints";
 import { followVisualViewport } from "./composer-viewport";
 import { HelpNote, helpPlace } from "./crisis-lines";
-import { featuresOf } from "./features";
+import { isEnter } from "./enter-key";
 import { examplesFor, localize, useMessages } from "./locale";
-import { takeLinkedQuestion } from "./search/link";
-import {
-  MAX_QUERY_LENGTH,
-  queryTooLong,
-  useSearchSession,
-} from "./search/session";
-import { selectTurns } from "./search/summary";
+import { takeLinkedQuestion } from "./search/question-link";
+import { MAX_QUERY_LENGTH, queryTooLong } from "./search/question-texts";
+import { useSearchSession } from "./search/session";
+import { selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import {
   followMovedChapter,
@@ -33,10 +30,12 @@ import {
 } from "./search-help";
 import {
   progressPhase,
+  RetryCountdown,
   SearchProgress,
   useRetryCountdown,
 } from "./search-progress";
 import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
+import { siteFeaturesOf } from "./site-features";
 import { TraceChoice } from "./trace-choice";
 import { Transcript } from "./transcript";
 
@@ -122,12 +121,7 @@ function SearchComposer({
             setText(event.currentTarget.value);
           }}
           onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing &&
-              event.keyCode !== 229
-            ) {
+            if (isEnter(event) && !event.shiftKey) {
               event.preventDefault();
               if (!composing && canSubmit)
                 event.currentTarget.form?.requestSubmit();
@@ -170,8 +164,10 @@ function useSearchFocus(
   const editing = useRef(false);
 
   useLayoutEffect(() => {
-    if (draft && !composer.current?.getText())
-      composer.current?.setText(draft.text);
+    const box = composer.current;
+    if (!box || !draft) return;
+    const text = box.getText();
+    if (!text || text === draft.clear) box.setText(draft.text);
   }, [composer, draft]);
 
   useLayoutEffect(() => {
@@ -238,7 +234,7 @@ function useSearchFocus(
 }
 
 function searchWords(m: ReturnType<typeof useMessages>, access: Access | null) {
-  const literal = featuresOf(access?.trace_policy).literal_search;
+  const literal = siteFeaturesOf(access?.trace_policy).literal_search;
   return {
     literal,
     subtitle: literal ? m.literal.label : m.homeSubtitle,
@@ -328,16 +324,16 @@ function SearchBox({
         <section className="examples" aria-label={m.searchExamplesRegion}>
           {examples.map((example) => (
             <button
-              key={example.query}
+              key={example}
               type="button"
               disabled={disabled}
-              aria-label={m.fillExample(example.label)}
+              aria-label={m.fillExample(example)}
               onClick={() => {
                 setAgent(undefined);
-                fillQuery(example.query);
+                fillQuery(example);
               }}
             >
-              {example.label}
+              {example}
             </button>
           ))}
         </section>
@@ -351,6 +347,8 @@ type NoticeProps = {
   resetButton?: ReactNode;
   disabled: boolean;
   resetting: boolean;
+  checkingReply: boolean;
+  checkReply: Search["checkReply"];
   restart: RefObject<HTMLButtonElement | null>;
   retry: RefObject<HTMLButtonElement | null>;
   onRestart: () => void;
@@ -362,7 +360,11 @@ function SearchNotice(props: NoticeProps) {
   const { notice } = props;
   return (
     <div className={notice ? `state-notice ${notice.tone}` : "sr-only"}>
-      <p role="alert">{notice && localize(notice.message, m)}</p>
+      <p role="alert">
+        {props.checkingReply
+          ? m.reconnectHint
+          : notice && localize(notice.message, m)}
+      </p>
       {notice && (
         <NoticeActions {...props} notice={notice} key={notice.retry?.until} />
       )}
@@ -370,30 +372,40 @@ function SearchNotice(props: NoticeProps) {
   );
 }
 
-function RetryCountdown({ left }: { left: number }) {
+function ResetActions({
+  notice,
+  resetButton,
+  resetting,
+  restart,
+  checkingReply,
+  checkReply,
+  onRestart,
+}: NoticeProps) {
   const m = useMessages();
   return (
     <>
-      <p className="retry-countdown" aria-hidden="true">
-        {left > 0 ? m.retryLater(left) : m.retryNow}
-      </p>
-      <span className="sr-only" aria-live="polite">
-        {left === 0 && m.retryNow}
-      </span>
+      {resetButton}
+      {notice?.reset?.restart && (
+        <button ref={restart} disabled={resetting} onClick={onRestart}>
+          {m.restartKeepQuestion}
+        </button>
+      )}
+      {notice?.reset?.lookup && (
+        <button
+          onClick={() => void checkReply()}
+          disabled={resetting || checkingReply}
+        >
+          {m.checkReply}
+        </button>
+      )}
     </>
   );
 }
 
-function NoticeActions({
-  notice,
-  resetButton,
-  disabled,
-  resetting,
-  restart,
-  retry,
-  onRestart,
-  onRetry,
-}: NoticeProps & { notice: NonNullable<Search["notice"]> }) {
+function NoticeActions(
+  props: NoticeProps & { notice: NonNullable<Search["notice"]> },
+) {
+  const { notice, disabled, resetting, retry, onRetry } = props;
   const m = useMessages();
   const until = notice.retry?.until;
   const left = useRetryCountdown(until);
@@ -402,12 +414,7 @@ function NoticeActions({
     <>
       {until != null && <RetryCountdown left={left} />}
       <div className="notice-actions">
-        {notice.reset && resetButton}
-        {notice.reset?.restart && (
-          <button ref={restart} disabled={resetting} onClick={onRestart}>
-            {m.restartKeepQuestion}
-          </button>
-        )}
+        {notice.reset && <ResetActions {...props} />}
         {notice.resume && (
           <button ref={retry} onClick={onRetry} disabled={resetting}>
             {m.retryReload}
@@ -440,6 +447,8 @@ function SearchApp() {
     hasSession,
     withdrawTrace,
     notice,
+    checkingReply,
+    checkReply,
     mustReset,
     clock,
     epoch,
@@ -448,6 +457,7 @@ function SearchApp() {
     drafting,
     alternate,
     swap,
+    editQuestion,
     disabled: composerDisabled,
     retry,
     reset,
@@ -456,8 +466,10 @@ function SearchApp() {
     searchInstead,
     agent,
     setAgent,
+    filterWaiting,
     editConditions,
     retryOverview,
+    expiring,
   } = useSearchSession(showHelp, () => composer.current?.getText() ?? "");
 
   const { info: accessInfo, verification } = access;
@@ -594,6 +606,8 @@ function SearchApp() {
           resetButton={!hasConversation && resetButton()}
           disabled={composerDisabled}
           resetting={isResetting}
+          checkingReply={checkingReply}
+          checkReply={checkReply}
           restart={focus.restart}
           retry={focus.retry}
           onRestart={() => {
@@ -615,7 +629,12 @@ function SearchApp() {
     );
   }
 
+  function announceHelp() {
+    return !!(!isRunning && help?.isNew && (help.reply || notice));
+  }
+
   function transcript() {
+    const transcriptDisabled = composerDisabled || filterWaiting;
     return (
       <Transcript
         literal={words.literal}
@@ -626,16 +645,19 @@ function SearchApp() {
         progress={progress}
         phase={phase}
         helpReply={help?.reply}
-        announceHelp={!!(!isRunning && help?.isNew && (help.reply || notice))}
+        announceHelp={announceHelp()}
         conditionNotice={showConditionAccess ? accessNotice : undefined}
-        disabled={composerDisabled}
-        fillQuery={fillQuery}
+        disabled={transcriptDisabled}
+        fillQuery={(text) => {
+          fillQuery(editQuestion(text));
+        }}
         editConditions={editConditions}
-        editCurrent={(edit, label) => {
+        editCurrent={(edit, label, onReject) => {
           focus.expectEdit();
-          return editConditions(edit, label);
+          return editConditions(edit, label, onReject);
         }}
         retryOverview={retryOverview}
+        expiring={expiring}
         canExportSnapshot={canExportSnapshot}
         searchInstead={searchInstead}
         searchAnyway={searchAnyway}

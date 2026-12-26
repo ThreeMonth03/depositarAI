@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { shortQuery } from "../src/graphemes";
 import { activeAlert, privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 
@@ -131,6 +132,14 @@ test("Zhuyin confirmation after compositionend leaves Enter for the next key", a
   await input.press("Enter");
   await expect(page.locator(".message.assistant")).toHaveCount(1);
   expect(queries).toEqual(["臺北河川"]);
+});
+
+test("search anyway shows up to 24 whole characters", () => {
+  for (const end of ["𠮷", "禰\u{E0100}", "e\u0301", "🇹🇼", "👩‍🔬"]) {
+    const question = "水".repeat(23) + end;
+    expect(shortQuery(question)).toBe(question);
+    expect(shortQuery(question + "質")).toBe(question + "…");
+  }
 });
 
 test("offers a keyboard-accessible search after a first off-topic refusal", async ({

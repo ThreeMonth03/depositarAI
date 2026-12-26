@@ -326,7 +326,11 @@ def test_whatever_a_server_says_the_text_is_ready_to_paste(
         mcp._Tool(name=each, description=about, inputSchema=form)
         for each in (name, "find")
     ]
+    tools.append(mcp._Tool(name="lookup", inputSchema={}))
     text = mcp.as_settings("maps", SERVICE, tools)
     found = yaml.safe_load(text)
-    if found["tools"]:
-        load(checked_settings(found))
+    assert found["services"] == {"maps": SERVICE}
+    settings = checked_settings(found)
+    assert any(tool.tool == "lookup" for tool in settings.tools.values())
+    loaded = load(settings)
+    assert settings.tools.keys() <= loaded.tools.keys()

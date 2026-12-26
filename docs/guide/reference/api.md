@@ -199,8 +199,9 @@ Look at `status` first:
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
 
 For `catalog_count`, show `message` alone and keep the state. There is no search
-or summary. The count covers the whole selection before pagination. A topic
-matches literally in the title or description. A full queue can give a plain
+or summary. The count covers the whole selection before pagination. A dataset
+counts once if its title or description contains the topic or its main
+translation. The message names the forms used. A full queue can give a plain
 search instead.
 
 If `reason` is `earlier_search`, the question was about a dataset of an earlier search, and
@@ -346,17 +347,22 @@ is false. The site reports dataset summaries separately as `dataset_overview`. A
 with `log_without_question` set to true can still leave its status and reason in the log.
 The question and its conditions stay out of logs and shared records.
 
-`conversation_contract_version` in `/v1/version` is the number of the contract. The
-website server and the search API must have the same one, so they are always released
-together. To change a field:
+`conversation_contract_version` in `/v1/version` is the number of the contract. During a
+release, the website server of the previous version still asks the new search API for a short
+time. It names its number, and the API answers in the form of that number. `SUPPORTED_CONTRACTS`
+in [version.py] lists the numbers that work. To change a field:
 
 1. Change the types. For a card, these are `Card` in [schemas.py] and `_card` in
    [results.py], which fills it.
 2. If the browser needs the field, add it in [public_models.py] too, for a card to
    `PublicCard`. The website server leaves out a field that isn't there, without an error.
-3. Add a line to `CHANGES` in [version.py]. The number follows from it.
-4. Run `make test TESTS=tests/website_backend/test_shared_sessions.py`. It fails until you
-   also update the number and the fingerprint of the fields there.
+3. Add a line to `CHANGES` in [version.py]. The number follows from it. The number
+   before it goes on working: `SUPPORTED_CONTRACTS` keeps it, and the tests read replies in its
+   form.
+4. Save the new form once: `PYTHONPATH=src:. python3 -B scripts/ci/source/freeze_contract.py`. It
+   writes a file to `tests/website_backend/schemas`, which nobody changes afterwards.
+   `make test TESTS=tests/website_backend/test_private_contract.py` compares the replies with
+   every number that works.
 5. Run `make format`, which writes the types for the page again.
 
 A page that is still open after a release reads the replies of the newer site. So you can

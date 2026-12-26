@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { SearchState } from "../src/api/endpoints";
 import { getLocale, setLocale } from "../src/locale";
-import { currentQuestion } from "../src/search/current-question";
+import { questionFromFilters } from "../src/search/question-from-filters";
 import cases from "./current-search.json" with { type: "json" };
 import { conditions, results } from "./english-fixture";
 
@@ -12,7 +12,7 @@ test("the page writes the same questions the planner reads", async () => {
     for (const locale of ["en", "zh-TW"] as const) {
       await setLocale(locale);
       for (const example of cases) {
-        const draft = currentQuestion(example.state as SearchState);
+        const draft = questionFromFilters(example.state as SearchState);
         expect(draft.omitted).toEqual([]);
         expect(draft.text).toBe(example[locale]);
       }
@@ -35,11 +35,11 @@ test("copy applied filters and name a refused area", async () => {
       ["zh-TW", "臺北市"],
     ] as const) {
       await setLocale(locale);
-      const draft = currentQuestion(result.state, result.search);
+      const draft = questionFromFilters(result.state, result.search);
       expect(draft.text).not.toContain(area);
       expect(draft.text).toContain("CSV");
       expect(draft.notApplied).toEqual([area]);
-      const none = currentQuestion(result.state, {
+      const none = questionFromFilters(result.state, {
         ...result.search!,
         applied_conditions: null,
       });
@@ -52,7 +52,7 @@ test("copy applied filters and name a refused area", async () => {
 });
 
 test("a map and catalog choices are named when they cannot travel", () => {
-  const draft = currentQuestion({
+  const draft = questionFromFilters({
     topic: "rain",
     time: null,
     formats: null,
@@ -68,12 +68,12 @@ test("a map and catalog choices are named when they cannot travel", () => {
 test("the complete question must fit before and after normalization", () => {
   const state = { time: null, formats: null };
   for (const topic of ["水".repeat(513), "ﬃ".repeat(171)]) {
-    expect(currentQuestion({ ...state, topic }).text).toBe("");
+    expect(questionFromFilters({ ...state, topic }).text).toBe("");
   }
   expect(
-    currentQuestion({ ...state, topic: "水".repeat(512) }).text,
+    questionFromFilters({ ...state, topic: "水".repeat(512) }).text,
   ).toHaveLength(512);
-  expect(currentQuestion({ ...state, topic: "", place: "bbox:x" }).text).toBe(
-    "",
-  );
+  expect(
+    questionFromFilters({ ...state, topic: "", place: "bbox:x" }).text,
+  ).toBe("");
 });

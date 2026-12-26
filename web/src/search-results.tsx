@@ -12,6 +12,7 @@ import type {
 import { CompareChoice, Comparison } from "./comparison";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import { ConditionToolbar, RelaxConditions } from "./condition-editor";
+import { makeTopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
 import { cardAnchor, ResultCard } from "./result-cards";
@@ -26,15 +27,11 @@ import {
   serializeResultExport,
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
-import {
-  missingDatasetLink,
-  type ResultSections,
-  type ResultView,
-} from "./search/summary";
-import { mapCounts } from "./search/summary";
+import { missingDatasetLink } from "./search/missing-dataset-link";
+import { mapCounts, type ResultSections } from "./search/result-sections";
+import type { ResultView } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import { restoreCard, visibleCard } from "./search-position";
-import { topicMatcher } from "./topic-match";
 
 function MoreResults({
   count,
@@ -92,11 +89,14 @@ function MoreResultSection({
 function ExportControls({
   snapshot,
   canExport,
+  expiring,
 }: {
   snapshot: ResultExportSnapshot | null;
+  expiring?: boolean;
   canExport?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
   const m = useMessages();
+  const menuId = useId();
   const disclosure = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
   const [error, setError] = useState<
@@ -132,48 +132,70 @@ function ExportControls({
   }
 
   return (
-    <details
-      className="result-export"
-      ref={disclosure}
-      onToggle={(event) => {
-        setError(
-          event.currentTarget.open && !available ? "exportUnavailable" : "",
-        );
-      }}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget))
-          event.currentTarget.open = false;
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && event.currentTarget.open) {
-          event.preventDefault();
-          closeMenu();
-        }
-      }}
-    >
-      <summary ref={trigger}>
-        {m.download}{" "}
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
-      </summary>
-      <div className="export-actions">
-        {(["csv", "json"] as const).map((format) => (
-          <button
-            key={format}
-            type="button"
-            aria-label={m.downloadFormat(format.toUpperCase())}
-            disabled={!available}
-            onClick={() => {
-              download(format);
-            }}
-          >
-            {format.toUpperCase()}
-          </button>
-        ))}
-        {error && <p role="alert">{m[error]}</p>}
-      </div>
-    </details>
+    <>
+      <details
+        className="result-export"
+        ref={disclosure}
+        onToggle={(event) => {
+          setError(
+            event.currentTarget.open && !available ? "exportUnavailable" : "",
+          );
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            event.currentTarget.open = false;
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && event.currentTarget.open) {
+            event.preventDefault();
+            closeMenu();
+          }
+        }}
+      >
+        <summary ref={trigger} id={menuId}>
+          {m.download}{" "}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </summary>
+        <div className="export-actions">
+          {(["csv", "json"] as const).map((format) => (
+            <button
+              key={format}
+              type="button"
+              aria-label={m.downloadFormat(format.toUpperCase())}
+              disabled={!available}
+              onClick={() => {
+                download(format);
+              }}
+            >
+              {format.toUpperCase()}
+            </button>
+          ))}
+          {error && <p role="alert">{m[error]}</p>}
+        </div>
+      </details>
+      {expiring && (
+        <div className="result-expiry" role="status">
+          {m.resultsExpiring}
+          {available && (
+            <>
+              {" "}
+              <a
+                href={"#" + menuId}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (disclosure.current) disclosure.current.open = true;
+                  trigger.current?.focus();
+                }}
+              >
+                {m.download}
+              </a>
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -190,36 +212,39 @@ type ConditionEditor = {
 function ListEnd({
   hasCards,
   showMore,
+  retryCheck,
   isSettled,
   keywordOnly,
   conditionEditor,
 }: {
   hasCards: boolean;
   showMore: boolean;
+  retryCheck: boolean;
   isSettled: boolean;
   keywordOnly: boolean;
   conditionEditor?: ConditionEditor;
 }) {
   const m = useMessages();
-  if (showMore && conditionEditor)
+  if ((showMore || retryCheck) && conditionEditor)
     return (
       <button
         type="button"
         className="show-more-results"
         disabled={conditionEditor.disabled}
         onClick={() =>
-          void conditionEditor.onEdit(
-            { op: "repeat" },
-            (messages) => messages.loadMoreResults,
+          void conditionEditor.onEdit({ op: "repeat" }, (messages) =>
+            retryCheck ? messages.retrySearch : messages.loadMoreResults,
           )
         }
       >
-        {m.loadMoreResults}
+        {retryCheck ? m.retrySearch : m.loadMoreResults}
       </button>
     );
   if (!isSettled || keywordOnly || !hasCards) return null;
   return <p className="end-of-list">{m.endOfList}</p>;
 }
+
+const MAX_COMPARED_DATASETS = 3;
 
 function ResultList({
   cards,
@@ -252,14 +277,16 @@ function ResultList({
   const [selected, setSelected] = useState<number[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
   const { relevant } = sections;
-  const matchTopic = topicMatcher(topic);
+  const matchTopic = makeTopicHighlighter(topic);
   const selectable = canCompare && cards.length > 1;
 
   function toggle(index: number) {
     setSelected((current) => {
       if (current.includes(index))
         return current.filter((member) => member !== index);
-      return current.length < 3 ? [...current, index] : current;
+      return current.length < MAX_COMPARED_DATASETS
+        ? [...current, index]
+        : current;
     });
   }
 
@@ -287,6 +314,7 @@ function ResultList({
           <CompareChoice
             card={cards[index]}
             selected={selected.includes(index)}
+            canSelect={selected.length < MAX_COMPARED_DATASETS}
             count={selected.length}
             onChange={() => {
               toggle(index);
@@ -389,6 +417,7 @@ function ResultHeader({
   anchor,
   overview,
   onRetryOverview,
+  onRevealCard,
   view,
   primary,
   countLabel,
@@ -396,17 +425,20 @@ function ResultHeader({
   topic,
   exportSnapshot,
   canExportSnapshot,
+  expiring,
 }: {
   cards: Card[];
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
+  onRevealCard: (id: string) => void;
   view: ResultView;
   primary: number;
   countLabel: string;
   duration?: number;
   topic: string | null;
   exportSnapshot?: ResultExportSnapshot | null;
+  expiring?: boolean;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
   const m = useMessages();
@@ -417,6 +449,7 @@ function ResultHeader({
           overview={overview}
           cards={cards}
           anchor={anchor}
+          onRevealCard={onRevealCard}
           onRetry={view.canRetry ? onRetryOverview : undefined}
           announce={view.announce}
           showNote={view.showNote}
@@ -443,6 +476,7 @@ function ResultHeader({
           <ExportControls
             snapshot={exportSnapshot}
             canExport={canExportSnapshot}
+            expiring={expiring}
           />
         )}
       </div>
@@ -532,9 +566,10 @@ function resultFilters(
     relaxChoices: suggestedChoices(chips, search, conditionEditor),
     showTopic: !conditionEditor && chips.length === 0,
     canRelax:
-      Boolean(search.filter_suggestions?.length) ||
-      zeroConfirmed ||
-      sections.primary.length === 0,
+      !sections.checkFailed &&
+      (Boolean(search.filter_suggestions?.length) ||
+        zeroConfirmed ||
+        sections.primary.length === 0),
     unconfirmed: zeroConfirmed && search.cards.length > 0,
   };
 }
@@ -579,7 +614,9 @@ function ResultFilters({
         />
       )}
       {conditionEditor?.notice}
-      {keywordOnly && <p className="result-context">{m.keywordSearchNotice}</p>}
+      {keywordOnly && search.cards.length > 0 && (
+        <p className="result-context">{m.keywordSearchNotice}</p>
+      )}
       {counts && <p className="result-context">{counts}</p>}
     </>
   );
@@ -605,6 +642,7 @@ export function Results({
   report,
   exportSnapshot,
   canExportSnapshot,
+  expiring,
   anchor,
   overview,
   onRetryOverview,
@@ -617,6 +655,7 @@ export function Results({
   operatorEmail?: string;
   report?: ReportInteraction;
   exportSnapshot?: ResultExportSnapshot | null;
+  expiring?: boolean;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
   anchor?: string;
   overview?: OverviewView;
@@ -632,6 +671,20 @@ export function Results({
   const panel = useRef<HTMLDivElement>(null);
   const { cards } = result.search;
   const { label: countLabel, primary } = sections;
+
+  // Reveal the group before native fragment navigation so Back still works.
+  function revealCard(id: string) {
+    const card = document.getElementById(id);
+    if (!card || !panel.current?.contains(card)) return;
+    const group = card.closest<HTMLDetailsElement>(".result-card details");
+    if (group) group.open = true;
+    if (!moreOpen && card.closest(".more-results")) {
+      flushSync(() => {
+        setMoreOpen(true);
+      });
+    }
+  }
+
   function jumpToFirstCard() {
     // Commit the closed editor before scrolling to the card. If every
     // result is folded, reveal the first section in the same update.
@@ -641,9 +694,7 @@ export function Results({
     panel.current?.querySelector<HTMLElement>(".result-card")?.focus();
   }
 
-  const keywordOnly = result.search.warnings.includes(
-    "vector_recall_unavailable",
-  );
+  const { keywordOnly } = sections;
   const filters = resultFilters(
     result,
     result.search,
@@ -654,6 +705,7 @@ export function Results({
   const relax = filters.canRelax && (
     <RelaxConditions
       choices={filters.relaxChoices}
+      showHint={!sections.emptyMessage}
       topic={topic}
       disabled={conditionEditor?.disabled ?? disabled}
       onEdit={conditionEditor?.onEdit}
@@ -668,6 +720,7 @@ export function Results({
           anchor={anchor}
           overview={overview}
           onRetryOverview={onRetryOverview}
+          onRevealCard={revealCard}
           view={view}
           primary={primary.length}
           countLabel={countLabel}
@@ -675,6 +728,7 @@ export function Results({
           topic={filters.showTopic ? topic : null}
           exportSnapshot={exportSnapshot}
           canExportSnapshot={canExportSnapshot}
+          expiring={expiring}
         />
       </KeepCardInPlace>
       <ResultNotices
@@ -711,6 +765,7 @@ export function Results({
         <ListEnd
           hasCards={cards.length > 0}
           showMore={view.showMore}
+          retryCheck={sections.checkFailed && view.canChoosePlace}
           isSettled={view.isSettled}
           keywordOnly={keywordOnly}
           conditionEditor={conditionEditor}

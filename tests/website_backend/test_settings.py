@@ -53,7 +53,11 @@ class ConfigurationTests(unittest.TestCase):
                 WebSettings(ORIGIN, peer, Path("/key"))
 
     def test_the_scheme_of_the_upstream_can_be_in_capitals(self):
-        WebSettings(ORIGIN, "HTTPS://backend.example.test", Path("/key"))
+        upstream = "HTTPS://backend.example.test"
+        settings = WebSettings(ORIGIN, upstream, Path("/key"))
+        self.assertEqual(upstream, settings.upstream)
+        with self.assertRaisesRegex(ValueError, "WEB_UPSTREAM"):
+            WebSettings(ORIGIN, upstream + "/path", Path("/key"))
 
     def test_a_wrong_variable_is_named_without_its_text(self):
         good = {"WEB_ORIGIN": ORIGIN, "WEB_UPSTREAM": SETTINGS.upstream}

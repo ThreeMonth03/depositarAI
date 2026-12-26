@@ -10,6 +10,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
     removable_conditions,
 )
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import (
     ExtensionCondition,
@@ -18,6 +19,7 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.spatial import areas
 from depositarai.conditions.predicates import FORMATS
+from tests.support.dataset_fixtures import IDS
 
 YEARS = st.integers(min_value=MIN_CONDITION_YEAR, max_value=MAX_CONDITION_YEAR)
 TOPICS = st.sampled_from(("rainfall", "河川水質", "地形圖"))
@@ -259,3 +261,32 @@ def test_the_previous_message_is_read_like_a_typed_one():
     for invalid in ("  ", "Nova\u200b"):
         with pytest.raises(ValueError, match="query"):
             more(invalid)
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "fields"),
+    [
+        (TurnRequest, "record_question", {"query": "water"}),
+        (
+            ConditionEditRequest,
+            "previous_message",
+            {"state": SearchState(topic="water"), "edit": {"op": "repeat"}},
+        ),
+        (
+            OverviewRequest,
+            "submitted_query",
+            {
+                "query": "water",
+                "catalog_manifest_sha256": "b" * 64,
+                "dataset_ids": IDS[:1],
+            },
+        ),
+    ],
+)
+def test_optional_questions_share_the_strict_query_check(model, field, fields):
+    for raw, expected in ((None, None), (" Ａ  B ", "A B")):
+        request = model.model_validate({**fields, field: raw})
+        assert getattr(request, field) == expected
+    # Pasted messages may lose invisible characters. Saved questions may not.
+    with pytest.raises(ValueError, match="query invisible characters"):
+        model.model_validate({**fields, field: "water\u200b"})

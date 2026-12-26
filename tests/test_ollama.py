@@ -132,6 +132,29 @@ class OllamaTests(unittest.TestCase):
             AnswerModelClient(transport)
         self.assertEqual(transport.send.call_count, 1)
 
+    def test_a_valid_json_prefix_is_not_a_complete_answer(self):
+        content = "{}" + " " * 8190 + "extra"
+        result = self.stopped({"content": content})
+        self.assertEqual("incomplete", result["status"])
+        self.assertEqual(len(content), result["visible_characters"])
+        self.assertEqual(content[:8192], result["visible_output"])
+        self.assertEqual(
+            "ok", self.stopped({"content": content[:8192]})["status"]
+        )
+
+    def test_no_final_text_is_not_a_complete_answer(self):
+        for message in ({}, {"content": " \n\t"}, {"content": None}):
+            with self.subTest(message=message):
+                self.assertEqual("incomplete", self.stopped(message)["status"])
+
+    def stopped(self, message):
+        transport = Mock(pinned=False)
+        body = {"done": True, "done_reason": "stop", "message": message}
+        transport.send.return_value = HTTPResponse(
+            200, (), json.dumps(body).encode(), ""
+        )
+        return AnswerModelClient(transport).generate("", "", {})
+
     def test_truncation_and_unknown_stop_reason_are_incomplete(self):
         for reason in ("length", None, "unknown"):
             transport = self.transport(done_reason=reason)

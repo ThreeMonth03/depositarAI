@@ -1210,22 +1210,26 @@ def test_phrases_read_together_as_they_read_alone():
 
 
 @pytest.mark.parametrize(
-    "query",
+    ("query", "count"),
     [
-        "2004年底到2007年中到2009年初的蛙類",
-        "民國九十九年內，去年的10月",
-        "hives last year in October, October of last year",
-        "2009年10月至今，五年內",
-        "全台南部地區，台南市的 Excel 試算表",
-        "2004到2009，2010-15，2012年第二季到第三季",
-        "不要 PDF，取消所有條件，不限年份",
+        ("2004年底到2007年中到2009年初的蛙類", 1),
+        ("民國九十九年內，去年的10月", 2),
+        ("hives last year in October, October of last year", 2),
+        ("2009年10月至今，五年內", 2),
+        ("全台南部地區，台南市的 Excel 試算表", 4),
+        ("2004到2009，2010-15，2012年第二季到第三季", 4),
+        ("不要 PDF，取消所有條件，不限年份", 3),
     ],
 )
-def test_two_mentions_never_own_the_same_characters(query):
+def test_two_mentions_never_own_the_same_characters(query, count):
+    mentions = read_mentions(query, CLOCK)
+    assert len(mentions) == count
     end = 0
-    for _, text, _, _ in read(query):
-        # Each mention starts after the one before it.
-        end = query.index(text, end) + len(text)
+    for mention in mentions:
+        start, stop = mention.span
+        assert end <= start < stop
+        assert query[start:stop] == mention.text
+        end = stop
 
 
 def test_relative_periods_have_no_value_without_a_clock():

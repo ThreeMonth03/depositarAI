@@ -32,6 +32,7 @@ from depositarai.operations.deployment import (
 )
 from depositarai.operations.deployment.public_entry import redis_disk
 from depositarai.operations.deployment.release import run as release
+from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 from depositarai.website_backend import site_notice
@@ -756,7 +757,7 @@ def test_site_labels_follow_the_chart_or_its_override():
         )
         result = helm(*options)
         assert result.returncode == 0, result.stderr
-        for row in yaml.safe_load_all(result.stdout):
+        for row in kubernetes_yaml.objects(result.stdout):
             spec = row.get("spec", {})
             key = "app.kubernetes.io/name"
             if row["kind"] in {"Deployment", "StatefulSet"}:
@@ -811,7 +812,7 @@ class HelmTests(unittest.TestCase):
         if render.returncode:
             raise AssertionError(render.stderr)
         cls.render = render.stdout
-        cls.objects = list(yaml.safe_load_all(render.stdout))
+        cls.objects = list(kubernetes_yaml.objects(render.stdout))
         cls.pods = {
             obj["metadata"]["name"]: obj["spec"]["template"]["spec"]
             for obj in cls.objects
@@ -835,7 +836,7 @@ class HelmTests(unittest.TestCase):
                 self.assertEqual(0, render.returncode, render.stderr)
                 validated = validate(render.stdout)
                 self.assertEqual(0, validated.returncode, validated.stderr)
-                objects = list(yaml.safe_load_all(render.stdout))
+                objects = list(kubernetes_yaml.objects(render.stdout))
                 [web] = [
                     obj
                     for obj in objects
@@ -872,7 +873,7 @@ class HelmTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         rendered = {
             (item["kind"], item["metadata"]["name"]): item
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
         }
         policy = rendered["NetworkPolicy", "conversation-api-metrics"]["spec"]
         (rule,) = policy["ingress"]
@@ -896,7 +897,7 @@ class HelmTests(unittest.TestCase):
         self.assertEqual(self.render, helm("--set", "refresh=null").stdout)
         result = helm("--set-string", "refresh.user=fixture-refresh")
         self.assertEqual(0, result.returncode, result.stderr)
-        objects = list(yaml.safe_load_all(result.stdout))
+        objects = list(kubernetes_yaml.objects(result.stdout))
         added = [item for item in objects if item not in self.objects]
         self.assertEqual(
             self.objects, [item for item in objects if item in self.objects]
@@ -1109,7 +1110,7 @@ class HelmTests(unittest.TestCase):
         )
 
     def test_the_reader_of_files_is_off_and_isolated(self):
-        office = yaml.safe_load_all(SiteChartTests().render_office())
+        office = kubernetes_yaml.objects(SiteChartTests().render_office())
         for objects in (self.objects, list(office)):
             # No Service, so no other Pod finds it by a name.
             (reader,) = (
@@ -1217,7 +1218,7 @@ class HelmTests(unittest.TestCase):
         self.assertNotIn("download", result.stdout)
 
     def test_pods_run_without_root_or_extra_privileges(self):
-        office = yaml.safe_load_all(SiteChartTests().render_office())
+        office = kubernetes_yaml.objects(SiteChartTests().render_office())
         for obj in (*self.objects, *office):
             if obj["kind"] in {"Deployment", "StatefulSet"}:
                 with self.subTest(name=obj["metadata"]["name"]):
@@ -1276,7 +1277,7 @@ class HelmTests(unittest.TestCase):
         entry = {"name": "SOURCE_REVISION", "value": "e" * 40}
         reporting = {
             container["name"]
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
             if item["kind"] in {"Deployment", "StatefulSet"}
             for container in item["spec"]["template"]["spec"]["containers"]
             if entry in container["env"]
@@ -1302,7 +1303,7 @@ class HelmTests(unittest.TestCase):
                     readers,
                     {
                         container["name"]
-                        for item in yaml.safe_load_all(result.stdout)
+                        for item in kubernetes_yaml.objects(result.stdout)
                         if item["kind"] in {"Deployment", "Job"}
                         for container in item["spec"]["template"]["spec"][
                             "containers"
@@ -1490,7 +1491,7 @@ class HelmTests(unittest.TestCase):
         self.assertEqual(enabled.returncode, 0, enabled.stderr)
         raw = {
             container["name"]: container["env"]
-            for obj in yaml.safe_load_all(enabled.stdout)
+            for obj in kubernetes_yaml.objects(enabled.stdout)
             if obj["kind"] == "Deployment"
             for container in obj["spec"]["template"]["spec"]["containers"]
             if container["name"] in {"web", "conversation-api"}
@@ -1556,7 +1557,7 @@ def test_visitor_counters_resize_the_existing_claim():
     assert result.returncode == 0, result.stderr
     specs = {
         (row["kind"], row["metadata"]["name"]): row["spec"]
-        for row in yaml.safe_load_all(result.stdout)
+        for row in kubernetes_yaml.objects(result.stdout)
         if row["kind"] in {"PersistentVolume", "StatefulSet"}
     }
     redis = specs["StatefulSet", "quota-redis"]
@@ -1594,7 +1595,7 @@ class OnlyIndexChartTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         [role] = [
             item
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
             if item["kind"] == "Role"
         ]
         expected = dict(REFRESH_RIGHTS["Role"])
@@ -1605,7 +1606,7 @@ class OnlyIndexChartTests(unittest.TestCase):
         seen = set()
         rendered = helm()
         self.assertEqual(0, rendered.returncode, rendered.stderr)
-        for workload in yaml.safe_load_all(rendered.stdout):
+        for workload in kubernetes_yaml.objects(rendered.stdout):
             if workload["kind"] not in {"Deployment", "StatefulSet"}:
                 continue
             pod = workload["spec"]["template"]["spec"]
@@ -1648,7 +1649,7 @@ class OnlyIndexChartTests(unittest.TestCase):
         self.assertEqual(0, rendered.returncode, rendered.stderr)
         (embedding,) = [
             doc
-            for doc in yaml.safe_load_all(rendered.stdout)
+            for doc in kubernetes_yaml.objects(rendered.stdout)
             if doc["kind"] == "Deployment"
         ]
         (embed,) = embedding["spec"]["template"]["spec"]["containers"]
@@ -1698,7 +1699,7 @@ class OnlyIndexChartTests(unittest.TestCase):
     def test_it_starts_only_the_index_and_the_embedding(self):
         result = self.render()
         self.assertEqual(0, result.returncode, result.stderr)
-        objects = list(yaml.safe_load_all(result.stdout))
+        objects = list(kubernetes_yaml.objects(result.stdout))
         self.assertEqual(
             {"filtered-embedding", "opensearch-search"},
             {
@@ -1736,7 +1737,7 @@ def test_entry_healthcheck_sends_the_public_host_and_port():
     assert result.returncode == 0, result.stderr
     (entry,) = (
         container
-        for row in yaml.safe_load_all(result.stdout)
+        for row in kubernetes_yaml.objects(result.stdout)
         if row["kind"] == "Deployment"
         for container in row["spec"]["template"]["spec"]["containers"]
         if container["name"] == "public-entry"
@@ -1756,7 +1757,7 @@ class SiteChartTests(unittest.TestCase):
 
     def test_release_check_names_every_entry_certificate(self):
         required = certificate_check.references(
-            filter(None, yaml.safe_load_all(self.render_office()))
+            kubernetes_yaml.objects(self.render_office())
         )
         self.assertEqual(
             {
@@ -1786,7 +1787,7 @@ class SiteChartTests(unittest.TestCase):
 
         result = helm("--set-string", "refresh.slot=0123456789abcdef")
         self.assertEqual(0, result.returncode, result.stderr)
-        objects = list(yaml.safe_load_all(result.stdout))
+        objects = list(kubernetes_yaml.objects(result.stdout))
         rolling, recreated = drained_deployments(self, objects)
         self.assertEqual(SERVING, rolling)
         self.assertEqual(GPU_MODELS | {"public-edge"}, recreated)
@@ -1826,7 +1827,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         objects = {
             (item["kind"], item["metadata"]["name"]): item
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
         }
         pod = objects["Deployment", "web"]["spec"]["template"]["spec"]
         (init,) = pod["initContainers"]
@@ -1870,7 +1871,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         objects = {
             (item["kind"], item["metadata"]["name"]): item
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
         }
         volume_name = f"{NAMESPACE}-search-traces"
         volume = objects["PersistentVolume", volume_name]["spec"]
@@ -1969,7 +1970,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         objects = {
             item["metadata"]["name"]: item
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
             if item["kind"] in {"Deployment", "StatefulSet", "NetworkPolicy"}
         }
         for workload, expected in (
@@ -2021,7 +2022,7 @@ class SiteChartTests(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stderr)
             return {
                 (obj["kind"], obj["metadata"]["name"]): obj
-                for obj in yaml.safe_load_all(result.stdout)
+                for obj in kubernetes_yaml.objects(result.stdout)
                 if obj is not None
             }
 
@@ -2100,7 +2101,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         deployment = next(
             item
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
             if item["kind"] == "Deployment"
             and item["metadata"]["name"] == "scope-model"
         )
@@ -2170,7 +2171,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         api = {
             item["kind"]: item["spec"]
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
             if item and item["metadata"]["name"] == "conversation-api"
         }
         key = "depositarai-catalog-slot"
@@ -2188,7 +2189,7 @@ class SiteChartTests(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stderr)
             return {
                 row["kind"]: row
-                for row in yaml.safe_load_all(result.stdout)
+                for row in kubernetes_yaml.objects(result.stdout)
                 if row and row["metadata"]["name"] == "conversation-api"
             }
 
@@ -2212,7 +2213,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         pods = {
             item["metadata"]["name"]: item["spec"]["template"]["spec"]
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
             if item["kind"] == "Deployment"
         }
         expected = {
@@ -2265,7 +2266,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         (pod,) = (
             item["spec"]["template"]["spec"]
-            for item in yaml.safe_load_all(result.stdout)
+            for item in kubernetes_yaml.objects(result.stdout)
             if item["kind"] == "Deployment"
             and item["metadata"]["name"] == "conversation-api"
         )
@@ -2324,7 +2325,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         schema = validate(result.stdout)
         self.assertEqual(0, schema.returncode, schema.stdout + schema.stderr)
-        objects = list(yaml.safe_load_all(result.stdout))
+        objects = list(kubernetes_yaml.objects(result.stdout))
         row = next(
             x for x in objects if x["metadata"]["name"] == "office-origin"
         )
@@ -2339,7 +2340,7 @@ class SiteChartTests(unittest.TestCase):
         rendered = self.render_office()
         schema = validate(rendered)
         self.assertEqual(0, schema.returncode, schema.stdout + schema.stderr)
-        objects = list(yaml.safe_load_all(rendered))
+        objects = list(kubernetes_yaml.objects(rendered))
         self.assertFalse(any(x["kind"] == "Ingress" for x in objects))
         rolling, recreated = drained_deployments(self, objects, office=True)
         self.assertEqual(SERVING | {"public-edge"}, rolling)
@@ -2383,7 +2384,7 @@ class SiteChartTests(unittest.TestCase):
         )
 
     def test_every_service_stays_inside_the_cluster(self):
-        for row in yaml.safe_load_all(self.render_office()):
+        for row in kubernetes_yaml.objects(self.render_office()):
             if row["kind"] == "Service":
                 with self.subTest(service=row["metadata"]["name"]):
                     self.assertEqual(
@@ -2393,7 +2394,7 @@ class SiteChartTests(unittest.TestCase):
     def test_office_edge_service_pins_origin_connections(self):
         (service,) = (
             row["spec"]
-            for row in yaml.safe_load_all(self.render_office())
+            for row in kubernetes_yaml.objects(self.render_office())
             if row["kind"] == "Service"
             and row["metadata"]["name"] == "public-edge"
         )
@@ -2406,7 +2407,7 @@ class SiteChartTests(unittest.TestCase):
     def test_office_service_only_admits_the_origin(self):
         objects = {
             (row["kind"], row["metadata"]["name"]): row["spec"]
-            for row in yaml.safe_load_all(self.render_office())
+            for row in kubernetes_yaml.objects(self.render_office())
             if "spec" in row
         }
         edge = objects["Deployment", "public-edge"]
@@ -2713,7 +2714,7 @@ def test_first_catalog_selector_survives_promotion():
             assert result.returncode == 0, result.stderr
             api = {
                 row["kind"]: row["spec"]
-                for row in yaml.safe_load_all(result.stdout)
+                for row in kubernetes_yaml.objects(result.stdout)
                 if row["metadata"]["name"] == "conversation-api"
             }
             key = "depositarai-catalog-slot"
@@ -2742,7 +2743,7 @@ class GPUPluginTests(unittest.TestCase):
 
     def test_gpu_admission_keeps_the_unlabeled_node_in_scope(self):
         manifest = DEPLOY / "k3s/gpu/admission.yaml"
-        policy, binding = yaml.safe_load_all(manifest.read_text())
+        policy, binding = kubernetes_yaml.objects(manifest.read_text())
         self.assertEqual("ValidatingAdmissionPolicy", policy["kind"])
         self.assertEqual("ValidatingAdmissionPolicyBinding", binding["kind"])
         spec = policy["spec"]
@@ -2771,7 +2772,7 @@ class GPUPluginTests(unittest.TestCase):
 
     def test_gpu_admission_checks_host_network_and_added_capabilities(self):
         manifest = DEPLOY / "k3s/gpu/admission.yaml"
-        policy, _ = yaml.safe_load_all(manifest.read_text())
+        policy, _ = kubernetes_yaml.objects(manifest.read_text())
         (condition,) = policy["spec"]["matchConditions"]
         expression = " ".join(condition["expression"].split())
         baseline = (

@@ -175,6 +175,23 @@ def test_literal_search_has_no_summary_or_overflow_to_the_judge():
     assert not backend.calls and not backend.opinion_calls
 
 
+def test_a_full_queue_without_a_subject_model_returns_busy(monkeypatch):
+    from depositarai.api.shared.admission import Busy, FairQueue
+
+    monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
+    backend = ConversationFixture()
+    slots = FairQueue(waiting=0)
+    engine = ConversationEngine(SETTINGS, backend, slots=slots)
+
+    async def ask():
+        async with slots.claim("holder"):
+            with pytest.raises(Busy):
+                await engine.turn(TurnRequest(query="water"), "test", "guest")
+
+    asyncio.run(ask())
+    assert not backend.calls and not backend.opinion_calls
+
+
 def test_without_count_the_original_planner_browses_by_format(monkeypatch):
     from .test_catalog_counts import in_memory
 
@@ -1191,6 +1208,7 @@ def test_picture_shares_the_judge_and_plain_search():
     assert graph.count("PlainSearch<br>may ask embedding") == 1
     assert "step_judge -->|full, allowed| step_plain" in graph
     assert "AskAgents<br>may ask answer, embedding, reranker" in graph
+    assert "CountCatalog<br>may ask answer" in graph
     assert "scope, answer in parallel" in graph
 
 

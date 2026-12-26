@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { ReportInteraction, Session, TraceStatus } from "../api/endpoints";
 import { reportInteraction } from "../api/endpoints";
-import { overviewSources } from "../api/turn";
+import { inDistress, overviewSources } from "../api/turn";
 import type { PublicTurnReply as Reply } from "../generated/public-types";
 import type { LocalizedText } from "../locale";
 import type { Attempt, NewAttempt } from "./attempt";
@@ -10,9 +10,14 @@ import type { ResultExportSnapshot } from "./export";
 import { createResultExport } from "./export";
 import type { SearchMessage } from "./messages";
 import { useOverviews } from "./overview";
-import type { resumeSearch } from "./reload";
-import { expandedResults, withShownChanges } from "./summary";
-import { useTrace } from "./trace";
+import type { resumeSearch } from "./resume-after-reload";
+import { useSharedSearch } from "./shared-search";
+import {
+  expandedResults,
+  questionForSearch,
+  searchNeedsHelp,
+  withShownChanges,
+} from "./turn-views";
 
 // Keep a removed box only through edits to the same search. Restoring an
 // earlier search or starting a new topic must not borrow its predecessor's box.
@@ -68,7 +73,7 @@ export function useConversation() {
     setConversation((prev) => ({ ...prev, messages: change(prev.messages) }));
   }
 
-  const { trace, recording } = useTrace(isOpen);
+  const { trace, recording } = useSharedSearch(isOpen);
   const overviews = useOverviews(isOpen, (id, overview) => {
     changeMessages((prev) =>
       prev.map((message) =>
@@ -144,6 +149,8 @@ export function useConversation() {
         id,
         role: "user",
         text,
+        afterDistress:
+          !!attempt.searchAnyway && inDistress(prev.at(-1)?.result),
         localizedText: typeof query === "function" ? query : undefined,
       },
     ]);
@@ -188,6 +195,9 @@ export function useConversation() {
       id,
       role: "assistant",
       text: result.search ? "" : (result.message.text ?? ""),
+      question: result.search
+        ? questionForSearch(conversation.messages, attempt)
+        : undefined,
       result: withShownChanges(result, conversation.messages, attempt.edit),
       reportInteraction: interactionReport(current, reply),
       searchVersion: result.search ? reply.version : undefined,
@@ -226,7 +236,15 @@ export function useConversation() {
         : [];
     setConversation((prev) => ({
       ...prev,
-      messages: [...prev.messages, message],
+      messages: [
+        ...prev.messages,
+        {
+          ...message,
+          // The typed question is in the newest messages only.
+          afterDistress:
+            !!message.result?.search && searchNeedsHelp(prev.messages, attempt),
+        },
+      ],
       clock: reply.context_used.reference_date,
       versions,
     }));
@@ -283,6 +301,8 @@ export function useConversation() {
     recording,
     retryOverview: overviews.retry,
     canExportSnapshot: (snapshot: ResultExportSnapshot) =>
-      open.current !== null && activeExport.current === snapshot,
+      open.current !== null &&
+      !expired(open.current) &&
+      activeExport.current === snapshot,
   };
 }

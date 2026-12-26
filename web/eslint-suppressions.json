@@ -7,9 +7,6 @@
   "src/api/errors.ts": {
     "complexity": {
       "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
     }
   },
   "src/api/http.ts": {
@@ -42,7 +39,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 3
+      "count": 1
     },
     "jsx-a11y-x/no-noninteractive-element-interactions": {
       "count": 1
@@ -70,13 +67,7 @@
     }
   },
   "src/main.tsx": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
     "jsx-a11y-x/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "sonarjs/deprecation": {
       "count": 1
     }
   },
@@ -140,14 +131,6 @@
     }
   },
   "src/search/export.ts": {
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/search/summary.ts": {
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
     },

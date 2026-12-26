@@ -1,6 +1,6 @@
 import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
-import { linkToSearch } from "../search/link";
+import { linkToSearch } from "../search/question-link";
 import type { HelpFacts } from "./facts";
 import { address, choiceTexts, wholeUnits } from "./facts";
 
@@ -225,6 +225,13 @@ export const catalog = (site: string) => ({
           </a>
         </li>
       </ul>
+      <p>
+        如果要分享這份目錄，可以使用它的
+        <a href={address.page} target="_blank" rel="noopener">
+          下載頁面
+        </a>
+        。
+      </p>
       <h3>目錄的內容</h3>
       <p>
         目錄包含每個資料集的標題、說明、發布者和檔案清單，以及部分 CSV
