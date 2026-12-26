@@ -1,7 +1,9 @@
 """Exercise the checked conversation graph and its operator file."""
 
+import ast
 import asyncio
 import json
+import re
 import shutil
 import sys
 from dataclasses import replace
@@ -98,6 +100,139 @@ def test_every_step_must_be_reachable():
     plan.append({**plan[-1], "id": "unused"})
     with pytest.raises(ValueError, match="row .*earlier"):
         prepare(plan)
+
+
+def _guide_symbols(path: Path):
+    source = path.read_text()
+    if path.suffix == ".ts":
+        return set(re.findall(r"\bfunction (\w+)", source))
+    tree = ast.parse(source)
+    declarations = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    names = {
+        node.name for node in ast.walk(tree) if isinstance(node, declarations)
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            names.update(
+                f"{node.name}.{child.name}"
+                for child in node.body
+                if isinstance(child, declarations)
+            )
+    names.update(
+        node.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+    )
+    names.update(
+        node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+    )
+    names.update(
+        word
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        for word in re.findall(r"\b[a-zA-Z_]\w*\b", node.value)
+    )
+    return names
+
+
+def _missing_guide_names(page: str, sources: dict[str, set[str]]):
+    missing = []
+    for line in page.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = line.split("|")
+        if cells[3].startswith(" `tests/"):
+            cells = cells[:3]
+        files = [
+            name
+            for name in re.findall(r"\[([^]]+)\]", line)
+            if name in sources
+        ]
+        if not files:
+            continue
+        names = re.findall(r"`([a-zA-Z_]\w*(?:\.\w+)?)`", cells[2])
+        if cells[3:] and "[" in cells[3] and not names:
+            names = re.findall(r"`([a-zA-Z_]\w*(?:\.\w+)?)`", cells[3])
+        if len(names) == len(files):
+            missing.extend(
+                (name, [file])
+                for name, file in zip(names, files, strict=True)
+                if name not in sources[file]
+            )
+        else:
+            missing.extend(
+                (name, files)
+                for name in names
+                if not any(name in sources[file] for file in files)
+            )
+    return missing
+
+
+@pytest.mark.parametrize("suffix", ["", ".zh-TW"])
+def test_the_handbook_names_the_code_in_each_file(suffix):
+    page = Path(f"docs/guide/reading-the-code{suffix}.md").read_text()
+    links = dict(re.findall(r"^\[([^]]+)\]: .*?/blob/main/(.*)$", page, re.M))
+    sources = {
+        name: _guide_symbols(Path(path))
+        for name, path in links.items()
+        if path.endswith((".py", ".ts"))
+    }
+    assert not (missing := _missing_guide_names(page, sources)), missing
+
+    # The examples also refer to code outside the function tables.
+    sources["planning.py"] = _guide_symbols(
+        Path("src/depositarai/api/conversation/planning.py")
+    )
+    sources["load.py"] = _guide_symbols(
+        Path("src/depositarai/api/conversation/agents/load.py")
+    )
+    sources["turn_replies.py"] = _guide_symbols(
+        Path("src/depositarai/api/conversation/wire/turn_replies.py")
+    )
+    sources["types.py"] = _guide_symbols(
+        Path("src/depositarai/api/conversation/wire/types.py")
+    )
+    missing = []
+    # FastAPI examples are on the left of the last table.
+    examples = re.sub(r"^\|[^|]+\|", "|", page, flags=re.M)
+    for name in re.findall(r"`([A-Za-z_]\w*)`", examples):
+        if name in {
+            "p",
+            "s",
+            "n",
+            "c",
+            "GET",
+            "include",
+            "message",
+            "summary",
+        } or name.startswith("test_"):
+            continue
+        if not any(name in symbols for symbols in sources.values()):
+            missing.append(name)
+    assert not missing, missing
+    for path in re.findall(r"`(tests/[\w/]+(?:\.py)?)`", page):
+        assert Path(path).exists()
+    # The debugger stops at a specific line in the named function.
+    statements = re.findall(r"`(\w+ = [^`]+)`", page)
+    actions = Path(links["actions.py"]).read_text()
+    for statement in statements:
+        assert statement in actions
+    for name in re.findall(
+        r"`(\w+)`[^\n]*?\[actions.py\]|\[actions.py\][^`]*`(\w+)`", page
+    ):
+        assert (name[0] or name[1]) in sources["actions.py"]
+    for expression in re.findall(r'`(path\("healthz"[^`]+)`', page):
+        assert expression in Path(links["website app.py"]).read_text()
+    for path, name in re.findall(
+        r"(tests/[\w/]+\.py)\s*\\?\s*-k (test_\w+)", page
+    ):
+        assert any(
+            symbol.startswith(name) for symbol in _guide_symbols(Path(path))
+        )
+    for name in re.findall(r"`(test_\w+)`", page):
+        assert name in _guide_symbols(
+            Path("tests/website_backend/test_website.py")
+        )
 
 
 def test_the_handbook_shows_the_running_flow(monkeypatch):
