@@ -1981,8 +1981,9 @@ def test_two_cards_install_and_warm_only_the_answer(
 
 def test_a_model_that_cannot_do_the_work_stops_first(machine, folder, file):
     machine.reply = refusal(401)
-    assert "models.answer failed: the service refused the key" in refused_probe(
-        file, machine
+    assert (
+        "models.answer failed: the service refused the key"
+        in refused_probe(file, machine)
     )
     assert (folder / "mark").exists()
     assert not machine.copy.called
@@ -2723,3 +2724,18 @@ def test_restart_clears_only_the_previous_check(machine, file, monkeypatch):
     installed(file)
     assert list(old) == ["other"]
     assert len(machine.asked) == 2
+
+
+def test_model_image_has_the_release_pull_window(machine, file, monkeypatch):
+    real = machine.network
+
+    def pulling(action, words, options):
+        if action == "wait":
+            assert "--timeout=30m" in words
+            assert options["timeout"] > 30 * 60
+            pod = machine.probe_objects[words[1].removeprefix("pod/")]
+            assert pod["spec"]["activeDeadlineSeconds"] > 30 * 60
+        return real(action, words, options)
+
+    monkeypatch.setattr(machine, "network", pulling)
+    assert "Waiting for the conversation-api image" in installed(file)

@@ -18,6 +18,8 @@ from depositarai.transport.http import HTTPRequest, HTTPResponse
 from . import inputs
 
 CHECK_LABEL = "depositarai-model-check"
+# Match the image pull in scripts/operations/k3s-pull-images.sh.
+PULL_MINUTES = 30
 
 
 # Only the private pipe carries the request or response. Neither goes in a
@@ -159,7 +161,7 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
         "spec": spec
         | {
             "restartPolicy": "Never",
-            "activeDeadlineSeconds": 600,
+            "activeDeadlineSeconds": PULL_MINUTES * 60 + 600,
             "terminationGracePeriodSeconds": 5,
             "containers": [worker],
         },
@@ -224,11 +226,20 @@ def probe(
             )
             cleanup.enter_context(_remove_on_exit(delete))
             _pipe(create, data, 60)
+        print(
+            "Waiting for the conversation-api image and the model test Pod "
+            f"({PULL_MINUTES} minutes).",
+            flush=True,
+        )
         _run(
             "kubectl",
             scope,
             "wait",
-            ("--for=condition=Ready", f"pod/{name}", "--timeout=180s"),
-            timeout=200,
+            (
+                "--for=condition=Ready",
+                f"pod/{name}",
+                f"--timeout={PULL_MINUTES}m",
+            ),
+            timeout=PULL_MINUTES * 60 + 20,
         )
         yield Transport(scope, name)
