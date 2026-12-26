@@ -99,7 +99,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     moreCount: duplicates.size - shown.length,
     duplicates,
     label,
-    countLabel: `${shown.length} ${label}`,
+    countLabel: `${String(shown.length)} ${label}`,
     mapArea,
     locationCount,
     unknownLocationCount,

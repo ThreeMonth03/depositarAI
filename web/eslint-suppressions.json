@@ -45,14 +45,6 @@
       "count": 1
     }
   },
-  "src/enter-key.ts": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
-    "sonarjs/deprecation": {
-      "count": 1
-    }
-  },
   "src/locale-en.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
@@ -147,9 +139,6 @@
     }
   },
   "src/search/result-sections.ts": {
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     }

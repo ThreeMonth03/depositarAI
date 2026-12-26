@@ -264,6 +264,14 @@ class ReverseSSHTests(unittest.TestCase):
         self.assertEqual(result.returncode, 255, result.stderr)
         self.assertIn(b"open failed", result.stderr)
 
+    def port_is_taken(self):
+        with socket.socket() as probe_socket:
+            try:
+                probe_socket.bind((LOOPBACK, self.port))
+            except OSError as conflict:
+                return conflict.errno == EADDRINUSE
+        return False
+
     @contextmanager
     def start_forward(self, healthy):
         for attempt in range(4):
@@ -274,21 +282,14 @@ class ReverseSSHTests(unittest.TestCase):
                         lambda: probe(self.port) == healthy, 5, child
                     )
                 except AssertionError as error:
+                    # A refusal alone also covers policy errors. Confirm the
+                    # collision before choosing a new permitted listener.
                     if (
                         attempt == 3
                         or "remote port forwarding failed" not in str(error)
+                        or not self.port_is_taken()
                     ):
                         raise
-                    # A refusal alone also covers policy errors. Confirm the
-                    # collision before choosing a new permitted listener.
-                    with socket.socket() as probe_socket:
-                        try:
-                            probe_socket.bind((LOOPBACK, self.port))
-                        except OSError as conflict:
-                            if conflict.errno != EADDRINUSE:
-                                raise
-                        else:
-                            raise
                 else:
                     yield child
                     return

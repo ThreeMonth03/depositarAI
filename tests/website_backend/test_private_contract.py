@@ -270,34 +270,48 @@ def _replies():
     )
 
 
+def _sent(reply, version=None):
+    headers = {OVERVIEW_PUBLISHER_HEADER: "1"}
+    if version is not None:
+        headers[TURN_CONTRACT_HEADER] = str(version)
+    return json.loads(JSONRenderer().render(_respond(reply, headers).data))
+
+
 @pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
 def test_replies_reach_the_frozen_reader(version):
-    headers = {
-        OVERVIEW_PUBLISHER_HEADER: "1",
-        TURN_CONTRACT_HEADER: str(version),
-    }
     for reply in _replies():
-        data = json.loads(JSONRenderer().render(_respond(reply, headers).data))
-        _validate(version, type(reply).__name__, data)
-        if version == OLDEST_VERSION:
-            # The released website has no contract header.
-            live = _respond(reply, {OVERVIEW_PUBLISHER_HEADER: "1"})
-            assert json.loads(JSONRenderer().render(live.data)) == data
-        if version == CONVERSATION_CONTRACT_VERSION:
-            expected = json.loads(reply.model_dump_json())
-            if isinstance(reply, TurnResponse) and (
-                details := notice_details(reply)
-            ):
-                expected["notice_details"] = details
-            assert data == expected
-        if isinstance(reply, TurnResponse) and reply.reason == "catalog_count":
-            assert data["message"] == reply.message
-            if version < TURN_LOCALE_VERSION:
-                assert data["reason"] == (
-                    "catalog_metadata"
-                    if reply.status == "ok"
-                    else "missing_topic"
-                )
+        _validate(version, type(reply).__name__, _sent(reply, version))
+
+
+def test_a_website_without_the_header_gets_the_oldest_form():
+    for reply in _replies():
+        assert _sent(reply) == _sent(reply, OLDEST_VERSION)
+
+
+def test_the_current_website_gets_every_field():
+    for reply in _replies():
+        expected = json.loads(reply.model_dump_json())
+        if isinstance(reply, TurnResponse) and (
+            details := notice_details(reply)
+        ):
+            expected["notice_details"] = details
+        assert _sent(reply, CONVERSATION_CONTRACT_VERSION) == expected
+
+
+@pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
+def test_an_older_website_shows_a_count_as_a_message(version):
+    old = version < TURN_LOCALE_VERSION
+    counts = [
+        reply
+        for reply in _replies()
+        if isinstance(reply, TurnResponse) and reply.reason == "catalog_count"
+    ]
+    assert counts
+    for reply in counts:
+        data = _sent(reply, version)
+        assert data["message"] == reply.message
+        known = "catalog_metadata" if reply.status == "ok" else "missing_topic"
+        assert data["reason"] == (known if old else reply.reason)
 
 
 def _requests():
