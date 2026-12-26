@@ -85,7 +85,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     "depositarai.api.conversation.execute.search.checked_forms",
                     side_effect=AttributeError("fixture programming error"),
                 ):
-                    self.assertEqual(500, self.send(query=query).status_code)
+                    with self.assertLogs(level="WARNING") as logs:
+                        reply = self.send(query=query)
+                self.assertEqual(503, reply.status_code)
+                self.assertIn("kind=AttributeError", "".join(logs.output))
 
     def test_english_topic_ranks_chinese_metadata_with_its_chinese_topic(
         self,
