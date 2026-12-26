@@ -34,7 +34,7 @@ EMBEDDING = (
     "6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf"
 )
 LISTS = {
-    "eligibility": "eligibility",
+    "withdrawals": "withdrawals",
     "notice": "notice",
     "entryMode": "entry-mode",
 }
@@ -244,13 +244,19 @@ def reader(folder: Path, record: Mapping[str, Any]):
     }
 
 
-def lists(namespace: str):
-    """Return the missing ones of what only an operator changes later."""
+def lists(namespace: str, installed: Mapping[str, Any]):
+    """Keep the existing list even when its ConfigMap has the old name."""
+    names = LISTS.copy()
+    previous = installed.get("inputs", {})
+    # Remove after 2027-03-31: older charts call the input eligibility.
+    name = previous.get("withdrawals") or previous.get("eligibility")
+    if name:
+        names["withdrawals"] = name
     empty = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
-    data = {"eligibility": empty, "entryMode": {"open": "normal"}}
+    data = {"withdrawals": empty, "entryMode": {"open": "normal"}}
     kind = {"apiVersion": "v1", "kind": "ConfigMap"}
-    return {
+    return names, {
         key: {**kind, "metadata": {"name": name}, "data": data.get(key, {})}
-        for key, name in LISTS.items()
+        for key, name in names.items()
         if not get(namespace, "configmap", name, output="name")
     }

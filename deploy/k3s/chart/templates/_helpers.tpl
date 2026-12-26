@@ -335,7 +335,8 @@ timeoutSeconds: 5
 {{- end -}}
 
 {{- define "depositarai.input" -}}
-{{- $name := required (printf "reference required for inputs.%s" .key) (get .root.Values.inputs .key) -}}
+{{- $key := ternary "withdrawals" .key (eq .key "eligibility") -}}
+{{- $name := required (printf "reference required for inputs.%s" $key) (get .root.Values.inputs $key) -}}
 - name: {{ .key | kebabcase }}
   {{- if has .key (list "modelCache" "catalogBundle" "catalogDictionary" "catalogDownload") }}
   persistentVolumeClaim:

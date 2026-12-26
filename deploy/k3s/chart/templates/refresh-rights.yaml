@@ -29,7 +29,7 @@ rules:
     resources: [configmaps]
     # An empty list of names would mean every ConfigMap.
     resourceNames:
-      - {{ required "reference required for inputs.eligibility" $.Values.inputs.eligibility | quote }}
+      - {{ required "reference required for inputs.withdrawals" $.Values.inputs.withdrawals | quote }}
       {{- if not $.Values.onlyIndex }}
       - {{ required "reference required for inputs.notice" $.Values.inputs.notice | quote }}
       {{- end }}

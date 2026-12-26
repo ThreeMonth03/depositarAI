@@ -112,7 +112,7 @@ inputs:
   catalogTLS: ""  # Set by install.
   queryBinding: ""  # Set by install.
   queryCredentials: ""  # Set by install.
-  eligibility: ""  # Set by install.
+  withdrawals: ""  # Set by install.
   notice: ""  # Set by install.
   sessionsSettings: ""  # Set by release with a listener.
   sessionsCredentials: ""  # Set by install.
@@ -142,7 +142,7 @@ publicEntry:
 # observability_access writes the network addresses of visitors into the logs.
 entryPolicy: {}
 # Which monitoring may read when the site last looked for withdrawn datasets.
-eligibility:
+withdrawals:
   metricsNamespace: ""
   metricsRelease: ""
 # Whether the site renews its catalog every night, and how many files it reads.

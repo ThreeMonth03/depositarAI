@@ -28,7 +28,7 @@ inputs:
   catalogTLS: test-catalog-tls
   queryBinding: test-query-binding
   queryCredentials: test-query-credentials
-  eligibility: test-eligibility
+  withdrawals: test-withdrawals
   notice: test-notice
   sessionsSettings: test-sessions-settings
   sessionsCredentials: test-sessions-credentials

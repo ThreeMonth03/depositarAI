@@ -330,10 +330,12 @@ def _prepare(
     inputs.make_files(folder)
     if models.local_answer(values["models"]):
         models.prepare_answer(folder)
-    objects = inputs.objects(folder) | inputs.lists(NAMESPACE) | own
+    lists, missing = inputs.lists(NAMESPACE, installed)
+    objects = inputs.objects(folder) | missing | own
     names = _store_inputs(
         folder, objects, versions or inputs.service_keys(folder, keys)
     )
+    names.update(lists)
     made = _made(values, names, services, nodes[0]["metadata"]["name"])
     made["nameOverride"] = values["nameOverride"]
     if installed:
@@ -427,7 +429,7 @@ def _store_inputs(
     }
     copies = {references[name]: row for name, row in versions.items()}
     stored = _store(folder, objects | copies)
-    names: dict[str, Any] = inputs.LISTS | {k: stored[k] for k in objects}
+    names: dict[str, Any] = {k: stored[k] for k in objects}
     if references:
         names["serviceKeys"] = references
     return names

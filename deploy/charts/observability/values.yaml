@@ -6,7 +6,7 @@ storageClassName: observability-quota
 productPodSelector: app.kubernetes.io/name in (depositarai,depositarai-shadow)
 # Read product logs in this namespace. Empty uses the release namespace.
 productNamespace: ""
-scrapeEligibility: false
+scrapeWithdrawals: null
 # Read when the certificates of k3s end, and raise an alarm before.
 scrapeK3sCertificates: false
 # Pre-bound node-local claim on the image filesystem. Empty disables collection.

@@ -213,7 +213,7 @@ REFRESH_RIGHTS = {
         "configmaps": {"create", "delete"},
         "secrets": {"create", "delete"},
         "services/conversation-api": {"get", "patch"},
-        "configmaps/test-eligibility": {"get", "patch"},
+        "configmaps/test-withdrawals": {"get", "patch"},
         "configmaps/test-notice": {"get", "patch"},
     },
 }
@@ -556,7 +556,7 @@ CONTAINER_MOUNTS = {
     },
     "conversation-api": {
         "claim test-catalog-bundle": {"/catalog/sha256-" + "b" * 64: None},
-        "config test-eligibility": {"/run/eligibility": None},
+        "config test-withdrawals": {"/run/eligibility": None},
         "memory private-files": {
             **files("/run/index", "binding.json"),
             **files("/run/secrets", "api_key", "index_query_password"),
@@ -831,8 +831,8 @@ class HelmTests(unittest.TestCase):
         self.assertNotIn("name: conversation-api-metrics", self.render)
         result = helm(
             "--set",
-            "eligibility.metricsNamespace=fixture-observability,"
-            "eligibility.metricsRelease=fixture",
+            "withdrawals.metricsNamespace=fixture-observability,"
+            "withdrawals.metricsRelease=fixture",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         rendered = {

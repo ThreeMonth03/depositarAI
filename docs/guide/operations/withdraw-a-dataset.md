@@ -102,14 +102,14 @@ until you [build a new one](nightly-refresh.md#when-the-index-must-be-built-agai
 `install` makes the list. You need this part only if you release with `make release`, or if the list
 is damaged.
 
-The list is the key `withdrawn.json` in the ConfigMap `inputs.eligibility`. All search APIs read the
+The list is the key `withdrawn.json` in the ConfigMap `inputs.withdrawals`. All search APIs read the
 same one. In a new ConfigMap, write what `depositarai.eligibility.encode(0, {})` returns. Never
 replace an existing list with an empty one, because withdrawn datasets would come back.
 
 If the refresh has a user of its own, this user may change this ConfigMap and that of the notice,
 and no other. The [check of its rights](nightly-refresh.md#rights-in-the-cluster) shows this.
 
-For the alarm, turn on `scrapeEligibility` in the monitoring, and set `eligibility.metricsNamespace`
-and `eligibility.metricsRelease` in the values of the site to where the monitoring runs.
+For the alarm, turn on `scrapeWithdrawals` in the monitoring, and set `withdrawals.metricsNamespace`
+and `withdrawals.metricsRelease` in the values of the site to where the monitoring runs.
 
 If the list is damaged, keep a copy of it, and put the last good one back.

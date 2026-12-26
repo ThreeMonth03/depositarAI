@@ -45,7 +45,7 @@ the first six rows except `catalogDownload`, and also `placement.nodeName`, `ref
 | `identity.bundle`, `identity.manifest`, `identity.embeddingManifest` | SHA-256 of the *bundle*, which is the folder with [the finished catalog](guide/reference/catalog.md), of its manifest and of the embedding model |
 | `inputs.modelCache`, `catalogBundle`, `catalogDictionary`, `catalogDownload` | Names of PersistentVolumeClaims. Without `catalogDownload`, visitors can't download the catalog file, and **Help** doesn't offer it. |
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. The file names in them are in [workloads.yaml](../deploy/k3s/chart/workloads.yaml). |
-| `inputs.catalogSettings`, `queryBinding`, `eligibility`, `notice`, `entryMode` | Names of ConfigMaps. `eligibility` is the list of [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
+| `inputs.catalogSettings`, `queryBinding`, `withdrawals`, `notice`, `entryMode` | Names of ConfigMaps. `withdrawals` is the list of [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
 | `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `entry.proxy.settings` | Nothing on a site with a [machine in front](guide/operations/machine-in-front.md): [the release](guide/operations/release.md#the-steps) writes them. |
 | `entryPolicy` | The [quotas of the public entry](guide/reference/limits.md#quotas) |
 | `refresh.user` | The Kubernetes user of the nightly refresh. The chart gives it its rights. |

@@ -171,7 +171,7 @@
         "catalogTLS": {"x-owner": "install"},
         "queryBinding": {"x-owner": "install"},
         "queryCredentials": {"x-owner": "install"},
-        "eligibility": {"x-owner": "install"},
+        "withdrawals": {"x-owner": "install"},
         "notice": {"x-owner": "install"},
         "sessionsSettings": {"x-owner": "frontMachine"},
         "sessionsCredentials": {"x-owner": "install"},
@@ -256,7 +256,7 @@
         }
       }
     },
-    "eligibility": {
+    "withdrawals": {
       "type": "object",
       "additionalProperties": false,
       "properties": {

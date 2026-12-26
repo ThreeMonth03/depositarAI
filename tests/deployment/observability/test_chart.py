@@ -384,7 +384,7 @@ class ChartTests(unittest.TestCase):
         api_address, api_port = "203.0.113.10", 6443
         result = render(
             "--set",
-            "productNamespace=fixture-product,scrapeEligibility=true",
+            "productNamespace=fixture-product,scrapeWithdrawals=true",
             "--set",
             f"apiServer.address={api_address},apiServer.port={api_port}",
         )
@@ -644,7 +644,7 @@ class ChartTests(unittest.TestCase):
     def test_visibility_alert_scrapes_the_routed_service(self):
         result = render(
             "--set",
-            "productNamespace=fixture-product,scrapeEligibility=true",
+            "productNamespace=fixture-product,scrapeWithdrawals=true",
             namespace="fixture-observability",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1173,6 +1173,21 @@ class DiskTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
+def test_monitoring_accepts_the_old_withdrawal_switch():
+    old = render("--set", "scrapeEligibility=true")
+    new = render("--set", "scrapeWithdrawals=true")
+    assert new.returncode == 0, new.stderr
+    assert "conversation-eligibility" in new.stdout
+    assert old.stdout == new.stdout
+    conflict = render(
+        "--set", "scrapeEligibility=true,scrapeWithdrawals=false"
+    )
+    assert conflict.returncode != 0
+    assert (
+        "scrapeEligibility and scrapeWithdrawals disagree" in conflict.stderr
+    )
+
+
 class MetricsOnlyTests(unittest.TestCase):
     def render_metrics(self, *args):
         return render(

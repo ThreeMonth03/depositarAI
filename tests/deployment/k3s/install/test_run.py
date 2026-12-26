@@ -857,6 +857,20 @@ def test_an_operator_change_to_index_users_survives_reinstallation(
     assert base64.b64decode(data["internal_users.yml"]) == changed
 
 
+def test_reinstall_preserves_the_withdrawal_list(machine, file):
+    installed(file)
+    names = machine.values["inputs"]
+    assert names["withdrawals"] == "withdrawals"
+    listing = machine.objects.pop(("configmap", names.pop("withdrawals")))
+    listing["metadata"]["name"] = "eligibility"
+    names["eligibility"] = "eligibility"
+    machine.objects["configmap", "eligibility"] = listing
+    installed(file)
+    assert machine.values["inputs"]["withdrawals"] == "eligibility"
+    assert ("configmap", "withdrawals") not in machine.objects
+    assert machine.objects["configmap", "eligibility"] == listing
+
+
 def test_a_second_run_makes_nothing_again(machine, folder, file):
     installed(file)
     before = dict(machine.objects)
@@ -1959,7 +1973,7 @@ def test_withdraw_on_a_site_without_timers(machine, folder, file):
     assert settings["seed"]["manifest"] == RECORD["manifest"]
     assert not (folder / STATE).exists()
     assert not units.user_unit_directory().exists()
-    name = inputs.LISTS["eligibility"]
+    name = inputs.LISTS["withdrawals"]
     listing = machine.objects["configmap", name]
     listing["metadata"].update(uid="list", resourceVersion="1")
     dataset = "00000000-0000-4000-8000-000000000001"

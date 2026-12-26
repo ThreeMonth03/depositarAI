@@ -28,7 +28,7 @@ observability() {
 k3s k3s-full -f tests/deployment/k3s/values-listener.yaml
 k3s k3s-my-site -f deploy/k3s/my-site/site.yaml
 k3s k3s-eligibility --set \
-  eligibility.metricsNamespace=fixture-observability,eligibility.metricsRelease=fixture,refresh.user=fixture-refresh
+  withdrawals.metricsNamespace=fixture-observability,withdrawals.metricsRelease=fixture,refresh.user=fixture-refresh
 
 observability obs-default depositarai-shadow 1.34.0
 observability obs-metrics depositarai-metrics "$k3s_schema_version" -f deploy/k3s/values-metrics.yaml
@@ -37,7 +37,7 @@ observability obs-product fixture-observability "$k3s_schema_version" -f deploy/
 observability obs-country fixture-observability 1.34.0 \
   --set productNamespace=fixture-product,collectCountry=true
 observability obs-eligibility fixture-observability 1.34.0 \
-  --set productNamespace=fixture-product,scrapeEligibility=true,scrapeK3sCertificates=true
+  --set productNamespace=fixture-product,scrapeWithdrawals=true,scrapeK3sCertificates=true
 
 if [[ ${3:-} == --yaml ]]; then
   k3s k3s-trace \

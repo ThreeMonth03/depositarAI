@@ -210,7 +210,7 @@ class VisibilityTests(unittest.TestCase):
                 )
                 report = json.loads(output)
                 self.assertEqual(expected, report["status"])
-                self.assertEqual(count, report["eligibility"]["count"])
+                self.assertEqual(count, report["withdrawals"]["count"])
                 self.assertEqual(
                     checked, self.configmap["data"][eligibility.CHECKED_AT]
                 )
@@ -413,7 +413,7 @@ class VisibilityTests(unittest.TestCase):
         )
         self.assertNotIn(eligibility.CHECKED_AT, self.configmap["data"])
         self.assertEqual(
-            1, self.check(CATALOG.values(), [])["eligibility"]["count"]
+            1, self.check(CATALOG.values(), [])["withdrawals"]["count"]
         )
         checked = self.configmap["data"][eligibility.CHECKED_AT]
         with patch.object(
@@ -421,7 +421,7 @@ class VisibilityTests(unittest.TestCase):
         ):
             item = watchdog.run(config, watchdog.RESTORE, IDS[0])
         self.assertEqual("restored", item["status"])
-        self.assertEqual(0, item["eligibility"]["count"])
+        self.assertEqual(0, item["withdrawals"]["count"])
         self.assertEqual(
             checked, self.configmap["data"][eligibility.CHECKED_AT]
         )
@@ -624,7 +624,7 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(
             eligibility.MAX_DATASETS,
-            json.loads(output)["eligibility"]["count"],
+            json.loads(output)["withdrawals"]["count"],
         )
 
     def test_invalid_manual_requests_change_nothing(self):

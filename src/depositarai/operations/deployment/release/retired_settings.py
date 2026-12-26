@@ -17,6 +17,9 @@ RENAMES = {
     "site.title": "page.title",
     "storage.quota": "storage.visitorCounters",
     "monitoring": "monitoringKeepsLogs",
+    "inputs.eligibility": "inputs.withdrawals",
+    "eligibility.metricsNamespace": "withdrawals.metricsNamespace",
+    "eligibility.metricsRelease": "withdrawals.metricsRelease",
     "sourceLogExpiryReady": "logCleanupConfirmed",
     "cutover.publicOrigin": "entry.origin",
     "cutover.nodeName": "placement.nodeName",
@@ -55,7 +58,8 @@ def _parent(values: dict[str, Any], path: str, *, create: bool = False):
             values.setdefault(part, {}) if create else values.get(part, {})
         )
         if not isinstance(values, dict):
-            if not create and parts[0] == "entryPolicy":
+            if not create and parts[0] in {"entryPolicy", "inputs"}:
+                # The schema checks these tables, including blank overrides.
                 return {}, key
             raise ReleaseError(f"{part} must be a table")
     return values, key
@@ -115,7 +119,14 @@ def migrate(
 
     if values.pop("trace", {}):
         raise ReleaseError("unknown setting below trace")
-    cutover = values.pop("cutover", {})
-    if cutover.pop("office", {}) or cutover:
-        raise ReleaseError("unknown setting below cutover")
+    _remove_retired_tables(values)
     return values
+
+
+def _remove_retired_tables(values: dict[str, Any]):
+    cutover = values.get("cutover", {})
+    if cutover.pop("office", {}):
+        raise ReleaseError("unknown setting below cutover")
+    for name in ("cutover", "eligibility"):
+        if values.pop(name, {}):
+            raise ReleaseError(f"unknown setting below {name}")

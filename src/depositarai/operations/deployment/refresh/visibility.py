@@ -320,7 +320,7 @@ def run(
             reason, states = str(error), dict.fromkeys(error.datasets)
             report = {
                 "status": "anomaly",
-                "eligibility": previous.report(),
+                "withdrawals": previous.report(),
                 "reason": reason,
                 "difference": difference.stop(
                     config["root"],
@@ -336,7 +336,7 @@ def run(
             return {
                 "status": "failed",
                 "reason": "withdrawal_list_full",
-                "eligibility": previous.report(),
+                "withdrawals": previous.report(),
                 "limit": eligibility.MAX_DATASETS,
             }
         if datasets.keys() != previous.datasets.keys():
@@ -344,7 +344,7 @@ def run(
             refresh_export.offered(config["root"]).unlink(missing_ok=True)
         return {
             **report,
-            "eligibility": publish(
+            "withdrawals": publish(
                 cluster,
                 configmap,
                 previous,

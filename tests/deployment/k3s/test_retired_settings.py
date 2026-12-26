@@ -8,6 +8,13 @@ from depositarai.operations.deployment.release.retired_settings import migrate
     [
         ("storage.quota", "storage.visitorCounters", "768Mi"),
         ("monitoring", "monitoringKeepsLogs", False),
+        ("inputs.eligibility", "inputs.withdrawals", "eligibility"),
+        (
+            "eligibility.metricsNamespace",
+            "withdrawals.metricsNamespace",
+            "obs",
+        ),
+        ("eligibility.metricsRelease", "withdrawals.metricsRelease", "obs"),
         ("sourceLogExpiryReady", "logCleanupConfirmed", True),
         ("cutover.publicOrigin", "entry.origin", "https://example.org"),
         ("cutover.nodeName", "placement.nodeName", "node"),

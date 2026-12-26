@@ -127,7 +127,7 @@ spec:
       ports:
         - {port: {{ $port }}, protocol: TCP}
 {{- end }}
-{{- if .Values.scrapeEligibility }}
+{{- if include "observability.scrapeWithdrawals" . }}
     - to:
         - namespaceSelector:
             matchLabels:

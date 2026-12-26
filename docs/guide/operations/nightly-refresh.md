@@ -327,7 +327,7 @@ room the node has, and to change the [list of withdrawn
 datasets](withdraw-a-dataset.md#prepare-the-list) and the
 [notice](release.md#tell-visitors-about-the-work).
 
-Then check each right. Set `list_name` to the ConfigMap in `inputs.eligibility`, and `notice_name`
+Then check each right. Set `list_name` to the ConfigMap in `inputs.withdrawals`, and `notice_name`
 to the one in `inputs.notice`:
 
 ```bash

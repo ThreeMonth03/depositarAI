@@ -22,7 +22,7 @@ data:
   abuse-alerts.yaml: |
     {{- .Files.Get "files/abuse-alerts.yaml" | nindent 4 }}
   {{- end }}
-  {{- if .Values.scrapeEligibility }}
+  {{- if include "observability.scrapeWithdrawals" . }}
   eligibility-alert.yaml: |
     {{- .Files.Get "files/eligibility-alert.yaml" | nindent 4 }}
   {{- end }}
@@ -98,7 +98,7 @@ data:
             regex: k3s_certificate_expiration_seconds
             action: keep
       {{- end }}
-      {{- if .Values.scrapeEligibility }}
+      {{- if include "observability.scrapeWithdrawals" . }}
       - job_name: conversation-eligibility
         static_configs:
           - targets: [conversation-api.{{ default .Release.Namespace .Values.productNamespace }}.svc:8000]
