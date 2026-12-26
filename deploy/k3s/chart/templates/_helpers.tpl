@@ -1,32 +1,47 @@
 {{- define "shadow.check" -}}
 {{- if ne (toJson .Values.prepared) "true" -}}
-{{- fail "prepared must be true, once all volumes, Secrets and files that the values name are there. The command `install` makes them" -}}
+{{- $_ := set $.faults (cat
+    "prepared must be true, once all volumes, Secrets and files"
+    "that the values name are there. The command `install` makes"
+    "them") true -}}
 {{- end -}}
 {{- if eq .Release.Namespace "default" -}}
-{{- fail "the site needs a namespace of its own, and not default" -}}
+{{- $_ := set $.faults
+    "the site needs a namespace of its own, and not default" true -}}
 {{- end -}}
 {{- if and .Values.onlyIndex (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
-{{- fail "onlyIndex would remove the search API that runs here" -}}
+{{- $_ := set $.faults
+    "onlyIndex would remove the search API that runs here" true -}}
 {{- end -}}
 {{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.logCleanupConfirmed)) -}}
-{{- fail "rawQuestionEvents and logCleanupConfirmed must be booleans" -}}
+{{- $_ := set $.faults
+    "rawQuestionEvents and logCleanupConfirmed must be booleans" true -}}
 {{- end -}}
 {{- if and (or .Values.publicEntry.enabled .Values.rawQuestionEvents) (not .Values.logCleanupConfirmed) -}}
-{{- fail "set logCleanupConfirmed=true once the machine deletes its old logs every day, as the privacy page promises: docs/guide/operations/visitor-data.md#set-up-the-deletion" -}}
+{{- $_ := set $.faults (cat
+    "set logCleanupConfirmed=true once the machine deletes its old"
+    "logs every day, as the privacy page promises:"
+    "docs/guide/operations/visitor-data.md#set-up-the-deletion") true -}}
 {{- end -}}
 {{- $operator := .Values.operator -}}
 {{- if and (or .Values.publicEntry.enabled $operator.name $operator.email) (not (and $operator.name $operator.email)) -}}
-{{- fail "set operator.name and operator.email: visitors must see who runs the site and where they can write to" -}}
+{{- $_ := set $.faults (cat
+    "set operator.name and operator.email: visitors must see who"
+    "runs the site and where they can write to") true -}}
 {{- end -}}
 {{- $country := .Values.countryCollector -}}
 {{- $dnsLabel := "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" -}}
 {{- if or $country.namespace $country.release $country.entrySettings -}}
 {{- if or (not (regexMatch $dnsLabel $country.namespace)) (not (regexMatch $dnsLabel $country.release)) (not (regexMatch $dnsLabel $country.entrySettings)) -}}
-{{- fail "countryCollector requires the observability namespace and release, and the entry ConfigMap" -}}
+{{- $_ := set $.faults (cat
+    "countryCollector requires the observability namespace and"
+    "release, and the entry ConfigMap") true -}}
 {{- end -}}
 {{- end -}}
 {{- if and (not .Values.publicEntry.enabled) (or $country.namespace .Values.entry.proxy.enabled .Values.entry.proxy.precheck) -}}
-{{- fail "the office entry and countryCollector require publicEntry.enabled=true" -}}
+{{- $_ := set $.faults (cat
+    "the office entry and countryCollector require"
+    "publicEntry.enabled=true") true -}}
 {{- end -}}
 {{- include "shadow.checkEntry" . }}
 {{- include "shadow.checkModels" . }}
@@ -34,15 +49,19 @@
   {{- $value := get $.Values.identity $key -}}
   {{- if has $key (list "uid" "gid") -}}
     {{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (gt (int64 $value) 2147483647) -}}
-      {{- fail "the workload UID and GID must be nonzero integers" -}}
+      {{- $_ := set $.faults
+          "the workload UID and GID must be nonzero integers" true -}}
     {{- end -}}
   {{- else if not (regexMatch "^[a-f0-9]{64}$" (toString $value)) -}}
-    {{- fail (printf "a SHA-256 is required for identity.%s" $key) -}}
+    {{- $_ := set $.faults (printf
+        "a SHA-256 is required for identity.%s" $key) true -}}
   {{- end -}}
 {{- end -}}
 {{- $reader := int64 (index (.Files.Get "workloads.yaml" | fromYaml) "resource-extractor").uid -}}
 {{- if or (eq $reader (int64 .Values.identity.uid)) (eq $reader (int64 .Values.identity.gid)) -}}
-{{- fail (printf "identity.uid and identity.gid can't be %d: only the Pod that opens files of strangers has this number" $reader) -}}
+{{- $_ := set $.faults (printf (cat
+    "identity.uid and identity.gid can't be %d: only the Pod that"
+    "opens files of strangers has this number") $reader) true -}}
 {{- end -}}
 {{- end -}}
 
@@ -50,29 +69,35 @@
 {{- $slot := (.Values.refresh | default dict).slot -}}
 {{- if and $slot
     (not (regexMatch "^(seed|[a-f0-9]{16})$" (toString $slot))) -}}
-{{- fail "refresh.slot must be a slot of the catalog" -}}
+{{- $_ := set $.faults "refresh.slot must be a slot of the catalog" true -}}
 {{- end -}}
 {{- if and .Values.publicEntry.enabled (not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" .Values.entry.origin)) -}}
-{{- fail "entry.origin must be the https:// address of the site" -}}
+{{- $_ := set $.faults
+    "entry.origin must be the https:// address of the site" true -}}
 {{- end -}}
 {{- if not (regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" .Values.placement.nodeName) -}}
-{{- fail "placement.nodeName must be the name of the node" -}}
+{{- $_ := set $.faults
+    "placement.nodeName must be the name of the node" true -}}
 {{- end -}}
 {{- if and $.Values.entry.proxy.precheck $.Values.entry.proxy.enabled -}}
-{{- fail "entry.proxy: precheck and enabled can't both be true" -}}
+{{- $_ := set $.faults
+    "entry.proxy: precheck and enabled can't both be true" true -}}
 {{- end -}}
 {{- if $.Values.entry.proxy.enabled -}}
 {{- $ipv4 := include "shadow.ipv4" . -}}
 {{- $bind := $.Values.entry.proxy.bindAddress -}}
 {{- $valid := regexMatch (printf "^%s$" $ipv4) $bind -}}
 {{- if or (eq $bind "0.0.0.0") (not $valid) -}}
-{{- fail "entry.proxy.bindAddress needs an IPv4 address other than 0.0.0.0" -}}
+{{- $_ := set $.faults (cat
+    "entry.proxy.bindAddress needs an IPv4 address other than"
+    "0.0.0.0") true -}}
 {{- end -}}
 {{- if not (regexMatch (printf "^%s/32$" $ipv4) $.Values.entry.proxy.vmCIDR) -}}
-{{- fail "entry.proxy.vmCIDR must be one IPv4 address with /32" -}}
+{{- $_ := set $.faults
+    "entry.proxy.vmCIDR must be one IPv4 address with /32" true -}}
 {{- end -}}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $.Values.entry.proxy.bindPort))) (gt (int $.Values.entry.proxy.bindPort) 65535) -}}
-{{- fail "office entry requires a valid bind port" -}}
+{{- $_ := set $.faults "office entry requires a valid bind port" true -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -196,7 +221,9 @@ timeoutSeconds: 5
 {{- range $resource, $quantity := $request }}
 {{- $limit := toString (get $c $resource) }}
 {{- if gt (include "shadow.amount" $quantity | int) (include "shadow.amount" $limit | int) }}
-{{- fail (printf "requests.%s.%s is %s, but the limit is %s" $name $resource $quantity $limit) }}
+{{- $_ := set $.faults (printf
+    "requests.%s.%s is %s, but the limit is %s"
+    $name $resource $quantity $limit) true -}}
 {{- end }}
 {{- end }}
 {{- $_ := set $c "requests" $request -}}

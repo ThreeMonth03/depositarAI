@@ -94,6 +94,9 @@ spec:
 {{- end }}
 {{- $outside := dict }}
 {{- range $role, $model := .Values.models }}
+{{- if and (eq $role "reranker") (not $model.enabled) }}
+{{- continue }}
+{{- end }}
 {{- $_ := set $outside (printf "%s-address" $role) $model.address }}
 {{- end }}
 {{- range $name, $service := .Values.agents.services }}

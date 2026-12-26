@@ -6,13 +6,17 @@
 {{- if eq $model.api "openai" -}}
 {{- range $name := list "address" "model" "provider" -}}
 {{- if not (get $model $name) -}}
-{{- fail (printf "models.%s: api openai needs address, model and provider, but %s is empty" $role $name) -}}
+{{- $_ := set $.faults (printf (cat
+    "models.%s: api openai needs address, model and provider, but"
+    "%s is empty") $role $name) true -}}
 {{- end -}}
 {{- end -}}
 {{- else -}}
 {{- range $name := list "model" "effort" "keySecret" "provider" -}}
 {{- if get $model $name -}}
-{{- fail (printf "models.%s.%s works only with api openai, because Ollama runs our own model" $role $name) -}}
+{{- $_ := set $.faults (printf (cat
+    "models.%s.%s works only with api openai, because Ollama runs"
+    "our own model") $role $name) true -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -23,32 +27,44 @@
 {{- range $role, $model := $models -}}
 {{- $device := toString (get $model "device") -}}
 {{- if and (eq $role "reranker") (not $model.enabled) -}}
-{{- if or $model.address $device -}}
-{{- fail "models.reranker is off, so it can't have an address or a device" -}}
-{{- end -}}
+{{- continue -}}
 {{- else if get $model "use" -}}
 {{- range $name, $value := omit $model "use" -}}
 {{- /* A card number of zero is set too. */ -}}
 {{- if and (toString $value) (or (ne $name "api") (ne $value "ollama")) -}}
-{{- fail (printf "models.%s uses the answer model, so leave out %s" $role $name) -}}
+{{- $_ := set $.faults (printf
+    "models.%s uses the answer model, so leave out %s" $role $name) true -}}
 {{- end -}}
 {{- end -}}
 {{- else if $model.address -}}
 {{- if $device -}}
-{{- fail (printf "models.%s has an address and a device, but the chart starts no model that has an address" $role) -}}
+{{- $_ := set $.faults (printf (cat
+    "models.%s has an address and a device, but the chart starts no"
+    "model that has an address") $role) true -}}
 {{- end -}}
 {{- $near := include "shadow.nearAddress" $model.address -}}
 {{- if and (hasPrefix "http://" $model.address) (not $near) -}}
-{{- fail (printf "models.%s.address needs https://, or the private IP address or <service>.<namespace>.svc of a service that you run yourself" $role) -}}
+{{- $_ := set $.faults (printf (cat
+    "models.%s.address needs https://, or the private IP address or"
+    "<service>.<namespace>.svc of a service that you run yourself")
+    $role) true -}}
 {{- end -}}
 {{- if and (ne $model.api "openai") (not $near) -}}
-{{- fail (printf "models.%s.address must be a private IP address or <service>.<namespace>.svc, because this service asks nobody for a key" $role) -}}
+{{- $_ := set $.faults (printf (cat
+    "models.%s.address must be a private IP address or"
+    "<service>.<namespace>.svc, because this service asks nobody"
+    "for a key") $role) true -}}
 {{- end -}}
 {{- if and (eq (get $model "provider") "own") (not $near) -}}
-{{- fail (printf "models.%s.provider can't be own, because its address isn't a private IP address or <service>.<namespace>.svc. Name who runs the service" $role) -}}
+{{- $_ := set $.faults (printf (cat
+    "models.%s.provider can't be own, because its address isn't a"
+    "private IP address or <service>.<namespace>.svc. Name who runs"
+    "the service") $role) true -}}
 {{- end -}}
 {{- else if and (eq $role "reranker") (or (eq $device "cpu") (contains "," $device)) -}}
-{{- fail (printf "models.reranker.device can't be %s, because the present image of the reranker needs exactly one card" $device) -}}
+{{- $_ := set $.faults (printf (cat
+    "models.reranker.device can't be %s, because the present image"
+    "of the reranker needs exactly one card") $device) true -}}
 {{- else if and $device (ne $device "cpu") -}}
 {{- $named = $role -}}
 {{- else if and (not $device) (ne $role "embedding") -}}
@@ -56,7 +72,10 @@
 {{- end -}}
 {{- end -}}
 {{- if and $named $counted -}}
-{{- fail (printf "models.%s.device names cards, so models.%s.device can't be empty: Kubernetes would choose a card for it and doesn't know which ones are named" $named $counted) -}}
+{{- $_ := set $.faults (printf (cat
+    "models.%s.device names cards, so models.%s.device can't be"
+    "empty: Kubernetes would choose a card for it and doesn't know"
+    "which ones are named") $named $counted) true -}}
 {{- end -}}
 {{- end -}}
 
@@ -98,6 +117,7 @@ Without a setting, both stay as they are.
 {{- if and (eq $role "reranker") (not $model.enabled) -}}
 {{- $_ := unset $groups $container -}}
 {{- $_ := set $api.env "SEARCH_API_RERANK_ENABLED" "0" -}}
+{{- continue -}}
 {{- else if or $model.address (get $model "use") -}}
 {{- $_ := unset $groups $container -}}
 {{- else if $device -}}

@@ -1,4 +1,7 @@
-{{- include "shadow.check" . }}
+{{- $faults := dict }}
+{{- $check := dict "Values" .Values "Release" .Release "Files" .Files
+    "faults" $faults }}
+{{- include "shadow.check" $check }}
 {{- $contracts := .Files.Get "workloads.yaml" | fromYaml }}
 {{- $groups := dict
   "web" (list "web") "conversation-api" (list "conversation-api")
@@ -14,8 +17,14 @@
 {{- $slot := (.Values.refresh | default dict).slot }}
 {{- $office := or $proxy.precheck $proxy.enabled }}
 {{- $ai := .Values.aiConcurrency }}
-{{- if or (gt (int $ai.scope_slots) (int $ai.scope_ollama_parallel)) (gt (int $ai.answer_slots) (int $ai.answer_ollama_parallel)) }}
-{{- fail "each AI model slot count must be at most its Ollama parallelism" }}
+{{- range $role := list "scope" "answer" }}
+{{- $slots := printf "%s_slots" $role }}
+{{- $parallel := printf "%s_ollama_parallel" $role }}
+{{- if gt (int (get $ai $slots)) (int (get $ai $parallel)) }}
+{{- $reason := printf "aiConcurrency.%s must be at most aiConcurrency.%s"
+    $slots $parallel }}
+{{- $_ := set $faults $reason true }}
+{{- end }}
 {{- end }}
 {{- if $office }}
 {{- $_ := set $groups "office-origin" (list "office-origin") }}
@@ -37,13 +46,15 @@
 {{- end }}
 {{- range $name, $_ := .Values.requests }}
 {{- if not (hasKey $contracts $name) }}
-{{- fail (printf "requests names the unknown container %s" $name) }}
+{{- $reason := printf "requests names the unknown container %s" $name }}
+{{- $_ := set $faults $reason true }}
 {{- end }}
 {{- end }}
 {{- /* Check the finished site before the first step builds the index. */}}
 {{- range $containers := $groups }}
 {{- range $name := $containers }}
-{{- $args := dict "root" $ "name" $name "contract" (get $contracts $name) }}
+{{- $args := dict "root" $ "name" $name "contract" (get $contracts $name)
+    "faults" $faults }}
 {{- include "shadow.resources" $args }}
 {{- end }}
 {{- end }}
@@ -52,8 +63,13 @@
 {{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
 {{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}
-{{- fail (printf "restartNonce target %s must be a rendered Deployment" $target) }}
+{{- $reason := printf
+    "restartNonce target %s must be a rendered Deployment" $target }}
+{{- $_ := set $faults $reason true }}
 {{- end }}
+{{- end }}
+{{- if $faults }}
+{{- fail (keys $faults | sortAlpha | join "\n") }}
 {{- end }}
 {{- range $group, $containers := $groups }}
 {{- $primary := get $contracts $group }}
