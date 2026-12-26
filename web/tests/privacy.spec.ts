@@ -66,7 +66,7 @@ const languages = {
 
 for (const [device, viewport] of Object.entries(sizes)) {
   for (const [locale, copy] of Object.entries(languages)) {
-    test(`header and privacy screenshots on ${device} in ${locale}`, async ({
+    test(`header, footer and privacy name on ${device} in ${locale}`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
@@ -81,34 +81,9 @@ for (const [device, viewport] of Object.entries(sizes)) {
           animations: "disabled",
         });
       };
-      await page.goto(`/?lang=${locale}`);
-      const trigger = page.locator(".trace-choice > summary");
-      await expect(trigger).toBeVisible();
-      await capture("search-closed");
-      await trigger.press("Enter");
-      await expect(page.locator(".header-panel")).toBeVisible();
-      await capture("search-open");
-      await page.goto(`/help?lang=${locale}`);
       const title = page.getByRole("heading", { level: 1 });
-      await expect(title).toBeFocused();
-      await capture("help-top");
-      await page.goto(`/help?lang=${locale}#limits`);
-      await expect(page.locator("h2#limits")).toBeVisible();
-      await capture("help-limits");
-      await page.goto(`/privacy?lang=${locale}`);
-      await expect(title).toBeVisible();
-      await capture("privacy-top");
-      await page.evaluate(() =>
-        window.scrollTo(0, document.documentElement.scrollHeight),
-      );
-      await capture("footer");
-    });
-
-    test(`shared header, footer and privacy name match on ${device} in ${locale}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
       const header = page.getByRole("banner");
+      const trigger = header.locator(".trace-choice > summary");
       const language = header.getByRole("button", {
         name: copy.language,
         exact: true,
@@ -116,7 +91,17 @@ for (const [device, viewport] of Object.entries(sizes)) {
       let searchPosition: { x: number; y: number } | undefined;
       for (const path of ["/", "/help", "/privacy"]) {
         await page.goto(`${path}?lang=${locale}`);
-        await page.evaluate(() => document.fonts.ready);
+        if (path === "/") {
+          await expect(trigger).toBeVisible();
+          await capture("search-closed");
+        } else if (path === "/help") {
+          await expect(title).toBeFocused();
+          await capture("help-top");
+        } else {
+          await expect(title).toHaveText(copy.title);
+          await expect(page).toHaveTitle(`${copy.title} | depositar AI`);
+          await capture("privacy-top");
+        }
         const footer = page.getByRole("contentinfo");
         await expect(footer.getByRole("link")).toHaveCount(3);
         await expect(
@@ -145,8 +130,6 @@ for (const [device, viewport] of Object.entries(sizes)) {
           await expect(
             header.getByRole("link", { name: copy.back }),
           ).toHaveAttribute("href", `/?lang=${locale}`);
-        } else {
-          await expect(header.locator(".trace-choice summary")).toBeVisible();
         }
         const pills = header.locator(
           ".header-actions > :is(a, button), .header-actions > details > summary",
@@ -190,11 +173,19 @@ for (const [device, viewport] of Object.entries(sizes)) {
           await page.keyboard.press("Tab");
         }
 
-        if (path === "/privacy") {
-          await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-            copy.title,
+        if (path === "/") {
+          await trigger.press("Enter");
+          await expect(page.locator(".header-panel")).toBeVisible();
+          await capture("search-open");
+        } else if (path === "/help") {
+          await page.goto(`/help?lang=${locale}#limits`);
+          await expect(page.locator("h2#limits")).toBeVisible();
+          await capture("help-limits");
+        } else {
+          await page.evaluate(() =>
+            window.scrollTo(0, document.documentElement.scrollHeight),
           );
-          await expect(page).toHaveTitle(`${copy.title} | depositar AI`);
+          await capture("footer");
         }
       }
     });

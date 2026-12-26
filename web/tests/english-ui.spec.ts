@@ -170,7 +170,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await capture("help-pointer");
         await capture("help-header", banner(page));
-        await capture("help");
       });
 
       test("results, details, weaker matches, expansion, and feedback", async ({
@@ -212,8 +211,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
         );
         await capture("results");
         await capture("results-header", banner(page));
-        await capture("candidate-descriptions");
-        await capture("description-collapsed");
         await first
           .getByRole("button", { name: /Show full description/ })
           .click();
@@ -386,7 +383,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
             .getByRole("alert")
             .filter({ hasText: "Search is down for maintenance" }),
         ).toBeVisible();
-        await capture("error");
         await capture("maintenance");
       });
 
@@ -763,7 +759,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toBeVisible();
         await capture("card-language");
         const entries: [CatalogField, string, string][] = [
-          ["publisher", "Publisher", "publisher"],
+          ["publisher", "Publisher", "long-publisher"],
           ["data_type", "Data type", "type"],
           ["language", "Language", "language"],
         ];
@@ -771,7 +767,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
           const editor = await openFilter(page, label);
           await capture(`conditions-${image}`, toolbar(page));
           if (field === "publisher") {
-            await capture("conditions-long-publisher", toolbar(page));
             for (const index of [0, 1, 2, 4])
               await editor
                 .getByRole("checkbox", {
