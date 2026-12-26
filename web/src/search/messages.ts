@@ -27,7 +27,7 @@ export type SearchMessage = {
   result?: TurnResult;
   searchVersion?: number;
   savedSearch?: PublicSavedSearch;
-  expandedResults?: boolean;
+  expandedResults?: "added" | "updated";
   requestedTopK?: number;
   conditionEditor?: ConditionEditor | null;
   removedBox?: string;

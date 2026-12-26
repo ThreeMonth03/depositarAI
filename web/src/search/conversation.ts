@@ -11,7 +11,7 @@ import { createResultExport } from "./export";
 import type { SearchMessage } from "./messages";
 import { useOverviews } from "./overview";
 import type { resumeSearch } from "./reload";
-import { withShownChanges } from "./summary";
+import { expandedResults, withShownChanges } from "./summary";
 import { useTrace } from "./trace";
 
 // Keep a removed box only through edits to the same search. Restoring an
@@ -191,7 +191,10 @@ export function useConversation() {
       result: withShownChanges(result, conversation.messages, attempt.edit),
       reportInteraction: interactionReport(current, reply),
       searchVersion: result.search ? reply.version : undefined,
-      expandedResults: attempt.edit?.op === "repeat" && result.status === "ok",
+      expandedResults:
+        attempt.edit?.op === "repeat" && result.status === "ok"
+          ? expandedResults(conversation.messages, result)
+          : undefined,
       requestedTopK: attempt.topK,
       conditionEditor: reply.condition_editor,
       removedBox: removedBox(conversation.messages, attempt, result),

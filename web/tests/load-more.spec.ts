@@ -2,6 +2,7 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import { expandedResults, selectTurns } from "../src/search/summary";
 import { selectTurns } from "../src/search/summary";
 import { searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
@@ -24,6 +25,15 @@ test("stopping a repeat leaves the earlier summary quiet", () => {
   const after = selectTurns([updated]);
   expect(after.announcing).toBeUndefined();
   expect(after.results.get("first")?.announce).toBe(true);
+});
+
+test("a smaller list can still add a dataset", () => {
+  const cards = sampleCards(10);
+  const before = [{ result: results({ cards }) }];
+  const six = results({ cards: cards.slice(0, 6) });
+  expect(expandedResults(before, six)).toBe("updated");
+  const changed = results({ cards: sampleCards(11).slice(5) });
+  expect(expandedResults(before, changed)).toBe("added");
 });
 
 test("a weak map card can leave a strong result for Load more", () => {
@@ -128,6 +138,23 @@ for (const { name, count, relevant, visible } of [
     }
   });
 }
+
+test("withdrawals update the list without claiming growth", async ({
+  page,
+}) => {
+  const list = await showResults(page, "en", 10, 10, false);
+  await page.route("**/api/turn", (route) =>
+    reply(route, results({ cards: sampleCards(6), relevant_count: null })),
+  );
+  await list.getByRole("button", { name: labels.en.load }).press("Enter");
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "Updated the results. Found 6 confirmed matches.",
+  );
+  await expect(page.locator(".transcript-action")).toHaveText(
+    "Updated the results",
+  );
+  await expect(page.locator(".result-card")).toHaveCount(6);
+});
 
 for (const locale of ["zh-TW", "en"] as const) {
   test(`load more announces an unchanged count: ${locale}`, async ({

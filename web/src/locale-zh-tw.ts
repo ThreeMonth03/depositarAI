@@ -570,6 +570,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   explorePrefix: "探索 ",
   help: "使用說明",
   homeSubtitle: `用一句話搜尋 ${site} 的研究資料`,
+  resultsUpdated: "已更新結果清單",
   moreResultsLoaded: "已載入更多結果",
   yourSearch: "你的搜尋",
   stoppedWaiting: "已停止等待",

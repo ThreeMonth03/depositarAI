@@ -268,6 +268,17 @@ function groupDuplicates(
   return groups;
 }
 
+export function expandedResults(
+  messages: { result?: TurnResult }[],
+  result: TurnResult,
+) {
+  const last = messages.findLast((message) => message.result?.search);
+  const prior = new Set(last?.result?.search?.cards.map((c) => c.dataset_id));
+  return result.search?.cards.some((c) => !prior.has(c.dataset_id))
+    ? "added"
+    : "updated";
+}
+
 /** Keep the line about the last message when "load more" repeats its search. */
 export function withShownChanges(
   result: TurnResult,

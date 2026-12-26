@@ -187,7 +187,7 @@ test("views share one grouping and keep distinct newest turns", () => {
   expect(sections.primary).toEqual([0, 1]);
   expect(sections.countLabel).toBe("2 " + getMessages().resultCountGeneral(2));
   expect(view.results.get("2")!.sections.primary).toEqual([0]);
-  const expanded = { ...second, expandedResults: true };
+  const expanded = { ...second, expandedResults: "added" as const };
   expect(
     selectTurns([first, expanded], new Set(["1"])).results.get("1"),
   ).toMatchObject({ replaced: true, showNote: false });

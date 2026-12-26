@@ -126,6 +126,12 @@ function announcementFor(
   return result?.quotes ? m.turnQuotes(result.quotes.length) : m.turnNewReply;
 }
 
+function expansionLabel(source: SearchMessage, m: Messages) {
+  return source.expandedResults === "added"
+    ? m.moreResultsLoaded
+    : m.resultsUpdated;
+}
+
 function announce(
   { announcing: latest, results }: TranscriptProps["turns"],
   m: Messages,
@@ -137,7 +143,7 @@ function announce(
   if (latest.expandedResults) {
     const more = view?.sections.moreCount;
     const disclosure = more ? m.sentenceEnd(m.showPossibleMatches(more)) : "";
-    return [m.sentenceEnd(m.moreResultsLoaded), text, disclosure]
+    return [m.sentenceEnd(expansionLabel(latest, m)), text, disclosure]
       .filter(Boolean)
       .join(" ");
   }
@@ -271,7 +277,7 @@ function TurnBody({
   return (
     <>
       {source.expandedResults && (
-        <p className="transcript-action">{m.moreResultsLoaded}</p>
+        <p className="transcript-action">{expansionLabel(source, m)}</p>
       )}
       <TurnLabel source={source} current={current} view={view} />
       {showHelpNote && <HelpNote />}

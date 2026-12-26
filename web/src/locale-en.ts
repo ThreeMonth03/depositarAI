@@ -636,6 +636,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   explorePrefix: "Explore ",
   help: "Help",
   homeSubtitle: `Find research data on ${site}.`,
+  resultsUpdated: "Updated the results",
   moreResultsLoaded: "Loaded more results",
   yourSearch: "Your search",
   stoppedWaiting: "Stopped waiting",
