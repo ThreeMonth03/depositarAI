@@ -100,7 +100,7 @@ regexes = ['''^0\.0\.0\.0:''']
 
 [[rules.allowlists]]
 description = "Not a host: a graphics card, a map projection, a certificate, a key, a status, an image, a header, an area."
-regexes = ['''^(?:cuda|EPSG|pathlen|rsa|SUCCESS|eclipse-temurin|v2):\d+$''', '''^county:\d{5}$''']
+regexes = ['''^(?:cuda|EPSG|pathlen|rsa|SUCCESS|eclipse-temurin|v2):\d+$''', '''^(?:county|prefer):\d{5}$''']
 
 [[rules.allowlists]]
 description = "The tag of an image from Docker Hub in a Dockerfile."
@@ -122,5 +122,6 @@ regexes = [
   '''^fixture-obs-qa:''',
   '''^webodm\.twgrid\.org:''',
   '''(?i)^fd00[:]1$''',
-  '''^(?:ark|i|near|prefer|turn):\d+$''',
+  '''^(?:after|ark|before|discarded|i|ID-before|near|prefer|turn):\d+$''',
+  '''^workloads\.yaml:\d+$''',
 ]

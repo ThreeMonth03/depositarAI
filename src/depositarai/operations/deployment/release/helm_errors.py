@@ -129,8 +129,10 @@ def helm_cause(detail: str) -> str | None:
 if __name__ == "__main__":
     raw = sys.stdin.buffer.read()
     if sys.argv[1:] == ["--read-values"]:
-        message = helm_cause(raw.decode(errors="replace"))
-        if message:
-            print(message, file=sys.stderr)
+        cause = helm_cause(raw.decode(errors="replace"))
+        if cause:
+            print(cause, file=sys.stderr)
+        advice = "Helm can't read the installed values. Check the cluster."
+        print(advice, file=sys.stderr)
     else:
         print(explain(raw), file=sys.stderr)
