@@ -179,6 +179,18 @@ def _version(row: Mapping[str, Any]):
     return _api_image(row), env.get("SOURCE_REVISION")
 
 
+class UpgradeError(ReleaseError):
+    """Keep the original diagnostic and the outcome of recovery together."""
+
+    def __init__(self, error: Exception, summary: str):
+        super().__init__(
+            str(error)
+            if isinstance(error, ReleaseError)
+            else "invalid release read-back"
+        )
+        self.summary = summary
+
+
 class Release(SlotSync, RoutedVerification):
     mixed = False
 
@@ -370,6 +382,7 @@ class Release(SlotSync, RoutedVerification):
                     self.rollout(self.routed, deadline)
             except Exception:
                 if (error := job.exception()) is not None:
+                    self.failure = "Helm and the API rollout failed"
                     detail = (
                         str(error)
                         if isinstance(error, ReleaseError)
@@ -377,9 +390,11 @@ class Release(SlotSync, RoutedVerification):
                     )
                     print(f"release_helm=failed ({detail})", file=sys.stderr)
                 else:
+                    self.failure = "Helm finished, but the API rollout failed"
                     print("release_helm=completed", file=sys.stderr)
                 raise
             job.result()
+        self.failure = "Helm finished, but release verification failed"
         current = self.status()
         _require(current["version"] == revision, "target Helm revision")
         _require(_status(current) == "deployed", "target Helm status")
@@ -526,7 +541,7 @@ class Release(SlotSync, RoutedVerification):
                 else "rollback read-back"
             )
             print(f"release_rollback=refused ({detail})", file=sys.stderr)
-            return
+            return "was refused"
         deadline = time.monotonic() + ROLLBACK_SECONDS
         restore_deadline = (
             deadline - ROLLBACK_READBACK_SECONDS if self.routed else deadline
@@ -566,6 +581,7 @@ class Release(SlotSync, RoutedVerification):
         self.wait_annotation_rollouts(changed, deadline, failures)
         result = "failed (" + ", ".join(failures) + ")" if failures else "ok"
         print(f"release_rollback={result}", file=sys.stderr)
+        return "failed" if failures else "succeeded"
 
     def preview(
         self, command: Sequence[str], workloads: Sequence[Mapping[str, Any]]
@@ -645,6 +661,7 @@ class Release(SlotSync, RoutedVerification):
         revision = previous["version"] + 1 if previous else 1
         self.budget(self.tail, "Helm upgrade")
         self.stop_standbys(live)
+        self.failure = "Helm failed"
         try:
             self.forward(
                 (*command, *WAIT, *(() if previous else ("--atomic",))),
@@ -654,11 +671,19 @@ class Release(SlotSync, RoutedVerification):
                 timeout=HELM_COMMAND_SECONDS if previous else 660,
             )
             if candidate:
+                self.failure = (
+                    "Helm finished, but the new API failed verification"
+                )
                 self.verify_routed(baseline, candidate, self.version_plan)
-        except (ValueError, KeyError, TypeError):
-            if previous:
+        except (ValueError, KeyError, TypeError) as error:
+            outcome = (
                 self.rollback(previous, live, candidate)
-            raise
+                if previous
+                else "was not verified"
+            )
+            raise UpgradeError(
+                error, f"{self.failure} and rollback {outcome}."
+            ) from error
         record(self.namespace)
         return revision
 
@@ -922,6 +947,8 @@ def main():
             else "invalid release read-back"
         )
         print(f"k3s_release_failed ({detail})", file=sys.stderr)
+        if isinstance(error, UpgradeError):
+            print(error.summary, file=sys.stderr)
         return 1
     return 0
 

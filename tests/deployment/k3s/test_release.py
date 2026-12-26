@@ -2049,6 +2049,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assertEqual(["api", "helm"], fake.order)
 
+    def test_last_line_reports_the_upgrade_and_rollback_together(self):
+        for mode, failure, outcome in (
+            ("helm-first", "the new API failed verification", "succeeded"),
+            ("guard-fails", "the API rollout failed", "was refused"),
+            ("patch-fails", "the API rollout failed", "failed"),
+        ):
+            with self.subTest(mode=mode):
+                _, code, _, err = self.run_release(mode, answers=(503,))
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    f"Helm finished, but {failure} and rollback {outcome}.",
+                    err.splitlines()[-1],
+                )
+
     def test_helm_failed_rolls_back(self):
         self.assert_full_rollback("failed")
 
