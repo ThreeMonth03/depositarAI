@@ -327,6 +327,37 @@ test("two Help visits keep their own card across a summary", async ({
   await first();
 });
 
+test("switching pickers resets the draft and Apply uses the last change", async ({
+  page,
+}) => {
+  const edits: unknown[] = [];
+  await fixture(page, (route) => {
+    edits.push(route.request().postDataJSON().edit);
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page);
+  const toolbar = page.locator(".condition-tools");
+  const time = toolbar.getByRole("button", { name: "Time", exact: true });
+  const format = toolbar.getByRole("button", { name: "Format", exact: true });
+  const apply = toolbar.getByRole("button", { name: "Apply" });
+  await time.click();
+  await toolbar.getByLabel("End year").selectOption("2022");
+  await format.click();
+  await expect(apply).toBeDisabled();
+  await toolbar.getByRole("checkbox", { name: "PDF" }).check();
+  await expect(apply).toBeEnabled();
+  await time.click();
+  await expect(toolbar.getByLabel("End year")).toHaveValue("2025");
+  await toolbar.getByLabel("End year").selectOption("2023");
+  await apply.press("Enter");
+  await expect(toolbar.locator("form")).toHaveCount(0);
+  expect(edits.at(-1)).toMatchObject({
+    op: "update",
+    value: { group: "time", start_year: 2020, end_year: 2023 },
+  });
+});
+
 test("a click in the box as a filter closes gets the next key", async ({
   page,
 }) => {
