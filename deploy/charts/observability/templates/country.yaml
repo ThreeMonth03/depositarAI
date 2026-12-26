@@ -35,8 +35,11 @@ spec:
               kubernetes.io/metadata.name: {{ default .Release.Namespace .Values.productNamespace | quote }}
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: depositarai-shadow
               app.kubernetes.io/component: public-edge
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [depositarai, depositarai-shadow]
       ports:
         - {port: 1514, protocol: UDP}
 {{- end }}

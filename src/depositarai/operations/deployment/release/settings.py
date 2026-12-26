@@ -451,6 +451,13 @@ def _release_values(
         installed = migrate(strict_json(stored.read_bytes()))
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
+    if values.get("sourceRevision"):
+        values.setdefault("nameOverride", "")
+    if installed and "nameOverride" in installed:
+        _require(
+            values.get("nameOverride") == installed["nameOverride"],
+            "nameOverride must keep the name on the running Pods",
+        )
     if installed and installed.get("sourceRevision"):
         _require(
             catalog_source(installed.get("site"))

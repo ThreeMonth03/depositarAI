@@ -749,6 +749,26 @@ def schema_properties(field, definitions):
     return children | field.get("properties", {})
 
 
+def test_site_labels_follow_the_chart_or_its_override():
+    for name in ("depositarai", "depositarai-shadow"):
+        options = (
+            () if name == "depositarai" else ("--set", f"nameOverride={name}")
+        )
+        result = helm(*options)
+        assert result.returncode == 0, result.stderr
+        for row in yaml.safe_load_all(result.stdout):
+            spec = row.get("spec", {})
+            key = "app.kubernetes.io/name"
+            if row["kind"] in {"Deployment", "StatefulSet"}:
+                assert spec["template"]["metadata"]["labels"][key] == name
+                assert spec["selector"]["matchLabels"][key] == name
+            if row["kind"] == "Service":
+                assert spec["selector"][key] == name
+            if row["kind"] == "NetworkPolicy":
+                labels = spec["podSelector"].get("matchLabels", {})
+                assert labels.get(key, name) == name
+
+
 class HelmTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

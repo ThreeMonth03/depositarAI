@@ -319,6 +319,16 @@ def assert_loki_retention(test, items, layer):
 
 
 @unittest.skipUnless(HELM, "offline Helm required")
+def test_log_collection_follows_both_product_names():
+    result = render()
+    assert result.returncode == 0, result.stderr
+    config = chart_files(yaml.safe_load_all(result.stdout))
+    assert (
+        "app.kubernetes.io/name in (depositarai,depositarai-shadow)"
+        in (config["config.alloy"])
+    )
+
+
 class ReleaseNameTests(unittest.TestCase):
     def test_instance_labels_keep_the_release_name_as_text(self):
         for name in ("on", "2027"):
@@ -575,9 +585,18 @@ class ChartTests(unittest.TestCase):
                     },
                     "podSelector": {
                         "matchLabels": {
-                            "app.kubernetes.io/name": "depositarai-shadow",
                             COMPONENT: "conversation-api",
-                        }
+                        },
+                        "matchExpressions": [
+                            {
+                                "key": "app.kubernetes.io/name",
+                                "operator": "In",
+                                "values": [
+                                    "depositarai",
+                                    "depositarai-shadow",
+                                ],
+                            }
+                        ],
                     },
                 }
             ],

@@ -1,4 +1,6 @@
 prepared: false  # Set by install.
+# Keep the name on existing Pods. A new site uses the chart name.
+nameOverride: ""
 # The privacy page promises that the machine deletes its old logs every day. Set this
 # to true when you have tried the timer for it. Without it, the chart accepts no
 # public entry and no questions in full.

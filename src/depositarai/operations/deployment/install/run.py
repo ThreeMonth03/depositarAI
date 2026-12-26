@@ -323,7 +323,7 @@ def _prepare(
             missing <= 0,
             f"Need {missing} bytes more for install. Make room.",
         )
-    deployed, versions = _preflight(
+    installed, versions = _preflight(
         folder, values["models"], keys, last, has_refresh_journal
     )
     _claim(folder, *owner)
@@ -335,8 +335,17 @@ def _prepare(
         folder, objects, versions or inputs.service_keys(folder, keys)
     )
     made = _made(values, names, services, nodes[0]["metadata"]["name"])
+    made["nameOverride"] = values["nameOverride"]
+    if installed:
+        # The old chart had no override. Its selectors are immutable.
+        label = installed.get("nameOverride", "depositarai-shadow")
+        _require(
+            values["nameOverride"] in ("", label),
+            "nameOverride must keep the name on the running Pods",
+        )
+        made["nameOverride"] = label
     restart = bool(last) and (
-        not deployed or _replace_programs(folder, has_refresh_journal)
+        not installed or _replace_programs(folder, has_refresh_journal)
     )
     return made, restart
 
@@ -381,7 +390,7 @@ def _preflight(
     _check_models(roles, keys, versions, installed)
     if rollback:
         _run("helm", SCOPE, "rollback", (RELEASE, rollback), timeout=300)
-    return deployed, versions
+    return installed, versions
 
 
 def _check_models(

@@ -1,5 +1,5 @@
 {{/* Refuse settings in "models" that can't work together. */}}
-{{- define "shadow.checkModels" -}}
+{{- define "depositarai.checkModels" -}}
 {{- $models := .Values.models -}}
 {{- range $role := list "answer" "scope" "summary" -}}
 {{- with $model := get $models $role -}}
@@ -42,7 +42,7 @@
     "models.%s has an address and a device, but the chart starts no"
     "model that has an address") $role) true -}}
 {{- end -}}
-{{- $near := include "shadow.nearAddress" $model.address -}}
+{{- $near := include "depositarai.nearAddress" $model.address -}}
 {{- if and (hasPrefix "http://" $model.address) (not $near) -}}
 {{- $_ := set $.faults (printf (cat
     "models.%s.address needs https://, or the private IP address or"
@@ -79,16 +79,16 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "shadow.ipv4" -}}
+{{- define "depositarai.ipv4" -}}
 {{- $octet := "([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5]|0)" -}}
 {{- printf "%s(\\.%s){3}" $octet $octet -}}
 {{- end -}}
 
 {{/* "IPv4" for a private IPv4 address, the namespace for a Service, else nothing */}}
-{{- define "shadow.nearAddress" -}}
+{{- define "depositarai.nearAddress" -}}
 {{- $host := regexReplaceAll ":[0-9]+$" (get (urlParse .) "host") "" -}}
 {{- if regexMatch "^[0-9.]+$" $host -}}
-{{- $ipv4 := include "shadow.ipv4" . -}}
+{{- $ipv4 := include "depositarai.ipv4" . -}}
 {{- if not (regexMatch (printf "^%s$" $ipv4) $host) -}}
 {{- fail "a numeric model or agent address must be a valid IPv4 address" -}}
 {{- end -}}
@@ -104,7 +104,7 @@ IPv4
 Change the contracts of the containers and the list of Pods as "models" says.
 Without a setting, both stay as they are.
 */}}
-{{- define "shadow.placeModels" -}}
+{{- define "depositarai.placeModels" -}}
 {{- $groups := .groups -}}
 {{- $contracts := .contracts -}}
 {{- $api := get $contracts "conversation-api" -}}

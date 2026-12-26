@@ -1,7 +1,7 @@
 {{- $faults := dict }}
 {{- $check := dict "Values" .Values "Release" .Release "Files" .Files
     "faults" $faults }}
-{{- include "shadow.check" $check }}
+{{- include "depositarai.check" $check }}
 {{- $contracts := .Files.Get "workloads.yaml" | fromYaml }}
 {{- $groups := dict
   "web" (list "web") "conversation-api" (list "conversation-api")
@@ -11,8 +11,8 @@
   "quota-redis" (list "quota-redis") "resource-extractor" (list "resource-extractor")
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search") }}
-{{- include "shadow.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
-{{- include "shadow.placeAgents" (dict "Values" .Values "contracts" $contracts) }}
+{{- include "depositarai.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
+{{- include "depositarai.placeAgents" (dict "Values" .Values "contracts" $contracts) }}
 {{- $proxy := .Values.entry.proxy }}
 {{- $slot := (.Values.refresh | default dict).slot }}
 {{- $office := or $proxy.precheck $proxy.enabled }}
@@ -55,7 +55,7 @@
 {{- range $name := $containers }}
 {{- $args := dict "root" $ "name" $name "contract" (get $contracts $name)
     "faults" $faults }}
-{{- include "shadow.resources" $args }}
+{{- include "depositarai.resources" $args }}
 {{- end }}
 {{- end }}
 {{- if .Values.onlyIndex }}
@@ -89,7 +89,7 @@ metadata:
   name: {{ $group }}
   namespace: {{ $.Release.Namespace | quote }}
   labels:
-    {{- include "shadow.selector" $group | nindent 4 }}
+    {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 4 }}
 spec:
   {{- $replicas := ternary 0 1 (eq true $primary.onDemand) }}
   {{- if and $refreshAPI (ne $slot "seed") }}
@@ -121,7 +121,7 @@ spec:
   {{- end }}
   selector:
     matchLabels:
-      {{- include "shadow.selector" $group | nindent 6 }}
+      {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 6 }}
       {{- if $refreshAPI }}
       depositarai-catalog-slot: seed
       {{- end }}
@@ -138,7 +138,7 @@ spec:
         {{- end }}
       {{- end }}
       labels:
-        {{- include "shadow.selector" $group | nindent 8 }}
+        {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 8 }}
         {{- if $refreshAPI }}
         depositarai-catalog-slot: seed
         {{- end }}
@@ -186,7 +186,7 @@ spec:
                     values: [{{ $.Values.placement.nodeName | quote }}]
       {{- if $privateFiles }}
       initContainers:
-        {{- include "shadow.privateFiles" (dict "root" $ "name" $group "contract" $primary "trace" $trace) | nindent 8 }}
+        {{- include "depositarai.privateFiles" (dict "root" $ "name" $group "contract" $primary "trace" $trace) | nindent 8 }}
       {{- end }}
       containers:
         {{- range $name := $containers }}
@@ -227,7 +227,7 @@ spec:
         {{- if $trace }}
         {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.trace.directory }}
         {{- end }}
-        {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace "preStopSeconds" $preStopSeconds) | nindent 8 }}
+        {{- include "depositarai.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace "preStopSeconds" $preStopSeconds) | nindent 8 }}
         {{- range $key, $_ := $contract.mounts }}
         {{- if not (hasPrefix "data-" $key) }}
         {{- $_ := set $inputs $key true }}
@@ -298,7 +298,7 @@ spec:
             name: monitoring-records
             optional: true
         {{- else }}
-        {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
+        {{- include "depositarai.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}
         {{- end }}
 {{- if and (ne $group "office-origin") (not $primary.onDemand) (or (ne $group "public-edge") $office) }}
@@ -318,7 +318,7 @@ spec:
       timeoutSeconds: 300
   {{- end }}
   selector:
-    {{- include "shadow.selector" $group | nindent 4 }}
+    {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 4 }}
     {{- if $refreshAPI }}
     depositarai-catalog-slot: {{ $slot | quote }}
     {{- end }}
@@ -334,7 +334,7 @@ metadata:
 spec:
   clusterIP: None
   selector:
-    {{- include "shadow.selector" $group | nindent 4 }}
+    {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 4 }}
   ports:
     - {name: service, port: {{ $primary.port }}}
 {{- end }}

@@ -1,4 +1,4 @@
-{{- define "shadow.check" -}}
+{{- define "depositarai.check" -}}
 {{- if ne (toJson .Values.prepared) "true" -}}
 {{- $_ := set $.faults (cat
     "prepared must be true, once all volumes, Secrets and files"
@@ -43,8 +43,8 @@
     "the office entry and countryCollector require"
     "publicEntry.enabled=true") true -}}
 {{- end -}}
-{{- include "shadow.checkEntry" . }}
-{{- include "shadow.checkModels" . }}
+{{- include "depositarai.checkEntry" . }}
+{{- include "depositarai.checkModels" . }}
 {{- range $key := ternary (list "uid" "gid") (list "uid" "gid" "bundle" "manifest" "embeddingManifest") .Values.onlyIndex -}}
   {{- $value := get $.Values.identity $key -}}
   {{- if has $key (list "uid" "gid") -}}
@@ -65,7 +65,7 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "shadow.checkEntry" -}}
+{{- define "depositarai.checkEntry" -}}
 {{- $slot := (.Values.refresh | default dict).slot -}}
 {{- if and $slot
     (not (regexMatch "^(seed|[a-f0-9]{16})$" (toString $slot))) -}}
@@ -84,7 +84,7 @@
     "entry.proxy: precheck and enabled can't both be true" true -}}
 {{- end -}}
 {{- if $.Values.entry.proxy.enabled -}}
-{{- $ipv4 := include "shadow.ipv4" . -}}
+{{- $ipv4 := include "depositarai.ipv4" . -}}
 {{- $bind := $.Values.entry.proxy.bindAddress -}}
 {{- $valid := regexMatch (printf "^%s$" $ipv4) $bind -}}
 {{- if or (eq $bind "0.0.0.0") (not $valid) -}}
@@ -103,13 +103,13 @@
 {{- end -}}
 
 {{/* The site file as text, also if the values have it as a table */}}
-{{- define "shadow.site" -}}
+{{- define "depositarai.site" -}}
 {{- if kindIs "map" .Values.site }}{{ toJson .Values.site }}{{ else }}{{ .Values.site | default "" }}{{ end -}}
 {{- end -}}
 
 {{/* Like Site.source(), leave the page title to the website. */}}
-{{- define "shadow.source" -}}
-{{- $text := include "shadow.site" . -}}
+{{- define "depositarai.source" -}}
+{{- $text := include "depositarai.site" . -}}
 {{- $site := fromJson $text -}}
 {{- if hasKey $site "title" -}}
 {{- omit $site "title" | toJson -}}
@@ -118,12 +118,16 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "shadow.selector" -}}
-app.kubernetes.io/name: depositarai-shadow
-app.kubernetes.io/component: {{ . }}
+{{- define "depositarai.name" -}}
+{{- default .Chart.Name .Values.nameOverride -}}
 {{- end -}}
 
-{{- define "shadow.probe" -}}
+{{- define "depositarai.selector" -}}
+app.kubernetes.io/name: {{ include "depositarai.name" .root }}
+app.kubernetes.io/component: {{ .component }}
+{{- end -}}
+
+{{- define "depositarai.probe" -}}
 {{- $c := . -}}
 {{- if $c.exec }}
 exec:
@@ -145,7 +149,7 @@ periodSeconds: 10
 timeoutSeconds: 5
 {{- end -}}
 
-{{- define "shadow.image" -}}
+{{- define "depositarai.image" -}}
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract -}}
@@ -156,9 +160,9 @@ timeoutSeconds: 5
 {{- $image -}}
 {{- end -}}
 
-{{- define "shadow.privateFiles" -}}
+{{- define "depositarai.privateFiles" -}}
 - name: private-files
-  image: {{ include "shadow.image" . | quote }}
+  image: {{ include "depositarai.image" . | quote }}
   imagePullPolicy: IfNotPresent
   command: [/bin/sh, -ec]
   {{- if .trace }}
@@ -196,7 +200,7 @@ timeoutSeconds: 5
 {{- end -}}
 
 {{/* CPU in thousandths of a core, memory in MiB */}}
-{{- define "shadow.amount" -}}
+{{- define "depositarai.amount" -}}
 {{- $quantity := toString . -}}
 {{- if hasSuffix "Gi" $quantity -}}
 {{- mul 1024 (trimSuffix "Gi" $quantity | int) -}}
@@ -207,7 +211,7 @@ timeoutSeconds: 5
 {{- end -}}
 {{- end -}}
 
-{{- define "shadow.resources" -}}
+{{- define "depositarai.resources" -}}
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract }}
@@ -220,7 +224,7 @@ timeoutSeconds: 5
 {{- end }}
 {{- range $resource, $quantity := $request }}
 {{- $limit := toString (get $c $resource) }}
-{{- if gt (include "shadow.amount" $quantity | int) (include "shadow.amount" $limit | int) }}
+{{- if gt (include "depositarai.amount" $quantity | int) (include "depositarai.amount" $limit | int) }}
 {{- $_ := set $.faults (printf
     "requests.%s.%s is %s, but the limit is %s"
     $name $resource $quantity $limit) true -}}
@@ -229,12 +233,12 @@ timeoutSeconds: 5
 {{- $_ := set $c "requests" $request -}}
 {{- end -}}
 
-{{- define "shadow.container" -}}
+{{- define "depositarai.container" -}}
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract }}
 - name: {{ $name }}
-  image: {{ include "shadow.image" . | quote }}
+  image: {{ include "depositarai.image" . | quote }}
   imagePullPolicy: IfNotPresent
   {{- with .preStopSeconds }}
   lifecycle:
@@ -289,10 +293,10 @@ timeoutSeconds: 5
     capabilities: {drop: [ALL]}
   startupProbe:
     failureThreshold: 60
-    {{- include "shadow.probe" $c | nindent 4 }}
+    {{- include "depositarai.probe" $c | nindent 4 }}
   readinessProbe:
     failureThreshold: 3
-    {{- include "shadow.probe" $c | nindent 4 }}
+    {{- include "depositarai.probe" $c | nindent 4 }}
   volumeMounts:
     - {name: tmp-{{ $name }}, mountPath: /tmp}
     {{- if .trace }}
@@ -330,7 +334,7 @@ timeoutSeconds: 5
     {{- end }}
 {{- end -}}
 
-{{- define "shadow.input" -}}
+{{- define "depositarai.input" -}}
 {{- $name := required (printf "reference required for inputs.%s" .key) (get .root.Values.inputs .key) -}}
 - name: {{ .key | kebabcase }}
   {{- if has .key (list "modelCache" "catalogBundle" "catalogDictionary" "catalogDownload") }}

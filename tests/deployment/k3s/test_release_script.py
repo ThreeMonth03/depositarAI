@@ -127,6 +127,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         assert "--set" not in command
     values = json.loads((tmp_path / "commands.log.values").read_text())
     assert values["images"] == {"office-origin": "own@sha256:pin"}
+    assert values["nameOverride"] == "depositarai-shadow"
     assert values["inputs"] == {"notice": "own"}
     assert values["eligibility"] == {"metricsRelease": "own"}
     assert values["refresh"] == {}

@@ -151,7 +151,7 @@ def render(
     office_peer: str,
     client_fingerprints: list[str],
     country_collector: str | None = None,
-    namespace: str = "depositarai-shadow",
+    namespace: str = "depositarai",
 ):
     """Render ConfigMap data using the Pod CIDRs for the office proxy hop."""
     if not internal_cidrs:

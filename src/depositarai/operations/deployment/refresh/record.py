@@ -13,7 +13,7 @@ from typing import Any
 from depositarai import private_io
 from depositarai.serialization import strict_json
 
-NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai-shadow")
+NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
 STATE = "refresh.json"

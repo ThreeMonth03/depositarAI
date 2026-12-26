@@ -391,6 +391,10 @@ search on the site, and give back the lease.
 
 ### Going back to a commit from before the end of 2026
 
+If the old chart has no `nameOverride`, go back by hand as below. A release
+keeps the Pod label `depositarai-shadow` on our site. Monitoring selects both
+that name and `depositarai` in the product namespace.
+
 <!-- Remove after 2027-03-31: nobody goes back that far any more. -->
 
 - If the commit has no `scripts/operations/k3s-release-tools.sh`, this host can't release it any

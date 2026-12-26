@@ -67,6 +67,7 @@
     }
   },
   "properties": {
+    "nameOverride": {"enum": ["", "depositarai", "depositarai-shadow"]},
     "prepared": {"x-owner": "install"},
     "logCleanupConfirmed": {},
     "rawQuestionEvents": {},

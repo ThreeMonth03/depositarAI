@@ -531,6 +531,13 @@ def test_the_guides_choose_the_latest_release(tmp_path):
     assert follow(update) == follow(install, other) == release
 
 
+def test_install_keeps_the_previous_chart_label(machine, file):
+    installed(file)
+    machine.values["nameOverride"] = "depositarai-shadow"
+    installed(file)
+    assert machine.releases[-1][1]["nameOverride"] == "depositarai-shadow"
+
+
 def test_reinstall_after_uninstall(machine, folder, file):
     installed(file)
     machine.helm.clear()

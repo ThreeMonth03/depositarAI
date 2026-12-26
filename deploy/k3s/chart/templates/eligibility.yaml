@@ -6,7 +6,7 @@ metadata: {name: conversation-api-metrics}
 spec:
   podSelector:
     matchLabels:
-      {{- include "shadow.selector" "conversation-api" | nindent 6 }}
+      {{- include "depositarai.selector" (dict "root" $ "component" "conversation-api") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     - from:

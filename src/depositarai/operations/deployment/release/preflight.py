@@ -366,7 +366,7 @@ def main(argv: Sequence[str] | None = None):
     modes.add_argument(
         "--pod-affinity",
         action="store_true",
-        help="check the local k3s Pod CPU boundary before shadow deployment",
+        help="check the local k3s Pod CPU boundary before deployment",
     )
     parser.add_argument("--runtime-endpoint")
     parser.add_argument("--runtime-namespace")
