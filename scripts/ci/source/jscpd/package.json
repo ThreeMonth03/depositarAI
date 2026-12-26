@@ -2,6 +2,6 @@
   "name": "depositarai-duplication-check",
   "private": true,
   "devDependencies": {
-    "jscpd": "5.4.3"
+    "jscpd": "5.4.4"
   }
 }
