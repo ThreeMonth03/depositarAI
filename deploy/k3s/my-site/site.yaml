@@ -1,5 +1,5 @@
-# The settings of a site. Copy this file to a folder of your own and change it.
-# docs/guide/operations/install.md explains the steps, and chart/values.yaml in this
+# Copy this folder and edit site.yaml. Relative paths start here and stay here.
+# docs/guide/operations/install.md explains the steps, and chart/values.yaml in the parent
 # folder has all other settings with their comments.
 
 # The CKAN site whose datasets people search. The keys are explained in
@@ -71,7 +71,7 @@ models:
   # summary: a service of its own for the AI summary. Left out: the model of answer.
   # embedding: finds texts with the same meaning. Left out: our own model, on the CPU.
 
-# agents: {folder: /home/me/my-agents} adds your own agents and tools, as in
+# agents: {folder: agents} adds your own agents and tools, as in
 # docs/guide/operations/your-own-agents.md. Left out: the site only searches.
 
 # CPU and memory that stay free for each part. A part may use more, up to its limit.

@@ -5,7 +5,7 @@ here, [set the names](install.md#set-the-names).
 
 ## Change a setting
 
-Change `~/my-site.yaml`, and [start `install` again](install.md#start-the-installation). It changes
+Change `~/my-site/site.yaml`, and [start `install` again](install.md#start-the-installation). It changes
 only what is different and keeps the catalog. The site doesn't answer for a minute. After a change
 under `site`, [make the catalog anew](#make-the-catalog-anew) yourself.
 
@@ -15,20 +15,20 @@ Do this before each new version, so that you can go back:
 
 ```sh
 git -C ~/depositarAI rev-parse HEAD > ~/my-site-before.txt
-cp -p ~/my-site.yaml ~/my-site-before.yaml
+cp -a ~/my-site ~/my-site-before
 ```
 
 ## Get a new version
 
 [Keep what runs now](#keep-what-runs-now). If the new version needs another setting, change
-`~/my-site.yaml`. Then:
+`~/my-site/site.yaml`. Then:
 
 ```sh
 cd ~/depositarAI
 git switch main
 git pull --ff-only
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 A new version can read the metadata in another way. The next refresh then makes the new catalog. If
@@ -46,7 +46,7 @@ open to visitors, first [show the maintenance page](release.md#show-the-maintena
 cd ~/depositarAI
 git switch --detach "$(cat ~/my-site-before.txt)"
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site-before.yaml
+python3 scripts/depositarai.py install ~/my-site-before/site.yaml
 ```
 
 **It worked if** its last lines are those of [the first
@@ -69,12 +69,12 @@ helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
 
 The version that runs is `deployed`. From there, go up to the first line that says `superseded` and
 has another commit. Write this commit into `~/my-site-before.txt`, and begin again. If
-`~/my-site-before.yaml` is missing too, copy `~/my-site.yaml`, and take out what you have added for
+`~/my-site-before/` is missing too, copy `~/my-site/`, and take out what you have added for
 the new version. `helm get values` with `--revision` and the number at the start of the line shows
 the settings of that time.
 
 In two cases, the old version doesn't start. Then [make the catalog anew](#make-the-catalog-anew)
-with the old version, and write `~/my-site-before.yaml` in its last command:
+with the old version, and write `~/my-site-before/site.yaml` in its last command:
 
 - A refresh has already made a catalog that the old version can't read. `install` fails, and the new
   version runs on.
@@ -96,7 +96,7 @@ sudo k3s certificate rotate
 sudo systemctl start k3s
 sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config
 cd ~/depositarAI
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 ## Make the catalog anew
@@ -112,7 +112,7 @@ helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
 kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
 sudo rm -rf "${REFRESH_ROOT:?}"/{index/*,cache,catalog.json,refresh.json}
 cd ~/depositarAI
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 The list of the datasets that you have [taken out by hand](withdraw-a-dataset.md) is

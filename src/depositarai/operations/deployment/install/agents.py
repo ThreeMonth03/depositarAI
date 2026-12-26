@@ -27,6 +27,9 @@ def read(folder: str | Path | None):
 
     folder = Path(folder)
     for path in (folder, *folder.glob("*")):
+        _require(
+            not path.is_symlink(), "agents.folder: use files without links"
+        )
         # This account runs the files, and it may change the whole site.
         _require(
             not (path.exists() and path.stat().st_mode & stat.S_IWOTH),

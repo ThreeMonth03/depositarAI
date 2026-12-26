@@ -74,7 +74,7 @@ These commands replace the Secret `model-key`. If your `keySecret` has another n
 kubectl -n "$SITE_NAMESPACE" create secret generic model-key \
   --from-file=key="$HOME/model-key.txt" --dry-run=client -o yaml |
   kubectl -n "$SITE_NAMESPACE" replace -f -
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 `install` first asks the service one question with the new key. If the service refuses the key,

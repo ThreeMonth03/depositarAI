@@ -58,7 +58,7 @@ from tests.deployment.k3s.test_chart import (
 )
 from tests.support.handbook import commands_under
 
-EXAMPLE = DEPLOY / "k3s/my-site.yaml"
+EXAMPLE = DEPLOY / "k3s/my-site/site.yaml"
 [REFRESH] = re.findall("^refresh: .*", EXAMPLE.read_text(), re.M)
 OFF = "refresh: {enabled: false}"
 REVISION = "c" * 40
@@ -389,7 +389,8 @@ def file(tmp_path, folder):
     """The example settings, with a folder of this test and no refresh"""
     text = EXAMPLE.read_text().replace("/srv/depositarai", str(folder))
     text = text.replace(REFRESH, OFF)
-    file = tmp_path / "my-site.yaml"
+    file = tmp_path / "my-site/site.yaml"
+    file.parent.mkdir()
     file.write_text(text)
     return file
 
@@ -528,6 +529,15 @@ def test_a_bad_logo_stops_before_install(machine, file, picture, rule):
     assert "page.logo" in error and "a.png" in error and rule in error
 
 
+@pytest.mark.parametrize("name", ["../logo.png", "/logo.png", "link/logo.png"])
+def test_a_logo_cannot_leave_the_site(machine, file, name):
+    file.with_name("link").symlink_to(file.parent.parent)
+    file.write_text(
+        file.read_text().replace("page:", f"page:\n  logo: {name}")
+    )
+    assert "page.logo" in refused(file, machine)
+
+
 def test_it_builds_the_index_before_the_site(machine, folder, file, tmp_path):
     out = installed(file)
     (scope, first, _), (_, second, last) = machine.releases
@@ -604,7 +614,7 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
             "--set-string",
             f"sourceRevision={REVISION}",
             "-f",
-            file.parent / "site/values.json",
+            file.parent.parent / "site/values.json",
             "-f",
             file,
             "-f",

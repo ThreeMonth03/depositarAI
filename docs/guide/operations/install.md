@@ -71,7 +71,7 @@ own](../is-it-for-you.md#what-it-needs).
 The site makes no backup. Almost everything can be made again, but not this. Keep a copy on
 another machine:
 
-- `~/my-site.yaml`, with your settings
+- `~/my-site/`, with `site.yaml`, your logo and any agents
 - the key of the model service, or where you get a new one
 - a list of the datasets that you [took out by hand](withdraw-a-dataset.md).
   Without it, they come back into the search.
@@ -183,9 +183,12 @@ One file has all settings of your site:
     fits a machine without a graphics card, so you change only `site` and `answer`.
 
     ```sh
-    cp ~/depositarAI/deploy/k3s/my-site.yaml ~/my-site.yaml
-    nano ~/my-site.yaml
+    cp -a ~/depositarAI/deploy/k3s/my-site ~/my-site
+    nano ~/my-site/site.yaml
     ```
+
+    Relative paths start beside `site.yaml` and stay inside its folder. The folders for data
+    and agents can also have absolute paths.
 
 2. Under `site`, write the address and the names of your catalog.
    [Use another CKAN site](another-ckan-site.md) explains the keys.
@@ -234,7 +237,7 @@ there, and then start the installation.
 
 ```sh
 cd ~/depositarAI
-python3 scripts/depositarai.py install ~/my-site.yaml
+python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 The first time, and after each change under `models`, the command says where the questions of

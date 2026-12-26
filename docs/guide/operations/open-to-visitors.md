@@ -97,7 +97,7 @@ machine of the site itself may reach it, with certificates for a test:
     PYTHONPATH=src python3 -B -m depositarai.operations.image_registry | jq -r '.images["public-edge"]'
     ```
 
-3. Add this part to your settings. In `~/my-site.yaml`, `publicEntry` is there already, so change
+3. Add this part to your settings. In `~/my-site/site.yaml`, `publicEntry` is there already, so change
    it instead of writing it twice. [Limits](../reference/limits.md#quotas) explains the quotas. You can
    [close the entry](alarms.md#close-or-limit-the-entry) without a release. To limit it to smaller
    quotas, set `tightened_quotas`:

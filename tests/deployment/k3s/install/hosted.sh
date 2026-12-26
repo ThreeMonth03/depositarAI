@@ -27,7 +27,7 @@ names() {
   export SSL_CERT_FILE=$HOME/stand-ins/trusted.pem XDG_RUNTIME_DIR=/run/user/$UID
   follow 'Set the names'
   # As the page says, somebody with other names writes those.
-  REFRESH_ROOT=$(sed -n 's/^  folder: //p' "$HOME/my-site.yaml")
+  REFRESH_ROOT=$(sed -n 's/^  folder: //p' "$HOME/my-site/site.yaml")
   [[ ! -v other ]] || export SITE_NAMESPACE=$other HELM_RELEASE=$other
 }
 
@@ -93,9 +93,10 @@ machine() { # As the page says, on a machine that has nothing of the site yet
 settings() { # What a person writes into the example of a version. Only the last site has a refresh.
   local address
   address=$(ip -4 -json route get 1.1.1.1 | jq -r '.[0].prefsrc')
-  git -C "$HOME/depositarAI" show "$1:deploy/k3s/my-site.yaml" |
+  mkdir -p "$HOME/my-site"
+  git -C "$HOME/depositarAI" show "$1:deploy/k3s/my-site/site.yaml" |
     sed -e "s|https://models.example/v1|http://${address}:8081/v1|" \
-      -e 's|filter: ""|filter: "organization:parks"|' -e '/^refresh:/d' > "$HOME/my-site.yaml"
+      -e 's|filter: ""|filter: "organization:parks"|' -e '/^refresh:/d' > "$HOME/my-site/site.yaml"
 }
 
 stand_ins() {
@@ -169,7 +170,7 @@ cut_upgrade() { # The same while Helm adds the site
   reach releases_the_site
   # Without its parent, the release goes on, and nobody else may start one.
   pkill -KILL -f 'depositarai.py install'
-  refused 'Another install or the nightly refresh works in this folder' "$HOME/my-site.yaml"
+  refused 'Another install or the nightly refresh works in this folder' "$HOME/my-site/site.yaml"
   kill -KILL -- "-$group"
   sleep 2
   release_is pending-upgrade
@@ -224,7 +225,7 @@ other_site() { # Another folder must not touch what somebody else made.
   local left theirs=depositarai-shadow
   names
   own_folder /srv/other
-  sed 's|/srv/depositarai|/srv/other|' "$HOME/my-site.yaml" > "$HOME/other.yaml"
+  sed 's|/srv/depositarai|/srv/other|' "$HOME/my-site/site.yaml" > "$HOME/other.yaml"
   objects > "$HOME/before"
   refused 'the namespace depositarai has things of others' "$HOME/other.yaml"
   objects | diff "$HOME/before" -
@@ -244,7 +245,7 @@ other_site() { # Another folder must not touch what somebody else made.
   # One folder has one site.
   kubectl --namespace "$theirs" delete configmap theirs
   SITE_NAMESPACE=$theirs refused "$REFRESH_ROOT must be empty, or made for this" \
-    "$HOME/my-site.yaml"
+    "$HOME/my-site/site.yaml"
   left=$(ls -A /srv/other)
   [[ -z $left ]]
   kubectl get namespace "$theirs" --output json |
@@ -316,7 +317,7 @@ too_late() { # The certificate of the index has ended, and the same command help
   end_certificate
   # The site stays as it is while the next version can't start.
   touch "$HOME/depositarAI/changed"
-  refused 'the release failed' "$HOME/my-site.yaml"
+  refused 'the release failed' "$HOME/my-site/site.yaml"
   kubectl --namespace "$SITE_NAMESPACE" get deployment/web statefulset/opensearch-search
   rm "$HOME/depositarAI/changed"
   follow 'Start the installation' | tee "$HOME/too_late.log"
@@ -369,7 +370,7 @@ lost_index() { # The index can be built again while the site is installed.
 from_nothing() { # The same site can be made again in another folder.
   names
   follow 'Rebuild from empty storage' recovery.md
-  sed --in-place 's|/srv/depositarai|/srv/depositarai-new|' "$HOME/my-site.yaml"
+  sed --in-place 's|/srv/depositarai|/srv/depositarai-new|' "$HOME/my-site/site.yaml"
   names
   follow 'Start the installation'
   search
@@ -390,8 +391,8 @@ another_name() { # A site can have any name, for example the one of a library.
   export other=library
   sed --in-place -e 's|/srv/depositarai-new|/srv/library|' \
     -e 's|fields: {}|fields: {remarks: extras.update_frequency, language: wrong.path}|' \
-    "$HOME/my-site.yaml"
-  echo 'refresh: {enabled: true, files: {per_night: 3, pause_seconds: 1}}' >> "$HOME/my-site.yaml"
+    "$HOME/my-site/site.yaml"
+  echo 'refresh: {enabled: true, files: {per_night: 3, pause_seconds: 1}}' >> "$HOME/my-site/site.yaml"
   own_folder /srv/library
   install -m 0600 "$HOME/stand-ins/model-key.txt" "$HOME/model-key.txt"
   names
@@ -436,9 +437,9 @@ night() { # A dataset changes, and the refresh brings it into the search.
 another_catalog() { # The site reads a second CKAN site, after nights with the first one.
   local settings=$REFRESH_ROOT/refresh-settings.json
   sed --in-place -e 's|https://ckan.example.org|https://second.example.org|' \
-    -e 's|organization:parks|organization:roads|' "$HOME/my-site.yaml"
+    -e 's|organization:parks|organization:roads|' "$HOME/my-site/site.yaml"
   # Without the commands of the page, the site and its nights stay as they are.
-  refused 'invalid public metadata cache marker' "$HOME/my-site.yaml"
+  refused 'invalid public metadata cache marker' "$HOME/my-site/site.yaml"
   search 海龜
   systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer
   follow 'Make the catalog anew' update-the-site.md

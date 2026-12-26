@@ -17,7 +17,9 @@ from depositarai.site import (
 )
 
 
-def _logo_folder(options: Sequence[str | Path], name: str):
+def _site_folder(
+    options: Sequence[str | Path], section: str, key: str, name: str
+):
     import yaml
 
     for flag, file in reversed(list(zip(options, options[1:], strict=False))):
@@ -27,12 +29,30 @@ def _logo_folder(options: Sequence[str | Path], name: str):
             values = yaml.safe_load(Path(file).read_bytes())
         except (OSError, yaml.YAMLError):
             raise SiteError(
-                "page.logo: expected a readable YAML file"
+                f"{section}.{key}: expected readable YAML"
             ) from None
-        page = values.get("page") if isinstance(values, dict) else None
-        if isinstance(page, dict) and page.get("logo") == name:
+        table = values.get(section) if isinstance(values, dict) else None
+        if isinstance(table, dict) and table.get(key) == name:
             return Path(file).resolve().parent
-    raise SiteError("page.logo: pass its settings file with -f")
+    raise SiteError(f"{section}.{key}: pass its settings file with -f")
+
+
+def site_path(
+    options: Sequence[str | Path], section: str, key: str, name: str
+):
+    """Resolve only paths inside the folder of the file that supplied them."""
+    relative = Path(name)
+    error = f"{section}.{key}: expected a path inside the site folder"
+    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+        raise SiteError(error)
+    folder = _site_folder(options, section, key, name)
+    path = folder / relative
+    try:
+        if not path.resolve().is_relative_to(folder):
+            raise SiteError(error)
+    except (OSError, RuntimeError, ValueError):
+        raise SiteError(error) from None
+    return path
 
 
 def read_logo(
@@ -45,12 +65,12 @@ def read_logo(
     if "logo" not in page:
         return b""
     name = page["logo"]
-    if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+", name):
+    if not isinstance(name, str) or not re.fullmatch(r"[\w./-]+", name):
         raise SiteError("page.logo: expected a file name beside the YAML")
     key = f"page.logo ({name})"
     if not name.endswith(".png"):
         raise SiteError(f"{key}: expected a PNG file ending in .png")
-    path = _logo_folder(options, name) / name
+    path = site_path(options, "page", "logo", name)
     try:
         if path.is_symlink() or not path.is_file():
             raise OSError
@@ -123,7 +143,6 @@ def _contact(values: Mapping[str, Any], result: dict[str, Any]):
         result["contact"] = "mailto:" + email
     elif result["address"] != BUILT_IN.address:
         result["contact"] = ""
-
 
 
 def _text(text: Any, key: str, limit: int):

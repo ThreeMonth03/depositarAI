@@ -339,7 +339,7 @@ for verb in get patch; do may "$verb" configmaps; may "$verb" secrets; done
 
 `install` writes `refresh-settings.json` into the folder of the site, and writes it anew each time.
 With the timers off, the file needs only `environment`, `root`, `kubeconfig`, `api_key` and `seed`.
-So change `my-site.yaml` and not this file. Only the account of the refresh may read it, and all
+So change `my-site/site.yaml` and not this file. Only the account of the refresh may read it, and all
 paths in it are absolute:
 
 | Key | What it is |

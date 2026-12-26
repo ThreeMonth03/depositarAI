@@ -189,8 +189,24 @@ def site_overrides(
             for path in paths
         ]
         raise ReleaseError("\n".join(lines))
+    _folders(given, options)
     _page(given, options)
     return given
+
+
+def _folders(values: dict[str, Any], options: Sequence[str | Path]):
+    for section in ("agents", "storage"):
+        table = values.get(section)
+        if not isinstance(table, dict):
+            continue
+        name = table.get("folder")
+        if isinstance(name, str) and name and not Path(name).is_absolute():
+            try:
+                table["folder"] = str(
+                    page.site_path(options, section, "folder", name)
+                )
+            except SiteError as error:
+                raise ReleaseError(str(error)) from None
 
 
 def _page(values: Mapping[str, Any], options: Sequence[str | Path]):
@@ -398,6 +414,7 @@ def _release_values(
         installed = migrate(strict_json(stored.read_bytes()))
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
+    _folders(values, options)
     Path(folder, "normalized.json").write_bytes(canonical_json(values))
     return values
 

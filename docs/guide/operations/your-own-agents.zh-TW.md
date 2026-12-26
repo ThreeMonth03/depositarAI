@@ -143,17 +143,19 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
       --from-file=key="$HOME/my-key.txt"
     ```
 
-2. 在 `~/my-site.yaml` 中指定資料夾：
+2. 在 `~/my-site/site.yaml` 中指定資料夾：
 
     ```yaml
-    agents: {folder: /home/me/my-agents}
+    agents: {folder: agents}
     ```
+
+    請將 `agents` 資料夾放在 `site.yaml` 旁邊。你也可以指定絕對路徑。
 
 3. 重新執行 `install`。它會先執行與 `agents check` 相同的檢查，發現錯誤時不會變更任何內容：
 
     ```sh
     cd ~/depositarAI
-    python3 scripts/depositarai.py install ~/my-site.yaml
+    python3 scripts/depositarai.py install ~/my-site/site.yaml
     ```
 
 每次修改資料夾中的檔案後，請重新執行。若要移除代理，請刪除這一行再重新執行。

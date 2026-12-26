@@ -1,4 +1,4 @@
-"""Render both steps of an installation with deploy/k3s/my-site.yaml."""
+"""Render both steps of an installation with deploy/k3s/my-site/site.yaml."""
 
 import json
 import unittest
@@ -15,7 +15,7 @@ from tests.deployment.k3s.test_chart import (
 # The fixture has an address and inputs that this site doesn't have.
 START = (
     "-f",
-    str(DEPLOY / "k3s/my-site.yaml"),
+    str(DEPLOY / "k3s/my-site/site.yaml"),
     "--set-string",
     "inputs.entrySettings=,inputs.entryCredentials=,inputs.entryTLS=,"
     "inputs.entryMode=,entry.origin=",
