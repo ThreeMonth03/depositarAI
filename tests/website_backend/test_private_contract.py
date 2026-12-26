@@ -398,7 +398,10 @@ def test_replies_reach_the_frozen_reader(version):
 
 
 @pytest.mark.parametrize("group,count", [("formats_include", 21), ("all", 7)])
-def test_empty_search_offers_only_reach_contract_38(group, count):
+def test_empty_search_offers_only_reach_contract_38(group, count, monkeypatch):
+    monkeypatch.setattr(
+        "depositarai.api.conversation.app.CONVERSATION_CONTRACT_VERSION", 39
+    )
     reply = next(
         item
         for item in _replies()

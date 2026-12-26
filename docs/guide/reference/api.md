@@ -204,10 +204,15 @@ Look at `status` first:
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
 
 For `catalog_count`, show `message` and keep the state and current list. The
-count covers the whole catalog before pagination. A follow-up requires both
-the filters in force and the new ones. Each dataset counts once if its title
-or description contains any phrase listed in the answer. A full queue can give
-a plain search instead.
+count covers the whole catalog before pagination. “How many of these have
+CSV?” adds CSV to the current filters. A preferred place affects only the order.
+A question with its own topic, place and year starts from the whole catalog,
+as does “How many datasets are in the whole catalog?”
+
+For “water quality rivers”, all three words must occur across the title and
+description. The main translation can match on its own. Quotes make no
+difference, and regular singular and plural forms count alike. Each dataset
+counts once. A full queue can give a plain search instead.
 
 If `reason` is `earlier_search`, the question was about a dataset of an earlier search, and
 nothing was searched. Show `message`, and keep the current list. `plan.earlier_search` says
@@ -335,6 +340,12 @@ The reply has a `status`: `ok` with `sentences`, `none` if no sentence passed th
 [checks](results.md#what-is-checked), or `unavailable` with the HTTP status 503. Each
 sentence has `text` and `sources`, the places of its datasets in your list. The website server
 turns them into the numbers of the cards. In the example with A, B and C, source 3 is card 4.
+
+Send `X-Depositar-Turn-Contract: 38` to receive the optional `field` of a sentence
+with one source. For example, `"sources": [3], "field": "column"` points to a
+column name on card 4. The field can be `title`, `description`, `publisher`,
+`period`, `place`, `format`, `filename`, `column` or `excerpt`. The API leaves it
+out when the checks cannot name one field.
 
 ## Other addresses
 

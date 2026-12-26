@@ -84,6 +84,7 @@ from depositarai.transport.version import (
     OLDEST_VERSION,
     OVERVIEW_FIELDS_VERSION,
     PLACE_CHOICES_VERSION,
+    REMOVAL_OFFERS_VERSION,
     TURN_LOCALE_VERSION,
 )
 
@@ -132,7 +133,7 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
 def _downgrade_turn(data: dict[str, Any], version: int):
     search = data.get("search") or {}
     # Older readers only know the two short-list suggestions.
-    if version < CONVERSATION_CONTRACT_VERSION and not search.get("cards"):
+    if version < REMOVAL_OFFERS_VERSION and not search.get("cards"):
         search.pop("filter_suggestions", None)
     if version >= TURN_LOCALE_VERSION:
         return
