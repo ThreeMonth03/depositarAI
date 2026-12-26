@@ -57,7 +57,22 @@ _JOURNAL = {
         "(see docs/guide/operations/release.md#finish)."
     ),
 }
+# The other reasons, such as too little time, need nobody.
+FILE_REASONS = {
+    "files_reader_failed",
+    "files_reader_not_started",
+    "files_source_refused",
+    "files_step_failed",
+}
+_FILES = (
+    "The refresh worked, but it couldn't read the files of new datasets. If "
+    f"this stays for several nights, see {_PAGE}#files-of-new-datasets"
+)
 _NEXT_STEPS = {
+    **dict.fromkeys(FILE_REASONS, _FILES),
+    "refresh_unconfirmed_missing": (
+        "Check whether the source works. The refresh tries again next night."
+    ),
     **_JOURNAL,
     "k3s_refresh_slot_pending": (
         "Finish the interrupted refresh before trying again "
@@ -78,17 +93,6 @@ _NEXT_STEPS = {
     **dict.fromkeys(ACCEPTABLE, _ACCEPT),
     **dict.fromkeys(_NEEDS_NEW_INDEX, _BUILD),
 }
-# The other reasons, such as too little time, need nobody.
-FILE_REASONS = {
-    "files_reader_failed",
-    "files_reader_not_started",
-    "files_source_refused",
-    "files_step_failed",
-}
-_FILES = (
-    "The refresh worked, but it couldn't read the files of new datasets. If "
-    f"this stays for several nights, see {_PAGE}#files-of-new-datasets"
-)
 
 
 def next_step(result: Mapping[str, Any]):
@@ -100,14 +104,15 @@ def next_step(result: Mapping[str, Any]):
     code = result.get("error_code") or result.get("reason")
     if result.get("stage") == "commit" and code not in _JOURNAL:
         code = "k3s_refresh_slot_pending"
-    if code in _NEXT_STEPS:
-        return {"next_step": _NEXT_STEPS[code]}
     stopped_by = (result.get("files") or {}).get("stopped_by")
     if code is None and f"files_{stopped_by}" in FILE_REASONS:
         code = f"files_{stopped_by}"
+    if code not in _NEXT_STEPS:
+        return {}
+    advice = {"next_step": _NEXT_STEPS[code]}
     if code in FILE_REASONS:
-        return {"reason": code, "next_step": _FILES}
-    return {}
+        advice["reason"] = code
+    return advice
 
 
 def review(
