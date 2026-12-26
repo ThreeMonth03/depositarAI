@@ -320,9 +320,15 @@ class WebBoundary:
             return await reject(*_BODY_PROBLEMS[error.status])
         if scope["path"] not in self.routes:
             return await reject(404, "not_found")
+        # The catalog view pins its own JSON-LD to the bytes of this reply.
+        fixed = _RESPONSE_HEADERS
+        if scope["path"] == "/catalog":
+            fixed = tuple(
+                h for h in fixed if h[0] != b"content-security-policy"
+            )
         await self.app(
             scope,
             replay_body(body, receive),
-            with_headers(send, _RESPONSE_HEADERS),
+            with_headers(send, fixed),
         )
         return None

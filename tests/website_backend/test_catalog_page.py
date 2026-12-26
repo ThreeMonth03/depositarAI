@@ -1,0 +1,192 @@
+"""Follow the public links without a browser or a real catalog."""
+
+import asyncio
+import base64
+import gzip
+import hashlib
+import json
+import os
+import re
+from dataclasses import replace
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.robotparser import RobotFileParser
+
+from django.test import RequestFactory
+from rest_framework.request import Request
+
+from depositarai import site
+from depositarai.website_backend import app, catalog_page
+from tests.catalog.test_export import package, rows, write
+from tests.support.web_support import SETTINGS
+
+ROOT = Path(__file__).resolve().parents[2]
+NGINX = ROOT / "deploy/config/web-nginx"
+ARCHIVE = "/catalog.sqlite.gz"
+GUIDE = "/skills/ckan-catalog/SKILL.md"
+
+
+class Links(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.links = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.links.append(dict(attrs)["href"])
+
+
+def home(download):
+    """Apply the static nginx substitution to the actual entry document."""
+    config = (NGINX / "website-static.conf").read_text()
+    html = (ROOT / "web/index.html").read_text()
+    [marker] = re.findall(r"sub_filter '([^']+)' \$catalog_link;", config)
+    assert html.count(marker) == 1
+    [path, link] = re.search(
+        r"if \(-f (/download/[^)]+)\) \{\s*"
+        r"set \$catalog_link '([^']+)';",
+        config,
+    ).groups()
+    assert path == "/download" + ARCHIVE
+    assert 'set $catalog_link "";' in config
+    return html.replace(marker, link if download.is_file() else "")
+
+
+def request(settings, path):
+    view = app.catalog_view(settings)()
+    incoming = Request(RequestFactory().get(path))
+    return asyncio.run(view.get(incoming))
+
+
+def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
+    archive = tmp_path / ARCHIVE[1:]
+    database = write(
+        tmp_path,
+        package(
+            1,
+            resources=[
+                {"id": "a", "format": "CSV"},
+                {"id": "b", "format": "csv"},
+            ],
+        ),
+        package(2, resources=[{"id": "c", "format": "csv"}]),
+        package(3, resources=[{"id": "d", "format": "PDF"}]),
+    )
+    archive.write_bytes(gzip.compress(database.read_bytes()))
+    monkeypatch.setattr(catalog_page, "FILE", archive)
+    [page] = [url for url in Links(home(archive)).links if url]
+    assert page == "/catalog"
+    response = request(SETTINGS, page)
+    assert response.status_code == 200
+    html = response.content.decode()
+    links = Links(html).links
+    assert {ARCHIVE, GUIDE} <= set(links)
+    [query] = re.findall(r"<code>(SELECT .*?)</code>", html)
+    database.write_bytes(gzip.decompress(archive.read_bytes()))
+    assert rows(database, query) == [(2,)]
+    assert "2 個資料集" in html and "2 datasets" in html
+    archive.unlink()
+    assert page not in Links(home(archive)).links
+    assert request(SETTINGS, page).status_code == 404
+
+
+def test_disabled_even_with_a_leftover_file(tmp_path, monkeypatch):
+    archive = tmp_path / ARCHIVE[1:]
+    archive.touch()
+    monkeypatch.setattr(catalog_page, "FILE", archive)
+    settings = replace(
+        SETTINGS, features={"features": {"catalog_file": False}}
+    )
+    assert request(settings, "/catalog").status_code == 404
+
+
+def test_site_and_hash(tmp_path, monkeypatch):
+    archive = tmp_path / ARCHIVE[1:]
+    archive.write_bytes(b"data")
+    os.utime(archive, (0, 0))
+    monkeypatch.setattr(catalog_page, "FILE", archive)
+    source = replace(
+        site.SITE,
+        name={"zh": "河川", "en": 'Rivers </script> & "Co"'},
+        address="https://ckan.example.test/data",
+        title="Library",
+    )
+    monkeypatch.setattr(site, "SITE", source)
+    response = request(SETTINGS, "/catalog")
+    html = response.content.decode()
+    assert "河川" in html and "Rivers &lt;/script&gt;" in html
+    assert "depositar" not in html
+    assert "4 位元組 / bytes" in html
+    assert "1970-01-01" in html
+    [script] = re.findall(
+        r'<script type="application/ld\+json">(.*?)</script>', html, re.S
+    )
+    data = json.loads(script)
+    assert data["@type"] == "Dataset"
+    assert data["dateModified"] == "1970-01-01"
+    assert data["distribution"]["contentSize"] == "4 bytes"
+    assert data["isBasedOn"] == source.address
+    assert data["publisher"]["name"] == source.title
+    assert data["distribution"]["contentUrl"] == SETTINGS.origin + ARCHIVE
+    assert data["distribution"]["encodingFormat"] == "application/gzip"
+    raw = hashlib.sha256(script.encode()).digest()
+    digest = base64.b64encode(raw).decode()
+    policy = response.headers["content-security-policy"]
+    assert f"script-src 'sha256-{digest}'" in policy
+    assert "unsafe-inline" not in policy
+    for path in (NGINX / "http.conf", ROOT / "deploy/edge-tls/http.conf"):
+        config = path.read_text()
+        [pattern] = re.findall(r'"~(\^/catalog:.*?\$)"', config)
+        assert re.fullmatch(pattern, "/catalog:" + policy)[1] == digest
+        assert not re.fullmatch(pattern, "/:" + policy)
+        assert not re.fullmatch(
+            pattern, "/catalog:" + policy.replace(digest, "bad")
+        )
+        if path.parent == NGINX:
+            config = (NGINX / "website-server.conf").read_text()
+        assert "script-src $page_scripts;" in config
+
+
+def test_guide_is_shipped_and_guarded():
+    docker = ROOT / "deploy/docker/web-nginx"
+    assert "!" + GUIDE[1:] in (docker / "Dockerfile.dockerignore").read_text()
+    assert (
+        f"COPY {GUIDE[1:]} /app/web-dist{GUIDE}"
+        in (docker / "Dockerfile").read_text()
+    )
+    static = (NGINX / "website-static.conf").read_text()
+    block = static.split(f"location = {GUIDE} {{")[1].split("\n}")[0]
+    assert "if (!-f /download/catalog.sqlite.gz) { return 404; }" in block
+    assert "default_type text/markdown;" in block
+    assert (ROOT / GUIDE[1:]).is_file()
+    assert GUIDE in (ROOT / "web/src/help/facts.ts").read_text()
+
+
+def test_nginx_routes_the_page_through_the_website():
+    for name, prefix in (
+        ("website-private.conf", ""),
+        ("public-website.conf", "/_depositar_public/v1"),
+    ):
+        config = (NGINX / name).read_text()
+        assert "location = /catalog {" in config
+        assert f"proxy_pass http://website{prefix}/catalog;" in config
+    # The site name can contain the address used in the static HTML.
+    # Rewriting the JSON-LD would invalidate its hash.
+    assert "sub_filter" not in (NGINX / "website-server.conf").read_text()
+
+
+def test_robots_for_a_reader_and_crawlers():
+    rules = RobotFileParser()
+    rules.parse((ROOT / "web/public/robots.txt").read_text().splitlines())
+    for path in ("/catalog", GUIDE, ARCHIVE):
+        assert rules.can_fetch("ChatGPT-User", path)
+        bots = (
+            "GPTBot",
+            "ClaudeBot",
+            "CCBot",
+            "Google-Extended",
+            "Bytespider",
+        )
+        for bot in bots:
+            assert not rules.can_fetch(bot, path)

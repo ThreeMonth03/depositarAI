@@ -27,7 +27,13 @@ def nginx_headers():
     lines = re.findall(
         r'^add_header (\S+) "(.+)" always;$', NGINX.read_text(), re.M
     )
-    return [(name.lower().encode(), value.encode()) for name, value in lines]
+    return [
+        (
+            name.lower().encode(),
+            value.replace("$page_scripts", "'self'").encode(),
+        )
+        for name, value in lines
+    ]
 
 
 def with_headers(send, headers):

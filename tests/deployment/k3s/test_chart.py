@@ -547,6 +547,7 @@ CONTAINER_MOUNTS = {
             "public_edge_key",
             "session_redis_password",
         ),
+        "claim test-catalog-cache": {"/download": "download"},
         "config test-notice": {"/run/site-notice": None},
         "config monitoring-records": {"/run/monitoring": None},
     },

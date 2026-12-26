@@ -338,6 +338,12 @@ class PublicEntryTests(unittest.TestCase):
             ("public-robots", "/robots.txt", ["GET", "HEAD"]),
             ("public-security", "/.well-known/security.txt", ["GET", "HEAD"]),
             ("public-social-preview", "/social-preview.png", ["GET", "HEAD"]),
+            ("public-catalog-page", "/catalog", ["GET", "HEAD"]),
+            (
+                "public-catalog-guide",
+                "/skills/ckan-catalog/SKILL.md",
+                ["GET", "HEAD"],
+            ),
             ("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"]),
             ("public-health", "/healthz", ["GET"]),
             ("access", "/api/access", ["GET"]),

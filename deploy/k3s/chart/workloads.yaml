@@ -32,6 +32,7 @@ web:
       session_redis_password: /run/secrets/session_redis_password
     entryCredentials:
       edge-key: /run/secrets/public_edge_key
+    catalogDownload: {download: /download}
     notice: /run/site-notice
     monitoring: /run/monitoring
 conversation-api:

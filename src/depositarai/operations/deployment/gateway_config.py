@@ -325,6 +325,12 @@ def render_policy_routes(
     route("public-robots", "/robots.txt", ["GET", "HEAD"])
     route("public-security", "/.well-known/security.txt", ["GET", "HEAD"])
     route("public-social-preview", "/social-preview.png", ["GET", "HEAD"])
+    route("public-catalog-page", "/catalog", ["GET", "HEAD"])
+    route(
+        "public-catalog-guide",
+        "/skills/ckan-catalog/SKILL.md",
+        ["GET", "HEAD"],
+    )
     route("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"])
     route("public-health", "/healthz", ["GET"])
     route("access", "/api/access", ["GET"], api=True, authenticated=True)

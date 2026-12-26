@@ -64,5 +64,4 @@ export function wholeUnits(seconds: number) {
 }
 
 export const catalogAddress = "/catalog.sqlite.gz";
-export const skillAddress =
-  "https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md";
+export const skillAddress = "/skills/ckan-catalog/SKILL.md";

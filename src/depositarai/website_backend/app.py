@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager, nullcontext
 from functools import partial
 from typing import Any, ClassVar
 
-from django.http import HttpResponseBase
+from django.http import HttpResponse, HttpResponseBase
 from django.urls import path
 from pydantic import Field, TypeAdapter, ValidationError
 from rest_framework.exceptions import MethodNotAllowed
@@ -49,6 +49,7 @@ from depositarai.trace.limits import TraceLimits
 from depositarai.trace.worker import TraceSink
 
 from .boundary import WebBoundary, internal_error, problem
+from .catalog_page import catalog_page
 from .identity import (
     QUOTA_REFUND,
     EdgeIdentity,
@@ -502,6 +503,31 @@ OVERVIEW_WAITING = 4
 OVERVIEW_WAIT_SECONDS = 15
 
 
+def catalog_view(settings: WebSettings):
+    class CatalogView(APIView):
+        http_method_names: ClassVar[list[str]] = ["get", "head"]
+
+        async def get(self, request: Request):
+            if not settings.features.get("features", {}).get(
+                "catalog_file", True
+            ):
+                return HttpResponse(status=404)
+            page = catalog_page(
+                settings.native_public_origin or settings.origin
+            )
+            if page is None:
+                return HttpResponse(status=404)
+            html, policy = page
+            return HttpResponse(
+                html, headers={"Content-Security-Policy": policy}
+            )
+
+        async def head(self, request: Request):
+            return await self.get(request)
+
+    return CatalogView
+
+
 def _trace_policy_view(
     sessions: Sessions, trace: SearchTrace, settings: WebSettings
 ):
@@ -690,6 +716,7 @@ def create_app(
 
     routes = {
         path("healthz", HealthView.as_view()): "health",
+        path("catalog", catalog_view(settings).as_view()): "static",
         path("api/access", AccessView.as_view()): "session",
         path(
             "trace-policy.json",

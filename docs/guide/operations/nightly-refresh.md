@@ -356,9 +356,10 @@ paths in it are absolute:
 
 ## Offer the catalog as a file
 
-Visitors can download the whole catalog as `/catalog.sqlite.gz`, and search it with their own tools
-or with the skill in `skills/ckan-catalog`. To turn this on, name the claim of the cache once, in a
-[release](release.md). `CACHE_CLAIM` is the `cache_claim` of the settings:
+While the file is available, the home page links to `/catalog` even without JavaScript.
+There you find `/catalog.sqlite.gz`, its size, its modification date in UTC and the SQL guide.
+To turn this on, name the claim of the cache once, in a [release](release.md).
+`CACHE_CLAIM` is the `cache_claim` of the settings:
 
 ```sh
 make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
