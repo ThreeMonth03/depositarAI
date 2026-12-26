@@ -138,10 +138,10 @@ return claimed
 """
 
 _EXPIRY = """
-local function expires_at(key)
+local function expires_at(ttl)
     local now = redis.call('TIME')
     local ms = now[1] * 1000 + math.floor(now[2] / 1000)
-    return ms + redis.call('PTTL', key)
+    return ms + ttl
 end
 """
 
@@ -166,7 +166,7 @@ if ARGV[5] ~= '' then
 end
 redis.call('SET', KEYS[2], ARGV[2], 'PX', math.min(ttl, tonumber(ARGV[3])))
 -- A session created before generation tracking starts at generation zero.
-return {redis.call('GET', KEYS[3]) or '0', expires_at(KEYS[1])}
+return {redis.call('GET', KEYS[3]) or '0', expires_at(ttl)}
 """
 )
 
@@ -175,6 +175,7 @@ if ARGV[3] ~= '' and redis.call('GET', KEYS[2]) ~= ARGV[3] then
     return -1
 end
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call('PTTL', KEYS[1]) <= 0 then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
 if KEYS[3] then redis.call('DEL', KEYS[3], KEYS[4]) end
 return 1
@@ -200,11 +201,13 @@ redis.call('DEL', KEYS[1])
 _READ_TURN = (
     _EXPIRY
     + """
+local ttl = redis.call('PTTL', KEYS[1])
 return {
     redis.call('GET', KEYS[1]),
     redis.call('GET', KEYS[2]),
     redis.call('GET', KEYS[3]),
-    expires_at(KEYS[1])
+    expires_at(ttl),
+    ttl
 }
 """
 )
@@ -442,8 +445,8 @@ class RedisSessions(Sessions):
     async def _load(
         self, key: str, owner: str | None
     ) -> tuple[bytes, Session]:
-        raw = await self._call("GET", key)
-        return raw, self._owned(raw, owner)
+        raw, session, _, _ = await self._load_turn(key, owner)
+        return raw, session
 
     async def read(self, token: str, owner: str | None):
         return (await self._load_turn(self._key(token), owner))[1]
@@ -465,13 +468,19 @@ class RedisSessions(Sessions):
         return previous.decode("ascii") or None
 
     async def _load_turn(self, key: str, owner: str | None):
+        # Charge the round trip against the lifetime. Only the API cache
+        # needs the absolute Redis time.
+        started = self.clock()
         record = await self._script(
             _READ_TURN, [key, key + ":turn", key + ":attempts"]
         )
         if record is None:
             raise SessionError(503, "session_store_unavailable")
-        raw, claim, attempts, expiry = record
+        raw, claim, attempts, expiry, ttl = record
+        if ttl <= 0:
+            raise SessionError(410, "session_expired")
         session = self._owned(raw, owner)
+        session.expires = started + ttl / 1000
         session.expires_at_ms = expiry
         return raw, session, claim, attempts
 

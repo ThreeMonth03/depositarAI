@@ -458,7 +458,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
 
     async def script(self, script, keys, *args):
         if script == redis_sessions._READ_TURN:
-            return [self.raw, self.claim, None, 999999]
+            return [self.raw, self.claim, None, 999999, 60000]
         if script == redis_sessions._CLAIM:
             if self.claim:
                 return 2
@@ -573,6 +573,66 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reload_uses_the_memory_store_clock(self):
+        store = sessions.Sessions(clock=lambda: 100.0)
+        token, session = await store.open(None)
+        session.state = SearchState(topic="水質")
+        session.advance_turn()
+        session.remember_search()
+        store.clock = lambda: session.expires - 12.5
+        request = SimpleNamespace(
+            headers=httpx.Headers({"Authorization": "Bearer " + token}),
+            scope={"state": {"owner": None}},
+        )
+        with mock.patch("time.time", return_value=2_000_000_000):
+            response = await session_status(
+                request, store, SearchTrace(SETTINGS, None), Upstream()
+            )
+        self.assertEqual(12.5, response.data["resume"]["expires_in"])
+
+    async def test_reload_uses_redis_lifetime_across_clock_offsets(self):
+        path = Path(__file__).with_name("fixtures") / "previous_search.json"
+        saved = json.loads(path.read_text())
+        raw = json.dumps(saved["session"]).encode()
+        store = RedisSessions("fixture", "fixture", clock=lambda: 100.0)
+        self.addAsyncCleanup(store.close)
+        request = SimpleNamespace(
+            headers=httpx.Headers({"Authorization": "Bearer " + "a" * 43}),
+            scope={"state": {"owner": None}},
+        )
+        expiry = 1_800_000_000_000
+        record = [raw, None, None, expiry, 12345]
+        with mock.patch.object(store, "_script", return_value=record):
+            for offset in (-3600, 3600):
+                with (
+                    self.subTest(offset=offset),
+                    mock.patch(
+                        "time.time", return_value=expiry / 1000 + offset
+                    ),
+                ):
+                    response = await session_status(
+                        request, store, SearchTrace(SETTINGS, None), Upstream()
+                    )
+                    resume = response.data["resume"]
+                    self.assertAlmostEqual(12.345, resume["expires_in"])
+                    self.assertEqual(1, resume["searches"][0]["version"])
+                    session = await store.read("a" * 43, None)
+                    self.assertEqual(expiry, session.expires_at_ms)
+
+    async def test_nonpositive_redis_lifetime_ends_the_session(self):
+        store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(store.close)
+        raw = _encode(Session(0), shared=True)
+        for ttl in (-1, -2, 0):
+            with (
+                self.subTest(ttl=ttl),
+                mock.patch.object(
+                    store, "_script", return_value=[raw, None, None, 0, ttl]
+                ),
+                self.assertRaisesRegex(SessionError, "session_expired"),
+            ):
+                await store.read("a" * 43, None)
+
     async def test_open_search_and_pending_overview_survive_an_update(self):
         # Exercise the turn and _record_turn with the fixture Upstream.
         # Keep the Redis session and the actual compressed _save_snapshot
@@ -596,7 +656,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         upstream = Upstream()
         with (
             mock.patch.object(
-                store, "_script", return_value=[raw, None, None, 999999]
+                store, "_script", return_value=[raw, None, None, 999999, 60000]
             ),
             mock.patch.object(store, "_call", return_value=packed),
         ):
@@ -699,7 +759,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             mock.patch.object(
-                store, "_script", return_value=[raw, None, None, 999999]
+                store, "_script", return_value=[raw, None, None, 999999, 60000]
             ),
             mock.patch.object(
                 store,
@@ -1137,6 +1197,39 @@ class SharedSessionsFixture(unittest.IsolatedAsyncioTestCase):
 
 
 class SharedSessionsTests(SharedSessionsFixture):
+    async def test_reload_with_skewed_website_clock(self):
+        token = await self.start(self.a)
+        reply = await self.turn(self.a, token, 0)
+        self.assertEqual(200, reply.status_code)
+        expiry = self.upstream_a.score_sessions[0].expires_at_ms
+        for offset in (-3600, 3600):
+            with (
+                self.subTest(offset=offset),
+                mock.patch("time.time", return_value=expiry / 1000 + offset),
+            ):
+                response = await self.b.get(
+                    "/api/session", headers=self.bearer(token)
+                )
+                self.assertEqual(200, response.status_code)
+                resume = response.json()["resume"]
+                self.assertEqual(1, resume["version"])
+                self.assertGreater(resume["expires_in"], 0)
+                self.assertLessEqual(resume["expires_in"], self.store_b.ttl)
+                session = await self.store_b.read(token, None)
+                self.assertEqual(expiry, session.expires_at_ms)
+
+    async def test_record_without_expiry_cannot_resume_or_run(self):
+        token = await self.start(self.a)
+        self.assertEqual(200, (await self.turn(self.a, token, 0)).status_code)
+        key = self.store_a._key(token)
+        redis = self.store_a.redis
+        await redis.set(key, await redis.get(key))
+        self.assertEqual(-1, await redis.pttl(key))
+        response = await self.b.get("/api/session", headers=self.bearer(token))
+        self.problem(response, 410, "session_expired")
+        self.problem(await self.turn(self.b, token, 1), 410, "session_expired")
+        self.assertEqual([], self.upstream_b.calls)
+
     async def test_public_trace_allowance_is_atomic_across_releases(self):
         network = "2001:db8:ce00::/48"
         store = self.store_a
