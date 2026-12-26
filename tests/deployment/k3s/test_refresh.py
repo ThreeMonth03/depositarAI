@@ -2287,7 +2287,7 @@ class RefreshTests(RefreshFixture):
         )
 
     def test_bulk_failure_details_stay_in_the_private_run_report(self):
-        original = ShadowIndex.bulk
+        original = RecordingIndex.bulk
         failed = []
 
         def reject(index, payload):
@@ -2305,7 +2305,7 @@ class RefreshTests(RefreshFixture):
             return 200, {**response, "errors": True}
 
         self.set_window()
-        with patch.object(ShadowIndex, "bulk", reject):
+        with patch.object(RecordingIndex, "bulk", reject):
             code, result = self.run_cli("--record-scheduled-result")
         self.assertEqual((1, "failed"), (code, result["status"]))
         self.assertEqual("stage_candidate", result["stage"])
