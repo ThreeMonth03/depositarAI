@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
 
@@ -174,6 +175,43 @@ test("places answer feedback after the results when there is no overview", async
   await expect(
     panel.locator(".more-results ~ .answer-feedback"),
   ).toHaveAttribute("aria-label", "這次結果有幫助嗎？");
+});
+
+test("a missing dataset link uses the result's version and no question", async ({
+  page,
+}) => {
+  const data_version = "data-" + "b".repeat(24);
+  await fixture(page, (route) =>
+    reply(route, results({ cards: [], relevant_count: 0, data_version })),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...privateAccess,
+        trace_policy: {
+          available: false,
+          consent_version: "search-trace-v3",
+          retention_days: 3,
+          operator: {
+            name: "Library",
+            email: ["help", "example.test"].join("@"),
+          },
+        },
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await search(page, "private words & body=secret");
+  const link = page.locator(".results").getByRole("link", {
+    name: "Expected a particular dataset?",
+  });
+  await expect(link).toBeVisible();
+  const draft = new URL((await link.getAttribute("href"))!);
+  expect(draft.pathname).toBe(["help", "example.test"].join("@"));
+  expect(draft.searchParams.get("body")).toBe(
+    "Catalog version: " + data_version,
+  );
+  expect(draft.href).not.toContain("secret");
 });
 
 test("empty lists each accept their own vote", async ({ page }) => {

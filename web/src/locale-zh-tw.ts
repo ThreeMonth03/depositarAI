@@ -249,6 +249,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} 秒`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `這次的結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 無法確認 ${unknown} 筆`,
+  missingDataset: "你在找特定的資料集嗎？",
+  catalogVersion: (version: string) => `資料集目錄版本：${version}`,
   loadMoreResults: "載入更多結果",
   endOfList: "清單到這裡結束。",
   noConfirmedConditions: "沒有結果能確認符合條件",

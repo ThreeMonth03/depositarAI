@@ -8,6 +8,18 @@ import type { SearchMessage } from "./messages";
 
 type Search = NonNullable<TurnResult["search"]>;
 
+/** Only public catalog identity goes into the draft, never search text. */
+export function missingDatasetLink(search: Search, email?: string) {
+  if (search.cards.length && search.relevant_count !== 0) return undefined;
+  if (!email || !/^[\w.+-]+@[\w.-]+$/.test(email)) return undefined;
+  const version = search.data_version;
+  if (!version || !/^data-[0-9a-f]{24}$/.test(version)) return undefined;
+  const m = getMessages();
+  const subject = encodeURIComponent(m.missingDataset);
+  const body = encodeURIComponent(m.catalogVersion(version));
+  return `mailto:${email}?subject=${subject}&body=${body}`;
+}
+
 function filtersByArea(search: Search) {
   const place = search.applied_conditions?.place;
   return !!place && !isAreaPreference(place);

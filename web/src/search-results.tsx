@@ -26,7 +26,11 @@ import {
   serializeResultExport,
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
-import type { ResultSections, ResultView } from "./search/summary";
+import {
+  missingDatasetLink,
+  type ResultSections,
+  type ResultView,
+} from "./search/summary";
 import { mapCounts } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
 import { topicMatcher } from "./topic-match";
@@ -551,11 +555,22 @@ function ResultFilters({
 }
 
 function ResultFeedback({ overview }: { overview?: OverviewView }) {
-  if (overview?.state === "ready" || overview?.state === "loading") return null;
+  if (overview && overview.state !== "failed") return null;
   return <AnswerFeedback />;
 }
 
+function MissingDataset(props: { search: Search; email?: string }) {
+  const m = useMessages();
+  const link = missingDatasetLink(props.search, props.email);
+  return link ? (
+    <p className="result-context">
+      <a href={link}>{m.missingDataset}</a>
+    </p>
+  ) : null;
+}
+
 export function Results({
+  operatorEmail,
   report,
   exportSnapshot,
   canExportSnapshot,
@@ -568,6 +583,7 @@ export function Results({
   onRelax,
   disabled,
 }: {
+  operatorEmail?: string;
   report?: ReportInteraction;
   exportSnapshot?: ResultExportSnapshot | null;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
@@ -666,6 +682,7 @@ export function Results({
           conditionEditor={conditionEditor}
         />
       </ResultList>
+      <MissingDataset search={result.search} email={operatorEmail} />
     </div>
   );
 }

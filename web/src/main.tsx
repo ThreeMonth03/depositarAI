@@ -579,6 +579,7 @@ function SearchApp() {
   function transcript() {
     return (
       <Transcript
+        operatorEmail={accessInfo?.trace_policy?.operator?.email}
         turns={turns}
         setOpenResults={setOpenResults}
         versions={versions}

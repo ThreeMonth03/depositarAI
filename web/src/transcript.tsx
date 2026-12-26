@@ -276,6 +276,7 @@ function TurnBody({
 }
 
 type TranscriptProps = Actions & {
+  operatorEmail?: string;
   turns: ReturnType<typeof selectTurns>;
   setOpenResults: Dispatch<SetStateAction<Set<string>>>;
   versions: number[];
@@ -291,6 +292,7 @@ type TranscriptProps = Actions & {
 };
 
 export function Transcript({
+  operatorEmail,
   turns,
   setOpenResults,
   versions,
@@ -331,6 +333,7 @@ export function Transcript({
     const state = conditionTurn?.result?.state;
     return (
       <Results
+        operatorEmail={operatorEmail}
         view={view}
         report={source.reportInteraction}
         exportSnapshot={source.exportSnapshot ?? null}
@@ -389,6 +392,7 @@ export function Transcript({
       >
         {view && !view.replaced && (
           <Results
+            operatorEmail={operatorEmail}
             view={view}
             report={source.reportInteraction}
             anchor={source.id}

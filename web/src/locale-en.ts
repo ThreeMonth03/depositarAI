@@ -265,6 +265,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} not clear`,
+  missingDataset: "Expected a particular dataset?",
+  catalogVersion: (version: string) => `Catalog version: ${version}`,
   loadMoreResults: "Load more results",
   endOfList: "That’s the end of the list.",
   noConfirmedConditions: "No results could be confirmed against the filters",
