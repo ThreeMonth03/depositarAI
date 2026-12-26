@@ -111,10 +111,10 @@ def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
     digest = hashlib.sha256(listed.encode("ascii")).hexdigest()
     # A new release can change what the exporter publishes.
     revision = active["revision"]
-    made_from = f"{active['bundle_id']} {digest} {revision}\n".encode("ascii")
+    inputs = f"{active['bundle_id']} {digest} {revision} "
     if keep_current:
         files = target.exists() and record.exists()
-        if files and record.read_bytes() == made_from:
+        if files and record.read_bytes() == _receipt(inputs, target):
             return
         target.unlink(missing_ok=True)
     bundle = Path(active["bundle_path"])
@@ -131,8 +131,14 @@ def _write(config: Mapping[str, Any], fd: int, *, keep_current: bool):
         plain.unlink(missing_ok=True)
     # In this order, a crash never leaves a file with a wrong record.
     target.unlink(missing_ok=True)
-    record.write_bytes(made_from)
+    record.write_bytes(_receipt(inputs, part))
     part.replace(target)
+
+
+def _receipt(inputs: str, archive: Path):
+    with archive.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    return f"{inputs}{digest}\n".encode("ascii")
 
 
 def _check_reader(plain: Path, count: int):

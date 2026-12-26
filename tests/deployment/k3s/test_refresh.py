@@ -1,6 +1,7 @@
 """Offline cutover regressions for the daily k3s refresh."""
 
 import gzip
+import hashlib
 import json
 import sqlite3
 import subprocess
@@ -1584,6 +1585,21 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("refreshed", result["status"])
         self.assertFalse(refresh_export.offered(self.root).exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
+
+    def test_quiet_night_rebuilds_a_damaged_archive(self):
+        self.set_window()
+        self.run_cli()
+        path = refresh_export.offered(self.root)
+        expected = self.downloaded()
+        data = path.read_bytes()
+        path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        self.set_window(day=16)
+        self.assertEqual("unchanged", self.run_cli()[1]["status"])
+        self.assertEqual(expected, self.downloaded())
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertEqual(
+            digest, path.with_name("made-from").read_text().split()[-1]
+        )
 
     def test_quiet_night_keeps_the_download_until_the_revision_changes(self):
         self.set_window()
