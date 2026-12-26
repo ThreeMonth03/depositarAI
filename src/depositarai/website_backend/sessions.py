@@ -478,11 +478,9 @@ class Sessions:
 
     def get(self, token: str, owner: str | None = None):
         self.reap()
-        return self._active(token, owner)
+        return self._active(token, owner, self.clock())
 
-    def _active(self, token: str, owner: str | None, now: float | None = None):
-        if now is None:
-            now = self.clock()
+    def _active(self, token: str, owner: str | None, now: float):
         if (
             token not in self.items
             or self.items[token].owner != owner
