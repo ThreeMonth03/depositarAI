@@ -473,7 +473,9 @@ def _arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     actions = parser.add_subparsers(dest="command", required=True)
-    actions.add_parser(LIST, help="show withdrawn datasets and why they wait")
+    actions.add_parser(
+        LIST, help="list the withdrawn datasets and what they wait for"
+    )
     for command, old in OLD_ACTIONS.items():
         action = actions.add_parser(command, aliases=[old])
         action.set_defaults(command=command)

@@ -704,10 +704,10 @@ def main():
     parser.add_argument(
         "--check",
         action="store_true",
-        help="render both Helm steps without installing",
+        help="check the settings and say what they do, install nothing",
     )
     parser.add_argument(
-        "settings", type=Path, help="site.yaml or its folder with --check"
+        "settings", type=Path, help="site.yaml, with --check also its folder"
     )
     support = Support("install.settings")
     try:

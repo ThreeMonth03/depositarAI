@@ -248,12 +248,12 @@ cd ~/depositarAI
 python3 scripts/depositarai.py install --check ~/my-site
 ```
 
-Give the folder or its `site.yaml`. Helm must be on your path. The command reads your agent files
-and checks both steps locally. It needs no cluster, keys or model replies.
+Give the folder or its `site.yaml`. The command checks your settings and your agent files on this
+machine. It needs Helm on your path, but no cluster, no keys and no model.
 
-The command says in a few lines what the site will do: which catalog it searches, who can open
-it, which models get each question, and whether it updates the catalog by itself. Compare this
-with what you want. If a line surprises you, change the settings before you install.
+Then it says in a few lines what the site will do: which catalog it searches, who can open it, which
+models get each question, and whether it updates the catalog by itself. If a line surprises you,
+change the settings before you install.
 
 If it stops, correct the named settings and try again. [Messages and codes](messages.md)
 explains the errors. The installation repeats these checks before it changes the site.

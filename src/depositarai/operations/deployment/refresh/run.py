@@ -299,36 +299,38 @@ def main(argv: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(
         description="Refresh the catalog during the nightly window.",
         epilog=(
-            "Settings override SITE_NAMESPACE and DEPOSITAR_SITE. "
-            "The kubeconfig comes from the settings."
+            "The settings name the namespace, the CKAN site and the "
+            "kubeconfig. Environment variables don't change them."
         ),
     )
     parser.add_argument("config", type=Path, help="refresh-settings.json")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
-        "--rollback", action="store_true", help="undo an interrupted switch"
+        "--rollback",
+        action="store_true",
+        help="go back after an interrupted switch",
     )
     mode.add_argument(
         "--use-previous",
         action="store_true",
-        help="leave a bad catalog after a finished switch",
+        help="go back to the catalog before the last switch",
     )
     mode.add_argument(
         "--resume",
         action="store_true",
-        help="let the next refresh run after you fix the source",
+        help="let the next refresh run, after you have checked the source",
     )
     mode.add_argument(
         "--preflight",
         action="store_true",
-        help="check TLS, the live API and index without writing",
+        help="check the certificates, the API and the index, change nothing",
     )
     # Remove after 2027-03-31: older nightly units use --scheduled.
     mode.add_argument(
         "--record-scheduled-result",
         "--scheduled",
         action="store_true",
-        help="record the scheduled run for site and alarms",
+        help="also write down the result for site and the alarms",
     )
     args = parser.parse_args(argv)
     returning = args.use_previous or args.resume

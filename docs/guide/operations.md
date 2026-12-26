@@ -284,9 +284,9 @@ for the dataset yourself, and use the command if it is still there. The command 
 without the nightly refresh. Such a site has no hourly check, so there you take out every dataset
 yourself.
 
-If a dataset is public again, the hourly check brings it back once the current catalog has read it
-since withdrawal and any catalog you can return to has done the same or leaves it out.
-One that you took out yourself stays out until you bring it back.
+If a dataset is public again, it comes back by itself, but not at once. A catalog can still hold its
+old text, so it stays hidden until every catalog that the site could use has read it again. This can
+take several nights. One that you took out yourself stays out until you bring it back.
 
 ## An alarm came
 

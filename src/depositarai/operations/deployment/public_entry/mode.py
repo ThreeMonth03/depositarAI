@@ -184,8 +184,8 @@ def _apply(scope: tuple[str, str], values: Mapping[str, Any], action: str):
     print(
         {
             None: "Entry closed.",
-            "manual": "Wait for a click before summarizing.",
-            "automatic": "Automatic summaries restored.",
+            "manual": "Summaries only when a visitor asks for one.",
+            "automatic": "A summary for each search.",
             "normal": "Entry open. Normal quotas.",
             "tightened": "Entry open. Tightened quotas.",
         }[expected]
@@ -224,12 +224,12 @@ def main():
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "close      Close public entry.\n"
-            "open       Reopen with the previous quotas.\n"
-            "limit      Tighten quotas.\n"
-            "normal     Restore normal quotas.\n"
-            "manual     Wait for a click before summarizing.\n"
-            "automatic  Request summaries automatically.\n\n"
+            "close      Close the public entry.\n"
+            "open       Open it again, with the quotas from before.\n"
+            "limit      Use the smaller quotas (tightened_quotas).\n"
+            "normal     Go back to the normal quotas.\n"
+            "manual     Write a summary only when a visitor asks for it.\n"
+            "automatic  Write a summary for each search.\n\n"
             "Set SITE_NAMESPACE and HELM_RELEASE. Kubectl uses KUBECONFIG.\n"
             "Set REFRESH_ROOT if the release has no storage.folder."
         ),

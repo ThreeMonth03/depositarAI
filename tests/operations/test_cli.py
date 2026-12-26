@@ -135,19 +135,19 @@ class CLIStartupTests(unittest.TestCase):
                 "k3s-refresh",
                 (
                     "interrupted",
-                    "finished",
+                    "last switch",
                     "source",
                     "next refresh",
                     "preflight",
                     "scheduled",
-                    "SITE_NAMESPACE",
-                    "DEPOSITAR_SITE",
+                    "namespace",
+                    "CKAN site",
                 ),
             ),
             (
                 "entry",
                 (
-                    "click",
+                    "asks for it",
                     "quotas",
                     "KUBECONFIG",
                     "HELM_RELEASE",
@@ -158,7 +158,7 @@ class CLIStartupTests(unittest.TestCase):
             (
                 "install",
                 (
-                    "Helm",
+                    "install nothing",
                     "KUBECONFIG",
                     "SITE_NAMESPACE",
                     "HELM_RELEASE",

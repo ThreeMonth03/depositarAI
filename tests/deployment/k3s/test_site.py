@@ -11,6 +11,7 @@ import yaml
 
 from depositarai import eligibility
 from depositarai.operations import cli
+from depositarai.operations.deployment import site as site_report
 from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.refresh import (
     inspection,
@@ -651,7 +652,8 @@ def test_summary_mode_uses_the_entry_read(
     assert cli.main(["site"]) == 0
     out = capsys.readouterr().out
     assert SECRET not in out and site.switch_reads == 2
-    assert (expected or "unknown") in out.split("Summary: ")[1].splitlines()[0]
+    line = out.split("Summary: ")[1].splitlines()[0]
+    assert line.endswith(site_report.SUMMARY_MODES[expected or "unknown"])
 
 
 def test_private_site_reads_summary_mode_too(site, capsys):

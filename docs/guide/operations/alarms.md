@@ -25,7 +25,7 @@ Healthchecks gets all four results and a sign of life from Grafana.
 
 ### depositar-office-vm
 
-This check opens the site through the machine in front. The name says `vm`, but any machine will do.
+This check opens the site through the machine in front. Its name says `vm`, but the machine doesn't have to be virtual.
 
 **What it means.** The machine in front couldn't open the health page, the home page, or a script or
 style on it. It takes the same way as a visitor.

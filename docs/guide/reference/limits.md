@@ -34,9 +34,10 @@ flowchart TB
    subject check started, the page offers a button right away. Otherwise it offers
    the button after the last retry.
 
-Two places cover the check and the search together. Only one is open to the public.
-One first question from another network can wait up to two seconds for it.
-If the wait runs out, the API returns uncharged `busy`. The subject model keeps its own limit.
+Two places cover the check and the search together, and only one of them is open to the public
+entry. While it is taken, one more first question, from another network, waits up to two seconds for
+it. After that, the reply is `busy`, and the question doesn't count. The subject model keeps its own
+limit.
 
 If you already have a topic or are browsing the catalog, the API skips step 3.
 Only the answer model can tell a new topic from a follow-up. The same rule covers a

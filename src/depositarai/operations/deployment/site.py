@@ -22,6 +22,11 @@ from .release import commands, settings, start, verify
 ERRORS = inspection.ERRORS
 COMMAND = inspection.COMMAND
 CLUSTER_HINT = f"sudo env KUBECONFIG={start.KUBECONFIG} {COMMAND}"
+SUMMARY_MODES = {
+    "manual": ", when a visitor asks for one",
+    "automatic": ", for each search",
+    "unknown": ", mode unknown",
+}
 
 
 def _read(tool: str, scope: Sequence[str], action: str, *args: str) -> Any:
@@ -314,8 +319,10 @@ def show_health(
     }
     print(f"Site: {step or state[health.get('website')]}", file=stream)
     print(f"Search: {_search(health)}", file=stream)
-    mode = f"  Mode {summary_mode}" if summary_mode else ""
-    print(f"Summary: {_summary(health)}{mode}", file=stream)
+    line = _summary(health)
+    if line.startswith("on "):
+        line += SUMMARY_MODES.get(summary_mode, "")
+    print(f"Summary: {line}", file=stream)
 
 
 def installed(scope: Sequence[str]):
@@ -490,7 +497,7 @@ def _show(report: Mapping[str, Any]):
     if listed := report.get("withdrawals"):
         print(
             f"Withdrawn {listed['count']}  "
-            f"waiting_for_refresh {listed['waiting_for_refresh']}"
+            f"Public again {listed['waiting_for_refresh']}"
         )
         if listed.get("message"):
             print(listed["message"])

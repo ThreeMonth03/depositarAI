@@ -107,16 +107,19 @@ question are judged one by one.
    --compare new.json`. For `--compare`, exit 0 means a win or tie, 1 means a loss or
    an inconclusive result, and 2 means invalid input. Read `verdict` for the outcome.
 
-Both versions can get 72 of 80 first cards right even if five questions improve and five get worse.
-In `first_card`, `gains` and `losses` list the case and turn where only the candidate or only the
-baseline got the first card right. The totals cover questions with a known relevant dataset and
-two judged first cards, including `unchanged` pairs where both hit or both missed. Empty lists go
-under `missing_baseline` or `missing_candidate`, and unjudged or undecided first cards under
-`unknown`. If the captures differ from the plan, `question_set_mismatch` lists missing or changed
-questions and stops the comparison.
+Two versions can both get 72 of 80 first cards right and still differ: five questions got better, and
+five got worse. So `first_card` compares them question by question:
 
-For independent questions, the exact sign test gives `p_value`, the chance of a split at least this
-uneven among the changes if gains and losses are equally likely.
+- `gains` lists the questions with a right first card only in the candidate, `losses` those with one
+  only in the baseline. `unchanged` counts the others.
+- `missing_baseline` and `missing_candidate` list the questions without any result, and `unknown`
+  those where nobody has decided whether the first card is right. They don't count. Neither do
+  questions without a known relevant dataset.
+- `p_value` says how often chance alone would split the changes at least this unevenly, if a gain
+  and a loss were equally likely. It is only right if the questions don't depend on each other.
+
+If a capture doesn't have the questions of the plan, the comparison stops, and
+`question_set_mismatch` lists what is missing or different.
 
 Each version, `baseline` and `candidate`, also gets these numbers under `strong_matches`:
 

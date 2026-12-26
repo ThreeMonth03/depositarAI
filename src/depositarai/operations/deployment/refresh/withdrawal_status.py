@@ -47,9 +47,9 @@ def report(waiting: Set[str]):
     result: dict[str, int | str] = {"waiting_for_refresh": len(waiting)}
     if waiting:
         result["message"] = (
-            "Public again, but a catalog may still have old text. "
-            "The hourly check restores each dataset once the current "
-            "catalog has read it since withdrawal and any catalog you "
-            "can return to has done the same or leaves it out."
+            "Public again, but still hidden: a catalog can hold the old "
+            "text. A dataset comes back when the catalog in use has read it "
+            "again, and the one that you could go back to has too, or "
+            "doesn't contain it."
         )
     return result
