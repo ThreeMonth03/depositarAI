@@ -79,7 +79,8 @@ version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
 1. [Take the site lease and show the maintenance page](release.md#show-the-maintenance-page).
    Without a machine in front, [stop the way in](../operations.md#on-a-site-from-install)
    instead of showing the page.
-2. Stop both timers, because an older version could bring back a catalog that you have rejected:
+2. Stop both timers, because an older version could bring back a catalog that you have rejected.
+   A site with `refresh: {enabled: false}` has no timers, so skip this step there.
 
     ```sh
     systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer

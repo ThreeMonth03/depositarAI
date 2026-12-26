@@ -3,6 +3,10 @@
 set -euo pipefail
 # The hosted test sets these before calling the functions.
 declare SITE_NAMESPACE REFRESH_ROOT
+nano() { # What a person changes in the settings of the version before
+  echo 'refresh: {enabled: false}' >> "$1"
+}
+
 go_back() { # The version before runs on the same data, and then the new one again.
   local before
   names
@@ -12,7 +16,9 @@ go_back() { # The version before runs on the same data, and then the new one aga
   git -C "$HOME/depositarAI" switch --quiet --detach "$before"
   follow 'Keep what runs now' update-the-site.md
   settings origin/main
-  follow 'Go back to the version before' update-the-site.md
+  # This site has no timers to stop, so the first commands are not for it.
+  follow 'Go back to the version before' update-the-site.md 2
+  follow 'Go back to the version before' update-the-site.md 3
   runs "$before"
   search 路燈 before
   follow 'Get a new version' update-the-site.md
