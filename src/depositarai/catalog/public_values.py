@@ -37,13 +37,17 @@ def _without_contacts(value: str, email: str, phone: str):
     return _PHONE.sub(phone, _EMAIL.sub(email, value))
 
 
-def citation_text(value: str):
+def citation_text(value: str, *, version: bool = False):
     """Omit contact details without crediting the export's redaction labels."""
+    # A numbered edition can look like a phone number. Only accept the
+    # entire edition code here, never the same pattern in a person’s name.
+    if version and re.fullmatch(r"[0-9]{2}-[0-9]{4}-[0-9]{3}", value):
+        return value
     clean = _without_contacts(value, "", "").strip()
     if "@" in clean or "...[truncated]" in clean:
         return ""
     if clean != value:
-        return clean.strip(" ,;:()<>[]")
+        return clean.strip(" ,;:")
     return clean
 
 

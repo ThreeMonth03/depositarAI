@@ -35,7 +35,7 @@ def _citation(row: VerifiedRow):
         fields["author"] = name
     version = row.source.get("version")
     if type(version) in (str, int):
-        text = citation_text(_clean_unicode(str(version), {}))
+        text = citation_text(_clean_unicode(str(version), {}), version=True)
         if text and len(text) <= STRING_LIMITS["list_item"]:
             fields["version"] = text
     dois = [value for value, kind in row.identifiers if kind == "doi"]
