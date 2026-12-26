@@ -557,7 +557,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const { recovery, message } = classifySearchError(
       err,
       access.info,
-      messages.some((item) => item.result?.search || item.savedSearch),
+      messages.some((item) => item.result?.search?.cards.length),
     );
     const action = offerRecovery(attempt, err, recovery);
     const declined = !current && isRecordingDeclined(err);

@@ -266,6 +266,25 @@ test("a dropped list keeps its notice without the restore button", async ({
   await expect(action(page, 1)).toHaveCount(0);
 });
 
+test("a failed question after reload does not announce missing cards", async ({
+  page,
+}) => {
+  await earlier(page);
+  await page.reload();
+  await expect(action(page, 2)).toBeVisible();
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { code: "upstream_unavailable" } },
+    }),
+  );
+  await search(page, "Only CSV");
+  await expect(page.locator(".state-notice")).toContainText(
+    "We couldn’t complete your search.",
+  );
+  await expect(page.locator(".result-card")).toHaveCount(0);
+});
+
 test("reload uses the server’s searches and a reset clears them", async ({
   page,
 }) => {
@@ -474,6 +493,9 @@ test("two tabs recover the current version without resending a turn", async ({
   await expect(advance(other)).toBeEnabled();
   await expect(action(other, 2)).toBeVisible();
   await expect(advance(other)).toHaveValue("Only CSV");
+  await expect(other.locator(".state-notice")).toHaveText(
+    "Your search has been updated.",
+  );
   expect(turns).toEqual([2]);
   await advance(other).press("Enter");
   await expect(other.locator(".result-card").first()).toBeVisible();

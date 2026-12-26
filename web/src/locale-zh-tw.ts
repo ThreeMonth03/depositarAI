@@ -485,7 +485,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   retryReload: "再試一次",
   startNewSearch: "開始新搜尋",
   searchChanged: "這次搜尋已變更。請再試一次，載入最新版本。",
-  searchUpdated: "你現在看到的是這次搜尋的最新版本。",
+  searchUpdated: "你的搜尋已更新。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory:
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
