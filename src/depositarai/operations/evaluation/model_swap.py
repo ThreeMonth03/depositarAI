@@ -17,7 +17,7 @@ from datetime import date
 from decimal import Decimal
 from itertools import zip_longest
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import AfterValidator, Field, ValidationError
 
@@ -60,10 +60,12 @@ class Ranking(StrictModel):
 
     def complete(self, requests: list[str]):
         try:
-            count = sum(
-                len(strict_json(body.encode())["passages"])
-                for body in requests
-            )
+            count = 0
+            for body in requests:
+                passages = strict_json(body.encode())["passages"]
+                if not isinstance(passages, list):
+                    return False
+                count += len(cast(list[object], passages))
         except (ValueError, KeyError, TypeError, RecursionError):
             return False
         return (
@@ -228,6 +230,14 @@ def _compare_case(cases: Sequence[Case], index: int) -> dict[str, Any]:
     if old.answer() != repeat.answer():
         return {**row, "mark": "old_differs"}
     if old.ranking:
+        for number, candidate in enumerate(new, 3):
+            if candidate.decision != old.decision:
+                return {
+                    **row,
+                    "mark": "new_differs",
+                    "run": number,
+                    "decision_changed": True,
+                }
         rankings = [case.ranking for case in new if case.ranking is not None]
         if all(rank == old.ranking for rank in rankings):
             return {**row, "mark": "same"}

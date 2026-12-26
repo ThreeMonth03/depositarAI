@@ -412,12 +412,37 @@ all of them end, and the page offers a new search.
 
 ## When the image of a model changes
 
-Release it without other changes, and keep some of its answers from before. Ask the model itself
-through `kubectl port-forward`, because the site doesn't show its answers. For a language model, use
-temperature 0 and a fixed seed. After the release, ask the same again.
+Release the image on its own. For the answer model or reranker, record the same invented cases
+twice on the old image and twice on the new one. Use a fresh model process and a new private file
+for each start. Keep the weights, requests, case order and settings fixed. Avoid cached replies.
 
-**Look:** are the texts identical, and does the reranker give the same order? Its scores may differ
-by 0.001, and the numbers of a vector by 0.00001. If not, [go back](#go-back).
+For the pinned answer model, forward the port to the model and set `SEARCH_API_ANSWER_ADDRESS`
+to it. Run this once per start, with the full image digest (64 hex digits), a unique start ID
+and one of `old1.jsonl`, `old2.jsonl`, `new1.jsonl` and `new2.jsonl`:
+
+```sh
+PYTHONPATH=src python3 -m depositarai.operations.evaluation.planner_trials \
+  --image-digest "$digest" --start-id "$start" "$file"
+```
+
+For the reranker, record the exact request bodies and replies from the same ranking trials on
+each start. Use the [record format](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/evaluation/model_swap.py).
+Write one JSON object per line. Start with `image_digest`, `model_digest`, `start_id` and
+`request_count` (all requests in the file). For each case give `case_id`, `case_digest` (SHA-256
+of the same case input), `requests` (the bodies as strings, each with a list of `passages`) and
+the actual `decision`. In `ranking`, map each dataset ID to its score in `scores`, give all IDs
+in descending score order in `order`, and the IDs shown to the visitor in order in `shown`.
+
+```sh
+PYTHONPATH=src python3 -m depositarai.operations.evaluation.model_swap \
+  old1.jsonl old2.jsonl new1.jsonl new2.jsonl
+```
+
+**0** means continue. Both old runs must agree exactly. On each new run, the text and decisions
+must agree, and the reranker must keep the shown order and the same datasets above the relevance
+cutoff. Scores may differ by at most 0.001. **1** means [go back](#go-back) because a result
+changed or was incomplete. **2** means the recordings can't be compared. Fix the inputs and
+record again before continuing. Keep the files private.
 
 ### After a change of the embedding image
 
@@ -425,7 +450,7 @@ The search compares the vectors of a question with those of the index. Both must
 program. So the file `compared-embedding-digest` in the refresh root names the image that made the
 vectors of the index. If another image runs, [Finish](#finish) refuses to turn on the timer.
 
-Compute the vectors of the same texts before and after the release, and compare them. Write the
+Compute the vectors of the same texts before and after the release. Each number may differ by at most 0.00001. Write the
 result and the full digests of both images into this new file:
 
 ```sh

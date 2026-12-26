@@ -208,3 +208,17 @@ def test_incomplete_reranker_coverage_is_a_failure(tmp_path):
     assert model_swap.compare(paths)[0]["mark"] == "failed"
     paths = files(tmp_path, [[base, base, base, short]])
     assert model_swap.compare(paths)[0]["mark"] == "failed"
+
+
+def test_a_ranking_decision_must_agree_on_the_fourth_start(tmp_path):
+    base = rank("one", {"a": 1, "b": 0}, ["a"])
+    changed = {**base, "decision": {"include": False}}
+    paths = files(tmp_path, [[base, base, base, changed]])
+    assert model_swap.main(list(map(str, paths))) == 1
+
+
+def test_passages_must_be_a_list(tmp_path):
+    base = rank("one", {"a": 1, "b": 0}, ["a"])
+    base["requests"] = ['{"passages":"ab"}']
+    paths = files(tmp_path, [[base] * 4])
+    assert model_swap.compare(paths)[0]["mark"] == "failed"
