@@ -541,6 +541,18 @@ def test_install_keeps_the_previous_chart_label(machine, file):
     assert machine.releases[-1][1]["nameOverride"] == "depositarai-shadow"
 
 
+@pytest.mark.parametrize("label", ['""', "depositarai-shadow"])
+def test_site_file_cannot_override_the_installed_selector(
+    machine, file, label
+):
+    installed(file)
+    machine.values["nameOverride"] = "depositarai-shadow"
+    file.write_text(file.read_text() + f"\nnameOverride: {label}\n")
+    machine.changes.clear()
+    machine.releases.clear()
+    assert "nameOverride: the commands set this" in refused(file, machine)
+
+
 def test_reinstall_after_uninstall(machine, folder, file):
     installed(file)
     machine.helm.clear()

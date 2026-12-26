@@ -353,15 +353,12 @@ def _prepare(
         refresh = installed.get("refresh", {})
         first = refresh.get("firstSlot") or "seed"
     made = _made(values, names, services, nodes[0]["metadata"]["name"], first)
-    made["nameOverride"] = values["nameOverride"]
-    if installed:
-        # The old chart had no override. Its selectors are immutable.
-        label = installed.get("nameOverride", "depositarai-shadow")
-        _require(
-            values["nameOverride"] in ("", label),
-            "nameOverride must keep the name on the running Pods",
-        )
-        made["nameOverride"] = label
+    # The old chart had no override. Its selectors are immutable.
+    made["nameOverride"] = (
+        installed.get("nameOverride", "depositarai-shadow")
+        if installed
+        else ""
+    )
     restart = bool(last) and (
         not installed or _replace_programs(folder, has_refresh_journal)
     )

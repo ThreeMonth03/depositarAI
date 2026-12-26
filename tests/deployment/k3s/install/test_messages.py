@@ -32,6 +32,7 @@ NOT_ALONE = {
 }
 # What Helm, Kubernetes, Python and the functions for many programs say
 OTHERS = {
+    "nameOverride: the commands set this. Delete it from your settings.",
     "values don't meet the specifications of the schema",
     "site file: …",
     "the Secret … has no …",

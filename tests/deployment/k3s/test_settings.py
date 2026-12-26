@@ -958,6 +958,15 @@ def test_release_refuses_unknown_names_before_merging(tmp_path, capsys):
     assert "moddels" in err and "tittle" in err
 
 
+def test_release_cannot_override_the_selector(tmp_path):
+    given = tmp_path / "site.yaml"
+    given.write_text("nameOverride: depositarai-shadow")
+    with pytest.raises(
+        ValueError, match="nameOverride: the commands set this"
+    ):
+        settings.site_overrides("site", ["-f", given], install=False)
+
+
 def test_release_checks_only_the_site_before_merging(tmp_path):
     given = tmp_path / "site.yaml"
     options = ("--check-site", "site", "-f", str(given))
