@@ -581,6 +581,32 @@ async function loseReply(route: Route) {
 
 const attemptOf = (exchange: string) => exchange.split(" ")[1];
 
+test("a failed lookup keeps the original gateway reference", async () => {
+  const original = globalThis.fetch;
+  const id = "0123456789abcdef".repeat(2);
+  globalThis.fetch = async (_url, options) =>
+    options?.method === "POST"
+      ? new Response(null, { status: 504, headers: { "X-Request-ID": id } })
+      : Response.json({ status: "failed" });
+  try {
+    const result = await sendTurn(
+      {
+        query: "climate",
+        version: 0,
+        timezone: "UTC",
+        top_k: 10,
+        attempt: "a".repeat(32),
+      },
+      "session",
+      () => true,
+      () => {},
+    );
+    expect(result).toMatchObject({ uncommitted: true, requestId: id });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("a guest looks up a lost reply without resending", async () => {
   const original = globalThis.fetch;
   const calls: RequestInit[] = [];

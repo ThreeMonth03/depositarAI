@@ -65,6 +65,7 @@ export type TurnSubmission = (
 type TurnResponse = { reply: unknown; summaryOnRequest?: boolean };
 type UncommittedTurn = {
   uncommitted: true;
+  requestId?: string;
   neverAdmitted?: boolean;
   recoveryAttempt?: string;
   trace?: TraceStatus;
@@ -209,6 +210,12 @@ async function readReconciliation(
     };
   }
   const turn = await readTurn(response);
+  if (
+    isRecord(turn.reply) &&
+    turn.reply.status === "failed" &&
+    Object.keys(turn.reply).length === 1
+  )
+    return { uncommitted: true };
   if (isPublicSessionStatus(turn.reply) && turn.reply.status === "failed")
     return { uncommitted: true, trace: turn.reply.trace ?? undefined };
   if (isPublicCommittedTurn(turn.reply)) {
@@ -336,7 +343,7 @@ async function retryInterruptedTurn(
 
     let checked: TurnReconciliation;
     try {
-      checked = await reconcile(TURN_LOOKUP_TIMEOUT_MS);
+      checked = await reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure);
     } catch (error) {
       failure = error;
       if (busyRetryAfter(error) !== null) pending = true;
@@ -389,7 +396,7 @@ async function retryInterruptedTurn(
       reconcile,
       isCurrent,
       onWait,
-      undefined,
+      turnFailure,
       pending,
       signal,
     );
@@ -510,7 +517,10 @@ export async function sendTurn(
           : [attempt, ...prior],
       ),
     ];
-    return lookup(timeoutMs, candidates);
+    const checked = await lookup(timeoutMs, candidates);
+    if ("uncommitted" in checked && turnFailure instanceof ApiError)
+      return { ...checked, requestId: turnFailure.requestId };
+    return checked;
   };
   try {
     let first = true;

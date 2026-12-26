@@ -107,13 +107,20 @@ export function classifySearchError(
   hasResults = false,
 ): SearchErrorPolicy {
   const policy = searchPolicy(error, access, hasResults);
-  const code = error instanceof ApiError && error.requestId?.slice(0, 12);
-  if (!code) return policy;
+  if (!(error instanceof ApiError) || !error.requestId) return policy;
   return {
     ...policy,
-    message: (m, locale) =>
-      localize(policy.message, m, locale) + m.requestReference(code),
+    message: withReference(policy.message, error.requestId),
   };
+}
+
+export function withReference(
+  message: LocalizedText,
+  requestId?: string,
+): LocalizedText {
+  if (!requestId) return message;
+  const code = requestId.slice(0, 12);
+  return (m, locale) => localize(message, m, locale) + m.requestReference(code);
 }
 
 function searchPolicy(

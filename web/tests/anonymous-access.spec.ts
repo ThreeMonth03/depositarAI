@@ -86,6 +86,27 @@ for (const [code, retryAfter, message] of [
     expect(turns).toBe(1);
   });
 
+test("a failed search lookup shows the gateway reference", async ({ page }) => {
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/api/access"))
+      return route.fulfill({ json: anonymousAccess });
+    if (request.url().endsWith("/api/turn"))
+      return route.fulfill({
+        status: 504,
+        headers: { "X-Request-ID": "0123456789abcdef".repeat(2) },
+      });
+    return route.fulfill({
+      json: request.method() === "GET" ? { status: "failed" } : session,
+    });
+  });
+  await page.goto("/");
+  await submit(page);
+  await expect(page.locator(".state-notice")).toContainText(
+    "參考編號 0123456789ab",
+  );
+});
+
 test("the alert identifies the failed turn, not the open session", async ({
   page,
 }) => {
