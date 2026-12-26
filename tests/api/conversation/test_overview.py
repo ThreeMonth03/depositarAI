@@ -137,6 +137,21 @@ class ComposedSentenceTests(unittest.TestCase):
                     text(words, words.isascii(), title=title, description=""),
                 )
 
+    def test_places_in_the_model_input_files_support_a_summary(self):
+        files = (
+            dict(name="表", format="CSV", columns=["臺南市雨量"], excerpt=""),
+            dict(name="文", format="PDF", columns=[], excerpt="新竹市雨量"),
+        )
+        record = dataset_input(
+            1,
+            document(IDS[0], resource_context=files),
+            conditions(None, None),
+        )
+        for words in ("收錄臺南市雨量", "收錄新竹市雨量"):
+            with self.subTest(words=words):
+                [item] = shown(draft(1, words), datasets=[record])
+                self.assertIn(words, item["text"])
+
     def test_bare_town_stems_can_be_ordinary_words(self):
         for words in (
             "記錄稻田中的青蛙種類",

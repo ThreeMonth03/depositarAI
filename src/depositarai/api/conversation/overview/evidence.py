@@ -169,12 +169,15 @@ def _is_location(text: str, place: _Place, *, record: bool) -> bool:
 def _place_fields(record: Mapping[str, Any]) -> Iterable[str]:
     if isinstance(record, SummaryRecord):
         yield from record.place_fields
-        return
-    for key in ("title", "description", "organization"):
-        yield record.get(key, "")
-    yield from record.get("tags", ())
+    else:
+        for key in ("title", "description", "organization"):
+            yield record.get(key, "")
+        yield from record.get("tags", ())
     for resource in record.get("resources", ()):
-        yield resource.get("name", "")
+        if not isinstance(record, SummaryRecord):
+            yield resource.get("name", "")
+        yield from resource.get("columns", ())
+        yield resource.get("excerpt", "")
 
 
 def _covers(claim: _Place, source: _Place) -> bool:
