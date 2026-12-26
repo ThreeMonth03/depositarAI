@@ -228,7 +228,7 @@ def pin_first(
     exact_ids: Collection[str] | None,
 ):
     """Promote a single match or reserve verified IDs at their own scores."""
-    if result["rerank_status"] != "applied" or not rows:
+    if not rows:
         return set()
     # Only the verified lookup path can reserve several places. An ID
     # mentioned in passing must not promote a weak result.
@@ -239,6 +239,8 @@ def pin_first(
             if row["dataset_id"] in exact_ids
             and _verified_conditions(result, row["dataset_id"])
         }
+    if result["rerank_status"] != "applied" and not exact_ids:
+        return set()
     literal = _literal(literal_query) if literal_query else None
     pinned = _exact_pin(
         rows, literal or _literal(request.query), exact_ids, result

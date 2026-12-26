@@ -4,7 +4,7 @@ import hashlib
 import json
 import unittest
 
-from depositarai.api.shared.identifiers import PublicKey
+from depositarai.api.shared.identifiers import PublicKey, verified_public_keys
 from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
@@ -183,6 +183,31 @@ class ScopeAdapterTests(unittest.TestCase):
                 OllamaScopeClassifier(transport=transport).assess(
                     "Find this catalog slug", public_keys=(key,)
                 )
+
+    def test_one_doi_lookup_keeps_both_catalog_readings(self):
+        query = "Find (10.5555/river) and 10.5555/other"
+        keys = verified_public_keys(
+            {
+                "10.5555/river": ("one", "doi"),
+                "10.5555/river)": ("two", "doi"),
+                "10.5555/other": ("three", "doi"),
+            },
+            query,
+            (),
+        )
+        for number in (1, 2):
+            transport = FakeTransport(
+                tags(SCOPE_MODEL, SCOPE_MODEL_DIGEST),
+                chat(
+                    SCOPE_MODEL,
+                    json.dumps(
+                        {"decision": "search", "public_lookup": [number]}
+                    ),
+                ),
+            )
+            classifier = OllamaScopeClassifier(transport=transport)
+            verdict = classifier.assess(query, public_keys=keys)
+            self.assertCountEqual(verdict["exact_ids"], ["one", "two"])
 
     def test_public_evidence_leaves_room_for_long_cjk_query(self):
         identifier = "00000000-0000-4000-8000-000000000001"

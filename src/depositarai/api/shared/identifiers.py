@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -11,14 +11,14 @@ from depositarai.catalog.presentation import (
     PublicKey,
     public_key,
 )
-from depositarai.ckan_ids import DOI_TEXT
+from depositarai.ckan_ids import DOI_TEXT, join_wrapped_dois
 
 from .catalog_limits import MAX_PUBLIC_KEYS
 
 # Match whole tokens, including filename and path separators. CJK text can
 # directly adjoin an ASCII key. A DOI suffix can also include parentheses.
 _TOKEN = re.compile(
-    rf"{DOI_WRAPPER}?{DOI_TEXT}(?![a-z0-9_./%~@+-])"
+    rf"(?P<doi>{DOI_WRAPPER}?{DOI_TEXT})(?![a-z0-9_./%~@+-])"
     r"|(?:https?://|(?:ark|doi):)?[a-z0-9_./%~@+-]+",
     re.I | re.ASCII,
 )
@@ -56,29 +56,55 @@ def _joins_word(character: str):
     )
 
 
+def _readings(match: re.Match[str]) -> Iterator[str]:
+    value = match[0]
+    yield value
+    if not match["doi"]:
+        if value.endswith("."):
+            yield value[:-1]
+        return
+
+    # A publisher can use sentence punctuation in a DOI. Try the printed
+    # form too, and stop peeling as soon as a closing parenthesis belongs
+    # to the suffix. In particular, (…/gauge(2)) must keep (2).
+    surplus = value.count(")") - value.count("(")
+    while value.endswith((".", ";")) or (surplus > 0 and value.endswith(")")):
+        surplus -= value.endswith(")")
+        value = value[:-1]
+        yield value
+
+
+def _resolve(
+    index: Mapping[str, tuple[str, str] | None],
+    match: re.Match[str],
+    withdrawn: Collection[str],
+):
+    for value in _readings(match):
+        key = public_key(value)
+        if key not in index:
+            continue
+        entry = index[key]
+        if entry and not _DATE.fullmatch(key) and entry[0] not in withdrawn:
+            identifier, kind = entry
+            source = match["doi"] if kind == "doi" else None
+            yield (identifier, key), PublicKey(value, kind, identifier, source)
+        if not match["doi"]:
+            break
+
+
 def verified_public_keys(
     index: Mapping[str, tuple[str, str] | None],
     query: str,
     withdrawn: Collection[str],
 ):
     """Return only unique, non-withdrawn matches in the latest text."""
+    query = join_wrapped_dois(unicodedata.normalize("NFKC", query))
     matches = {}
     for match in _TOKEN.finditer(query):
         if _joins_word(query[max(0, match.start() - 1) : match.start()]) or (
             _joins_word(query[match.end() : match.end() + 1])
         ):
             continue
-        value = match.group()
-        key = public_key(value)
-        if key not in index and value.endswith("."):
-            # A sentence terminator is allowed after an otherwise whole key.
-            value = value[:-1]
-            key = public_key(value)
-        if _DATE.fullmatch(key) or not (entry := index.get(key)):
-            continue
-        identifier, kind = entry
-        if identifier not in withdrawn:
-            matches.setdefault(
-                (identifier, key), PublicKey(value, kind, identifier)
-            )
+        for key, public in _resolve(index, match, withdrawn):
+            matches.setdefault(key, public)
     return tuple(matches.values()) if len(matches) <= MAX_PUBLIC_KEYS else ()

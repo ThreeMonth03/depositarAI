@@ -24,6 +24,7 @@ from depositarai.catalog.choices import CHOICES
 from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import combine
 from depositarai.conditions.query import validate_conditions
+from depositarai.query_text import checked_message
 from tests.support.dataset_fixtures import formats, result
 from tests.support.sealed_catalog_fixture import evaluate
 from tests.support.web_fixture import (
@@ -142,6 +143,55 @@ def _search(conditions, withdrawn):
         return_value=SimpleNamespace(ids=withdrawn),
     ):
         return asyncio.run(engine.search(request, "a" * 32))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("(10.5555/river)", [1, 2]),
+        ("10.5555/river;", [1]),
+        ("[10.5555/river].", [1]),
+        ("「doi:10.5555/RIVER」，", [1]),
+        ("（https://doi.org/10.5555/river）", [1, 2]),
+        ("“10.5555/river(2)”.", [3]),
+        ("(10.5555/river(2));", [3]),
+        ("『１０．５５５５／ｒｉｖｅｒ（２）』", [3]),
+        ("10.5555/river(2).", [3]),
+        ("10.5555/river(2)；", [3]),
+        ("【10.5555/river(2)】。", [3]),
+        ("'10.5555/river(2)'", [3]),
+        ("10.5555/river(2)extra", []),
+        ("10.5555/river/extra", []),
+        ("10.5555/river(2", []),
+        ("(10.5555/shared);", []),
+        ("10.5555/river(\n  2)", [3]),
+        ("https://doi.org/10.5555/ri\r\nver(2)", [3]),
+        ("10.5555/\nriver(2)", [3]),
+        ("10.5555/ri\nver", [1]),
+        ("10.\n5555/river(2)", [3]),
+        ("10.5555\n/river(2)", [3]),
+        ("10.5555/river(2)\n10.5555/river", [1, 3]),
+        ("10.5555/river (2)", [1]),
+        ("(10.5555/river), 10.5555/river(2)", [1, 2, 3]),
+    ],
+)
+def test_citation_doi_boundaries(text, expected):
+    rows = [result(i, 1.0) for i in range(1, 4)]
+    ids = [row["dataset_id"] for row in rows]
+    keys = public_key_index(
+        rows,
+        {
+            ids[0]: (("10.5555/river", "doi"), ("10.5555/shared", "doi")),
+            ids[1]: (("10.5555/river)", "doi"), ("10.5555/shared", "doi")),
+            ids[2]: (("10.5555/river(2)", "doi"),),
+        },
+    )
+    for message in (text, checked_message(text)):
+        for withdrawn in ((), (ids[0],), (ids[1],)):
+            matches = verified_public_keys(keys, message, withdrawn)
+            assert {match.dataset_id for match in matches} == {
+                ids[i - 1] for i in expected if ids[i - 1] not in withdrawn
+            }
 
 
 @settings(max_examples=24)

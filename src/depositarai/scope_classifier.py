@@ -728,4 +728,8 @@ def _selected_public_keys(numbers: Any, keys: Sequence[PublicKey]):
         or any(type(n) is not int or not 1 <= n <= len(keys) for n in numbers)
     ):
         raise OllamaAdapterError("invalid_model_output")
-    return [keys[number - 1] for number in dict.fromkeys(numbers)]
+    selected = [keys[number - 1] for number in dict.fromkeys(numbers)]
+    # The classifier decides whether the visitor asks for this DOI. Its
+    # punctuation cannot decide which of two verified records they meant.
+    sources = {key.source for key in selected if key.source is not None}
+    return selected + [key for key in keys if key.source in sources]

@@ -10,6 +10,7 @@ from depositarai.catalog.query import (
     meaningful_join,
     normalize_query,
 )
+from depositarai.ckan_ids import join_wrapped_dois
 
 
 def read_query(query: object) -> tuple[str, None] | tuple[None, str]:
@@ -46,7 +47,7 @@ def read_message(query: object):
         for index, c in enumerate(text)
         if c not in "\u200d" or meaningful_join(text, index)
     )
-    return read_query(text)
+    return read_query(join_wrapped_dois(text))
 
 
 def message_refusal(data: object) -> str:
