@@ -318,6 +318,12 @@ class Machine:
         if action == "delete":
             kind, name, flag = rest
             assert flag == "--ignore-not-found"
+            if kind == "pod,networkpolicy":
+                key, value = name.removeprefix("--selector=").split("=")
+                for old, obj in list(self.probe_objects.items()):
+                    if obj["metadata"]["labels"].get(key) == value:
+                        del self.probe_objects[old]
+                return b""
             obj = self.probe_objects.pop(name, None)
             if obj:
                 assert kind == obj["kind"].lower()
@@ -570,6 +576,13 @@ def refused(file, machine):
     """Return why the command stopped before it changed the cluster."""
     status, _, err = invoke(file)
     assert status == 1 and not machine.releases and not machine.changes
+    return err
+
+
+def refused_probe(file, machine):
+    status, _, err = invoke(file)
+    assert status == 1 and not machine.releases
+    assert machine.changes == [("namespace", run.NAMESPACE)]
     return err
 
 
@@ -1967,10 +1980,12 @@ def test_two_cards_install_and_warm_only_the_answer(
 
 def test_a_model_that_cannot_do_the_work_stops_first(machine, folder, file):
     machine.reply = refusal(401)
-    assert "models.answer failed: the service refused the key" in refused(
+    assert "models.answer failed: the service refused the key" in refused_probe(
         file, machine
     )
-    assert not list(folder.iterdir())
+    assert (folder / "mark").exists()
+    assert not machine.copy.called
+    assert not (folder / "private/api_key").exists()
 
 
 def test_no_key_goes_over_http_to_the_internet(machine, file):
@@ -2569,7 +2584,7 @@ def test_unusable_plan_stops_before_rollback_or_catalog(machine, file):
     machine.reply = completion(
         '{"reply":{"topic":null,"kind":"clarify","roles":{}}}'
     )
-    err = refused(file, machine)
+    err = refused_probe(file, machine)
     assert "usable" in err and "models.answer" in err
     assert "Site: install.prepare" in err
     assert "Search: Unknown" in err and "Summary: Unknown" in err
@@ -2634,7 +2649,7 @@ def test_lost_create_reply_removes_the_object(
         return reply
 
     monkeypatch.setattr(machine, "network", lost)
-    assert "Check the model test Pod" in refused(file, machine)
+    assert "Check the model test Pod" in refused_probe(file, machine)
     assert not machine.probe_objects
     assert not machine.asked
 
@@ -2652,7 +2667,7 @@ def test_failed_exec_does_not_report_a_bad_model_reply(
         return real(action, words, options)
 
     monkeypatch.setattr(machine, "network", failed)
-    err = refused(file, machine)
+    err = refused_probe(file, machine)
     assert "Check the model test Pod" in err
     assert "private diagnostic" not in err
     assert not machine.probe_objects and not machine.asked
@@ -2682,3 +2697,28 @@ def test_slow_deletion_preserves_the_model_result(
     else:
         installed(file)
         assert not machine.probe_objects
+
+
+def test_restart_clears_only_the_previous_check(machine, file, monkeypatch):
+    real = machine.network
+
+    def disconnected(action, words, options):
+        if action == "delete" and words[0] != "pod,networkpolicy":
+            raise subprocess.TimeoutExpired(words, options["timeout"])
+        return real(action, words, options)
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(machine, "network", disconnected)
+        assert invoke(file)[0] == 1
+    labels = machine.objects["namespace", "depositarai"]["metadata"]["labels"]
+    assert run.FOLDER_LABEL in labels
+    old = machine.probe_objects
+    assert {obj["kind"] for obj in old.values()} == {"Pod", "NetworkPolicy"}
+    assert all(
+        obj["metadata"]["labels"]["depositarai-model-check"] == "true"
+        for obj in old.values()
+    )
+    old["other"] = {"kind": "Pod", "metadata": {"labels": {}}}
+    installed(file)
+    assert list(old) == ["other"]
+    assert len(machine.asked) == 2

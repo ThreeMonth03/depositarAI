@@ -17,6 +17,9 @@ from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 from . import inputs
 
+CHECK_LABEL = "depositarai-model-check"
+
+
 # Only the private pipe carries the request or response. Neither goes in a
 # Pod specification, a process argument, a log or a Kubernetes Secret.
 _SEND = """
@@ -113,7 +116,7 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
         if row["kind"] == "Deployment"
         and row["metadata"]["name"] == "conversation-api"
     ]
-    labels = {"app.kubernetes.io/name": name}
+    labels = {"app.kubernetes.io/name": name, CHECK_LABEL: "true"}
     for row in rows:
         policy = row["metadata"]["name"]
         if row["kind"] != "NetworkPolicy" or not (
@@ -126,7 +129,10 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
         yield {
             "apiVersion": row["apiVersion"],
             "kind": "NetworkPolicy",
-            "metadata": {"name": f"{name}-{policy}"},
+            "metadata": {
+                "name": f"{name}-{policy}",
+                "labels": {CHECK_LABEL: "true"},
+            },
             "spec": spec,
         }
     [container] = api["containers"]
@@ -158,6 +164,19 @@ def _resources(rows: Sequence[Mapping[str, Any]], name: str, image: str):
             "containers": [worker],
         },
     }
+
+
+def remove_old(scope: Sequence[str]):
+    """Remove the checks left by a stopped install in the claimed namespace."""
+    delete = (
+        "kubectl",
+        *scope,
+        "delete",
+        "pod,networkpolicy",
+        f"--selector={CHECK_LABEL}=true",
+        "--ignore-not-found",
+    )
+    _pipe(delete, b"", 60)
 
 
 @contextmanager

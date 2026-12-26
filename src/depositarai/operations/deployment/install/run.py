@@ -350,11 +350,9 @@ def _prepare(
             missing <= 0,
             f"Need {missing} bytes more for install. Make room.",
         )
-    # With a key the namespace already exists. A first keyless installation
-    # needs its own namespace before Kubernetes can run the check there.
-    new_space = not _get("namespace", NAMESPACE)
-    if new_space:
-        _claim(folder, *owner)
+    # A lost connection can leave the model check in this namespace.
+    _claim(folder, *owner)
+    network.remove_old(SCOPE)
     node = nodes[0]["metadata"]["name"]
 
     def probe_rows():
@@ -366,8 +364,6 @@ def _prepare(
         folder, values["models"], keys, last, has_refresh_journal, probe_rows
     )
     lists, missing = inputs.lists(NAMESPACE, installed)
-    if not new_space:
-        _claim(folder, *owner)
     inputs.make_files(folder)
     if models.local_answer(values["models"]):
         models.prepare_answer(folder)
@@ -520,6 +516,8 @@ def _owner(folder: Path, keys: set[str]):
 
 def _claim(folder: Path, label: str, found: str | None, text: str):
     """Let this folder and the namespace belong together."""
+    if found and text == label:
+        return
     mark = folder / "mark"
     # The word `new` stays until the namespace has the label.
     inputs.write(mark, text or label)
