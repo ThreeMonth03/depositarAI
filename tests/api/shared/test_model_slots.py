@@ -2,12 +2,14 @@
 
 import asyncio
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
 
+from depositarai.api.shared import backend as backend_module
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import (
     BackendFailure,
@@ -22,6 +24,7 @@ from depositarai.api.shared.model_slots import (
     model_caller,
     send_model,
 )
+from depositarai.api.shared.readiness import BackendReadiness
 from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 ROLES = {
@@ -158,7 +161,7 @@ class FakeRunnerBackend(LocalBackend):
     operations = frozenset(ROLES)
 
     def dispatch(self, operation, payload):
-        caller = payload["caller"]
+        caller = payload.get("caller", "probe")
         role = ROLES[operation]
         url = f"http://{role}.test/{operation}/{caller}"
         reply = send_model(
@@ -170,6 +173,8 @@ class FakeRunnerBackend(LocalBackend):
         )
         if reply.status != 200:
             raise ValueError("runner error")
+        if operation == "ready":
+            return {"ready": True, "documents": 1}
         return {"done": True}
 
 
@@ -398,6 +403,45 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         await self.runners.started("rerank", "next")
         self.runners.finish("rerank", "next")
         await following
+
+    async def test_readiness_answers_while_a_timed_out_model_holds_its_slot(
+        self,
+    ):
+        # One occupied worker makes a shared executor observable. The probe
+        # uses embedding while the late answer still owns the answer slot.
+        pool = ThreadPoolExecutor(max_workers=1)
+        self.addCleanup(pool.shutdown)
+        self.enterContext(patch.object(self.backend, "_executor", pool))
+        self.runners.add(("ready", "probe"))
+        self.runners.finish("ready", "probe")
+
+        async def expire_after_connect(future, *, timeout):
+            await self.runners.started("conversation_plan", "late")
+            return await asyncio.wait_for(future, timeout=0)
+
+        # Expire the caller only after the model has accepted the request.
+        with patch.object(
+            backend_module,
+            "asyncio",
+            SimpleNamespace(
+                get_running_loop=asyncio.get_running_loop,
+                wait_for=expire_after_connect,
+                TimeoutError=asyncio.TimeoutError,
+            ),
+        ):
+            with self.assertRaises(BackendTimeout):
+                await self.launch("conversation_plan", "late")
+
+        slot = self.backend.model_slots._slots["answer"]
+        self.assertEqual(1, slot._active)
+        self.assertEqual(
+            {"ready": True, "documents": 1},
+            await BackendReadiness(self.backend).check(),
+        )
+        await self.runners.started("ready", "probe")
+        self.assertEqual(1, slot._active)
+        self.runners.finish("conversation_plan", "late")
+        await self.until(lambda: slot._active == 0)
 
     async def test_timeout_does_not_release_until_reply_and_error_releases(
         self,
