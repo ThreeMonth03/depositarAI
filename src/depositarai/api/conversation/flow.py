@@ -51,6 +51,7 @@ def _piece(path: object) -> Piece:
         _check_piece(piece)
     except SettingsError as error:
         raise SettingsError(f"class: {error}") from None
+    # The module of a site can fail in any way while Python imports it.
     except Exception as error:  # noqa: BLE001
         raise SettingsError(
             f"class: cannot import a Piece ({type(error).__name__}). "
