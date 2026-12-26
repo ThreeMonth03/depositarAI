@@ -526,7 +526,7 @@ class IndexBoundaryTests(unittest.TestCase):
                     self.subTest(alternates=alternates),
                     self.assertRaises(ValueError),
                 ):
-                    index.search({**payload, "alternates": alternates}, None)
+                    index.retrieve({**payload, "alternates": alternates}, None)
             client.assert_not_called()
         self.assertEqual(
             ["空氣品質", "PM2 5"],
@@ -553,7 +553,7 @@ class IndexBoundaryTests(unittest.TestCase):
                 },
             ):
                 with self.assertRaises(ValueError):
-                    index.search(payload, None)
+                    index.retrieve(payload, None)
             client.assert_not_called()
 
     def test_a_choice_and_a_withdrawal_both_remove_candidates(self):
@@ -571,7 +571,7 @@ class IndexBoundaryTests(unittest.TestCase):
             ) as client,
             self.assertRaises(RuntimeError),
         ):
-            index.search(payload, None)
+            index.retrieve(payload, None)
         client.assert_called_once_with(self.bundle, {IDS[0], IDS[1]})
 
     def test_exact_recall_refuses_unknown_ids_and_overlong_lists(self):
@@ -775,7 +775,7 @@ class IndexBoundaryTests(unittest.TestCase):
                 sys.modules, {"depositarai.api.retrieval.pipeline": pipeline}
             ),
         ):
-            result = index.search(
+            result = index.retrieve(
                 {
                     "query": "找 2040 年氣候",
                     "top_k": len(records),
@@ -1296,7 +1296,7 @@ class WithdrawnRecallTests(unittest.TestCase):
             ) as client,
         ):
             with self.assertRaises(RuntimeError):
-                index.search(payload, settings)
+                index.retrieve(payload, settings)
             client.assert_called_once_with(
                 self.bundle, frozenset(self.ids[:2])
             )
@@ -1313,9 +1313,11 @@ class WithdrawnRecallTests(unittest.TestCase):
                     self.subTest(withdrawn=str(withdrawn)[:60]),
                     self.assertRaises(ValueError),
                 ):
-                    index.search({**payload, "withdrawn": withdrawn}, settings)
+                    index.retrieve(
+                        {**payload, "withdrawn": withdrawn}, settings
+                    )
             with self.assertRaises(ValueError):
-                index.search(
+                index.retrieve(
                     {k: v for k, v in payload.items() if k != "withdrawn"},
                     settings,
                 )
@@ -1437,7 +1439,7 @@ class IndexPipelineTests(unittest.TestCase):
             ),
             self.assertRaises(ValueError),
         ):
-            index.search(
+            index.retrieve(
                 {
                     "query": "water",
                     "top_k": 1,
@@ -1500,7 +1502,7 @@ class IndexPipelineTests(unittest.TestCase):
                 ),
                 patch.object(index, "IndexClient", return_value=Client()),
             ):
-                result = index.search(
+                result = index.retrieve(
                     {
                         "query": "氣候",
                         "top_k": 1,
@@ -1585,7 +1587,7 @@ class IndexPipelineTests(unittest.TestCase):
             patch.object(index, "catalog_display_metadata", return_value={}),
             patch.object(index, "IndexClient", return_value=client),
         ):
-            result = index.search(
+            result = index.retrieve(
                 {
                     "query": "air quality",
                     "top_k": 20,
@@ -1652,5 +1654,5 @@ def test_a_search_for_an_added_format_names_its_datasets(monkeypatch):
     settings = Mock(manifest_sha256="b" * 64)
     payload = {"query": "空拍", "top_k": 5, "withdrawn": []}
     for wanted in ({}, {"formats": formats(["PNG"], exclude=["CSV"])}):
-        index.search({**payload, "conditions": wanted}, settings)
+        index.retrieve({**payload, "conditions": wanted}, settings)
     assert sent == [None, {"PNG": [pictures]}]

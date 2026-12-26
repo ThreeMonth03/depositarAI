@@ -699,7 +699,7 @@ def _result_rows(
         yield row
 
 
-def search(payload: Mapping[str, Any], settings: Settings):
+def retrieve(payload: Mapping[str, Any], settings: Settings):
     """Retrieve fused candidates for one bounded request.
 
     ``alternates`` is optional: other forms of the query, such as its

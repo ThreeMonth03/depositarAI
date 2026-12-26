@@ -4,8 +4,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
-from depositarai.api.retrieval.retrieval_backend import run as retrieval_run
-from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import record_model_call
 from depositarai.ollama import AnswerModelClient
@@ -44,10 +42,6 @@ class ConversationBackend(RetrievalBackend):
     operations = RetrievalBackend.operations | MODEL_TASKS.keys()
     summary: dict[str, PlacedPiece] | None = None
 
-    def __init__(self, *, settings: Settings | None = None, **kwargs: Any):
-        super().__init__(**kwargs)
-        self._settings = settings
-
     def dispatch(self, operation: str, payload: dict[str, Any]):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
@@ -55,5 +49,4 @@ class ConversationBackend(RetrievalBackend):
             if task is overview.generate:
                 return overview.generate(payload, steps=self.summary)
             return task(payload)
-        settings = self._settings or Settings.from_environment()
-        return retrieval_run(operation, payload, settings)
+        return super().dispatch(operation, payload)

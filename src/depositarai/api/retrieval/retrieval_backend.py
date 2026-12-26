@@ -1,11 +1,9 @@
-"""Bounded catalog operations used after
-conversation state has been verified.
-"""
+"""Dispatch catalog searches, condition checks and service calls."""
 
 from collections.abc import Mapping
 from typing import Any
 
-from depositarai.api.backend_operations import run as api_run
+from depositarai.api import backend_operations
 from depositarai.api.shared.backend import LocalBackend
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
@@ -25,39 +23,44 @@ class RetrievalBackend(LocalBackend):
         "filter_suggestions",
     }
 
+    def __init__(self, *, settings: Settings | None = None, **kwargs: Any):
+        super().__init__(**kwargs)
+        self._settings = settings
+
     def dispatch(self, operation: str, payload: dict[str, Any]):
-        return run(operation, payload, Settings.from_environment())
+        if operation not in RetrievalBackend.operations:
+            raise ValueError("unsupported operation")
+        settings = self._settings or Settings.from_environment()
+        if operation == "condition_states":
+            return _condition_states(payload, settings)
+        if operation == "filter_suggestions":
+            return blocked_by_filter(payload, settings)
+        return backend_operations.run(operation, payload, settings)
 
 
-def run(operation: str, payload: dict[str, Any], settings: Settings):
-    if operation not in RetrievalBackend.operations:
-        raise ValueError("unsupported operation")
-    if operation == "filter_suggestions":
-        return blocked_by_filter(payload, settings)
-    if operation == "condition_states":
-        if type(payload) is not dict or set(payload) != {"ids", "conditions"}:
-            raise ValueError("condition request shape")
-        ids, conditions = payload["ids"], payload["conditions"]
-        if (
-            type(ids) is not list
-            or not 1 <= len(ids) <= MAX_RETRIEVED
-            or any(type(k) is not str for k in ids)
-            or len(set(ids)) != len(ids)
-        ):
-            raise ValueError("condition ID bound")
-        bundle, area = _selection(settings, conditions)
-        parts = {
-            k: index.condition_parts(
-                k, bundle.condition_metadata[k], conditions, area
-            )
-            for k in ids
-        }
-        return {
-            "manifest_sha256": bundle.manifest_sha256,
-            "states": {k: combine(v.values()) for k, v in parts.items()},
-            "parts": parts,
-        }
-    return api_run(operation, payload, settings)
+def _condition_states(payload: dict[str, Any], settings: Settings):
+    if type(payload) is not dict or set(payload) != {"ids", "conditions"}:
+        raise ValueError("condition request shape")
+    ids, conditions = payload["ids"], payload["conditions"]
+    if (
+        type(ids) is not list
+        or not 1 <= len(ids) <= MAX_RETRIEVED
+        or any(type(k) is not str for k in ids)
+        or len(set(ids)) != len(ids)
+    ):
+        raise ValueError("condition ID bound")
+    bundle, area = _selection(settings, conditions)
+    parts = {
+        k: index.condition_parts(
+            k, bundle.condition_metadata[k], conditions, area
+        )
+        for k in ids
+    }
+    return {
+        "manifest_sha256": bundle.manifest_sha256,
+        "states": {k: combine(v.values()) for k, v in parts.items()},
+        "parts": parts,
+    }
 
 
 def _selection(settings: Settings, conditions: Mapping[str, Any]):

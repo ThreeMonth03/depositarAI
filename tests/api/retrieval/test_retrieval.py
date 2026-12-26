@@ -27,7 +27,6 @@ from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
 from depositarai.api.retrieval.rerank import rank_when_free
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
-from depositarai.api.retrieval.retrieval_backend import run as worker_run
 from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
@@ -2039,6 +2038,8 @@ class RetrievalBoundaryTests(unittest.TestCase):
             LocalBackend.operations
             | {"condition_states", "filter_suggestions"},
         )
+        settings = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/key"))
+        worker = RetrievalBackend(settings=settings)
         for operation, payload in (
             ("plan", {}),
             ("answer", {}),
@@ -2059,7 +2060,7 @@ class RetrievalBoundaryTests(unittest.TestCase):
                 self.subTest(operation=operation),
                 self.assertRaises(ValueError),
             ):
-                worker_run(operation, payload, None)
+                worker.dispatch(operation, payload)
 
 
 def test_the_worker_checks_an_area_by_its_members():
@@ -2068,10 +2069,10 @@ def test_the_worker_checks_an_area_by_its_members():
         patch(module + "sealed_bundle", return_value=browse_bundle()),
         patch(module + "index.area_members", return_value={IDS[1]}),
     ):
-        reply = worker_run(
+        settings = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/key"))
+        reply = RetrievalBackend(settings=settings).dispatch(
             "condition_states",
             {"ids": IDS[:3], "conditions": {"place": "region:北部"}},
-            None,
         )
     assert reply["states"] == dict(
         zip(IDS[:3], ("outside", "match", "outside"))

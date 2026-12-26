@@ -98,10 +98,12 @@ def site(monkeypatch, built):
             retrieve=recall,
         )
 
+    worker = retrieval_backend.RetrievalBackend(settings=settings)
+
     async def call(operation, payload, timeout):
         if operation in {"retrieve", "condition_states"}:
             backend.traces.append(current_trace.get())
-            result = retrieval_backend.run(operation, payload, settings)
+            result = worker.dispatch(operation, payload)
             if backend.withdraw_after_recall:
                 backend.withdrawn.add(backend.ids[0])
             return result

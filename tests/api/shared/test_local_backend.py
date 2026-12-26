@@ -219,7 +219,9 @@ class BackendDispatchTests(unittest.TestCase):
             "depositarai.api.retrieval.retrieval_backend"
         )
         with (
-            patch.object(module, "run", return_value={"ok": True}) as run,
+            patch.object(
+                module.backend_operations, "run", return_value={"ok": True}
+            ) as run,
             patch.object(Settings, "from_environment") as settings,
         ):
             backend = module.RetrievalBackend()
@@ -234,8 +236,8 @@ class BackendDispatchTests(unittest.TestCase):
         plan = Mock(return_value={"kind": "clarify"})
         with (
             patch.dict(module.MODEL_TASKS, conversation_plan=plan),
-            patch.object(module, "retrieval_run") as retrieval,
-            patch.object(module.Settings, "from_environment") as settings,
+            patch.object(module.RetrievalBackend, "dispatch") as retrieval,
+            patch.object(Settings, "from_environment") as settings,
         ):
             self.assertEqual(
                 {"kind": "clarify"},
@@ -254,18 +256,18 @@ class BackendDispatchTests(unittest.TestCase):
         tasks = dict.fromkeys(module.MODEL_TASKS, task)
         with (
             patch.dict(module.MODEL_TASKS, tasks),
-            patch.object(
-                module, "retrieval_run", return_value={"ok": True}
+            patch(
+                "depositarai.api.retrieval.index.retrieve",
+                return_value={"ok": True},
             ) as retrieval,
-            patch.object(module.Settings, "from_environment") as settings,
+            patch.object(Settings, "from_environment") as settings,
         ):
             with self.assertRaises(ValueError):
                 backend.dispatch("execute-command", {})
             retrieval.assert_not_called()
+            settings.assert_not_called()
             self.assertEqual({"ok": True}, backend.dispatch("retrieve", {}))
-            retrieval.assert_called_once_with(
-                "retrieve", {}, settings.return_value
-            )
+            retrieval.assert_called_once_with({}, settings.return_value)
         task.assert_not_called()
 
 
