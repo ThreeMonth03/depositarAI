@@ -1,5 +1,6 @@
 """Private release sessions with absolute expiry and fenced Redis commits."""
 
+import asyncio
 import hashlib
 import hmac
 import secrets
@@ -664,9 +665,8 @@ class RedisSessions(Sessions):
                 await self._save_snapshot(key, session.saved_reply, claim)
         finally:
             try:
-                await self._script(
-                    _RELEASE,
-                    [key + ":turn", key + ":attempts"],
+                await self._release_claim(
+                    key,
                     claim,
                     attempt
                     if session.upstream_busy and protect_attempt and attempt
@@ -676,6 +676,31 @@ class RedisSessions(Sessions):
             except SessionError:
                 if not committed:
                     raise
+
+    async def _release_claim(
+        self, key: str, claim: str, attempt: str, version: int
+    ):
+        # A second cancellation can arrive during cleanup. Join the bounded
+        # Redis call before returning the slot, even if cancellation repeats.
+        release = asyncio.create_task(
+            self._script(
+                _RELEASE,
+                [key + ":turn", key + ":attempts"],
+                claim,
+                attempt,
+                version,
+            )
+        )
+        cancelled = False
+        while not release.done():
+            try:
+                await asyncio.shield(release)
+            except asyncio.CancelledError:
+                cancelled = True
+        if cancelled:
+            release.exception()
+            raise asyncio.CancelledError
+        release.result()
 
     async def _take_overview(self, key: str, owner: str | None, version: int):
         for _ in range(CAS_ATTEMPTS):

@@ -43,14 +43,14 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from depositarai.api.shared.admission import FairQueue
+from depositarai.api.shared.admission import FairQueue, Slots
 from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions, sessions
-from depositarai.website_backend.app import create_app
+from depositarai.website_backend.app import _observe_website_turn, create_app
 from depositarai.website_backend.public_models import PublicSearch
 from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import (
@@ -297,6 +297,122 @@ class SessionSchemaTests(unittest.TestCase):
                     (410, "session_expired"),
                     (caught.exception.status, caught.exception.code),
                 )
+
+
+class ClaimTests(unittest.IsolatedAsyncioTestCase):
+    """Pause the real turn at the Redis command boundary."""
+
+    def setUp(self):
+        self.store = RedisSessions("fixture", "fixture")
+        self.addAsyncCleanup(self.store.close)
+        self.raw = _encode(Session(0), shared=True)
+        self.claim = None
+        self.released = []
+        self.releasing = asyncio.Event()
+        self.resume_release = asyncio.Event()
+        self.resume_release.set()
+        self.store._script = self.script
+        self.store._call = mock.AsyncMock(side_effect=lambda *_: self.raw)
+        self.trace_sink = mock.Mock()
+        self.trace = SearchTrace(SETTINGS, self.trace_sink)
+        self.events = mock.Mock()
+        self.slots = Slots(2)
+
+    async def script(self, script, keys, *args):
+        if script == redis_sessions._READ_TURN:
+            return [self.raw, self.claim, None, 999999]
+        if script == redis_sessions._CLAIM:
+            if self.claim:
+                return 2
+            self.claim = args[1]
+            return [0, 999999]
+        if script == redis_sessions._UPDATE:
+            if self.claim != args[2]:
+                return -1
+            self.raw = args[1]
+            return 1
+        self.assertEqual(script, redis_sessions._RELEASE)
+        self.releasing.set()
+        await self.resume_release.wait()
+        self.released.append(args[0])
+        if self.claim == args[0]:
+            self.claim = None
+        return None
+
+    async def turn(self, upstream, name):
+        request = SimpleNamespace(
+            data={"query": "水質", "version": 0},
+            headers=httpx.Headers({"Authorization": "Bearer " + "a" * 43}),
+            scope={
+                "state": {
+                    "owner": None,
+                    "request_id": name,
+                    "access": SimpleNamespace(network=None),
+                }
+            },
+        )
+        return await _observe_website_turn(
+            request,
+            upstream,
+            self.store,
+            self.store,
+            self.slots,
+            self.trace,
+            "b" * 40,
+            self.events,
+        )
+
+    async def test_only_the_winner_commits_a_search_after_lease_loss(self):
+        first, second = Upstream(), Upstream()
+        first.resume.clear()
+        second.resume.clear()
+        old = asyncio.create_task(self.turn(first, "old"))
+        await first.entered.wait()
+        self.claim = None  # The lease expired.
+        new = asyncio.create_task(self.turn(second, "new"))
+        await second.entered.wait()
+        first.resume.set()
+        self.assertEqual(409, (await old).status_code)
+        second.resume.set()
+        self.assertEqual(200, (await new).status_code)
+        self.trace_sink.enqueue.assert_not_called()
+        lost, saved = [
+            call.args[0].fields(False)
+            for call in self.events.submit.call_args_list
+        ]
+        self.assertEqual(409, lost["http_status"])
+        self.assertEqual("session_changed", lost["reason"])
+        self.assertIsNone(lost["turn_version"])
+        self.assertFalse(lost["has_search"])
+        self.assertEqual(1, saved["turn_version"])
+        self.assertTrue(saved["has_search"])
+
+    async def cancel_during_release(self, *, replace_claim):
+        upstream = Upstream()
+        upstream.resume.clear()
+        self.resume_release.clear()
+        task = asyncio.create_task(self.turn(upstream, "old"))
+        await upstream.entered.wait()
+        original = self.claim
+        task.cancel()
+        await self.releasing.wait()
+        if replace_claim:
+            self.claim = "newer"
+        task.cancel()
+        await asyncio.sleep(0)
+        self.resume_release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual([original], self.released)
+
+    async def test_cancellation_during_release_allows_another_turn(self):
+        await self.cancel_during_release(replace_claim=False)
+        response = await self.turn(Upstream(), "next")
+        self.assertEqual(200, response.status_code)
+
+    async def test_cancelled_release_cannot_free_a_new_claim(self):
+        await self.cancel_during_release(replace_claim=True)
+        self.assertEqual("newer", self.claim)
 
 
 class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
