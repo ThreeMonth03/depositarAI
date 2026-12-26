@@ -12,9 +12,8 @@ a minute.
 
 ## See which release runs
 
-[`site`](../operations.md) prints the commit that the site runs. This prints it too, and below it the
-name of the release, such as `v0.1.0`. If there is only the commit, the site runs a version between
-two releases:
+[`site`](../operations.md) prints the commit that the site runs. This prints the name of its release,
+such as `v0.1.0`, or nothing if the site runs a version between two releases:
 
 ```sh
 cd ~/depositarAI
@@ -26,9 +25,8 @@ git tag --points-at "$commit" --list 'v*'
 ## Keep what runs now
 
 Do this before each new version. It copies your settings and notes the commit, so that you can [go
-back](#go-back-to-the-version-before). **Stop if** `git rev-parse HEAD` isn't the commit
-that the site runs. If your settings are still the single file `~/my-site.yaml`, first make the folder
-`~/my-site` and move the file there as `site.yaml`, together with the files that it names:
+back](#go-back-to-the-version-before). **Stop if** `git rev-parse HEAD` isn't the commit that the site
+runs:
 
 ```sh
 backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&

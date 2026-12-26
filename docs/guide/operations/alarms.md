@@ -109,8 +109,6 @@ shows how to read the log.
 
 | `code` | What to do |
 | --- | --- |
-| `refresh_certificate_expiring` | The refresh may use the cluster for less than 30 days more. [Renew its certificate](k3s-update.md#4-see-that-it-worked). |
-| `refresh_certificate_unavailable` | The certificate of the refresh can't be read. Compare the path in [its settings](nightly-refresh.md#the-settings), then [check it again](nightly-refresh.md#check-it-without-running-it). |
 | `refresh_space` | The disk has no room for a new catalog. `next_step` in the result says how much is missing. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |

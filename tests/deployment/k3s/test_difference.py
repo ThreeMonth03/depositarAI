@@ -208,6 +208,23 @@ class RecipeRetirementTests(DifferenceFixture):
             identity.RECIPE_VERSION, entry["catalogs"]["active"]["recipe"]
         )
 
+    def test_an_older_copy_without_a_day_still_needs_approval(self):
+        previous = dict(self.old)
+        del previous["catalog_day"]
+        result = difference.review_retirement(
+            self.root,
+            previous,
+            self.before["active"],
+            3,
+            identity.RECIPE_VERSION,
+        )
+        self.assertEqual("paused", result["status"])
+        self.assertIsNone(result["catalogs"]["previous"]["catalog_day"])
+        _, shown = self.command()
+        [entry] = shown["differences"]
+        self.assertEqual(result["difference"], entry["difference"])
+        self.assertEqual(result["catalogs"], entry["catalogs"])
+
     def test_only_the_approved_pair_can_be_retired(self):
         paused = self.night(17)
         self.accept(paused)

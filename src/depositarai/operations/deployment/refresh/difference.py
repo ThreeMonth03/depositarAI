@@ -189,7 +189,7 @@ def review_retirement(
     catalogs = {
         key: {
             "slot": row["slot"],
-            "catalog_day": row["catalog_day"],
+            "catalog_day": row.get("catalog_day"),
             "recipe": recipe,
             "manifest": row["manifest"],
         }

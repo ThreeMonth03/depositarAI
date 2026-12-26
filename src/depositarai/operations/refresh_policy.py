@@ -85,7 +85,7 @@ def next_step(result: Mapping[str, Any]):
         return {
             "next_step": (
                 "The previous catalog is the way back to the older "
-                "program. Check both dates with k3s-difference before "
+                "program. Check both catalogs with k3s-difference before "
                 f"you let the refresh delete it (see {_PAGE}#it-has-paused)."
             )
         }

@@ -74,7 +74,7 @@ serving slot in place.
 | `reason` | What it means | What to do |
 | --- | --- | --- |
 | `catalog_rejected` | Somebody went back to the catalog of the night before. | When the source is right again, [let the refresh run](recovery.md#leave-a-wrong-catalog). |
-| `refresh_recipe_changed` | The two slots use different recipes. | Check both dates before you let the refresh delete the previous slot. |
+| `refresh_recipe_changed` | The new version of the program builds the catalog in another way. The copy from before is your way back to the old version, so the refresh doesn't delete it without your word. | If you no longer want to go back, [accept it](#accept-a-large-change). |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |
@@ -82,7 +82,7 @@ serving slot in place.
 | `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
 
 With `refresh_recipe_changed`, the alarm says `refresh_failed` each night, but the hourly check
-still hides withdrawn datasets in both slots. Use steps 1 and 3 below to see both dates and
+still hides withdrawn datasets in both slots. Use steps 1 and 3 below to see both copies and
 approve deletion only when you can give up the way back to the earlier program. Approval lasts
 30 hours for these two catalogs and this release, and the next refresh can delete the previous
 slot even if its new index fails. The pause has no time limit.
@@ -93,8 +93,9 @@ This is also for the hourly check, if its log says `anomaly`. The names are thos
 check](#check-it-without-running-it).
 
 1. **See what is different.** Check `found_at`, because old entries stay in the list.
-   A source change shows up to five examples. For `k3s-refresh-retirement`, compare
-   `catalogs.previous` and `catalogs.active` with the serving slot and revision in `site`.
+   A change at the source shows up to five examples. An entry with `k3s-refresh-retirement` asks
+   about the copy from before a new version: `catalogs.active` should be the slot that
+   [`site`](../operations.md) prints, and `catalogs.previous` is the one that would be deleted.
 
     ```sh
     as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG"
@@ -103,8 +104,7 @@ check](#check-it-without-running-it).
 2. **Look at the source.** Open some of these datasets there. **Stop if** the source has a problem,
    for example if it shows only half of its datasets. When it is repaired, the next run goes on by
    itself.
-3. **Accept it.** Copy `difference` from the entry you checked. For retirement,
-   this lets the refresh delete the old slot. A source approval covers only the datasets shown.
+3. **Accept it.** Set `difference` to the value of the entry that you have checked:
 
     ```sh
     as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG" \
@@ -136,7 +136,9 @@ is higher than before. Then the change isn't at the source, but it counts toward
 
 With 200 datasets or fewer, the first night already does what the second one does here.
 
-Before the next refresh can delete the old slot, it [asks you](#it-has-paused).
+The night after that, the refresh pauses with `refresh_recipe_changed`, because it would delete the
+last catalog of the old version. [Accept it](#accept-a-large-change) when you no longer want to go
+back.
 
 ## Files of new datasets
 
@@ -151,8 +153,8 @@ old files once again after the new ones: CSV files with a single column, files w
 only a guess, and PDF files with little text. If the new text has fewer columns or is at least a tenth
 shorter, the old one stays.
 
-The refresh keeps a CSV file’s old column names without the new layout
-until the source reports a change or a reread improves the text or columns.
+A CSV file that was read before keeps its column names, and gets no description of its layout until
+its source changes or a second reading finds more.
 
 It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
 the time of their last change. A file at another address stays unread.
