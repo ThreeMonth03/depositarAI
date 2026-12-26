@@ -252,7 +252,10 @@ class FileProblems(SyncFixture):
         )
         self.assertIn("https://example.org/library/dataset/dataset-1", out)
         save(journal, {"active": seed, "pending": {}})
-        self.report(code=1)
+        for options in ((), ("--json",)):
+            error = self.report(*options, code=1)
+            self.assertIn("recovery.md#finish-an-interrupted-refresh", error)
+            self.assertNotIn("Check access", error)
 
     def test_publisher_copy_uses_only_public_labels(self):
         file = file_entry(1, name="Data\n\x1b[2J")

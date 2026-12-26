@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from depositarai import private_io
+from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
 from . import record
@@ -225,6 +226,10 @@ def main(set_site: Callable[[object], None]):
         if "environment" in config:
             set_site(config["environment"])
         report = _report(config, args.cause)
+    except record.SlotPendingError as error:
+        advice = refresh_policy.next_step({"error_code": str(error)})
+        print(advice["next_step"], file=sys.stderr)
+        return 1
     except BlockingIOError:
         print("Refresh busy. Try again later.", file=sys.stderr)
         return 1
