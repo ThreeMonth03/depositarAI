@@ -506,13 +506,16 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(script, redis_sessions._RELEASE)
         self.releasing.set()
         await self.resume_release.wait()
-        self.released.append(args[0].encode())
-        if self.claim == args[0].encode():
-            if args[1] and self.ledger:
-                previous = self.ledger.removesuffix(args[1].encode() + b":")
-                self.ledger = previous if previous.count(b":") > 1 else None
-            self.claim = None
-        return None
+        return self.release_turn(*args)
+
+    def release_turn(self, claim, attempt, *_):
+        self.released.append(claim.encode())
+        if self.claim != claim.encode():
+            return
+        if attempt and self.ledger:
+            previous = self.ledger.removesuffix(attempt.encode() + b":")
+            self.ledger = previous if previous.count(b":") > 1 else None
+        self.claim = None
 
     def claim_turn(self, *args):
         if self.claim:
