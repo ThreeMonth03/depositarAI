@@ -39,12 +39,13 @@ from .preflight import (
     run_preflight,
 )
 from .prepare import prepare
-from .previous import use_previous
+from .previous import check_withdrawals, use_previous
 from .promotion import promote
 from .record import (
     MAX_BYTES,
     STATE,
     RefreshStateError,
+    name,
     rejected,
     require_clear_journal,
     resume,
@@ -89,6 +90,8 @@ def refresh_once(
         cluster.deadline = deadline - VERIFY_RESERVE
         candidate = state["pending"]
         cluster.probe(cluster.target(candidate)[1], candidate, retry=False)
+        row = cluster.get("deployment", name(candidate["slot"]))
+        check_withdrawals(cluster, state["active"], row["spec"])
         service = cluster.service(state["service_uid"])
         deadline = promotion_deadline(schedule, deadline)
     except BaseException as error:

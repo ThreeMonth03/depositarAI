@@ -2601,6 +2601,26 @@ class RefreshTests(RefreshFixture):
         self.assertEqual([], self.patches)
         self.assert_rolled_back()
 
+    def test_a_different_withdrawal_list_during_wait_blocks_the_switch(self):
+        def change_list(seconds):
+            self.advance(seconds)
+            self.withdrawn[self.rows[0]["id"]] = {
+                "evidence": "manual",
+                "observed_at": "2026-12-15T18:05:00Z",
+            }
+            slot = self.state()["pending"]["slot"]
+            spec = self.standbys[record.name(slot)]["spec"]
+            for volume in spec["template"]["spec"]["volumes"]:
+                if volume["name"] == "eligibility":
+                    volume["configMap"]["name"] = "old-list"
+
+        self.time.sleep.side_effect = change_list
+        self.set_window()
+        code, result = self.run_cli()
+        self.assertEqual((1, "failed"), (code, result["status"]))
+        self.assertFalse(self.patches)
+        self.assert_rolled_back()
+
     def test_ready_route_confirms_candidate_and_query_only_access(self):
         self.use_patch(reader.Reader, "_scale", side_effect=AssertionError)
 

@@ -57,9 +57,18 @@ def previous_target(
     spec = row["spec"]
     check(spec["selector"]["matchLabels"][SLOT] == slot)
     check(spec["replicas"] in (0, 1))
-    active = cluster.get("deployment", name(state["active"]["slot"]))
-    check(withdrawal_list(spec) == withdrawal_list(active["spec"]))
+    check_withdrawals(cluster, state["active"], spec)
     return row
+
+
+def check_withdrawals(
+    cluster: Cluster,
+    active: Mapping[str, Any],
+    target: Mapping[str, Any],
+):
+    """Require both deployments to mount the same withdrawal list."""
+    row = cluster.get("deployment", name(active["slot"]))
+    check(withdrawal_list(target) == withdrawal_list(row["spec"]))
 
 
 def use_previous(
