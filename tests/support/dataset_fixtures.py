@@ -423,9 +423,16 @@ class ConversationHTTPFixture:
         return self.client.get("/readyz", headers=self.headers)
 
     def turn(self, **body):
+        from depositarai.api.conversation.wire.turn_replies import (
+            TURN_CONTRACT_HEADER,
+        )
+        from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
+
+        # A caller without this header gets the replies of an older website.
+        contract = {TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION)}
         return self.client.post(
             "/v1/turn",
-            headers=self.headers,
+            headers={**self.headers, **contract},
             json={"query": self.query, **body},
         )
 
