@@ -473,10 +473,11 @@ def _publishers(rows: list[Mapping[str, Any]], lang: int):
     names = ("、", ", ")[lang].join(leaders[:_LIMIT])
     if len(leaders) > _LIMIT:
         names += ("（僅列前 10 個）", " (first 10 only)")[lang]
+    each_zh, each_en = ("各 ", " each") if len(leaders) > 1 else ("", "")
     return (
-        f"已知發布者中，最多的是 {names}，各 {largest} 筆。"
+        f"已知發布者中，最多的是 {names}，{each_zh}{largest} 筆。"
         f"未標示發布者 {missing} 筆。",
-        f"Most by listed publisher name: {names} ({largest} each). "
+        f"Most by listed publisher name: {names} ({largest}{each_en}). "
         f"Missing publisher: {missing}.",
     )[lang]
 
@@ -494,7 +495,7 @@ def _years(rows: list[Mapping[str, Any]], lang: int):
             merged.append((first, max(end, last)))
         else:
             merged.append((start, end))
-    years = ", ".join(
+    years = ("、", ", ")[lang].join(
         str(a) if a == b else f"{a}–{b}" for a, b in merged[:_LIMIT]
     )
     if len(merged) > _LIMIT:

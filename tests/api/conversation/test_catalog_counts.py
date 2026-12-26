@@ -142,7 +142,7 @@ class CatalogQuestions(unittest.TestCase):
         self.rows[3]["temporal"] = {"start": "2021", "end": None}
         self.rows[3]["file_years"] = [2023]
         reply = self.ask("哪些年份有空氣品質資料？", "years", "空氣品質")
-        self.assertIn("2016–2020, 2022", reply.message)
+        self.assertIn("2016–2020、2022", reply.message)
         self.assertIn("不明 1 筆", reply.message)
         self.assertNotIn("2023", reply.message)
 
@@ -150,7 +150,11 @@ class CatalogQuestions(unittest.TestCase):
         self.rows[0]["publisher"] = ["A"]
         reply = self.ask("哪個發布者的資料集最多？", "top_publisher", "發布者")
         self.assertIn("整份資料集目錄", reply.message)
-        self.assertIn("最多的是 A", reply.message)
+        self.assertIn("最多的是 A，1 筆。", reply.message)
+        english = self.ask(
+            "Which publisher has the most datasets?", "top_publisher"
+        )
+        self.assertIn("A (1).", english.message)
 
     def test_count_matches_whole_latin_words_and_both_scripts(self):
         for doc in self.bundle.documents:
