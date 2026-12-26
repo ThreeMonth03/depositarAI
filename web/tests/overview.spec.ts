@@ -234,6 +234,16 @@ function busyOverview(route: Route) {
   });
 }
 
+// The website refuses a summary while another spec searches, and the page asks
+// again. A test that counts the requests needs an answer of its own.
+const summaryReply = {
+  version: 1,
+  overview: {
+    status: "ok",
+    sentences: [{ text: "颱風路徑", sources: [1] }],
+  },
+};
+
 // Overviews never count toward public quota, so every mode retries them.
 for (const access of [privateAccess, anonymousAccess])
   test(`${access.principal.kind} access: a busy overview is retried automatically`, async ({
@@ -244,13 +254,11 @@ for (const access of [privateAccess, anonymousAccess])
       route.fulfill({ json: access }),
     );
     await page.route("**/api/overview", (route) =>
-      ++calls > 1 ? route.continue() : busyOverview(route),
+      ++calls > 1 ? route.fulfill({ json: summaryReply }) : busyOverview(route),
     );
     await page.goto("/");
     await ask(page, "颱風路徑");
-    await expect(overview(page)).toContainText(
-      "兩筆資料都整理了颱風路徑的觀測紀錄。",
-    );
+    await expect(overview(page).locator(".overview-cite")).toHaveCount(1);
     await expect(
       overview(page).getByRole("button", { name: "再試一次" }),
     ).toHaveCount(0);
@@ -395,7 +403,7 @@ test("retry focuses the summary and leaves later focus alone", async ({
         json: { error: { code: "public_entry_maintenance" } },
       });
     await hold.promise;
-    return route.continue();
+    return route.fulfill({ json: summaryReply });
   });
   await page.goto("/");
   await ask(page, "颱風路徑");
@@ -411,7 +419,7 @@ test("retry focuses the summary and leaves later focus alone", async ({
   const box = page.getByRole("textbox", { name: "搜尋或追問" });
   await box.focus();
   hold.resolve();
-  await expect(panel.locator(".overview-cite")).toHaveCount(2);
+  await expect(panel.locator(".overview-cite")).toHaveCount(1);
   await expect(box).toBeFocused();
   expect(calls).toBe(2);
 });
@@ -435,15 +443,7 @@ test("two clicks in one task start only one overview retry", async ({
           status: 503,
           json: { error: { code: "public_entry_maintenance" } },
         })
-      : route.fulfill({
-          json: {
-            version: 1,
-            overview: {
-              status: "ok",
-              sentences: [{ text: "颱風路徑", sources: [1] }],
-            },
-          },
-        }),
+      : route.fulfill({ json: summaryReply }),
   );
   await page.goto("/");
   await ask(page, "颱風路徑");

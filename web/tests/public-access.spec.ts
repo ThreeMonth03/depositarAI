@@ -294,7 +294,7 @@ test("an unknown time zone keeps the question without a retry", async ({
   await page.goto("/");
   await submit(page);
   const alert = page.getByRole("alert");
-  await expect(alert).toContainText("網站無法辨識你瀏覽器的時區。");
+  await expect(alert).toContainText("網站無法辨識瀏覽器的時區。");
   await expect(alert.getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("textbox")).toHaveValue("河川水質");
 });

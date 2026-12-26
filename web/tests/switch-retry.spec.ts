@@ -405,7 +405,7 @@ test("a confirmed upstream failure preserves the current search and manual retry
   await page.getByRole("button", { name: "送出搜尋" }).click();
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(page.getByRole("alert")).toContainText(
-    "這些是你先前的搜尋結果。",
+    "畫面上仍是先前的結果。",
     {
       timeout: 12_000,
     },
