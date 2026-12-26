@@ -8059,7 +8059,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicItems": false
 	};
 	exports.isPublicTurnReply = validate60;
-	var pattern27 = /* @__PURE__ */ new RegExp("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "u");
+	var pattern28 = /* @__PURE__ */ new RegExp("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "u");
 	var schema88 = {
 		"properties": {
 			"status": {
@@ -13878,7 +13878,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				],
 				"title": "Time Relation",
 				"type": "string"
-			}
+			},
+			"citation": { "$ref": "#/$defs/PublicCitation" }
 		},
 		"required": [
 			"dataset_id",
@@ -13990,6 +13991,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	};
 	var pattern18 = /* @__PURE__ */ new RegExp("^[0-9]{5}$", "u");
 	var pattern20 = /* @__PURE__ */ new RegExp("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$", "u");
+	var pattern24 = /* @__PURE__ */ new RegExp("^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$", "u");
 	var schema131 = {
 		"properties": {
 			"source": {
@@ -16488,6 +16490,141 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																												}
 																												var valid0 = _errs156 === errors;
 																											} else var valid0 = true;
+																											if (valid0) {
+																												if (data.citation !== void 0) {
+																													let data66 = data.citation;
+																													const _errs158 = errors;
+																													if (errors === errors) {
+																														if (data66 && typeof data66 == "object" && !Array.isArray(data66)) {
+																															if (data66.author !== void 0) {
+																																let data67 = data66.author;
+																																const _errs161 = errors;
+																																if (errors === _errs161) {
+																																	if (typeof data67 === "string") {
+																																		if (func1(data67) > 512) {
+																																			validate86.errors = [{
+																																				instancePath: instancePath + "/citation/author",
+																																				schemaPath: "#/$defs/PublicCitation/properties/author/maxLength",
+																																				keyword: "maxLength",
+																																				params: { limit: 512 },
+																																				message: "must NOT have more than 512 characters"
+																																			}];
+																																			return false;
+																																		} else if (func1(data67) < 1) {
+																																			validate86.errors = [{
+																																				instancePath: instancePath + "/citation/author",
+																																				schemaPath: "#/$defs/PublicCitation/properties/author/minLength",
+																																				keyword: "minLength",
+																																				params: { limit: 1 },
+																																				message: "must NOT have fewer than 1 characters"
+																																			}];
+																																			return false;
+																																		}
+																																	} else {
+																																		validate86.errors = [{
+																																			instancePath: instancePath + "/citation/author",
+																																			schemaPath: "#/$defs/PublicCitation/properties/author/type",
+																																			keyword: "type",
+																																			params: { type: "string" },
+																																			message: "must be string"
+																																		}];
+																																		return false;
+																																	}
+																																}
+																																var valid31 = _errs161 === errors;
+																															} else var valid31 = true;
+																															if (valid31) {
+																																if (data66.version !== void 0) {
+																																	let data68 = data66.version;
+																																	const _errs163 = errors;
+																																	if (errors === _errs163) {
+																																		if (typeof data68 === "string") {
+																																			if (func1(data68) > 512) {
+																																				validate86.errors = [{
+																																					instancePath: instancePath + "/citation/version",
+																																					schemaPath: "#/$defs/PublicCitation/properties/version/maxLength",
+																																					keyword: "maxLength",
+																																					params: { limit: 512 },
+																																					message: "must NOT have more than 512 characters"
+																																				}];
+																																				return false;
+																																			} else if (func1(data68) < 1) {
+																																				validate86.errors = [{
+																																					instancePath: instancePath + "/citation/version",
+																																					schemaPath: "#/$defs/PublicCitation/properties/version/minLength",
+																																					keyword: "minLength",
+																																					params: { limit: 1 },
+																																					message: "must NOT have fewer than 1 characters"
+																																				}];
+																																				return false;
+																																			}
+																																		} else {
+																																			validate86.errors = [{
+																																				instancePath: instancePath + "/citation/version",
+																																				schemaPath: "#/$defs/PublicCitation/properties/version/type",
+																																				keyword: "type",
+																																				params: { type: "string" },
+																																				message: "must be string"
+																																			}];
+																																			return false;
+																																		}
+																																	}
+																																	var valid31 = _errs163 === errors;
+																																} else var valid31 = true;
+																																if (valid31) {
+																																	if (data66.doi !== void 0) {
+																																		let data69 = data66.doi;
+																																		const _errs165 = errors;
+																																		if (errors === _errs165) {
+																																			if (typeof data69 === "string") {
+																																				if (func1(data69) > 256) {
+																																					validate86.errors = [{
+																																						instancePath: instancePath + "/citation/doi",
+																																						schemaPath: "#/$defs/PublicCitation/properties/doi/maxLength",
+																																						keyword: "maxLength",
+																																						params: { limit: 256 },
+																																						message: "must NOT have more than 256 characters"
+																																					}];
+																																					return false;
+																																				} else if (!pattern24.test(data69)) {
+																																					validate86.errors = [{
+																																						instancePath: instancePath + "/citation/doi",
+																																						schemaPath: "#/$defs/PublicCitation/properties/doi/pattern",
+																																						keyword: "pattern",
+																																						params: { pattern: "^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$" },
+																																						message: "must match pattern \"^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$\""
+																																					}];
+																																					return false;
+																																				}
+																																			} else {
+																																				validate86.errors = [{
+																																					instancePath: instancePath + "/citation/doi",
+																																					schemaPath: "#/$defs/PublicCitation/properties/doi/type",
+																																					keyword: "type",
+																																					params: { type: "string" },
+																																					message: "must be string"
+																																				}];
+																																				return false;
+																																			}
+																																		}
+																																		var valid31 = _errs165 === errors;
+																																	} else var valid31 = true;
+																																}
+																															}
+																														} else {
+																															validate86.errors = [{
+																																instancePath: instancePath + "/citation",
+																																schemaPath: "#/$defs/PublicCitation/type",
+																																keyword: "type",
+																																params: { type: "object" },
+																																message: "must be object"
+																															}];
+																															return false;
+																														}
+																													}
+																													var valid0 = _errs158 === errors;
+																												} else var valid0 = true;
+																											}
 																										}
 																									}
 																								}
@@ -16549,7 +16686,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"condition_status": true,
 			"condition_parts": true,
 			"file_access": true,
-			"time_relation": true
+			"time_relation": true,
+			"citation": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false
@@ -19372,7 +19510,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var pattern25 = /* @__PURE__ */ new RegExp("^data-[0-9a-f]{24}$", "u");
+	var pattern26 = /* @__PURE__ */ new RegExp("^data-[0-9a-f]{24}$", "u");
 	function validate85(data, { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {}) {
 		let vErrors = null;
 		let errors = 0;
@@ -19830,7 +19968,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													const _errs32 = errors;
 													if (errors === _errs32) {
 														if (typeof data13 === "string") {
-															if (!pattern25.test(data13)) {
+															if (!pattern26.test(data13)) {
 																validate85.errors = [{
 																	instancePath: instancePath + "/data_version",
 																	schemaPath: "#/properties/data_version/pattern",
@@ -22108,7 +22246,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																						const _errs88 = errors;
 																						if (errors === _errs88) {
 																							if (typeof data26 === "string") {
-																								if (!pattern27.test(data26)) {
+																								if (!pattern28.test(data26)) {
 																									validate62.errors = [{
 																										instancePath: instancePath + "/version_resource/date",
 																										schemaPath: "#/$defs/PublicVersionResource/properties/date/pattern",
@@ -23246,7 +23384,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													const _errs20 = errors;
 													if (errors === _errs20) {
 														if (typeof data7 === "string") {
-															if (!pattern27.test(data7)) {
+															if (!pattern28.test(data7)) {
 																validate61.errors = [{
 																	instancePath: instancePath + "/context_used/reference_date",
 																	schemaPath: "#/$defs/PublicContext/properties/reference_date/pattern",
@@ -23809,7 +23947,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicItems": false
 	};
 	exports.isPublicOverviewReply = validate118;
-	var schema171 = {
+	var schema172 = {
 		"properties": {
 			"status": {
 				"enum": ["ok", "none"],
@@ -23861,7 +23999,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							instancePath: instancePath + "/status",
 							schemaPath: "#/properties/status/enum",
 							keyword: "enum",
-							params: { allowedValues: schema171.properties.status.enum },
+							params: { allowedValues: schema172.properties.status.enum },
 							message: "must be equal to one of the allowed values"
 						}];
 						return false;

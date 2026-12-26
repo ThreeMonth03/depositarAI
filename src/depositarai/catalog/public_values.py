@@ -31,13 +31,28 @@ _PHONE = re.compile(
 )
 
 
+def _without_contacts(value: str, email: str, phone: str):
+    # SQLite refuses half of a surrogate pair.
+    value = value.encode("utf-8", "replace").decode("utf-8")
+    return _PHONE.sub(phone, _EMAIL.sub(email, value))
+
+
+def citation_text(value: str):
+    """Omit contact details without crediting the export's redaction labels."""
+    clean = _without_contacts(value, "", "").strip()
+    if "@" in clean or "...[truncated]" in clean:
+        return ""
+    if clean != value:
+        return clean.strip(" ,;:()<>[]")
+    return clean
+
+
 def public_value(value: Any) -> Any:
     """Drop empty values, contact fields, e-mail addresses and phones."""
     if isinstance(value, str):
-        # SQLite refuses half of a surrogate pair.
-        value = value.encode("utf-8", "replace").decode("utf-8")
-        value = _EMAIL.sub("[e-mail removed]", value)
-        return _PHONE.sub(" [phone number removed]", value)
+        return _without_contacts(
+            value, "[e-mail removed]", " [phone number removed]"
+        )
     if isinstance(value, list):
         return [public_value(item) for item in value]
     if isinstance(value, dict):

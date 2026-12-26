@@ -353,6 +353,50 @@ function csvCell(value: string | number | null): string {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
+export function downloadFile(file: {
+  content: string;
+  mime: string;
+  filename: string;
+}) {
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(
+    new Blob([file.content], { type: file.mime }),
+  );
+  try {
+    link.href = url;
+    link.download = file.filename;
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 0);
+  }
+}
+
+export function downloadCitation(card: Card, url: string) {
+  const { author, doi, version } = card.citation ?? {};
+  const day = new Date();
+  const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()];
+  const item = {
+    id: card.dataset_id,
+    type: "dataset",
+    title: card.title.trim(),
+    URL: url,
+    author: author ? [{ literal: author }] : undefined,
+    publisher: card.organization_title.trim() || undefined,
+    DOI: doi,
+    version,
+    accessed: { "date-parts": [date] },
+  };
+  downloadFile({
+    content: JSON.stringify([item], null, 2),
+    mime: "application/json",
+    filename: "citation.json",
+  });
+}
+
 /** Serialize one bounded file; exported_at is distinct from source observation. */
 export function serializeResultExport(
   snapshot: ResultExportSnapshot,

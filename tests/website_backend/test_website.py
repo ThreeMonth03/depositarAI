@@ -58,6 +58,7 @@ from depositarai.api.conversation.wire.types import (
 from depositarai.api.retrieval import index as retrieval_index
 from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.metadata import (
+    MAX_TURN_CITATION_BYTES,
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
@@ -4331,7 +4332,8 @@ class TransportTests(unittest.TestCase):
         branches = dict.fromkeys(("lexical", "vector"), documents)
         display = {
             key: {
-                "resources": [{"name": "無連結來源", "description": ""}] * 256
+                "resources": [{"name": "無連結來源", "description": ""}] * 256,
+                "citation": {"author": "𠀀" * 512, "version": "版" * 512},
             }
             for key in documents
         }
@@ -4393,6 +4395,7 @@ class TransportTests(unittest.TestCase):
             len(response.content),
             MAX_TURN_RESPONSE_BYTES
             + MAX_TURN_LANGUAGE_BYTES
+            + MAX_TURN_CITATION_BYTES
             + sum(
                 card_presentation_bytes(row["presentation"])
                 for row in envelope["results"]
@@ -4400,6 +4403,10 @@ class TransportTests(unittest.TestCase):
         )
         result = self.browser_budget_response(fixture, response)
         self.assertEqual("ok", result["status"])
+        self.assertEqual(
+            [display[key]["citation"] for key in documents],
+            [card["citation"] for card in result["search"]["cards"]],
+        )
         self.assertEqual(
             list(documents),
             [c["dataset_id"] for c in result["search"]["cards"]],
@@ -4449,7 +4456,8 @@ class TransportTests(unittest.TestCase):
             len(reply.content),
             MAX_TURN_RESPONSE_BYTES
             + MAX_TURN_LANGUAGE_BYTES
-            + MAX_TURN_PRESENTATION_BYTES,
+            + MAX_TURN_PRESENTATION_BYTES
+            + MAX_TURN_CITATION_BYTES,
         )
         return reply.json()["result"]
 

@@ -23,7 +23,11 @@ import {
 import { ConditionChanges, ResultNotices } from "./result-notices";
 import { OverviewPanel } from "./result-overview";
 import type { ResultExportSnapshot } from "./search/export";
-import { ResultExportError, serializeResultExport } from "./search/export";
+import {
+  downloadFile,
+  ResultExportError,
+  serializeResultExport,
+} from "./search/export";
 import type { OverviewView } from "./search/messages";
 import type { ResultSections } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
@@ -104,20 +108,13 @@ function ExportControls({
       setError("exportUnavailable");
       return;
     }
-    let url: string | undefined;
-    let link: HTMLAnchorElement | undefined;
     try {
       const file = serializeResultExport(snapshot, format);
       if (!canExport(snapshot)) {
         setError("exportUnavailable");
         return;
       }
-      url = URL.createObjectURL(new Blob([file.content], { type: file.mime }));
-      link = document.createElement("a");
-      link.href = url;
-      link.download = file.filename;
-      document.body.append(link);
-      link.click();
+      downloadFile(file);
       closeMenu();
     } catch (failure) {
       setError(
@@ -125,14 +122,6 @@ function ExportControls({
           ? "exportTooLarge"
           : "exportFailed",
       );
-    } finally {
-      link?.remove();
-      if (url) {
-        const used = url;
-        window.setTimeout(() => {
-          URL.revokeObjectURL(used);
-        }, 0);
-      }
     }
   }
 

@@ -35,7 +35,11 @@ from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalResponse,
 )
-from depositarai.api.shared.catalog import sealed_bundle, withdrawals
+from depositarai.api.shared.catalog import (
+    card_citation,
+    sealed_bundle,
+    withdrawals,
+)
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.bundle import CatalogBundle
@@ -469,6 +473,10 @@ def selected_search(
             return None
         counts[status] += 1
         card = catalog_card(documents[key], row, len(cards) + 1)
+        if citation := card_citation(
+            settings, key, bundle.display.get(key, {})
+        ):
+            card["citation"] = citation
         cards.append(
             dict(card, condition_status=status, condition_parts=parts)
         )

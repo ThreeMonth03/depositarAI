@@ -18,7 +18,30 @@ from .condition_projection import condition_entry
 from .document import freeze_document
 from .errors import BundleError
 from .manifest import read_bundle_files
-from .rows import verify_row
+from .metadata import STRING_LIMITS, _clean_unicode
+from .presentation import public_key
+from .public_values import citation_text
+from .rows import VerifiedRow, verify_row
+
+
+def _citation(row: VerifiedRow):
+    fields = {}
+    author = row.corpus["author"]
+    if (
+        isinstance(author, str)
+        and len(author) <= STRING_LIMITS["person"]
+        and (name := citation_text(author))
+    ):
+        fields["author"] = name
+    version = row.source.get("version")
+    if type(version) in (str, int):
+        text = citation_text(_clean_unicode(str(version), {}))
+        if text and len(text) <= STRING_LIMITS["list_item"]:
+            fields["version"] = text
+    dois = [value for value, kind in row.identifiers if kind == "doi"]
+    if len({public_key(doi) for doi in dois}) == 1:
+        fields["doi"] = dois[0]
+    return MappingProxyType(fields)
 
 
 def _validate_extent_totals(
@@ -137,7 +160,9 @@ class CatalogBundle:
             conditions[dataset_id] = condition_entry(row)
             presentation[dataset_id] = row.presentation
             if retain_display:
-                display[dataset_id] = row.display
+                display[dataset_id] = MappingProxyType(
+                    {**row.display, "citation": _citation(row)}
+                )
                 if row.identifiers:
                     identifiers[dataset_id] = row.identifiers
             resource_count += document["resource_count"]

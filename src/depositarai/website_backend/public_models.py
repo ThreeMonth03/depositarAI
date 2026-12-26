@@ -14,7 +14,11 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_replies import AgentAnswer
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
-from depositarai.api.retrieval.schemas import CatalogLabel
+from depositarai.api.retrieval.schemas import (
+    CatalogLabel,
+    CitationDOI,
+    CitationText,
+)
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.choices import CatalogField
 from depositarai.catalog.query import MAX_TOP_K
@@ -242,6 +246,12 @@ class PublicCardNote(PublicModel):
     url: Annotated[str, Field(max_length=2048)] | MISSING = MISSING
 
 
+class PublicCitation(PublicModel):
+    author: CitationText | MISSING = MISSING
+    version: CitationText | MISSING = MISSING
+    doi: CitationDOI | MISSING = MISSING
+
+
 class PublicCard(PublicModel):
     rank: int | MISSING = MISSING
     dataset_id: str
@@ -279,6 +289,7 @@ class PublicCard(PublicModel):
     condition_parts: PublicConditionParts
     file_access: Literal["available", "on_request", "none"] | MISSING = MISSING
     time_relation: Literal["covers", "inside", "partial"] | MISSING = MISSING
+    citation: PublicCitation | MISSING = MISSING
 
 
 class PublicFacet(PublicModel):

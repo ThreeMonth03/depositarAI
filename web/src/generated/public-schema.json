@@ -907,6 +907,9 @@
           ],
           "title": "Time Relation",
           "type": "string"
+        },
+        "citation": {
+          "$ref": "#/$defs/PublicCitation"
         }
       },
       "required": [
@@ -1022,6 +1025,31 @@
         "text"
       ],
       "title": "PublicCardSummary",
+      "type": "object"
+    },
+    "PublicCitation": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Author",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        },
+        "doi": {
+          "maxLength": 256,
+          "pattern": "^10\\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+$",
+          "title": "Doi",
+          "type": "string"
+        }
+      },
+      "title": "PublicCitation",
       "type": "object"
     },
     "PublicCommittedTurn": {

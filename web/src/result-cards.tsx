@@ -24,6 +24,7 @@ import {
   unknownFields,
   unknownLabel,
 } from "./result-conditions";
+import { downloadCitation } from "./search/export";
 import { CardFeedback } from "./search-feedback";
 import type { TopicMatcher } from "./topic-match";
 
@@ -516,6 +517,34 @@ function CardDetails({
   );
 }
 
+function Cite({ card }: { card: Card }) {
+  const m = useMessages();
+  const [failed, setFailed] = useState(false);
+  const title = card.title.trim();
+  const url = safeDatasetUrl(card.url);
+  if (!url || !title) return null;
+  return (
+    <>
+      <button
+        className="cite"
+        type="button"
+        aria-label={m.citeDataset(title)}
+        onClick={() => {
+          try {
+            downloadCitation(card, url);
+            setFailed(false);
+          } catch {
+            setFailed(true);
+          }
+        }}
+      >
+        {m.cite}
+      </button>
+      <span role="status">{failed && m.citationFailed}</span>
+    </>
+  );
+}
+
 export function ResultCard({
   card,
   matchTopic,
@@ -552,6 +581,7 @@ export function ResultCard({
       <div className="card-byline">
         <CardSource card={card} />
         <span className="card-marks">
+          <Cite card={card} />
           {weak && <span className="weak-label">{m.weakerLabel}</span>}
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>
         </span>

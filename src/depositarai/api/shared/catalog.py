@@ -6,9 +6,11 @@ Optional facet preload can still verify independently without taking the lock.
 """
 
 import threading
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from depositarai import eligibility
 from depositarai.api.shared import setup_errors
@@ -16,6 +18,7 @@ from depositarai.api.shared.identifiers import public_key_index
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.catalog.manifest import verified_rows
+from depositarai.catalog.presentation import public_key
 
 from .config import Settings
 
@@ -94,6 +97,18 @@ def public_keys(settings: Settings):
     """Index verified catalog identifiers once per release binding."""
     with _public_key_lock:
         return _public_keys(settings)
+
+
+def card_citation(
+    settings: Settings, identifier: str, display: Mapping[str, Any]
+):
+    """Only cite a DOI that resolves uniquely in this catalog binding."""
+    fields = dict(display.get("citation", {}))
+    if (doi := fields.get("doi")) and public_keys(settings).get(
+        public_key(doi)
+    ) != (identifier, "doi"):
+        del fields["doi"]
+    return fields
 
 
 def withdrawals(settings: Settings):

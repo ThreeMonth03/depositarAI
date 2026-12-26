@@ -22,6 +22,7 @@ from depositarai.catalog.policy import (
     InferredLanguage,
     catalog_label,
 )
+from depositarai.catalog.presentation import DOI_TEXT
 from depositarai.catalog.query import (
     MAX_ALTERNATES,
     MAX_QUERY_CHARS,
@@ -52,6 +53,8 @@ from depositarai.conditions.query import (
 )
 
 from .metadata import (
+    MAX_CITATION_DOI,
+    MAX_CITATION_TEXT,
     validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
@@ -418,6 +421,20 @@ class CardNote(StrictModel):
         return value
 
 
+CitationText = Annotated[
+    str, Field(min_length=1, max_length=MAX_CITATION_TEXT)
+]
+CitationDOI = Annotated[
+    str, Field(max_length=MAX_CITATION_DOI, pattern="^" + DOI_TEXT + "$")
+]
+
+
+class Citation(StrictModel):
+    author: CitationText | None = OMITTED
+    version: CitationText | None = OMITTED
+    doi: CitationDOI | None = OMITTED
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -425,6 +442,7 @@ class Card(StrictModel):
     url: str
     snippet: str
     organization_title: str
+    citation: Citation | None = OMITTED
     # Private BFF source selection. Older retrieval replies have no ID here.
     organization_id: str | None = Field(
         default=None, max_length=512, exclude_if=lambda value: not value

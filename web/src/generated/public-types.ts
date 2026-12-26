@@ -294,6 +294,9 @@ export type Licence1 = "match" | "unknown";
 export type FileAccess = "match" | "unknown";
 export type FileAccess1 = "available" | "on_request" | "none";
 export type TimeRelation = "covers" | "inside" | "partial";
+export type Author = string;
+export type Version5 = string;
+export type Doi = string;
 /**
  * @maxItems 20
  */
@@ -403,7 +406,7 @@ export type MaxYear = number;
  * @maxItems 5
  */
 export type SearchVersions = number[];
-export type Version5 = number;
+export type Version6 = number;
 export type Status5 = "ok" | "none";
 export type Text15 = string;
 /**
@@ -732,6 +735,7 @@ export interface PublicCard {
   condition_parts: PublicConditionParts;
   file_access?: FileAccess1;
   time_relation?: TimeRelation;
+  citation?: PublicCitation;
 }
 export interface PublicNamedLicence {
   id: Id1;
@@ -793,6 +797,11 @@ export interface PublicConditionParts {
   language?: Language1;
   licence?: Licence1;
   file_access?: FileAccess;
+}
+export interface PublicCitation {
+  author?: Author;
+  version?: Version5;
+  doi?: Doi;
 }
 export interface PublicFacets {
   publisher?: Publisher1;
@@ -914,7 +923,7 @@ export interface PublicConditionIds {
   file_access_exclude?: FileAccessExclude;
 }
 export interface PublicOverviewReply {
-  version: Version5;
+  version: Version6;
   overview: PublicOverview;
 }
 export interface PublicOverview {

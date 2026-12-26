@@ -43,6 +43,11 @@ MAX_MISSING_NAME_CHARS = 80
 MAX_FILENAME_YEARS = 150
 MAX_MISSING_NAMES_CHARS = 1600
 MAX_TURN_PRESENTATION_BYTES = MAX_TOP_K * MAX_CARD_PRESENTATION_BYTES
+MAX_CITATION_TEXT = 512
+MAX_CITATION_DOI = 256
+MAX_TURN_CITATION_BYTES = MAX_TOP_K * (
+    2 * MAX_CITATION_TEXT * 4 + MAX_CITATION_DOI + 64
+)
 MISSING_LINK = "此目錄未提供檔案連結"
 SUMMARY_LABELS = {
     "remarks": ("摘自資料集備註", "From dataset remarks"),
@@ -121,6 +126,12 @@ def card_presentation_bytes(value: Mapping[str, Any] | None):
     if not value:
         return 0
     return len(b',"presentation":') + len(canonical_json(value)) - 1
+
+
+def card_citation_bytes(value: Mapping[str, Any] | None):
+    if not value:
+        return 0
+    return len(b',"citation":') + len(canonical_json(value)) - 1
 
 
 def bounded_text(value: Any, maximum: int) -> bool:

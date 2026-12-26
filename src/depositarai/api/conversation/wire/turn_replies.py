@@ -12,8 +12,10 @@ from pydantic import (
 )
 
 from depositarai.api.retrieval.metadata import (
+    MAX_TURN_CITATION_BYTES,
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
+    card_citation_bytes,
     card_presentation_bytes,
     published_language_bytes,
 )
@@ -100,6 +102,7 @@ MAX_TURN_RESPONSE_BYTES = 1024 * 1024
 # Before decoding, only the largest possible metadata allowance is known.
 MAX_TURN_DOWNLOAD_BYTES = (
     MAX_TURN_RESPONSE_BYTES
+    + MAX_TURN_CITATION_BYTES
     + MAX_TURN_LANGUAGE_BYTES
     + MAX_TURN_PRESENTATION_BYTES
 )
@@ -111,11 +114,14 @@ def turn_response_limit(cards: Iterable[Card | Mapping[str, Any]]) -> int:
     for card in cards:
         if isinstance(card, Card):
             language, presentation = card.language, card.presentation
+            citation = card.citation.model_dump() if card.citation else None
         else:
             language = card.get("language", [])
             presentation = card.get("presentation")
+            citation = card.get("citation")
         limit += published_language_bytes(language)
         limit += card_presentation_bytes(presentation)
+        limit += card_citation_bytes(citation)
     return limit
 
 

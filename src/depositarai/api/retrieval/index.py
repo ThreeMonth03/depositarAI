@@ -17,6 +17,7 @@ from depositarai import eligibility
 from depositarai.api.shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
 from depositarai.api.shared.backend_contract import current_deadline
 from depositarai.api.shared.catalog import (
+    card_citation,
     catalog_display_metadata,
     sealed_bundle,
 )
@@ -660,6 +661,7 @@ def code_area_members(
 
 
 def _result_rows(
+    settings: Settings,
     fused: Sequence[RankedHit],
     branches: Mapping[str, Sequence[str]],
     documents: Mapping[str, Mapping[str, Any]],
@@ -671,10 +673,11 @@ def _result_rows(
         row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
         metadata = conditions[hit.id]
         coverage = card_coverage(metadata)
-        if (display := display_metadata.get(hit.id)) and (
-            presentation := card_presentation(document, display, coverage)
-        ):
-            row["presentation"] = presentation
+        if display := display_metadata.get(hit.id):
+            if presentation := card_presentation(document, display, coverage):
+                row["presentation"] = presentation
+            if citation := card_citation(settings, hit.id, display):
+                row["citation"] = citation
         if inferred := metadata.get("inferred_language"):
             row["inferred_language"] = inferred
         row.update(
@@ -755,6 +758,7 @@ def search(payload: Mapping[str, Any], settings: Settings):
         "ranking": RANKING,
         "results": list(
             _result_rows(
+                settings,
                 fused,
                 branches,
                 client.by_id,

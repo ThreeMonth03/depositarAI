@@ -216,6 +216,10 @@ the others are weaker:
 
 ### Fields of a card
 
+- Cite the `title` and the dataset page at `url`. The publisher is
+  `organization_title`. When supplied, `citation` has the author's name as
+  one text (`author`), the dataset's `version` or its unique `doi`. The
+  catalog's dates give no publication year.
 - `condition_parts` says for each condition whether the dataset fits (`match`) or
   whether that can't be known (`unknown`). `condition_status` is the result of all.
 - `temporal_coverage` is the period of the data, not the date of the last change. Its
