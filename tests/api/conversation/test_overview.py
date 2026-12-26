@@ -143,6 +143,29 @@ def test_source_fields_follow_only_the_kept_checks():
             assert "field" not in item
 
 
+def test_source_field_follows_the_rendered_explanation():
+    for words, record, expected in (
+        (
+            "收錄 7 筆，另含 88 筆嘉義市",
+            dataset(description="7 筆", organization="嘉義市"),
+            "description",
+        ),
+        (
+            "river gauges cover 7 samples",
+            dataset(title="River gauges", description="7 samples"),
+            None,
+        ),
+    ):
+        [item] = shown(
+            draft(1, words), datasets=[record], english=words.isascii()
+        )
+        assert item.get("field") == expected, item
+        if words.isascii():
+            assert "cover 7 samples" in item["text"]
+        else:
+            assert "嘉義市" not in item["text"]
+
+
 def test_place_outside_the_card_still_passes_without_a_field():
     for length, expected in ((700, "description"), (2100, None)):
         record = dataset_input(
