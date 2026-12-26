@@ -12,6 +12,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import call, patch
 
+from depositarai.catalog.build import normalize
 from depositarai.operations.documents import controller, extractor
 
 IMAGE = {
@@ -132,6 +133,34 @@ class FakeDocker:
 
 
 class ReportContractTests(unittest.TestCase):
+    def test_empty_last_header_keeps_its_position(self):
+        value = report(b"site,depth,\nA,1,\nB,2,\n")
+        value.update(
+            columns=["site", "depth", ""],
+            rows_observed=2,
+            csv_read={
+                "encoding": "utf-8",
+                "separator": ",",
+                "header_line": 1,
+                "column_count": 3,
+                "certain": False,
+                "input_sha256": value["input_sha256"],
+            },
+        )
+        checked = extractor.validate_report(value)
+        self.assertEqual(checked["columns"], ["site", "depth", ""])
+        self.assertEqual(checked["csv_read"], value["csv_read"])
+        content = normalize.resource_profile_content(
+            "CSV",
+            name="water.csv",
+            columns=checked["columns"],
+            text=checked["text"],
+            counters={},
+        )
+        self.assertEqual(content["columns"], ["site", "depth"])
+        self.assertEqual(content["positions"], [1, 2])
+        self.assertEqual(content["index_text"], "site depth")
+
     def test_csv_read_is_bound_to_the_header_and_input(self):
         value = report()
         facts = {

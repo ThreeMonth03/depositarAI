@@ -308,7 +308,7 @@ public final class Main {
     }
 
     private static void addColumns(CSVRecord header, List<String> columns) {
-        int size = width(header);
+        int size = header.size();
         if (size > MAX_COLUMNS) throw new IllegalArgumentException();
         int total = 0;
         for (int i = 0; i < size; i++) {
