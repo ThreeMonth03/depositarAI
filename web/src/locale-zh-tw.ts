@@ -104,7 +104,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   csvInstructions: "你可以將檔案存成 data.csv，以文字預覽前五列。",
   copyCode: (language: string) => `複製 ${language} 程式碼`,
   codeCopied: "已複製",
-  copyCodeByHand: "請你選取並複製程式碼。",
+  copyCodeByHand: "無法自動複製，請選取程式碼後自行複製。",
   csvExcerptLabel: "CSV 欄位節錄",
   columnNames: "欄位名稱：",
   noLicence: "沒有標示授權",

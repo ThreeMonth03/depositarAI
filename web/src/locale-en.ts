@@ -109,7 +109,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   csvInstructions: "Save the file as data.csv to preview five rows as text.",
   copyCode: (language: string) => `Copy ${language}`,
   codeCopied: "Copied",
-  copyCodeByHand: "Select and copy the code yourself.",
+  copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
   csvExcerptLabel: "CSV field preview",
   columnNames: "Column names: ",
   noLicence: "No licence listed",

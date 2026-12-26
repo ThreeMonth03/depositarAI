@@ -1,36 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import type {
-  PublicSession,
-  PublicTurnReply,
-} from "../src/generated/public-types";
-import { anonymousAccess, privateAccess } from "./access-fixture";
+import {
+  anonymousAccess,
+  newSession,
+  privateAccess,
+  rejectedReply,
+  submitRivers,
+} from "./access-fixture";
 import { searchEnded } from "./ask";
-
-const session = {
-  token: "test-search-session-token",
-  version: 0,
-  expires_in: 1800,
-  max_turns: 20,
-} satisfies PublicSession;
-const reply = {
-  version: 1,
-  context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
-  result: {
-    status: "rejected",
-    message: { text: "測試搜尋回覆" },
-    state: { topic: "", time: null, formats: null },
-    timing_ms: {},
-    search: null,
-  },
-} satisfies PublicTurnReply;
-
-async function submit(page: Page) {
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
-  await page.getByRole("button", { name: "送出搜尋" }).click();
-}
 
 test("public guest requests send the same-origin guest cookie and keep the search token separate", async ({
   page,
@@ -53,14 +31,14 @@ test("public guest requests send the same-origin guest cookie and keep the searc
         path === "/api/access"
           ? anonymousAccess
           : path === "/api/session"
-            ? session
-            : reply,
+            ? newSession
+            : rejectedReply,
     });
   });
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(calls.map((call) => call.path)).toEqual(["/api/access"]);
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
   expect(calls.map((call) => call.path)).toEqual([
     "/api/access",
@@ -73,7 +51,7 @@ test("public guest requests send the same-origin guest cookie and keep the searc
     );
   expect(calls[0].headers.authorization).toBeUndefined();
   expect(calls[1].headers.authorization).toBeUndefined();
-  expect(calls[2].headers.authorization).toBe(`Bearer ${session.token}`);
+  expect(calls[2].headers.authorization).toBe(`Bearer ${newSession.token}`);
   expect(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
   ).toEqual([0, 0]);
@@ -91,8 +69,8 @@ test("private mode keeps the existing search flow without login or eager session
         path === "/api/access"
           ? privateAccess
           : path === "/api/session"
-            ? session
-            : reply,
+            ? newSession
+            : rejectedReply,
     });
   });
   await page.goto("/");
@@ -104,7 +82,7 @@ test("private mode keeps the existing search flow without login or eager session
     page.getByRole("link", { name: "登出", exact: true }),
   ).toHaveCount(0);
   expect(calls).toEqual(["/api/access"]);
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
   expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
 });
@@ -143,11 +121,11 @@ test("a lost search session requires reset without offering a login route in pri
         json: { error: { code: "session_required" } },
       });
     return route.fulfill({
-      json: path === "/api/access" ? privateAccess : session,
+      json: path === "/api/access" ? privateAccess : newSession,
     });
   });
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
   await expect(
     page.getByRole("link", { name: "免費登入", exact: true }),
@@ -177,7 +155,7 @@ for (const [code, message] of [
         : route.fulfill({ status: 429, json: { error: { code } } });
     });
     await page.goto("/");
-    await submit(page);
+    await submitRivers(page);
     await expect(page.getByRole("alert")).toContainText(message);
     await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
     expect(calls).toEqual(["/api/access", "/api/session"]);
@@ -245,7 +223,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
     if (path === "/api/session") {
       expect(request.method()).toBe("POST");
       sessions++;
-      return route.fulfill({ json: session });
+      return route.fulfill({ json: newSession });
     }
     turns.push({
       authorization: request.headers().authorization,
@@ -256,14 +234,14 @@ test("a guest can retry invalid input and unavailable service with the same sess
           status: turns.length === 1 ? 422 : 503,
           json: { error: { code: "unavailable" } },
         })
-      : route.fulfill({ json: reply });
+      : route.fulfill({ json: rejectedReply });
   });
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   await expect(page.getByRole("alert")).toContainText("無法讀取這個問題");
   await searchEnded(page);
   expect(turns).toHaveLength(1);
-  await submit(page);
+  await submitRivers(page);
   await expect(page.getByRole("alert")).toContainText("暫時無法完成搜尋");
   await expect(page.getByRole("alert")).toHaveCSS(
     "border-left-color",
@@ -271,13 +249,13 @@ test("a guest can retry invalid input and unavailable service with the same sess
   );
   await searchEnded(page);
   expect(turns).toHaveLength(2);
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(sessions).toBe(1);
   expect(turns).toEqual(
     Array.from({ length: 3 }, () => ({
-      authorization: `Bearer ${session.token}`,
+      authorization: `Bearer ${newSession.token}`,
       version: 0,
     })),
   );
@@ -293,7 +271,7 @@ test("an unknown time zone keeps the question without a retry", async ({
     }),
   );
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("網站無法辨識瀏覽器的時區。");
   await expect(alert.getByRole("button")).toHaveCount(0);
@@ -310,7 +288,7 @@ test("maintenance during a turn allows retry with the existing session and versi
     if (path === "/api/access") return route.fulfill({ json: anonymousAccess });
     if (path === "/api/session") {
       sessions++;
-      return route.fulfill({ json: session });
+      return route.fulfill({ json: newSession });
     }
     turns.push(route.request().postDataJSON().version);
     return turns.length === 1
@@ -318,10 +296,10 @@ test("maintenance during a turn allows retry with the existing session and versi
           status: 503,
           json: { error: { code: "public_entry_maintenance" } },
         })
-      : route.fulfill({ json: reply });
+      : route.fulfill({ json: rejectedReply });
   });
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   await expect(page.getByRole("alert")).toContainText(
     "搜尋服務維護中，請稍後再試。",
   );
@@ -374,14 +352,16 @@ test.describe("office edge maintenance", () => {
             return route.fulfill({ json: anonymousAccess });
           if (path === "/api/session") {
             sessions++;
-            return route.fulfill({ json: session });
+            return route.fulfill({ json: newSession });
           }
           const { query, version } = route.request().postDataJSON();
           turns.push({ query, version });
-          return route.fulfill(turns.length === 1 ? outage : { json: reply });
+          return route.fulfill(
+            turns.length === 1 ? outage : { json: rejectedReply },
+          );
         });
         await page.goto("/");
-        await submit(page);
+        await submitRivers(page);
         const notice = page.getByRole("alert");
         await expect(notice).toContainText("服務維護中，預計 12:30 恢復");
         const { background, border, text } = maintenanceColors[colorScheme];
@@ -424,13 +404,13 @@ test.describe("office edge maintenance", () => {
         return route.fulfill({ json: anonymousAccess });
       if (path === "/api/session") {
         sessions++;
-        return route.fulfill({ json: { ...session, expires_in: 120 } });
+        return route.fulfill({ json: { ...newSession, expires_in: 120 } });
       }
       expect(route.request().postDataJSON().query).toBe("河川水質");
-      return route.fulfill(++turns === 1 ? outage : { json: reply });
+      return route.fulfill(++turns === 1 ? outage : { json: rejectedReply });
     });
     await page.goto("/");
-    await submit(page);
+    await submitRivers(page);
     await expect(page.getByRole("alert")).toContainText("服務維護中");
     await page.clock.fastForward(121_000);
     await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
@@ -462,15 +442,15 @@ test("an interrupted turn requires a new search before another model request", a
       if (request.method() === "POST") sessions++;
       else if (request.method() === "GET")
         return route.fulfill({ status: 409 });
-      return route.fulfill({ json: session });
+      return route.fulfill({ json: newSession });
     }
     turns++;
     return turns === 1
       ? route.abort("connectionreset")
-      : route.fulfill({ json: reply });
+      : route.fulfill({ json: rejectedReply });
   });
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   await expect(page.getByRole("alert")).toContainText(
     "搜尋已到期或狀態不同步，請開始新搜尋。",
   );
@@ -480,16 +460,16 @@ test("an interrupted turn requires a new search before another model request", a
   expect(turns).toBe(1);
   await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
   expect(sessions).toBe(2);
   expect(turns).toBe(2);
 });
 
 const searchReply = {
-  ...reply,
+  ...rejectedReply,
   result: {
-    ...reply.result,
+    ...rejectedReply.result,
     status: "ok",
     state: {
       topic: "河川水質",
@@ -535,7 +515,7 @@ test("guest mode lets visitors search immediately with a compact mobile layout",
         path === "/api/access"
           ? anonymousAccess
           : path === "/api/session"
-            ? session
+            ? newSession
             : searchReply,
     });
   });
@@ -547,7 +527,7 @@ test("guest mode lets visitors search immediately with a compact mobile layout",
     page.getByRole("link", { name: "免費登入，取得較多額度" }),
   ).toHaveCount(0);
   expect(calls).toEqual(["/api/access"]);
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
   expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
   await page.screenshot({
@@ -584,7 +564,7 @@ for (const [code, message] of [
         return route.fulfill({ json: anonymousAccess });
       if (path === "/api/session") {
         sessions++;
-        return route.fulfill({ json: session });
+        return route.fulfill({ json: newSession });
       }
       const body = request.postDataJSON();
       turns.push({
@@ -606,7 +586,7 @@ for (const [code, message] of [
       });
     });
     await page.goto("/");
-    await submit(page);
+    await submitRivers(page);
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await page
       .getByRole("textbox", { name: "搜尋或追問" })
@@ -634,9 +614,17 @@ for (const [code, message] of [
     await expect(page.locator(".message.user")).toHaveCount(2);
     expect(sessions).toBe(1);
     expect(turns).toEqual([
-      { query: "河川水質", version: 0, token: `Bearer ${session.token}` },
-      { query: "改成 2024 年", version: 1, token: `Bearer ${session.token}` },
-      { query: "改成 2024 年", version: 1, token: `Bearer ${session.token}` },
+      { query: "河川水質", version: 0, token: `Bearer ${newSession.token}` },
+      {
+        query: "改成 2024 年",
+        version: 1,
+        token: `Bearer ${newSession.token}`,
+      },
+      {
+        query: "改成 2024 年",
+        version: 1,
+        token: `Bearer ${newSession.token}`,
+      },
     ]);
   });
 
@@ -661,7 +649,7 @@ test("identity changes discard the old conversation and use a fresh session", as
       });
     if (path === "/api/session")
       return route.fulfill({
-        json: { ...session, token: `identity-session-${++sessions}` },
+        json: { ...newSession, token: `identity-session-${++sessions}` },
       });
     const body = request.postDataJSON();
     turns.push({
@@ -677,13 +665,13 @@ test("identity changes discard the old conversation and use a fresh session", as
       : route.fulfill({ json: searchReply });
   });
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
-  await submit(page);
+  await submitRivers(page);
   await expect(page.getByRole("alert")).toContainText("使用資格已更新");
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
-  await submit(page);
+  await submitRivers(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
   expect(turns.map((turn) => [turn.token, turn.version])).toEqual([
     ["Bearer identity-session-1", 0],
@@ -728,7 +716,7 @@ test("multiple reset headers are treated as hints and never trigger automatic re
     });
   });
   await page.goto("/");
-  await submit(page);
+  await submitRivers(page);
   await expect(page.getByRole("alert")).toContainText("約 2 分鐘後再試");
   expect(sessions).toBe(1);
 });
@@ -758,7 +746,7 @@ for (const [retryAfter, hint] of [
       });
     });
     await page.goto("/");
-    await submit(page);
+    await submitRivers(page);
     await expect(page.getByRole("alert")).toContainText(hint);
     expect(sessions).toBe(1);
   });
