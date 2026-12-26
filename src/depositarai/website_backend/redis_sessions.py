@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from depositarai.api.shared.schemas import Feedback
 from depositarai.http_server.request_audit import mark_event
@@ -283,6 +284,10 @@ def _decode(raw: bytes):
     return Session(expires=0, **fields)
 
 
+class _CommandTimeoutError(SessionError):
+    """Redis may have run the command before its reply was lost."""
+
+
 class RedisSessions(Sessions):
     """Share committed private-release sessions between BFF processes.
 
@@ -324,6 +329,10 @@ class RedisSessions(Sessions):
     ) -> Any:
         try:
             return await self.redis.execute_command(*command)
+        except RedisTimeoutError:
+            raise _CommandTimeoutError(
+                503, "session_store_unavailable"
+            ) from None
         except RedisError as error:
             code = (
                 rejected_code
@@ -688,12 +697,38 @@ class RedisSessions(Sessions):
             raw, latest = await self._load(key, owner)
             if latest.version != version:
                 break
-            status = await self._update(key, raw, session, claim)
+            try:
+                status = await self._update(key, raw, session, claim)
+            except _CommandTimeoutError:
+                status = await self._recover_update(
+                    key, owner, version, session, claim
+                )
             if status == -1:
                 break
             if status == 1:
                 return
         raise SessionError(409, "session_changed")
+
+    async def _recover_update(
+        self,
+        key: str,
+        owner: str | None,
+        version: int,
+        session: Session,
+        claim: str,
+    ):
+        """Resolve a lost update reply under the original turn lease."""
+        raw, current, holder, _ = await self._load_turn(key, owner)
+        if holder != claim.encode():
+            return -1
+        if current.version == version:
+            # Retry the fenced write once, with any concurrent overview
+            # change accounted for. The search has already run.
+            return await self._update(key, raw, session, claim)
+        # Only this claim can have published this snapshot ID.
+        if current.version == session.version and current.snapshot_id == claim:
+            return 1
+        return -1
 
     @asynccontextmanager
     async def turn(
