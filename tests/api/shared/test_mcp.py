@@ -169,10 +169,21 @@ def test_first_call_stops_at_a_failed_discovery(exchange, refusal):
     assert address not in mcp.KNOWN | mcp_2025.OLD
 
 
+THROUGH_NOTICE = ["server/discover", "initialize", "notifications/initialized"]
+
+
 @pytest.mark.parametrize(
-    "notice", [reply("", 429), error(-32600, 200), reply("", 202)]
+    ("notice", "expected_calls"),
+    [
+        (reply("", 429), THROUGH_NOTICE),
+        (error(-32600, 200), THROUGH_NOTICE),
+        (reply("", 202), [*THROUGH_NOTICE, "ping"]),
+    ],
+    ids=["notice-429", "notice-error", "accepted-notice-refused-ping"],
 )
-def test_first_call_stops_at_a_refused_notice_or_ping(exchange, notice):
+def test_first_call_stops_at_a_refused_notice_or_ping(
+    exchange, notice, expected_calls
+):
     address, sent = exchange(
         LEGACY,
         HANDSHAKE,
@@ -184,14 +195,7 @@ def test_first_call_stops_at_a_refused_notice_or_ping(exchange, notice):
     )
     with pytest.raises(mcp.McpError):
         call(address)
-    expected = [
-        "server/discover",
-        "initialize",
-        "notifications/initialized",
-    ]
-    if notice["status"] == 202:
-        expected.append("ping")
-    assert [message["method"] for message in sent] == expected
+    assert [message["method"] for message in sent] == expected_calls
     assert address not in mcp.KNOWN | mcp_2025.OLD
 
 

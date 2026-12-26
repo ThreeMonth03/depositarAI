@@ -288,66 +288,53 @@ class RetrievalResultTests(unittest.TestCase):
 
     def test_malformed_retrieval_shapes_fail_closed(self):
         query = "臺灣氣候資料"
-        baseline = report(query)
-        mutations = []
+
+        def reject(case, malformed):
+            with self.subTest(case=case), self.assertRaises(ResultError):
+                ValidatedSearch.from_report(
+                    query, malformed, conditions={}, manifest_sha256="b" * 64
+                )
+
         for field, value in (
             ("manifest_sha256", "c" * 64),
             ("manifest_sha256", True),
             ("conditions", {"formats": formats(["CSV"])}),
             ("conditions", None),
             ("ranking", "fess-rrf"),
+            ("query", query),
+            ("query_sha256", "0" * 64),
         ):
-            invalid_identity = copy.deepcopy(baseline)
-            invalid_identity[field] = value
-            mutations.append(invalid_identity)
-        extra_envelope = copy.deepcopy(baseline)
-        extra_envelope["query"] = query
-        mutations.append(extra_envelope)
-        wrong_hash = copy.deepcopy(baseline)
-        wrong_hash["query_sha256"] = "0" * 64
-        mutations.append(wrong_hash)
-        mutations.append(report(query, count=6))
-        extra_result = copy.deepcopy(baseline)
-        extra_result["results"][0]["model_url"] = "https://evil.example"
-        mutations.append(extra_result)
-        invented_raw_score = copy.deepcopy(baseline)
-        invented_raw_score["results"][0]["raw_score"] = 9.0
-        mutations.append(invented_raw_score)
-        for score in (math.nan, math.inf, -math.inf, 0, -1, True):
-            invalid_score = copy.deepcopy(baseline)
-            invalid_score["results"][0]["rank_fusion_score"] = score
-            mutations.append(invalid_score)
-        duplicate = copy.deepcopy(baseline)
-        duplicate["results"][1]["dataset_id"] = duplicate["results"][0][
-            "dataset_id"
-        ]
-        mutations.append(duplicate)
-        duplicate_link = copy.deepcopy(baseline)
-        first, second = duplicate_link["results"][:2]
-        second.update(name=first["name"], url=first["url"])
-        mutations.append(duplicate_link)
-        unordered = copy.deepcopy(baseline)
-        unordered["results"][1]["rank_fusion_score"] = 2.0
-        mutations.append(unordered)
-        for unsafe_url in (
-            "https://user@data.depositar.io/dataset/dataset-1",
-            "https://data.depositar.io:443/dataset/dataset-1",
-            "https://data.depositar.io/dataset/dataset-1?q=secret",
-            "https://data.depositar.io/dataset/dataset-1#fragment",
-            "https://data.depositar.io/dataset/",
-            "https://data.depositar.io/dataset/%64ataset-1",
+            reject((field, value), {**report(query), field: value})
+        reject("six results", report(query, count=6))
+
+        for field, value in (
+            ("model_url", "https://evil.example"),
+            ("raw_score", 9.0),
+            ("rank_fusion_score", math.nan),
+            ("rank_fusion_score", math.inf),
+            ("rank_fusion_score", -math.inf),
+            ("rank_fusion_score", 0),
+            ("rank_fusion_score", -1),
+            ("rank_fusion_score", True),
+            ("url", "https://user@data.depositar.io/dataset/dataset-1"),
+            ("url", "https://data.depositar.io:443/dataset/dataset-1"),
+            ("url", "https://data.depositar.io/dataset/dataset-1?q=secret"),
+            ("url", "https://data.depositar.io/dataset/dataset-1#fragment"),
+            ("url", "https://data.depositar.io/dataset/"),
+            ("url", "https://data.depositar.io/dataset/%64ataset-1"),
         ):
-            unsafe_origin = copy.deepcopy(baseline)
-            unsafe_origin["results"][0]["url"] = unsafe_url
-            mutations.append(unsafe_origin)
-        for malformed in mutations:
-            with (
-                self.subTest(keys=tuple(malformed)),
-                self.assertRaises(ResultError),
-            ):
-                ValidatedSearch.from_report(
-                    query, malformed, conditions={}, manifest_sha256="b" * 64
-                )
+            source = report(query)
+            source["results"][0][field] = value
+            reject((field, value), source)
+
+        for change in (
+            {"dataset_id": IDS[0]},
+            {"name": "dataset-1", "url": result(1, 1.0)["url"]},
+            {"rank_fusion_score": 2.0},
+        ):
+            source = report(query)
+            source["results"][1].update(change)
+            reject(("second result", change), source)
 
     def test_a_card_names_the_county_and_unavailable_files(self):
         card = {}

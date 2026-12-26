@@ -192,16 +192,20 @@ class RelativeArithmeticTests(unittest.TestCase):
                 resolve_relative(value, CLOCK, "最近三年")
 
     def test_literal_grounding_compounds_and_qualifiers(self):
-        for query in (
-            "水質資料",
-            "去年到今年水質",
-            "去年和去年",
-            "最近三年半",
-            "最近三年以上",
-            "最近三年以前",
+        # The planner picked just this phrase from the visitor's question.
+        for picked, query in (
+            ("最近三年", "水質資料"),
+            ("去年", "去年到今年水質"),
+            ("去年", "去年和去年"),
+            ("最近三年", "最近三年半"),
+            ("最近三年", "最近三年以上"),
+            ("最近三年", "最近三年以前"),
         ):
-            value = spec("去年") if "去年" in query else spec("最近三年")
-            with self.subTest(query=query), self.assertRaises(ValueError):
+            value = spec(picked)
+            with (
+                self.subTest(picked=picked, query=query),
+                self.assertRaises(ValueError),
+            ):
                 resolve_relative(value, CLOCK, query)
 
     def test_longest_phrase_wins_and_topics_without_time_do_not_match(self):

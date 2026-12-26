@@ -972,19 +972,25 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_previous_release_session_and_saved_reply(self):
         # Version 5 from the previous writer, with a compressed turn.
         attempt = "2" * 32
-        raw = (
-            b'{"owner":null,"network":null,"schema_version":5,'
-            b'"state":{"topic":"water"},"retrieval_text":null,"version":1,'
-            b'"has_previous_results":false,"previous_dataset_ids":[],'
-            b'"focused_dataset_id":null,"record_question":null,"message":null,'
-            b'"overview":null,"overview_version":null,"client":"'
-            + b"3" * 32
-            + b'","last_attempt":"'
-            + attempt.encode()
-            + b'","snapshot_id":"'
-            + b"1" * 32
-            + b'"}'
-        )
+        session = {
+            "owner": None,
+            "network": None,
+            "schema_version": 5,
+            "state": {"topic": "water"},
+            "retrieval_text": None,
+            "version": 1,
+            "has_previous_results": False,
+            "previous_dataset_ids": [],
+            "focused_dataset_id": None,
+            "record_question": None,
+            "message": None,
+            "overview": None,
+            "overview_version": None,
+            "client": "3" * 32,
+            "last_attempt": attempt,
+            "snapshot_id": "1" * 32,
+        }
+        raw = json.dumps(session, separators=(",", ":")).encode()
         saved = {
             "revision": "a" * 40,
             "result": {
@@ -1005,6 +1011,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
                 "timezone": "Asia/Taipei",
             },
         }
+        packed = zlib.compress(json.dumps(saved).encode())
         store = RedisSessions("example.test", "fixture")
         self.addAsyncCleanup(store.close)
         request = SimpleNamespace(
@@ -1023,12 +1030,7 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
             mock.patch.object(
                 store,
                 "_call",
-                side_effect=[
-                    zlib.compress(json.dumps(saved).encode()),
-                    zlib.compress(json.dumps(saved).encode()),
-                    zlib.compress(json.dumps(saved).encode()),
-                    None,
-                ],
+                side_effect=[packed, packed, packed, None],
             ),
         ):
             response = await session_status(
