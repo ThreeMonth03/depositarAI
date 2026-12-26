@@ -125,6 +125,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   overviewExpand: "展開完整摘要",
   overviewCollapse: "收合摘要",
   overviewRetry: "再試一次",
+  overviewRetrying: "正在重新產生 AI 摘要。",
   weakerLabel: "可能相關",
   possibleMatches: "可能相關",
   missingFileLinks: "此目錄未提供檔案連結",

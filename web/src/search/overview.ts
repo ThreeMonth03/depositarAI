@@ -73,10 +73,10 @@ export function useOverviews(
 
   // The website allows one overview per turn. It runs beside the next turn,
   // so it never sets the turn's busy flag; a reset or expiry discards it.
-  async function load(id: string, target: OverviewTarget) {
+  async function load(id: string, target: OverviewTarget, retry = false) {
     const locale = getLocale();
     const isCurrent = () => isOpen(target.session);
-    show(id, { state: "loading" });
+    show(id, { state: "loading", retry });
     try {
       const sent = await retryWhileBusy(
         () => {
@@ -122,7 +122,7 @@ export function useOverviews(
       const pending = offer.current;
       if (pending?.id !== id) return;
       offer.current = null;
-      void load(id, pending.target);
+      void load(id, pending.target, true);
     },
     advance(version: number) {
       const pending = offer.current;

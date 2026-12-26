@@ -383,6 +383,39 @@ for (const order of ["before", "after"] as const)
     }
   });
 
+test("retry focuses the summary and leaves later focus alone", async ({
+  page,
+}) => {
+  const hold = Promise.withResolvers<void>();
+  let calls = 0;
+  await page.route("**/api/overview", async (route) => {
+    if (++calls === 1)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "public_entry_maintenance" } },
+      });
+    await hold.promise;
+    return route.continue();
+  });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const panel = overview(page);
+  const live = panel.locator('[aria-live="polite"]');
+  const retry = panel.getByRole("button", { name: "再試一次" });
+  const request = page.waitForRequest("**/api/overview");
+  await retry.press("Enter");
+  await request;
+  await expect(panel.getByRole("heading")).toBeFocused();
+  await expect(live).toHaveText("正在重新產生 AI 摘要。");
+  await expect(retry).toHaveCount(0);
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.focus();
+  hold.resolve();
+  await expect(panel.locator(".overview-cite")).toHaveCount(2);
+  await expect(box).toBeFocused();
+  expect(calls).toBe(2);
+});
+
 test("two clicks in one task start only one overview retry", async ({
   page,
 }) => {

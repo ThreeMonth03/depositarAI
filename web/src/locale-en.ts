@@ -126,6 +126,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRetry: "Try again",
+  overviewRetrying: "Trying again to generate the AI summary.",
   weakerLabel: "Possible match",
   possibleMatches: "Possible matches",
   missingFileLinks: "The catalog has no links for these files",

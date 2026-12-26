@@ -20,6 +20,7 @@ function unfold(id: string) {
 }
 
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
+  if (overview.state === "loading" && overview.retry) return m.overviewRetrying;
   if (overview.state === "ready") return m.overviewReady;
   if (overview.state === "failed") return localize(overview.message, m);
   return "";
@@ -109,6 +110,7 @@ export function OverviewPanel({
 }) {
   const m = useMessages();
   const bodyId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const ready = overview.state === "ready";
   const absent = overview.state === "failed" && !overview.retry;
 
@@ -118,7 +120,7 @@ export function OverviewPanel({
   return (
     <section className="overview" aria-label={m.overview}>
       <div className="overview-header">
-        <h3 className="overview-title">
+        <h3 className="overview-title" tabIndex={-1} ref={heading}>
           <span aria-hidden="true">✦</span> {m.overview}
         </h3>
         {canExpand && (
@@ -197,7 +199,13 @@ export function OverviewPanel({
         <OverviewFooter
           key={overview.state === "failed" ? overview.until : undefined}
           overview={overview}
-          onRetry={onRetry}
+          onRetry={
+            onRetry &&
+            (() => {
+              heading.current?.focus();
+              onRetry();
+            })
+          }
           showNote={showNote}
         />
       </div>
