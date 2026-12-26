@@ -464,7 +464,12 @@ const en = (site: string, siteTitle: string): Messages => ({
     "The limit for new searches has been reached." +
     (retryHint(seconds) || " Try again later.") +
     ` You can still explore public data on ${site}.`,
-  searchCapacity: "Too many people are searching. Try again in a moment.",
+  searchCapacity:
+    "The limit for open searches has been reached. Try again later.",
+  requestRefused: "The site refused your request. Check it and try again.",
+  requestTooLarge:
+    "Your request is too large. Shorten your question and try again.",
+  requestReference: (code: string) => ` Reference ${code}`,
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
   rateLimit: (seconds?: number) =>

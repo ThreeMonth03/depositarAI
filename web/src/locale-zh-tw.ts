@@ -424,7 +424,10 @@ const zhTW = (site: string, siteTitle: string) => ({
     "新搜尋的次數已達上限，" +
     (retryHint(seconds) || "請稍後再試。") +
     `你仍可探索 ${site} 的公開資料。`,
-  searchCapacity: "目前使用人數已滿，請稍後再試。",
+  searchCapacity: "目前開啟的搜尋對話已達上限，請稍後再試。",
+  requestRefused: "網站拒絕了你的請求。請檢查內容後再試。",
+  requestTooLarge: "你的請求太大。請縮短問題後再試。",
+  requestReference: (code: string) => ` 參考編號 ${code}`,
   searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
   rateLimit: (seconds?: number) =>
     "送出搜尋的頻率較高" +

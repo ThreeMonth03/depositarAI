@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { ApiError, classifySearchError } from "../src/api/errors";
+import { fetchApi } from "../src/api/http";
 import { localize } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
@@ -89,6 +90,78 @@ for (const [code, retryAfter, message] of [
     else await expect(button).toBeEnabled();
     expect(turns).toBe(1);
   });
+
+test("the alert identifies the failed turn, not the open session", async ({
+  page,
+}) => {
+  const id = "0123456789abcdef".repeat(2);
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/turn")
+      return route.fulfill({
+        status: 413,
+        headers: { "X-Request-ID": id },
+        json: { error: { code: "invalid_request" } },
+      });
+    return route.fulfill({
+      headers: { "X-Request-ID": "a".repeat(32) },
+      json: path === "/api/access" ? anonymousAccess : newSession,
+    });
+  });
+  await page.goto("/");
+  await submitRivers(page);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("你的請求太大");
+  await expect(alert).toContainText("參考編號 0123456789ab");
+  await expect(alert).not.toContainText(id);
+  await expect(alert).not.toContainText("aaaaaaaaaaaa");
+  await expect(
+    alert.getByRole("button", { name: "重試這次搜尋" }),
+  ).toBeEnabled();
+});
+
+test("a refusal shows only a valid short request reference", async () => {
+  const original = globalThis.fetch;
+  const id = "0123456789abcdef".repeat(2);
+  try {
+    for (const status of [400, 403, 413, 429, 503]) {
+      for (const header of [id, "private", id.toUpperCase(), null]) {
+        globalThis.fetch = async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: "busy", request_id: "b".repeat(32) },
+            }),
+            {
+              status,
+              headers: header ? { "X-Request-ID": header } : {},
+            },
+          );
+        const error = await fetchApi(
+          "/api/turn",
+          {},
+          undefined,
+          "POST",
+          5000,
+        ).catch((reason: unknown) => reason);
+        expect(error).toBeInstanceOf(ApiError);
+        const { recovery, message } = classifySearchError(error);
+        expect(recovery).toBe("retry");
+        for (const text of [
+          localize(message, en("Example", "Example"), "en"),
+          localize(message, zhTW("Example", "Example"), "zh-TW"),
+        ]) {
+          expect(text).not.toMatch(/connection dropped|連線中斷|private/i);
+          if (header === id) expect(text).toContain(id.slice(0, 12));
+          else expect(text).not.toContain(id.slice(0, 12));
+          expect(text).not.toContain(id);
+          expect(text).not.toContain("bbbbbbbbbbbb");
+        }
+      }
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("the search limit gives one retry instruction in each language", () => {
   for (const code of ["rate_limited", "quota_exceeded"] as const) {

@@ -139,7 +139,7 @@ test("a lost search session requires reset without offering a login route in pri
 
 for (const [code, message] of [
   ["quota_exceeded", "新搜尋的次數已達上限"],
-  ["session_capacity", "使用人數已滿"],
+  ["session_capacity", "搜尋對話已達上限"],
   ["session_busy", "先前的搜尋還在進行"],
   ["rate_limited", "頻率較高"],
 ] as const)

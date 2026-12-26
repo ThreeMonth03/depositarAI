@@ -133,14 +133,15 @@ error page. A program gets JSON with `error.code`:
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
 | 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
 | 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
+| 429 `session_capacity` | Website server | Too many open conversations. Wait for one to expire. |
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the machine in front | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
 | 503 `service_unavailable`, or the page "We can’t verify your browser at the moment" | Browser check | The next part doesn't answer, or the browser check itself doesn't. See which [Pod isn't ready](../operations.md#is-the-site-well). |
 | 503 `public_entry_maintenance` | Browser check, or the machine in front | Somebody [closed the entry](alarms.md#close-or-limit-the-entry) or shows the maintenance page. [Find out why](alarms.md#why-is-the-maintenance-page-on) before you open it. |
 
 To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). You
-need its ID for that. The page doesn't show it. In the developer tools of the browser, it is the
-header `X-Request-ID` of the answer. The codes of the website and of the search are in the [API
+can use the 12-character reference shown on a failed search when the reply has a valid ID.
+For the full ID, look at that reply's `X-Request-ID` in the browser's developer tools. The codes of the website and of the search are in the [API
 reference](../reference/api.md#when-it-fails).
 
 ### A quota is used up
@@ -155,7 +156,7 @@ reference](../reference/api.md#when-it-fails).
 the answer says how long that is. If your site has set `quota_window_seconds`, the time is as long
 as it says.
 
-**New conversations have limits of their own,** and the code is always `quota_exceeded`, whichever
+**New conversations have hourly limits of their own.** The code is `quota_exceeded`, whichever
 of the three limits it was. Their time is `session_window_seconds`. [Limits and
 capacity](../reference/limits.md#limits-that-you-can-change) has all limits, and says how to change
 one.

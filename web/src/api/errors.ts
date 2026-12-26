@@ -43,6 +43,7 @@ export class ApiError extends Error {
     public trace?: TraceStatus,
     public hasErrorCode = true,
     public maintenanceUntil?: number,
+    public requestId?: string,
   ) {
     super(code);
   }
@@ -105,6 +106,21 @@ export function classifySearchError(
   access: Access | null = null,
   hasResults = false,
 ): SearchErrorPolicy {
+  const policy = searchPolicy(error, access, hasResults);
+  const code = error instanceof ApiError && error.requestId?.slice(0, 12);
+  if (!code) return policy;
+  return {
+    ...policy,
+    message: (m, locale) =>
+      localize(policy.message, m, locale) + m.requestReference(code),
+  };
+}
+
+function searchPolicy(
+  error: unknown,
+  access: Access | null,
+  hasResults: boolean,
+): SearchErrorPolicy {
   if (error instanceof ApiError) {
     if (isAttemptCapacity(error))
       return {
@@ -131,6 +147,11 @@ export function classifySearchError(
             : m.retryHint(error.retryAfterSeconds)),
       };
     switch (error.status) {
+      case 400:
+      case 403:
+        return { recovery: "retry", message: (m) => m.requestRefused };
+      case 413:
+        return { recovery: "retry", message: (m) => m.requestTooLarge };
       case 410:
         if (error.code === "session_expired")
           return { recovery: "reset", message: (m) => m.sessionExpired };

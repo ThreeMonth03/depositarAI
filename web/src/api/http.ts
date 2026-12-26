@@ -69,6 +69,7 @@ export async function fetchApi(
       /^[A-Z][a-z]{2}, /.test(retryDate)
         ? Date.parse(retryDate)
         : NaN;
+    const requestId = response.headers.get("X-Request-ID") ?? "";
     throw new ApiError(
       response.status,
       hasErrorCode ? (code as ErrorCode) : "unavailable",
@@ -76,6 +77,7 @@ export async function fetchApi(
       optionalTrace(value),
       hasErrorCode,
       Number.isFinite(until) ? until : undefined,
+      /^[a-f0-9]{32}$/.test(requestId) ? requestId : undefined,
     );
   }
   return response;
