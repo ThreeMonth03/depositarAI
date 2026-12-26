@@ -197,8 +197,7 @@ type = "forbidden"
 source_modules = [
     "depositarai.operations.deployment.entry_settings",
     "depositarai.operations.deployment.notice",
-    "depositarai.operations.deployment.refresh.run",
-    "depositarai.operations.deployment.refresh.visibility",
+    "depositarai.operations.deployment.refresh",
     "depositarai.operations.deployment.release.preflight",
     "depositarai.operations.refresh_policy",
     "depositarai.website_backend.site_notice",

@@ -1714,7 +1714,9 @@ def test_withdraw_on_a_site_without_timers(machine, folder, file):
     }
     cluster.call.side_effect = publish
     with (
-        patch.object(visibility.refresh, "Cluster", return_value=cluster),
+        patch.object(
+            visibility.refresh_cluster, "Cluster", return_value=cluster
+        ),
         patch.object(
             visibility, "catalog_datasets", return_value={dataset: "a"}
         ),

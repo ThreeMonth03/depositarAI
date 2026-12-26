@@ -15,9 +15,11 @@ from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations import refresh_policy, withdrawals
-from depositarai.operations.deployment.refresh import difference
+from depositarai.operations.deployment.refresh import (
+    cluster as refresh_cluster,
+)
+from depositarai.operations.deployment.refresh import difference, record
 from depositarai.operations.deployment.refresh import export as refresh_export
-from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.cluster import (
     inspect_kubeconfig,
@@ -65,7 +67,7 @@ KUBECTL_CAUSES = (
 
 
 def routed_inputs(
-    cluster: refresh.Cluster,
+    cluster: refresh_cluster.Cluster,
     config: Mapping[str, Any],
     fd: int,
     *,
@@ -73,13 +75,11 @@ def routed_inputs(
 ):
     try:
         journal = strict_json(
-            private_io.read_file(
-                fd, refresh.STATE, mode=0o600, max_bytes=32768
-            )
+            private_io.read_file(fd, record.STATE, mode=0o600, max_bytes=32768)
         )
     except FileNotFoundError:
         active = {**config["seed"], "slot": "seed"}
-        service = cluster.get("service", refresh.API)
+        service = cluster.get("service", record.API)
     else:
         if (
             not withdrawing
@@ -94,17 +94,21 @@ def routed_inputs(
         candidate = journal.get("pending")
         if (
             candidate
-            and candidate["slot"] == service["spec"]["selector"][refresh.SLOT]
+            and candidate["slot"] == service["spec"]["selector"][record.SLOT]
         ):
             active = candidate
-    refresh.check(service["spec"]["selector"][refresh.SLOT] == active["slot"])
-    refresh.check(cluster.endpoints(refresh.API) == [cluster.target(active)])
-    spec = cluster.get("deployment", refresh.name(active["slot"]))["spec"]
+    refresh_cluster.check(
+        service["spec"]["selector"][record.SLOT] == active["slot"]
+    )
+    refresh_cluster.check(
+        cluster.endpoints(record.API) == [cluster.target(active)]
+    )
+    spec = cluster.get("deployment", record.name(active["slot"]))["spec"]
     listed = withdrawal_list(spec)
     manifest = cluster.version(service["spec"]["clusterIP"])[
         "catalog_manifest_sha256"
     ]
-    refresh.check(manifest == active["manifest"])
+    refresh_cluster.check(manifest == active["manifest"])
     return active, listed
 
 
@@ -113,7 +117,9 @@ def catalog_datasets(active: Mapping[str, Any]):
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
     )
-    refresh.check(bundle.bundle_id == active["bundle_id"] and bundle.documents)
+    refresh_cluster.check(
+        bundle.bundle_id == active["bundle_id"] and bundle.documents
+    )
     return {row["dataset_id"]: row["name"] for row in bundle.documents}
 
 
@@ -137,7 +143,7 @@ def _last_observations(
 
 
 def publish(
-    cluster: refresh.Cluster,
+    cluster: refresh_cluster.Cluster,
     configmap: Mapping[str, Any],
     previous: eligibility.Withdrawals,
     datasets: Mapping[str, Mapping[str, str]],
@@ -280,7 +286,7 @@ def run(
     progress.stage = "initialize"
     with private_io.locked_directory(root) as fd:
         progress.stage = "read_key"
-        cluster = refresh.Cluster(
+        cluster = refresh_cluster.Cluster(
             config, time.monotonic() + withdrawals.CHECK_SECONDS + 45
         )
         progress.stage = "verify_active"
@@ -295,7 +301,7 @@ def run(
         progress.stage = "read_catalog"
         catalog = {} if command == RESTORE else catalog_datasets(active)
         if dataset_name is not None:
-            refresh.check(command == WITHDRAW and dataset_id is None)
+            refresh_cluster.check(command == WITHDRAW and dataset_id is None)
             manual = command, _named_id(catalog, dataset_name)
         progress.stage = "change_list"
         try:

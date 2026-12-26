@@ -2,14 +2,11 @@
 
 import gzip
 import json
-import os
-import shutil
 import sqlite3
 import subprocess
 import sys
 import time
 import unittest
-from configparser import ConfigParser
 from contextlib import closing, redirect_stderr, redirect_stdout
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -20,8 +17,6 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import DEFAULT, Mock, call, patch
 from urllib.parse import parse_qs, urlsplit
-
-import pytest
 
 from depositarai import eligibility, private_io
 from depositarai.api.retrieval.index import load_binding
@@ -34,6 +29,7 @@ from depositarai.catalog.index_name import scoped_query_user
 from depositarai.operations.catalog import (
     access,
     build_index,
+    build_inputs,
     chunks,
     reuse,
     transport,
@@ -41,13 +37,32 @@ from depositarai.operations.catalog import (
     writer,
 )
 from depositarai.operations.catalog import errors as catalog_errors
+from depositarai.operations.deployment import certificate_check
+from depositarai.operations.deployment.refresh import (
+    candidate as refresh_candidate,
+)
 from depositarai.operations.deployment.refresh import (
     cluster as refresh_cluster,
 )
+from depositarai.operations.deployment.refresh import (
+    difference,
+    prepare,
+    reader,
+    record,
+    recovery,
+    retirement,
+    timing,
+)
+from depositarai.operations.deployment.refresh import export as refresh_export
+from depositarai.operations.deployment.refresh import (
+    preflight as refresh_preflight,
+)
+from depositarai.operations.deployment.refresh import previous as restore
 from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.deployment.refresh.record import start_on
-from depositarai.operations.deployment.release import preflight
+from depositarai.operations.deployment.release import capacity, preflight
 from depositarai.operations.metadata_sync import (
     ckan,
     scan_pair,
@@ -55,8 +70,7 @@ from depositarai.operations.metadata_sync import (
     sync,
     visibility,
 )
-from depositarai.operations.shared import openssl
-from depositarai.operations.shared.paths import repository_root
+from depositarai.operations.shared import openssl, source_identity
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
@@ -86,477 +100,6 @@ CAPACITY = {
     "required_memory_mi": 512,
     "largest_memory_surge": {"cpu_m": 2000, "memory_mi": 512},
 }
-
-
-@pytest.mark.parametrize(
-    ("elapsed", "budget"),
-    [
-        (timedelta(microseconds=-1), None),
-        (timedelta(0), 3900),
-        (timedelta(minutes=2, microseconds=-1), 3780.000001),
-        (timedelta(minutes=2), None),
-        (timedelta(minutes=65), None),
-        (timedelta(minutes=70), None),
-    ],
-)
-def test_prepare_window(elapsed, budget):
-    now = STARTED + elapsed
-    schedule = refresh.window(now)
-    if budget is None:
-        assert schedule is None
-    else:
-        assert (schedule.prepare_end - now).total_seconds() == budget
-        assert (schedule.promote_start - schedule.prepare_end).seconds == 300
-        assert (schedule.promote_end - schedule.promote_start).seconds == 300
-
-
-@pytest.mark.parametrize(
-    ("elapsed", "budget"),
-    [
-        (timedelta(minutes=70, microseconds=-1), None),
-        (timedelta(minutes=70), 300),
-        (timedelta(minutes=73, microseconds=-1), 120.000001),
-        (timedelta(minutes=73), None),
-        (timedelta(minutes=75), None),
-    ],
-)
-def test_promotion_admission(elapsed, budget):
-    now = STARTED + elapsed
-    schedule = refresh.window(STARTED)
-    with patch.object(refresh, "datetime") as clock:
-        clock.now.return_value = now
-        with patch.object(refresh.time, "monotonic", return_value=100):
-            if budget is None:
-                with pytest.raises(refresh.RefreshDeferredError):
-                    refresh.promotion_deadline(schedule, 1000)
-            else:
-                deadline = refresh.promotion_deadline(schedule, 1000)
-                assert deadline == 100 + budget
-
-
-def test_do_not_wait_for_a_promotion_that_would_leave_no_time_to_verify():
-    schedule = refresh.window(STARTED)
-    with (
-        patch.object(refresh, "datetime") as clock,
-        patch.object(refresh, "time") as timer,
-    ):
-        clock.now.return_value = schedule.promote_start - timedelta(seconds=10)
-        timer.monotonic.return_value = 100
-        with pytest.raises(refresh.RefreshDeferredError):
-            refresh.wait_for_promotion(schedule, 110 + refresh.VERIFY_RESERVE)
-        timer.sleep.assert_not_called()
-
-
-def test_host_units_match_operator_windows():
-    units = repository_root() / "deploy" / "systemd"
-    timer, service = ConfigParser(), ConfigParser()
-    timer.read(units / "depositarai-k3s-refresh.timer")
-    service.read(units / "depositarai-k3s-refresh.service.example")
-    _, start, zone = timer["Timer"]["OnCalendar"].split()
-    assert zone == "UTC"
-    assert not timer["Timer"].getboolean("Persistent")
-    assert (
-        service["Service"]["ExecStart"].split()[-1]
-        == "--record-scheduled-result"
-    )
-    now = datetime.fromisoformat(f"2026-12-18T{start}+00:00")
-    schedule = refresh.window(now)
-    assert schedule.prepare_end - now == refresh.PREPARE_BUDGET
-    timeout = service["Service"]["TimeoutStartSec"]
-    minutes = int(timeout.removesuffix("min"))
-    assert now + timedelta(
-        minutes=minutes
-    ) == schedule.promote_end + timedelta(minutes=1)
-
-
-class RouteTests(unittest.TestCase):
-    def setUp(self):
-        self.cluster = object.__new__(refresh.Cluster)
-        self.cluster.deadline = float("inf")
-        self.release = {"slot": "new", "revision": "a", "manifest": "b"}
-        self.service = {
-            "metadata": {"uid": "one", "resourceVersion": "4"},
-            "spec": {"selector": {refresh.SLOT: "new"}, "clusterIP": POD_IP},
-        }
-
-    def test_only_ready_endpoints_and_pods_count(self):
-        endpoints = [
-            {
-                "conditions": {"ready": ready, "terminating": leaving},
-                "targetRef": {"uid": "one"},
-                "addresses": [POD_IP],
-            }
-            for ready, leaving in ((False, False), (True, True), (True, False))
-        ]
-        self.cluster.get = Mock(
-            return_value={"items": [{"endpoints": endpoints}]}
-        )
-        self.assertEqual(
-            [("one", POD_IP)], self.cluster.endpoints(refresh.API)
-        )
-        self.cluster.pods = Mock(
-            return_value=[ClusterCallTests.pod("one", POD_IP)]
-        )
-        pod = self.cluster.pods.return_value[0]
-        for kind, status in (("Ready", "False"), ("Scheduled", "True")):
-            pod["status"]["conditions"] = [{"type": kind, "status": status}]
-            with self.assertRaises(ValueError):
-                self.cluster.target(self.release)
-        pod["status"]["conditions"] = [{"type": "Ready", "status": "True"}]
-        self.cluster.pods.return_value.append(pod)
-        with self.assertRaises(ValueError):
-            self.cluster.target(self.release)
-
-    def test_the_service_must_still_be_the_one_we_checked(self):
-        self.cluster.get = Mock(return_value=self.service)
-        with self.assertRaises(ValueError):
-            self.cluster.service("another")
-        self.cluster.call = Mock()
-        self.cluster.switch(self.service, "new", "old")
-        first, second, third, change, _ = json.loads(
-            self.cluster.call.call_args.args[-1]
-        )
-        self.assertEqual(
-            ["one", "4", "new", "old"],
-            [op["value"] for op in (first, second, third, change)],
-        )
-
-    def test_a_ready_answer_cannot_confirm_a_changed_route(self):
-        self.cluster.target = Mock(return_value=("one", POD_IP))
-        self.cluster.endpoints = Mock(return_value=[("one", POD_IP)])
-        self.cluster.probe_routed = Mock()
-        other = {
-            "spec": {"selector": {refresh.SLOT: "old"}, "clusterIP": POD_IP}
-        }
-        for before, after in ((other, self.service), (self.service, other)):
-            self.cluster.service = Mock(side_effect=[before, after])
-            with self.assertRaises(ValueError):
-                self.cluster.verify_route(self.release, "one")
-
-    def test_a_route_needs_the_target_pod_and_time_to_commit(self):
-        self.cluster.target = Mock(return_value=("one", POD_IP))
-        self.cluster.service = Mock(return_value=self.service)
-        self.cluster.probe_routed = Mock()
-        self.cluster.endpoints = Mock(side_effect=[[], [("one", POD_IP)]])
-        self.cluster.deadline = float("inf")
-        with patch.object(
-            refresh_cluster.time, "sleep", side_effect=[None, AssertionError]
-        ):
-            self.cluster.verify_route(self.release, "one")
-        self.assertEqual(2, self.cluster.endpoints.call_count)
-        self.cluster.probe_routed.assert_called_once()
-        self.cluster.deadline = 0
-        self.cluster.endpoints.side_effect = None
-        self.cluster.endpoints.return_value = [("one", POD_IP)]
-        with self.assertRaises(TimeoutError):
-            self.cluster.verify_route(self.release, "one")
-
-    def test_the_service_must_answer_for_the_selected_manifest(self):
-        self.cluster.key = "fixture"
-        self.cluster.api_get = Mock(return_value={})
-        self.cluster.verify_ready = Mock()
-        with (
-            patch.object(
-                refresh_cluster, "read_routed_version", return_value={}
-            ),
-            self.assertRaises(ValueError),
-        ):
-            self.cluster.probe_routed(POD_IP, self.release)
-        self.cluster.api_get.assert_not_called()
-
-    def test_a_probe_needs_the_right_version_and_a_ready_reply(self):
-        self.cluster.version = Mock(return_value={})
-        self.cluster.api_get = Mock(return_value={})
-        self.cluster.verify_ready = Mock(side_effect=ValueError)
-        with self.assertRaises(ValueError):
-            self.cluster.probe(POD_IP, self.release)
-        self.cluster.api_get.assert_not_called()
-        self.cluster.version.return_value = refresh_cluster.version_fields(
-            self.release
-        )
-        with self.assertRaises(ValueError):
-            self.cluster.probe(POD_IP, self.release)
-        self.cluster.verify_ready.side_effect = None
-        self.cluster.api_get.side_effect = [
-            refresh_cluster.APIStatusError(503),
-            {},
-        ]
-        with self.assertRaises(refresh_cluster.APIStatusError):
-            self.cluster.probe(POD_IP, self.release, retry=False)
-        self.cluster.api_get.side_effect = None
-        self.cluster.deadline = 0
-        with self.assertRaises(TimeoutError):
-            self.cluster.probe(POD_IP, self.release)
-
-
-class PromotionTests(unittest.TestCase):
-    def setUp(self):
-        self.cluster = Mock()
-        self.cluster.service.return_value = {
-            "spec": {"selector": {refresh.SLOT: "old"}}
-        }
-        self.active = {"slot": "old", "bundle_id": "a" * 64}
-        self.pending = {"slot": "new", "bundle_id": "b" * 64}
-        self.state = {
-            "active": self.active,
-            "pending": self.pending,
-            "service_uid": "one",
-        }
-        self.cfg = {"seed": self.active}
-        self.progress = refresh.refresh_status.Progress()
-        self.save = Mock()
-
-    def test_retry_only_the_final_write(self):
-        self.save.side_effect = [OSError, None]
-        refresh.promote(
-            self.cluster,
-            self.cfg,
-            self.state,
-            self.save,
-            self.cluster.service.return_value,
-            100,
-            self.progress,
-        )
-        self.assertEqual(2, self.save.call_count)
-        self.cluster.switch.assert_called_once()
-        self.assertEqual(self.pending, self.state["active"])
-
-    def test_a_failed_commit_keeps_the_verified_route(self):
-        self.save.side_effect = OSError
-        with self.assertRaises(OSError):
-            refresh.promote(
-                self.cluster,
-                self.cfg,
-                self.state,
-                self.save,
-                self.cluster.service.return_value,
-                100,
-                self.progress,
-            )
-        self.assertEqual("commit", self.progress.stage)
-        self.assertEqual(2, self.save.call_count)
-        failure = refresh._failed(OSError(), self.progress.stage)
-        step = refresh.refresh_policy.next_step(failure)
-        self.assertIn("finish-an-interrupted-refresh", step["next_step"])
-        self.assertEqual(
-            [("old", "new")],
-            [item.args[1:] for item in self.cluster.switch.call_args_list],
-        )
-        self.cluster.verify_route.assert_called_once_with(self.pending, "one")
-
-    def test_recovery_must_fence_a_queued_switch_even_on_the_old_slot(self):
-        self.cluster.switch.side_effect = [OSError, OSError, OSError]
-        with self.assertRaises(OSError):
-            refresh.recover(
-                self.cluster,
-                self.state,
-                self.save,
-                refresh.catalog_index_name(self.active),
-                self.progress,
-            )
-        self.assertEqual(3, self.cluster.switch.call_count)
-        self.assertIn("pending", self.state)
-        self.save.assert_not_called()
-
-    def test_the_live_slot_cannot_be_scaled_down(self):
-        self.assertFalse(
-            refresh.idle_api(self.cluster, self.state, "old", self.progress)
-        )
-        self.cluster.call.assert_not_called()
-        self.state["previous"] = self.active
-        self.assertIsNone(refresh.retired_slot(self.cfg, self.state))
-
-    def test_the_seed_index_is_never_retired(self):
-        self.state["previous"] = {**self.active, "slot": "other"}
-        self.assertIsNone(refresh.retired_slot(self.cfg, self.state))
-
-    def test_a_candidate_needs_written_vectors_and_a_known_hit(self):
-        self.cluster.get.return_value = {
-            "spec": {
-                "template": {
-                    "spec": {"containers": [{"image": EMBEDDING_IMAGE}]}
-                }
-            }
-        }
-        proof = {
-            "status": "vectors-complete",
-            "write_block": True,
-            "known_id_hit": True,
-            "vectors_sha256": "a" * 64,
-            "reused_documents": 0,
-            "over_reuse_limit": 0,
-            "index": "candidate",
-        }
-        cfg = {"admin_password": "key", "ca": "ca", "embedding": {}}
-        with (
-            patch.object(refresh.build_inputs, "service"),
-            patch.object(
-                refresh.build_inputs,
-                "service_context",
-                return_value={"bundle": None},
-            ),
-            patch.object(refresh.build_index, "build") as build,
-            patch.object(refresh, "admin") as admin,
-        ):
-            for field, value in (
-                ("status", "running"),
-                ("write_block", False),
-                ("known_id_hit", False),
-            ):
-                build.return_value = {**proof, field: value}
-                with self.assertRaises(ValueError):
-                    refresh.stage(
-                        self.cluster,
-                        cfg,
-                        self.active,
-                        {**self.pending, "generation": "new"},
-                        Path(),
-                    )
-            admin.assert_not_called()
-
-
-class ClusterCallTests(unittest.TestCase):
-    def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        root = Path(directory.name)
-        key = root / "key"
-        key.write_text(KEY)
-        key.chmod(0o600)
-        self.pods_path = root / "pods.json"
-        kubectl = root / "kubectl"
-        fixture = Path(__file__).with_name("fixtures") / "refresh_kubectl.sh"
-        shutil.copyfile(fixture, kubectl)
-        kubectl.chmod(0o700)
-        self.enterContext(patch.dict(os.environ, PATH=f"{root}:{os.defpath}"))
-        config = {"api_key": str(key), "kubeconfig": "fixture"}
-        self.cluster = refresh.Cluster(config, time.monotonic() + 10)
-
-    def test_reads_and_writes_json(self):
-        body = {"name": "目錄"}
-        self.assertEqual(self.cluster.get("service", "fixture"), body)
-        self.assertEqual(
-            self.cluster.call("create", "-f", "-", "-o", "json", body=body),
-            body,
-        )
-        self.assertIsNone(self.cluster.call("rollout", "status"))
-
-    def test_preserves_subprocess_failure(self):
-        with self.assertRaises(subprocess.CalledProcessError) as error:
-            self.cluster.call("delete", "service", "fixture")
-        self.assertEqual(error.exception.returncode, 1)
-        self.assertEqual(error.exception.stderr, b"kubectl failed")
-        self.assertEqual(error.exception.kubectl_subcommand, "delete")
-
-    def test_expired_deadline_stops_before_kubectl(self):
-        self.cluster.deadline = time.monotonic()
-        with patch.object(refresh_cluster.subprocess, "run") as run:
-            with self.assertRaisesRegex(
-                TimeoutError, "^k3s_refresh_deadline$"
-            ):
-                self.cluster.call(
-                    "rollout",
-                    "status",
-                    "deployment/fixture",
-                    kubectl_timeout_margin=5,
-                )
-        run.assert_not_called()
-
-    @staticmethod
-    def pod(uid, address, *, terminating=False):
-        metadata = {"name": f"conversation-api-{uid}", "uid": uid}
-        if terminating:
-            metadata["deletionTimestamp"] = "2026-12-16T00:00:00Z"
-        return {
-            "metadata": metadata,
-            "status": {
-                "podIP": address,
-                "conditions": [{"type": "Ready", "status": "True"}],
-            },
-        }
-
-    def set_pods(self, *pods):
-        self.pods_path.write_text(json.dumps({"items": pods}))
-
-    def test_target_ignores_terminating_pod(self):
-        self.set_pods(
-            self.pod("old", "192.0.2.10", terminating=True),
-            self.pod("new", "192.0.2.11"),
-        )
-        self.assertEqual(
-            self.cluster.target({"slot": "seed"}), ("new", "192.0.2.11")
-        )
-
-    def test_terminating_endpoints_are_not_routable(self):
-        endpoint = {
-            "targetRef": {"uid": "old"},
-            "addresses": ["192.0.2.10"],
-            "conditions": {"ready": True, "terminating": True},
-        }
-        with patch.object(
-            self.cluster,
-            "get",
-            return_value={"items": [{"endpoints": [endpoint]}]},
-        ):
-            self.assertEqual([], self.cluster.endpoints(refresh.API))
-
-    def test_a_reply_from_another_address_cannot_prove_readiness(self):
-        reply = HTTPResponse(200, (), b"{}", "http://example.test/readyz")
-        with (
-            patch.object(UrllibTransport, "send", return_value=reply),
-            self.assertRaisesRegex(ValueError, "verification_failed"),
-        ):
-            self.cluster.api_get("192.0.2.10", "/readyz")
-
-    def test_get_rejects_non_object_output(self):
-        for raw in ("null", "[]", '"unexpected"'):
-            with self.subTest(raw=raw):
-                self.pods_path.write_text(raw)
-                with self.assertRaisesRegex(
-                    ValueError, "^k3s_refresh_resource_response_invalid$"
-                ):
-                    self.cluster.get("pods")
-
-    def test_only_a_reranker_that_is_off_can_be_missing(self):
-        for value, missing in (("1", False), ("0", True)):
-            env = [{"name": "SEARCH_API_RERANK_ENABLED", "value": value}]
-            pod = {"spec": {"containers": [{"name": "api", "env": env}]}}
-            answers = {"ready": True, "documents": 5}, {"reranker_ready": True}
-            good, wrong = answers[0], answers[0] | answers[1]
-            if not missing:
-                good, wrong = wrong, good
-            with (
-                self.subTest(value=value),
-                patch.object(
-                    self.cluster,
-                    "get",
-                    return_value={"spec": {"template": pod}},
-                ),
-            ):
-                release = {"slot": "seed", "documents": 5}
-                self.cluster.verify_ready(good, release)
-                with self.assertRaisesRegex(ValueError, "readiness"):
-                    self.cluster.verify_ready(wrong, release)
-
-    def test_target_rejects_two_live_pods(self):
-        self.set_pods(
-            self.pod("first", "192.0.2.10"),
-            self.pod("second", "192.0.2.11"),
-        )
-        with self.assertRaisesRegex(
-            ValueError, "^k3s_refresh_verification_failed$"
-        ):
-            self.cluster.target({"slot": "seed"})
-
-    def test_target_rejects_zero_live_pods(self):
-        terminating = self.pod("old", "192.0.2.10", terminating=True)
-        for pods in ((), (terminating,)):
-            with self.subTest(pod_count=len(pods)):
-                self.set_pods(*pods)
-                with self.assertRaisesRegex(
-                    ValueError, "^k3s_refresh_verification_failed$"
-                ):
-                    self.cluster.target({"slot": "seed"})
 
 
 class RefreshFixture(unittest.TestCase):
@@ -627,12 +170,12 @@ class RefreshFixture(unittest.TestCase):
             },
         }
         self.routed = "seed"
-        self.cluster = refresh.Cluster(self.cfg, 0)
+        self.cluster = refresh_cluster.Cluster(self.cfg, 0)
         self.cluster_call = self.cluster.call
-        self.deploy_candidate = refresh.deploy
+        self.deploy_candidate = refresh_candidate.deploy
         self.manifests = {"seed": bundle.manifest_sha256}
         self.indexes = {self.seed.index: self.seed}
-        self.standbys = {refresh.API: self.deployment("seed")}
+        self.standbys = {record.API: self.deployment("seed")}
         self.allocatable = {
             "cpu": "10",
             "memory": "8Gi",
@@ -651,10 +194,12 @@ class RefreshFixture(unittest.TestCase):
         self.candidate_status = Mock(return_value=200)
         self.extent(EXTENT_B)
         self.use_patch(refresh, "Cluster", self.cluster_at_deadline)
+        self.use_patch(refresh_preflight, "Cluster", self.cluster_at_deadline)
+        self.use_patch(refresh_cluster, "Cluster", self.cluster_at_deadline)
         self.preflight_client = Mock()
         self.preflight_client.request.side_effect = self.index_read
         self.tls_check = self.use_patch(
-            refresh,
+            refresh_preflight,
             "check_refresh_tls",
             return_value=(
                 self.preflight_client,
@@ -666,9 +211,9 @@ class RefreshFixture(unittest.TestCase):
             self.cluster, "target", lambda r: self.target(r["slot"])
         )
         self.use_patch(self.cluster, "endpoints", self.endpoints)
-        self.use_patch(refresh, "deploy", self.deploy)
+        self.use_patch(refresh_candidate, "deploy", self.deploy)
         self.use_patch(
-            refresh.source_identity,
+            source_identity,
             "require_clean_revision",
             return_value=REVISION,
         )
@@ -680,12 +225,22 @@ class RefreshFixture(unittest.TestCase):
         self.time = self.use_patch(refresh, "time", wraps=time)
         self.time.monotonic.side_effect = lambda: self.tick
         self.time.sleep.side_effect = self.advance
-        self.use_patch(refresh_cluster, "time", self.time)
-        self.use_patch(refresh.refresh_export, "time", self.time)
-        self.use_patch(refresh.refresh_status, "time", self.time)
-        self.use_patch(refresh.refresh_status, "datetime", self.clock)
-        self.use_patch(refresh.refresh_export, "datetime", self.clock)
-        self.use_patch(refresh.difference, "datetime", self.clock)
+        for module in (
+            refresh_cluster,
+            timing,
+            prepare,
+            restore,
+            recovery,
+            refresh_preflight,
+        ):
+            self.use_patch(module, "time", self.time)
+        for module in (prepare, timing):
+            self.use_patch(module, "datetime", self.clock)
+        self.use_patch(refresh_export, "time", self.time)
+        self.use_patch(refresh_status, "time", self.time)
+        self.use_patch(refresh_status, "datetime", self.clock)
+        self.use_patch(refresh_export, "datetime", self.clock)
+        self.use_patch(difference, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -702,9 +257,11 @@ class RefreshFixture(unittest.TestCase):
     def index_read(self, method, path):
         if path.endswith("/_mapping"):
             return 200, {}
-        index = refresh.catalog_index_name(self.cfg["seed"])
-        if (self.root / refresh.STATE).exists():
-            index = refresh.catalog_index_name(self.state()["active"])
+        index = refresh_preflight.catalog_index_name(self.cfg["seed"])
+        if (self.root / record.STATE).exists():
+            index = refresh_preflight.catalog_index_name(
+                self.state()["active"]
+            )
         self.assertEqual((method, path), ("GET", f"/{index}/_stats/store"))
         store = {"size_in_bytes": 100_000_000}
         return 200, {
@@ -779,7 +336,7 @@ class RefreshFixture(unittest.TestCase):
         if verb == "rollout":
             self.assertEqual("status", kind)
             self.assertNotEqual(
-                "deployment/" + refresh.name(self.routed), args[0]
+                "deployment/" + record.name(self.routed), args[0]
             )
             return None
         if kind == "nodes":
@@ -805,7 +362,7 @@ class RefreshFixture(unittest.TestCase):
                     "resourceVersion": str(len(self.patches)),
                 },
                 "spec": {
-                    "selector": {refresh.SLOT: self.routed},
+                    "selector": {record.SLOT: self.routed},
                     "clusterIP": SERVICE_IP,
                 },
             }
@@ -814,7 +371,7 @@ class RefreshFixture(unittest.TestCase):
     @property
     def replicas(self):
         return {
-            row["spec"]["selector"]["matchLabels"][refresh.SLOT]: row["spec"][
+            row["spec"]["selector"]["matchLabels"][record.SLOT]: row["spec"][
                 "replicas"
             ]
             for row in self.standbys.values()
@@ -827,8 +384,8 @@ class RefreshFixture(unittest.TestCase):
         if kind == "pods":
             if args[0] == "--all-namespaces":
                 return {"items": self.capacity_pods()}
-            slot = args[1].removeprefix(refresh.SLOT + "=")
-            return {"items": self.standby_pods(refresh.name(slot))}
+            slot = args[1].removeprefix(record.SLOT + "=")
+            return {"items": self.standby_pods(record.name(slot))}
         if args[0] == "filtered-embedding":
             return self.deployment("seed")
         if args[0] == "eligibility-fixture":
@@ -843,12 +400,12 @@ class RefreshFixture(unittest.TestCase):
         return slot, SEED_POD_IP if slot == "seed" else POD_IP
 
     def endpoints(self, service):
-        if service == refresh.API:
+        if service == record.API:
             return [self.target(self.routed)]
         return [("fixture-backend", POD_IP)]
 
     def deployment(self, slot):
-        selector = {refresh.SLOT: slot}
+        selector = {record.SLOT: slot}
         pod = {
             "metadata": {"labels": selector.copy()},
             "spec": {
@@ -889,7 +446,7 @@ class RefreshFixture(unittest.TestCase):
         }
         return {
             "metadata": {
-                "name": refresh.name(slot),
+                "name": record.name(slot),
                 "uid": f"fixture-{slot}",
                 "resourceVersion": "1",
             },
@@ -908,7 +465,7 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual(1, self.replicas[new["value"]])
         if new["value"] != "seed" and not self.patches:
             self.assertGreaterEqual(
-                self.wall, start_on(self.wall) + refresh.PROMOTE_AFTER
+                self.wall, start_on(self.wall) + timing.PROMOTE_AFTER
             )
         if self.race and self.delayed is None:
             self.delayed = new["value"]
@@ -934,7 +491,7 @@ class RefreshFixture(unittest.TestCase):
             {
                 "metadata": {
                     **pod["metadata"],
-                    "namespace": refresh.NAMESPACE,
+                    "namespace": record.NAMESPACE,
                 },
                 "spec": {**pod["spec"], "nodeName": "fixture-node"},
                 "status": pod["status"],
@@ -967,7 +524,7 @@ class RefreshFixture(unittest.TestCase):
 
     def change_standby(self, verb, kind, deployment, *args):
         if verb == "delete":
-            self.assertNotEqual(refresh.name(self.routed), deployment)
+            self.assertNotEqual(record.name(self.routed), deployment)
             if kind == "deployment":
                 self.standbys.pop(deployment, None)
             else:
@@ -980,7 +537,7 @@ class RefreshFixture(unittest.TestCase):
         if meta["resourceVersion"] != patch[1]["value"]:
             raise subprocess.CalledProcessError(1, "stale patch")
         self.assertEqual(row["metadata"]["uid"], patch[0]["value"])
-        slot = row["spec"]["selector"]["matchLabels"][refresh.SLOT]
+        slot = row["spec"]["selector"]["matchLabels"][record.SLOT]
         self.assertEqual(slot, patch[2]["value"])
         replicas = patch[3]["value"]
         self.assertEqual(
@@ -1007,11 +564,11 @@ class RefreshFixture(unittest.TestCase):
         release = active if self.wrong_candidate_manifest else candidate
         self.manifests[candidate["slot"]] = release["manifest"]
         slot = candidate["slot"]
-        self.standbys[refresh.name(slot)] = self.deployment(slot)
-        self.standbys[refresh.name(slot)]["spec"] = spec
+        self.standbys[record.name(slot)] = self.deployment(slot)
+        self.standbys[record.name(slot)]["spec"] = spec
 
     def use_candidate_rollout(self, *, ready_after, budget=None):
-        self.use_patch(refresh, "deploy", self.deploy_candidate)
+        self.use_patch(refresh_candidate, "deploy", self.deploy_candidate)
         self.use_patch(self.cluster, "call", self.cluster_call)
 
         def run(command, *, input, timeout, **_):
@@ -1026,7 +583,7 @@ class RefreshFixture(unittest.TestCase):
                 self.deployed_candidate = candidate
                 self.manifests[candidate["slot"]] = candidate["manifest"]
                 if budget is not None:
-                    prepare_end = start_on(self.wall) + refresh.PREPARE_BUDGET
+                    prepare_end = start_on(self.wall) + timing.PREPARE_BUDGET
                     self.advance(
                         (prepare_end - self.wall).total_seconds() - budget
                     )
@@ -1156,7 +713,7 @@ class RefreshFixture(unittest.TestCase):
                 side_effect=kubectl,
             ),
             patch.object(
-                refresh.refresh_status,
+                refresh_status,
                 "STATUS_FILE",
                 self.root / "last-run.json",
             ),
@@ -1166,11 +723,11 @@ class RefreshFixture(unittest.TestCase):
         return code, json.loads(output.getvalue())
 
     def state(self):
-        return json.loads((self.root / refresh.STATE).read_bytes())
+        return json.loads((self.root / record.STATE).read_bytes())
 
     def downloaded(self):
         """Return the datasets of the file that visitors can download."""
-        path = refresh.refresh_export.offered(self.root)
+        path = refresh_export.offered(self.root)
         self.assertEqual(
             {path.name, "made-from"},
             {row.name for row in path.parent.iterdir()},
@@ -1233,12 +790,12 @@ class PreviousCatalogTests(RefreshFixture):
     def refresh_alarm(self):
         with (
             patch.object(
-                refresh.refresh_status,
+                refresh_status,
                 "STATUS_FILE",
                 self.root / "last-run.json",
             ),
         ):
-            return refresh.refresh_status.check()
+            return refresh_status.check()
 
     def test_manual_refresh_after_correction_releases_the_hold(self):
         self.assertEqual(0, self.leave()[0])
@@ -1280,9 +837,9 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual([], self.patches)
 
     def test_interrupted_return_is_recoverable_with_rollback(self):
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         with (
-            patch.object(refresh, "recover", side_effect=InterruptedError),
+            patch.object(recovery, "recover", side_effect=InterruptedError),
             patch.object(
                 self.cluster, "switch", side_effect=self.switch_then_lose_reply
             ),
@@ -1297,19 +854,19 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual(0, self.leave()[0])
 
     def switch_then_lose_reply(self, *args, **kwargs):
-        refresh_cluster.Cluster.switch(self.cluster, *args, **kwargs)
+        type(self.cluster).switch(self.cluster, *args, **kwargs)
         raise TimeoutError
 
     def test_cold_start_failure_returns_the_standby_to_zero(self):
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
-        with patch.object(refresh, "wait_for_api", side_effect=TimeoutError):
+        self.standbys[record.API]["spec"]["replicas"] = 0
+        with patch.object(recovery, "wait_for_api", side_effect=TimeoutError):
             self.assertEqual(1, self.leave()[0])
         self.assert_unchanged()
         self.assertEqual(0, self.replicas["seed"])
         self.assertEqual([], self.patches)
 
     def test_late_start_cannot_wake_the_standby_after_a_timeout(self):
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         delayed = []
 
         def lose_start(verb, kind, *args, **options):
@@ -1330,7 +887,7 @@ class PreviousCatalogTests(RefreshFixture):
 
         def lose_reply(fd, name, value, **options):
             original(fd, name, value, **options)
-            if name == refresh.STATE and "pending" in value:
+            if name == record.STATE and "pending" in value:
                 raise OSError
 
         with patch.object(private_io, "write_json", lose_reply):
@@ -1345,10 +902,10 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual([], self.patches)
 
     def test_return_to_a_generation_survives_release_preflight(self):
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         self.extent(EXTENT_A)
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
-        old = self.standbys[refresh.name(self.current)]
+        old = self.standbys[record.name(self.current)]
         old["spec"]["replicas"] = 0
         self.manifests.pop(self.current)
         self.manifests[self.current] = self.before["active"]["manifest"]
@@ -1361,15 +918,15 @@ class PreviousCatalogTests(RefreshFixture):
 
     def test_mismatched_standby_revision_refuses_before_startup(self):
         self.before["previous"]["revision"] = "2" * 40
-        (self.root / refresh.STATE).write_bytes(canonical_json(self.before))
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        (self.root / record.STATE).write_bytes(canonical_json(self.before))
+        self.standbys[record.API]["spec"]["replicas"] = 0
         self.assertEqual(1, self.leave()[0])
         self.assert_unchanged()
         self.assertEqual(0, self.replicas["seed"])
         self.assertEqual([], self.patches)
 
     def test_old_withdrawal_list_cannot_reintroduce_a_dataset(self):
-        pod = self.standbys[refresh.API]["spec"]["template"]["spec"]
+        pod = self.standbys[record.API]["spec"]["template"]["spec"]
         [volume] = [
             item for item in pod["volumes"] if item["name"] == "eligibility"
         ]
@@ -1383,7 +940,7 @@ class PreviousCatalogTests(RefreshFixture):
 
         def lose_reply(fd, name, value, **options):
             original(fd, name, value, **options)
-            if name == refresh.STATE and value["active"]["slot"] == "seed":
+            if name == record.STATE and value["active"]["slot"] == "seed":
                 raise OSError
 
         with patch.object(private_io, "write_json", lose_reply):
@@ -1392,7 +949,7 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual(["seed", self.current], self.patches)
 
     def test_cold_standby_is_ready_before_the_switch(self):
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         self.probes.clear()
         self.assertEqual(0, self.leave()[0])
         self.assertEqual(1, self.replicas["seed"])
@@ -1406,13 +963,13 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual(1, self.leave()[0])
         self.assert_unchanged()
         self.preflight_client.request.return_value = (200, {})
-        del self.standbys[refresh.API]
+        del self.standbys[record.API]
         self.assertEqual(1, self.leave()[0])
         self.assert_unchanged()
         self.assertEqual([], self.patches)
 
     def test_bad_standby_restores_the_original_replica_count(self):
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         self.manifests["seed"] = "0" * 64
         self.assertEqual(1, self.leave()[0])
         self.assert_unchanged()
@@ -1427,7 +984,7 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertEqual(1, self.replicas["seed"])
 
     def test_failed_route_check_restores_the_cold_standby(self):
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         original = self.cluster.probe_routed
 
         def reject_seed(peer, release):
@@ -1445,7 +1002,7 @@ class PreviousCatalogTests(RefreshFixture):
         original = private_io.write_json
 
         def fail_commit(fd, name, value, **options):
-            if name == refresh.STATE and value["active"]["slot"] == "seed":
+            if name == record.STATE and value["active"]["slot"] == "seed":
                 raise OSError
             original(fd, name, value, **options)
 
@@ -1469,12 +1026,12 @@ class RefreshTests(RefreshFixture):
         self.assertEqual((1, "refresh_space"), (code, result["reason"]))
         self.assertIn("1 byte", result["next_step"])
         self.assertIn("Make room", result["next_step"])
-        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse((self.root / record.STATE).exists())
         self.assertFalse(self.patches)
         with patch.object(
-            refresh.refresh_status, "STATUS_FILE", self.root / "last-run.json"
+            refresh_status, "STATUS_FILE", self.root / "last-run.json"
         ):
-            self.assertEqual(refresh.refresh_status.check(), "refresh_space")
+            self.assertEqual(refresh_status.check(), "refresh_space")
 
     def test_missing_index_size_stops_before_sync(self):
         self.set_window()
@@ -1482,7 +1039,7 @@ class RefreshTests(RefreshFixture):
         self.preflight_client.request.return_value = (200, {})
         code, report = self.run_cli()
         self.assertEqual((1, "refresh_space"), (code, report["reason"]))
-        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse((self.root / record.STATE).exists())
 
     def overcount(self):
         page_for = keyset_page
@@ -1508,7 +1065,7 @@ class RefreshTests(RefreshFixture):
                     "observed_at": "2026-12-15T18:05:00Z",
                 }
                 self.use_patch(
-                    refresh.difference,
+                    difference,
                     "accepted",
                     return_value={(missing, None)},
                 )
@@ -1694,7 +1251,7 @@ class RefreshTests(RefreshFixture):
         ]
         with self.assertRaisesRegex(ValueError, "verification_failed"):
             refresh.run(self.cfg)
-        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse((self.root / record.STATE).exists())
 
     def test_read_only_preflight_does_not_start_a_refresh(self):
         code, report = self.run_cli("--preflight")
@@ -1713,7 +1270,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual(
             report["kubeconfig"], {"code": "refresh_token_no_expiry"}
         )
-        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse((self.root / record.STATE).exists())
         self.assertEqual([], self.patches)
         self.tls_check.assert_called_once_with(self.cluster, self.cfg)
         self.preflight_client.request.assert_called_once_with(
@@ -1742,7 +1299,7 @@ class RefreshTests(RefreshFixture):
                 "slot": self.routed,
                 "revision": REVISION,
                 "catalog_day": active["catalog_day"],
-                "index": refresh.catalog_index_name(active),
+                "index": refresh_preflight.catalog_index_name(active),
             },
         )
         self.assertNotEqual(report["live"]["catalog_day"], self.state()["day"])
@@ -1772,13 +1329,13 @@ class RefreshTests(RefreshFixture):
             "status": "blocked",
             "findings": [{"source": "ca", "code": "certificate_refused"}],
         }
-        self.tls_check.side_effect = (
-            refresh.certificate_check.CertificateRefusalError(report)
+        self.tls_check.side_effect = certificate_check.CertificateRefusalError(
+            report
         )
         self.assertEqual(
             (1, {**report, "idle_api": "skipped"}), self.run_cli()
         )
-        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse((self.root / record.STATE).exists())
         self.assertEqual([], self.patches)
 
     def test_late_start_leaves_seed_and_state_untouched(self):
@@ -1786,7 +1343,7 @@ class RefreshTests(RefreshFixture):
             {"status": "skipped", "reason": "outside_start_window"},
             self.run_window(minute=2),
         )
-        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse((self.root / record.STATE).exists())
         self.assertEqual("seed", self.routed)
         self.assertEqual([], self.probes)
         self.assertEqual([], self.seed.calls)
@@ -1818,7 +1375,7 @@ class RefreshTests(RefreshFixture):
                     ),
                     self.run_cli(*args),
                 )
-        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse((self.root / record.STATE).exists())
 
     def test_busy_lock_uses_shared_cli_skip_receipt(self):
         self.set_window()
@@ -1847,11 +1404,11 @@ class RefreshTests(RefreshFixture):
             scheduled,
         )
         self.assertEqual([], self.probes)
-        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertFalse((self.root / record.STATE).exists())
 
     def test_duplicate_window_leaves_the_promoted_release_in_place(self):
         first = self.run_window()
-        state_path = self.root / refresh.STATE
+        state_path = self.root / record.STATE
         recorded = state_path.read_bytes()
         calls = (list(self.patches), list(self.probes))
         self.assertEqual("refreshed", first["status"])
@@ -1889,7 +1446,7 @@ class RefreshTests(RefreshFixture):
         self.withdrawn[mixed] = self.withdrawn[withdrawn]
         self.set_window(day=17)
         with patch.object(
-            refresh.refresh_export.export,
+            refresh_export.export,
             "read_records",
             return_value=[{"id": mixed.upper()}],
         ):
@@ -1902,9 +1459,9 @@ class RefreshTests(RefreshFixture):
         journal = self.state()
         journal["pending"] = journal["active"]
         journal["active"] = journal.pop("previous")
-        (self.root / refresh.STATE).write_text(json.dumps(journal))
+        (self.root / record.STATE).write_text(json.dumps(journal))
         key = self.rows[0]["id"]
-        with self.assertRaises(refresh.SlotPendingError):
+        with self.assertRaises(record.SlotPendingError):
             watchdog.run(self.cfg, watchdog.CHECK)
         with (
             patch.object(watchdog, "time", self.time),
@@ -1921,7 +1478,7 @@ class RefreshTests(RefreshFixture):
         with private_io.locked_directory(self.root) as fd:
             for field, answer in (
                 ("endpoints", []),
-                ("get", {"spec": {"selector": {refresh.SLOT: "other"}}}),
+                ("get", {"spec": {"selector": {record.SLOT: "other"}}}),
             ):
                 with patch.object(self.cluster, field, return_value=answer):
                     with self.assertRaises(ValueError):
@@ -1933,10 +1490,10 @@ class RefreshTests(RefreshFixture):
     def test_download_refuses_unverified_catalog_or_partial_mount(self):
         self.set_window()
         self.run_cli()
-        module = refresh.refresh_export
+        module = refresh_export
         file = module.offered(self.root)
         config = self.root / "config.json"
-        spec = self.standbys[refresh.name(self.routed)]["spec"]
+        spec = self.standbys[record.name(self.routed)]["spec"]
         mount = spec["template"]["spec"]["containers"][0]["volumeMounts"][0]
         for change in (
             {"readOnly": False},
@@ -1958,7 +1515,7 @@ class RefreshTests(RefreshFixture):
                 module.replace_outdated(config)
 
     def test_the_hourly_check_replaces_only_an_outdated_file(self):
-        module = refresh.refresh_export
+        module = refresh_export
         self.set_window()
         self.run_cli()
         config, file = self.root / "config.json", module.offered(self.root)
@@ -1986,7 +1543,7 @@ class RefreshTests(RefreshFixture):
         # It stopped between the switch and the record of it.
         state = self.state()
         state["pending"] = state["active"]
-        (self.root / refresh.STATE).write_text(json.dumps(state))
+        (self.root / record.STATE).write_text(json.dumps(state))
         with redirect_stderr(StringIO()) as stderr:
             module.replace_outdated(config)
         self.assertFalse(file.exists())
@@ -1995,7 +1552,7 @@ class RefreshTests(RefreshFixture):
     def test_an_outdated_download_is_gone_before_export_begins(self):
         self.set_window()
         self.run_cli()
-        module = refresh.refresh_export
+        module = refresh_export
         file = module.offered(self.root)
         file.with_name("made-from").unlink()
         original = module.export.export
@@ -2011,7 +1568,7 @@ class RefreshTests(RefreshFixture):
     def test_the_download_includes_the_text_of_public_files(self):
         self.set_window()
         self.run_cli()
-        module = refresh.refresh_export
+        module = refresh_export
         record = self.rows[0]
         record["resources"] = [{"id": "file"}]
         with (
@@ -2036,7 +1593,7 @@ class RefreshTests(RefreshFixture):
     def test_old_download_is_gone_before_the_new_record_is_written(self):
         self.set_window()
         self.run_cli()
-        module = refresh.refresh_export
+        module = refresh_export
         file = module.offered(self.root)
         record = file.with_name("made-from")
         original = Path.write_bytes
@@ -2055,7 +1612,7 @@ class RefreshTests(RefreshFixture):
         self.assertFalse(file.exists())
 
     def test_a_late_refresh_leaves_no_time_for_the_file(self):
-        module = refresh.refresh_export
+        module = refresh_export
         config = self.root / "config"
         config.write_text(json.dumps({"root": str(self.root)}))
         older = module.offered(self.root)
@@ -2092,12 +1649,12 @@ class RefreshTests(RefreshFixture):
         with redirect_stderr(StringIO()) as stderr:
             code, result = self.run_cli()
         self.assertEqual((0, "refreshed"), (code, result["status"]))
-        offered = refresh.refresh_export.offered(self.root)
+        offered = refresh_export.offered(self.root)
         self.assertFalse(offered.exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
     def test_a_failed_catalog_file_keeps_the_refresh_result(self):
-        exporter = refresh.refresh_export.export
+        exporter = refresh_export.export
         self.use_patch(exporter, "export", side_effect=OSError)
         self.set_window()
         stderr = StringIO()
@@ -2112,14 +1669,14 @@ class RefreshTests(RefreshFixture):
 
     def test_capacity_receipt_precedes_first_kubectl_mutation(self):
         kube = self.use_candidate_rollout(ready_after=1)
-        capacity = self.use_patch(
-            refresh.capacity,
+        evaluation_call = self.use_patch(
+            capacity,
             "evaluate_capacity",
-            wraps=refresh.capacity.evaluate_capacity,
+            wraps=capacity.evaluate_capacity,
         )
         events = Mock()
         events.attach_mock(kube, "kubectl")
-        events.attach_mock(capacity, "capacity")
+        events.attach_mock(evaluation_call, "capacity")
         self.set_window()
         code, report = self.run_cli()
 
@@ -2137,23 +1694,23 @@ class RefreshTests(RefreshFixture):
         self.assertLess(evaluation, first_mutation)
         self.assertEqual((0, "refreshed"), (code, report["status"]))
         self.assertEqual(CAPACITY, report["capacity"])
-        capacity.assert_called_once()
-        _, _, namespace, planned, live = capacity.call_args.args
-        deployment = refresh.name(self.routed)
-        self.assertEqual(refresh.NAMESPACE, namespace)
-        self.assertEqual({refresh.API: self.standbys[refresh.API]}, live)
+        evaluation_call.assert_called_once()
+        _, _, namespace, planned, live = evaluation_call.call_args.args
+        deployment = record.name(self.routed)
+        self.assertEqual(record.NAMESPACE, namespace)
+        self.assertEqual({record.API: self.standbys[record.API]}, live)
         self.assertEqual(
             {deployment: self.standbys[deployment]["spec"]}, planned
         )
 
     def test_capacity_refusal_leaves_route_and_workloads_untouched(self):
         self.assertEqual("refreshed", self.run_window()["status"])
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         self.extent(EXTENT_A)
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
         active = self.routed
         previous = self.state()["previous"]
-        self.standbys[refresh.name(active)]["spec"]["strategy"] = {
+        self.standbys[record.name(active)]["spec"]["strategy"] = {
             "type": "Recreate"
         }
         self.extent(EXTENT_B)
@@ -2194,7 +1751,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("scheduler_capacity", result["reason"])
 
         # A release stops the first API, which belongs to Helm.
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         for day, extent in enumerate((EXTENT_A, EXTENT_B) * 2, start=17):
             with self.subTest(day=day):
                 self.extent(extent)
@@ -2206,10 +1763,10 @@ class RefreshTests(RefreshFixture):
     def test_the_nights_after_a_release_that_stopped_the_standby(self):
         self.allocatable["cpu"] = "4600m"
         self.assertEqual("refreshed", self.run_window(day=15)["status"])
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         self.extent(EXTENT_A)
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
-        standby = refresh.name(self.state()["previous"]["slot"])
+        standby = record.name(self.state()["previous"]["slot"])
         self.standbys[standby]["spec"]["replicas"] = 0
         for day, extent in ((17, EXTENT_B), (18, EXTENT_A)):
             self.extent(extent)
@@ -2221,7 +1778,7 @@ class RefreshTests(RefreshFixture):
     def test_capacity_read_errors_leave_the_routed_refresh_untouched(self):
         self.assertEqual("refreshed", self.run_window()["status"])
         active = self.routed
-        state_path = self.root / refresh.STATE
+        state_path = self.root / record.STATE
         recorded = state_path.read_bytes()
         kube = self.use_candidate_rollout(ready_after=1)
         run_kubectl = kube.side_effect
@@ -2297,7 +1854,7 @@ class RefreshTests(RefreshFixture):
         self.set_window()
         with (
             patch(f"{__name__}.EMBEDDING_IMAGE", "ollama:latest"),
-            patch.object(refresh.build_index, "build") as build,
+            patch.object(build_index, "build") as build,
         ):
             code, report = self.run_cli()
         self.assertEqual((1, "stage_candidate"), (code, report["stage"]))
@@ -2340,9 +1897,11 @@ class RefreshTests(RefreshFixture):
         # Simulate interruption after the pending write, before a forward
         # patch. Recovery must still update the selector to fence queued work.
         with (
-            patch.object(refresh, "deploy", side_effect=TimeoutError),
             patch.object(
-                refresh, "retain_candidate", side_effect=InterruptedError
+                refresh_candidate, "deploy", side_effect=TimeoutError
+            ),
+            patch.object(
+                recovery, "retain_candidate", side_effect=InterruptedError
             ),
             self.assertRaises(InterruptedError),
         ):
@@ -2365,15 +1924,15 @@ class RefreshTests(RefreshFixture):
         # could be durably recorded.
         self.reject_routed = True
         with (
-            patch.object(refresh, "recover", side_effect=InterruptedError),
+            patch.object(recovery, "recover", side_effect=InterruptedError),
             self.assertRaises(InterruptedError),
         ):
             self.run_window()
         candidate = self.state()["pending"]
         self.assertEqual(candidate["slot"], self.routed)
-        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.standbys[record.API]["spec"]["replicas"] = 0
         with (
-            patch.object(refresh, "wait_for_api", side_effect=TimeoutError),
+            patch.object(recovery, "wait_for_api", side_effect=TimeoutError),
             self.assertRaises(TimeoutError),
         ):
             self.run_window(rollback=True)
@@ -2418,7 +1977,9 @@ class RefreshTests(RefreshFixture):
             self.advance(65 * 60 - 7)
 
         self.set_window()
-        with patch.object(refresh, "deploy", side_effect=late_deploy):
+        with patch.object(
+            refresh_candidate, "deploy", side_effect=late_deploy
+        ):
             code, report = self.run_cli()
 
         self.assertEqual(0, code)
@@ -2467,7 +2028,7 @@ class RefreshTests(RefreshFixture):
 
     def test_vector_checkpoint_defers_with_the_candidate_retained(self):
         with patch.object(
-            refresh.build_index, "build", return_value={"status": "checkpoint"}
+            build_index, "build", return_value={"status": "checkpoint"}
         ):
             report = self.run_window()
         self.assertEqual("deferred", report["status"])
@@ -2532,7 +2093,7 @@ class RefreshTests(RefreshFixture):
         code, _ = self.run_cli()
         self.assertEqual(1, code)
         standby = self.state()["previous"]
-        deployment = refresh.name(standby["slot"])
+        deployment = record.name(standby["slot"])
         self.assertEqual(0, self.standbys[deployment]["spec"]["replicas"])
         self.assertEqual([], self.standby_pods(deployment))
         self.assert_rolled_back()
@@ -2553,7 +2114,7 @@ class RefreshTests(RefreshFixture):
             ],
             deletes,
         )
-        index = refresh.catalog_index_name(standby)
+        index = refresh_preflight.catalog_index_name(standby)
         self.assertNotIn(index, self.indexes)
 
     def test_scale_down_failure_is_reported_and_candidate_is_retirable(self):
@@ -2568,7 +2129,7 @@ class RefreshTests(RefreshFixture):
             "CalledProcessError", report["candidate_scale_down_error"]
         )
         self.assert_rolled_back()
-        standby = refresh.name(self.state()["previous"]["slot"])
+        standby = record.name(self.state()["previous"]["slot"])
         [pod] = self.standby_pods(standby)
         [api] = pod["spec"]["containers"]
         self.assertEqual(
@@ -2630,7 +2191,7 @@ class RefreshTests(RefreshFixture):
     def test_reverification_fails_before_the_first_route_patch(self):
         self.candidate_status.side_effect = [200, 503]
         with self.assertRaisesRegex(
-            refresh.APIStatusError, "^k3s_refresh_api_status$"
+            refresh_cluster.APIStatusError, "^k3s_refresh_api_status$"
         ):
             self.run_window()
         self.assertEqual(
@@ -2640,9 +2201,7 @@ class RefreshTests(RefreshFixture):
         self.assert_rolled_back()
 
     def test_ready_route_confirms_candidate_and_query_only_access(self):
-        self.use_patch(
-            refresh.reader.Reader, "_scale", side_effect=AssertionError
-        )
+        self.use_patch(reader.Reader, "_scale", side_effect=AssertionError)
 
         def wait_with_lock(seconds):
             self.assertEqual([], self.patches)
@@ -2667,7 +2226,7 @@ class RefreshTests(RefreshFixture):
         active = state["active"]
         self.assertEqual(self.routed, active["slot"])
         self.assertEqual(active["bundle_id"], report["bundle_id"])
-        deployment = refresh.name(self.routed)
+        deployment = record.name(self.routed)
         pod = self.standbys[deployment]["spec"]["template"]["spec"]
         volumes = {item["name"]: item for item in pod["volumes"]}
         self.assertEqual(
@@ -2685,7 +2244,9 @@ class RefreshTests(RefreshFixture):
             ],
             self.probes[-4:],
         )
-        active_index = self.indexes[refresh.catalog_index_name(active)]
+        active_index = self.indexes[
+            refresh_preflight.catalog_index_name(active)
+        ]
         self.assertEqual(
             "true",
             active_index.definition["settings"]["index"]["blocks.write"],
@@ -2739,7 +2300,7 @@ class RefreshTests(RefreshFixture):
         self.assertIn((POD_IP, candidate, "/readyz"), self.probes)
         self.assertIn((SERVICE_IP, candidate, "/readyz"), self.probes)
         self.assert_rolled_back()
-        standby = self.standbys[refresh.name(candidate)]
+        standby = self.standbys[record.name(candidate)]
         self.assertEqual(0, standby["spec"]["replicas"])
 
     def test_failed_candidate_is_retired_before_the_next_candidate(self):
@@ -2749,12 +2310,16 @@ class RefreshTests(RefreshFixture):
         self.assertEqual((1, "ok"), (code, report["idle_api"]))
         previous = self.state()["previous"]
         self.assertEqual(0, self.replicas[previous["slot"]])
-        self.assertIn(refresh.catalog_index_name(previous), self.indexes)
+        self.assertIn(
+            refresh_preflight.catalog_index_name(previous), self.indexes
+        )
 
         self.candidate_status.side_effect = None
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
         self.assertNotIn(previous["slot"], self.replicas)
-        self.assertNotIn(refresh.catalog_index_name(previous), self.indexes)
+        self.assertNotIn(
+            refresh_preflight.catalog_index_name(previous), self.indexes
+        )
 
     def test_idle_wait_counts_pods_until_they_exit(self):
         def pod(phase, **metadata):
@@ -2775,7 +2340,7 @@ class RefreshTests(RefreshFixture):
             patch.object(
                 self.cluster, "pods", side_effect=[*holding, exited]
             ) as pods,
-            self.assertRaises(refresh.APIStatusError),
+            self.assertRaises(refresh_cluster.APIStatusError),
         ):
             self.run_window()
         self.assertEqual(len(holding) + 1, pods.call_count)
@@ -2787,12 +2352,14 @@ class RefreshTests(RefreshFixture):
     def test_promotion_keeps_former_slot_warm_until_next_retirement(self):
         self.assertEqual("refreshed", self.run_window()["status"])
         first = self.routed
-        self.standbys[refresh.API]["spec"]["replicas"] = (
+        self.standbys[record.API]["spec"]["replicas"] = (
             0  # A release rendered the new slot selector.
         )
         self.extent(EXTENT_A)
         scale = self.use_patch(
-            refresh, "scale_down_candidate", wraps=refresh.scale_down_candidate
+            recovery,
+            "scale_down_candidate",
+            wraps=recovery.scale_down_candidate,
         )
         self.set_window(day=16)
         code, result = self.run_cli()
@@ -2821,10 +2388,10 @@ class RefreshTests(RefreshFixture):
             raise error
 
         scale = self.use_patch(
-            refresh,
+            recovery,
             "scale_down_candidate",
             side_effect=refuse_scale,
-            wraps=refresh.scale_down_candidate,
+            wraps=recovery.scale_down_candidate,
         )
         self.set_window()
         stderr = StringIO()
@@ -2873,14 +2440,14 @@ class RefreshTests(RefreshFixture):
     def fail_scale_retry(self):
         self.candidate_status.side_effect = [200, 503]
         scale = self.use_patch(
-            refresh,
+            recovery,
             "scale_down_candidate",
             side_effect=TimeoutError,
-            wraps=refresh.scale_down_candidate,
+            wraps=recovery.scale_down_candidate,
         )
         with (
             redirect_stderr(StringIO()),
-            self.assertRaises(refresh.APIStatusError),
+            self.assertRaises(refresh_cluster.APIStatusError),
         ):
             self.run_window()
         self.candidate_status.side_effect = None
@@ -2925,10 +2492,9 @@ class RefreshTests(RefreshFixture):
         old_version = identity.RECIPE_VERSION
         with (
             patch.object(identity, "RECIPE_VERSION", old_version + 1),
-            patch.object(refresh, "RECIPE_VERSION", old_version + 1),
-            patch.object(
-                refresh.build_inputs, "RECIPE_VERSION", old_version + 1
-            ),
+            patch.object(prepare, "RECIPE_VERSION", old_version + 1),
+            patch.object(refresh_candidate, "RECIPE_VERSION", old_version + 1),
+            patch.object(build_inputs, "RECIPE_VERSION", old_version + 1),
         ):
             result = self.run_window()
             unchanged = self.run_window(day=16)
@@ -2942,7 +2508,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual([], self.embedding_inputs)
         self.assertNotEqual(incumbent["bundle_id"], active["bundle_id"])
         self.assertNotEqual("seed", active["slot"])
-        index = self.indexes[refresh.catalog_index_name(active)]
+        index = self.indexes[refresh_preflight.catalog_index_name(active)]
         self.assertEqual(len(self.rows), len(index.documents))
         self.assertEqual("unchanged", unchanged["status"])
 
@@ -2955,31 +2521,31 @@ class RefreshTests(RefreshFixture):
         restored = self.state()["active"]
         self.assertEqual(self.cfg["seed"]["bundle_id"], restored["bundle_id"])
         self.assertNotEqual(
-            self.seed.index, refresh.catalog_index_name(restored)
+            self.seed.index, refresh_preflight.catalog_index_name(restored)
         )
 
         self.extent(EXTENT_B)
-        with patch.object(refresh, "retire"):
+        with patch.object(retirement, "retire"):
             self.run_window(day=17)
         state = self.state()
         active = state["active"]
         self.assertEqual(first["bundle_id"], active["bundle_id"])
         self.assertNotEqual(
-            refresh.catalog_index_name(first),
-            refresh.catalog_index_name(active),
+            refresh_preflight.catalog_index_name(first),
+            refresh_preflight.catalog_index_name(active),
         )
         self.assertNotEqual(
-            self.seed.index, refresh.catalog_index_name(active)
+            self.seed.index, refresh_preflight.catalog_index_name(active)
         )
         for method, _ in self.seed.calls:
             self.assertNotIn(method, {"PUT", "DELETE"})
 
         alias = dict(self.cfg["seed"], slot="old-candidate")
         state.update(previous=alias, pending=alias)
-        progress = refresh.refresh_status.Progress()
-        refresh.retire(self.cluster, self.cfg, state, self.root, progress)
+        progress = refresh_status.Progress()
+        retirement.retire(self.cluster, self.cfg, state, self.root, progress)
         state["previous"] = None
-        refresh.recover(
+        recovery.recover(
             self.cluster, state, lambda: None, self.seed.index, progress
         )
         self.assertIsNone(state["previous"])
@@ -3098,7 +2664,7 @@ class VectorReuseLimitTests(RefreshFixture):
         )
         self.assertEqual([], self.embedding_inputs)
         active = self.state()["active"]
-        index = self.indexes[refresh.catalog_index_name(active)]
+        index = self.indexes[refresh_preflight.catalog_index_name(active)]
         self.assertEqual(self.vectors(self.seed), self.vectors(index))
 
     def test_result_counts_the_datasets_above_the_limit(self):
@@ -3188,15 +2754,19 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
         self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
             embedding.C1_MODEL_DIGEST
         )
-        with patch.object(refresh, "retire", wraps=refresh.retire) as retire:
+        with patch.object(
+            retirement, "retire", wraps=retirement.retire
+        ) as retire:
             report = self.run_window(day=17)
         self.assertEqual(
             "catalog_embedding_identity_changed", report["reason"]
         )
         retire.assert_not_called()
         self.assertEqual(state, self.state())
-        self.assertIn(refresh.name(previous["slot"]), self.standbys)
-        self.assertIn(refresh.catalog_index_name(previous), self.indexes)
+        self.assertIn(record.name(previous["slot"]), self.standbys)
+        self.assertIn(
+            refresh_preflight.catalog_index_name(previous), self.indexes
+        )
 
     def test_model_digest_change_misses_every_document(self):
         self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (

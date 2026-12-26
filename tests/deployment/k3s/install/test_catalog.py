@@ -30,7 +30,12 @@ from depositarai.operations.deployment.install import (
     inputs,
     nightly,
 )
-from depositarai.operations.deployment.refresh import cluster
+from depositarai.operations.deployment.refresh import (
+    cluster,
+    preflight,
+    prepare,
+)
+from depositarai.operations.deployment.refresh import record as journal
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.metadata_sync import (
     ckan,
@@ -40,6 +45,7 @@ from depositarai.operations.metadata_sync import (
     visibility,
 )
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
+from depositarai.operations.shared import source_identity
 from depositarai.site import SITE
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
@@ -765,7 +771,7 @@ def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
 
 def refresh_once(cfg, seed):
     """Run a refresh on a cluster that serves the seed, without new data."""
-    slot = refresh.name("seed")
+    slot = journal.name("seed")
     reranker = {"name": "SEARCH_API_RERANK_ENABLED", "value": "1"}
     pod = {"containers": [{"name": "api", "env": [reranker]}]}
     deployment = {
@@ -774,9 +780,9 @@ def refresh_once(cfg, seed):
     }
     amounts = {"cpu": "2", "memory": "2Gi"}
     node = {"metadata": {"name": "n"}, "status": {"allocatable": amounts}}
-    selector = {refresh.SLOT: "seed"}
+    selector = {journal.SLOT: "seed"}
     resources = {
-        ("service", refresh.API): {
+        ("service", journal.API): {
             "metadata": {"uid": "api-service"},
             "spec": {"selector": selector, "clusterIP": "192.0.2.2"},
         },
@@ -803,19 +809,20 @@ def refresh_once(cfg, seed):
     tls = {"status": "ready", "code": "ok", "findings": []}
     with (
         patch.object(refresh, "datetime") as clock,
+        patch.object(prepare, "datetime", clock),
         patch.object(
-            refresh.Cluster,
+            cluster.Cluster,
             "get",
             side_effect=lambda *what, **_options: resources[what],
         ),
-        patch.object(refresh.Cluster, "target", return_value=target),
-        patch.object(refresh.Cluster, "endpoints", return_value=[target]),
+        patch.object(cluster.Cluster, "target", return_value=target),
+        patch.object(cluster.Cluster, "endpoints", return_value=[target]),
         patch.object(
-            refresh,
+            preflight,
             "check_refresh_tls",
             return_value=(
-                refresh.admin(
-                    refresh.Cluster(cfg, refresh.time.monotonic() + 120),
+                preflight.admin(
+                    cluster.Cluster(cfg, refresh.time.monotonic() + 120),
                     cfg,
                     PEERS[0],
                 ),
@@ -825,12 +832,12 @@ def refresh_once(cfg, seed):
         patch.object(cluster, "read_routed_version", return_value=version),
         patch.object(UrllibTransport, "send", side_effect=ready),
         patch.object(
-            refresh.source_identity,
+            source_identity,
             "require_clean_revision",
             return_value=seed["revision"],
         ),
         patch.object(
-            refresh.sync,
+            sync,
             "sync",
             return_value={
                 "diff": same,

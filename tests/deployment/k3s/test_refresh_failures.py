@@ -13,9 +13,29 @@ import pytest
 from depositarai import eligibility, private_io
 from depositarai.catalog.build import storage as artifacts
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.operations.catalog import transport, writer
-from depositarai.operations.deployment.refresh import cluster, record, run
+from depositarai.operations.catalog import (
+    access,
+    transport,
+    verify_projection,
+    writer,
+)
+from depositarai.operations.deployment.refresh import (
+    candidate,
+    cluster,
+    difference,
+    preflight,
+    prepare,
+    reader,
+    record,
+    recovery,
+    retirement,
+    run,
+    timing,
+)
+from depositarai.operations.deployment.refresh import export as refresh_export
+from depositarai.operations.deployment.release import capacity
 from depositarai.operations.metadata_sync import snapshot
+from depositarai.operations.shared import source_identity
 from depositarai.transport.http import UrllibTransport
 from tests.deployment.k3s.test_refresh import RefreshFixture
 
@@ -76,7 +96,7 @@ class Operations:
             private_io,
             "write_file",
             lambda fd, name, *a, **kw: (
-                "write " + (name if name == run.STATE else "record")
+                "write " + (name if name == record.STATE else "record")
             ),
         )
         self.watch(Path, "mkdir", lambda path, *a, **kw: "mkdir")
@@ -109,26 +129,29 @@ class Operations:
         self.watch(
             transport.OpenSearchClient.request, "side_effect", index_call
         )
-        self.watch(run, "check_refresh_tls")
+        self.watch(preflight, "check_refresh_tls")
         self.watch(run, "require_clear_journal")
-        self.watch(run, "candidate_spec")
-        self.watch(run, "read_secret")
-
-        self.watch(run, "read_record")
-        self.watch(run.reader, "limits")
-        self.watch(run.capacity, "refresh_capacity")
-        self.watch(run.difference, "review")
-        self.watch(run.access, "_verify")
-        self.watch(run.verify_projection, "verify_vectors")
-        self.watch(run, "remaining")
+        self.watch(candidate, "candidate_spec")
+        self.watch(candidate, "read_secret")
+        self.watch(preflight, "read_secret")
+        self.watch(preflight, "read_record")
+        self.watch(reader, "limits")
+        self.watch(capacity, "refresh_capacity")
+        self.watch(difference, "review")
+        self.watch(access, "_verify")
+        self.watch(verify_projection, "verify_vectors")
+        self.watch(candidate, "remaining")
+        self.watch(prepare, "remaining")
+        self.watch(recovery, "remaining")
         self.watch(cluster, "remaining")
-        self.watch(run, "candidate_release")
-        self.watch(run, "wait_for_promotion")
-        self.watch(run, "promotion_deadline")
-        self.watch(run, "check", lambda _: "verify")
+        self.watch(prepare, "candidate_release")
+        self.watch(timing, "wait_for_promotion")
+        self.watch(timing, "promotion_deadline")
+        for module in (prepare, candidate, recovery, retirement, preflight):
+            self.watch(module, "check", lambda _: "verify")
         self.watch(site.cluster, "verify_ready")
 
-        self.watch(run.source_identity, "require_clean_revision")
+        self.watch(source_identity, "require_clean_revision")
         self.watch(private_io, "verify_directory")
         self.watch(writer, "_require", lambda _, code: code)
         self.watch(cluster, "check", lambda _: "verify")
@@ -138,7 +161,7 @@ class Night(RefreshFixture):
     def prepare_site(self):
         self.setUp()
         self.use_candidate_rollout(ready_after=0)
-        deployment = self.standbys[run.API]["spec"]
+        deployment = self.standbys[record.API]["spec"]
         container = deployment["template"]["spec"]["containers"][0]
         container["env"] = [
             {"name": "SEARCH_API_BUNDLE_PATH"},
@@ -161,7 +184,7 @@ class Night(RefreshFixture):
     def verify(self):
         state = (
             self.state()
-            if (self.root / run.STATE).exists()
+            if (self.root / record.STATE).exists()
             else {"active": {**self.cfg["seed"], "slot": "seed"}}
         )
         active = state["active"]
@@ -179,19 +202,17 @@ class Night(RefreshFixture):
             expected_manifest_sha256=active["manifest"],
         )
         assert bundle.bundle_id == active["bundle_id"]
-        index = self.indexes[run.catalog_index_name(active)]
-        assert index.index == run.catalog_index_name(active)
+        index = self.indexes[preflight.catalog_index_name(active)]
+        assert index.index == preflight.catalog_index_name(active)
         assert index.documents.keys() == bundle.by_id.keys()
         assert index.definition["settings"]["index"]["blocks.write"] == "true"
-        spec = self.standbys[run.name(self.routed)]["spec"]
+        spec = self.standbys[record.name(self.routed)]["spec"]
         claim, actual = record.served_catalog(spec)
         assert claim == self.cfg["cache_claim"]
         assert actual == {key: active[key] for key in actual}
         # A pending record was written before the index was built. Read
         # back the actual projection even when it has no vector digest yet.
-        proof = run.verify_projection.verify_vectors(
-            index, bundle, index.index
-        )
+        proof = verify_projection.verify_vectors(index, bundle, index.index)
         if active is state["active"]:
             assert active["vectors_sha256"] == proof["vectors_sha256"]
         pod = spec["template"]["spec"]
@@ -204,7 +225,7 @@ class Night(RefreshFixture):
         return "pending" in state
 
     def restart(self):
-        path = run.refresh_export.offered(self.root)
+        path = refresh_export.offered(self.root)
         if path.exists():
             assert self.hidden not in self.downloaded()
         pending = self.verify()
@@ -221,7 +242,7 @@ class Night(RefreshFixture):
             assert result["status"] in {"unchanged", "refreshed"}
             assert not self.verify()
             assert self.routed != "seed"
-            path = run.refresh_export.offered(self.root)
+            path = refresh_export.offered(self.root)
             assert path.exists()
             assert self.hidden not in self.downloaded()
 

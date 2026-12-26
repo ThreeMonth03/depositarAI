@@ -13,8 +13,10 @@ from typing import Any
 from depositarai import eligibility, private_io
 from depositarai.catalog import export
 from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
-from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.serialization import strict_json
+
+from . import cluster as refresh_cluster
+from .record import start_on
 
 # systemd stops the refresh after 76 minutes. The file takes less than a
 # minute, so two minutes are plenty.
@@ -73,8 +75,7 @@ def _attempt(
 
 
 def _write(config: Mapping[str, Any], *, keep_current: bool):
-    # Both modules need the refresh, which imports this one.
-    from depositarai.operations.deployment.refresh import run as refresh
+    # The hourly check also imports this module.
     from depositarai.operations.deployment.refresh import visibility
 
     root = Path(config["root"])
@@ -82,7 +83,7 @@ def _write(config: Mapping[str, Any], *, keep_current: bool):
     record = target.with_name("made-from")
     # A withdrawal waits for the lock, so this can't bring back its dataset.
     with private_io.locked_directory(root) as fd:
-        cluster = refresh.Cluster(config, time.monotonic() + 60)
+        cluster = refresh_cluster.Cluster(config, time.monotonic() + 60)
         active, name = visibility.routed_inputs(cluster, config, fd)
         listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
         withdrawn = eligibility.parse(listed.encode("ascii")).ids

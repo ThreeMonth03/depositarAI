@@ -1,0 +1,94 @@
+"""Check the start and promotion windows against the timer."""
+
+from configparser import ConfigParser
+from datetime import date, datetime, timedelta
+from unittest.mock import patch
+
+import pytest
+
+from depositarai.operations.deployment.refresh import timing
+from depositarai.operations.deployment.refresh.record import start_on
+from depositarai.operations.shared.paths import repository_root
+
+STARTED = start_on(date(2026, 12, 15))
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "budget"),
+    [
+        (timedelta(microseconds=-1), None),
+        (timedelta(0), 3900),
+        (timedelta(minutes=2, microseconds=-1), 3780.000001),
+        (timedelta(minutes=2), None),
+        (timedelta(minutes=65), None),
+        (timedelta(minutes=70), None),
+    ],
+)
+def test_prepare_window(elapsed, budget):
+    now = STARTED + elapsed
+    schedule = timing.window(now)
+    if budget is None:
+        assert schedule is None
+    else:
+        assert (schedule.prepare_end - now).total_seconds() == budget
+        assert (schedule.promote_start - schedule.prepare_end).seconds == 300
+        assert (schedule.promote_end - schedule.promote_start).seconds == 300
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "budget"),
+    [
+        (timedelta(minutes=70, microseconds=-1), None),
+        (timedelta(minutes=70), 300),
+        (timedelta(minutes=73, microseconds=-1), 120.000001),
+        (timedelta(minutes=73), None),
+        (timedelta(minutes=75), None),
+    ],
+)
+def test_promotion_admission(elapsed, budget):
+    now = STARTED + elapsed
+    schedule = timing.window(STARTED)
+    with patch.object(timing, "datetime") as clock:
+        clock.now.return_value = now
+        with patch.object(timing.time, "monotonic", return_value=100):
+            if budget is None:
+                with pytest.raises(timing.RefreshDeferredError):
+                    timing.promotion_deadline(schedule, 1000)
+            else:
+                deadline = timing.promotion_deadline(schedule, 1000)
+                assert deadline == 100 + budget
+
+
+def test_do_not_wait_for_a_promotion_that_would_leave_no_time_to_verify():
+    schedule = timing.window(STARTED)
+    with (
+        patch.object(timing, "datetime") as clock,
+        patch.object(timing, "time") as timer,
+    ):
+        clock.now.return_value = schedule.promote_start - timedelta(seconds=10)
+        timer.monotonic.return_value = 100
+        with pytest.raises(timing.RefreshDeferredError):
+            timing.wait_for_promotion(schedule, 110 + timing.VERIFY_RESERVE)
+        timer.sleep.assert_not_called()
+
+
+def test_host_units_match_operator_windows():
+    units = repository_root() / "deploy" / "systemd"
+    timer, service = ConfigParser(), ConfigParser()
+    timer.read(units / "depositarai-k3s-refresh.timer")
+    service.read(units / "depositarai-k3s-refresh.service.example")
+    _, start, zone = timer["Timer"]["OnCalendar"].split()
+    assert zone == "UTC"
+    assert not timer["Timer"].getboolean("Persistent")
+    assert (
+        service["Service"]["ExecStart"].split()[-1]
+        == "--record-scheduled-result"
+    )
+    now = datetime.fromisoformat(f"2026-12-18T{start}+00:00")
+    schedule = timing.window(now)
+    assert schedule.prepare_end - now == timing.PREPARE_BUDGET
+    timeout = service["Service"]["TimeoutStartSec"]
+    minutes = int(timeout.removesuffix("min"))
+    assert now + timedelta(
+        minutes=minutes
+    ) == schedule.promote_end + timedelta(minutes=1)

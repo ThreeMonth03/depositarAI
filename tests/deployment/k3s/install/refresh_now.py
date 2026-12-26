@@ -18,13 +18,13 @@ def main(settings):
     os.umask(0o077)
     # As the command of the timer does it, before the modules load
     os.environ.update(json.loads(Path(settings).read_bytes())["environment"])
-    from depositarai.operations.deployment.refresh import export, run
+    from depositarai.operations.deployment.refresh import export, run, timing
 
     now = datetime.now(timezone.utc)
-    run.start_on = export.start_on = lambda _day: now
-    run.PREPARE_BUDGET = timedelta(minutes=10)
-    run.PROMOTE_AFTER = timedelta(minutes=0)
-    run.PROMOTE_BEFORE = timedelta(minutes=15)
+    timing.start_on = export.start_on = lambda _day: now
+    timing.PREPARE_BUDGET = timedelta(minutes=10)
+    timing.PROMOTE_AFTER = timedelta(minutes=0)
+    timing.PROMOTE_BEFORE = timedelta(minutes=15)
     return run.main([settings, "--record-scheduled-result"])
 
 

@@ -25,8 +25,15 @@ import pytest
 from depositarai.catalog.build import normalize
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations.catalog import chunks
-from depositarai.operations.deployment.refresh import reader, status
-from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.deployment.refresh import (
+    candidate,
+    reader,
+    record,
+    status,
+)
+from depositarai.operations.deployment.refresh import (
+    cluster as refresh_cluster,
+)
 from depositarai.operations.documents import pending_extraction
 from depositarai.operations.metadata_sync import (
     evidence,
@@ -181,7 +188,7 @@ class PendingExtractionFixture(RefreshFixture):
         root.mkdir(mode=0o700, exist_ok=True)
         active = (
             self.state()["active"]
-            if (self.root / refresh.STATE).exists()
+            if (self.root / record.STATE).exists()
             else self.cfg["seed"]
         )
         report = self.sync_bundle(
@@ -706,14 +713,14 @@ class ThreeTriesTests(PendingExtractionFixture):
 
     def test_a_text_that_breaks_the_night_gets_three_tries(self):
         self.add_files(file_entry(1))
-        stage = refresh.stage
+        stage = candidate.stage
 
         def break_with_a_text(*args, **options):
             if self.reads:
                 raise ValueError
             return stage(*args, **options)
 
-        self.use_patch(refresh, "stage", break_with_a_text)
+        self.use_patch(candidate, "stage", break_with_a_text)
         nights = {
             day: self.night(day)[0] for day in (1, 2, 3, 4, 5, 10, 11, 12, 20)
         }
@@ -762,7 +769,7 @@ class NextNightTests(PendingExtractionFixture):
 
     def test_texts_of_a_night_without_a_new_catalog_are_read_again(self):
         self.add_files(file_entry(1))
-        with patch.object(refresh, "stage", side_effect=ValueError):
+        with patch.object(candidate, "stage", side_effect=ValueError):
             result, _ = self.night()
         self.assertEqual("failed", result["status"])
         self.assertEqual(1, result["files"]["read"])
@@ -806,7 +813,9 @@ def test_a_failed_download_still_stops_the_reader(monkeypatch, tmp_path):
     key = tmp_path / "key"
     key.write_text("a" * 64)
     key.chmod(0o600)
-    cluster = refresh.Cluster({"api_key": str(key), "kubeconfig": "test"}, 50)
+    cluster = refresh_cluster.Cluster(
+        {"api_key": str(key), "kubeconfig": "test"}, 50
+    )
     now = [0]
     monkeypatch.setattr(time, "monotonic", lambda: now[0])
     scales = []

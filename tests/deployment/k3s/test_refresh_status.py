@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from depositarai.operations.catalog.errors import CatalogBuildError
+from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.record import start_on
@@ -51,9 +52,7 @@ class Site:
         self.set_time(START + night * DAY + length)
         self.monkeypatch.setattr(refresh, "run", run)
         # These results name no catalog that could be written.
-        self.monkeypatch.setattr(
-            refresh.refresh_export, "write", lambda *_: None
-        )
+        self.monkeypatch.setattr(refresh_export, "write", lambda *_: None)
         return refresh.main([str(self.config), *options])
 
     def check(self, *, night=0, minutes=150):

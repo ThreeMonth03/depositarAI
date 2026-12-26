@@ -17,9 +17,12 @@ import pytest
 
 from depositarai import eligibility, private_io
 from depositarai.operations import withdrawals
-from depositarai.operations.deployment.refresh import difference
+from depositarai.operations.deployment.refresh import candidate, difference
+from depositarai.operations.deployment.refresh import (
+    cluster as refresh_cluster,
+)
 from depositarai.operations.deployment.refresh import export as refresh_export
-from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.deployment.refresh import record as journal
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.shared.paths import repository_root
@@ -50,7 +53,7 @@ class VisibilityTests(unittest.TestCase):
         self.calls = []
         self.enterContext(patch.object(private_io, "locked_directory"))
         self.enterContext(
-            patch.object(refresh, "Cluster", return_value=self.cluster)
+            patch.object(refresh_cluster, "Cluster", return_value=self.cluster)
         )
         self.active = {}
         self.enterContext(
@@ -679,7 +682,7 @@ class VisibilityTests(unittest.TestCase):
             target=lambda *_args: ("uid", "192.0.2.1"),
             key="fixture-key",
         )
-        refresh.deploy(
+        candidate.deploy(
             cluster,
             "new-catalog",
             {"slot": "seed"},
@@ -724,8 +727,8 @@ def withdraw(tmp_path, monkeypatch, capsys):
         files = {"root": str(root), "api_key": str(key), "kubeconfig": "k"}
         config.write_text(json.dumps({"seed": {}} | files | settings))
         if record is not None:
-            (root / refresh.STATE).write_text(json.dumps(record))
-            (root / refresh.STATE).chmod(0o600)
+            (root / journal.STATE).write_text(json.dumps(record))
+            (root / journal.STATE).chmod(0o600)
         kubectl = tools / "kubectl"
         kubectl.write_text(f"#!/bin/sh\necho '{answer}' >&2\nexit 1\n")
         kubectl.chmod(0o700)
@@ -798,7 +801,9 @@ def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
     monkeypatch.setattr(
         watchdog, "routed_inputs", lambda *_, **kw: (active, "list")
     )
-    monkeypatch.setattr(refresh.Cluster, "get", lambda *_: {"data": listed})
+    monkeypatch.setattr(
+        refresh_cluster.Cluster, "get", lambda *_: {"data": listed}
+    )
     older = refresh_export.offered(tmp_path / "root")
     older.parent.mkdir(parents=True)
     older.touch()

@@ -1664,7 +1664,7 @@ class SiteChartTests(unittest.TestCase):
         )
 
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
-        from depositarai.operations.deployment.refresh import run as refresh
+        from depositarai.operations.deployment.refresh import candidate
 
         result = helm("--set-string", "refresh.slot=0123456789abcdef")
         self.assertEqual(0, result.returncode, result.stderr)
@@ -1682,7 +1682,7 @@ class SiteChartTests(unittest.TestCase):
         cluster.get.return_value = seed
         active = {"slot": "seed"}
         for slot in ("0123456789abcdef", "fedcba9876543210"):
-            refresh.deploy(
+            candidate.deploy(
                 cluster,
                 "catalog",
                 active,
