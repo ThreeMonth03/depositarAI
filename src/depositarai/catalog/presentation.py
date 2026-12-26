@@ -111,11 +111,15 @@ def _description_groups(records: Sequence[Mapping[str, Any]]):
     return groups.values()
 
 
-def repeated_descriptions(records: Sequence[Mapping[str, Any]]):
+def repeated_descriptions(
+    records: Sequence[Mapping[str, Any]], recipe_version: int | None
+):
     """Find descriptions shared by three unrelated records of one publisher.
 
     Return positions in corpus order, counting each dataset only once.
     """
+    if (recipe_version or 0) < 6:
+        return {}
     titles = {record["dataset_id"]: record["title"] for record in records}
     repeated: dict[str, list[int]] = defaultdict(list)
     for group in _description_groups(records):

@@ -66,9 +66,7 @@ def _validate_extent_totals(
 def _validate_repeated_descriptions(
     records: list[Mapping[str, Any]], recipe_version: int | None
 ):
-    repeated = (
-        repeated_descriptions(records) if (recipe_version or 0) >= 5 else {}
-    )
+    repeated = repeated_descriptions(records, recipe_version)
     if any(
         row.get("repeated_descriptions") != repeated.get(row["dataset_id"])
         for row in records

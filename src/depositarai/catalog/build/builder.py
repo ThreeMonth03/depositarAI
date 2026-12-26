@@ -120,11 +120,12 @@ def _normalize_records(
             "resource context references an unknown dataset"
         )
     normalized.sort(key=lambda item: item[0])
-    if identity.RECIPE_VERSION >= 5:
-        repeated = repeated_descriptions([item[3] for item in normalized])
-        for identifier, _, _, corpus, _, _ in normalized:
-            if identifier in repeated:
-                corpus["repeated_descriptions"] = repeated[identifier]
+    repeated = repeated_descriptions(
+        [item[3] for item in normalized], identity.RECIPE_VERSION
+    )
+    for identifier, _, _, corpus, _, _ in normalized:
+        if identifier in repeated:
+            corpus["repeated_descriptions"] = repeated[identifier]
     return normalized, counters, geometry_fallback_ids
 
 

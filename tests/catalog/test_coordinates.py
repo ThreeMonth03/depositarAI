@@ -132,6 +132,7 @@ def build(tmp_path):
         return built, CatalogBundle.load(
             built["bundle_path"],
             expected_manifest_sha256=built["manifest_sha256"],
+            retain_display=True,
         )
 
     return make
@@ -291,6 +292,33 @@ def test_the_check_reads_the_files_again(build, monkeypatch):
             built["bundle_path"],
             expected_manifest_sha256=built["manifest_sha256"],
         )
+
+
+def test_recipe_five_survives_repeated_descriptions(build, monkeypatch):
+    publisher = {"id": "sample-lab", "name": "lab", "title": "Lab"}
+    records = [
+        ("Report", {"title": title, "organization": publisher})
+        for title in ("Birds", "Rivers", "Forests")
+    ]
+    with monkeypatch.context() as older:
+        older.setattr(identity, "RECIPE_VERSION", 5)
+        built, _ = build(*records)
+    old = CatalogBundle.load(
+        built["bundle_path"],
+        expected_manifest_sha256=built["manifest_sha256"],
+        retain_display=True,
+    )
+    assert old.recipe_version == 5
+    assert len(old.display) == 3
+    assert all(
+        not row["repeated_descriptions"] for row in old.display.values()
+    )
+    _, current = build(*records)
+    assert current.recipe_version == 6
+    assert all(
+        row["repeated_descriptions"] == (0,)
+        for row in current.display.values()
+    )
 
 
 def test_a_catalog_from_before_can_still_be_read(build, monkeypatch):
