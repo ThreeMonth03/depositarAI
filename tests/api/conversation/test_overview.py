@@ -96,7 +96,6 @@ class ComposedSentenceTests(unittest.TestCase):
             ("水位", "北勢溪", "記錄北勢溪的水位"),
             ("鹿谷鄉", "坪林里", "記錄坪林里的水位"),
             ("日月潭", "鹿谷鄉", "收錄鹿谷鄉的雨量"),
-            ("水位", "鹿谷", "記錄鹿谷茶園水位"),
             ("嘉義市", "嘉義縣", "收錄嘉義縣的降雨"),
             ("新店溪", "新店區", "收錄新店區的水質"),
             ("街道", "大安區", "列出大安區街道"),
@@ -137,6 +136,17 @@ class ComposedSentenceTests(unittest.TestCase):
                     words,
                     text(words, words.isascii(), title=title, description=""),
                 )
+
+    def test_bare_town_stems_can_be_ordinary_words(self):
+        for words in (
+            "記錄稻田中的青蛙種類",
+            "記錄山上的植物種類",
+            "收錄繁殖成功的巢位",
+            "收錄獅子的叫聲",
+            "記錄鹿谷茶園水位",
+        ):
+            with self.subTest(words=words):
+                self.assertIn(words, text(words, title="調查", description=""))
 
     def test_a_name_is_not_always_a_location(self):
         for query, words in (

@@ -15,7 +15,6 @@ from depositarai.catalog.formats import EXTENSION_FORMATS
 from depositarai.catalog.regions import (
     lookup_query_place,
     shared_place_names,
-    unique_parent,
 )
 from depositarai.conditions.query import FORMATS, is_area_preference
 
@@ -322,15 +321,6 @@ def _place_tokens(text: str):
 
 
 @lru_cache(maxsize=1)
-def _distinct_towns():
-    return {
-        name
-        for name, codes in _town_aliases().items()
-        if len(codes) == 1 and unique_parent(name, next(iter(codes)))
-    }
-
-
-@lru_cache(maxsize=1)
 def _short_towns():
     return re.compile(
         "|".join(sorted(_town_aliases(), key=lambda s: (-len(s), s)))
@@ -344,7 +334,6 @@ def _town_context(text: str, start: int, end: int):
         or re.match(_NEAR, text[end:])
         or (start and text[start - 1] in "在於從到")
         or (not start and end == len(text))
-        or text.startswith("的", end)
     )
 
 
@@ -375,11 +364,7 @@ def administrative_spans(text: str, *, record: bool):
     for match in _short_towns().finditer(text):
         start, end = match.span()
         codes = _town_aliases()[match[0]]
-        if (
-            record
-            or match[0] in _distinct_towns()
-            or _town_context(text, start, end)
-        ):
+        if record or _town_context(text, start, end):
             yield start, end, "town", tuple(codes)
 
 
