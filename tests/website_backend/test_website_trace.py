@@ -14,7 +14,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import uvicorn
@@ -53,7 +53,7 @@ from depositarai.api.shared.stages import (
 )
 from depositarai.eligibility import EligibilityError
 from depositarai.extension import Table
-from depositarai.http_server.app_events import AppEventSink
+from depositarai.http_server.app_events import AppEventSink, TurnEvent
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -72,12 +72,15 @@ from depositarai.trace.limits import TraceLimits
 from depositarai.trace.store import TraceStore
 from depositarai.trace.worker import TraceSink
 from depositarai.website_backend.app import create_app
+from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.sessions import (
     TRACE_VISITOR_WINDOW,
+    Session,
     SessionError,
     Sessions,
 )
 from depositarai.website_backend.trace import SearchTrace
+from depositarai.website_backend.turn import send_turn_and_update_session
 from depositarai.website_backend.upstream import (
     Upstream,
     UpstreamError,
@@ -495,6 +498,30 @@ class ConsentedWebsiteTests(unittest.TestCase):
             json={"query": query, "version": version, "top_k": top_k},
             headers=headers,
         )
+
+    def test_literal_site_hides_words_even_with_an_older_api(self):
+        settings = replace(
+            self.settings, features={"features": {"literal_search": True}}
+        )
+        trace = SearchTrace(settings, self.sink)
+        event = TurnEvent("request", "session", "rain")
+        upstream = AsyncMock(spec=Upstream)
+        upstream.turn.side_effect = self.upstream.turn
+        asyncio.run(
+            send_turn_and_update_session(
+                TurnRequest(query="rain"),
+                Session(expires=1),
+                upstream,
+                trace,
+                {"reference_time": "2026-01-01T00:00:00Z", "timezone": "UTC"},
+                problem,
+                event=event,
+            )
+        )
+        fields = event.fields(keep_raw=True)
+        self.assertEqual(fields["input_kind"], "text")
+        self.assertIsNone(fields["question_raw"])
+        self.assertIsNone(fields["question_analysis"])
 
     def test_notice_policy_precedes_choice_and_requires_new_session(self):
         client = self.start()
