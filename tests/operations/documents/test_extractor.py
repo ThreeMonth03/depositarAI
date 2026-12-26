@@ -429,6 +429,7 @@ class ReportContractTests(unittest.TestCase):
             {"page_count": True},
             {"page_count": -1},
             {"pages_with_text": 3},
+            {"text_truncated": True},
             {"may_require_ocr": False},
             {"pages_with_text": 2},
             {"detected_mime": "text/csv"},

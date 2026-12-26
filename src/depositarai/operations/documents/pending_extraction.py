@@ -468,6 +468,8 @@ def _validate_attempt(entry: Mapping[str, Any]):
     pages = entry.get("page_count", 1)
     if type(pages) is not int or pages < 0:
         raise ValueError
+    if type(entry.get("may_require_ocr", False)) is not bool:
+        raise ValueError
     _validate_reason(entry)
 
 

@@ -170,6 +170,8 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 self.assertIn(expected, report["text"])
                 self.assertNotIn("\x00", report["text"])
                 self.assertFalse(report["may_require_ocr"])
+                self.assertEqual(1, report["page_count"])
+                self.assertEqual(1, report["pages_with_text"])
 
     def test_a_picture_after_a_text_cover_keeps_the_excerpt(self):
         raw = _document(
@@ -192,8 +194,24 @@ class ExtractorRuntimeTests(unittest.TestCase):
         report = self.extract_report(raw, "PDF")
         self.assertEqual("ok", report["status"])
         self.assertIn("Cover only", report["text"])
+        self.assertEqual(2, report["page_count"])
+        self.assertEqual(1, report["pages_with_text"])
+        self.assertTrue(report["may_require_ocr"])
+
+    def test_whitespace_alone_does_not_count_as_text(self):
+        report = self.extract_report(pdf_fixture(" \u00a0\u3000"), "PDF")
+        self.assertEqual("empty_text", report["status"])
+        self.assertEqual(1, report["page_count"])
+        self.assertEqual(0, report["pages_with_text"])
+        self.assertTrue(report["may_require_ocr"])
+
+    def test_a_cut_off_pdf_has_no_page_counts(self):
+        report = self.extract_report(pdf_fixture("A" * 70000), "PDF")
+        self.assertEqual("ok", report["status"])
+        self.assertTrue(report["text_truncated"])
         self.assertNotIn("page_count", report)
         self.assertNotIn("pages_with_text", report)
+        self.assertFalse(report["may_require_ocr"])
 
     def test_nul_only_pdf_is_empty_with_an_ocr_hint(self):
         report = self.extract_report(pdf_fixture("\x00\x00\x00"), "PDF")
@@ -201,6 +219,8 @@ class ExtractorRuntimeTests(unittest.TestCase):
         self.assertEqual("", report["text"].strip())
         self.assertEqual([], report["columns"])
         self.assertTrue(report["may_require_ocr"])
+        self.assertEqual(1, report["page_count"])
+        self.assertEqual(0, report["pages_with_text"])
 
     def test_csv_display_labels_and_text_replace_only_nul(self):
         raw = csv_fixture(

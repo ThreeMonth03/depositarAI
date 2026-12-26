@@ -166,6 +166,32 @@ class FileProblems(SyncFixture):
         self.assertNotIn("broken", text.lower())
         self.assertNotIn("File 0", text)
 
+    def test_only_partly_read_pdfs_are_listed_as_partial(self):
+        cover, full, scan, old = files = [file_entry(i) for i in range(4)]
+        self.catalog(dataset(resources=files))
+        tried = {
+            cover["id"]: attempt(
+                cover, "read", page_count=3, may_require_ocr=True
+            ),
+            full["id"]: attempt(
+                full, "read", page_count=2, may_require_ocr=False
+            ),
+            scan["id"]: attempt(
+                scan, "empty", page_count=2, may_require_ocr=True
+            ),
+            old["id"]: attempt(old, "read"),
+        }
+        save(self.memory, {"tried": tried})
+        summary = self.report("--json")["causes"]
+        self.assertEqual(
+            {"partial": 1, "empty": 1},
+            {row["cause"]: row["files"] for row in summary},
+        )
+        groups = self.report("--cause", "partial", "--json")["publishers"]
+        self.assertEqual(
+            ["File 0"], [row["file"] for row in groups[0]["files"]]
+        )
+
     def test_older_results_and_changed_versions(self):
         files = [file_entry(i) for i in range(6)]
         self.catalog(dataset(resources=files))
@@ -283,6 +309,7 @@ class FileProblems(SyncFixture):
             {"http_status": "private"},
             {"fingerprint": "private"},
             {"attempts": True},
+            {"status": "read", "may_require_ocr": "private"},
             {"day": "2026-02-30"},
         ):
             with self.subTest(changes=changes):

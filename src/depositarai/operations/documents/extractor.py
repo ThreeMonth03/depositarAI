@@ -224,6 +224,7 @@ def _validate_coverage(value: Mapping[str, Any], status: str, mime: str):
     if (
         mime != "application/pdf"
         or status not in {"ok", "empty_text"}
+        or value["text_truncated"]
         or type(pages) is not int
         or type(with_text) is not int
         or not 0 <= with_text <= pages <= 2**31 - 1

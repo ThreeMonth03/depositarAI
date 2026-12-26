@@ -2,6 +2,7 @@ package org.depositarai.extractor;
 
 import com.google.gson.GsonBuilder;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
@@ -25,6 +26,7 @@ import org.apache.commons.io.ByteOrderMark;
 import org.apache.commons.io.input.BOMInputStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.tika.Tika;
 import org.apache.tika.mime.MediaType;
 import org.codelibs.fess.crawler.entity.ExtractData;
@@ -44,6 +46,44 @@ public final class Main {
 
     /** Attachments are separate resources. */
     private static final class PageTextExtractor extends PdfExtractor {
+        private int pages;
+        private int withText;
+        private boolean complete;
+
+        @Override
+        protected void extractText(PDDocument document, Writer writer)
+                throws IOException {
+            // PDFBox skips pages without a content stream.
+            pages = document.getNumberOfPages();
+            new PDFTextStripper() {
+                private boolean hasText;
+
+                @Override
+                protected void writePage() throws IOException {
+                    hasText = false;
+                    super.writePage();
+                    if (hasText) withText++;
+                }
+
+                @Override
+                protected void writeString(String text) throws IOException {
+                    super.writeString(text);
+                    if (!hasText) hasText = !blank(text.replace('\0', ' '));
+                }
+            }.writeText(document, writer);
+            complete = true;
+        }
+
+        void coverage(Map<String, Object> result) {
+            if (!complete
+                    || Boolean.TRUE.equals(result.get("text_truncated"))) {
+                return;
+            }
+            result.put("page_count", pages);
+            result.put("pages_with_text", withText);
+            result.put("may_require_ocr", withText < pages || pages == 0);
+        }
+
         @Override
         protected void extractEmbeddedDocuments(
                 PDDocument document, Writer writer) { }
@@ -437,24 +477,26 @@ public final class Main {
                 return empty("unsupported_format", mime, digest);
             }
             ExtractData data;
+            PageTextExtractor pdf = null;
             List<String> columns = new ArrayList<>();
             Map<String, Object> facts = new LinkedHashMap<>();
             if (csv) {
                 data = readCsv(bytes, encoding, headerPolicy, name,
                         digest, columns, facts);
             } else {
-                PdfExtractor parser = new PageTextExtractor();
-                parser.setMaxContentLength(MAX_INPUT);
-                parser.setMaxTextLength(MAX_TEXT);
-                parser.setTimeout(20_000L);
-                parser.setCancelGracePeriodMs(1_000L);
+                pdf = new PageTextExtractor();
+                pdf.setMaxContentLength(MAX_INPUT);
+                pdf.setMaxTextLength(MAX_TEXT);
+                pdf.setTimeout(20_000L);
+                pdf.setCancelGracePeriodMs(1_000L);
                 try (InputStream stream = new ByteArrayInputStream(bytes)) {
-                    data = parser.getText(stream,
+                    data = pdf.getText(stream,
                             Map.of("resourceName", name));
                 }
             }
             Map<String, Object> result = report(
                     data, columns, csv, mime, digest);
+            if (pdf != null) pdf.coverage(result);
             if (!facts.isEmpty()) {
                 Long rows = (Long) result.get("rows_observed");
                 if (rows == null || rows < 2) facts.put("certain", false);
