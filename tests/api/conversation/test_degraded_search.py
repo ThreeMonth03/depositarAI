@@ -333,7 +333,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         async def hold(operation, payload, timeout):
             if operation == "scope":
                 self.backend.record(operation, payload, timeout)
-                if len(self.backend.calls) == PLAIN_SEARCH_SLOTS:
+                if len(self.backend.calls) == PLAIN_SEARCH_CAPACITY:
                     started.set()
                 await release.wait()
                 return {"asks_for": "distress"}
@@ -345,14 +345,14 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 asyncio.create_task(
                     engine.turn(self.request(), "test", str(i))
                 )
-                for i in range(PLAIN_SEARCH_SLOTS)
+                for i in range(PLAIN_SEARCH_CAPACITY)
             ]
             try:
                 await started.wait()
                 for i in range(10):
                     with self.assertRaises(Busy):
                         await engine.turn(self.request(), "extra", f"extra{i}")
-                self.assertEqual(len(self.backend.calls), PLAIN_SEARCH_SLOTS)
+                self.assertEqual(len(self.backend.calls), PLAIN_SEARCH_CAPACITY)
                 self.assertFalse(self.backend.opinion_calls)
             finally:
                 release.set()

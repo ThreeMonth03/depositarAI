@@ -77,7 +77,10 @@ WAY_IN = " ".join(
 def check_site(file: Path, *, preview: bool):
     """Validate both phases before taking a lock or contacting a service."""
     values = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
-    folder = values["storage"]["folder"]
+    _require(
+        values["storage"]["folder"],
+        "storage.folder must name a folder of this machine",
+    )
     if values["refresh"]["enabled"]:
         reader.limits(values["refresh"])
     files, services = agents.read(values["agents"]["folder"], quiet=preview)
@@ -345,9 +348,7 @@ def _prepare(
     if installed:
         refresh = installed.get("refresh", {})
         first = refresh.get("firstSlot") or "seed"
-    made = _made(
-        values, names, services, nodes[0]["metadata"]["name"], first
-    )
+    made = _made(values, names, services, nodes[0]["metadata"]["name"], first)
     made["nameOverride"] = values["nameOverride"]
     if installed:
         # The old chart had no override. Its selectors are immutable.

@@ -981,7 +981,7 @@ class HelmTests(unittest.TestCase):
         owners = {
             "install": "install",
             "release": "release",
-            "office": "release with a listener",
+            "frontMachine": "release with a listener",
             "command": "install",
         }
 

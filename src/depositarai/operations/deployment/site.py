@@ -13,9 +13,9 @@ from typing import Any
 
 import yaml
 
+from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
-from .. import refresh_policy
 from .install import LABEL
 from .refresh import inspection, record
 from .release import commands, settings, start, verify
