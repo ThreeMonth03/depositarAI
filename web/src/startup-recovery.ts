@@ -35,6 +35,12 @@ function mayReload() {
 const isBroken = () =>
   unstyled || !document.getElementById("root")?.hasChildNodes();
 
+function showNotice() {
+  const { classList } = document.documentElement;
+  classList.add("start-failed");
+  classList.toggle("start-unstyled", unstyled);
+}
+
 function handleMissingFile() {
   if (reloading) return;
   if (isBroken() && mayReload()) {
@@ -44,16 +50,16 @@ function handleMissingFile() {
       () => {
         reloading = false;
         // The program can do without some files, for example the English texts.
-        if (isBroken()) location.reload();
+        if (!isBroken()) return;
+        const box =
+          document.querySelector<HTMLTextAreaElement>(".composer textarea");
+        if (box?.value || document.querySelector(".search-progress"))
+          showNotice();
+        else location.reload();
       },
       1000 + Math.random() * 2000,
     );
-  } else {
-    // index.html shows its notice if the page has no style, or is empty.
-    const { classList } = document.documentElement;
-    classList.add("start-failed");
-    classList.toggle("start-unstyled", unstyled);
-  }
+  } else showNotice();
 }
 
 showOneLanguage();

@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect as baseExpect, test } from "@playwright/test";
 
-import { activeAlert, pauseClock, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  newSession,
+  pauseClock,
+  privateAccess,
+  submitRivers,
+} from "./access-fixture";
 
 // A page that loads again by itself takes a few seconds longer.
 const expect = baseExpect.configure({ timeout: 10_000 });
@@ -99,6 +105,29 @@ test("the page does not reload itself without storage", async ({ page }) => {
   await page.clock.runFor(latestReloadMs);
   expect(seen).toEqual({ loads: 1, refused: 1 });
 });
+
+for (const running of [false, true])
+  test(`missing styles keep a ${running ? "running search" : "draft"}`, async ({
+    page,
+  }) => {
+    await pauseClock(page);
+    const seen = await refuse(page, styles, 1);
+    await page.route("**/api/session", (route) =>
+      route.fulfill({ json: newSession }),
+    );
+    await page.route("**/api/turn", () => {});
+    await page.goto("/");
+    const input = page.getByRole("search").getByRole("textbox");
+    if (running) {
+      await submitRivers(page);
+      await expect(page.locator(".search-progress")).toBeVisible();
+    } else await input.fill("河川水質");
+    await page.clock.runFor(latestReloadMs);
+    await expect(page.locator(".start-notice").getByRole("link")).toBeVisible();
+    expect(seen).toEqual({ loads: 1, refused: 1 });
+    if (running) await expect(page.locator(".search-progress")).toBeVisible();
+    else await expect(input).toHaveValue("河川水質");
+  });
 
 test("the notice appears below a page without its style", async ({ page }) => {
   await refuse(page, styles, Infinity);
