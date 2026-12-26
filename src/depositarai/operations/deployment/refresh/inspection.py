@@ -94,9 +94,7 @@ def _outcome():
     return result
 
 
-def _timer(account: pwd.struct_passwd, config: Mapping[str, Any]):
-    if "embedding" not in config:
-        return "off", None
+def _timer(account: pwd.struct_passwd):
     other = account.pw_name if account.pw_uid != os.geteuid() else None
     return units.timer_state(other)
 
@@ -171,7 +169,16 @@ def _local(
     report["pending"] = "pending" in state
     report["catalog_day"] = _day(state, uid, report["slot"], manifest)
     try:
-        report["timer"], report["next_refresh"] = _timer(owner, data)
+        report["timer"], report["next_refresh"] = _timer(owner)
+        if report["timer"] == "on" and "embedding" not in data:
+            report["hint"] = (
+                "The timer is on, but the settings turn the refresh off. "
+                "Check the timer and its settings."
+            )
+        elif report["timer"] == "off" and "embedding" in data:
+            report["hint"] = (
+                "The timer is off, but the settings enable the refresh."
+            )
     except ERRORS:
         report["hint"] = _hint(owner.pw_name, report["namespace"])
     if "embedding" in data:

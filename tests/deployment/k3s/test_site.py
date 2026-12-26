@@ -221,6 +221,7 @@ def test_install_without_unit(site, capsys):
     assert result["entry"] == "private"
     assert result["summaries"] is False
     assert result["timer"] == "off" and result["next_refresh"] is None
+    assert "settings enable the refresh" in result["hint"]
 
 
 def test_releases_from_service(site, capsys):
@@ -287,12 +288,26 @@ def test_pending_route_is_not_the_last_recorded_active(site, capsys):
 
 
 def test_disabled_install_has_no_unit_or_history(site, capsys):
+    site.enabled = False
     data = json.loads(site.config.read_bytes())
     del data["embedding"]
     site.write(site.config, data)
     result = report(capsys)
     assert result["timer"] == "off" and result["next_refresh"] is None
     assert result["last_refresh"] is None
+
+
+def test_timer_still_running_with_disabled_settings(site, capsys):
+    data = json.loads(site.config.read_bytes())
+    del data["embedding"]
+    site.write(site.config, data)
+    result = report(capsys)
+    assert result["timer"] == "on"
+    assert result["next_refresh"] == "2026-01-04T19:30:00+00:00"
+    assert "settings turn the refresh off" in result["hint"]
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert "Timer on" in output and result["hint"] in output
 
 
 def test_private_settings_need_the_refresh_account(site, capsys, monkeypatch):
