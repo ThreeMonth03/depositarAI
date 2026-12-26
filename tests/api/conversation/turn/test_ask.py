@@ -6,8 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.api.conversation.planning import catalog_kinds
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
+    COUNTS,
     DOUBTED,
     EVERY_DATASET,
     OPEN_QUESTION,
@@ -27,6 +29,7 @@ from depositarai.api.conversation.turn.ask import (
 )
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import (
+    COUNT_KINDS,
     KINDS,
     OVERRULED_KINDS,
     ROLES,
@@ -89,9 +92,12 @@ def prompt_examples():
     before, _, after = examples.partition("With a search in force")
     titles = re.findall(r"(\d): ([^,:]+)", after.partition(":\n")[0])
     shown = {int(number): title for number, title in titles}
+    first, _, followup = COUNTS.partition("With a search in force")
     for state, names, part in (
         (SearchState(), {}, before),
         (TERRACES, shown, after),
+        (SearchState(), {}, first),
+        (SearchState(topic="潮汐"), shown, followup),
     ):
         pairs = re.findall(r"^([^{\n:]+)\n(\{.+?\})$", part, re.M | re.S)
         for message, reply in pairs:
@@ -99,20 +105,24 @@ def prompt_examples():
 
 
 def test_prompt_is_short_and_defines_every_value():
-    assert len(PROMPT.splitlines()) < 120
-    defined = set(re.findall(r"^- (\w+):", PROMPT, re.M))
+    assert len((PROMPT + COUNTS).splitlines()) < 120
+    defined = set(re.findall(r"^- (\w+):", PROMPT + COUNTS, re.M))
     roles = {role for values in ROLES.values() for role in values}
-    assert {*KINDS, REPLACE} | roles <= defined
+    assert {*KINDS, REPLACE, *COUNT_KINDS} | roles <= defined
 
 
 @pytest.mark.parametrize("example", list(prompt_examples()))
 def test_prompt_examples_match_what_the_code_sends_and_accepts(example):
     state, shown, message, reply = example
     mentions = read_mentions(message, CLOCK)
-    read = read_reply(json.dumps(reply), message, state, mentions, shown)
-    assert (read.kind, read.roles) == (reply["kind"], reply["roles"])
+    reading = Reading(catalog_kinds(state, list(shown)))
+    read = read_reply(
+        json.dumps(reply), message, state, mentions, shown, reading
+    )
+    kind = "refine" if reply["kind"] == REPLACE else reply["kind"]
+    assert (read.kind, read.roles) == (kind, reply["roles"])
     # The program writes the subject, so an example has only the new words.
-    subject = "梯田 " if reply["topic"] and read.kind == "refine" else ""
+    subject = "梯田 " if reply["topic"] and reply["kind"] == "refine" else ""
     assert (read.topic or "") == subject + (reply["topic"] or "")
 
 
@@ -560,6 +570,7 @@ def test_another_subject_starts_a_new_search(query, topic, kind):
     ("query", "topic", "roles", "kind"),
     [
         ("search for otters instead", "otters", [], "new_search"),
+        ("And otters instead?", "otters", [], "new_search"),
         (
             "search for otters instead, PDF only",
             "otters",
@@ -582,6 +593,81 @@ def test_a_filter_beside_a_switch_or_correction(query, topic, roles, kind):
     state = SearchState(topic="bus stops")
     reply = replied(query, state, {}, kind=REPLACE, roles=roles, topic=topic)
     assert reply.kind == kind
+
+
+@pytest.mark.parametrize(
+    ("old", "query", "topic"),
+    [
+        ("降雨", "那風速呢", "風速"),
+        ("rainfall", "and wind speed?", "wind speed"),
+        ("rainfall", "What about wind speed?", "wind speed"),
+    ],
+)
+@pytest.mark.parametrize("kind", [REPLACE, "new_search"])
+def test_a_linked_subject_keeps_the_limits(old, query, topic, kind):
+    state = IBIS.updated({"topic": old})
+    reply = replied(query, state, {}, kind=kind, roles={}, topic=topic)
+    applied = apply_roles(state, (), reply.roles, reply.topic, reply.kind)
+    assert reply.kind == "refine"
+    assert applied.state == state.updated({"topic": topic})
+
+
+@pytest.mark.parametrize(
+    ("kind", "topic"),
+    [
+        ("record_question", None),
+        ("record_question", "橋梁"),
+        ("clarify", None),
+        ("refine", None),
+        ("new_search", None),
+        (REPLACE, None),
+    ],
+)
+def test_a_complete_question_searches_independently(kind, topic):
+    query = "臺南 2021 年的橋梁資料"
+    reply = replied(
+        query,
+        IBIS,
+        kind=kind,
+        topic=topic,
+        record=None,
+        roles=["include", "include"],
+    )
+    assert reply.kind == "new_search"
+    applied = apply_roles(
+        IBIS, read_mentions(query), reply.roles, reply.topic, reply.kind
+    )
+    assert not applied.needs_topic
+    assert "橋梁" in applied.state.topic
+    assert "朱鷺" not in applied.state.topic
+    assert applied.state.place == "prefer:67000"
+    assert applied.state.time
+    assert applied.state.time.start == applied.state.time.end == "2021"
+    assert applied.state.formats is None
+
+
+@pytest.mark.parametrize(
+    ("query", "reading", "record"),
+    [
+        ("臺南2021年的資料", Reading(), None),
+        ("第一筆有臺南2021年的橋梁資料嗎", Reading(), None),
+        ("臺南2021年的橋梁資料", Reading(open_question=True), None),
+        ("臺南2021年的橋梁資料", Reading(), 2),
+    ],
+)
+def test_a_place_and_year_alone_do_not_override_a_record_question(
+    query, reading, record
+):
+    reply = replied(
+        query,
+        IBIS,
+        reading=reading,
+        kind="record_question",
+        topic=None,
+        record=record,
+        roles=["include", "include"],
+    )
+    assert reply.kind == "record_question"
 
 
 @pytest.mark.parametrize(

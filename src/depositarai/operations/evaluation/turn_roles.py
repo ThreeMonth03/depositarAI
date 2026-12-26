@@ -33,6 +33,7 @@ from depositarai.api.conversation.planning import (
     PlanSearch,
     Question,
     catalog_kinds,
+    count_scope,
 )
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
@@ -244,7 +245,14 @@ class _Replay:
         if not isinstance(decision, PlannerDecision):
             return {**row, "kind": "unsafe"}
         if decision.plan.kind in COUNT_KINDS:
-            return {**row, "kind": decision.plan.kind}
+            scope = count_scope(request, self.read, decision.plan)
+            return {
+                **row,
+                "kind": decision.plan.kind,
+                "count_scope": scope.model_dump()
+                if scope is not None
+                else None,
+            }
         applied = apply_plan(request, decision, {})
         if not isinstance(applied, PlannedSearch):
             return {**row, "kind": "clarify", "notices": list(applied.notices)}

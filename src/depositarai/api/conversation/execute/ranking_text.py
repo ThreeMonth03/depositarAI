@@ -59,7 +59,7 @@ def with_preferred_area(
     """Put the name of a preferred area before each form of the subject."""
     if place is None or not is_area_preference(place):
         return text
-    chinese, english = _area_names(place.partition(":")[2])
+    chinese, english = area_names(place.partition(":")[2])
 
     def named(form: str):
         name = english if needs_translation(form) else chinese
@@ -74,7 +74,7 @@ def with_preferred_area(
     )
 
 
-def _area_names(code: str):
+def area_names(code: str):
     name = spatial.areas()[code][0]
     if len(name) == 2:
         # Several cities have a 東區, so the city stays with the name.

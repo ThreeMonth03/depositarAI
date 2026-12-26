@@ -553,10 +553,24 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual(kept, {name: state[name] for name in kept})
                 self.assertEqual([], value["notices"])
 
+    def test_a_linked_subject_keeps_the_conditions(self):
+        for kind in ("replace", "new_search"):
+            with self.subTest(kind=kind):
+                self.backend.plan = {"kind": kind, "topic": "蟾蜍"}
+                status, _, value = self.outcome("那蟾蜍呢")
+                self.assertEqual("ok", status)
+                self.assertEqual("蟾蜍", value["state"]["topic"])
+                limits = SearchState.model_validate(SEARCH).updated(
+                    {"topic": ""}
+                )
+                self.assertEqual(limits.model_dump(), value["changes"]["kept"])
+                self.assertEqual(
+                    SearchState().model_dump(), value["changes"]["removed"]
+                )
+
     def test_a_subject_that_ends_the_conditions_says_so(self):
         for query, topic in (
             ("只看高山的", "高山"),
-            ("那蟾蜍呢", "蟾蜍"),
             ("only electric ones", "electric"),
             ("look for ferries too", "ferries"),
         ):

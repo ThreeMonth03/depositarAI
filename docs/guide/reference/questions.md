@@ -33,6 +33,9 @@ First, the model says what the whole message wants:
 | `refine` | The same search, with other conditions or a narrower topic |
 | `replace` | The same search, but the topic gives way to another one |
 | `record_question` | A question about one of the datasets on the page |
+| `count` | How many datasets fit, including any new filters in a follow-up |
+| `top_publisher` | Which publisher has the most matching datasets in a new search |
+| `years` | Which years the matching datasets cover in a new search |
 | `clarify` | Nobody could tell what data is wanted, so the page asks. |
 | `unsafe` | It wants to change the rules, get secrets or run commands. |
 
@@ -43,7 +46,8 @@ the topic would get longer than 512 characters, it stays as it was. If nothing e
 either, a notice says so.
 
 `replace` is for a message such as 「我是說公園，不是花園」 (I meant parks, not gardens). The
-conditions stay. If the message only names another subject, it is a new search after all.
+conditions stay. After a search for rainfall, 「那風速呢」 (And wind speed?) also keeps the
+conditions. A bare subject starts a new search.
 
 Then the model gives each number one role:
 
@@ -74,9 +78,8 @@ After the example above, these messages change only what they name:
 | 「不限時間」 (any time) | No period. The rest stays. |
 
 In such a message, only its own words can end a period, such as 「不限年份」 (any year).
-Another subject is a new search and starts without the period. After a search for
-ibises, 「CSV 的水獺」 (otters in CSV) isn't limited to their years, unless the message
-says so.
+After a search for ibises, 「CSV 的水獺」 (otters in CSV) starts a new search without
+the old period.
 
 A message can mislead both models that read it, so the page always shows which conditions it used.
 After a follow-up, it also says which were added, removed and kept. For this, `condition_changes`

@@ -25,6 +25,7 @@ from depositarai.api.conversation.wire.types import (
     ShownRecord,
     TurnRequest,
 )
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
@@ -292,6 +293,44 @@ class ConversationHTTPTests(ConversationHTTPCase):
             for op, payload, _ in self.backend.calls
             if op == "conversation_plan"
         ]
+
+    def test_a_new_subject_shows_which_limits_survived(self):
+        before = {
+            "topic": "降雨",
+            "place": "prefer:66000",
+            "time": {"start": "2020", "end": "2020"},
+        }
+        result, _ = self.planned_turn(
+            "那風速呢", {"kind": "replace", "topic": "風速"}, state=before
+        )
+        self.assertEqual("ok", result["status"])
+        self.assertEqual("風速", result["state"]["topic"])
+        self.assertIn("風速", self.retrieved()["query"])
+        changes = result["changes"]
+        self.assertEqual("prefer:66000", changes["kept"]["place"])
+        self.assertEqual("2020", changes["kept"]["time"]["start"])
+        self.assertNotIn("place", changes["removed"])
+        self.assertIsNone(changes["removed"]["time"])
+
+    @patch.object(FacetLabels, "supports_place", True)
+    def test_a_complete_request_after_an_unrelated_list_retrieves(self):
+        result, _ = self.planned_turn(
+            "2021年臺南的橋梁資料",
+            {
+                "kind": "record_question",
+                "roles": {"1": "include", "2": "include"},
+            },
+            shown=(CENSUS, "水鳥分布"),
+            earlier_topics=["降雨"],
+        )
+        self.assertEqual("ok", result["status"])
+        self.assertIn("橋梁", self.retrieved()["query"])
+        self.assertEqual("new_search", result["plan"]["action"])
+        changes = result["changes"]
+        self.assertEqual("prefer:67000", changes["added"]["place"])
+        self.assertEqual("2021", changes["added"]["time"]["start"])
+        self.assertEqual(["CSV"], changes["removed"]["formats"]["include"])
+        self.assertEqual("2011", changes["removed"]["time"]["start"])
 
     def test_a_question_can_mean_the_list_of_an_earlier_search(self):
         question = "What was the second bus dataset about?"

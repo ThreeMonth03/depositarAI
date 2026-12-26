@@ -719,7 +719,7 @@ def test_each_piece_can_be_replaced(name, monkeypatch):
     reply = asyncio.run(engine.turn(request, "test"))
     assert len(seen) == 1
     assert reply.status == "ok"
-    if name in {"answer", "plain", "search"}:
+    if name in {"answer", "count", "plain", "search"}:
         assert reply.message == "Open"
     else:
         assert reply.state.topic == "氣候"
@@ -737,7 +737,7 @@ async def _substitute(name, turn, value):
     if name == "plan":
         return "planned", PlannerDecision(value, Reply("new_search", "氣候"))
     if name == "count":
-        return "search", value._replace(plan=Reply("new_search", "氣候"))
+        return "answered", turn.response("ok", "Open", reason="catalog_count")
     if name in {"apply", "edit"}:
         plan = executed_plan(
             request.state, SearchState(topic="氣候"), "new_search"
@@ -1374,7 +1374,7 @@ def test_the_picture_leads_from_a_message_to_the_summary():
         "summary_collect summary_write summary_check overview"
     )
     assert "step_plan -->|no plan| step_plain" in shown
-    assert "step_count --> step_apply" in shown
+    assert "step_count --> step_apply" not in shown
     assert "<br>Can end here: refused<br>Models: scope, answer" in shown
 
 

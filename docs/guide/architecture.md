@@ -36,12 +36,15 @@ Suppose that somebody writes:
 
 A follow-up such as "change the year to 2022" goes the same way, but changes only one filter.
 
-In a new search, you can also ask for a number, for example "How many datasets have a CSV file?" The
+You can also ask for a number, for example "How many datasets have a CSV file?" The
 program counts in the whole catalog and gives two numbers, one for datasets that match and one for
 those where it can't tell. If the question has a topic such as "air quality", it counts the datasets
 that have these words or their translation, 「空氣品質」, in the title or description. The answer
-names the words that it counted. You can also ask which publisher has the most datasets, or which
-years they cover. The answer to such a question is only text, without a list or a summary.
+lists every phrase it used, including any shorter form such as "earthquake" for "earthquakes".
+In a new search you can also ask which publisher has the most datasets, or which years they cover.
+
+After a search, "How many of these have a CSV file?" adds CSV to the topic and filters for the
+count. The page keeps your list and filters. If the site can't apply a condition, it says so.
 
 There are two exceptions:
 

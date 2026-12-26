@@ -95,12 +95,15 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
 
 
 @pytest.mark.parametrize("production", [False, True])
-def test_replay_offers_counts_only_for_first_questions(production):
+def test_replay_offers_counts_with_and_without_a_search(production):
     planner = FakePlanner(
         ("ok", json.dumps({"kind": "count", "topic": None, "roles": {}})),
-        ("ok", json.dumps(REPLIES[1])),
+        ("ok", json.dumps({**REPLIES[1], "kind": "count", "roles": {}})),
     )
-    for turn in ({"query": "How many datasets?"}, TURNS[1]):
+    for turn in (
+        {"query": "How many datasets?"},
+        {**TURNS[1], "query": "How many of those are there?"},
+    ):
         result = turn_roles.replay(
             planner,
             turn_roles.RecordedTurn.model_validate(turn),
@@ -109,8 +112,19 @@ def test_replay_offers_counts_only_for_first_questions(production):
         _, schema = planner.requests[-1]
         first = schema.get("anyOf", [schema])[0]
         kinds = first["properties"]["kind"]["enum"]
-        assert ("count" in kinds) == ("state" not in turn)
-        assert result["kind"] == ("count" if "state" not in turn else "refine")
+        assert "count" in kinds
+        assert ("years" in kinds) == ("state" not in turn)
+        assert result["kind"] == "count"
+        if production:
+            assert result["count_scope"]["topic"] == turn.get("state", {}).get(
+                "topic", ""
+            )
+            assert (
+                result["state"]
+                == turn_roles.RecordedTurn.model_validate(
+                    turn
+                ).state.model_dump()
+            )
 
 
 def test_publisher_replay_uses_only_the_labels_of_this_turn(tmp_path):

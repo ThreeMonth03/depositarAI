@@ -42,7 +42,7 @@
 下圖的粗線就是沿著這些最常見的結果，也就是一般的搜尋。每個色框代表一個檔案，按一下步驟就能開啟該檔案。
 
 - **網站有代理：** `JudgeMessage` 會先將訊息交給 `AskAgents`。
-- **訪客詢問有幾筆資料集：** `CountCatalog` 會直接回答，或交回一般搜尋。若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
+- **訪客詢問有幾筆資料集：** `CountCatalog` 會回答數量，或說明為何無法統計。若要停用這項功能，請刪除 `count` 這一列，以及 `plan` 的 `count` 結果。
 
 **並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
@@ -80,7 +80,7 @@ flowchart TB
         subgraph file1["<b>判斷訪客要什麼</b><br>planning.py"]
             step_plan["<b>PlanSearch</b><br>決定搜尋主題和每個條件的用途<br>可能在此結束：拒絕回答<br>模型：回答"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>回答關於頁面上資料集的問題<br>模型：回答"]:::color1
-            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>可能在此結束：已回答<br>模型：回答"]:::color1
+            step_count["<b>CountCatalog</b><br>回答有幾筆資料集符合<br>模型：回答"]:::color1
         end
         subgraph file2["<b>設定主題與條件</b><br>actions.py"]
             step_apply["<b>ApplyPlan</b><br>依照規劃更新搜尋<br>可能在此結束：缺少主題"]:::color2
@@ -102,7 +102,7 @@ flowchart TB
     step_plan -->|詢問數量| step_count
     step_plan -->|無法規劃| step_plain
     step_answer --> reply
-    step_count --> step_apply
+    step_count --> reply
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply

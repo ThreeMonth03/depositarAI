@@ -203,11 +203,11 @@ Look at `status` first:
 | `degraded` | Only a [plain search](limits.md#when-many-people-search) ran. | Show the cards, and say that the conditions weren't used. |
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
 
-For `catalog_count`, show `message` alone and keep the state. There is no search
-or summary. The count covers the whole selection before pagination. A dataset
-counts once if its title or description contains the topic or its main
-translation. The message names the forms used. A full queue can give a plain
-search instead.
+For `catalog_count`, show `message` and keep the state and current list. The
+count covers the whole catalog before pagination. A follow-up requires both
+the filters in force and the new ones. Each dataset counts once if its title
+or description contains any phrase listed in the answer. A full queue can give
+a plain search instead.
 
 If `reason` is `earlier_search`, the question was about a dataset of an earlier search, and
 nothing was searched. Show `message`, and keep the current list. `plan.earlier_search` says

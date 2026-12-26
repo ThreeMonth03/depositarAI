@@ -64,8 +64,8 @@ In the picture below, the thick line follows these usual results: this is an ord
 frame stands for a file, and a click on a step opens it.
 
 - **Your site has agents:** `JudgeMessage` first hands the message to `AskAgents`.
-- **Somebody asks how many datasets there are:** `CountCatalog` answers, or passes the search on. To
-  turn this off, remove the row `count`, and the result `count` of `plan`.
+- **Somebody asks how many datasets there are:** `CountCatalog` gives a number or explains why it
+  can't count. To turn this off, remove the row `count` and the result `count` of `plan`.
 
 **A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
 in distress, the steps after it never see it. If the queue is full, a first question goes only as far
@@ -109,7 +109,7 @@ flowchart TB
         subgraph file1["<b>Decide what the visitor wants</b><br>planning.py"]
             step_plan["<b>PlanSearch</b><br>Choose the subject of the search and the role of each filter<br>Can end here: refused<br>Models: answer"]:::color1
             step_answer["<b>AnswerAboutDataset</b><br>Answer a question about a dataset on the page<br>Models: answer"]:::color1
-            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Can end here: answered<br>Models: answer"]:::color1
+            step_count["<b>CountCatalog</b><br>Say how many datasets match<br>Models: answer"]:::color1
         end
         subgraph file2["<b>Set the subject and the filters</b><br>actions.py"]
             step_apply["<b>ApplyPlan</b><br>Turn the plan into the next search<br>Can end here: needs topic"]:::color2
@@ -131,7 +131,7 @@ flowchart TB
     step_plan -->|count| step_count
     step_plan -->|no plan| step_plain
     step_answer --> reply
-    step_count --> step_apply
+    step_count --> reply
     step_apply ==> step_search
     step_edit --> step_search
     step_search ==> reply

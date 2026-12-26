@@ -428,15 +428,23 @@ def _browse_filters(settings: Settings, state: SearchState):
     return _BrowseFilters(parsed, applied, conditions, area_ids)
 
 
-def _browse_candidates(settings: Settings, state: SearchState):
+def _browse_candidates(
+    settings: Settings, state: SearchState, within: SearchState | None = None
+):
     """Prepare one selection before pagination, including unknowns."""
     bundle = sealed_bundle(settings)
     filters = _browse_filters(settings, state)
-    if filters is None:
+    if filters is None or within is not None and filters.missing:
         return None
+    previous = None
+    if within is not None:
+        previous = _browse_filters(settings, as_browse(within))
+        if previous is None or previous.missing:
+            return None
     excluded = withdrawals(settings).ids
     inspect_target(bundle, filters.conditions, filters.area_ids, excluded)
-    return bundle, filters, excluded, _candidates(bundle, filters, excluded)
+    candidates = _candidates(bundle, filters, excluded, previous)
+    return bundle, filters, excluded, candidates
 
 
 _PUBLISHER = next(choice for choice in CHOICES if choice.name == "publisher")
@@ -568,9 +576,11 @@ def count_catalog(
     kind: str,
     lang: int,
     basis: str,
+    *,
+    within: SearchState | None = None,
 ):
     """Count the whole catalog. `basis` names what was counted."""
-    selection = _browse_candidates(settings, as_browse(state))
+    selection = _browse_candidates(settings, as_browse(state), within)
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, candidates = selection
@@ -629,22 +639,32 @@ def browse_search(
 
 
 def _candidates(
-    bundle: CatalogBundle, filters: _BrowseFilters, excluded: frozenset[str]
+    bundle: CatalogBundle,
+    filters: _BrowseFilters,
+    excluded: frozenset[str],
+    previous: _BrowseFilters | None,
 ):
-    conditions, area_ids = filters.conditions, filters.area_ids
     metadata = bundle.condition_metadata
     # Never turn a failed only filter into a list of the entire catalog.
-    if filters.missing and not conditions:
+    if filters.missing and not filters.conditions:
         return
+    groups = [
+        group for group in (filters, previous) if group and group.conditions
+    ]
     for row in bundle.documents:
         key = row["dataset_id"]
         if key in excluded:
             continue
-        if not conditions:
+        if not groups:
             yield True, row
             continue
-        parts = condition_parts(key, metadata[key], conditions, area_ids)
-        status = combine(parts.values())
+        status = combine(
+            part
+            for group in groups
+            for part in condition_parts(
+                key, metadata[key], group.conditions, group.area_ids
+            ).values()
+        )
         if status != "outside":
             yield status == "match", row
 

@@ -27,7 +27,7 @@ message:
     next: {answered: end}
   - id: count
     class: depositarai.api.conversation.planning.CountCatalog
-    next: {search: apply, answered: end}
+    next: {answered: end}
   - id: apply
     class: depositarai.api.conversation.actions.ApplyPlan
     next: {committed: search, needs_topic: end}
