@@ -355,6 +355,11 @@ def _show(report: Mapping[str, Any]):
     last = report["last_refresh"]
     if last:
         print(f"Last refresh {last['status']}  Ended {last['ended_at']}")
+        if since := last.get("download_failed_since"):
+            print(
+                f"Catalog download failed at {since}. "
+                "Check the hourly retry and disk space."
+            )
         if reason := last.get("reason"):
             print(f"Reason {reason}")
             if action := refresh_policy.next_step(last).get("next_step"):

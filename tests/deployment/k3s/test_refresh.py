@@ -239,6 +239,7 @@ class RefreshFixture(unittest.TestCase):
         self.use_patch(refresh_export, "time", self.time)
         self.use_patch(refresh_status, "time", self.time)
         self.use_patch(refresh_status, "datetime", self.clock)
+        self.use_patch(refresh_status, "STATUS_FILE", self.root / "last-run.json")
         self.use_patch(refresh_export, "datetime", self.clock)
         self.use_patch(difference, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
@@ -1783,6 +1784,7 @@ class RefreshTests(RefreshFixture):
 
     def test_a_failed_catalog_file_keeps_the_refresh_result(self):
         exporter = refresh_export.export
+        original = exporter.export
         self.use_patch(exporter, "export", side_effect=OSError)
         self.set_window()
         stderr = StringIO()
@@ -1791,6 +1793,23 @@ class RefreshTests(RefreshFixture):
         self.assertEqual((0, "refreshed"), (code, result["status"]))
         record = json.loads((self.root / "last-run.json").read_bytes())
         self.assertEqual("refreshed", record["status"])
+        with patch.object(
+            refresh_status, "STATUS_FILE", self.root / "last-run.json"
+        ):
+            self.assertEqual(
+                "refresh_catalog_file_failed", refresh_status.check()
+            )
+            since = refresh_status.last_refresh()["download_failed_since"]
+            self.advance(3600)
+            with redirect_stderr(StringIO()):
+                refresh_export.replace_outdated(self.root / "config.json")
+            self.assertEqual(
+                since, refresh_status.last_refresh()["download_failed_since"]
+            )
+            exporter.export.side_effect = original
+            refresh_export.replace_outdated(self.root / "config.json")
+            self.assertTrue(refresh_export.offered(self.root).exists())
+            self.assertEqual("ok", refresh_status.check())
         self.assertEqual(
             "k3s_refresh_catalog_file_failed OSError\n", stderr.getvalue()
         )

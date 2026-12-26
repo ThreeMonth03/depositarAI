@@ -34,6 +34,7 @@ NEVER = "1970-01-01T00:00:00+00:00"
 EXPIRING = "refresh_certificate_expiring"
 UNAVAILABLE = "refresh_certificate_unavailable"
 TOKEN = "refresh_token_no_expiry"
+DOWNLOAD_FAILED = "refresh_catalog_file_failed"
 _INVALID = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
 
@@ -152,6 +153,37 @@ def record(result: Mapping[str, Any]):
     return result
 
 
+def record_download(*, failed: bool):
+    """Keep the first failure across hourly retries and nightly records."""
+    marker = STATUS_FILE.with_name("download-failed")
+    try:
+        if not STATUS_FILE.exists():
+            return
+        if not failed:
+            marker.unlink(missing_ok=True)
+        elif not marker.exists():
+            temporary = marker.with_suffix(f".{os.getpid()}.tmp")
+            temporary.write_text(
+                datetime.now(timezone.utc).isoformat(), encoding="ascii"
+            )
+            temporary.chmod(0o644)
+            temporary.replace(marker)
+    except OSError as error:
+        detail = type(error).__name__
+        print(f"k3s_refresh_status_write_failed {detail}", file=sys.stderr)
+
+
+def _download_failure():
+    try:
+        marker = STATUS_FILE.with_name("download-failed")
+        since = datetime.fromisoformat(marker.read_text(encoding="ascii"))
+        if since.tzinfo is not None:
+            return since.isoformat()
+    except FileNotFoundError:
+        pass
+    return None
+
+
 def last_refresh():
     """Read the last scheduled result without copying free text into output."""
     record = _previous()
@@ -176,6 +208,8 @@ def last_refresh():
             result["reason"] = reason
         if "kubeconfig" in record:
             result["kubeconfig"] = _credential(record)
+        if since := _download_failure():
+            result["download_failed_since"] = since
     except _INVALID:
         return None
     return result
@@ -200,6 +234,8 @@ def check():
             return "refresh_overdue"
         if now - success > SUCCESS_LIMIT:
             return "refresh_stale"
+        if _download_failure():
+            return DOWNLOAD_FAILED
     except _INVALID:
         return "refresh_unavailable"
     return "ok"

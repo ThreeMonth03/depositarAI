@@ -529,3 +529,14 @@ def test_ready_reranker_and_unknown_embedding(site, capsys):
     assert "Site: Unknown" in out
     assert "Search: words, meaning Unknown, reranker" in out
     assert "Summary: on (models.reranker.enabled=true)" in out
+
+
+def test_site_reports_missing_catalog_download(site, capsys):
+    ended = "2026-01-03T20:00:00+00:00"
+    site.write(status.STATUS_FILE, {"status": "refreshed", "ended_at": ended})
+    status.STATUS_FILE.with_name("download-failed").write_text(ended)
+    assert report(capsys)["last_refresh"]["download_failed_since"] == ended
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert "Catalog download" in output
+    assert ended in output

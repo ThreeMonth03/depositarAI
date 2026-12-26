@@ -16,6 +16,7 @@ from depositarai.catalog.layout import RESOURCE_CONTEXT_NAME
 from depositarai.serialization import strict_json
 
 from . import cluster as refresh_cluster
+from . import status
 from .record import start_on
 
 # systemd stops the refresh after 76 minutes. The file takes less than a
@@ -72,6 +73,9 @@ def _attempt(
         except OSError as refused:
             detail += f" older_file_not_deleted {type(refused).__name__}"
         print(f"k3s_refresh_catalog_file_failed {detail}", file=sys.stderr)
+        status.record_download(failed=True)
+    else:
+        status.record_download(failed=False)
 
 
 def _write(config: Mapping[str, Any], *, keep_current: bool):
