@@ -21,7 +21,7 @@ from .commit import (
 )
 from .context import TurnContext
 from .flow import Piece
-from .notices import ambiguous_place_notice
+from .notices import place_notices
 from .planning import Planned
 from .turn.apply import Applied, apply_roles, without_area
 from .turn.roles import (
@@ -41,7 +41,7 @@ from .wire.condition_edits import (
 from .wire.public_replies import MESSAGES
 from .wire.turn_plan import TurnPlan, executed_plan
 from .wire.turn_replies import TurnResponse
-from .wire.types import SearchState, TurnRequest
+from .wire.types import TurnRequest
 
 
 class ApplyPlan(Piece):
@@ -106,7 +106,7 @@ class EditConditions(Piece):
         if isinstance(value.edit, RestoreCondition):
             plan = value.plan()
             return "edited", PlannedSearch(
-                plan, value.state, notices=_place_notices(value.edit.state)
+                plan, value.state, notices=place_notices(value.edit.state)
             )
         exact_ids: Sequence[str] = ()
         if isinstance(value.edit, RepeatCondition):
@@ -126,7 +126,7 @@ class EditConditions(Piece):
         return "edited", PlannedSearch(
             executed_plan(previous, state, "refine"),
             previous,
-            notices=_place_notices(state),
+            notices=place_notices(state),
             exact_ids=exact_ids,
         )
 
@@ -149,17 +149,6 @@ class EditConditions(Piece):
         except (BundleError, OSError):
             raise BackendFailure("condition catalog unavailable") from None
         return bundle.condition_values
-
-
-def _place_notices(state: SearchState):
-    return [
-        ambiguous_place_notice(
-            name,
-            [area.partition(":")[2] for area in choice.areas],
-            offered=True,
-        )
-        for name, choice in state.place_choices.items()
-    ]
 
 
 def _missing_topic(turn: TurnContext, applied: Applied):

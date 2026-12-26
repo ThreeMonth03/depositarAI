@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from depositarai.api.conversation.turn.apply import without_place_name
 from depositarai.api.retrieval.schemas import (
     ConditionGroup,
     Conditions,
@@ -19,7 +20,13 @@ from depositarai.query_text import checked_query
 from .catalog_edits import GROUP_EDITS, CatalogInclude, CatalogValues
 from .file_edits import FormatValues, IncludeEdit
 from .turn_plan import PlaceEdit, TurnPlan, executed_plan
-from .types import DatasetId, MapArea, SearchState
+from .types import (
+    MAX_CONDITION_YEAR,
+    MIN_CONDITION_YEAR,
+    DatasetId,
+    MapArea,
+    SearchState,
+)
 
 
 class InvalidCatalogConditionError(ValueError):
@@ -47,10 +54,6 @@ def removable_conditions(
     return groups
 
 
-# A message can set the same years. The catalog has old maps from 1623 on. An
-# earlier number is often an age or a count, as in 千年神木 and 1000 大企業.
-MIN_CONDITION_YEAR = 1600
-MAX_CONDITION_YEAR = 2100
 ConditionYear = Annotated[
     int, Field(ge=MIN_CONDITION_YEAR, le=MAX_CONDITION_YEAR)
 ]
@@ -173,12 +176,21 @@ def _choose_place(
     plan: dict[str, Any], state: SearchState, value: ChoosePlace
 ):
     choice = state.place_choices.get(value.name)
-    if not choice or state.place:
+    if not choice:
         raise ValueError("place choice is absent")
     for area in choice.areas:
         if area.partition(":")[2] == value.code:
             plan["place"] = PlaceEdit(
                 place=area,
+                place_choices={
+                    name: other.model_copy(
+                        update={
+                            "topic": without_place_name(choice.topic, name)
+                        }
+                    )
+                    for name, other in state.place_choices.items()
+                    if name != value.name
+                },
                 place_source="text" if area.startswith("county:") else None,
             )
             plan["topic"] = choice.topic or None
@@ -287,6 +299,4 @@ class ConditionEditRequest(StrictModel):
             _set_condition(patch, self.state, edit)
         elif isinstance(edit, RemoveCondition):
             _remove_condition(patch, edit.group)
-        if self.state.place_choices and not isinstance(edit, RepeatCondition):
-            patch.setdefault("place", PlaceEdit())
         return TurnPlan(action="refine", **patch)

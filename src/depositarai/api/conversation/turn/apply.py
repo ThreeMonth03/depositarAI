@@ -20,6 +20,7 @@ from depositarai.api.conversation.notices import (
     ambiguous_place_notice,
     excluded_places_notice,
     omitted_notice,
+    place_notices,
     searched_as_text_notice,
     unset_choice_notice,
 )
@@ -123,6 +124,8 @@ def apply_roles(
     draft = _with_subject(draft, subject)
     if draft is None:
         return _applied(state, slots, roles, {}, needs_topic=True)
+    if draft.place_choices and draft.topic != state.topic:
+        draft = draft.updated({"place_choices": {}})
     in_force = _edited_placements(draft, slots, applied + edited, roles)
     kept = _placements(draft, slots, settled, in_force, loose)
     return _applied(draft, slots, roles, kept)
@@ -313,6 +316,9 @@ def _applied(
         key: item for key, item in left.items() if key not in ambiguous
     }
     notices += _other_notices(remaining, roles, placed)
+    if not needs_topic and not ambiguous and state.place_choices:
+        choices = state.place_choices
+        notices += tuple(place_notices(state))
     if not needs_topic and (choices or state.place_choices):
         state = state.updated({"place_choices": choices})
     return Applied(state, notices, placed, tuple(left.values()), needs_topic)

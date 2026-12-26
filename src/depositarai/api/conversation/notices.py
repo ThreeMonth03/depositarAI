@@ -17,6 +17,7 @@ from .format_wording import (
 from .places import english_regions
 from .wire.notice_codes import NoticeText, coded
 from .wire.public_replies import MESSAGES
+from .wire.types import SearchState
 
 
 def area_label(key: str):
@@ -218,6 +219,17 @@ def ambiguous_place_notice(
         count=len(options),
         **({"codes": codes} if offered else {}),
     )
+
+
+def place_notices(state: SearchState):
+    return [
+        ambiguous_place_notice(
+            name,
+            [area.partition(":")[2] for area in choice.areas],
+            offered=True,
+        )
+        for name, choice in state.place_choices.items()
+    ]
 
 
 def other_clause_notice(clauses: Iterable[str]):

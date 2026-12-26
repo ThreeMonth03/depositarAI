@@ -43,7 +43,7 @@ from depositarai.api.conversation.format_wording import (
     split_clauses,
 )
 from depositarai.api.conversation.places import matching as places
-from depositarai.api.conversation.wire.condition_edits import (
+from depositarai.api.conversation.wire.types import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
 )

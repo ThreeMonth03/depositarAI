@@ -26,6 +26,11 @@ from depositarai.query_text import checked_query
 
 from .agent_settings import Name
 
+# A message can set the same years. The catalog has old maps from 1623 on. An
+# earlier number is often an age or a count, as in 千年神木 and 1000 大企業.
+MIN_CONDITION_YEAR = 1600
+MAX_CONDITION_YEAR = 2100
+
 
 class LunarTime(StrictModel):
     """Literal search text, never an executable date interval."""

@@ -409,6 +409,39 @@ def test_place_choices_keep_the_original_intent(
         ConditionEditRequest.model_validate({"state": state, "edit": edit})
 
 
+def _add(state, **value):
+    edit = {"op": "add", "value": value}
+    return ConditionEditRequest(state=state, edit=edit).plan().apply(state)
+
+
+def test_another_filter_keeps_the_open_place_choice():
+    first = run("中正區附近的道路", ["include"], "道路", "new_search").state
+    button = _add(first, group="formats_include", values=["CSV"], mode="any")
+    message = run("只要 CSV", ["include"], state=first)
+    assert button.place_choices == first.place_choices
+    assert message.state == button
+    assert "中正區" in message.notices[0]
+    for changed in (button, message.state):
+        chosen = _add(
+            changed, group="place_choice", name="中正區", code="63000050"
+        )
+        assert chosen.place == "near:63000050"
+        assert chosen.formats == button.formats
+    assert not run("換成河川", [], "河川", state=first).state.place_choices
+
+
+def test_choosing_one_place_keeps_the_other_question():
+    first = run(
+        "中正區和大安區的道路", ["include", "include"], "道路", "new_search"
+    ).state
+    second = _add(first, group="place_choice", name="中正區", code="63000050")
+    assert list(second.place_choices) == ["大安區"]
+    third = _add(second, group="place_choice", name="大安區", code="63000030")
+    assert third.topic == "道路"
+    assert third.place == "prefer:63000030"
+    assert not third.place_choices
+
+
 def test_the_next_place_replaces_the_one_in_the_text():
     first = run("換成日本的", ["include"], state=IBIS).state
     second = run("嘉義的呢", ["include"], state=first)
