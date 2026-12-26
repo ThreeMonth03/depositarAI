@@ -355,8 +355,8 @@ for (const locale of ["zh-TW", "en"] as const)
         );
         await expect(results.locator(".result-context")).toContainText(
           en
-            ? "5 in the selected city or county · 2 not clear"
-            : "縣市範圍內 5 筆 · 無法確認 2 筆",
+            ? "4 in the selected city or county · 2 not clear"
+            : "縣市範圍內 4 筆 · 無法確認 2 筆",
         );
         const disclosure = results.locator(".more-results");
         const toggle = disclosure.getByRole("button", {

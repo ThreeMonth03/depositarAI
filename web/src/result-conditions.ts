@@ -1,5 +1,6 @@
 import type {
   Card,
+  CatalogField,
   ConditionField,
   ConditionSet,
   ExtensionCondition,
@@ -12,9 +13,33 @@ import type {
 } from "./api/endpoints";
 import { catalogFields } from "./api/endpoints";
 import type { ConditionChip } from "./condition-editor";
-import { languageLabel, valueLabel } from "./condition-editor";
-import { getMessages } from "./locale";
+import { getLocale, getMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
+
+const languageNames = new Map<string, Intl.DisplayNames>();
+
+export function valueLabel(field: CatalogField, value: string): string {
+  const labels: Partial<Record<string, string>> =
+    getMessages().valueLabels[field];
+  if (Object.hasOwn(labels, value)) return labels[value] ?? value;
+  if (field !== "language") return value;
+  const locale = getLocale() === "zh-TW" ? "zh-Hant-TW" : "en";
+  try {
+    let display = languageNames.get(locale);
+    if (!display) {
+      display = new Intl.DisplayNames(locale, {
+        type: "language",
+        fallback: "none",
+      });
+      languageNames.set(locale, display);
+    }
+    return display.of(value) ?? value;
+  } catch {
+    return value;
+  }
+}
+
+export const languageLabel = (value: string) => valueLabel("language", value);
 
 function lastDay(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();

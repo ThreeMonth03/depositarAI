@@ -10,33 +10,9 @@ import type {
 import { catalogFields, commonFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
 import type { LocalizedText } from "./locale";
-import { getLocale, getMessages, localize, useMessages } from "./locale";
+import { localize, useMessages } from "./locale";
 import MapSearch from "./map-search";
-
-const languageNames = new Map<string, Intl.DisplayNames>();
-
-export function valueLabel(field: CatalogField, value: string): string {
-  const labels: Partial<Record<string, string>> =
-    getMessages().valueLabels[field];
-  if (Object.hasOwn(labels, value)) return labels[value] ?? value;
-  if (field !== "language") return value;
-  const locale = getLocale() === "zh-TW" ? "zh-Hant-TW" : "en";
-  try {
-    let display = languageNames.get(locale);
-    if (!display) {
-      display = new Intl.DisplayNames(locale, {
-        type: "language",
-        fallback: "none",
-      });
-      languageNames.set(locale, display);
-    }
-    return display.of(value) ?? value;
-  } catch {
-    return value;
-  }
-}
-
-export const languageLabel = (value: string) => valueLabel("language", value);
+import { valueLabel } from "./result-conditions";
 
 // A list shows this many values of one line without scrolling. Only a longer
 // one needs a box to find a value.
