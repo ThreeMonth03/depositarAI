@@ -24,9 +24,9 @@ from depositarai.api.conversation.wire.turn_replies import (
     TRACE_ONLY,
     WITHOUT_SEARCH,
     TurnResponse,
+    as_shown,
 )
 from depositarai.api.conversation.wire.types import PreviousAnswer, TurnRequest
-from depositarai.api.retrieval.metadata import separate_copies
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.conditions.clock import normalize_context
@@ -55,33 +55,6 @@ class WebsiteResponse(Response):
         headers: dict[str, str] | None = None,
     ):
         super().__init__(data, status=status, headers=headers)
-
-
-def as_shown(result: TurnResponse):
-    """Put the cards in the order of the page, so that all count alike.
-
-    First come the relevant cards that meet every condition, then the other
-    relevant ones, then the copies that the page folds. Weaker cards follow,
-    and their copies come last.
-    """
-    if (search := result.search) is None:
-        return result
-    cards, count = search.cards, search.relevant_count
-    relevant = sorted(
-        range(len(cards) if count is None else count),
-        key=lambda index: (
-            cards[index].condition_status != "match",
-            cards[index].condition_parts.get("place") == "unknown",
-        ),
-    )
-    order, seen = [], set()
-    for group in (relevant, range(len(relevant), len(cards))):
-        representatives, copies = separate_copies(
-            ((index, cards[index].presentation) for index in group), seen
-        )
-        order += representatives
-        order += copies
-    return result.model_copy(update={"search": search.reordered(order)})
 
 
 def _settle(

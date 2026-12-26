@@ -3,10 +3,36 @@
 Look here when a command, a log or a web page shows a message that you don't understand. Search this
 page for a part of the message, because names and numbers in it can differ.
 
+If [a dataset doesn't appear](#a-dataset-doesnt-appear), ask the site where it fell out.
+
 Three other pages explain their own results: [A new version](release.md#how-it-ended) for a release
 that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) for `status` and
 `reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the `error_code` of
 `stage-catalog`.
+
+## A dataset doesn't appear
+
+On the machine that runs the site, [set the names](../operations.md#names-in-the-commands).
+Use the same settings as for [withdrawals](withdraw-a-dataset.md). Give the dataset's name
+from its address, its ID or its exact title.
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py explain-search "$REFRESH_CONFIG" \
+  --question - --dataset roadside-trees
+```
+
+Type the question on one line and press Enter. This keeps it out of the command line and
+shell history. For a public question you can write `--question "Find trees by the road"`.
+The [models of your site](models.md) get the question as in any search.
+
+The command runs a new search with the current catalog and the first ten cards. Use `--top-k 20`
+to check the longer list. It takes a place in the search queue without opening a session,
+saving a search or using a visitor's quota. If the site is busy, try again later.
+
+For example, `Rank 12, limit 10. Beyond the page. Try Load more results.` means the dataset
+made the ranked list. For a missing dataset, check the name and [the nightly refresh](nightly-refresh.md).
+If you see `Excluded by publisher`, the applied filter ruled it out. Check the publisher's description
+and wait for the next refresh after a correction. If the card is folded, open the duplicates on the first card of the group.
 
 ## Ask for help
 

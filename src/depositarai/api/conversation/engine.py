@@ -78,12 +78,14 @@ class ConversationEngine:
         session: ScoreSession | None = None,
         *,
         capture_replay: bool = False,
+        require_slot: bool = False,
     ) -> TurnResponse:
         """Plan and search one turn. Without a search in force, fall back
         to a plain search if the line is full or the planner fails.
 
         :raises Busy: when neither the queue nor a plain search can take
-            the turn. After admission, lost capacity yields unavailable.
+            the turn. With require_slot, refuse instead of overflowing to
+            a plain search. After admission, lost capacity yields unavailable.
         """
         now = time.monotonic()
         services = (self.settings, self.backend, self.search)
@@ -98,7 +100,7 @@ class ConversationEngine:
         )
         async with AsyncExitStack() as claims:
             turn.crowded = await self._claim_turn_or_reserve_plain_search(
-                turn, client, network, claims
+                turn, client, network, claims, require_slot=require_slot
             )
             turn.started = time.monotonic()
             turn.timing["queue"] = round(
@@ -121,6 +123,8 @@ class ConversationEngine:
         client: str | None,
         network: str | None,
         stack: AsyncExitStack,
+        *,
+        require_slot: bool,
     ):
         """Return True for a plain search outside the queue.
 
@@ -131,7 +135,8 @@ class ConversationEngine:
         except Busy as busy:
             request = turn.request
             if (
-                isinstance(request, ConditionEditRequest)
+                require_slot
+                or isinstance(request, ConditionEditRequest)
                 or request.scope_override
                 # Only the planner can distinguish a new topic from a
                 # follow-up. A plain search would replace the whole state.

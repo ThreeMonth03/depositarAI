@@ -29,7 +29,7 @@ from depositarai.operations.deployment.release.verify import (
 )
 from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
-from depositarai.serialization import strict_json
+from depositarai.serialization import compact_json, strict_json
 from depositarai.transport.http import HTTPRequest, UrllibTransport
 from depositarai.transport.version import verify_ready
 
@@ -151,6 +151,30 @@ def guarded_patch(
     return patch
 
 
+def _api_request(
+    peer: str,
+    path: str,
+    key: str,
+    deadline: float,
+    body: bytes | None = None,
+):
+    origin = f"http://{IPv4Address(peer)}:8000"
+    headers = (
+        ("Content-Type", "application/json"),
+        ("Authorization", "Bearer " + key),
+    )
+    url = origin + path
+    response = UrllibTransport().send(
+        HTTPRequest("GET" if body is None else "POST", url, headers, body),
+        timeout=remaining(deadline, 30 if body is None else 125),
+        max_bytes=2 * 1024**2,
+    )
+    check(response.url == url)
+    if response.status != 200:
+        raise APIStatusError(response.status)
+    return strict_json(response.body)
+
+
 class Cluster:
     def __init__(self, config: Mapping[str, Any], deadline: float):
         self.prefix = _kubectl(config)
@@ -245,21 +269,17 @@ class Cluster:
         return self.api_get(peer, "/v1/version")
 
     def api_get(self, peer: str, path: str):
-        origin = f"http://{IPv4Address(peer)}:8000"
-        headers = (
-            ("Content-Type", "application/json"),
-            ("Authorization", "Bearer " + self.key),
+        return _api_request(peer, path, self.key, self.deadline)
+
+    def explain_search(self, payload: Mapping[str, Any]):
+        service = self.get("service", API)
+        return _api_request(
+            service["spec"]["clusterIP"],
+            "/v1/explain-search",
+            self.key,
+            self.deadline,
+            compact_json(payload),
         )
-        url = origin + path
-        response = UrllibTransport().send(
-            HTTPRequest("GET", url, headers),
-            timeout=remaining(self.deadline, 30),
-            max_bytes=2 * 1024**2,
-        )
-        check(response.url == url)
-        if response.status != 200:
-            raise APIStatusError(response.status)
-        return strict_json(response.body)
 
     def target(self, release: Mapping[str, Any]):
         items = self.pods(release["slot"])

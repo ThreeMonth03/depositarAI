@@ -191,8 +191,10 @@ class DatasetSearchExplanation:
     version_excluded: bool = False
     exact: bool = False
     vector_used: bool = False
+    recall_limit: int | None = None
     pool_limit: int | None = None
-    retained: bool = False
+    pool_rank: int | None = None
+    card_rank: int | None = None
     ranking_text: str | None = None
 
 

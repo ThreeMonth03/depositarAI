@@ -26,7 +26,7 @@ MODULES = {
         "check captured search replies",
     ),
     "explain-search": (
-        "depositarai.operations.evaluation.explain",
+        "depositarai.operations.deployment.refresh.explain",
         "explain one dataset's place in a new search",
     ),
     "edge-tls": (
@@ -549,8 +549,10 @@ def _name_site(arguments: Sequence[str]):
 
 
 def _run_module(command: str, arguments: Sequence[str]):
-    if command.startswith("k3s-") or command == "withdrawals":
-        _name_site(arguments[:1] if command == "withdrawals" else arguments)
+    if command in {"withdrawals", "explain-search"}:
+        _name_site(arguments[:1])
+    elif command.startswith("k3s-"):
+        _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     return import_module(MODULES[command][0]).main()
 

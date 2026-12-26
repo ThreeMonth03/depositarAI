@@ -90,6 +90,18 @@ class ConversationHTTPTests(ConversationHTTPCase):
             )
             self.assertEqual(response.status_code, expected)
 
+    def test_diagnostic_cannot_overflow_into_plain_search(self):
+        async def run():
+            engine = ConversationEngine(self.settings, self.backend)
+            async with engine.slots.claim():
+                with self.assertRaises(Busy):
+                    await engine.turn(
+                        TurnRequest(query="氣候"), "test", require_slot=True
+                    )
+            self.assertEqual([], self.backend.calls)
+
+        asyncio.run(run())
+
     def test_global_admission(self):
         async def run():
             engine = ConversationEngine(self.settings, self.backend)

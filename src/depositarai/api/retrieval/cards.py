@@ -85,16 +85,28 @@ def _reserve_ids(
     return selected[:limit]
 
 
-def _count_pool(
-    rows: Sequence[Mapping[str, Any]], result: dict[str, Any], limit: int
+def _rank(rows: Sequence[Mapping[str, Any]], target: str):
+    return next(
+        (i for i, row in enumerate(rows, 1) if row["dataset_id"] == target),
+        None,
+    )
+
+
+def _explain_cuts(
+    ranked: Sequence[Mapping[str, Any]],
+    pool: Sequence[Mapping[str, Any]],
+    limit: int,
 ):
+    """Tell explain-search where its dataset stood before each cut."""
     trace = current_trace.get()
     explanation = trace.explanation if trace else None
     if explanation is not None:
         explanation.pool_limit = limit
-        explanation.retained = any(
-            row["dataset_id"] == explanation.dataset_id for row in rows
-        )
+        explanation.pool_rank = _rank(ranked, explanation.dataset_id)
+        explanation.card_rank = _rank(pool, explanation.dataset_id)
+
+
+def _count_pool(rows: Sequence[Mapping[str, Any]], result: dict[str, Any]):
     result["candidate_count"] = len(rows)
     states = result.get("_condition_states")
     counts = result["condition_counts"]
@@ -130,7 +142,9 @@ def render_cards(
     else:
         pool = _reserve_ids(rows, reserved, limit)
         page = _reserve_ids(pool, reserved, request.top_k)
-    _count_pool(pool, result, limit)
+    # A map search has no pool of its own, only the cut of the page.
+    _explain_cuts(rows, rows if map_area else pool, limit)
+    _count_pool(pool, result)
     if hints.literal_query is None:
         result.pop("_pinned_first", None)
     relevant = result.get("_relevant")

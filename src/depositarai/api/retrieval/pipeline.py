@@ -311,6 +311,7 @@ def _fuse_recall(
     if trace is not None:
         trace.fused(fused)
         if (explanation := trace.explanation) is not None:
+            explanation.recall_limit = top_k
             explanation.vector_used = vector is not None
             explanation.exact = explanation.dataset_id in found.get(
                 "exact", ()

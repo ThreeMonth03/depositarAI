@@ -83,6 +83,7 @@ from depositarai.serialization import canonical_json
 from .agents.load import extensions_from_environment
 from .conversation_backend import ConversationBackend
 from .engine import ConversationEngine
+from .explain import ExplainRequest, explain
 from .overview.reply import OverviewEngine
 from .wire.condition_edits import (
     ConditionEditRequest,
@@ -559,6 +560,28 @@ def _turn_response_data(
     return data
 
 
+class Explain(PrivateView):
+    """An operator's new search has no visitor keys, events or replay."""
+
+    http_method_names: ClassVar[list[str]] = ["post"]
+    engine: ConversationEngine | None = None
+
+    async def post(self, request: Request):
+        request_id = request.scope["state"]["request_id"]
+        assert self.engine is not None
+        try:
+            payload = ExplainRequest.model_validate(request.data)
+            with model_caller(None):
+                report = await explain(self.engine, payload, request_id)
+        except ValidationError:
+            return error_response(422, request_id)
+        except Busy as busy:
+            return error_response(429, request_id, busy.retry_after)
+        except EligibilityError:
+            return error_response(503, request_id)
+        return Response(report)
+
+
 class Overview(PrivateView):
     http_method_names: ClassVar[list[str]] = ["post"]
     engine: OverviewEngine | None = None
@@ -655,6 +678,9 @@ def create_app(
             ),
         ): "turn",
         path("v1/overview", Overview.as_view(engine=overviews)): "overview",
+        path(
+            "v1/explain-search", Explain.as_view(engine=engine)
+        ): "explain-search",
     }
     app = application(
         [*routes, re_path(r"^", missing_endpoint)],

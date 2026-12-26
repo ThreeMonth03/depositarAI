@@ -18,6 +18,7 @@ from depositarai.api.retrieval.metadata import (
     card_citation_bytes,
     card_presentation_bytes,
     published_language_bytes,
+    separate_copies,
 )
 from depositarai.api.retrieval.schemas import (
     Card,
@@ -267,6 +268,33 @@ class TurnResponse(StrictModel):
         ):
             raise ValueError("a degraded reply is one plain search")
         return self
+
+
+def as_shown(result: TurnResponse):
+    """Put the cards in the order of the page, so that all count alike.
+
+    First come the relevant cards that meet every condition, then the other
+    relevant ones, then the copies that the page folds. Weaker cards follow,
+    and their copies come last.
+    """
+    if (search := result.search) is None:
+        return result
+    cards, count = search.cards, search.relevant_count
+    relevant = sorted(
+        range(len(cards) if count is None else count),
+        key=lambda index: (
+            cards[index].condition_status != "match",
+            cards[index].condition_parts.get("place") == "unknown",
+        ),
+    )
+    order, seen = [], set()
+    for group in (relevant, range(len(relevant), len(cards))):
+        representatives, copies = separate_copies(
+            ((index, cards[index].presentation) for index in group), seen
+        )
+        order += representatives
+        order += copies
+    return result.model_copy(update={"search": search.reordered(order)})
 
 
 # Optional extension to the strict API-to-BFF turn response.
