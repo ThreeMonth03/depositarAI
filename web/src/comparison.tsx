@@ -15,12 +15,14 @@ import { downloadFile } from "./search/export";
 export function CompareChoice({
   card,
   selected,
+  canSelect,
   count,
   onChange,
   dialog,
 }: {
   card: Card;
   selected: boolean;
+  canSelect: boolean;
   count: number;
   onChange: () => void;
   dialog: RefObject<HTMLDialogElement | null>;
@@ -34,7 +36,7 @@ export function CompareChoice({
           type="checkbox"
           aria-label={text.choose(card.title.trim() || m.untitledDataset)}
           checked={selected}
-          disabled={!selected && count === 3}
+          disabled={!selected && !canSelect}
           onChange={onChange}
         />
         {text.select}

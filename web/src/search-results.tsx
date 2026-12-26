@@ -244,6 +244,8 @@ function ListEnd({
   return <p className="end-of-list">{m.endOfList}</p>;
 }
 
+const MAX_COMPARED_DATASETS = 3;
+
 function ResultList({
   cards,
   topic,
@@ -282,7 +284,9 @@ function ResultList({
     setSelected((current) => {
       if (current.includes(index))
         return current.filter((member) => member !== index);
-      return current.length < 3 ? [...current, index] : current;
+      return current.length < MAX_COMPARED_DATASETS
+        ? [...current, index]
+        : current;
     });
   }
 
@@ -310,6 +314,7 @@ function ResultList({
           <CompareChoice
             card={cards[index]}
             selected={selected.includes(index)}
+            canSelect={selected.length < MAX_COMPARED_DATASETS}
             count={selected.length}
             onChange={() => {
               toggle(index);
