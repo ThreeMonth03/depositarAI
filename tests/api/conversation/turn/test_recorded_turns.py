@@ -92,9 +92,11 @@ def test_a_recorded_turn_commits_the_same_search(turn):
 class RecordedModel:
     """Compare each HTTP question before consuming its invented reply."""
 
-    def __init__(self, steps: list[dict[str, Any]], refresh: bool):
+    def __init__(self, steps, schemas, refresh: bool):
         self.pending = deque(steps)
+        self.schemas = schemas
         self.refresh = refresh
+        self.first_search = steps[0]["message"]["search"]
 
     def send(self, request: HTTPRequest, **limits: Any):
         if request.method == "GET":
@@ -106,10 +108,13 @@ class RecordedModel:
         body = json.loads(request.body)
         system, user = body["messages"]
         assert [system["role"], user["role"]] == ["system", "user"]
+        if step.get("same_search"):
+            assert json.loads(user["content"])["search"] == self.first_search
         assert user["content"] == json.dumps(
             step["message"], ensure_ascii=False
         )
-        assert body["format"] == step["schema"]
+        name = step["schema"]
+        assert body["format"] == self.schemas[name], name
         if "correction" in step:
             assert system["content"].endswith("".join(step["correction"]))
         digest = hashlib.sha256(system["content"].encode()).hexdigest()
@@ -120,8 +125,8 @@ class RecordedModel:
         return OurModel(json.dumps(step["reply"])).send(request, **limits)
 
 
-def _replay(case: dict[str, Any], tmp_path: Path, refresh: bool):
-    model = RecordedModel(case["steps"], refresh)
+def _replay(case: dict[str, Any], schemas, tmp_path: Path, refresh: bool):
+    model = RecordedModel(case["steps"], schemas, refresh)
     backend = ConversationFixture()
     call = backend.call
 
@@ -155,6 +160,15 @@ def _replay(case: dict[str, Any], tmp_path: Path, refresh: bool):
             ConversationEngine(settings, backend).turn(request, "recorded")
         )
     assert not model.pending, "unused planner reply"
+    step = case["steps"][-1]
+    for field in step.get("keep", ()):
+        assert getattr(result.state, field) == getattr(previous, field), (
+            f"{case['query']} must keep {field}"
+        )
+    for field in step.get("change", ()):
+        assert getattr(result.state, field) != getattr(previous, field), (
+            f"{case['query']} must change {field}"
+        )
     assert result.state == SearchState.model_validate(case["expected"])
     assert result.plan is not None
     if "record_rank" in case:
@@ -190,9 +204,10 @@ def test_recorded_planner_requests_and_replies(tmp_path: Path):
     """
     path = Path(__file__).parents[3] / "fixtures" / "planner-turns.json"
     original = path.read_text()
-    cases = json.loads(original)
+    fixture = json.loads(original)
+    cases = fixture["cases"]
     refresh = os.getenv("REFRESH_PLANNER_DIGESTS") == "1"
     for case in cases:
-        _replay(case, tmp_path, refresh)
+        _replay(case, fixture["schemas"], tmp_path, refresh)
     if refresh:
         _write_digests(path, original, cases)
