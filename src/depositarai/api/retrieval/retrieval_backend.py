@@ -101,7 +101,7 @@ def _sides(name: str, group: Mapping[str, Any]):
         yield f"{name}_{side}", rest
 
 
-def _matching_ids(
+def _matching_counts(
     bundle: CatalogBundle,
     topic_ids: list[str],
     conditions: Mapping[str, Any],
@@ -112,16 +112,14 @@ def _matching_ids(
     sides = {
         name: list(_sides(name, group)) for name, group in conditions.items()
     }
-    matches: dict[str, list[str]] = {
-        group: [] for options in sides.values() for group, _ in options
-    }
+    counts = {group: 0 for options in sides.values() for group, _ in options}
     for key in topic_ids:
         metadata = bundle.condition_metadata[key]
         parts = index.condition_parts(key, metadata, conditions, area)
         missed = [name for name, state in parts.items() if state != "match"]
         if not missed:
-            for ids in matches.values():
-                ids.append(key)
+            for group in counts:
+                counts[group] += 1
         elif len(missed) == 1:
             for group, rest in sides[missed[0]]:
                 if (
@@ -133,8 +131,8 @@ def _matching_ids(
                     )
                     == "match"
                 ):
-                    matches[group].append(key)
-    return matches
+                    counts[group] += 1
+    return counts
 
 
 def _removal_counts(payload: Mapping[str, Any], settings: Settings):
@@ -154,14 +152,17 @@ def _removal_counts(payload: Mapping[str, Any], settings: Settings):
         if key not in withdrawn and mentions_topic(row, patterns)
     ]
     result = {"manifest_sha256": bundle.manifest_sha256, "suggestions": []}
-    if not topic_ids or not conditions:
+    if not patterns or not topic_ids or not conditions:
         return result
-    matches = _matching_ids(bundle, topic_ids, conditions, area)
+    counts = _matching_counts(bundle, topic_ids, conditions, area)
+    counts["all"] = len(topic_ids)
     token = current_trace.set(None)
     try:
-        counts, hits = index.IndexClient(bundle, withdrawn).removal_counts(
-            queries, topic_ids, matches
+        hits = index.IndexClient(bundle, withdrawn).removal_examples(
+            queries, topic_ids
         )
+    except (RuntimeError, ValueError, TypeError, KeyError, OSError):
+        hits = []
     finally:
         current_trace.reset(token)
     examples = {}

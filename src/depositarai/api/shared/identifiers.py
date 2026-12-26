@@ -117,7 +117,7 @@ def _citation(index: Mapping[str, tuple[str, str] | None], query: str):
     # Try removing one date, leaving any year printed in the title intact.
     candidates = [query]
     for date in _DATE.finditer(query):
-        if query[date.start() - 1 : date.start()].isdigit():
+        if date.start() and query[date.start() - 1].isdigit():
             continue
         if query[date.end() : date.end() + 1].isdigit():
             continue
@@ -127,8 +127,31 @@ def _citation(index: Mapping[str, tuple[str, str] | None], query: str):
         entry = index.get(_reference(candidate))
         if entry and entry[1] == "citation":
             found.add(entry[0])
-    if len(found) == 1:
-        return next(iter(found))
+    return found.pop() if len(found) == 1 else None
+
+
+def _trailing_address(query: str):
+    for match in _TOKEN.finditer(query):
+        if not (
+            match["doi"]
+            or match[0].lower().startswith(("http://", "https://"))
+        ):
+            continue
+        if not _reference(query[match.end() :]):
+            return match
+    return None
+
+
+def _with_address(index: Mapping[str, tuple[str, str] | None], query: str):
+    """A trailing DOI or URL must agree with the complete printed citation."""
+    match = _trailing_address(query)
+    if not match:
+        return None
+    identifier = _citation(index, query[: match.start()])
+    if identifier and {
+        key.dataset_id for _, key in _resolve(index, match, ())
+    } == {identifier}:
+        return identifier
     return None
 
 
@@ -139,8 +162,11 @@ def reference_kind(query: str):
     match = _TOKEN.search(query)
     if match and match["doi"]:
         outside = query[: match.start()] + query[match.end() :]
-        return None if _reference(outside) else "doi"
+        if not _reference(outside):
+            return "doi"
     if _DATE.search(query) and _SEPARATORS.search(query):
+        return "citation"
+    if _trailing_address(query):
         return "citation"
     return None
 
@@ -153,7 +179,7 @@ def verified_public_keys(
     """Return only unique, non-withdrawn matches in the latest text."""
     query = citation_id(query) or query
     query = join_wrapped_dois(unicodedata.normalize("NFKC", query))
-    if identifier := _citation(index, query):
+    if identifier := _citation(index, query) or _with_address(index, query):
         if identifier in withdrawn:
             return ()
         return (PublicKey(query, "citation", identifier),)

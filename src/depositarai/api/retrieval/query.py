@@ -231,22 +231,10 @@ def _ranked_query(
     return ranked
 
 
-def removal_query(
-    bundle_id: str,
-    forms: Sequence[str],
-    topic_ids: Sequence[str],
-    matches: Mapping[str, Sequence[str]],
+def removal_examples_query(
+    bundle_id: str, forms: Sequence[str], topic_ids: Sequence[str]
 ):
-    """Count each remaining selection over the same topic documents.
-
-    Only the examples need scores. The optional phrase query orders them
-    without changing which documents contribute to the buckets.
-    """
-    filters = {
-        name: one_of(ids) if ids else {"match_none": {}}
-        for name, ids in matches.items()
-    }
-    filters["all"] = {"match_all": {}}
+    """Rank up to three examples among the catalog's topic matches."""
     return {
         "size": 3,
         "timeout": "10s",
@@ -264,7 +252,6 @@ def removal_query(
                 "minimum_should_match": 0,
             }
         },
-        "aggs": {"removals": {"filters": {"filters": filters}}},
     }
 
 

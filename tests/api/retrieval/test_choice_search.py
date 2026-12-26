@@ -46,15 +46,6 @@ LICENCES = {
 }
 
 
-def count_groups(counts, buckets, flat):
-    """Add one dataset to each group whose filter it passes."""
-    for group, clause in buckets.items():
-        if "match_none" in clause:
-            continue
-        if "match_all" in clause or evaluate(clause, flat):
-            counts[group]["doc_count"] += 1
-
-
 class IndexServer(index.IndexClient):
     requests: ClassVar[list] = []
 
@@ -74,10 +65,6 @@ class IndexServer(index.IndexClient):
             knn = vector["query"]["knn"][index_fields.VECTOR_FIELD]
             filters.append(knn["filter"])
         hits = []
-        buckets = {}
-        if "aggs" in body:
-            buckets = body["aggs"]["removals"]["filters"]["filters"]
-        counts = {group: {"doc_count": 0} for group in buckets}
         for key, row in self.by_id.items():
             metadata = self.bundle.condition_metadata[key]
             fields = index_fields.metadata(metadata, self.bundle.bundle_id)
@@ -85,7 +72,6 @@ class IndexServer(index.IndexClient):
             flat = {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
             flat |= {**source, "_id": key}
             if all(evaluate(query, flat) for query in filters):
-                count_groups(counts, buckets, flat)
                 source[index_fields.FIELD] = fields
                 hit = {"_index": self.binding["index"], "_source": source}
                 hits.append(hit | {"_score": 1.0})
@@ -93,7 +79,6 @@ class IndexServer(index.IndexClient):
             "timed_out": False,
             "_shards": {"total": 1, "successful": 1, "failed": 0},
             "hits": {"hits": hits[: body["size"]]},
-            "aggregations": {"removals": {"buckets": counts}},
         }
 
 
@@ -369,6 +354,32 @@ class FilterSuggestionTests(unittest.TestCase):
         self.assertEqual("ok", reply.status, reply)
         return reply.model_dump()["search"]
 
+    def test_empty_search_uses_each_part_and_both_numbers(self):
+        self.publish(
+            {
+                name: {"title": title, "notes": notes, "resources": []}
+                for name, title, notes in (
+                    ("bees", "都市花園", "養蜂"),
+                    ("hives", "養蜂", ""),
+                    ("gauges", "River monitoring", "water quality"),
+                    ("quakes", "Earthquake", ""),
+                    ("shocks", "Earthquakes", ""),
+                    ("data", "Earthquake data", ""),
+                )
+            }
+        )
+        for topic, expected in (
+            ("養蜂 都市", 1),
+            ("養蜂資料", 2),
+            ('"water quality" rivers', 1),
+            ("earthquakes", 3),
+            ("earthquake", 3),
+        ):
+            with self.subTest(topic=topic):
+                state = {"topic": topic, "file_access": formats(["available"])}
+                (offer,) = self.search(state)["filter_suggestions"]
+                self.assertEqual(expected, offer["count"])
+
     def test_one_removal_counts_only_the_topic(self):
         topic = {"title": "水質觀測"}
         entry = _record(1, "one")["resources"][0]
@@ -487,34 +498,33 @@ class FilterSuggestionTests(unittest.TestCase):
             [(item["group"], item["count"]) for item in offers],
         )
         self.assertEqual(3, len(self.requests))
-        buckets = self.requests[-1]["aggs"]["removals"]["filters"]["filters"]
-        self.assertEqual(6, len(buckets))
+        self.assertNotIn("aggs", self.requests[-1])
 
-    def test_partial_or_wrong_counts_are_discarded(self):
+    def test_partial_or_wrong_examples_do_not_discard_counts(self):
         self.publish({"one": {"title": "Water"}})
         state = {"topic": "water", "formats": formats(["PDF"])}
         original = IndexServer._search
 
         def broken(client, body):
             response = original(client, body)
-            if "aggs" in body:
-                buckets = response["aggregations"]["removals"]["buckets"]
+            if body["size"] == 3:
                 if defect == "partial":
                     response["timed_out"] = True
-                elif defect == "missing":
-                    del buckets["formats_include"]
                 else:
-                    buckets["all"]["doc_count"] = 2
+                    response["hits"]["hits"][0]["_source"]["url"] = "bad"
             return response
 
-        for defect in ("partial", "missing", "wrong"):
+        for defect in ("partial", "wrong"):
             with (
                 self.subTest(defect=defect),
                 patch.object(IndexServer, "_search", broken),
             ):
                 search = self.search(state)
                 self.assertEqual([], search["cards"])
-                self.assertNotIn("filter_suggestions", search)
+                self.assertEqual(
+                    [{"group": "formats_include", "count": 1}],
+                    search["filter_suggestions"],
+                )
 
     def test_an_optional_failure_keeps_the_search(self):
         self.publish({"one": {"title": "Typhoons"}})
@@ -545,7 +555,7 @@ class FilterSuggestionTests(unittest.TestCase):
         self.assertEqual(21, suggestion["count"])
         self.assertEqual(["none"], suggestion["example"]["values"])
         self.assertEqual(3, len(self.requests))
-        self.assertIn("filters", self.requests[-1]["aggs"]["removals"])
+        self.assertNotIn("aggs", self.requests[-1])
         self.assertFalse(any(op == "rerank" for op, *_ in self.backend.calls))
         self.requests.clear()
         search = self.search({"topic": "typhoons"})
@@ -663,6 +673,26 @@ class FilterSuggestionTests(unittest.TestCase):
         self.assertEqual("2021", late["example"]["temporal_coverage"]["end"])
         self.assertEqual(3, len(self.requests))
         self.assertFalse(any(op == "rerank" for op, *_ in self.backend.calls))
+
+    def test_unconfirmed_year_cannot_supply_a_format_example(self):
+        self.publish(
+            {
+                "unknown": {"title": "Water"},
+                "confirmed": {
+                    "title": "Water",
+                    "start_time": "2022",
+                    "end_time": "2022",
+                },
+            }
+        )
+        state = {
+            "topic": "water",
+            "formats": formats(["PDF"]),
+            "time": {"start": "2022", "end": "2022"},
+        }
+        (offer,) = self.search(state)["filter_suggestions"]
+        self.assertEqual(1, offer["count"])
+        self.assertTrue(offer["example"]["url"].endswith("/confirmed"))
 
     def test_unknown_year_cannot_explain_a_format_miss(self):
         self.publish({"one": {"title": "Water"}})
@@ -783,11 +813,14 @@ class FilterSuggestionTests(unittest.TestCase):
         ids = {first}
         call = self.backend.call
 
+        observed = []
+
         async def withdraw(operation, payload, timeout):
             reply = await call(operation, payload, timeout)
             if operation == "filter_suggestions":
-                self.assertEqual([first], payload["withdrawn"])
-                self.assertEqual(2, reply["suggestions"][0]["count"])
+                observed.append(
+                    (payload["withdrawn"], reply["suggestions"][0]["count"])
+                )
                 ids.add(second)
             return reply
 
@@ -800,3 +833,5 @@ class FilterSuggestionTests(unittest.TestCase):
         ):
             search = self.search(state)
         self.assertNotIn("filter_suggestions", search)
+        self.assertEqual({first, second}, ids)
+        self.assertEqual([([first], 2)], observed)

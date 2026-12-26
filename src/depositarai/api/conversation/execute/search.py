@@ -100,10 +100,7 @@ class Search(MessagePiece[PlannedSearch]):
     async def _search(self, turn: TurnContext, planned: PlannedSearch):
         if planned.state.browse:
             return await _browse(turn, planned)
-        if (
-            turn.settings.literal_search
-            or planned.state.topic in planned.exact_ids
-        ):
+        if turn.settings.literal_search or planned.reference:
             text = RetrievalText(query=planned.state.topic)
             return await _rank(turn, planned, text, None)
         text = await _subject_text(turn, planned.state)

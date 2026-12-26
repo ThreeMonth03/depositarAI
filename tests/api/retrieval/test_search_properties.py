@@ -215,9 +215,20 @@ def test_reference_requires_unique_complete_catalog_metadata():
         "林小明。河川。研究室，2026。",
         "林小明。河川 2004。研究室，2026，CSV",
         "林小明。河川 2004。研究室，12026",
+        "林小明。河川 2004。研究室，20260",
         "河川 2004，研究室，2026",
     ):
         assert not verified_public_keys(index, message, ())
+    # A date inside a longer number must not leave a matching title.
+    digits = {"Lee 1 Lab": (first, "citation")}
+    for text in ("Lee 12026 Lab", "Lee 20261 Lab"):
+        assert not verified_public_keys(digits, text, ())
+    # Two possible dates leave two different complete citations.
+    ambiguous = {
+        "Lee River 2024 Lab": (first, "citation"),
+        "Lee 2020 River Lab": (second, "citation"),
+    }
+    assert not verified_public_keys(ambiguous, "Lee 2020 River 2024 Lab", ())
     display[second] = display[first]
     shared = public_key_index(rows, {}, display)
     assert not verified_public_keys(shared, citation, (second,))

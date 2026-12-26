@@ -106,7 +106,9 @@ def _groups(catalog, filters):
         _sealed(catalog),
         patch.object(periods, "_total", wraps=periods._total) as total,
     ):
-        periods.count_catalog(SETTINGS, state, (), "count", 1, "format")
+        periods.count_catalog(
+            SETTINGS, state, periods.CountTopic(), "count", 1, "format"
+        )
     total.assert_called_once_with(len(matched), len(unknown), "format", 1)
     return matched, unknown
 

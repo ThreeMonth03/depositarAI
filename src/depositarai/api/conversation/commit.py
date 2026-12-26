@@ -56,6 +56,7 @@ class PlannedSearch:
     latest_first: bool = False
     exact_ids: Sequence[str] = ()
     search_words: str = ""
+    reference: bool = False
 
     state: SearchState = data_field(init=False)
 

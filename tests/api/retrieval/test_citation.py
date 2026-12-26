@@ -112,8 +112,8 @@ def _recall(
 
 @pytest.mark.parametrize("locale", ["zh-TW", "en"])
 def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
-    async def in_memory(function, *args):
-        return function(*args)
+    async def in_memory(function, *args, **kwargs):
+        return function(*args, **kwargs)
 
     monkeypatch.setattr(asyncio, "to_thread", in_memory)
     records = [
@@ -122,7 +122,12 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
         _record(3, "lake"),
         _record(4, "rain"),
     ]
-    records[1].update(title="River gauges", author="Lee, A.", version="2.1")
+    records[1].update(
+        title="River gauges",
+        author="Lee, A.",
+        version="2.1",
+        doi="10.5555/gauges.2",
+    )
     records[2].update(title="湖泊水質", author="林小明", doi="10.5555/lake(2)")
     records[3].update(title="湖泊水質", author="林小明")
     records[3]["title"] += " " + records[0]["id"]
@@ -214,13 +219,40 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
         assert reply.search is not None
         assert reply.search.cards[0].dataset_id == records[1]["id"]
         assert reply.state.time is None
+        url = next(
+            c["url"] for c in cards if c["dataset_id"] == records[1]["id"]
+        )
+        doi = "https://doi.org/10.5555/gauges.2"
+        for query in (
+            f"{reference} {doi}",
+            f"{reference} {url}",
+            f"Lee, A. River gauges. 研究室. {doi}",
+            f"Lee, A. River gauges. 研究室. {url}",
+        ):
+            reply = asyncio.run(engine.turn(TurnRequest(query=query), "test"))
+            assert reply.search is not None
+            assert reply.search.cards[0].dataset_id == records[1]["id"]
+            assert reply.state.time is None
+            assert reply.state.topic == query
         reply = asyncio.run(
             engine.turn(TurnRequest(query="（10.5555/lake(2)）；"), "test")
         )
         assert reply.search is not None
         assert reply.search.cards[0].dataset_id == records[2]["id"]
         assert reply.state.time is None
+        assert reply.state.topic == "(10.5555/lake(2));"
         assert {call[0] for call in backend.calls} == {"scope", "retrieve"}
+        backend.plan = {"kind": "count"}
+        count = asyncio.run(
+            engine.turn(
+                TurnRequest(query="How many of these?", state=reply.state),
+                "test",
+            )
+        )
+        assert "1 dataset matches" in count.message
+        assert "dataset reference" in count.message
+        assert "10.5555/lake(2)" in count.message
+        assert records[2]["id"] not in count.message
     finally:
         clear()
         built.close()

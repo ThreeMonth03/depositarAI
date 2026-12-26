@@ -84,7 +84,7 @@ from .query import (
     catalog_filter,
     drawn_area,
     one_of,
-    removal_query,
+    removal_examples_query,
     retrieval_query,
     with_inferred_towns,
 )
@@ -386,36 +386,15 @@ class IndexClient:
         hits = self._checked_hits(body, {})
         return len(hits) == 1 and hits[0][0] == key
 
-    def removal_counts(
-        self,
-        forms: Sequence[str],
-        topic_ids: Sequence[str],
-        matches: Mapping[str, Sequence[str]],
-    ):
-        """Reject partial counts and any disagreement with the sealed rows."""
-        body = removal_query(self.bundle.bundle_id, forms, topic_ids, matches)
-        response = self._search_hits(body)
-        hits = validate_hits(
-            response, self.bundle, self.binding["index"], {}, self.excluded
-        )
-        buckets = response["aggregations"]["removals"]["buckets"]
-        expected = {name: len(ids) for name, ids in matches.items()}
-        expected["all"] = len(topic_ids)
-        if (
-            type(buckets) is not dict
-            or buckets.keys() != expected.keys()
-            or any(
-                type(bucket["doc_count"]) is not int
-                or bucket["doc_count"] != expected[name]
-                for name, bucket in buckets.items()
-            )
-            or any(key not in topic_ids for key, _ in hits)
-            or len(hits) > body["size"]
+    def removal_examples(self, forms: Sequence[str], topic_ids: Sequence[str]):
+        """Use only verified hits from the selected topic as examples."""
+        body = removal_examples_query(self.bundle.bundle_id, forms, topic_ids)
+        hits = self._checked_hits(body, {})
+        if len(hits) > body["size"] or any(
+            key not in topic_ids for key, _ in hits
         ):
-            raise ValueError("invalid filter removal counts")
-        return {
-            name: bucket["doc_count"] for name, bucket in buckets.items()
-        }, hits
+            raise ValueError("invalid filter removal examples")
+        return hits
 
     def _search_hits(self, body: dict[str, Any]):
         body["_source"] = [

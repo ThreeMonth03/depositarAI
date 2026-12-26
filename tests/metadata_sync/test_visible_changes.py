@@ -7,6 +7,7 @@ from typing import Any
 
 from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.execute.periods import (
+    CountTopic,
     browse_search,
     count_catalog,
 )
@@ -128,12 +129,16 @@ def _filters(settings: Settings, identifier: str, metadata: Mapping[str, Any]):
 def _counts(settings: Settings, state: SearchState):
     commercial = state.updated({"licence": {"include": ["open"]}})
     return {
-        "commercial": count_catalog(settings, commercial, (), "total", 1, ""),
-        "topic": count_catalog(settings, state, ("dataset",), "total", 1, ""),
-        "publisher": count_catalog(
-            settings, state, (), "top_publisher", 1, ""
+        "commercial": count_catalog(
+            settings, commercial, CountTopic(), "total", 1, ""
         ),
-        "years": count_catalog(settings, state, (), "years", 1, ""),
+        "topic": count_catalog(
+            settings, state, CountTopic(("dataset",)), "total", 1, ""
+        ),
+        "publisher": count_catalog(
+            settings, state, CountTopic(), "top_publisher", 1, ""
+        ),
+        "years": count_catalog(settings, state, CountTopic(), "years", 1, ""),
     }
 
 

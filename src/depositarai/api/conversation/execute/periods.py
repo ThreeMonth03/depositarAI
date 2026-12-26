@@ -546,10 +546,27 @@ def _total(count: int, unknown: int, basis: str, lang: int):
     return text
 
 
+@dataclass(frozen=True)
+class CountTopic:
+    """A verified reference or alternative spellings of a subject."""
+
+    forms: tuple[str, ...] = ()
+    reference_ids: tuple[str, ...] = ()
+
+    def matches(
+        self,
+        doc: Mapping[str, Any],
+        patterns: tuple[tuple[re.Pattern[str], ...], ...],
+    ):
+        if self.reference_ids:
+            return doc["dataset_id"] in self.reference_ids
+        return not self.forms or mentions_topic(doc, patterns)
+
+
 def count_catalog(
     settings: Settings,
     state: SearchState,
-    forms: tuple[str, ...],
+    topic: CountTopic,
     kind: str,
     lang: int,
     basis: str,
@@ -561,11 +578,11 @@ def count_catalog(
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, candidates = selection
-    patterns = topic_patterns(forms)
+    patterns = topic_patterns(topic.forms)
     rows = []
     unknown = 0
     for match, doc in candidates:
-        if patterns and not mentions_topic(doc, patterns):
+        if not topic.matches(doc, patterns):
             continue
         if match:
             rows.append(bundle.condition_metadata[doc["dataset_id"]])
