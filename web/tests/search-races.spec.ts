@@ -507,6 +507,8 @@ for (const outcome of ["stop", "failure", "missing reply"]) {
       name: /Edit previous question/,
     });
     await expect(question).toContainText(original);
+    // A key press doesn't wait until the new search has started.
+    await expect(question).toBeEnabled();
     await question.press("Enter");
     await expect(box).toBeFocused();
     await expect(box).toHaveValue(original);
