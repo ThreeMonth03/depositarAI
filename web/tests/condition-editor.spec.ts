@@ -760,6 +760,37 @@ for (const operation of ["remove", "update"] as const) {
   });
 }
 
+test("a year added after resizing keeps the CSV search", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await firstSearch(page);
+  await openList(page, "格式");
+  await toolbar(page)
+    .getByRole("checkbox", { name: "CSV", exact: true })
+    .check();
+  const csv = await apply(page);
+  await expect(byName(page, "套用")).toBeHidden();
+  await expect(byName(page, "修改條件：CSV")).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await openList(page, "時間");
+  const sent = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/api/turn"),
+  );
+  const result = await setYears(page, "2024");
+  const body = (await sent).postDataJSON();
+  expect(body.version).toBe(csv.version);
+  expect(body.edit).toEqual({
+    op: "add",
+    value: { group: "time", start_year: 2024, end_year: 2024 },
+  });
+  expectTime(result, "2024");
+  expectFormats(result, ["CSV"], []);
+  await revealFilters(page);
+  await expect(byName(page, "修改條件：CSV")).toBeVisible();
+  await expect(byName(page, "移除條件：2024 年")).toBeVisible();
+});
+
 test("the toolbar combines flat format groups with one ordered time interval", async ({
   page,
 }) => {
