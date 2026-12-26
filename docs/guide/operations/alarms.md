@@ -321,13 +321,15 @@ at the old Secret. Write the new name into `productHealth.secretNames`.
 
 This is also for the alarm at 80 percent.
 
-**What it means.** The disk with the images gets full. If nobody does anything, k3s deletes images
+**What it means.** The disk with the images is running out of space (`blocks`) or file slots
+(`inodes`). If nobody does anything, k3s deletes images
 that no Pod uses, and you need those to go back.
 
 **Is it urgent?** At 75 percent, do it in the next days. At 80 percent, do it today. Until then,
 don't release and don't import images.
 
-**First,** find out what is on the disk. [The disk with the
+**First,** check free file slots with `df -i` on the image disk if the alarm says `inodes`.
+Find out what is on the disk. [The disk with the
 images](recovery.md#the-disk-with-the-images) has the commands.
 
 **If that doesn't help,** the disk is too small. Move something else away from it.
