@@ -2,10 +2,35 @@ import limits from "../generated/limits";
 
 export const MAX_QUERY_LENGTH = limits.questionCharacters;
 
+function citationId(value: unknown): string | null {
+  const item = value as Record<string, unknown> | null;
+  if (item?.type !== "dataset" || typeof item.title !== "string") return null;
+  if (!item.title.trim() || typeof item.URL !== "string") return null;
+  if (!item.URL.includes("/dataset/") || typeof item.id !== "string")
+    return null;
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(item.id)
+    ? item.id
+    : null;
+}
+
+/** A downloaded citation can be larger than the request body limit. */
+export function questionForSearch(text: string): string {
+  if (text.length > 16_384 || !text.trimStart().startsWith("[")) return text;
+  try {
+    const items: unknown = JSON.parse(text);
+    if (!Array.isArray(items) || items.length !== 1) return text;
+    return citationId(items[0]) ?? text;
+  } catch {
+    // Incomplete JSON is still a question while the visitor types.
+  }
+  return text;
+}
+
 export function queryTooLong(text: string): boolean {
+  const query = questionForSearch(text);
   // Match the BFF's code point limits before and after NFKC and space folding.
-  if (Array.from(text).length > MAX_QUERY_LENGTH) return true;
-  const normalized = text
+  if (Array.from(query).length > MAX_QUERY_LENGTH) return true;
+  const normalized = query
     .normalize("NFKC")
     // Python str.split() treats these four separators as whitespace.
     // eslint-disable-next-line no-control-regex

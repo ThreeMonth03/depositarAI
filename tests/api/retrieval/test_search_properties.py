@@ -194,6 +194,35 @@ def test_citation_doi_boundaries(text, expected):
             }
 
 
+def test_reference_requires_unique_complete_catalog_metadata():
+    rows = [
+        result(i, 1.0) | {"title": "河川 2004", "organization_title": "研究室"}
+        for i in (1, 2)
+    ]
+    first, second = [row["dataset_id"] for row in rows]
+    display = {
+        first: {"citation": {"author": "林小明"}},
+        second: {"citation": {"author": "王小華"}},
+    }
+    index = public_key_index(rows, {}, display)
+    citation = "林小明。〈河川 2004〉。研究室，2026。"
+    for message in (citation, "河川 2004，林小明，研究室 (2026-05-20)"):
+        assert [
+            k.dataset_id for k in verified_public_keys(index, message, ())
+        ] == [first]
+        assert not verified_public_keys(index, message, (first,))
+    for message in (
+        "林小明。河川。研究室，2026。",
+        "林小明。河川 2004。研究室，2026，CSV",
+        "林小明。河川 2004。研究室，12026",
+        "河川 2004，研究室，2026",
+    ):
+        assert not verified_public_keys(index, message, ())
+    display[second] = display[first]
+    shared = public_key_index(rows, {}, display)
+    assert not verified_public_keys(shared, citation, (second,))
+
+
 @settings(max_examples=24)
 @given(
     conditions=_conditions(),

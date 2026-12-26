@@ -52,6 +52,7 @@ from depositarai.api.shared.dates import Interval
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.policy import catalog_label
 from depositarai.catalog.query import HAN, MAX_QUERY_CHARS
+from depositarai.ckan_ids import CKAN_UUID, citation_id
 from depositarai.query_text import checked_query
 
 from .file_polarity import (
@@ -201,6 +202,9 @@ def read_mentions(
     The year is the one in force, which 第二季 or 3月 refers to.
     Only a publisher phrase can use the current catalog labels.
     """
+    # A citation's access date and the groups of a UUID are metadata.
+    if citation_id(query) or CKAN_UUID.fullmatch(query.lower()):
+        return ()
     query = checked_query(query)
     text = places.with_traditional_names(query)
     text, origin = _with_civil_dates(text, context, year)

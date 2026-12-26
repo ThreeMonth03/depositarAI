@@ -178,6 +178,18 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
         if not value.allowed_kinds:
             return "refused", rejected(turn, "off_topic")
         request, state = turn.request, value.read.state
+        # Once the subject check accepts a dataset ID, its identity is
+        # settled by the catalog. No planner needs to interpret its digits.
+        if (
+            "new_search" in value.allowed_kinds
+            and not value.refusal_if_no_plan
+            and (ids := value.read.reference_ids)
+        ):
+            topic = ids[0] if len(ids) == 1 else request.query
+            return "planned", PlannerDecision(
+                value._replace(exact_ids=ids),
+                Reply(kind="new_search", topic=topic),
+            )
         if (
             state.topic
             and cues.requests_file_rows(request.query)

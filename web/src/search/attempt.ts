@@ -4,6 +4,7 @@ import { ApiError } from "../api/errors";
 import type { ConditionEdit, TurnSubmission } from "../api/turn";
 import { MAX_LOOKUP_ATTEMPTS, newTurnAttempt } from "../api/turn";
 import type { SearchMessage } from "./messages";
+import { questionForSearch } from "./question-texts";
 import { resultLimit } from "./result-limits";
 import type { PendingQuery } from "./verification";
 
@@ -65,7 +66,11 @@ export function newSubmission(
     ...(retry?.submission ?? {
       ...(edit
         ? { edit }
-        : { query: text, search_anyway: searchAnyway, agent }),
+        : {
+            query: questionForSearch(text),
+            search_anyway: searchAnyway,
+            agent,
+          }),
       top_k: topK,
       timezone,
       version,

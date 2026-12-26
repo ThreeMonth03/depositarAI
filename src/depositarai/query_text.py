@@ -10,7 +10,7 @@ from depositarai.catalog.query import (
     meaningful_join,
     normalize_query,
 )
-from depositarai.ckan_ids import join_wrapped_dois
+from depositarai.ckan_ids import citation_id, join_wrapped_dois
 
 
 def read_query(query: object) -> tuple[str, None] | tuple[None, str]:
@@ -39,7 +39,11 @@ def read_query(query: object) -> tuple[str, None] | tuple[None, str]:
 
 def read_message(query: object):
     """Clean pasted text once, keeping the original size limit."""
-    if not isinstance(query, str) or len(query) > MAX_QUERY_CHARS:
+    if not isinstance(query, str):
+        return None, "query length"
+    if identifier := citation_id(query):
+        return identifier, None
+    if len(query) > MAX_QUERY_CHARS:
         return None, "query length"
     text = query.translate(str.maketrans("", "", "\u200b\ufeff\u00ad"))
     text = "".join(
