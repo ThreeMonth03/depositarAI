@@ -390,6 +390,16 @@ class AppEventTests(unittest.TestCase):
             "2024-02-29 2023–2024 23.456789, 121.234567"
         )
         self.assertEqual(redact(text), text)
+        for date in (
+            "air quality from 20240101 to 20241231 CSV",
+            "rainfall in 20240101",
+            "AB20240229",
+            "AB 20240229",
+            "A 20240229",
+            "2024-01-01 20241231",
+        ):
+            self.assertEqual(redact(date), date)
+        self.assertEqual(redact("AB20240230"), "[TAIWAN_ID]")
         self.assertEqual(redact("測站 AB12345678"), "測站 [TAIWAN_ID]")
 
     def test_residence_numbers_use_the_same_boundaries_as_national_ids(self):

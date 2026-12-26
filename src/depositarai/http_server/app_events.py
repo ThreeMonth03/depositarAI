@@ -56,7 +56,6 @@ _PHONE = re.compile(
 
 
 def _is_date(value: str):
-    # A compact date can also look like a Taiwanese landline.
     value = value.replace(" ", "")
     if not re.fullmatch(r"[12][0-9]{7}", value):
         return False
@@ -85,9 +84,10 @@ def _spans(text: str):
         if plain is None or "." in address[plain.end() :]:
             yield *match.span(), "[EMAIL]"
     for match in _TAIWAN_ID.finditer(text):
-        yield *match.span(), "[TAIWAN_ID]"
+        if not _is_date(match[0][-8:]):
+            yield *match.span(), "[TAIWAN_ID]"
     for match in _PHONE.finditer(text):
-        if not _is_date(match[0]) and not _adjacent_dates(text, match):
+        if not _adjacent_dates(text, match):
             yield *match.span(), "[PHONE]"
 
 
