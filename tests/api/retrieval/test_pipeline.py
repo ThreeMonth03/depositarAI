@@ -282,6 +282,39 @@ class PipelineTests(unittest.TestCase):
         self.assertNotEqual(caller, calls[0][2])
         self.assertEqual(("vector", "水質", calls[0][2]), calls[2])
 
+    def test_empty_vector_branch_with_eligible_hits_is_degraded(self):
+        class Client:
+            def embed(self, queries):
+                return [[1.0] * 768 for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                return [(query, 1.0)] if branch == "lexical" else []
+
+        with self.assertLogs(pipeline.LOGGER, "WARNING"):
+            rows, _, fallback = retrieve_with_embedding(
+                Client(), ["water"], {}, 1
+            )
+        self.assertTrue(fallback)
+        self.assertEqual(["water"], [row.id for row in rows])
+
+    def test_empty_filtered_results_and_partial_vector_hits_are_normal(self):
+        class Client:
+            def embed(self, queries):
+                return [[1.0] * 768 for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                if conditions or (branch == "vector" and query == "water"):
+                    return []
+                return [(query, 1.0)]
+
+        for filters in ({"formats": ["CSV"]}, {}):
+            rows, found, fallback = retrieve_with_embedding(
+                Client(), ["water", "水"], filters, 2
+            )
+            self.assertFalse(fallback)
+            self.assertEqual([] if filters else ["水"], found["vector"])
+            self.assertEqual(bool(rows), not filters)
+
     def test_vector_failure_keeps_keyword_hits_and_records_warning(self):
         class Client:
             def embed(self, queries):

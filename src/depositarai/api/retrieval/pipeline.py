@@ -79,6 +79,14 @@ def _retrieve_with_embedding(
             if vector is not None:
                 vector.cancel()
     deadline.remaining()
+    # Every eligible keyword hit has a vector. An empty branch in this
+    # case is a failed recall, even if the index reported success.
+    if (
+        vector_hits is not None
+        and any(lexical.values())
+        and not any(vector_hits.values())
+    ):
+        vector_hits = None
     if vector_hits is None:
         log_diagnostic(
             LOGGER, "retrieval_degraded", stage="vector", fallback="keyword"
