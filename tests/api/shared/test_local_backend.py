@@ -7,6 +7,8 @@ import importlib
 import importlib.util
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -328,6 +330,36 @@ class SealedBundleTests(unittest.TestCase):
                 catalog.sealed_bundle(self.settings())
             self.assertIs(loaded, catalog.sealed_bundle(self.settings()))
         self.assertEqual(2, load.call_count)
+
+    def test_concurrent_first_file_questions_share_one_read(self):
+        first_read = threading.Event()
+        second_arrived = threading.Event()
+        lock = threading.Lock()
+
+        def acquire():
+            if lock.locked():
+                second_arrived.set()
+            return lock.acquire()
+
+        def read(*_args):
+            if first_read.is_set():
+                second_arrived.set()
+            first_read.set()
+            self.assertTrue(second_arrived.wait(5))
+            return []
+
+        with (
+            patch.object(catalog, "_bundle_lock") as observed,
+            patch.object(catalog, "verified_rows", side_effect=read) as load,
+            ThreadPoolExecutor(max_workers=2) as workers,
+        ):
+            observed.__enter__.side_effect = acquire
+            observed.__exit__.side_effect = lambda *_: lock.release()
+            first = workers.submit(catalog.file_texts, Path("a"), "a" * 64)
+            self.assertTrue(first_read.wait(5))
+            other = workers.submit(catalog.file_texts, Path("a"), "a" * 64)
+            self.assertIs(first.result(), other.result())
+            load.assert_called_once()
 
     def test_concurrent_first_callers_share_one_load(self):
         gate, loaded = threading.Event(), SimpleNamespace(documents=())
