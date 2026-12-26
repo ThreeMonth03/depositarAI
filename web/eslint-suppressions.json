@@ -7,9 +7,6 @@
   "src/api/errors.ts": {
     "complexity": {
       "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
     }
   },
   "src/api/http.ts": {

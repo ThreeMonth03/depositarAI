@@ -124,130 +124,95 @@ export function withReference(
     (requestId ? m.requestReference(requestId.slice(0, 12)) : "");
 }
 
+const retry = (message: LocalizedText): SearchErrorPolicy => ({
+  recovery: "retry",
+  message,
+});
+const reset = (message: LocalizedText): SearchErrorPolicy => ({
+  recovery: "reset",
+  message,
+});
+
+function quotaPolicy(error: ApiError, access: Access | null) {
+  const anonymousMessage = anonymousQuotaMessage(
+    error.code,
+    access?.limits.window_seconds ?? null,
+  );
+  if (anonymousMessage)
+    return retry(
+      (m, locale) =>
+        localize(anonymousMessage, m, locale) +
+        (error.retryAfterSeconds === undefined
+          ? m.retryLaterSuffix
+          : m.retryHint(error.retryAfterSeconds)),
+    );
+  if (error.code === "quota_exceeded")
+    return retry((m) => m.newSearchQuota(error.retryAfterSeconds));
+  if (error.code === "session_capacity") return retry((m) => m.searchCapacity);
+  if (error.code === "session_busy") return retry((m) => m.searchesRunning);
+  if (error.code === "rate_limited")
+    return retry((m) => m.rateLimit(error.retryAfterSeconds));
+  return retry((m) => m.searchBusy);
+}
+
+function invalidRequestPolicy(error: ApiError) {
+  if (error.code === "invalid_timezone") return retry((m) => m.invalidTimezone);
+  if (error.code === "invalid_search_anyway")
+    return retry((m) => m.searchAnywayExpired);
+  if (error.code === "invalid_condition_id")
+    return reset((m) => m.conditionExpired);
+  if (error.code === "earlier_search_unavailable")
+    return retry((m) => m.earlierSearchUnavailable);
+  if (error.code === "invalid_condition_edit")
+    return retry((m) => m.invalidCondition);
+  return retry((m) => m.invalidQuery);
+}
+
+function unavailablePolicy(error: ApiError, hasResults: boolean) {
+  if (isPublicEntryMaintenance(error)) return retry(maintenanceMessage(error));
+  if (error.code === "session_store_unavailable")
+    return reset((m) => m.sessionStoreUnavailable);
+  return retry((m) =>
+    hasResults ? m.followUpUnavailable : m.searchUnavailable,
+  );
+}
+
 function searchPolicy(
   error: unknown,
   access: Access | null,
   hasResults: boolean,
 ): SearchErrorPolicy {
-  if (error instanceof ApiError) {
-    if (isAttemptCapacity(error))
-      return {
-        recovery: "retry",
-        message: (m) => m.retryTrackingExhausted,
-      };
-    if (isVerificationRequired(error))
-      return {
-        recovery: "retry",
-        message: (m) => m.verificationRetryLater,
-      };
+  if (!(error instanceof ApiError)) return reset((m) => m.searchDisconnected);
+  if (isAttemptCapacity(error)) return retry((m) => m.retryTrackingExhausted);
+  if (isVerificationRequired(error))
+    return retry((m) => m.verificationRetryLater);
+  if (error.status === 502 || error.status === 503 || error.status === 504)
+    return unavailablePolicy(error, hasResults);
+  return refusalPolicy(error, access);
+}
 
-    const anonymousMessage = anonymousQuotaMessage(
-      error.code,
-      access?.limits.window_seconds ?? null,
-    );
-    if (error.status === 429 && anonymousMessage)
-      return {
-        recovery: "retry",
-        message: (m, locale) =>
-          localize(anonymousMessage, m, locale) +
-          (error.retryAfterSeconds === undefined
-            ? m.retryLaterSuffix
-            : m.retryHint(error.retryAfterSeconds)),
-      };
-    switch (error.status) {
-      case 400:
-      case 403:
-        return { recovery: "retry", message: (m) => m.requestRefused };
-      case 413:
-        return { recovery: "retry", message: (m) => m.requestTooLarge };
-      case 410:
-        if (error.code === "session_expired")
-          return { recovery: "reset", message: (m) => m.sessionExpired };
-        if (error.code === "turn_limit")
-          return { recovery: "reset", message: (m) => m.turnLimit };
-        return { recovery: "reset", message: (m) => m.searchOutOfSync };
-      case 401:
-      case 409:
-        return {
-          recovery: "reset",
-          message: (m) => m.searchOutOfSync,
-        };
-      case 429:
-        if (error.code === "quota_exceeded")
-          return {
-            recovery: "retry",
-            message: (m) => m.newSearchQuota(error.retryAfterSeconds),
-          };
-        if (error.code === "session_capacity")
-          return {
-            recovery: "retry",
-            message: (m) => m.searchCapacity,
-          };
-        if (error.code === "session_busy")
-          return {
-            recovery: "retry",
-            message: (m) => m.searchesRunning,
-          };
-        if (error.code === "rate_limited")
-          return {
-            recovery: "retry",
-            message: (m) => m.rateLimit(error.retryAfterSeconds),
-          };
-        return {
-          recovery: "retry",
-          message: (m) => m.searchBusy,
-        };
-      case 422:
-        if (error.code === "invalid_timezone")
-          return { recovery: "retry", message: (m) => m.invalidTimezone };
-        if (error.code === "invalid_search_anyway")
-          return {
-            recovery: "retry",
-            message: (m) => m.searchAnywayExpired,
-          };
-        if (error.code === "invalid_condition_id")
-          return {
-            recovery: "reset",
-            message: (m) => m.conditionExpired,
-          };
-        if (error.code === "earlier_search_unavailable")
-          return {
-            recovery: "retry",
-            message: (m) => m.earlierSearchUnavailable,
-          };
-        if (error.code === "invalid_condition_edit")
-          return {
-            recovery: "retry",
-            message: (m) => m.invalidCondition,
-          };
-        return {
-          recovery: "retry",
-          message: (m) => m.invalidQuery,
-        };
-      case 502:
-      case 503:
-      case 504:
-        if (isPublicEntryMaintenance(error))
-          return {
-            recovery: "retry",
-            message: maintenanceMessage(error),
-          };
-        if (error.code === "session_store_unavailable")
-          return {
-            recovery: "reset",
-            message: (m) => m.sessionStoreUnavailable,
-          };
-        return {
-          recovery: "retry",
-          message: (m) =>
-            hasResults ? m.followUpUnavailable : m.searchUnavailable,
-        };
-    }
+function refusalPolicy(error: ApiError, access: Access | null) {
+  switch (error.status) {
+    case 400:
+    case 403:
+      return retry((m) => m.requestRefused);
+    case 413:
+      return retry((m) => m.requestTooLarge);
+    case 410:
+      if (error.code === "session_expired")
+        return reset((m) => m.sessionExpired);
+      if (error.code === "turn_limit") return reset((m) => m.turnLimit);
+      return reset((m) => m.searchOutOfSync);
+    case 401:
+    case 409:
+      return reset((m) => m.searchOutOfSync);
+    case 429:
+      return quotaPolicy(error, access);
+    case 422:
+      return invalidRequestPolicy(error);
+    default:
+      return reset((m) => m.searchDisconnected);
   }
-  return {
-    recovery: "reset",
-    message: (m) => m.searchDisconnected,
-  };
 }
 
 // A busy refusal means the service did not admit the request. The public
