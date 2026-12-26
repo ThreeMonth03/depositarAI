@@ -130,7 +130,9 @@ _FORMAT_TOKEN = (
 _FORMAT_WORD = re.compile(
     rf"(?<![a-z0-9.])(?:{_FORMAT_TOKEN})(?![a-z0-9])", re.I
 )
-FORMAT_LABEL = re.compile(rf"{TOKEN_START}(?:filetype|format|格式):$", re.I)
+FORMAT_LABEL = re.compile(
+    rf"(?:{TOKEN_START}-?(?:filetype|format)|-?格式):\s*-?$", re.I
+)
 # Dotted canonical names still count against the candidate budget.
 _FORMAT_CANDIDATE = re.compile(
     rf"{_FORMAT_WORD.pattern}|(?<=\.){_BARE_FORMAT_WORDS}(?![a-z0-9])",

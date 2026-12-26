@@ -23,6 +23,7 @@ from depositarai.api.conversation.dates.calendar_masking import (
 )
 from depositarai.api.conversation.dates.calendar_ranges import (
     bound_label,
+    excludes_period,
     open_bound_parts,
     upper_bound,
 )
@@ -265,9 +266,13 @@ def _signed(text: str, item: Found, following: Found | None):
     if not item.values or not _TOKEN_END.match(text, end):
         return item
     before = text[:start]
-    if item.field in {"formats", "extensions"} and _MINUS.search(before):
-        return item._replace(span=(start - 1, end), cue="exclude", signed=True)
+    if item.field in {"formats", "extensions", "place"} and _MINUS.search(
+        before
+    ):
+        return _negative(item, start - 1)
     if item.field == "formats" and (label := FORMAT_LABEL.search(before)):
+        if "-" in label[0]:
+            return _negative(item, label.start())
         # A single heading for a list, as in 格式:PDF 或 XLSX, belongs
         # to the list. Its members keep their separate planner phrases.
         if (
@@ -278,9 +283,25 @@ def _signed(text: str, item: Found, following: Found | None):
             return item
         return item._replace(span=(label.start(), end), signed=True)
     if item.field == "time" and (bound := bound_label(before)):
-        cue = "until" if upper_bound(bound) else "from"
-        return item._replace(span=(bound.start(), end), cue=cue, signed=True)
+        return _signed_bound(item, before, bound)
     return item
+
+
+def _signed_bound(item: Found, before: str, bound: re.Match[str]):
+    cue = item.cue
+    if cue in {"", "unclear_bound", "added", "whole", "from", "until"}:
+        cue = "until" if upper_bound(bound) else "from"
+    if excludes_period(before[: bound.start()], ""):
+        cue = "exclude"
+    return item._replace(
+        span=(bound.start(), item.span[1]), cue=cue, signed=True
+    )
+
+
+def _negative(item: Found, start: int):
+    """A second refusal cannot make the first one a requirement."""
+    cue: Cue = "refused_twice" if item.cue else "exclude"
+    return item._replace(span=(start, item.span[1]), cue=cue, signed=True)
 
 
 def _is_whole_wish(text: str, item: Found):
@@ -785,6 +806,13 @@ def _may_be_bound(
 
 
 def _files(text: str, operands: Sequence[Operand], others: Sequence[Found]):
+    # A label belongs to its value, even for the readers of "both" and "not".
+    for item in operands:
+        start = item.span[0]
+        if item.field == "formats" and (
+            label := FORMAT_LABEL.search(text[:start])
+        ):
+            text = text[: label.start()] + " " * len(label[0]) + text[start:]
     together = {
         "formats": required_together(text),
         "extensions": frozenset(_suffixes_together(text)),

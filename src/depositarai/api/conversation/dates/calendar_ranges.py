@@ -141,7 +141,7 @@ OPEN_BOUND_SUFFIX = (
 )
 _BOUND_BEFORE_DATE = re.compile(rf"(?:{OPEN_TIME_PREFIX.pattern})$", re.I)
 _BOUND_AFTER_DATE = re.compile(OPEN_BOUND_SUFFIX, re.I)
-_LABEL_START = re.compile(TOKEN_START)
+_LABEL = re.compile(rf"{TOKEN_START}[^\W\d_]+:\s*$")
 
 
 def upper_bound(word: re.Match[str]):
@@ -150,17 +150,12 @@ def upper_bound(word: re.Match[str]):
 
 def bound_label(before: str):
     """Read a single bound word followed by a colon at a token edge."""
-    if not before.endswith(":"):
+    if not (label := _LABEL.search(before)):
         return None
     # The ordinary bound reader already distinguishes the two ends.
-    word = _BOUND_BEFORE_DATE.search(before[:-1] + " ")
-    if (
-        word
-        and word[0].strip().isalpha()
-        and _LABEL_START.match(before, word.start())
-    ):
-        return word
-    return None
+    return _BOUND_BEFORE_DATE.fullmatch(
+        before.rstrip()[:-1] + " ", label.start()
+    )
 
 
 def open_bound_parts(before: str, after: str):

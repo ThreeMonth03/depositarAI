@@ -16,6 +16,7 @@ from depositarai.api.conversation.dates.calendar_ranges import open_bound_parts
 from depositarai.api.conversation.format_wording import (
     _FORMAT_DESCRIPTION,
     _FORMAT_SCOPE,
+    _OR,
     FORMAT_LABEL,
 )
 from depositarai.api.conversation.notices import (
@@ -457,16 +458,14 @@ def _other_notices(
     unset = defaultdict(list)
     for key, mention in left.items():
         excluded = _is_exclusion(mention, roles.get(key))
+        value = mention.text.removeprefix("-") if excluded else mention.text
         if placed[key] in {"text", "topic"}:
             searched.append(mention.text)
         elif not _can_set(mention, roles.get(key)):
             unset[mention.field].append(mention.text)
         elif mention.field == "place" and excluded:
-            places.append(mention.text)
+            places.append(value)
         else:
-            value = (
-                mention.text.removeprefix("-") if excluded else mention.text
-            )
             omitted.append(("排除 " if excluded else "") + value)
     others = (
         searched_as_text_notice(searched),
@@ -672,6 +671,11 @@ def _with_ends(interval: Interval | None, edits: Sequence[Edit]):
     """Set the ends that the turn names and keep the other one."""
     if not edits:
         return interval
+    for (first, left), (last, right) in pairwise(edits):
+        if {left, right} == {"from", "until"} and _OR.search(
+            first.source[first.span[1] : last.span[0]]
+        ):
+            raise ValueError("alternative bounds cannot form one period")
     starts: set[str | None] = {
         mention.values[0] for mention, role in edits if role == "from"
     }

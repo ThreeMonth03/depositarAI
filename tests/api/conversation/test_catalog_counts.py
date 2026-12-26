@@ -768,6 +768,33 @@ class CatalogQuestions(unittest.TestCase):
         self.assertEqual("clarification_required", reply.status)
         self.assertEqual(SearchState(), reply.state)
 
+    def test_count_refuses_alternative_bounds_and_negated_bound(self):
+        for query, roles in (
+            ("How many before:2014 OR after:2010?", ["until", "from"]),
+            ("How many after:2010 OR before:2014?", ["from", "until"]),
+            ("有幾筆 before:2014 或 after:2010？", ["until", "from"]),
+            ("有幾筆不是 before:2014？", ["exclude"]),
+        ):
+            with self.subTest(query=query):
+                numbered = {str(n): role for n, role in enumerate(roles, 1)}
+                reply = self.ask(query, roles=numbered)
+                self.assertEqual("clarification_required", reply.status)
+                self.assertTrue(reply.message)
+
+    def test_count_requires_both_formats_with_or_without_labels(self):
+        for query in (
+            "How many have both PDF and CSV?",
+            "How many have both format:PDF and format:CSV?",
+            "有幾筆同時有格式:PDF 和格式:CSV？",
+        ):
+            with self.subTest(query=query):
+                reply = self.ask(
+                    query, roles={"1": "include", "2": "include"}, locale="en"
+                )
+                self.assertEqual("ok", reply.status)
+                self.assertIn("No dataset matches", reply.message)
+                self.assertIn("PDF and CSV", reply.message)
+
     def test_count_handles_formats_but_refuses_two_places(self):
         reply = self.ask(
             "How many datasets have CSV or PDF?",

@@ -42,6 +42,8 @@ Cue = Literal[
     "whole",
     "exclude",
     "remove",
+    # Only a requirement can end in 不用 CSV 了.
+    "unneeded",
     # Inside a quoted title.
     "topic",
     # Results must lie in the place.

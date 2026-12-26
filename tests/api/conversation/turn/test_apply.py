@@ -111,6 +111,9 @@ def run(query, roles, topic=None, kind="refine", state=None):
         ("no English", "language", "eng"),
         ("不要英文資料", "language", "eng"),
         ("no CSV", "formats", "CSV"),
+        ("不用 PDF 了", "formats", "PDF"),
+        ("不用 PDF 檔了", "formats", "PDF"),
+        ("不用 PDF 了吧", "formats", "PDF"),
     ],
 )
 def test_refusal_cannot_lift_an_exclusion(query, field, value):
@@ -122,6 +125,113 @@ def test_refusal_cannot_lift_an_exclusion(query, field, value):
     assert applied.state == state
     assert "remove" not in allowed_roles(mention, state)
     assert applied.notices
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "not filetype:pdf",
+        "except filetype:pdf",
+        "excluding format: PDF",
+        "不要 格式:PDF",
+        "-filetype:pdf",
+        "格式:-PDF",
+        "格式: -PDF",
+    ],
+)
+def test_label_keeps_a_refusal(query):
+    state = SearchState(topic="birds")
+    (mention,) = read_mentions(query)
+    assert allowed_roles(mention, state) == ("unsure", "exclude")
+    applied = run(query, ["exclude"], state=state.model_dump())
+    assert applied.state.formats
+    assert applied.state.formats.exclude == ["PDF"]
+    assert not applied.notices
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "雨量 不要 before:2014",
+        "不要 before:2014 的鳥類",
+        "birds excluding before:2014",
+        "birds not before: 2014",
+        "birds except after:2014",
+    ],
+)
+def test_a_bound_cannot_reverse_a_refusal(query):
+    (mention,) = read_mentions(query)
+    assert allowed_roles(mention, SearchState()) == ("unsure", "exclude")
+    applied = run(query, ["exclude"], "birds", "new_search")
+    assert applied.state.time is None
+    assert applied.placed == {"1": "notice"}
+    assert "2014" in "".join(applied.notices)
+
+
+@pytest.mark.parametrize(
+    "query", ["rain not -PDF", "不要 -PDF", "not -filetype:pdf"]
+)
+def test_double_negative_sign_is_omitted(query):
+    (mention,) = read_mentions(query)
+    assert allowed_roles(mention, SearchState()) == ("unsure",)
+    applied = run(query, ["unsure"], "rain", "new_search")
+    assert applied.state.formats is None
+    assert "pdf" in "".join(applied.notices).lower()
+
+
+def test_a_refused_place_cannot_be_preferred():
+    query = "水質 -台北"
+    (mention,) = read_mentions(query)
+    assert allowed_roles(mention, SearchState()) == ("unsure", "exclude")
+    applied = run(query, ["exclude"], "水質", "new_search")
+    assert applied.state == SearchState(topic="水質")
+    assert "台北" in "".join(applied.notices)
+
+
+@pytest.mark.parametrize(
+    ("query", "roles"),
+    [
+        ("before:2014 OR after:2010", ["until", "from"]),
+        ("after:2010 or before:2014", ["from", "until"]),
+        ("before:2014 或 after:2010", ["until", "from"]),
+    ],
+)
+def test_alternative_bounds_do_not_change_the_period(query, roles):
+    applied = run(query, roles, state=IBIS)
+    assert applied.state == SearchState.model_validate(IBIS)
+    assert applied.placed == {"1": "notice", "2": "notice"}
+    assert all(year in "".join(applied.notices) for year in ("2010", "2014"))
+
+
+def test_conjunctive_bounds_still_set_both_ends():
+    query = "before:2014 and after:2010"
+    applied = run(query, ["until", "from"], state=IBIS)
+    assert applied.state.time
+    assert (applied.state.time.start, applied.state.time.end) == (
+        "2010",
+        "2014",
+    )
+    assert not applied.notices
+
+
+@pytest.mark.parametrize(
+    "query", ["不用 CSV 了，改 PDF", "不用 CSV 了，改成 PDF"]
+)
+def test_format_change_keeps_mixed_datasets(query):
+    state = {"topic": "rain", "formats": {"include": ["CSV"]}}
+    applied = run(query, ["remove", "only"], state=state)
+    assert applied.state.formats
+    assert applied.state.formats.include == ["PDF"]
+    assert not applied.state.formats.exclude
+    assert not applied.notices
+
+
+@pytest.mark.parametrize("query", ["不用 CSV 了，謝謝", "CSV 不用了，謝謝"])
+def test_thanks_after_a_correction_still_lifts_the_required_format(query):
+    state = {"topic": "rain", "formats": {"include": ["CSV"]}}
+    applied = run(query, ["remove"], state=state)
+    assert applied.state == SearchState(topic="rain")
+    assert not applied.notices
 
 
 def test_publisher_refusal_cannot_lift_an_exclusion():

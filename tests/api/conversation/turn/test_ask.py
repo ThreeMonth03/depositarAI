@@ -415,6 +415,8 @@ def test_minus_rejects_the_format(query, topic, value):
     ("query", "topic", "bound"),
     [
         ("birds before:2020", "birds", "until"),
+        ("birds before: 2020", "birds", "until"),
+        ("birds after: 2020", "birds", "from"),
         ("水鳥 before:2020", "水鳥", "until"),
         ("birds after:2020", "birds", "from"),
         ("水鳥 since：2020", "水鳥", "from"),
@@ -445,6 +447,8 @@ def test_colon_bound_sets_one_end(query, topic, bound):
     ("query", "values"),
     [
         ("filetype:pdf", ["PDF"]),
+        ("filetype: pdf", ["PDF"]),
+        ("格式： CSV", ["CSV"]),
         ("format:csv", ["CSV"]),
         ("格式：CSV", ["CSV"]),
         ("format:csv OR format:pdf", ["CSV", "PDF"]),
@@ -481,6 +485,9 @@ def test_format_labels_belong_to_the_values(query, values):
     ("query", "value"),
     [
         ("不用 CSV 了", "CSV"),
+        ("不用 CSV 了吧", "CSV"),
+        ("不用 PDF 檔了", "PDF"),
+        ("不用 PDF 格式了", "PDF"),
         ("不用限定 PDF", "PDF"),
         ("no longer only CSV", "CSV"),
     ],
