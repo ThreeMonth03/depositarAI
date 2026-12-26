@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
@@ -29,6 +30,7 @@ from tests.support.dataset_fixtures import (
 )
 
 # What a good model makes of the questions that ask for data.
+SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 TOPICS = {
     "路燈": "路燈用電量",
     "紫斑蝶": "紫斑蝶數量",
@@ -366,20 +368,7 @@ def test_the_checker_counts_the_site_judge(tmp_path, monkeypatch, capsys):
         "SEARCH_API_EXTENSIONS_FILE", str(tmp_path / "extensions.json")
     )
     (tmp_path / "extensions.json").write_text("{}")
-    (tmp_path / "judge.py").write_text("""
-from depositarai.api.conversation.flow import Piece
-from depositarai.api.conversation.message import Read, Judged
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
-
-class Refuse(Piece):
-    Input = Read
-    Output = {"judged": Judged, "refused": TurnResponse}
-
-    async def run(self, turn, value):
-        turn.verdicts["second_opinion"] = "nothing"
-        turn.let_through = False
-        return "judged", Judged(value, ())
-""")
+    shutil.copy(SITE_FLOW / "judge.py", tmp_path)
     from depositarai.api.conversation.agents.load import DEFAULT
 
     (tmp_path / "flow.yaml").write_text(
@@ -417,21 +406,7 @@ summary:
     class: no_summary.Skip
     next: {reply: end}
 """)
-    (tmp_path / "no_summary.py").write_text("""
-from depositarai.api.conversation.flow import Piece
-from depositarai.api.conversation.overview.reply import WorkerReply
-from depositarai.api.conversation.wire.public_replies import OverviewRequest
-
-seen = []
-
-class Skip(Piece):
-    Input = OverviewRequest
-    Output = {"reply": WorkerReply}
-
-    async def run(self, turn, value):
-        seen.append(value.query)
-        return "reply", WorkerReply("none", {})
-""")
+    shutil.copy(SITE_FLOW / "no_summary.py", tmp_path)
     models = check_models.Models()
     question = check_models.QUESTIONS[0]
     from depositarai.api.conversation.overview import ask

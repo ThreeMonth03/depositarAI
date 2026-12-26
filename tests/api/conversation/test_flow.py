@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -45,6 +46,7 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.shared.backend import BackendFailure
+from depositarai.operations.shared.paths import repository_root
 from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
@@ -53,6 +55,8 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
 )
+
+SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 
 
 def rows():
@@ -108,28 +112,7 @@ def operator(tmp_path, monkeypatch):
     file = tmp_path / "extensions.json"
     file.write_text("{}")
     monkeypatch.setenv(VARIABLE, str(file))
-    (tmp_path / "site_steps.py").write_text("""
-from depositarai.api.conversation.flow import Piece
-from depositarai.api.conversation.message import Judged, Read, rejected
-from depositarai.api.conversation.turn.roles import KINDS
-
-class Review(Piece):
-    Input = Read
-    Output = {"reviewed": Read}
-
-    async def run(self, turn, value):
-        turn.backend.reviewed = value
-        return "reviewed", value
-
-class Decide(Piece):
-    Input = Read
-    Output = {"judged": Judged}
-
-    async def run(self, turn, value):
-        assert value is turn.backend.reviewed
-        turn.verdicts["second_opinion"] = "data"
-        return "judged", Judged(value, KINDS)
-""")
+    shutil.copy(SITE_FLOW / "site_steps.py", tmp_path)
     plan = rows()
     plan[1]["next"]["read"] = "review"
     plan[2]["class"] = "site_steps.Decide"
@@ -559,27 +542,7 @@ def test_the_api_uses_the_sites_writer_and_translator(tmp_path, monkeypatch):
     file = tmp_path / "extensions.json"
     file.write_text("{}")
     monkeypatch.setenv(VARIABLE, str(file))
-    (tmp_path / "site_summary.py").write_text("""
-from depositarai.api.conversation.flow import Piece
-from depositarai.api.conversation.overview.ask import Records, Drafts
-
-class Writer(Piece):
-    Input = Records
-    Output = {"written": Drafts}
-
-    async def run(self, turn, value):
-        return "written", Drafts(value, {"model_http_ms": 0})
-
-class Translate(Piece):
-    Input = Drafts
-    Output = {"translated": Drafts}
-
-    async def run(self, turn, value):
-        output = ('{"datasets":[{"source":1,"contains":"收錄水溫",'
-                  '"match":"yes"}]}')
-        result = {**value.result, "visible_output": output}
-        return "translated", Drafts(value.records, result)
-""")
+    shutil.copy(SITE_FLOW / "site_summary.py", tmp_path)
     plan = yaml.safe_load(DEFAULT.read_bytes())
     plan["summary"][1:2] = [
         {

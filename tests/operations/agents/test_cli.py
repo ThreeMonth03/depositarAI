@@ -14,6 +14,7 @@ from depositarai.api.conversation.agents import answer, ask
 from depositarai.operations.agents import cli
 from depositarai.operations.shared.paths import repository_root
 
+SITE_FLOW = repository_root() / "tests/fixtures/site_flow"
 SETTINGS = """
 tools:
   measure: {class: my_code.Measure}
@@ -388,18 +389,7 @@ def test_without_a_model_choose_names_the_settings(folder, run, monkeypatch):
 
 def test_ask_uses_the_flow_that_check_loaded(folder, run, monkeypatch):
     monkeypatch.delenv("SEARCH_API_EXTENSIONS_FILE", raising=False)
-    (folder / "hours.py").write_text("""
-from depositarai.api.conversation.flow import Piece, Request, TurnResponse
-
-class Hours(Piece):
-    Input = Request
-    Output = {"answered": TurnResponse}
-
-    async def run(self, turn, value):
-        return "answered", turn.answer(
-            "Open", agent="hours", zh="營業時間", en="Hours"
-        )
-""")
+    shutil.copy(SITE_FLOW / "hours.py", folder)
     (folder / "flow.yaml").write_text(
         "message: [{id: hours, class: hours.Hours, next: {answered: end}}]"
     )
