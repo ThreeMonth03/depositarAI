@@ -13,7 +13,8 @@ from depositarai.serialization import canonical_json
 from depositarai.site import SITE
 
 from .formats import alternate_urls, file_urls
-from .metadata import STRING_LIMITS, ordered_resources
+from .metadata import STRING_LIMITS, _clean_unicode, ordered_resources
+from .public_values import citation_text
 from .resources import edition_labels
 from .search_terms import catalog_comparison_key, subject_terms
 
@@ -139,8 +140,34 @@ def repeated_descriptions(
     return {key: sorted(positions) for key, positions in repeated.items()}
 
 
+def _citation(
+    row: Mapping[str, Any],
+    source: Mapping[str, Any],
+    identifiers: Sequence[tuple[str, str]],
+):
+    fields = {}
+    author = row["author"]
+    if (
+        isinstance(author, str)
+        and len(author) <= STRING_LIMITS["person"]
+        and (name := citation_text(author))
+    ):
+        fields["author"] = name
+    version = source.get("version")
+    if type(version) in (str, int):
+        text = citation_text(_clean_unicode(str(version), {}), version=True)
+        if text and len(text) <= STRING_LIMITS["list_item"]:
+            fields["version"] = text
+    dois = [value for value, kind in identifiers if kind == "doi"]
+    if len({public_key(doi) for doi in dois}) == 1:
+        fields["doi"] = dois[0]
+    return MappingProxyType(fields)
+
+
 def display_row(
-    row: Mapping[str, Any], source: Mapping[str, Any]
+    row: Mapping[str, Any],
+    source: Mapping[str, Any],
+    identifiers: Sequence[tuple[str, str]],
 ) -> MappingProxyType[str, Any]:
     original = ordered_resources(
         source.get("resources") or (), {}, row["dataset_id"]
@@ -157,6 +184,7 @@ def display_row(
                 row.get("repeated_descriptions", ())
             ),
             "edition": _display_editions(source),
+            "citation": _citation(row, source, identifiers),
             "resources": resources,
         }
     )
@@ -197,4 +225,7 @@ def presentation_digest(
         [_file_evidence(file) for file in files],
         [entry["index_text"] for entry in enrichment],
     )
+    # Lookup keys ignore case, but the citation keeps the DOI as printed.
+    if citation := row["citation"]:
+        evidence += (dict(citation),)
     return hashlib.sha256(canonical_json(evidence)).hexdigest()

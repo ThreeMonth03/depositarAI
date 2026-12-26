@@ -313,7 +313,7 @@ def verify_row(
     )
     if any(text not in document["content"] for text in files):
         raise BundleError("catalog indexed content omits resource enrichment")
-    display = display_row(corpus, source)
     identifiers = tuple(declared_identifiers(source))
+    display = display_row(corpus, source, identifiers)
     digest = presentation_digest(display, identifiers, enrichment)
     return VerifiedRow(source, corpus, document, digest, display, identifiers)
