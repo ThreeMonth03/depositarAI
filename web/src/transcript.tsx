@@ -319,6 +319,7 @@ type TranscriptProps = Actions & {
   editCurrent: SubmitEdit;
   retryOverview: (id: string) => void;
   canExportSnapshot: (snapshot: ResultExportSnapshot) => boolean;
+  expiring: boolean;
 };
 
 export function Transcript({
@@ -336,6 +337,7 @@ export function Transcript({
   editCurrent,
   retryOverview,
   canExportSnapshot,
+  expiring,
   disabled,
   fillQuery,
   searchInstead,
@@ -370,6 +372,7 @@ export function Transcript({
         report={source.reportInteraction}
         exportSnapshot={source.exportSnapshot ?? null}
         canExportSnapshot={canExportSnapshot}
+        expiring={expiring}
         anchor={source.id}
         overview={source.overview}
         disabled={disabled}

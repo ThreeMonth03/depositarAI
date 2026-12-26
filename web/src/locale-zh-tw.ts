@@ -174,6 +174,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   citeDataset: (title: string) => `引用「${title}」`,
   citationFailed: "無法下載引用資料，請再試一次。",
   download: "下載",
+  resultsExpiring: "你的搜尋結果和條件將在兩分鐘內消失。",
   copyLink: "複製連結",
   copyCurrent: "複製目前搜尋",
   copyDraft: "複製這個連結",

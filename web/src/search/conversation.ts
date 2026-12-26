@@ -290,6 +290,8 @@ export function useConversation() {
     recording,
     retryOverview: overviews.retry,
     canExportSnapshot: (snapshot: ResultExportSnapshot) =>
-      open.current !== null && activeExport.current === snapshot,
+      open.current !== null &&
+      !expired(open.current) &&
+      activeExport.current === snapshot,
   };
 }

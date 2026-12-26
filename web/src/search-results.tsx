@@ -92,11 +92,14 @@ function MoreResultSection({
 function ExportControls({
   snapshot,
   canExport,
+  expiring,
 }: {
   snapshot: ResultExportSnapshot | null;
+  expiring?: boolean;
   canExport?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
   const m = useMessages();
+  const menuId = useId();
   const disclosure = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
   const [error, setError] = useState<
@@ -132,48 +135,70 @@ function ExportControls({
   }
 
   return (
-    <details
-      className="result-export"
-      ref={disclosure}
-      onToggle={(event) => {
-        setError(
-          event.currentTarget.open && !available ? "exportUnavailable" : "",
-        );
-      }}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget))
-          event.currentTarget.open = false;
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && event.currentTarget.open) {
-          event.preventDefault();
-          closeMenu();
-        }
-      }}
-    >
-      <summary ref={trigger}>
-        {m.download}{" "}
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
-      </summary>
-      <div className="export-actions">
-        {(["csv", "json"] as const).map((format) => (
-          <button
-            key={format}
-            type="button"
-            aria-label={m.downloadFormat(format.toUpperCase())}
-            disabled={!available}
-            onClick={() => {
-              download(format);
-            }}
-          >
-            {format.toUpperCase()}
-          </button>
-        ))}
-        {error && <p role="alert">{m[error]}</p>}
-      </div>
-    </details>
+    <>
+      <details
+        className="result-export"
+        ref={disclosure}
+        onToggle={(event) => {
+          setError(
+            event.currentTarget.open && !available ? "exportUnavailable" : "",
+          );
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            event.currentTarget.open = false;
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && event.currentTarget.open) {
+            event.preventDefault();
+            closeMenu();
+          }
+        }}
+      >
+        <summary ref={trigger} id={menuId}>
+          {m.download}{" "}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
+        </summary>
+        <div className="export-actions">
+          {(["csv", "json"] as const).map((format) => (
+            <button
+              key={format}
+              type="button"
+              aria-label={m.downloadFormat(format.toUpperCase())}
+              disabled={!available}
+              onClick={() => {
+                download(format);
+              }}
+            >
+              {format.toUpperCase()}
+            </button>
+          ))}
+          {error && <p role="alert">{m[error]}</p>}
+        </div>
+      </details>
+      {expiring && (
+        <div className="result-expiry" role="status">
+          {m.resultsExpiring}
+          {available && (
+            <>
+              {" "}
+              <a
+                href={"#" + menuId}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (disclosure.current) disclosure.current.open = true;
+                  trigger.current?.focus();
+                }}
+              >
+                {m.download}
+              </a>
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -397,6 +422,7 @@ function ResultHeader({
   topic,
   exportSnapshot,
   canExportSnapshot,
+  expiring,
 }: {
   cards: Card[];
   anchor?: string;
@@ -408,6 +434,7 @@ function ResultHeader({
   duration?: number;
   topic: string | null;
   exportSnapshot?: ResultExportSnapshot | null;
+  expiring?: boolean;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
   const m = useMessages();
@@ -444,6 +471,7 @@ function ResultHeader({
           <ExportControls
             snapshot={exportSnapshot}
             canExport={canExportSnapshot}
+            expiring={expiring}
           />
         )}
       </div>
@@ -607,6 +635,7 @@ export function Results({
   report,
   exportSnapshot,
   canExportSnapshot,
+  expiring,
   anchor,
   overview,
   onRetryOverview,
@@ -619,6 +648,7 @@ export function Results({
   operatorEmail?: string;
   report?: ReportInteraction;
   exportSnapshot?: ResultExportSnapshot | null;
+  expiring?: boolean;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
   anchor?: string;
   overview?: OverviewView;
@@ -678,6 +708,7 @@ export function Results({
           topic={filters.showTopic ? topic : null}
           exportSnapshot={exportSnapshot}
           canExportSnapshot={canExportSnapshot}
+          expiring={expiring}
         />
       </KeepCardInPlace>
       <ResultNotices

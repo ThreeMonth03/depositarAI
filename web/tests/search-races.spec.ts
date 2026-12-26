@@ -856,3 +856,73 @@ test("a click in the box as a filter closes gets the next key", async ({
   await expect(box).toHaveValue("a");
   await expect(box).toBeFocused();
 });
+
+for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
+  test(`the results use the first deadline after ${scenario}`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const cards = sampleCards(2).map((card, index) => ({
+      ...card,
+      rank: index + 1,
+      metadata_modified: "2026-10-14",
+    }));
+    await fixture(page, (route) =>
+      reply(
+        route,
+        results({
+          cards,
+          parsed_conditions:
+            scenario === "unavailable" ? undefined : conditions,
+        }),
+      ),
+    );
+    await page.goto("/?lang=zh-TW");
+    const box = page.getByRole("search").getByRole("textbox");
+    await box.fill("氣候");
+    await box.press("Enter");
+    await searchEnded(page);
+    const warning = page.locator(".results .result-expiry").filter({
+      hasText: "你的搜尋結果和條件將在兩分鐘內消失。",
+    });
+    await page.clock.fastForward(27 * 60_000);
+    await box.fill("再搜尋");
+    await box.press("Enter");
+    await searchEnded(page);
+    await box.fill("下一個問題");
+    await expect(warning).toHaveCount(0);
+    if (scenario === "timer") {
+      await page.clock.fastForward(60_000);
+    } else {
+      const now = await page.evaluate(() => Date.now());
+      const minutes = scenario === "too late" ? 4 : 2;
+      await page.clock.setSystemTime(now + minutes * 60_000);
+      await page.evaluate(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new PageTransitionEvent("pageshow"));
+      });
+    }
+    if (scenario === "too late") {
+      await expect(page.locator(".results")).toHaveCount(0);
+      await expect(box).toHaveValue("下一個問題");
+      return;
+    }
+    await expect(warning).toHaveCount(1);
+    await expect(warning).toBeVisible();
+    await expect(box).toBeFocused();
+    const link = warning.getByRole("link", { name: "下載" });
+    if (scenario === "unavailable") {
+      await expect(link).toHaveCount(0);
+    } else {
+      await link.press("Enter");
+      await expect(
+        page.getByRole("button", { name: "下載清單 CSV" }),
+      ).toBeVisible();
+      await expect(page.locator(".result-export > summary")).toBeFocused();
+    }
+    await page.clock.fastForward(2 * 60_000);
+    await expect(warning).toHaveCount(0);
+    await expect(page.locator(".results")).toHaveCount(0);
+    await expect(box).toHaveValue("下一個問題");
+  });
+}

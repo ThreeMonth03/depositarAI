@@ -185,6 +185,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   citeDataset: (title: string) => `Cite ${title}`,
   citationFailed: "Couldn’t download the citation. Try again.",
   download: "Download",
+  resultsExpiring:
+    "Your results and filters will disappear within two minutes.",
   copyLink: "Copy link",
   copyCurrent: "Copy current search",
   copyDraft: "Copy this link",

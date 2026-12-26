@@ -1086,6 +1086,10 @@ h1[tabindex="-1"]:focus,
   overflow-wrap: anywhere;
 }
 
+.result-expiry {
+  grid-column: 1 / -1;
+}
+
 .result-overview {
   display: flex;
   flex-wrap: wrap;

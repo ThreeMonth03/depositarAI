@@ -482,6 +482,7 @@ function SearchApp() {
     setAgent,
     editConditions,
     retryOverview,
+    expiring,
   } = useSearchSession(showHelp, () => composer.current?.getText() ?? "");
 
   const { info: accessInfo, verification } = access;
@@ -664,6 +665,7 @@ function SearchApp() {
           return editConditions(edit, label, onReject);
         }}
         retryOverview={retryOverview}
+        expiring={expiring}
         canExportSnapshot={canExportSnapshot}
         searchInstead={searchInstead}
         searchAnyway={searchAnyway}

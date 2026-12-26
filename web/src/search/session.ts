@@ -48,6 +48,7 @@ import {
   traceOf,
 } from "./attempt";
 import { useConversation } from "./conversation";
+import { useSearchExpiry } from "./expiry";
 import { questionTexts } from "./question-texts";
 import {
   readReload,
@@ -577,18 +578,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setNotice({ tone: "error", message: (m) => m.sessionExpired, reset: {} });
   }
 
-  const onExpiry = useEffectEvent(() => {
+  const expiring = useSearchExpiry(opened, !!reload, () => {
     endIfDue();
   });
-  useEffect(() => {
-    if (!opened || reload) return undefined;
-    const timer = setTimeout(() => {
-      onExpiry();
-    }, opened.expiresAt - Date.now());
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [opened, reload]);
 
   function sendAttempt(turn: Turn, current: Session) {
     const { attempt, controller } = turn;
@@ -779,6 +771,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   return {
     messages,
+    expiring,
     versions,
     retryOverview: history.retryOverview,
     canExportSnapshot: history.canExportSnapshot,
