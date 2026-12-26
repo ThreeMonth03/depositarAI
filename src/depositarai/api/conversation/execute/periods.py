@@ -49,6 +49,7 @@ from depositarai.api.shared.dates import Interval
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.errors import BundleError, ProtocolError
+from depositarai.catalog.query import HAN
 from depositarai.conditions.predicates import (
     combine,
     date_bounds,
@@ -446,10 +447,12 @@ def _topic_pattern(text: str):
     """Keep Han substrings but match whole Latin words at either edge."""
     topic = cues.literal_text(text)
     pattern = re.escape(topic)
-    if re.match("[a-z0-9]", topic):
-        pattern = r"(?<![a-z0-9_])" + pattern
-    if re.search("[a-z0-9]$", topic):
-        pattern += r"(?![a-z0-9_])"
+    # A Han character can sit directly beside a Latin word.
+    word = rf"[^\W{HAN.pattern[1:-1]}]"
+    if re.match(word, topic):
+        pattern = f"(?<!{word})" + pattern
+    if re.search(f"{word}$", topic):
+        pattern += f"(?!{word})"
     return re.compile(pattern)
 
 

@@ -154,11 +154,14 @@ class CatalogQuestions(unittest.TestCase):
 
     def test_count_matches_whole_latin_words_and_both_scripts(self):
         for doc in self.bundle.documents:
-            doc.update(title="Housing prices", notes="Business register")
-        self.bundle.documents[0]["title"] = "Rice, bus, 臺灣鐵路、水質"
+            doc.update(
+                title="Housing prices", notes="Business register, cafés"
+            )
+        self.bundle.documents[0]["title"] = "Rice, bus, café, 臺灣鐵路、水質"
         for topic in (
             "rice",
             "bus",
+            "café",
             "台灣鐵路",
             "水質資料集",
             "rice data",
