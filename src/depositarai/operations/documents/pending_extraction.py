@@ -28,6 +28,7 @@ from depositarai.catalog import resources
 from depositarai.catalog.build import normalize
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
+from depositarai.operations import refresh_policy
 from depositarai.operations.documents import enrichment, extractor
 from depositarai.operations.metadata_sync import transport
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
@@ -59,6 +60,10 @@ _DAMAGED = (*_ERRORS, TypeError, LookupError, AttributeError, RecursionError)
 class InvalidFileLimitError(ValueError):
     """A limit failed validation. Only the field name and bound are public."""
 
+    def __init__(self, field: str):
+        self.field = field
+        super().__init__(refresh_policy.file_limit_message(field))
+
 
 @dataclass(frozen=True)
 class Limits:
@@ -76,11 +81,9 @@ class Limits:
 
     def __post_init__(self):
         for name, value in vars(self).items():
-            least = 0 if name in {"per_night", "reread_per_night"} else 1
+            least = refresh_policy.FILE_LIMIT_MINIMUMS[name]
             if type(value) is not int or value < least:
-                raise InvalidFileLimitError(
-                    f"files.{name}: expected an integer of {least} or more"
-                )
+                raise InvalidFileLimitError(name)
 
 
 class _Reader(Protocol):

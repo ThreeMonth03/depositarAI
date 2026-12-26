@@ -1105,6 +1105,8 @@ class RefreshTests(RefreshFixture):
         self.assertEqual((1, "refresh_space"), (code, result["reason"]))
         self.assertIn("1 byte", result["next_step"])
         self.assertIn("Make room", result["next_step"])
+        self.assertEqual(1, result["missing_bytes"])
+        self.assertEqual(1, refresh_status.last_refresh()["missing_bytes"])
         self.assertFalse((self.root / record.STATE).exists())
         self.assertFalse(self.patches)
         with patch.object(
@@ -1116,8 +1118,12 @@ class RefreshTests(RefreshFixture):
         self.set_window()
         self.preflight_client.request.side_effect = None
         self.preflight_client.request.return_value = (200, {})
-        code, report = self.run_cli()
+        code, report = self.run_cli("--record-scheduled-result")
         self.assertEqual((1, "refresh_space"), (code, report["reason"]))
+        self.assertIn("index size", report["next_step"])
+        self.assertEqual(
+            "index_size", refresh_status.last_refresh()["space_error"]
+        )
         self.assertFalse((self.root / record.STATE).exists())
 
     def overcount(self):

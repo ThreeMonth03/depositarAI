@@ -10,6 +10,20 @@ DEFAULT_MAX_CHANGED = 200
 
 _PAGE = "docs/guide/operations/nightly-refresh.md"
 _WITHDRAW_PAGE = "docs/guide/operations/withdraw-a-dataset.md"
+FILE_LIMIT_MINIMUMS = {
+    "per_night": 0,
+    "reread_per_night": 0,
+    "minutes": 1,
+    "mebibytes": 1,
+    "pause_seconds": 1,
+}
+
+
+def file_limit_message(name: str):
+    least = FILE_LIMIT_MINIMUMS[name]
+    return f"files.{name}: expected an integer of {least} or more"
+
+
 # The limits that an operator can accept.
 ACCEPTABLE = {
     "refresh_missing_limit",
@@ -69,6 +83,16 @@ _FILES = (
     f"this stays for several nights, see {_PAGE}#files-of-new-datasets"
 )
 _NEXT_STEPS = {
+    "source_connection_failed": "Check the source and the connection.",
+    "source_http_5xx": "Check the source. Its server returned an error.",
+    "source_tls_certificate": "Check the source certificate.",
+    "timeout": "Check the source and the refresh time limit.",
+    "product_operation_busy": "Check what held the site lock.",
+    "outside_start_window": "Check the timer and the clock.",
+    "start_window_missed_after_lock": "Check what held the site lock.",
+    "scheduler_capacity_unavailable": "Check access to nodes and Pods.",
+    "blocked": "Check the certificates.",
+    "k3s_refresh_file_limit_invalid": "Check the file limits and run install.",
     **dict.fromkeys(FILE_REASONS, _FILES),
     "refresh_unconfirmed_missing": (
         "Check whether the source works. The refresh tries again next night."
@@ -95,15 +119,59 @@ _NEXT_STEPS = {
 }
 
 
+FAILURE_REASONS = set(_NEXT_STEPS) - FILE_REASONS | {"refresh_space"}
+
+
+def space_details(result: Mapping[str, Any]):
+    """Keep only a positive shortage or a known failed measurement."""
+    missing = result.get("missing_bytes")
+    if type(missing) is int and missing > 0:
+        return {"missing_bytes": missing}
+    error = result.get("space_error")
+    if error in ("index_size", "disk_usage"):
+        return {"space_error": error}
+    return {}
+
+
+def _space_advice(result: Mapping[str, Any]):
+    page = f"{_PAGE}#make-room-on-the-disk"
+    details = space_details(result)
+    if missing := details.get("missing_bytes"):
+        return f"Need {missing} bytes more. Make room ({page})."
+    if details.get("space_error") == "index_size":
+        return f"Could not read the index size. Check the index ({page})."
+    if details.get("space_error") == "disk_usage":
+        return f"Check the catalog size and free disk space ({page})."
+    return f"Check the catalog and index sizes. See Make room ({page})."
+
+
+def failure_reason(result: Mapping[str, Any]):
+    code = result.get("error_code") or result.get("reason")
+    if result.get("stage") == "commit" and code not in tuple(_JOURNAL):
+        return "k3s_refresh_slot_pending"
+    return code
+
+
 def next_step(result: Mapping[str, Any]):
     """Return what to do about the limit in this result.
 
     The texts are fixed, because every account of the host can read them.
     A night that worked can still have a problem with the files.
     """
-    code = result.get("error_code") or result.get("reason")
-    if result.get("stage") == "commit" and code not in _JOURNAL:
-        code = "k3s_refresh_slot_pending"
+    code = failure_reason(result)
+    if result.get("status") == "skipped":
+        return {}
+    if code == "refresh_space":
+        return {"next_step": _space_advice(result)}
+    if code == "k3s_refresh_file_limit_invalid":
+        field = result.get("file_limit")
+        if isinstance(field, str) and field in FILE_LIMIT_MINIMUMS:
+            return {
+                "next_step": (
+                    f"{file_limit_message(field)}. Correct the limit in the "
+                    "site settings and run install again."
+                )
+            }
     stopped_by = (result.get("files") or {}).get("stopped_by")
     if code is None and f"files_{stopped_by}" in FILE_REASONS:
         code = f"files_{stopped_by}"

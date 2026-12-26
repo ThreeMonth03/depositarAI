@@ -277,10 +277,7 @@ def _failed(error: Exception, stage: str, *, restore: bool = False):
         result["reason"] = str(error)
     if isinstance(error, InvalidFileLimitError):
         result["error_code"] = "k3s_refresh_file_limit_invalid"
-        result["next_step"] = (
-            f"{error}. Correct the limit in the site settings "
-            "and run install again."
-        )
+        result["file_limit"] = error.field
     if isinstance(error, (CatalogBuildError, RefreshStateError)):
         result["error_code"] = str(error)
     if isinstance(error, APIStatusError):

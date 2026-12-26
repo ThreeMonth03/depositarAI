@@ -79,7 +79,6 @@ def prepare(
 def disk_space(
     root: Path, active: Mapping[str, Any], client: OpenSearchClient
 ):
-    page = "docs/guide/operations/nightly-refresh.md#make-room-on-the-disk"
     index = catalog_index_name(active)
     try:
         status, data = client.request("GET", f"/{index}/_stats/store")
@@ -88,14 +87,17 @@ def disk_space(
         check(data["_shards"]["failed"] == 0)
         store = data["indices"][index]["primaries"]["store"]["size_in_bytes"]
         check(type(store) is int and store > 0)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"space_error": "index_size"}
+    try:
         bundle = Path(active["bundle_path"])
         size = sum(file.stat().st_size for file in bundle.iterdir())
         check(size > 0)
         missing = 2 * (size + store) - shutil.disk_usage(root).free
     except (OSError, ValueError, KeyError, TypeError):
-        return f"Check the catalog and index sizes. See Make room ({page})."
+        return {"space_error": "disk_usage"}
     if missing > 0:
-        return f"Need {missing} bytes more. Make room ({page})."
+        return {"missing_bytes": missing}
     return None
 
 
@@ -129,7 +131,7 @@ def prepare_catalog(
         return {
             "status": "failed",
             "reason": "refresh_space",
-            "next_step": problem,
+            **problem,
         }
     progress.stage = "scheduler_capacity"
     generation = uuid4().hex[:16]

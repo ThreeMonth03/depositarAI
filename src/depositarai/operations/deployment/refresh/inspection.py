@@ -91,6 +91,9 @@ def _outcome():
     }
     for key in (
         "reason",
+        "missing_bytes",
+        "space_error",
+        "file_limit",
         "download_failed_since",
         "files_since",
         "files_nights",
