@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, NamedTuple
 
 from depositarai.api.conversation.agents.load import default_summary
-from depositarai.api.conversation.flow import Piece, PlacedPiece, run
+from depositarai.api.conversation.flow import PlacedPiece, SummaryPiece, run
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import sealed_bundle
@@ -17,12 +17,13 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import current_trace, measure_model_call
 from depositarai.eligibility import EligibilityError
+from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.ollama import AnswerModelClient
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
 
 from .evidence import require_eligible, select_datasets
-from .reply import WorkerReply
+from .reply import SummaryReply
 from .sentences import (
     MAX_EXPLANATION_CHARS,
     MAX_SENTENCES,
@@ -171,13 +172,17 @@ class Summary:
         return draft(result)
 
 
-class Records(NamedTuple):
+class SummaryRecords(NamedTuple):
+    """The request and eligible catalog records in source number order."""
+
     request: OverviewRequest
     datasets: list[dict[str, Any]]
 
 
-class Drafts(NamedTuple):
-    records: Records
+class SummaryDrafts(NamedTuple):
+    """The source records and the writer's result before sentence checks."""
+
+    records: SummaryRecords
     result: Mapping[str, Any]
 
 
@@ -186,7 +191,7 @@ def generate(
     planner: AnswerModelClient | None = None,
     settings: Settings | None = None,
     *,
-    steps: dict[str, PlacedPiece] | None = None,
+    steps: dict[str, PlacedPiece[Summary]] | None = None,
 ):
     """Run the summary inside the backend worker's single deadline."""
     request = OverviewRequest.model_validate(payload)
@@ -195,35 +200,36 @@ def generate(
         reply = asyncio.run(run(steps or default_summary(), turn))
     except Exception as error:
         if turn.failure:
-            LOGGER.warning(
-                "overview_failed step=%s kind=%s %s",
-                turn.step,
-                type(error).__name__,
-                turn.failure,
+            log_diagnostic(
+                LOGGER,
+                "overview_failed",
+                step=turn.step,
+                kind=type(error).__name__,
+                failure=turn.failure,
             )
             raise BackendFailure("backend unavailable") from None
         raise
-    assert isinstance(reply, WorkerReply)
-    return dict(reply)
+    assert isinstance(reply, SummaryReply)
+    return reply.model_dump()
 
 
-class CollectRecords(Piece):
+class CollectRecords(SummaryPiece[OverviewRequest]):
     Input = OverviewRequest
-    Output: ClassVar = {"records": Records}
+    Output: ClassVar = {"records": SummaryRecords}
 
     async def run(self, turn: Summary, value: OverviewRequest):
         tick = time.perf_counter()
         records = turn.records(value)
         turn.timing["overview_metadata"] = _elapsed(tick)
-        return "records", Records(value, records)
+        return "records", SummaryRecords(value, records)
 
 
-class WriteDrafts(Piece):
-    Input = Records
-    Output: ClassVar = {"incomplete": WorkerReply, "drafts": Drafts}
+class WriteDrafts(SummaryPiece[SummaryRecords]):
+    Input = SummaryRecords
+    Output: ClassVar = {"incomplete": SummaryReply, "drafts": SummaryDrafts}
     possible_models = ("summary",)
 
-    async def run(self, turn: Summary, value: Records):
+    async def run(self, turn: Summary, value: SummaryRecords):
         request = value.request
         planner = turn.planner or AnswerModelClient(
             ModelTransport("summary", keep_alive=-1)
@@ -237,15 +243,20 @@ class WriteDrafts(Piece):
             think="low",
         )
         if result["status"] != "ok":
-            return "incomplete", WorkerReply("unavailable", turn.timing)
-        return "drafts", Drafts(value, result)
+            return "incomplete", SummaryReply(
+                status="unavailable",
+                sentences=[],
+                timing_ms=turn.timing,
+                model_ms=round(result["model_http_ms"], 3),
+            )
+        return "drafts", SummaryDrafts(value, result)
 
 
-class CheckSentences(Piece):
-    Input = Drafts
-    Output: ClassVar = {"reply": WorkerReply}
+class CheckSentences(SummaryPiece[SummaryDrafts]):
+    Input = SummaryDrafts
+    Output: ClassVar = {"reply": SummaryReply}
 
-    async def run(self, turn: Summary, value: Drafts):
+    async def run(self, turn: Summary, value: SummaryDrafts):
         tick = time.perf_counter()
         request = value.records.request
         sentences, counts = checked_sentences(
@@ -262,12 +273,14 @@ class CheckSentences(Piece):
         except EligibilityError:
             status, sentences = "unavailable", []
         turn.timing["overview_check"] = _elapsed(tick)
-        return "reply", WorkerReply(
-            status,
-            turn.timing,
-            sentences,
-            value.result["model_http_ms"],
-            counts,
+        return "reply", SummaryReply.model_validate(
+            {
+                "status": status,
+                "timing_ms": turn.timing,
+                "sentences": sentences,
+                "model_ms": round(value.result["model_http_ms"], 3),
+                "sentence_counts": counts,
+            }
         )
 
 

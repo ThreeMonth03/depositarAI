@@ -1,5 +1,5 @@
 apiVersion: v2
-name: depositarai-shadow
+name: depositarai
 description: Search the public datasets of a CKAN site
 type: application
 version: 0.1.0

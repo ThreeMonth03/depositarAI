@@ -10,7 +10,7 @@ from pathlib import Path
 
 from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.shared.paths import repository_root
-from tests.support.handbook import commands_under
+from tests.support.handbook import PAGES, commands_under
 
 ROOT = repository_root()
 # Map any approved direct operator command's repository path to its rationale.
@@ -104,6 +104,28 @@ def run_at(now, shell):
 
 
 class RunbookTests(unittest.TestCase):
+    def test_rollback_restores_a_catalog_before_switching_code(self):
+        for suffix, title in (
+            ("", "Restore the previous catalog"),
+            (".zh-TW", "換回前一份資料集目錄"),
+        ):
+            command = commands_under(f"recovery{suffix}.md", title)
+            self.assertIn(
+                'k3s-refresh "$REFRESH_CONFIG" --use-previous', command
+            )
+        for page, title in (
+            ("update-the-site", "Go back to the version before"),
+            ("release", "Go back"),
+        ):
+            text = (PAGES / f"{page}.md").read_text()
+            steps = text.split(f"## {title}\n", 1)[1]
+            stop = steps.index("disable --now")
+            restore = steps.index("#restore-the-previous-catalog")
+            switch = steps.index("git switch --detach")
+            self.assertLess(stop, restore)
+            self.assertLess(restore, switch)
+            self.assertNotIn("release.md#go-back)", steps[:switch])
+
     def test_operator_sources_use_helm_for_deployment_restarts(self):
         violations = {
             path.relative_to(ROOT).as_posix()

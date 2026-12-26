@@ -5,7 +5,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { privateAccess } from "./access-fixture";
+import { activeAlert, privateAccess } from "./access-fixture";
 import { ask, searchEnded } from "./ask";
 import { observeLateReply } from "./late-reply";
 
@@ -62,7 +62,7 @@ for (const code of ["session_required", "unavailable"])
           });
     });
     await page.goto("/");
-    await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
+    await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
     await expect(
       page.getByRole("link", { name: "免費登入", exact: true }),
     ).toHaveCount(0);
@@ -114,7 +114,7 @@ test("invalid successful session replies never allocate a turn or arm an invalid
     calls.length = 0;
     await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
     await page.getByRole("button", { name: "送出搜尋" }).click();
-    await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+    await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
     ).toBeDisabled();
@@ -278,7 +278,7 @@ test("malformed successful turns keep prior results and require an explicit new 
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
     await page.getByRole("button", { name: "送出搜尋" }).click();
-    await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+    await expect(activeAlert(page)).toContainText("請開始新搜尋");
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     await expect(
       page.getByRole("textbox", { name: "搜尋或追問" }),
@@ -419,7 +419,7 @@ test("an open page reads the replies of a newer site", async ({ page }) => {
   await remove.click();
   await expect(remove).toHaveCount(0);
   await searchEnded(page);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   // The summary of the last search can still be on its way.
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
@@ -466,7 +466,7 @@ test("a recovered reply with a new status field is still a full reply", async ({
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
   await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.locator(".result-card")).toHaveCount(1);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
 });
 
 test("a long new field doesn't use up the budget of the filters", async ({
@@ -520,7 +520,7 @@ test("a failed reset replaces the retry offer for the previous turn", async ({
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(retry).toBeVisible();
   await page.getByRole("button", { name: "＋ 新搜尋" }).click();
-  await expect(page.getByRole("alert")).toContainText("無法確認新搜尋");
+  await expect(activeAlert(page)).toContainText("無法確認新搜尋");
   await expect(retry).toHaveCount(0);
   await expect(input).toBeEnabled();
 });

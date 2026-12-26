@@ -402,6 +402,11 @@ def _normalized(text: str):
     return unicodedata.normalize("NFKC", text)
 
 
+def literal_text(text: str):
+    """Compare the same written words across case, width and 台/臺."""
+    return _normalized(text).casefold().replace("臺", "台")
+
+
 def without_distance(text: str):
     """Strip distance and coordinate cues outside literal quotes."""
     stripped = _SPATIAL_WORDING.sub(
@@ -488,7 +493,7 @@ def comparison_entities(text: str):
 
 
 def _comparison_name_key(text: str):
-    return " ".join(_normalized(text).replace("臺", "台").casefold().split())
+    return " ".join(literal_text(text).split())
 
 
 def _short_comparison_name(name: str):

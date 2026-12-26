@@ -6,7 +6,15 @@ from depositarai.operations.deployment.release.retired_settings import migrate
 @pytest.mark.parametrize(
     ("old", "new", "value"),
     [
+        ("storage.quota", "storage.visitorCounters", "768Mi"),
         ("monitoring", "monitoringKeepsLogs", False),
+        ("inputs.eligibility", "inputs.withdrawals", "eligibility"),
+        (
+            "eligibility.metricsNamespace",
+            "withdrawals.metricsNamespace",
+            "obs",
+        ),
+        ("eligibility.metricsRelease", "withdrawals.metricsRelease", "obs"),
         ("sourceLogExpiryReady", "logCleanupConfirmed", True),
         ("cutover.publicOrigin", "entry.origin", "https://example.org"),
         ("cutover.nodeName", "placement.nodeName", "node"),
@@ -15,7 +23,11 @@ from depositarai.operations.deployment.release.retired_settings import migrate
         ("cutover.office.enabled", "entry.proxy.enabled", False),
         ("cutover.office.bindAddress", "entry.proxy.bindAddress", "192.0.2.1"),
         ("cutover.office.bindPort", "entry.proxy.bindPort", 9443),
-        ("cutover.office.vmCIDR", "entry.proxy.vmCIDR", "192.0.2.2/32"),
+        (
+            "cutover.office.vmCIDR",
+            "entry.proxy.frontMachineCIDR",
+            "192.0.2.2/32",
+        ),
         (
             "cutover.office.clientFingerprints",
             "entry.proxy.clientFingerprints",
@@ -58,6 +70,17 @@ def test_each_old_name_moves_its_value_and_names_a_conflict(old, new, value):
     assert str(error.value) == f"{old} and {new} disagree"
 
 
+def test_listener_keeps_the_pin_and_the_address_of_the_machine_in_front():
+    old = {
+        "images": {"office-origin": "pin"},
+        "entry": {"proxy": {"vmCIDR": "192.0.2.7/32"}},
+    }
+    assert migrate(old) == {
+        "images": {"frontMachineListener": "pin"},
+        "entry": {"proxy": {"frontMachineCIDR": "192.0.2.7/32"}},
+    }
+
+
 def test_partial_proxy_and_equal_values():
     old = {"enabled": False, "bindAddress": "192.0.2.7"}
     new = {"enabled": False, "bindPort": 9443}
@@ -89,3 +112,17 @@ def test_unknown_keys(old):
 def test_equal_values_of_different_types_disagree():
     with pytest.raises(ValueError, match="disagree"):
         migrate({"monitoring": True, "monitoringKeepsLogs": 1})
+
+
+def test_shared_search_options_keep_the_other_installed_fields():
+    installed = {"sharedSearches": {"enabled": True, "directory": "records"}}
+    given = installed | {"trace": {"expiryReady": True, "enabled": False}}
+    assert migrate(given, installed) == {
+        "sharedSearches": {
+            "enabled": False,
+            "directory": "records",
+            "deletionTimerVerified": True,
+        }
+    }
+    with pytest.raises(ValueError, match="trace.enabled and sharedSearches"):
+        migrate(given)

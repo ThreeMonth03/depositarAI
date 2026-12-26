@@ -6,11 +6,46 @@ import { getLocale, getMessages, setLocale } from "../src/locale";
 import { conditionChanges, resultChips } from "../src/result-conditions";
 import { noticeLabels } from "../src/search/notices";
 import {
+  missingDatasetLink,
   resultSections,
   selectTurns,
   withShownChanges,
 } from "../src/search/summary";
 import { results, sampleCards } from "./english-fixture";
+
+test("a missing dataset report carries only the catalog version", () => {
+  const data_version = "data-" + "a".repeat(24);
+  const email = ["help+data", "example.test"].join("@");
+  const weak = { ...results({ data_version, relevant_count: 0 }).search! };
+  const empty = { ...weak, cards: [], relevant_count: null };
+  for (const list of [empty, weak]) {
+    const link = missingDatasetLink(list, email);
+    expect(link).toBeDefined();
+    const url = new URL(link!);
+    expect(url.protocol).toBe("mailto:");
+    expect(decodeURIComponent(url.pathname)).toBe(email);
+    expect([...url.searchParams]).toEqual([
+      ["subject", getMessages().missingDatasetSubject],
+      ["body", getMessages().catalogVersion(data_version)],
+    ]);
+  }
+  expect(missingDatasetLink(weak, undefined)).toBeUndefined();
+  expect(
+    missingDatasetLink(weak, ["a", "example.test?bcc=x"].join("@")),
+  ).toBeUndefined();
+  expect(
+    missingDatasetLink({ ...weak, data_version: undefined }, email),
+  ).toBeUndefined();
+  expect(
+    missingDatasetLink({ ...weak, data_version: "private" }, email),
+  ).toBeUndefined();
+  expect(
+    missingDatasetLink({ ...weak, relevant_count: 1 }, email),
+  ).toBeUndefined();
+  expect(
+    missingDatasetLink({ ...weak, relevant_count: null }, email),
+  ).toBeUndefined();
+});
 
 test("only loading more keeps the changes from the last search", () => {
   const empty = { time: null, formats: null };
@@ -91,6 +126,20 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
   }
 });
 
+test("the disclosure counts groups across hidden sections", () => {
+  const cards = sampleCards(5);
+  cards[1].condition_status = "unknown";
+  cards[2].presentation = cards[3].presentation = {
+    duplicate_key: "a".repeat(64),
+  };
+  const search = results({ cards, relevant_count: 2 }).search!;
+  const sections = resultSections(search);
+  expect(sections.primary).toEqual([0]);
+  expect(sections.pending).toEqual([1]);
+  expect(sections.weaker).toEqual([2, 4]);
+  expect(sections.moreCount).toBe(3);
+});
+
 test("views share one grouping and keep distinct newest turns", () => {
   const cards = sampleCards(3);
   let visits = 0;
@@ -138,7 +187,7 @@ test("views share one grouping and keep distinct newest turns", () => {
   expect(sections.primary).toEqual([0, 1]);
   expect(sections.countLabel).toBe("2 " + getMessages().resultCountGeneral(2));
   expect(view.results.get("2")!.sections.primary).toEqual([0]);
-  const expanded = { ...second, expandedResults: true };
+  const expanded = { ...second, expandedResults: "added" as const };
   expect(
     selectTurns([first, expanded], new Set(["1"])).results.get("1"),
   ).toMatchObject({ replaced: true, showNote: false });
@@ -170,6 +219,19 @@ test("only the current version can retry a failed summary", () => {
     showNote: false,
   });
   expect(selectTurns([first, second]).results.get("2")?.announce).toBe(true);
+});
+
+test("only the current list offers a manual summary", () => {
+  const first = {
+    id: "1",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+    overview: { state: "offered" as const },
+  };
+  const view = selectTurns([first, { ...first, id: "2" }]);
+  expect(view.results.get("1")?.canRetry).toBe(false);
+  expect(view.results.get("2")?.canRetry).toBe(true);
 });
 
 test("a missing filter blocks overview and explains the browse", async () => {
@@ -244,4 +306,33 @@ test("a failed county stays named and removable beside CSV", async () => {
   } finally {
     await setLocale(previous);
   }
+});
+
+test("summary links belong to visible turns and only their cited ranks", () => {
+  const first = {
+    id: "first",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+    overview: {
+      state: "ready" as const,
+      sentences: [
+        { text: "Rivers.", sources: [1, 3] },
+        { text: "Stations.", sources: [1] },
+      ],
+    },
+  };
+  const second = { ...first, id: "second" };
+  const closed = selectTurns([first, second]).results;
+  expect(closed.get("first")?.summaryLink).toBeUndefined();
+  const open = selectTurns([first, second], new Set([first.id])).results;
+  expect(open.get("first")?.summaryLink).toEqual({
+    href: "#overview-first",
+    ranks: new Set([1, 3]),
+  });
+  expect(open.get("second")?.summaryLink?.href).toBe("#overview-second");
+  const waiting = { ...second, overview: { state: "loading" as const } };
+  expect(
+    selectTurns([waiting]).results.get("second")?.summaryLink,
+  ).toBeUndefined();
 });

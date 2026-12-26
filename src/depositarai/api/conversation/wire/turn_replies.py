@@ -18,6 +18,7 @@ from depositarai.api.retrieval.metadata import (
     card_citation_bytes,
     card_presentation_bytes,
     published_language_bytes,
+    separate_copies,
 )
 from depositarai.api.retrieval.schemas import (
     Card,
@@ -86,6 +87,7 @@ Reason = Literal[
     "missing_topic",
     "file_contents_unavailable",
     "plan_unavailable",
+    "catalog_count",
     "catalog_metadata",
     "catalog_reference",
     "earlier_search",
@@ -93,6 +95,7 @@ Reason = Literal[
 ]
 # The search in force stays as it is.
 WITHOUT_SEARCH: set[Reason] = {
+    "catalog_count",
     "catalog_metadata",
     "catalog_reference",
     "earlier_search",
@@ -137,6 +140,14 @@ def turn_response_budget(data: Mapping[str, Any]) -> int:
 
 
 class TurnResponse(StrictModel):
+    """Return a turn to the website.
+
+    The transcript shows message for an answer without a search. For a
+    search it shows the result count and followup_notice alongside agent
+    replies. The page puts ordinary notices under About these results.
+    The website keeps TRACE_ONLY fields to itself.
+    """
+
     _stage_trace: dict | None = PrivateAttr(default=None)
     _verdicts: dict[str, str] = PrivateAttr(default_factory=dict)
     _let_through: bool | None = PrivateAttr(default=None)
@@ -212,6 +223,8 @@ class TurnResponse(StrictModel):
         ):
             if self.search or self.followup_notice or self.notices:
                 raise ValueError("catalog replies do not run search")
+            if self.reason == "catalog_count" and self.plan is not None:
+                raise ValueError("catalog counts do not commit a plan")
             if self.reason in {"catalog_metadata", "earlier_search"} and (
                 self.status != "ok"
             ):
@@ -255,6 +268,33 @@ class TurnResponse(StrictModel):
         ):
             raise ValueError("a degraded reply is one plain search")
         return self
+
+
+def as_shown(result: TurnResponse):
+    """Put the cards in the order of the page, so that all count alike.
+
+    First come the relevant cards that meet every condition, then the other
+    relevant ones, then the copies that the page folds. Weaker cards follow,
+    and their copies come last.
+    """
+    if (search := result.search) is None:
+        return result
+    cards, count = search.cards, search.relevant_count
+    relevant = sorted(
+        range(len(cards) if count is None else count),
+        key=lambda index: (
+            cards[index].condition_status != "match",
+            cards[index].condition_parts.get("place") == "unknown",
+        ),
+    )
+    order, seen = [], set()
+    for group in (relevant, range(len(relevant), len(cards))):
+        representatives, copies = separate_copies(
+            ((index, cards[index].presentation) for index in group), seen
+        )
+        order += representatives
+        order += copies
+    return result.model_copy(update={"search": search.reordered(order)})
 
 
 # Optional extension to the strict API-to-BFF turn response.

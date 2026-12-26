@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 # Stand in for the programs that k3s-release.sh runs, and log each command.
 command="${0##*/} $*"
+case $command in
+  *release.commands\ *)
+    PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@"
+    ;;
+  'k3s --version')
+    printf '%s\n' "${K3S_VERSION-}"; exit
+    ;;
+  'helm version --short')
+    printf '%s\n' "${HELM_VERSION-}"; exit
+    ;;
+  'nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits')
+    printf '%s\n' "${CARDS-}"; exit
+    ;;
+  *) ;; # The log has the other commands.
+esac
 printf '%s\n' "$command" >> "${COMMAND_LOG:?}"
 case $command in
   'git status --porcelain --untracked-files=normal')
@@ -78,10 +93,15 @@ case $command in
     checkout=${!#}
     mkdir -p "$checkout/scripts/operations"
     ln -s "${REPOSITORY_ROOT:?}"/{src,deploy} "$checkout"
-    ln -s "$REPOSITORY_ROOT"/scripts/operations/k3s-{pull-images,release}.sh \
+    ln -s "$REPOSITORY_ROOT"/scripts/operations/k3s-{pull-images,release,release-exit}.sh \
       "$checkout/scripts/operations"
     printf 'echo "install tools in %s" >>"%s"\n' "${LAUNCHED_IN:?}" "$COMMAND_LOG" \
       > "$checkout/scripts/operations/k3s-release-tools.sh"
+    ;;
+  'systemd-run '*' journalctl '*)
+    if [[ -n ${JOURNAL_LINE-} ]]; then
+      printf '%s\n' "$JOURNAL_LINE"
+    fi
     ;;
   'systemd-run '*' --uid='*)
     while [[ $1 != /bin/bash ]]; do

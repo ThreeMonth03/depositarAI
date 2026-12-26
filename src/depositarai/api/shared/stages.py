@@ -40,6 +40,7 @@ MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
 
 
 class Action(StrEnum):
+    COUNT = "catalog_count"
     NEW_SEARCH = "new_search"
     CONTINUE = "refine"
     ASK_SHOWN_RECORD = "ask_about_identified_record"
@@ -190,8 +191,10 @@ class DatasetSearchExplanation:
     version_excluded: bool = False
     exact: bool = False
     vector_used: bool = False
+    recall_limit: int | None = None
     pool_limit: int | None = None
-    retained: bool = False
+    pool_rank: int | None = None
+    card_rank: int | None = None
     ranking_text: str | None = None
 
 

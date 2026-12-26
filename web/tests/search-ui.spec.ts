@@ -5,7 +5,7 @@ import type { Locator, Page, Response, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Overview, Reply } from "../src/api/endpoints";
-import { privateAccess } from "./access-fixture";
+import { activeAlert, privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 
 const viewports = {
@@ -713,7 +713,7 @@ test("a search after an omitted condition and its retry request ten results", as
   await expect(page.getByLabel("結果數")).toHaveCount(0);
   await verifyLayout(page, viewports.mobile.width);
   await search(page, "颱風路徑");
-  const alert = page.getByRole("alert");
+  const alert = page.locator(".state-notice");
   await expect(alert).toContainText("搜尋服務維護中，請稍後再試。");
   expect(turns).toEqual([
     { query: "附近的海岸侵蝕資料", top_k: 10 },
@@ -746,7 +746,7 @@ test("transient search failure can be retried into keyword results", async ({
   });
   await page.goto("/");
   await search(page, "颱風路徑");
-  const alert = page.getByRole("alert");
+  const alert = page.locator(".state-notice");
   await expect(alert).toContainText("暫時無法完成搜尋");
   await alert.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".results")).toBeVisible();
@@ -955,7 +955,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       );
       await search(page, "找空氣品質資料");
       expect((await nextRequest).postDataJSON().top_k).toBe(10);
-      await expect(page.getByRole("alert")).toContainText(
+      await expect(activeAlert(page)).toContainText(
         "搜尋服務維護中，請稍後再試。",
       );
       await expect(
@@ -1096,6 +1096,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       // The keyboard follows the card from top to bottom.
       await heading.getByRole("link").focus();
+      await page.keyboard.press("Tab");
+      const back = card.getByRole("link", { name: "回到 AI 摘要" });
+      await expect(back).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(card.locator(".cite")).toBeFocused();
       await page.keyboard.press("Tab");

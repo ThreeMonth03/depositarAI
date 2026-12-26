@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { ask } from "./ask";
+import { fixture, reply, results } from "./english-fixture";
 
 // The CI fixture scores the first two "颱風路徑" results as relevant and returns
 // one overview sentence citing both; "摘要失敗" makes the overview model fail.
@@ -10,6 +11,80 @@ import { ask } from "./ask";
 function overview(page: Page) {
   return page.getByRole("region", { name: "AI 摘要" });
 }
+
+test("a manual summary waits for a click and expires with the turn", async ({
+  page,
+}) => {
+  const requests: unknown[] = [];
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "X-Search-Summary": "manual" },
+    });
+  });
+  await page.route("**/api/overview", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.continue();
+  });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const button = overview(page).getByRole("button", { name: "產生 AI 摘要" });
+  await expect(button).toBeVisible();
+  await expect(page.getByRole("link", { name: "前往 AI 摘要" })).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await ask(page, "颱風路徑");
+  await expect(page.locator(".results")).toHaveCount(2);
+  await expect(button).toHaveCount(1);
+  expect(requests).toEqual([]);
+  await button.press("Enter");
+  await expect(overview(page).locator(".overview-title")).toBeFocused();
+  await expect(overview(page).locator("[aria-live]")).toHaveText(
+    "AI 摘要已就緒。",
+  );
+  await expect(overview(page).locator(".overview-title")).toBeFocused();
+  await expect(overview(page).locator(".overview-cite")).toHaveCount(2);
+  expect(requests).toEqual([
+    expect.objectContaining({ version: 2, manual: true }),
+  ]);
+});
+
+test("the offer keeps a button border in forced colours", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await fixture(page, (route) =>
+    reply(route, results(), {}, { "X-Search-Summary": "manual" }),
+  );
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "颱風路徑");
+  const button = overview(page).getByRole("button", { name: "產生 AI 摘要" });
+  await expect(button).toHaveCSS("border-top-width", "1px");
+  expect(
+    await button.evaluate((node) =>
+      parseFloat(getComputedStyle(node).paddingLeft),
+    ),
+  ).toBeGreaterThan(0);
+});
+
+test("the first requested summary announces its start", async ({ page }) => {
+  await fixture(page, (route) =>
+    reply(route, results(), {}, { "X-Search-Summary": "manual" }),
+  );
+  const hold = Promise.withResolvers<void>();
+  await page.route("**/api/overview", async (route) => {
+    await hold.promise;
+    await route.fallback();
+  });
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "颱風路徑");
+  await overview(page).getByRole("button", { name: "產生 AI 摘要" }).click();
+  await expect(overview(page).locator("[aria-live]")).toHaveText(
+    "正在整理相關資料的重點…",
+  );
+  hold.resolve();
+  await expect(overview(page).locator("[aria-live]")).toHaveText(
+    "AI 摘要已就緒。",
+  );
+});
 
 test("summarizes relevant results with citations to their cards", async ({
   page,
@@ -191,6 +266,30 @@ test("an entry limit on a summary leaves the cards usable", async ({
   expect(calls).toBe(1);
   await retry.click();
   await expect(panel.locator(".overview-cite")).toHaveCount(2);
+});
+
+test("an unavailable requested summary keeps the focused heading", async ({
+  page,
+}) => {
+  await fixture(page, (route) =>
+    reply(route, results(), {}, { "X-Search-Summary": "manual" }),
+  );
+  await page.route("**/api/overview", (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: { code: "overview_unavailable" } },
+    }),
+  );
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "颱風路徑");
+  const panel = overview(page);
+  await panel.getByRole("button", { name: "產生 AI 摘要" }).press("Enter");
+  await expect(panel.locator("[aria-live]")).toHaveText("這次沒有 AI 摘要。");
+  await expect(panel.locator(".overview-status")).toHaveText(
+    "這次沒有 AI 摘要。",
+  );
+  await expect(panel.getByRole("heading")).toBeFocused();
+  await expect(panel.getByRole("button")).toHaveCount(0);
 });
 
 test("a superseded summary leaves no panel", async ({ page }) => {

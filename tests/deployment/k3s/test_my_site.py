@@ -118,14 +118,28 @@ class MySiteTests(unittest.TestCase):
         self.assertEqual("1", site["SEARCH_API_RERANK_ENABLED"])
 
     def test_a_reranker_that_is_off_has_no_place(self):
-        for place in ("address=http://172.20.0.4:8001", "device=0"):
+        for place in (
+            "address=http://172.20.0.4:8001",
+            "device=0",
+            "device=0,address=http://172.20.0.4:8001",
+        ):
             with self.subTest(place=place):
-                self.assert_refused(
-                    "models.reranker is off, so it can't have",
-                    *START,
-                    "--set-string",
-                    f"models.reranker.{place}",
+                options = place.replace(",", ",models.reranker.")
+                self.assertEqual(
+                    self.start,
+                    render(
+                        *START, "--set-string", f"models.reranker.{options}"
+                    ),
                 )
+
+    def test_slot_limits_name_both_settings(self):
+        for role in ("scope", "answer"):
+            result = helm("--set", f"aiConcurrency.{role}_slots=2")
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn(f"aiConcurrency.{role}_slots", result.stderr)
+            self.assertIn(
+                f"aiConcurrency.{role}_ollama_parallel", result.stderr
+            )
 
     def test_the_chart_refuses_old_names(self):
         for option in (

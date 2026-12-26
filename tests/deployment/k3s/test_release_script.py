@@ -17,6 +17,8 @@ TOOLS = Path(__file__).with_name("fixtures") / "release_tools.sh"
 COMMANDS = (
     "git",
     "helm",
+    "k3s",
+    "nvidia-smi",
     "id",
     "kubectl",
     "python3",
@@ -125,9 +127,10 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         assert "--set" not in command
     values = json.loads((tmp_path / "commands.log.values").read_text())
     assert values["images"] == {"office-origin": "own@sha256:pin"}
+    assert values["nameOverride"] == "depositarai-shadow"
     assert values["inputs"] == {"notice": "own"}
     assert values["eligibility"] == {"metricsRelease": "own"}
-    assert values["refresh"] == {}
+    assert values["refresh"] == {"firstSlot": "seed"}
     assert "notice" not in values
     assert f"{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout
 
@@ -162,6 +165,18 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
     # The command ends with the status of the unit.
     result, commands = launch(PENDING="1")
     assert result.returncode == 1
+    assert result.stderr.splitlines()[-1].startswith(
+        "depositarAI step=release.refresh outcome=failed"
+    )
+    assert "step=release.launch" not in result.stderr
+
+
+def test_launcher_keeps_the_line_from_the_journal(launch):
+    line = "depositarAI step=release.refresh outcome=failed commit=?"
+    result, _ = launch(NOT_ON_MAIN="1", JOURNAL_LINE=line)
+    assert result.returncode == 1
+    assert line in result.stderr
+    assert "step=release.launch" not in result.stderr
 
 
 def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):
@@ -219,19 +234,56 @@ def test_the_lock_of_the_refresh_is_a_folder(launch, tmp_path):
     result, commands = launch(root=root)
     assert result.returncode == 1
     assert "Not a directory" in result.stderr
+    assert result.stderr.splitlines()[-1].startswith(
+        "depositarAI step=release.launch "
+    )
     assert not any(line.startswith("git clone") for line in commands)
 
 
-def test_a_failed_identity_check_stops_before_launch(launch):
-    result, commands = launch(ID_FAILS="1")
+def test_a_failed_identity_check_stops_before_launch(launch, tmp_path):
+    own = tmp_path / "own"
+    own.mkdir()
+    result, commands = launch(ID_FAILS="1", work=str(own), pod="other")
+    assert own.is_dir()
     assert result.returncode == 1
-    assert commands == ["id -u"]
+    assert commands == ["id -u", "git rev-parse HEAD"]
 
 
 def test_root_does_not_start_a_release(launch):
     result, commands = launch(CALLER_UID="0")
     assert "not as root" in result.stderr
-    assert (result.returncode, commands) == (1, ["id -u"])
+    assert (result.returncode, commands) == (
+        1,
+        ["id -u", "git rev-parse HEAD"],
+    )
+
+
+def test_release_reports_the_failed_step_after_cleanup(run):
+    private = "private input with spaces"
+    result, _ = run(
+        PULL_FAILS="7",
+        KUBECONFIG=private,
+        K3S_VERSION="k3s version v1.36.7+k3s1 (01234567)",
+        HELM_VERSION="v3.21.4+gabc1234",
+        CARDS="24576\n8192",
+    )
+    assert result.returncode == 1
+    assert result.stderr.splitlines()[-1] == (
+        f"depositarAI step=release.pull outcome=failed commit={REVISION} "
+        "k3s=v1.36.7+k3s1 helm=v3.21.4 cards=2 MiB=24576,8192"
+    )
+    result, _ = run(
+        NO_VALUES=private,
+        REVISION=private,
+        K3S_VERSION="k3s version v1.36.7+k3s1 " + private,
+        HELM_VERSION="v3.21.4+" + private,
+        CARDS="8192\n" + private,
+    )
+    assert result.returncode == 1
+    assert result.stderr.splitlines()[-1] == (
+        "depositarAI step=release.settings outcome=failed commit=? "
+        "k3s=? helm=? cards=? MiB=?"
+    )
 
 
 def test_a_failed_read_of_the_values_is_not_a_first_installation(run):
@@ -308,7 +360,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
     (units / "depositarai-k3s-refresh.timer").touch()
     result, commands = run(root="")
     assert "Pass its refresh root" in result.stderr
-    assert (result.returncode, commands) == (1, [])
+    assert (result.returncode, commands) == (1, ["git rev-parse HEAD"])
     assert run()[0].returncode == 0
     # The command install knows itself whether the site has a refresh.
     assert run("--only-given", root="")[0].returncode == 0
@@ -335,5 +387,10 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
 def test_a_failed_check_stops_before_the_release(run, failure, last):
     result, commands = run(**failure)
     assert result.returncode != 0
+    assert result.stderr.splitlines()[-1].startswith(
+        "depositarAI step=release."
+    )
+    if commands[-1] == "git rev-parse HEAD":
+        commands.pop()  # The last read supplies the support line.
     assert last in commands[-1]
     assert not any(line.startswith(RELEASE) for line in commands)

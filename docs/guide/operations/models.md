@@ -5,14 +5,79 @@ site, you say where each of them runs. This is what you can use today:
 
 | Model | What it does | What you can use |
 |---|---|---|
-| Answer model | Reads each question, and writes the AI summary | [A service on the internet](#use-a-service-on-the-internet), or [a model on your own Ollama](#use-a-model-on-your-own-ollama) |
+| Answer model | Reads each question, and writes the AI summary | [Two cards in this machine](#use-two-cards-in-one-machine), [a service on the internet](#use-a-service-on-the-internet), or [an Ollama you already run](#use-a-model-on-your-own-ollama) |
 | Subject check | Says whether a message asks for data | [The answer model](#let-the-answer-model-do-the-subject-check), or another model of the same two kinds |
 | Reranker | Sorts the results again, and chooses the datasets for the summary | Ours, [on your own card](#use-your-own-card-for-the-reranker), or [none](#do-without-the-reranker) |
 | Embedding | Finds texts with the same meaning | Ours, on the CPU. `install` downloads it. |
 
-Without a setting, the chart starts our own model for each of them. You can't do that yet with the
-answer model and the subject check. We haven't published the file of the subject check, and our
-command downloads the answer model only together with it.
+The chart starts our own models by default. We haven't published the file for the subject check,
+so set `scope: {use: answer}` or give it a service of its own.
+
+## Use two cards in one machine
+
+Start with [Install the site](install.md). At **Write the settings**, follow steps 1 and 2 there.
+Then follow [steps 1 to 3 for the reranker](#use-your-own-card-for-the-reranker) here. You need
+the NVIDIA driver, the container toolkit, the `nvidia` runtime in k3s and the reranker's files.
+Check the numbers with `nvidia-smi -L`. Keep both cards free for the site.
+
+Replace the whole `models` section in `site.yaml` and add these two lines under the existing
+`requests`. Keep its other six lines. Here the answer model uses card 0 and the reranker card 1.
+
+```yaml
+models:
+  answer: {device: "0"}
+  scope: {use: answer}
+  reranker: {device: "1"}
+requests:
+  answer-model: {cpu: 500m, memory: 4Gi}
+  reranker: {cpu: 500m, memory: 4Gi}
+```
+
+Leave out the key and go straight to [Install](install.md#install). The default `api: ollama`
+selects `gpt-oss:20b` by digest. The same model checks the message, plans the search and writes
+the summary. No question goes to a model service outside the site.
+
+1. Leave 74 GB free in the site folder after getting the reranker. `install` prints the SHA-256
+   of the answer manifest and checks each file as it downloads about 14 GB into `models/api`.
+   If it stops, run the same command again. It checks and reuses complete files.
+2. The chart starts Ollama in `answer-model` with the site's pinned GPU image. The Pod reads
+   the files at `/models` and listens on port 11434. Only the search API can reach
+   the service from another Pod. There is no port on the machine, and
+   the Pod has no route to download models.
+3. After the release, `install` asks one question through the search API Pod. Look for
+   `"status": "ready"`, `"processor": "GPU"` and `"num_ctx": 16384`. The check verifies
+   the digest, a JSON reply and that the whole model fits on the GPU. If it fails, the release
+   is already there. Check the cards and try `install` again.
+4. [Test the models](#test-the-models) and try a search with a summary. Use `nvidia-smi`
+   to check which card each process uses. We haven't tried this setup on two cards.
+
+### Memory for this example
+
+These are the requests and limits in the chart for the private site. The card figures are
+estimates of use in GB, with no memory reservation or limit on either card.
+
+| Pod | System RAM requested (MiB) | Limit (MiB) | Card memory |
+|---|---:|---:|---|
+| answer-model | 4,096 | 16,384 | Card 0, about 14 GB, estimated |
+| reranker | 4,096 | 20,480 | Card 1, 5.1 GB measured |
+| filtered-embedding | 1,024 | 8,192 | CPU |
+| opensearch-search | 3,072 | 8,192 | — |
+| conversation-api | 1,024 | 2,048 | — |
+| session-redis | 64 | 192 | — |
+| web | 256 | 512 | — |
+| web-nginx | 64 | 64 | — |
+| **Running site** | **13,696** | **56,064** | **Two cards** |
+| resource-extractor, only when reading files | 512 | 2,048 | — |
+| Each extra search API during refresh or an update | 1,024 | 2,048 | — |
+
+The first index uses just OpenSearch and the embedding, with 4,096 MiB requested and 16,384 MiB
+in limits. The 16 GB in the installation guide is for the machine with an outside service and
+no reranker. Its running Pods request 5,504 MiB and have 19,200 MiB in limits. The 5.7 GB there
+was measured on the whole machine with a stand-in for the models.
+
+For two cards, leave room for k3s, the operating system and the refresh too. With one extra API
+and the reader, the requests alone reach 15,232 MiB. The limits say how much the Pods may use,
+and their sum gives no measurement of the peak.
 
 ## Use a service on the internet
 
@@ -137,7 +202,8 @@ that two names lead to the same server.
 
 ## Use a model on your own Ollama
 
-With [Ollama](https://docs.ollama.com/) on a machine of your own, no question leaves your network:
+If you already run [Ollama](https://docs.ollama.com/) on your own network, give its address here.
+For a new server, [use the chart's Ollama](#use-two-cards-in-one-machine).
 
 ```yaml
 models:
@@ -270,8 +336,7 @@ again before that.
 
 ## Choose the card or the CPU
 
-`device` says where a model runs that the chart starts itself. For now, you can use it for the
-reranker and the embedding:
+`device` says where a model runs that the chart starts itself. You can use it for all four:
 
 | `device` | Meaning |
 |---|---|

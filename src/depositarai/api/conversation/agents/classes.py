@@ -1,8 +1,12 @@
 """Import classes from the operator's folder and collect mistakes."""
 
 import inspect
+import sys
+from collections.abc import Callable
 from contextlib import contextmanager
-from typing import TypeVar
+from contextvars import ContextVar
+from pathlib import Path
+from typing import Any, TypeVar
 
 from django.utils.module_loading import import_string
 
@@ -10,6 +14,17 @@ from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.shared.setup_errors import SetupError
 
 _Code = TypeVar("_Code")
+_diagnostics = ContextVar("constructor_diagnostics", default=False)
+
+
+@contextmanager
+def operator_diagnostics():
+    """Only the operator's command gets messages from foreign constructors."""
+    token = _diagnostics.set(True)
+    try:
+        yield
+    finally:
+        _diagnostics.reset(token)
 
 
 @contextmanager
@@ -24,6 +39,37 @@ def collect_mistakes(place: str, mistakes: list[str]):
     except Exception as error:  # noqa: BLE001
         # The code of an operator can raise anything.
         mistakes.append(f"{place}: {type(error).__name__}: {error}")
+
+
+def check_call(
+    path: str,
+    function: Callable[..., Any],
+    name: str,
+    *arguments: str,
+    asynchronous: bool = False,
+) -> None:
+    """Check the actual positional call, including binding to the instance."""
+    module, _, cls = path.rpartition(".")
+    source = getattr(sys.modules.get(module), "__file__", None)
+    file = Path(source).name if source else f"{module}.py"
+    method = f".{name}" if name else ""
+    call = f"{file}: {cls}{method}({', '.join(arguments)})"
+    if not callable(function):
+        raise SettingsError(f"{call}: define a method")
+    if inspect.iscoroutinefunction(function) != asynchronous:
+        if asynchronous:
+            raise SettingsError(f"{call}: use async def {name}")
+        raise SettingsError(f"{call}: use def, without async")
+    try:
+        signature = inspect.signature(function)
+    except (TypeError, ValueError):
+        raise SettingsError(f"{call}: cannot inspect the signature") from None
+    try:
+        signature.bind(*arguments)
+    except TypeError as error:
+        # Only the binding error belongs here. Never print defaults or
+        # exceptions raised by the operator's code in a site log.
+        raise SettingsError(f"{call}: {error}") from None
 
 
 def create(path: str, base: type[_Code]) -> _Code:
@@ -45,13 +91,15 @@ def create(path: str, base: type[_Code]) -> _Code:
                 f"{label} needs a concrete method "
                 + ", ".join(sorted(methods))
             )
+        check_call(path, found, "")
         try:
             return found()
-        except Exception as error:
-            if not piece:
-                raise
+        # The class of an operator can raise anything.
+        except Exception as error:  # noqa: BLE001
+            kind = type(error).__name__
+            if _diagnostics.get():
+                raise SettingsError(f"{path}: {kind}: {error}") from None
             raise SettingsError(
-                f"{label} constructor failed ({type(error).__name__}). "
-                "Construct it without arguments"
+                f"{label} constructor failed ({kind})"
             ) from None
     raise SettingsError(f"{label} is no subclass of {base.__name__}")

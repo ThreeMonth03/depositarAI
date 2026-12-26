@@ -188,6 +188,10 @@ for (const [locale, words] of Object.entries(copy)) {
     await expect(page.locator(".turn-announcement")).toHaveText(
       words.announced,
     );
+    await expect(page.locator(".turn-heading").last()).not.toContainText("CSV");
+    await expect(page.locator(".turn-announcement")).toContainText(
+      words.changed,
+    );
     await picture("changed");
     // The line and the row that shows the conditions belong together.
     const row = page.locator(".condition-tools").last();
@@ -284,7 +288,7 @@ for (const [locale, words] of Object.entries({
       { times: 1 },
     );
     await ask(page, words.change);
-    const alert = page.getByRole("alert");
+    const alert = page.locator(".state-notice");
     await expect(alert).toContainText(words.failed);
     // The search in force stays.
     await expect(

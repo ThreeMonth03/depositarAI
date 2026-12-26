@@ -6,7 +6,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
-from depositarai.api.shared.admission import ScoreSession
+from depositarai.api.shared.admission import Busy, ScoreSession
 from depositarai.extension import MAX_REPLY_CHARS, List, Table, Text
 
 if TYPE_CHECKING:
@@ -16,7 +16,7 @@ from .wire.agent_settings import AgentTitle
 from .wire.condition_edits import ConditionEditRequest
 from .wire.turn_plan import CommittedPlan
 from .wire.turn_replies import AgentAnswer, TurnResponse
-from .wire.types import TurnRequest
+from .wire.types import InterfaceLocale, TurnRequest
 
 Request = TurnRequest | ConditionEditRequest
 
@@ -54,6 +54,8 @@ class TurnContext(Generic[_Request]):
     stage: str = "scope"
     # The cards that "Load more" leaves in their places.
     shown_ids: Sequence[str] = ()
+    crowded: bool = False
+    scope_started: bool = False
     # Who judged the message and how, for the event log.
     verdicts: dict[str, str] = field(default_factory=dict)
     let_through: bool | None = None
@@ -61,10 +63,17 @@ class TurnContext(Generic[_Request]):
     # A failed search still reports the plan.
     plan: CommittedPlan | None = None
     latest_first: bool = False
+    # Keep the page language even when a step replaces the message.
+    locale: InterfaceLocale | None = field(init=False)
+
+    def __post_init__(self):
+        self.locale = self._request.locale
 
     @property
     def private(self) -> bool:
         """Keep the words private until the answer model clears them."""
+        if self.crowded:
+            return True
         if isinstance(self.request, ConditionEditRequest):
             return False
         if self.request.scope_override:
@@ -80,10 +89,14 @@ class TurnContext(Generic[_Request]):
 
     @property
     def request(self) -> _Request:
+        """Return the incoming request until ReadMessage adopts its input."""
         return self._request
 
     def use_message(self: "TurnContext[TurnRequest]", request: TurnRequest):
         """Use the message that reached ReadMessage from here on."""
+        # A rewrite changes the message, never the language of the page.
+        if request.locale != self.locale:
+            request = request.model_copy(update={"locale": self.locale})
         self._request = request
 
     @property
@@ -100,6 +113,12 @@ class TurnContext(Generic[_Request]):
     ):
         """Call the backend and time the call under its operation."""
         self.stage = operation
+        if self.crowded:
+            # A site piece using the turn's services cannot spend a second
+            # call or use the answer model outside the turn queue.
+            if operation != "scope" or self.scope_started:
+                raise Busy()
+            self.scope_started = True
         started = time.monotonic()
         try:
             return await self.backend.call(operation, payload, timeout)
@@ -116,7 +135,7 @@ class TurnContext(Generic[_Request]):
         en: str,
         displays: Sequence[Text | Table | List] = (),
     ) -> TurnResponse:
-        """Reply without a search, preserving the visitor's current search.
+        """Show an agent reply in the transcript and keep the current search.
 
         Use a lowercase agent name, a title in each language (1–60
         characters) and text of 1–2,000 characters. Invalid arguments
@@ -165,7 +184,11 @@ class TurnContext(Generic[_Request]):
         message: str,
         **fields: Any,
     ) -> TurnResponse:
-        """Build a reply that keeps the committed state by default."""
+        """Build a reply that keeps the committed state by default.
+
+        For a line beside agent replies use followup_notice. Use notices
+        for details under About these results. See TurnResponse for fields.
+        """
         self.timing["total"] = _elapsed_ms(self.started)
         before = self.request.state
         fields = {"state": before, "plan": self.plan, **fields}

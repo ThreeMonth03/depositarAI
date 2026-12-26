@@ -91,6 +91,44 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     assert sent[1]["shown"] == {"1": "Otter sightings"}
 
 
+@pytest.mark.parametrize("production", [False, True])
+def test_replay_offers_counts_only_for_first_questions(production):
+    planner = FakePlanner(
+        ("ok", json.dumps({"kind": "count", "topic": None, "roles": {}})),
+        ("ok", json.dumps(REPLIES[1])),
+    )
+    for turn in ({"query": "How many datasets?"}, TURNS[1]):
+        result = turn_roles.replay(
+            planner,
+            turn_roles.RecordedTurn.model_validate(turn),
+            production=production,
+        )
+        _, schema = planner.requests[-1]
+        first = schema.get("anyOf", [schema])[0]
+        kinds = first["properties"]["kind"]["enum"]
+        assert ("count" in kinds) == ("state" not in turn)
+        assert result["kind"] == ("count" if "state" not in turn else "refine")
+
+
+def test_publisher_replay_uses_only_the_labels_of_this_turn(tmp_path):
+    query = "tides published by Bay Lab"
+    catalog = {"publisher": ["Bay Lab", "Bay Lab East", "Private label"]}
+    reply = {"kind": "new_search", "topic": "tides", "roles": {"1": "include"}}
+    planner = FakePlanner(*[("ok", json.dumps(reply))] * 2)
+    first, second = run(
+        tmp_path,
+        [{"query": query, "catalog": catalog}, {"query": query}],
+        planner,
+    )
+    assert first["state"]["publisher"]["include"] == ["Bay Lab"]
+    assert first["mentions"]["1"]["placed"] == "state"
+    assert "publisher" not in second["state"]
+    assert second["mentions"]["1"]["placed"] == "notice"
+    sent = planner.requests[0][0]
+    assert sent["conditions"]["1"]["phrase"] == "published by Bay Lab"
+    assert "Private label" not in json.dumps(planner.requests)
+
+
 def test_order_comes_from_the_raw_reply_including_roles(tmp_path, capsys):
     reply = {
         "topic": "水獺",

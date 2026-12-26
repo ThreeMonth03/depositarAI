@@ -112,7 +112,14 @@
             },
             "kind": {
               "type": "string",
-              "enum": ["clarify", "new_search", "unsafe"]
+              "enum": [
+                "clarify",
+                "new_search",
+                "unsafe",
+                "count",
+                "top_publisher",
+                "years"
+              ]
             },
             "roles": {
               "type": "object",
@@ -128,7 +135,7 @@
           }
         },
         "prompt_sha256":
-          "2a1169fd6b9158dbe7f69553e5a60097f583c4f375635465f83d2b3a65660810",
+          "788302ebdbf491d273eeb1afd97378aebc86b929ca80fb7ce2a717f07d5685a8",
         "reply": {
           "topic": "台中港",
           "kind": "new_search",

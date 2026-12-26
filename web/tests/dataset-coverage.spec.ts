@@ -202,6 +202,45 @@ test("a period the title names is marked as coming from the title", async ({
   ]);
 });
 
+test("a file year stays unconfirmed beside the stated period", async ({
+  page,
+}) => {
+  const card = datasetCard(
+    "stations-1",
+    "測站",
+    { start: "2019", end: "2025", status: "complete" },
+    ["CSV"],
+    "unknown",
+  );
+  const turn = (year: string, result: Card): Turn => ({
+    state: { topic: "測站", time: { start: year, end: year }, formats: null },
+    search: {
+      applied_conditions: overlap(year, year, []),
+      cards: [result],
+    },
+  });
+  await mockTurns(page, {
+    找2026年測站: turn("2026", {
+      ...card,
+      condition_parts: { time: "unknown" },
+      presentation: { filename_years: [2026] },
+    }),
+    改查2024年: turn("2024", {
+      ...card,
+      condition_status: "match",
+      condition_parts: { time: "match" },
+    }),
+  });
+  await page.goto("/");
+  await ask(page, "找2026年測站");
+  const info = page.locator(".results").last().getByLabel("資料集資訊");
+  await expect(info).toContainText("2019～2025 年");
+  await expect(info).toContainText("檔名提到 2026 年（待確認）");
+  await ask(page, "改查2024年");
+  await expect(info).toContainText("2019～2025 年");
+  await expect(info).not.toContainText("2026");
+});
+
 test("changing the requested year never rewrites the dataset coverage", async ({
   page,
 }) => {

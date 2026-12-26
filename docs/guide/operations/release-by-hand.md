@@ -87,7 +87,8 @@ Then [finish as after a repair](recovery.md#when-you-are-done).
 
 ## Go back by hand
 
-Do this only if the release command itself doesn't work. Helm keeps the last ten revisions, and each
+Use this when the release command fails or the previous chart needs its own
+settings. Choose the revision of that chart, with its original values. Helm keeps the last ten revisions, and each
 way back counts as one too. If [`install`](install.md) had to remove the programs, for example after
 a certificate had ended, Helm knows only the revisions since then.
 
@@ -121,7 +122,7 @@ a certificate had ended, Helm knows only the revisions since then.
     Then release the older commit, or [repair the
     refresh](recovery.md#finish-an-interrupted-refresh) first.
 
-3. **Put the search API back,** if the slot isn't `seed`. Helm doesn't know this Deployment, because
+3. **Put the search API back,** if the slot is neither `first` nor `seed`. Helm doesn't know this Deployment, because
     the refresh made it. Write down the two UIDs, and look for the revision with `GOOD_API_IMAGE`.
     If there is more than one, take the one whose commit is `GOOD_COMMIT`:
 
@@ -157,7 +158,7 @@ a certificate had ended, Helm knows only the revisions since then.
     `GOOD_COMMIT` as `sourceRevision`.
 
 5. **Check the search API.** Wait with `kubectl rollout status` for `conversation-api-$ACTIVE_SLOT`,
-   or for `conversation-api` if the slot is `seed`. It must run `GOOD_API_IMAGE`, and
+   or for `conversation-api` if the slot is `first` or `seed`. It must run `GOOD_API_IMAGE`, and
    `readyReplicas` must be as large as `spec.replicas`. The two UIDs must be the same as before.
    Then [compare the whole selector and the labels of the Pods](recovery.md#see-what-is-running)
    with what you saved while you prepared.

@@ -54,11 +54,11 @@ function turnText(
   source: SearchMessage,
   earlier: SearchMessage | undefined,
   m: ReturnType<typeof useMessages>,
-  sections?: ResultSections,
+  view?: ResultView,
 ) {
   const topic = topicOf(earlier);
   if (topic) return m.earlierSearchQuestion(topic);
-  if (sections) return sections.emptyMessage;
+  if (view) return view.sections.emptyMessage;
   if (source.result) return renderNotice(source.result.message, m.notices);
   return localize(source.localizedText ?? source.text, m);
 }
@@ -66,13 +66,18 @@ function turnText(
 function TurnHeading({
   source,
   current,
+  summaryHref,
 }: {
   source: SearchMessage;
   current: boolean;
+  summaryHref?: string;
 }) {
   const m = useMessages();
   const state = (source.savedSearch ?? source.result)?.state;
-  const detail = state ? describeSearch(state, m.listSeparator) : "";
+  // The live count already names the added, removed and retained filters.
+  const detail = source.result?.changes
+    ? state?.topic
+    : state && describeSearch(state, m.listSeparator);
   const heading = useRef<HTMLHeadingElement>(null);
   // Scroll to the answer before the browser paints it, so that nothing jumps.
   useLayoutEffect(() => {
@@ -80,10 +85,13 @@ function TurnHeading({
       heading.current?.focus();
   }, [current]);
   return (
-    <h2 className="message-label turn-heading" tabIndex={-1} ref={heading}>
-      {headingLabel(source, m)}
-      {detail && <span className="sr-only">{m.headingDetail(detail)}</span>}
-    </h2>
+    <div className="turn-header">
+      <h2 className="message-label turn-heading" tabIndex={-1} ref={heading}>
+        {headingLabel(source, m)}
+        {detail && <span className="sr-only">{m.headingDetail(detail)}</span>}
+      </h2>
+      {summaryHref && <a href={summaryHref}>{m.goToOverview}</a>}
+    </div>
   );
 }
 
@@ -114,15 +122,31 @@ function announcementFor(
   if (result?.status === "clarification_required")
     return m.turnConditionsUnapplied(renderNotice(result.message, m.notices));
   if (inDistress(result)) return helpText(m);
+  if (result?.catalog_count) return renderNotice(result.message, m.notices);
   return result?.quotes ? m.turnQuotes(result.quotes.length) : m.turnNewReply;
 }
 
-function announce({ latest, results }: TranscriptProps["turns"], m: Messages) {
+function expansionLabel(source: SearchMessage, m: Messages) {
+  return source.expandedResults === "added"
+    ? m.moreResultsLoaded
+    : m.resultsUpdated;
+}
+
+function announce(
+  { announcing: latest, results }: TranscriptProps["turns"],
+  m: Messages,
+) {
   if (latest?.role !== "assistant") return "";
-  const text = announcementFor(latest, m, results.get(latest.id));
+  const view = results.get(latest.id);
+  const text = announcementFor(latest, m, view);
   // The new list can have the same number of strong matches.
-  if (latest.expandedResults)
-    return `${m.sentenceEnd(m.moreResultsLoaded)} ${text}`;
+  if (latest.expandedResults) {
+    const more = view?.sections.moreCount;
+    const disclosure = more ? m.sentenceEnd(m.showPossibleMatches(more)) : "";
+    return [m.sentenceEnd(expansionLabel(latest, m)), text, disclosure]
+      .filter(Boolean)
+      .join(" ");
+  }
   if (!latest.result) return text;
   return `${text} ${conditionChanges(latest.result)}`.trim();
 }
@@ -205,13 +229,21 @@ function ReplyActions({
 function TurnLabel({
   source,
   current,
+  view,
 }: {
   source: SearchMessage;
   current: boolean;
+  view?: ResultView;
 }) {
   const m = useMessages();
   if (source.role === "assistant")
-    return <TurnHeading current={current} source={source} />;
+    return (
+      <TurnHeading
+        source={source}
+        current={current}
+        summaryHref={view?.summaryLink?.href}
+      />
+    );
   return source.text ? (
     <div className="message-label">{m.yourSearch}</div>
   ) : null;
@@ -219,7 +251,7 @@ function TurnLabel({
 
 function TurnBody({
   source,
-  sections,
+  view,
   current,
   earlier,
   restore,
@@ -230,7 +262,7 @@ function TurnBody({
   editConditions,
 }: {
   source: SearchMessage;
-  sections?: ResultSections;
+  view?: ResultView;
   current: boolean;
   earlier?: SearchMessage;
   restore: boolean;
@@ -241,13 +273,13 @@ function TurnBody({
   editConditions: SubmitEdit;
 }) {
   const m = useMessages();
-  const text = turnText(source, earlier, m, sections);
+  const text = turnText(source, earlier, m, view);
   return (
     <>
       {source.expandedResults && (
-        <p className="transcript-action">{m.moreResultsLoaded}</p>
+        <p className="transcript-action">{expansionLabel(source, m)}</p>
       )}
-      <TurnLabel source={source} current={current} />
+      <TurnLabel source={source} current={current} view={view} />
       {showHelpNote && <HelpNote />}
       {text && <p className="message-text">{text}</p>}
       {restore && earlier && (
@@ -276,6 +308,7 @@ function TurnBody({
 }
 
 type TranscriptProps = Actions & {
+  operatorEmail?: string;
   turns: ReturnType<typeof selectTurns>;
   setOpenResults: Dispatch<SetStateAction<Set<string>>>;
   versions: number[];
@@ -291,6 +324,7 @@ type TranscriptProps = Actions & {
 };
 
 export function Transcript({
+  operatorEmail,
   turns,
   setOpenResults,
   versions,
@@ -331,6 +365,7 @@ export function Transcript({
     const state = conditionTurn?.result?.state;
     return (
       <Results
+        operatorEmail={operatorEmail}
         view={view}
         report={source.reportInteraction}
         exportSnapshot={source.exportSnapshot ?? null}
@@ -365,6 +400,7 @@ export function Transcript({
   function resultsFor(source: SearchMessage) {
     const view = results.get(source.id);
     if (view?.current) return currentResults(source, view);
+    if (source.result?.catalog_count) return null;
     if (!view && !source.savedSearch) return <AnswerFeedback />;
     const available = goesBack(source);
     if (!available && view?.replaced) return <AnswerFeedback />;
@@ -389,6 +425,7 @@ export function Transcript({
       >
         {view && !view.replaced && (
           <Results
+            operatorEmail={operatorEmail}
             view={view}
             report={source.reportInteraction}
             anchor={source.id}
@@ -415,7 +452,7 @@ export function Transcript({
     const needsInput = source.result?.status === "clarification_required";
     const extra = needsInput ? " state-notice clarification" : "";
     const copyLink = copyControls(source, turns, helpReply);
-    const sections = results.get(source.id)?.sections;
+    const view = results.get(source.id);
     return (
       <Fragment key={source.id}>
         <div
@@ -424,7 +461,7 @@ export function Transcript({
         >
           <TurnBody
             source={source}
-            sections={sections}
+            view={view}
             current={current}
             copyLink={copyLink}
             earlier={earlier}

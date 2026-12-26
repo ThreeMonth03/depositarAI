@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
+from html import escape
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -130,8 +131,30 @@ def _english(filters: dict[str, str], page: Mapping[str, Any]):
     )
 
 
+def search_description(page: Mapping[str, Any]):
+    """Describe the search box, keeping the question in the browser."""
+    # OpenSearch 1.1 limits ShortName to 16 characters. Keep the full name
+    # in LongName. The visitor's words belong only in the fragment.
+    title = page["title"]
+    short = escape(title[:16].rstrip())
+    name = escape(title)
+    language = escape(page.get("language", "zh-TW"))
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+  <ShortName>{short}</ShortName>
+  <LongName>{name}</LongName>
+  <Description>{name}</Description>
+  <Language>{language}</Language>
+  <InputEncoding>UTF-8</InputEncoding>
+  <Url type="text/html"
+       template="https://depositarai.test/#q={{searchTerms}}"/>
+</OpenSearchDescription>
+"""
+
+
 def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
     """Apply the same substitutions at both website listeners."""
+    gateway["opensearch.xml"] = search_description(page)
     if page == {
         "title": BUILT_IN.title,
         "name": BUILT_IN.name,
@@ -438,6 +461,7 @@ def render_policy_routes(
     route("public-trace-policy", "/trace-policy.json", ["GET"], api=True)
     route("public-assets", "/assets/*", ["GET", "HEAD"], versioned_assets=True)
     route("public-favicon", "/favicon.ico", ["GET", "HEAD"])
+    route("public-opensearch", "/opensearch.xml", ["GET", "HEAD"])
     route("public-robots", "/robots.txt", ["GET", "HEAD"])
     route("public-security", "/.well-known/security.txt", ["GET", "HEAD"])
     route("public-social-preview", "/social-preview.png", ["GET", "HEAD"])
@@ -445,6 +469,11 @@ def render_policy_routes(
     route(
         "public-catalog-guide",
         "/skills/ckan-catalog/SKILL.md",
+        ["GET", "HEAD"],
+    )
+    route(
+        "public-catalog-program",
+        "/skills/ckan-catalog/catalog.py",
         ["GET", "HEAD"],
     )
     route("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"])
@@ -510,7 +539,7 @@ map $uri $audit_route {
     /api/session session;
     /api/access session;
     /healthz health;
-    ~^/(?:$|assets/|favicon\.ico$|robots\.txt$) static;
+    ~^/(?:$|assets/|favicon\.ico$|robots\.txt$|opensearch\.xml$) static;
 }
 map $upstream_status $audit_tls_rejection {
     "" 1;

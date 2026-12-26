@@ -56,7 +56,7 @@ and [replies.yaml](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/o
 | `tools` | A name for each tool, and its class. `seconds` changes how long it may take, and `services` names [the services](#other-services) that it uses. |
 | `title` | The name of the agent on the Chinese and on the English page |
 | `when` | Tells the model which messages the agent gets. Write what the visitor wants, and be exact. |
-| `prompt` | Tells the model of the agent what to do. The site adds how to use the tools, and that the answer is in the language of the message. |
+| `prompt` | Tells the model of the agent what to do. The site adds how to use the tools, and that the answer is in the language of the page. A request that doesn't name the language of the page gets the language of the message. |
 | `tools` of an agent | The names of the tools that it may use, or `[]`. `catalog_search` searches your catalog and needs no entry under the first `tools`. |
 | `steps` | How often the agent may use a tool for one message: 1 to 8, or 4 without this key |
 | `class` of an agent | A subclass of `Agent` that checks each answer of the model, or writes it itself |
@@ -138,6 +138,11 @@ agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
 | `agents tool extensions.yaml convert '{"length": 3, "unit": "foot"}'` | Uses one tool. Shows what the model reads, and after `page:` what a visitor sees. |
 | `agents ask extensions.yaml "3 feet in metres?"` | Answers a message with your model service |
 | `agents choose extensions.yaml messages.yaml` | Counts how often the model chooses the right agent. `messages.yaml` has a list of messages for each agent, and one for `search`. |
+
+Look at the rows `message` and `summary` first. They name the steps that run, in this order, and the
+file that each comes from. A line such as `Missing from message: count` names a step of ours that
+your list leaves out. If a class can't start, the terminal shows its file, its name and the error.
+The log of the site has only the name and the kind of the error.
 
 Before you use `chooser: model`, and before you add an agent, count with at least 20 messages of each
 kind. An agent that takes searches away does more harm than one that misses a message.

@@ -150,9 +150,15 @@ def generic_institution(text: str, start: int) -> bool:
 def is_proper_name(text: str, span: tuple[int, int]) -> bool:
     """Check for a cultivar, vessel or other name around a place span."""
     start, end = span
-    if _LITERAL_NAME_PREFIX.search(text, 0, start) or (
-        _ENGLISH_INSTITUTION.match(text, end)
-    ):
+    return bool(
+        _LITERAL_NAME_PREFIX.search(text, 0, start)
+        or has_name_suffix(text, end)
+    )
+
+
+def has_name_suffix(text: str, end: int) -> bool:
+    """A name can continue beyond a place, as in a university's name."""
+    if _ENGLISH_INSTITUTION.match(text, end):
         return True
     if _GENERIC_MODIFIER.match(text, end) or generic_institution(text, end):
         return False

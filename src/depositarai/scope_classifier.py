@@ -464,11 +464,9 @@ class OllamaScopeClassifier:
         if matches != [self.model_digest]:
             raise OllamaAdapterError("model_digest_mismatch")
 
-    def _complete(
-        self,
-        messages: Sequence[Mapping[str, str]],
-        schema: Mapping[str, Any],
-    ) -> str:
+    @classmethod
+    def check_prompt(cls, messages: Sequence[Mapping[str, str]]):
+        """Check the content budget before reserving a model call."""
         prompt_bytes = sum(
             len(message["content"].encode("utf-8", "strict"))
             for message in messages
@@ -485,13 +483,21 @@ class OllamaScopeClassifier:
         if (
             prompt_bytes
             + CHAT_TEMPLATE_OVERHEAD_TOKEN_BOUND
-            + self.num_predict
+            + cls.num_predict
             + CONTEXT_RESERVE_TOKENS
-            > self.num_ctx
+            > cls.num_ctx
         ):
             raise OllamaInputError(
                 "model prompt exceeds its conservative token budget"
             )
+
+    def complete(
+        self,
+        messages: Sequence[Mapping[str, str]],
+        schema: Mapping[str, Any],
+    ) -> str:
+        """Ask the pinned scope model once, with its normal token limits."""
+        self.check_prompt(messages)
         payload = {
             "model": self.model,
             "messages": [dict(message) for message in messages],
@@ -632,7 +638,7 @@ class OllamaScopeClassifier:
         public_keys: Sequence[PublicKey] = (),
     ) -> ScopeVerdict:
         schema = scope_schema(public_keys)
-        content = self._complete(
+        content = self.complete(
             scope_messages(
                 query, reconsider=reconsider, public_keys=public_keys
             ),
@@ -695,7 +701,7 @@ class OllamaScopeClassifier:
         ]
         try:
             roles = _numeric_roles(
-                self._complete(messages, schema), len(values)
+                self.complete(messages, schema), len(values)
             )
         except (OllamaAdapterError, OllamaInputError):
             return set()

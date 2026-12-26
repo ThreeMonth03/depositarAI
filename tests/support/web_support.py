@@ -61,6 +61,9 @@ class FakeUpstream:
     async def eligible(self, _dataset_ids):
         return True
 
+    async def catalog_snapshot(self):
+        """Name no catalog, so that no count can be recovered."""
+
     async def turn(
         self,
         payload,

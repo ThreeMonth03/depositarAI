@@ -60,6 +60,9 @@ class SavedReply(StrictModel):
     revision: str
     result: dict[str, object]
     context_used: dict[str, str]
+    count_snapshot: tuple[str, str] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     catalog_record_id: DatasetId | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

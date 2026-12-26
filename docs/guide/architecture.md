@@ -16,10 +16,10 @@ Suppose that somebody writes:
    of them takes it for a search, it goes on. In the next step, the answer model reads it more
    closely and can still find that it isn't one. Then the site asks for a description of the data.
    A smaller site leaves this check to one model.
-2. **It takes the sentence apart.** A program finds the parts that can be a filter: "2024",
-   "Taipei City" and "CSV". A large language model, the answer model, then says what each part
-   is for, and what the topic is. Here, the year and the format are required, and data from
-   Taipei should come first.
+2. **It takes the sentence apart.** A program finds the parts that can be a filter: years, places,
+   formats, and names of publishers in the catalog. Here these are "2024", "Taipei City" and "CSV".
+   A large language model, the answer model, then says what each part is for, and what the topic
+   is. Here, the year and the format are required, and data from Taipei should come first.
 3. **It translates the topic.** Many datasets are described only in Chinese or only in
    English. So the site looks for "river water quality" and also for its Chinese name.
 4. **It searches in two ways.** One search looks for the same words. The other compares the
@@ -36,25 +36,38 @@ Suppose that somebody writes:
 
 A follow-up such as "change the year to 2022" goes the same way, but changes only one filter.
 
+In a new search, you can also ask for a number, for example "How many datasets have a CSV file?" The
+program counts in the whole catalog and gives two numbers, one for datasets that match and one for
+those where it can't tell. If the question has a topic such as water, it counts the datasets that have
+the word in their title or description. You can also ask which publisher has the most datasets, or
+which years they cover. The answer to such a question is only text, without a list or a summary.
+
 There are two exceptions:
 
 - **Many people ask at once.** The site answers one question at a time, and three can wait. If
-  there is no room or you wait 30 seconds, the site can do a plain search for your first question
-  without filters or a summary. If you already have a search, the page keeps your results and
-  filters and tries again up to three times. If the site is still busy, you can retry yourself.
+  the line is full or you wait 30 seconds, the subject model checks your first question alone.
+  If the question is fine, you get a plain search for your own words, without filters or a
+  summary. A count question gets a list here, too. Otherwise you see the usual explanation or
+  help. For a follow-up, the page keeps your results and filters, and tries again up to three
+  times. A site without a separate subject model does the same.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
   text with telephone numbers for help, which no model has written.
 
 ## How the summary is made
 
-The page shows the list first and then asks for the summary. If the site is busy,
-you may have to ask for the summary again.
+The page shows the list first and usually asks for the summary automatically. The operator
+can make it wait until you press **Generate AI summary**. If the site is busy, you may have
+to ask again.
 
 The answer model gets up to five datasets that fit well, at most two from the same publisher. It
 chooses up to three of them and describes each in a few words. The program adds the title, the
 years and the formats from the catalog, so these always agree with the list. It also checks the
-description, and removes it if it contains a link, contact details, or a number, format or name
-that isn't in the catalog.
+description. It drops it for links or contact details and may cut it short at an unsupported
+number, format or name.
+
+On depositar, if only your question names Chiayi, the site drops an explanation that puts the
+data there. It checks Taiwanese place names and keeps the title, years and formats. A town
+or the county shown on the card can support a county name.
 
 But the program can't check whether the description is right. So each sentence has a number that
 leads to its dataset. Look there before you rely on it.

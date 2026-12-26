@@ -34,6 +34,7 @@ from depositarai.api.conversation.agents.answer import (
     NoAnswerError,
     choose_agent,
 )
+from depositarai.api.conversation.agents.classes import operator_diagnostics
 from depositarai.api.conversation.agents.load import Extensions, load
 from depositarai.api.conversation.agents.use_tool import use_tool
 from depositarai.api.conversation.agents.yaml_settings import Loader, read_yaml
@@ -134,7 +135,18 @@ def _turn(message: str, models: Models | None = None):
     )
 
 
-def check(settings: ExtensionSettings, extensions: Extensions):
+def check(file: Path, settings: ExtensionSettings, extensions: Extensions):
+    print(f"Settings: {file.name}")
+    for name, steps in (
+        ("message", extensions.steps),
+        ("summary", extensions.summary),
+    ):
+        source = (
+            "flow.yaml" if name in extensions.flow_overrides else "built-in"
+        )
+        print(f"{name} ({source}): {', '.join(steps)}")
+    for line in extensions.missing_rows():
+        print(line)
     for name, tool in extensions.tools.items():
         fields = ", ".join(tool.form["properties"])
         print(f"tool {name}: {tool.code.purpose}")
@@ -149,8 +161,10 @@ def check(settings: ExtensionSettings, extensions: Extensions):
     for name, service in settings.services.items():
         runs = "you" if service.provider == OWN else service.provider
         print(f"service {name}: {service.address}, run by {runs}")
-    print(f"For each message, the {extensions.chooser} chooses the agent.")
-    print("The settings are right.")
+    if extensions.agents:
+        print(f"For each message, the {extensions.chooser} chooses the agent.")
+    else:
+        print("No agents configured.")
     return 0
 
 
@@ -370,10 +384,13 @@ def _run(options: argparse.Namespace):
         )
     settings = checked_settings(read_yaml(options.file, dict))
     _move(settings.services, options.at)
-    extensions = with_invented_datasets(load(settings, options.file.parent))
+    with operator_diagnostics():
+        extensions = with_invented_datasets(
+            load(settings, options.file.parent)
+        )
     extensions = replace(extensions, explain=_explain)
     if options.command == "check":
-        return check(settings, extensions)
+        return check(options.file, settings, extensions)
     if options.command == "tool":
         return try_tool(extensions, options.name, options.input)
     if options.command == "ask":

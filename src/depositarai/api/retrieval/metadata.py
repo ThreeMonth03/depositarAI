@@ -27,6 +27,7 @@ from depositarai.catalog.search_terms import (
 from depositarai.conditions.predicates import (
     date_bounds,
     project,
+    queried_file_years,
     resource_formats,
 )
 from depositarai.serialization import canonical_json
@@ -49,6 +50,7 @@ MAX_SUMMARY_CHARS = 320
 # A sealed dataset can carry 256 resource rows.
 MAX_MISSING_LINKS = 256
 MAX_MISSING_NAME_CHARS = 80
+MAX_FILENAME_YEAR = 2099
 MAX_FILENAME_YEARS = 150
 MAX_MISSING_NAMES_CHARS = 1600
 MAX_TURN_PRESENTATION_BYTES = MAX_TOP_K * MAX_CARD_PRESENTATION_BYTES
@@ -195,7 +197,10 @@ def _valid_years(value: object):
     return (
         type(value) is list
         and 1 <= len(value) <= MAX_FILENAME_YEARS
-        and all(type(year) is int and 1950 <= year <= 2099 for year in value)
+        and all(
+            type(year) is int and 1950 <= year <= MAX_FILENAME_YEAR
+            for year in value
+        )
         and value == sorted(set(value))
     )
 
@@ -471,7 +476,7 @@ def _filename_years(names: list[str], modified: str | None):
         if period := title_coverage(" ".join(name.split()), modified):
             # A file name supplies only the years that it actually names.
             years.update(int(period[end][:4]) for end in ("start", "end"))
-    return sorted(year for year in years if year <= 2099)
+    return sorted(year for year in years if year <= MAX_FILENAME_YEAR)
 
 
 def _editions(
@@ -538,6 +543,18 @@ def _duplicate_key(
     return hashlib.sha256(canonical_json(identity)).hexdigest()
 
 
+def card_file_years(
+    projected: Mapping[str, Any], interval: tuple[int, int] | None
+):
+    if interval is None:
+        return []
+    return [
+        year
+        for year in queried_file_years(projected, interval)
+        if 1950 <= year <= MAX_FILENAME_YEAR
+    ]
+
+
 def card_presentation(
     document: Mapping[str, Any],
     metadata: Mapping[str, Any],
@@ -546,6 +563,7 @@ def card_presentation(
     topic: str = "",
     wanted_formats: set[str] | None = None,
     evidence: Sequence[Mapping[str, Any]] = (),
+    requested_years: Sequence[int] = (),
 ):
     """Project display evidence without changing published or ranked fields."""
     resources = metadata["resources"]
@@ -588,7 +606,9 @@ def card_presentation(
     fields = {
         **derived,
         "process_step": process,
-        "filename_years": years if coverage["status"] == "absent" else [],
+        "filename_years": (
+            years if coverage["status"] == "absent" else list(requested_years)
+        ),
         "missing_links": missing_links,
         "duplicate_key": _duplicate_key(
             document, metadata, coverage, urls, names, years
@@ -619,14 +639,16 @@ def coverage_status(start: Any, end: Any) -> str:
     return ("absent", "partial", "complete")[known]
 
 
-def card_coverage(document: Mapping[str, Any]) -> dict[str, Any]:
+def card_coverage(
+    document: Mapping[str, Any], *, projected: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Return the coverage a card shows for one dataset's condition metadata.
 
     It is the declared coverage or, when the condition check used it, the
     period the title names; ``source`` says which. It is never a
     publication or query date.
     """
-    source = project(document)["time_source"]
+    source = (projected or project(document))["time_source"]
     dates = document["title_coverage" if source == "title" else "temporal"]
     start, end = dates["start"], dates["end"]
     return {

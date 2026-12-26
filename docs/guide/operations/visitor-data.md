@@ -49,7 +49,7 @@ so that no sentence there becomes wrong because of a setting:
 | Whether there is an AI summary | `models.reranker.enabled` in the same values |
 | Whether visitors can download the catalog file | `inputs.catalogDownload` in the same values |
 | Whether there are a human check with its cookies, limits for each visitor and blocks | `publicEntry.enabled` in the same values |
-| Whether visitors can [share a search](#let-visitors-share-a-search) | `trace.enabled` in the same values |
+| Whether visitors can [share a search](#let-visitors-share-a-search) | `sharedSearches.enabled` in the same values |
 | Whether it counts countries | It does if `collectCountry` is on there, and also if `observability_access` is on. With addresses in the logs, the monitoring counts the countries from them. |
 
 If this ConfigMap is missing, the page says that it can't show the periods at the moment, or whether
@@ -93,9 +93,9 @@ python3 scripts/depositarai.py visitor-data --record "$SITE_NAMESPACE" |
   systemd-cat -t depositarai-visitor-data
 ```
 
-The journal deletes its old lines at some time. So copy these lines into your [site
-record](recovery.md#the-site-record) now and then. The command reads them from a file in the same
-way. A new setting changes only new logs: if you turn the questions in full off, the older lines
+The journal deletes its old lines at some time. So copy these lines into a file now and then, and
+[keep it elsewhere](recovery.md#what-to-keep-elsewhere). The command reads them from a file in the
+same way. A new setting changes only new logs: if you turn the questions in full off, the older lines
 still have them.
 
 ## See that it is deleted
@@ -220,9 +220,11 @@ the other one was about.
     The first command shows whether it is the right one, and the last list must not have it any more:
 
     ```sh
-    python3 scripts/depositarai.py search-traces inspect --root "$trace_root" --session "$record_id"
-    python3 scripts/depositarai.py search-traces delete --root "$trace_root" --session "$record_id"
-    python3 scripts/depositarai.py search-traces inspect --root "$trace_root"
+    python3 scripts/depositarai.py shared-searches inspect --root "$trace_root" \
+      --shared-search-id "$record_id"
+    python3 scripts/depositarai.py shared-searches delete --root "$trace_root" \
+      --shared-search-id "$record_id"
+    python3 scripts/depositarai.py shared-searches inspect --root "$trace_root"
     ```
 
 3. **Delete the log files on the host,** because the collector can read them again when it restarts.
@@ -414,17 +416,17 @@ what went wrong in it. [Shared searches](../reference/logs.md#shared-searches) s
 see, and how you read a record or [delete one](../reference/logs.md#read-a-record) when somebody
 asks for it.
 
-1. Make a folder on a local disk of the machine for `trace.hostPath`. It belongs to the group of the
+1. Make a folder on a local disk of the machine for `sharedSearches.hostPath`. It belongs to the group of the
    website server and has the mode 2770. In it, make the folder `records`, which belongs to the user
    of the website server and has the mode 0700. If the label of the node differs from its host name,
-   set `trace.nodeHostname` to the label.
+   set `sharedSearches.nodeHostname` to the label.
 2. Put `trace-allowance-key` with 64 hexadecimal digits into the Secret `site-notice`, but don't
    type it into a command. People who want something deleted write to `operator.email`.
 3. Install `depositarai-trace-expiry.service.example` and its timer from `deploy/systemd`, for the
    user of the website server. `--root` is the folder `records`.
 4. Test the timer: put a made-up record that has ended and one that hasn't into the folder, and
    start the service. **Go on only if** exactly the first one is gone. Then delete the other one.
-5. [Release](release.md#the-steps) with `trace.expiryReady=true` and `trace.enabled=true`. Share a
+5. [Release](release.md#the-steps) with `sharedSearches.deletionTimerVerified=true` and `sharedSearches.enabled=true`. Share a
    search yourself, and look for its file in the folder. It must have the mode 0600.
 
 If the log of the service says `trace_prune_skipped`, a folder has something in it that isn't from
@@ -450,7 +452,7 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
    such as `dump.rdb` or a copy from a move.
 3. **Monitoring.** [Install its
    chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
-   with `qa.retentionDays=1` and `access.retentionDays=1`, and make a test event. Two days later,
+   with `questionLogs.retentionDays=1` and `access.retentionDays=1`, and make a test event. Two days later,
    Loki must not find it any more, the log of its compactor must say that it deletes, and the counts
    in Prometheus must still be there. Then set the real times.
 4. **Shared searches,** if visitors may share them: the test in step 4 of [the section

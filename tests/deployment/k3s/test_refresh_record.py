@@ -1,6 +1,7 @@
 """Let root use the refresh record only with the rights of its owner."""
 
 import os
+import runpy
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,12 @@ from depositarai.operations.deployment.refresh import record as refresh_record
 ACCOUNT = SimpleNamespace(
     pw_name="refresh", pw_uid=1000, pw_gid=1000, pw_dir="/home/refresh"
 )
+
+
+def test_refresh_without_a_namespace_uses_the_old_site(monkeypatch):
+    monkeypatch.delenv("SITE_NAMESPACE", raising=False)
+    module = runpy.run_path(refresh_record.__file__)
+    assert module["NAMESPACE"] == "depositarai-shadow"
 
 
 @pytest.fixture

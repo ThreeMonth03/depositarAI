@@ -66,7 +66,7 @@ loki.process "qa" {
   }
 
   stage.match {
-    selector = "{job=~\"web|conversation-api\",event!~\"turn|overview|feedback|result_click\"}"
+    selector = "{job=~\"web|conversation-api\",event!~\"turn|turn_refused|overview|feedback|result_click\"}"
     action = "drop"
   }
 
@@ -544,14 +544,14 @@ loki.process "defense_metrics" {
   }
 
   stage.match {
-    selector = "{job=~\"web|conversation-api|web-nginx\",route=~\"turn|overview|session|static|other\",event=~\"rate_limit|quota|busy|request|upstream_503\"}"
+    selector = "{job=~\"web|conversation-api|web-nginx\",route=~\"turn|overview|session|static|other\",event=~\"rate_limit|quota|session_capacity|busy|request|upstream_503\"}"
 
     stage.template {
       source = "defense"
       template = `
         {{- if and (eq .job "web") (eq .event "request") (eq (int .status) 503) -}}unavailable
         {{- else if and (eq .job "web") (eq .event "busy") (eq (int .status) 429) -}}busy
-        {{- else if and (eq .job "web") (eq .event "quota") -}}bff_quota
+        {{- else if and (eq .job "web") (or (eq .event "quota") (eq .event "session_capacity")) -}}bff_quota
         {{- else if and (ne .job "web-nginx") (eq .event "rate_limit") (eq (int .status) 429) -}}
           fair_queue_rate{{ if regexMatch "^(visitor|network)$" .admission_scope }}_{{ .admission_scope }}{{ end -}}
         {{- else if and (eq .job "web-nginx") (eq .event "upstream_503") -}}upstream_503

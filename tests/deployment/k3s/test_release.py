@@ -27,7 +27,12 @@ from depositarai.operations.deployment.refresh.record import (
     candidate_spec,
     start_on,
 )
-from depositarai.operations.deployment.release import commands, units, verify
+from depositarai.operations.deployment.release import (
+    commands,
+    refresh_binding,
+    units,
+    verify,
+)
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.metadata_sync import storage
@@ -213,7 +218,8 @@ class FakeCommands:
         self.after_helm = MagicMock()
 
     def respond(self):
-        answer = self.answers.pop(0) if self.answers else VERSION
+        current = BASELINE if "api-restored" in self.order else VERSION
+        answer = self.answers.pop(0) if self.answers else current
         if isinstance(answer, Exception):
             raise answer
         response = MagicMock(status=answer if isinstance(answer, int) else 200)
@@ -927,7 +933,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
     def test_bootstrap_installs_missing_units_from_seed_binding(self):
         self.journal.unlink()
         with self.assertRaises(FileNotFoundError):
-            release._refresh_active(self.root)
+            refresh_binding.served_by_refresh(self.root)
         code, out, err, ctl = self.run_units()
         self.assertEqual(0, code, err)
         self.assert_systemctl(ctl)
@@ -1261,6 +1267,29 @@ class ReleaseTests(unittest.TestCase):
                     out.index(warning), out.index("release_revision=")
                 )
 
+    def test_first_catalog_warning_explains_the_limit_of_use_previous(self):
+        manifest = {
+            "builder": {
+                "source_sha256": recipe_source_identity(RECIPE_VERSION - 1)
+            }
+        }
+        for slot in ("seed", "first"):
+            active = {
+                "slot": slot,
+                "manifest": MANIFEST,
+                "bundle_path": "/example/bundle",
+            }
+            with (
+                patch.object(
+                    storage, "bundle_manifest", return_value=manifest
+                ),
+                redirect_stdout(StringIO()) as output,
+            ):
+                refresh_binding.warn_before_refresh(active)
+            self.assertIn("second changed night", output.getvalue())
+            self.assertIn("--use-previous", output.getvalue())
+            self.assertNotIn("approval", output.getvalue())
+
     def test_release_moves_binding_and_retry_keeps_the_same_file(self):
         fake, code, out, err = self.run_release("helm-first")
         self.assertEqual(0, code, err)
@@ -1514,7 +1543,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_a_lost_refresh_account_doesn_t_hide_the_release(self):
         for error in (KeyError("no such user ID"), PermissionError("root")):
-            lost = patch.object(release, "as_owner", side_effect=error)
+            lost = patch.object(refresh_binding, "as_owner", side_effect=error)
             with self.subTest(error=error):
                 try:
                     self.assert_reports_a_changed_site(
@@ -1980,7 +2009,55 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("routed HTTP 503", err)
         self.assertIn("routed_version_attempts=1", out)
         self.assertIn("routed_version_first_error=routed HTTP 503", out)
-        fake.responses[-1].read.assert_not_called()
+        fake.responses[1].read.assert_not_called()
+        self.assertEqual(3, len(fake.responses))
+
+    def test_rollback_checks_the_incumbent_contract_through_the_service(self):
+        old = {
+            **BASELINE,
+            "conversation_contract_version": (
+                verify.CONVERSATION_CONTRACT_VERSION - 1
+            ),
+        }
+        self.change = lambda fake: fake.answers.__setitem__(0, old)
+        fake, code, _, err = self.run_release("helm-first", answers=(503, old))
+        self.assertEqual(1, code)
+        self.assertEqual([], fake.answers)
+        self.assertIn("release_rollback=ok", err)
+
+    def test_rollback_cannot_confirm_a_missing_or_different_reply(self):
+        for answer in (503, {}, *({**BASELINE, k: None} for k in VERSION)):
+            with self.subTest(answer=answer):
+                fake, code, _, err = self.run_release(
+                    "helm-first", answers=(503, answer)
+                )
+                self.assertEqual(1, code)
+                self.assertIn("release_rollback=failed", err)
+                self.assertIn("rollback version check", err)
+                self.assertEqual([], fake.answers)
+
+    def test_rollback_without_a_baseline_is_unverified(self):
+        for baseline in (503, {"revision": BASELINE["revision"]}):
+            with self.subTest(baseline=baseline):
+                self.change = lambda fake: fake.answers.__setitem__(
+                    0, baseline
+                )
+                fake, code, _, err = self.run_release(
+                    "helm-first", answers=(503, BASELINE)
+                )
+                self.assertEqual(1, code)
+                self.assertEqual(8, fake.current["version"])
+                self.assertIn("release_rollback=failed", err)
+                self.assertIn("routed version baseline unavailable", err)
+
+    def test_rollback_stops_if_only_the_new_revision_answers(self):
+        fake, code, _, err = self.run_release(
+            "helm-first", answers=(503, *([VERSION] * 100))
+        )
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=failed", err)
+        self.assertIn("routed version budget", err)
+        self.assertEqual(8, fake.current["version"])
 
     def test_version_mismatch_rolls_back(self):
         for key in VERSION:
@@ -2284,7 +2361,9 @@ class ReleaseTests(unittest.TestCase):
                 fake, code, _, err = self.run_release(mode, slot="")
                 self.assertEqual(1, code)
                 self.assertEqual([], fake.mutations)
-                self.assertIn("non-seed Service selector requires a slot", err)
+                self.assertIn(
+                    "Service selector for a later copy requires a slot", err
+                )
 
     def test_helm_failure_before_revision_skips_api_patch_and_refuses_rollback(
         self,

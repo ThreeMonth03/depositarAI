@@ -233,7 +233,6 @@ export function sampleCards(count: number): Card[] {
               source: "remarks",
               text: "Includes station coordinates and dates.",
             },
-            filename_years: [2020, 2024],
             missing_links: ["observations-2024.csv", ""],
           }
         : undefined,
@@ -276,6 +275,7 @@ export async function reply(
   route: Route,
   result = results(),
   overrides: Partial<ConditionEditor> = {},
+  headers?: Record<string, string>,
 ) {
   const { version } = route.request().postDataJSON();
   const applied = result.search?.applied_conditions;
@@ -309,7 +309,7 @@ export async function reply(
       cards: (result.search?.cards ?? []).map(() => "a".repeat(32)),
     },
   };
-  await route.fulfill({ json: body });
+  await route.fulfill({ json: body, headers });
 }
 
 export function response(

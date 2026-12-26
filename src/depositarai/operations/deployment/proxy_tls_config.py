@@ -1,4 +1,4 @@
-"""Render the HTTPS proxy assets used at the office and product origin."""
+"""Render HTTPS proxy assets for the machine in front and the site host."""
 
 from __future__ import annotations
 

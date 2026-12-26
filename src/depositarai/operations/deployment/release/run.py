@@ -14,20 +14,19 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
-from depositarai.catalog.build.identity import RECIPE_VERSION
-from depositarai.catalog.policy import bundle_recipe_version
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh.record import (
     API,
+    FIRST_SLOTS,
     MAX_BYTES,
     SLOT,
-    STATE,
     as_owner,
     candidate_spec,
     read_record,
     served_catalog,
 )
+from depositarai.operations.deployment.release import refresh_binding
 from depositarai.operations.deployment.release import units as release_units
 from depositarai.operations.deployment.release.capacity import (
     evaluate_capacity,
@@ -63,9 +62,9 @@ from depositarai.operations.deployment.release.verify import (
     ENDPOINT_MARGIN,
     VERSION_SECONDS,
     RoutedVerification,
+    VersionPlan,
     _check_version,
 )
-from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
@@ -76,7 +75,7 @@ Deployments = Mapping[str, Mapping[str, Any]]
 CHART = "deploy/k3s/chart"
 # Reserve command overhead and time for Helm to settle.
 ROUTED_ROLLOUT_MARGIN = 35
-ROLLBACK_READBACK_SECONDS = 60
+ROLLBACK_READBACK_SECONDS = 60 + VERSION_SECONDS
 ROLLBACK_RESTORE_SECONDS = 30
 # Helm's wait, kill grace and two reads, then the annotation and API reserves.
 RESERVES = ROLLBACK_RESTORE_SECONDS + ROLLBACK_READBACK_SECONDS
@@ -161,7 +160,7 @@ def _grace(row: Mapping[str, Any]):
 
 
 def _standbys(live: Deployments, active: str | None):
-    """Name the running APIs of the other slots. The chart has the seed.
+    """Name the running APIs of the other slots. The chart has the first copy.
 
     Without an active slot, the release doesn't hold the lock of the refresh.
     """
@@ -170,7 +169,7 @@ def _standbys(live: Deployments, active: str | None):
         for name, row in live.items()
         if active
         and row["spec"]["selector"].get("matchLabels", {}).get(SLOT)
-        not in {None, "seed", active}
+        not in (None, *FIRST_SLOTS, active)
         and row["spec"].get("replicas", 1)
     ]
 
@@ -408,13 +407,23 @@ class Release(SlotSync, RoutedVerification):
         self,
         baseline: Mapping[str, Any],
         candidate: Mapping[str, Any],
-        version_plan: tuple[str, Mapping[str, Any], str | None],
+        version_plan: VersionPlan,
     ):
         row = self.inventory()[self.routed]
         self.check_routed_deployment(row)
         _check_spec(row, candidate)
-        peer = self.wait_endpoint(row, max(_grace(baseline), _grace(row)))
-        _check_version(peer, *version_plan)
+        grace = max(_grace(baseline), _grace(row))
+        peer = self.wait_endpoint(
+            row, time.monotonic() + grace + ENDPOINT_MARGIN
+        )
+        stale = (version_plan.incumbent or {}).get("revision")
+        _check_version(
+            peer,
+            version_plan.key,
+            version_plan.expected,
+            stale,
+            deadline=time.monotonic() + VERSION_SECONDS,
+        )
 
     def rollback_plan(
         self,
@@ -490,8 +499,9 @@ class Release(SlotSync, RoutedVerification):
     def verify_routed_rollback(
         self, before: Mapping[str, Any], deadline: float
     ):
-        self.rollout(self.routed, deadline - COMMAND_TIMEOUT_GRACE)
-        row = self.inventory(timeout=min(20, _remaining(deadline)))[
+        readback = deadline - VERSION_SECONDS
+        self.rollout(self.routed, readback - COMMAND_TIMEOUT_GRACE)
+        row = self.inventory(timeout=min(20, _remaining(readback)))[
             self.routed
         ]
         self.check_routed_deployment(row)
@@ -501,6 +511,21 @@ class Release(SlotSync, RoutedVerification):
             0 < wanted <= row["status"].get("readyReplicas", 0),
             "routed API rollback read-back",
         )
+        peer = self.wait_endpoint(row, readback)
+        plan = self.version_plan
+        try:
+            _check_version(
+                peer,
+                plan.key,
+                plan.incumbent,
+                plan.expected["revision"],
+                deadline=min(deadline, time.monotonic() + VERSION_SECONDS),
+                prefix="rollback_",
+            )
+        except ReleaseError as error:
+            raise ReleaseError(
+                f"rollback version check failed ({error})"
+            ) from error
 
     def restore_helm(self, previous: Mapping[str, Any], deadline: float):
         # The caller reserves annotation time after this deadline, so a Helm
@@ -577,14 +602,21 @@ class Release(SlotSync, RoutedVerification):
         except (KeyError, TypeError, ValueError):
             failures.append("Deployment annotations read-back")
         if self.routed:
-            try:
-                self.verify_routed_rollback(live[self.routed], deadline)
-            except (KeyError, TypeError, ValueError):
-                failures.append("routed API rollout or read-back")
+            self.check_restored_api(live[self.routed], deadline, failures)
         self.wait_annotation_rollouts(changed, deadline, failures)
         result = "failed (" + ", ".join(failures) + ")" if failures else "ok"
         print(f"release_rollback={result}", file=sys.stderr)
         return "failed" if failures else "succeeded"
+
+    def check_restored_api(
+        self, before: Mapping[str, Any], deadline: float, failures: list[str]
+    ):
+        try:
+            self.verify_routed_rollback(before, deadline)
+        except ReleaseError as error:
+            failures.append(str(error))
+        except (KeyError, TypeError, ValueError):
+            failures.append("routed API rollout or read-back")
 
     def preview(
         self, command: Sequence[str], workloads: Sequence[Mapping[str, Any]]
@@ -761,101 +793,6 @@ def _annotation_patch(row: Mapping[str, Any], desired: Mapping[str, str]):
     )
 
 
-def _active_record(record: Mapping[str, Any]):
-    slot = record["active"]["slot"]
-    _require(
-        "pending" not in record and re.fullmatch(r"seed|[0-9a-f]{16}", slot),
-        "refresh journal active slot",
-    )
-    return record["active"]
-
-
-def _refresh_active(
-    root: Path | str, *, seed: Mapping[str, Any] | None = None
-):
-    fd = private_io.open_directory(Path(root))
-    try:
-        record = read_record(fd)
-    except FileNotFoundError:
-        if seed is None:
-            raise
-        record = {"active": {**seed, "slot": "seed"}}
-    finally:
-        os.close(fd)
-    return _active_record(record)
-
-
-def _warn_before_refresh(active: Mapping[str, Any]):
-    """Read only the serving manifest, even when the seed is older."""
-    if "bundle_path" not in active:
-        return
-    manifest = storage.bundle_manifest(
-        active["bundle_path"],
-        active["manifest"],
-        ReleaseError("active catalog manifest changed"),
-    )
-    recipe = bundle_recipe_version(manifest["builder"]["source_sha256"])
-    if recipe != RECIPE_VERSION:
-        print(
-            "The catalog recipe changed. The first refresh reads all "
-            "metadata and may need new vectors. See "
-            "docs/guide/operations/update-the-site.md#after-the-first-refresh",
-            flush=True,
-        )
-
-
-def _binding_target(active: Mapping[str, Any]):
-    incumbent = os.environ.get("K3S_INCUMBENT_REVISION", "")
-    target = source_identity.require_clean_revision(Path.cwd())
-    _require(
-        target == os.environ.get("K3S_RELEASE_REVISION"),
-        "release checkout revision",
-    )
-    _require(
-        re.fullmatch(r"[0-9a-f]{40}", incumbent),
-        "missing incumbent refresh revision",
-    )
-    # If only the journal write failed, Helm already names the target.
-    _require(
-        incumbent == target or active.get("revision") in (incumbent, target),
-        "incumbent refresh binding revision",
-    )
-    return target
-
-
-def _move_refresh_binding(
-    root: Path, fd: int, active: Mapping[str, Any], target: str
-):
-    # Helm and the routed API are already verified. On any error keep the
-    # timer paused so a retry can finish publishing the binding. The account
-    # owns the record, so a damaged one must not hide that the site changed.
-    try:
-        with as_owner(root):
-            private_io.verify_directory(fd, root)
-            record = read_record(fd)
-            current = _active_record(record)
-            _require(
-                current == active,
-                "refresh binding changed during Helm upgrade",
-            )
-            if current["revision"] != target:
-                current["revision"] = target
-                private_io.write_json(
-                    fd, STATE, record, replace=True, max_bytes=MAX_BYTES
-                )
-    except (
-        OSError,
-        ValueError,
-        AttributeError,
-        LookupError,
-        TypeError,
-        RuntimeError,
-    ) as error:
-        raise ReleaseError(
-            "Helm upgraded but refresh binding update failed"
-        ) from error
-
-
 def _apply_release(
     name: str,
     namespace: str,
@@ -872,17 +809,17 @@ def _apply_release(
             fd = private_io.open_directory(root)
         try:
             with as_owner(root):
-                active = _active_record(read_record(fd))
-                _warn_before_refresh(active)
+                active = refresh_binding.active_record(read_record(fd))
+                refresh_binding.warn_before_refresh(active)
                 # The website can't start without the folder that it mounts.
                 download = refresh_export.offered(root).parent
                 download.mkdir(mode=0o700, exist_ok=True)
-            target = _binding_target(active)
+            target = refresh_binding.target_revision(active)
             transaction = Release(
                 name, namespace, active["slot"], active["manifest"], root
             )
             revision = transaction.apply(workloads, options)
-            _move_refresh_binding(root, fd, active, target)
+            refresh_binding.move_to(root, fd, active, target)
         finally:
             os.close(fd)
         fields["refresh_source_revision"] = target
@@ -940,7 +877,9 @@ def _release_refresh_units(*paths: str | Path):
     release_units.require_absolute_paths(binding)
     directory = release_units.user_unit_directory()
     revision = source_identity.require_clean_revision(checkout)
-    active = _refresh_active(binding["root"], seed=binding["seed"])
+    active = refresh_binding.served_by_refresh(
+        binding["root"], seed=binding["seed"]
+    )
     _require(active["revision"] == revision, "refresh binding revision")
     release_units.confirm_and_record_embedding_digest(binding, *comparison)
     status, next_elapse = release_units.install_units(directory, rendered)

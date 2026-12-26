@@ -242,6 +242,9 @@ class EngineUpstream:
         )
         self.number = 0
 
+    async def catalog_snapshot(self):
+        """Name no catalog, so that no count can be recovered."""
+
     async def turn(
         self,
         payload,

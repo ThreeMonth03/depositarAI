@@ -67,6 +67,10 @@
     }
   },
   "properties": {
+    "nameOverride": {
+      "x-owner": "command",
+      "enum": ["", "depositarai", "depositarai-shadow"]
+    },
     "prepared": {"x-owner": "install"},
     "logCleanupConfirmed": {},
     "rawQuestionEvents": {},
@@ -89,7 +93,7 @@
       "properties": {
         "namespace": {},
         "release": {},
-        "entrySettings": {"x-owner": "office"}
+        "entrySettings": {"x-owner": "frontMachine"}
       }
     },
     "placement": {
@@ -170,13 +174,13 @@
         "catalogTLS": {"x-owner": "install"},
         "queryBinding": {"x-owner": "install"},
         "queryCredentials": {"x-owner": "install"},
-        "eligibility": {"x-owner": "install"},
+        "withdrawals": {"x-owner": "install"},
         "notice": {"x-owner": "install"},
-        "sessionsSettings": {"x-owner": "office"},
+        "sessionsSettings": {"x-owner": "frontMachine"},
         "sessionsCredentials": {"x-owner": "install"},
-        "gatewaySettings": {"x-owner": "office"},
+        "gatewaySettings": {"x-owner": "frontMachine"},
         "gatewayTLS": {"x-owner": "install"},
-        "entrySettings": {"x-owner": "office"},
+        "entrySettings": {"x-owner": "frontMachine"},
         "entryCredentials": {"x-owner": "install"},
         "entryTLS": {"x-owner": "install"},
         "entryMode": {"x-owner": "install"},
@@ -255,7 +259,7 @@
         }
       }
     },
-    "eligibility": {
+    "withdrawals": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -263,12 +267,12 @@
         "metricsRelease": {}
       }
     },
-    "trace": {
+    "sharedSearches": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "enabled": {},
-        "expiryReady": {},
+        "deletionTimerVerified": {},
         "hostPath": {},
         "nodeHostname": {},
         "directory": {}
@@ -287,7 +291,7 @@
         "className": {"x-owner": "retired", "const": ""},
         "index": {},
         "sessions": {},
-        "quota": {}
+        "visitorCounters": {}
       }
     },
     "entry": {
@@ -303,7 +307,7 @@
             "enabled": {"type": "boolean"},
             "bindAddress": {},
             "bindPort": {},
-            "vmCIDR": {},
+            "frontMachineCIDR": {},
             "clientFingerprints": {},
             "settings": {"x-owner": "release"},
             "tls": {}
@@ -367,7 +371,7 @@
       "properties": {
         "conversation-api": {"x-owner": "release"},
         "filtered-embedding": {"x-owner": "release"},
-        "office-origin": {},
+        "frontMachineListener": {},
         "opensearch-search": {"x-owner": "release"},
         "public-edge": {"x-owner": "release"},
         "reranker": {"x-owner": "release"},
@@ -384,6 +388,7 @@
       "additionalProperties": false,
       "properties": {
         "slot": {"x-owner": "release"},
+        "firstSlot": {"x-owner": "release", "enum": ["", "first", "seed"]},
         "user": {"type": "string"},
         "enabled": {"type": "boolean"},
         "files": {

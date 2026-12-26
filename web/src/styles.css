@@ -134,6 +134,7 @@ summary {
 .pointer-navigation-focus:focus,
 h1[tabindex="-1"]:focus,
 .turn-heading:focus,
+.overview-title:focus,
 .page-card h2:focus {
   outline: none;
 }
@@ -490,6 +491,12 @@ h1[tabindex="-1"]:focus,
 
 .page-card p {
   margin: 0;
+}
+
+/* Give mixed prose a gap without changing the text someone copies. */
+.page-card p:lang(zh),
+.card-title span[lang]:lang(zh) {
+  text-autospace: normal;
 }
 
 .page-card p + :is(p, ul) {
@@ -883,6 +890,23 @@ h1[tabindex="-1"]:focus,
   font-weight: 650;
 }
 
+/* The row is as high as its link from the start, so nothing moves later. */
+.turn-header {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--space-6);
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+}
+
+/* A link beside other controls needs an area of 24 px (WCAG 2.5.8). */
+.turn-header a,
+.card-marks a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--space-6);
+}
+
 .turn-heading {
   width: fit-content;
   margin-block-start: 0;
@@ -1112,6 +1136,8 @@ h1[tabindex="-1"]:focus,
   font-size: var(--text-xl);
   line-height: 1.4;
   overflow-wrap: anywhere;
+  /* A short title can bring a word or a few characters down with the arrow. */
+  text-wrap: balance;
 }
 
 .result-card mark {
@@ -1289,7 +1315,7 @@ h1[tabindex="-1"]:focus,
 }
 
 .comparison-scroll {
-  --field-width: clamp(6.5rem, 22vw, 10rem);
+  --field-width: clamp(8rem, 22vw, 10rem);
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -1321,7 +1347,7 @@ h1[tabindex="-1"]:focus,
   inset-inline-start: 0;
   z-index: 1;
   width: var(--field-width);
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   border-inline-end: 1px solid var(--line);
   background: var(--surface);
 }
@@ -1771,6 +1797,7 @@ figure.resource-context,
 }
 
 .overview-title {
+  scroll-margin-block-start: var(--space-3);
   margin: 0;
   color: var(--accent);
   font-size: var(--text-base);
@@ -1827,7 +1854,7 @@ figure.resource-context,
   padding-block-start: var(--space-2);
 }
 
-.overview-footer > * {
+.overview-footer > :is(.answer-feedback, .overview-note) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -2485,9 +2512,12 @@ figure.resource-context,
   }
 
   .resource-contexts .resource-name a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
+    /* Let the name use the whole line. Only the last line needs the arrow. */
+    align-content: center;
+  }
+
+  .resource-name a [aria-hidden="true"] {
+    margin-inline-start: var(--space-1);
   }
 
   .condition-control .condition-remove {

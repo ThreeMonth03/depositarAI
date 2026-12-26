@@ -1,6 +1,7 @@
 """CPU-only simulation of API admission and model HTTP exchanges."""
 
 import asyncio
+import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -100,8 +101,15 @@ def check_release(monkeypatch, caplog, role, reply, hold):
         role, request, timeout=5, max_bytes=32000, deadline=CallDeadline(5)
     )
     assert result == reply
-    assert caplog.messages == (
-        [f"model_completion_unconfirmed role={role} hold_seconds={hold}"]
+    assert [json.loads(line) for line in caplog.messages] == (
+        [
+            {
+                "event": "model_completion_unconfirmed",
+                "request_id": None,
+                "role": role,
+                "hold_seconds": hold,
+            }
+        ]
         if hold
         else []
     )
@@ -608,9 +616,8 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
                 await self.runners.started("conversation_plan", "next")
                 self.runners.finish("conversation_plan", "next")
                 self.assertEqual({"done": True}, await following)
-        self.assertIn(
-            "model_completion_unconfirmed role=answer hold_seconds=0",
-            events.records[0].getMessage(),
+        self.assertEqual(
+            json.loads(events.records[0].getMessage())["hold_seconds"], 0
         )
 
     async def test_unconfirmed_exchange_holds_one_slot_until_expiry(self):
@@ -645,7 +652,6 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         await self.runners.started("conversation_translate", "waiting")
         self.runners.finish_all()
         await asyncio.gather(available, following)
-        self.assertIn(
-            "model_completion_unconfirmed role=answer hold_seconds=1",
-            events.records[0].getMessage(),
+        self.assertEqual(
+            json.loads(events.records[0].getMessage())["hold_seconds"], 1
         )

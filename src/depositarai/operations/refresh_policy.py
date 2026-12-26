@@ -28,6 +28,16 @@ _NEEDS_NEW_INDEX = {
     # Remove after 2027-03-31: reports from the previous release.
     "catalog_shadow_cache_miss_limit",
 }
+# Only fixed codes may pass from the scheduled result to the site command.
+PAUSE_REASONS = (
+    ACCEPTABLE
+    | _NEEDS_NEW_INDEX
+    | {
+        "catalog_rejected",
+        "refresh_recipe_changed",
+        "refresh_unconfirmed_missing",
+    }
+)
 _LOOK_UP = (
     "Look up the cause, repair it, and run the command again "
     f"(see {_WITHDRAW_PAGE}#if-it-cant-be-taken-out)"
@@ -79,6 +89,14 @@ def next_step(result: Mapping[str, Any]):
                 "Finish the interrupted refresh before trying again "
                 "(see docs/guide/operations/recovery.md"
                 "#finish-an-interrupted-refresh)"
+            )
+        }
+    if code == "refresh_recipe_changed":
+        return {
+            "next_step": (
+                "The previous catalog has an older or unknown recipe. "
+                "Check both catalogs with k3s-difference before you let "
+                f"the refresh delete it (see {_PAGE}#it-has-paused)."
             )
         }
     if code in ACCEPTABLE:

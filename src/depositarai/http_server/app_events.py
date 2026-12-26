@@ -93,7 +93,10 @@ def _spans(text: str):
 
 def redact(text: str) -> str:
     """Mask contact and Taiwanese ID patterns in the analysis copy."""
-    text = unicodedata.normalize("NFKC", text)
+    # A pasted address can contain invisible formatting between its letters.
+    text = unicodedata.normalize(
+        "NFKC", "".join(c for c in text if unicodedata.category(c) != "Cf")
+    )
     # Detect on one string. Keep the original dashes outside each match.
     scan = "".join(
         "-" if unicodedata.category(c) == "Pd" or c == "−" else c for c in text
@@ -175,9 +178,9 @@ class TurnEvent:
     question: str | None
     scope_override: bool = False
     # Set by a reply; without one, nobody has judged the question.
-    private: bool = True
+    log_without_question: bool = True
     # False once a reply shows a person in distress, whatever happens next.
-    recorded: bool = True
+    write_event: bool = True
     turn_version: int | None = None
     http_status: int | None = 500
     status: str = "error"
@@ -199,9 +202,9 @@ class TurnEvent:
 
     def returned(self, result: _TurnReply):
         self.status, self.reason = result.status, result.reason
-        self.private = result.log_without_question
+        self.log_without_question = result.log_without_question
         # Even without its words, a request ID leads to the other searches.
-        self.recorded = result.reason != "distress"
+        self.write_event = result.reason != "distress"
         for name, verdict in getattr(result, "_verdicts", {}).items():
             setattr(self, name, verdict)
         if result.plan is not None:
@@ -229,7 +232,7 @@ class TurnEvent:
             else "text",
             "question_analysis": (
                 None
-                if self.question is None or self.private
+                if self.question is None or self.log_without_question
                 else redact(self.question)
             ),
             "scope_override": self.scope_override,
@@ -243,7 +246,7 @@ class TurnEvent:
             "plan_reason": self.plan_reason,
             "applied_conditions": (
                 _analysis(conditions.model_dump(mode="json"))
-                if conditions is not None and not self.private
+                if conditions is not None and not self.log_without_question
                 else None
             ),
             "dataset_ids": self.dataset_ids,
@@ -256,7 +259,9 @@ class TurnEvent:
             "planner_retry_reason": self.planner_retry_reason,
         }
         if keep_raw:
-            value["question_raw"] = None if self.private else self.question
+            value["question_raw"] = (
+                None if self.log_without_question else self.question
+            )
         return value
 
     def scope_outcome(self):
@@ -268,6 +273,7 @@ class TurnEvent:
             )
         if self.status == "ok":
             if self.reason in {
+                "catalog_count",
                 "catalog_metadata",
                 "earlier_search",
                 "agent_answer",
@@ -278,6 +284,23 @@ class TurnEvent:
 
 
 OverviewOutcome = Literal["busy", "unavailable", "none", "shown", "cancelled"]
+
+
+@dataclass
+class RefusedTurn:
+    """No session or validated message exists at this point."""
+
+    request_id: str
+    http_status: int
+    reason: str
+
+    def fields(self, _keep_raw: bool):
+        return {
+            "event": "turn_refused",
+            "request_id": self.request_id,
+            "http_status": self.http_status,
+            "reason": self.reason,
+        }
 
 
 @dataclass
@@ -349,15 +372,15 @@ def observe_turn(
         event.status, event.http_status = "cancelled", None
         raise
     finally:
-        recorded = event.recorded and (
+        write_event = event.write_event and (
             not require_session or event.session_id is not None
         )
-        if recorded and require_session and event.http_status == 200:
+        if write_event and require_session and event.http_status == 200:
             mark_turn_signal(
                 event.question,
                 unsafe=event.status == "rejected" and event.reason == "unsafe",
             )
-        if recorded and sink is not None:
+        if write_event and sink is not None:
             event.duration_ms = round((time.monotonic() - started) * 1000, 3)
             sink.submit(event)
 
@@ -382,7 +405,12 @@ class AppEventSink:
         self.dropped = 0
         self.write_failures = 0
 
-    def submit(self, event: TurnEvent | InteractionEvent | OverviewEvent):
+    def refused_turn(self, request_id: str, status: int, reason: str):
+        self.submit(RefusedTurn(request_id, status, reason))
+
+    def submit(
+        self, event: TurnEvent | InteractionEvent | OverviewEvent | RefusedTurn
+    ):
         try:
             self.queue.put_nowait((time.time(), event))
         except (Full, ShutDown):

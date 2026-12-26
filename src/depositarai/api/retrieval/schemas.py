@@ -265,6 +265,25 @@ class RetrievalText(StrictModel):
     """Validated primary and alternate text for retrieval and ranking."""
 
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    # A site step can expand retrieval without changing the saved subject.
+    search_words: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_QUERY_CHARS,
+        exclude_if=lambda value: value is None,
+    )
+
+    def expanded(self):
+        """Build the actual retrieval text once, even after a restore."""
+        if not self.search_words:
+            return self
+        return RetrievalText.model_validate(
+            {
+                **self.model_dump(exclude={"search_words"}),
+                "query": f"{self.query} {self.search_words}",
+            }
+        )
+
     # The query in Chinese, when the query itself is not written in
     # Chinese: it also retrieves candidates and ranks Chinese metadata.
     query_zh: str | None = Field(
@@ -276,7 +295,7 @@ class RetrievalText(StrictModel):
         Annotated[str, Field(min_length=1, max_length=MAX_QUERY_CHARS)]
     ] = Field(default_factory=list, max_length=MAX_ALTERNATES)
 
-    @field_validator("query", "query_zh")
+    @field_validator("query", "query_zh", "search_words")
     @classmethod
     def valid_query(cls, value: str | None):
         try:
@@ -474,6 +493,7 @@ class Card(StrictModel):
     title: str
     url: str
     snippet: str
+    snippet_truncated: Literal[True] | None = OMITTED
     organization_title: str
     citation: Citation | None = OMITTED
     # Private BFF source selection. Older retrieval replies have no ID here.
@@ -633,6 +653,9 @@ class RetrievalResponse(StrictModel):
     )
     filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
     condition_counts: ConditionCounts
+    more_relevant: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # Relevant cards form a prefix. The first may qualify by catalog evidence.
     # Null when no reranker scores were applied.
     relevant_count: int | None = Field(ge=0, le=MAX_TOP_K)

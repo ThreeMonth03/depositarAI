@@ -128,6 +128,19 @@ class RuntimeProbeTests(unittest.TestCase):
             transports=self.transports, clock=self.clock, **kwargs
         )
 
+    def test_answer_only_checks_residency_without_a_scope_server(self):
+        del self.transports["scope"]
+        report = self.run_probe(answer_only=True)
+        self.assertEqual(report["status"], "ready")
+        [row] = report["models"]
+        self.assertEqual(row["digest"], PLANNER_MODEL_DIGEST)
+        self.assertEqual(row["num_ctx"], 16384)
+        self.assertEqual(row["processor"], "GPU")
+        self.planner.vram = 500
+        report = self.run_probe(answer_only=True)
+        self.assertEqual(report["status"], "blocked")
+        self.assertEqual(report["models"][0]["processor"], "CPU+GPU")
+
     def test_parallel_release_warmup_overlaps_both_fixed_model_requests(self):
         for blocked in (False, True):
             with self.subTest(blocked=blocked):

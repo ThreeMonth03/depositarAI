@@ -241,6 +241,10 @@ def report_return(result: Mapping[str, Any], config: Path):
         "catalog_rejected": "Check the serving catalog. See recovery.md.",
         "restored": "Catalog restored. Check the source before restarting.",
         "already_restored": "Already restored. Check the source first.",
+        "previous_release": (
+            "The other slot belongs to the previous release. "
+            "Roll back the release first."
+        ),
         "no_previous_catalog": (
             "No previous catalog. See recovery.md#leave-a-wrong-catalog."
         ),

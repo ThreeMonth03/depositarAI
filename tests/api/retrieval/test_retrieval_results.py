@@ -17,11 +17,13 @@ from depositarai.api.retrieval.results import (
     ResultError,
     ValidatedSearch,
 )
+from depositarai.api.retrieval.schemas import Card
 from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.query import normalize_query
 from depositarai.operations.shared.paths import repository_root
+from depositarai.website_backend.public_models import PublicCard
 from tests.support.dataset_fixtures import IDS, formats, report, result
 
 
@@ -63,7 +65,7 @@ class RetrievalResultTests(unittest.TestCase):
 
     def test_an_emphasized_heading_and_an_empty_image_become_plain_text(self):
         self.assertEqual(
-            "Overview Water",
+            {"snippet": "Overview Water"},
             results._card_snippet(
                 "## **Overview** ![](https://example.test/a.png) Water"
             ),
@@ -115,10 +117,39 @@ class RetrievalResultTests(unittest.TestCase):
                 self.assertLessEqual(len(snippet), MAX_SNIPPET_CHARS)
                 self.assertTrue(snippet.endswith("…"))
 
+    def test_only_a_server_cut_marks_the_public_excerpt(self):
+        source = report("水質", count=1)
+        for notes, cut in (
+            ("水" * 1997 + "...", False),
+            ("水" * 1999 + "例外", True),
+            (" " * 8000 + "例外", True),
+        ):
+            with self.subTest(cut=cut, size=len(notes)):
+                source["results"][0]["notes"] = notes
+                found = ValidatedSearch.from_report(
+                    "水質", source, conditions={}, manifest_sha256="b" * 64
+                )
+                card = Card.model_validate(
+                    {
+                        **found.cards()[0],
+                        "condition_status": "not_checked",
+                    }
+                )
+                public = PublicCard.model_validate(
+                    card.model_dump()
+                ).model_dump(exclude_unset=True)
+                self.assertEqual(cut, "snippet_truncated" in public)
+                self.assertEqual(cut, public.get("snippet_truncated", False))
+                self.assertTrue(
+                    public["snippet"].endswith("…" if cut else "...")
+                )
+
     def test_a_description_that_fits_needs_no_ellipsis(self):
         text = "水" * MAX_SNIPPET_CHARS
-        self.assertEqual(text, results._card_snippet(text))
-        self.assertEqual(text, results._card_snippet(" " * 6000 + text))
+        self.assertEqual({"snippet": text}, results._card_snippet(text))
+        self.assertEqual(
+            {"snippet": text}, results._card_snippet(" " * 6000 + text)
+        )
 
     def test_shared_fixture_import_needs_no_test_suites_or_http_dependencies(
         self,
@@ -173,7 +204,10 @@ class RetrievalResultTests(unittest.TestCase):
             "resource_context",
         }
         for rank, card in enumerate(cards, 1):
-            self.assertEqual(set(card), expected)
+            fields = (
+                expected | {"snippet_truncated"} if rank == 1 else expected
+            )
+            self.assertEqual(set(card), fields)
             self.assertEqual(card["rank"], rank)
         self.assertEqual(len(cards[0]["snippet"]), 2000)
         self.assertEqual(cards[0]["url"], source["results"][0]["url"])

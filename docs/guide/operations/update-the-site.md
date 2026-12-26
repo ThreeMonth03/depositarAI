@@ -12,22 +12,21 @@ a minute.
 
 ## See which release runs
 
-This prints the commit that the site runs, and below it the name of the release, such as `v0.1.0`.
-If there is only the commit, the site runs a version between two releases:
+[`site`](../operations.md) prints the commit that the site runs. This prints the name of its release,
+such as `v0.1.0`, or nothing if the site runs a version between two releases:
 
 ```sh
 cd ~/depositarAI
 git fetch --tags origin
-commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
-  --output json | jq -er .sourceRevision)
-echo "$commit"
+commit=$(python3 scripts/depositarai.py site --json | jq -er .commit)
 git tag --points-at "$commit" --list 'v*'
 ```
 
 ## Keep what runs now
 
 Do this before each new version. It copies your settings and notes the commit, so that you can [go
-back](#go-back-to-the-version-before):
+back](#go-back-to-the-version-before). **Stop if** `git rev-parse HEAD` isn't the commit that the site
+runs:
 
 ```sh
 backup=$(mktemp -d "$HOME/my-site-before.XXXXXXXX") &&
@@ -52,7 +51,8 @@ version=$(git for-each-ref --sort=-version:refname \
   sed -nE '/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p')
 git switch --detach "${version:-refs/remotes/origin/main}"
 bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site/site.yaml
+python3 scripts/depositarai.py install --check ~/my-site &&
+  python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
 ### After the first refresh
@@ -61,6 +61,8 @@ The new version still searches the old catalog. The next refresh makes a new one
 result](nightly-refresh.md#see-whether-it-worked) before you rely on something new. Some versions
 change many datasets at once, and then the refresh can stop and keep the old catalog:
 
+- With `refresh_recipe_changed`, [check both catalogs before you approve deleting the
+  previous one](nightly-refresh.md#it-has-paused).
 - With `refresh_changed_limit`, [compare the number and accept
   it](nightly-refresh.md#after-a-version-that-fills-a-new-field).
 - With `catalog_datasets_to_embed_limit`, more than 50 datasets and more than 5% of all need new
@@ -68,11 +70,12 @@ change many datasets at once, and then the refresh can stop and keep the old cat
 
 ## Go back to the version before
 
-If the new version doesn't work, install the one that ran before, with its settings. First read [what
-to save and check](release.md#before-you-go-back), because some older versions forget something.
+First [check what to save](release.md#before-you-go-back). Use the settings of the
+version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
 
-1. If the site is open to visitors, [show the maintenance
-   page](release.md#show-the-maintenance-page).
+1. [Take the site lease and show the maintenance page](release.md#show-the-maintenance-page).
+   Without a machine in front, [stop the way in](../operations.md#on-a-site-from-install)
+   instead of showing the page.
 2. Stop both timers, because an older version could bring back a catalog that you have rejected:
 
     ```sh
@@ -83,16 +86,27 @@ to save and check](release.md#before-you-go-back), because some older versions f
     Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
     one of them still works.
 
-3. Set `backup` to the folder that you wrote down before the upgrade. This makes a copy of the old
-    settings, and opens it. **Set `refresh: {enabled: false}` there,** or `install` starts the timers
-    again:
+3. **Choose the catalog while the new program still runs.**
+
+    - Only the program is wrong. Keep the serving catalog if the old version can read it.
+    - The program and catalog are wrong before the first refresh. The release still uses
+      the old catalog. Skip `--use-previous`. If the catalog itself needs rebuilding, use
+      the old version and its settings in step 5.
+    - A refresh has switched to a newer recipe. If you need the old recipe, [restore the
+      previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only after
+      `restored` or `already_restored`. If that copy is gone, rebuild in step 5.
+
+4. Set `backup` to the folder you wrote down before the upgrade. Copy the settings and
+   set `refresh: {enabled: false}` in the copy, so the timers stay off.
 
     ```sh
     work=$(mktemp -d "$HOME/my-site-rollback.XXXXXXXX") &&
       cp -a "${backup:?}/site" "$work/site" && nano "$work/site/site.yaml"
     ```
 
-4. Install the version from before:
+5. Install the version from before. If you need to rebuild, switch to the old commit
+   and get its tools as below, then [make the catalog anew](#make-the-catalog-anew)
+   using `"$work/site/site.yaml"` in place of the usual file.
 
     ```sh
     cd ~/depositarAI &&
@@ -101,10 +115,12 @@ to save and check](release.md#before-you-go-back), because some older versions f
       python3 scripts/depositarai.py install "${work:?}/site/site.yaml"
     ```
 
-**It worked if** the last lines say `The site runs`, and a search gives results. Until you have a
-corrected version, leave the timers off. Nothing takes datasets out of the search then that are no
+**It worked if** the last lines say `The site runs`, and a search gives results.
+If you showed a maintenance page, [take it off](release.md#take-the-page-off). Otherwise,
+open the way in again. Give back the lease with `exec 8<&-`.
+Leave both timers off until you have a corrected version. Nothing takes datasets out of the search then that are no
 longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one. When there is a
-corrected version, [see that the right catalog serves](recovery.md#leave-a-wrong-catalog), and [get
+corrected version, [check the serving catalog](recovery.md#see-what-is-running), and [get
 the new version](#get-a-new-version) with your usual settings. That turns the timers on again.
 
 **If you have no copy of the settings,** Helm still knows the last versions. This prints one line for

@@ -17,11 +17,12 @@ from depositarai import site
 from depositarai.api.conversation.wire.public_replies import OverviewLanguage
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.shared.admission import (
-    SEARCH_SLOTS,
+    CHARGED_HEADER,
+    SEARCH_CAPACITY,
     SEARCH_WAITING,
     Busy,
+    ConcurrencyLimit,
     FairQueue,
-    Slots,
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
@@ -39,8 +40,10 @@ from depositarai.http_server.application import (
 )
 from depositarai.http_server.request_audit import (
     mark_event,
+    mark_refusal,
 )
 from depositarai.http_server.views import APIView
+from depositarai.query_text import message_refusal
 from depositarai.trace.contract import (
     CaptureChoice,
     WithdrawChoice,
@@ -86,13 +89,17 @@ from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
 class UserOverview(StrictModel):
     version: int = Field(ge=1, le=MAX_QUESTIONS)
     locale: OverviewLanguage | None = None
+    manual: bool = False
+
+    def suppressed(self, request: Request):
+        return not self.manual and request.scope["state"]["summary_on_request"]
 
 
 # The API's waiting line is the only queue. This cap only keeps open turn
 # requests well below the API server's 16 connections; with room for every
 # admitted turn, excess requests still reach the API and get its wait hint.
 # The same cap also fits four in-flight turns, four waiters and a plain turn.
-UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
+UPSTREAM_TURNS = 2 * (SEARCH_CAPACITY + SEARCH_WAITING)
 
 
 class WebsiteView(APIView):
@@ -123,6 +130,8 @@ class WebsiteView(APIView):
             shape = self._response_shape(request, response)
             if shape == "turn":
                 response.data = browser_turn(response.data, state["key_file"])
+                if state["summary_on_request"]:
+                    response["X-Search-Summary"] = "manual"
             else:
                 response.data = public_reply(
                     shape, response.data, request=request
@@ -161,6 +170,7 @@ def _record_turn(
     upstream_result: TurnResponse | None,
     *,
     operator: bool,
+    count_snapshot: tuple[str, str] | None,
 ):
     if response.status_code != 200 or upstream_result is None:
         return
@@ -189,6 +199,7 @@ def _record_turn(
             result=result,
             context_used=response.data["context_used"],
             catalog_record_id=upstream_result.catalog_record_id,
+            count_snapshot=count_snapshot,
         )
         if attempt is not None
         else None
@@ -223,7 +234,7 @@ async def _turn(
     upstream: Upstream,
     sessions: Sessions,
     admission: Sessions,
-    slots: Slots,
+    slots: ConcurrencyLimit,
     trace: SearchTrace,
     revision: str,
     event: TurnEvent,
@@ -250,6 +261,13 @@ async def _turn(
                 event.session_id = sessions.event_session_id(session)
                 turn = upstream_turn(payload, session, sessions, context)
                 event.scope_override = getattr(turn, "scope_override", False)
+                # The API chooses the kind of answer. Bracket recoverable
+                # questions with the catalog and withdrawal identities.
+                before = (
+                    await upstream.catalog_snapshot()
+                    if attempt and isinstance(payload, UserTurn)
+                    else None
+                )
                 response, upstream_result = await send_turn_and_update_session(
                     turn,
                     session,
@@ -261,6 +279,13 @@ async def _turn(
                     event=event,
                     **_admission_keys(request, session, admission),
                 )
+                count_snapshot = None
+                if (
+                    before is not None
+                    and response.data.get("result", {}).get("catalog_count")
+                    and before == await upstream.catalog_snapshot()
+                ):
+                    count_snapshot = before
                 _record_turn(
                     response,
                     session,
@@ -269,6 +294,7 @@ async def _turn(
                     revision,
                     payload,
                     upstream_result,
+                    count_snapshot=count_snapshot,
                     operator=request.scope["state"].get("operator", False),
                 )
             return response
@@ -281,13 +307,20 @@ async def _observe_website_turn(
     upstream: Upstream,
     sessions: Sessions,
     admission: Sessions,
-    slots: Slots,
+    slots: ConcurrencyLimit,
     trace: SearchTrace,
     revision: str,
     events: AppEventSink | None,
 ):
     data: Any = request.data
-    payload = user_turn(data)
+    try:
+        payload = user_turn(data)
+    except ValidationError:
+        mark_refusal(message_refusal(data))
+        raise
+    except SessionError as error:
+        mark_refusal(error.code)
+        raise
     with observe_turn(
         events,
         request.scope["state"]["request_id"],
@@ -491,6 +524,18 @@ def _session_view(
     return SessionView
 
 
+def _refund_busy_turn(request: Request, response: WebsiteResponse):
+    """Only a busy turn that started no model work earns a refund."""
+    if response.data.get("error") != {"code": "busy"}:
+        return
+    if response.charged:
+        response[CHARGED_HEADER] = "1"
+        return
+    proof = _refund_proof(request)
+    if proof is not None:
+        response[QUOTA_REFUND] = proof
+
+
 def _refund_proof(request: Request):
     scope = request.scope
     return scope["state"]["edge_identity"].refund_proof(scope["headers"])
@@ -604,7 +649,7 @@ def create_app(
             return captured
         return sessions
 
-    slots = Slots(UPSTREAM_TURNS, private_reserve=1)
+    slots = ConcurrencyLimit(UPSTREAM_TURNS, private_reserve=1)
     # Overviews share the API answer runner and stay one per session turn.
     overview_line = FairQueue(
         1,
@@ -656,6 +701,9 @@ def create_app(
 
         async def post(self, request: Request):
             payload = UserOverview.model_validate(request.data)
+            if payload.suppressed(request):
+                # Old pages already hide this answer. Keep the one-use offer.
+                return problem(409, "overview_unavailable")
             store = backend(request)
             async with store.overview(
                 session_token(request),
@@ -689,11 +737,7 @@ def create_app(
                 settings.revision,
                 events,
             )
-            # Only a refusal before admission can refund the visitor's quota.
-            if response.data.get("error") == {"code": "busy"}:
-                proof = _refund_proof(request)
-                if proof is not None:
-                    response[QUOTA_REFUND] = proof
+            _refund_busy_turn(request, response)
             return response
 
     class InteractionView(WebsiteView):
@@ -740,4 +784,5 @@ def create_app(
         settings,
         identity,
         routes=route_classes(routes),
+        events=events,
     )

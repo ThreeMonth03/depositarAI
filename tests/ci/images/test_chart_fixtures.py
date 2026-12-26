@@ -17,7 +17,7 @@ ROOT = repository_root()
     ("chart", "name"),
     [
         ("deploy/charts/observability", "observability"),
-        ("deploy/k3s/chart", "depositarai-shadow"),
+        ("deploy/k3s/chart", "depositarai"),
     ],
 )
 def test_each_template_has_a_rendered_fixture(tmp_path, chart, name):

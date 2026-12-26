@@ -8,7 +8,11 @@ from contextlib import nullcontext
 from functools import partial
 from typing import Any
 
-from depositarai.api.shared.admission import Busy, ScoreSession, Slots
+from depositarai.api.shared.admission import (
+    Busy,
+    ConcurrencyLimit,
+    ScoreSession,
+)
 from depositarai.api.shared.backend_contract import (
     BackendBusy,
     BackendFailure,
@@ -85,7 +89,7 @@ async def rank_when_free(
 class Reranker:
     """Rank dataset and file passages under the same local admission limit."""
 
-    def __init__(self, slots: Slots | None, cache: SessionCache):
+    def __init__(self, slots: ConcurrencyLimit | None, cache: SessionCache):
         self.slots = slots
         self.cache = cache
         self.reranker_scores: bool | None = None

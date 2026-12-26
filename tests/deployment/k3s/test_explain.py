@@ -1,0 +1,118 @@
+"""Exercise the operator command with a simulated cluster and API."""
+
+import io
+import json
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from depositarai.operations import cli
+from depositarai.operations.deployment.refresh import cluster
+from depositarai.transport.http import HTTPResponse
+from tests.support.dataset_fixtures import KEY
+
+ADDRESS = "192.0.2.3"
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    key = tmp_path / "key"
+    key.write_text(KEY)
+    key.chmod(0o600)
+    config = tmp_path / "refresh-settings.json"
+    config.write_text(
+        json.dumps({"kubeconfig": "config", "api_key": str(key)})
+    )
+    site = SimpleNamespace(
+        config=str(config),
+        calls=[],
+        requests=[],
+        status=200,
+        reply={"reason": "page", "rank": 7, "limit": 5},
+    )
+
+    def run(command, **options):
+        site.calls.append((command, options))
+        service = {"spec": {"clusterIP": ADDRESS}}
+        return SimpleNamespace(stdout=json.dumps(service).encode())
+
+    def send(_transport, request, **_options):
+        site.requests.append(request)
+        return HTTPResponse(
+            site.status, (), json.dumps(site.reply).encode(), request.url
+        )
+
+    monkeypatch.setattr(cluster.subprocess, "run", run)
+    monkeypatch.setattr(cluster.UrllibTransport, "send", send)
+    return site
+
+
+def run(site, question="private words"):
+    return cli.main(
+        [
+            "explain-search",
+            site.config,
+            "--question",
+            question,
+            "--dataset",
+            "rain",
+        ]
+    )
+
+
+@pytest.mark.parametrize("question", ["private words", "-"])
+def test_only_the_body_carries_the_question(
+    site, question, capsys, caplog, monkeypatch
+):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("private words\n"))
+    assert run(site, question) == 0
+    [(command, options)] = site.calls
+    assert command[-5:] == ["get", "service", "conversation-api", "-o", "json"]
+    assert options["input"] is None
+    assert "private words" not in str(command)
+    [request] = site.requests
+    assert request.method == "POST"
+    assert request.url == f"http://{ADDRESS}:8000/v1/explain-search"
+    assert dict(request.headers)["Authorization"] == "Bearer " + KEY
+    assert json.loads(request.body) == {
+        "query": "private words",
+        "dataset": "rain",
+    }
+    output = capsys.readouterr()
+    assert "7" in output.out and "5" in output.out
+    for private in ("private words", KEY):
+        assert private not in output.out + output.err + caplog.text
+
+
+@pytest.mark.parametrize("status", [429, 401, 503, 200])
+def test_failure_never_prints_the_body(site, status, capsys):
+    site.status = status
+    site.reply = {"reason": "private words", "key": KEY}
+    assert run(site) != 0
+    output = capsys.readouterr()
+    message = output.out + output.err
+    assert "private words" not in message and KEY not in message
+    assert ("busy" in message) == (status == 429)
+    assert len(site.requests) == 1
+
+
+def test_publisher_exclusion_names_the_field(site, capsys):
+    site.reply = {"reason": "condition", "condition": "publisher"}
+    assert run(site) == 0
+    assert capsys.readouterr().out == (
+        "Excluded by publisher. Check the publisher's metadata.\n"
+    )
+
+
+def test_untrusted_condition_is_never_printed(site, capsys):
+    site.reply = {"reason": "condition", "condition": "private words"}
+    assert run(site) != 0
+    assert "private words" not in capsys.readouterr().out
+
+
+def test_unreadable_settings_stop_before_the_cluster(site, capsys):
+    site.config = "missing"
+    assert run(site) != 0
+    assert "settings" in capsys.readouterr().out
+    assert not site.calls and not site.requests

@@ -12,7 +12,7 @@ from depositarai.api.conversation.conversation_backend import (
     plan as worker_plan,
 )
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.message import Read
+from depositarai.api.conversation.message import MessageReading
 from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
     planner_request,
@@ -187,7 +187,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
             "depositarai.api.conversation", "WARNING"
         ) as logs:
             value = self.send(query=query).json()
-        self.assertIn("cause=unreadable reply", " ".join(logs.output))
+        self.assertEqual(
+            json.loads(logs.records[0].getMessage())["cause"],
+            "unreadable reply",
+        )
         self.assert_searched_plainly(value, query)
 
     def test_a_failed_planner_call_keeps_the_search_in_force(self):
@@ -579,7 +582,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 value, _ = self.planned_turn("只要冬天的鳥", *first)
                 self.assertEqual("unavailable", value["status"])
                 self.assertEqual(WATERBIRDS["topic"], value["state"]["topic"])
-                self.assertIn(f"cause={cause}", " ".join(logs.output))
+                self.assertEqual(
+                    json.loads(logs.records[0].getMessage())["cause"], cause
+                )
 
     def test_a_title_as_the_topic_does_not_lose_the_conditions(self):
         title = "度冬族群同步普查"
@@ -753,7 +758,9 @@ class PlanningBoundaryTests(unittest.TestCase):
             ):
                 proposed = planning.PlanSearch()._propose(
                     None,
-                    planning.Judged(Read(SearchState(), (), False), ()),
+                    planning.Judged(
+                        MessageReading(SearchState(), (), False), ()
+                    ),
                     [],
                 )
                 if expected is None:

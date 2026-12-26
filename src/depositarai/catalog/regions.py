@@ -146,12 +146,33 @@ def _location_shape(
         return (
             start == parent_end
             or not text[start - 1].isalpha()
-            or text[start - 1] in _LOCATION_PREFIXES
+            or location_prefix(text[start - 1])
             or text.startswith(_SETTLEMENT_SUFFIXES, end)
         )
     return not (
         kind == "town" and text[end - 1 : end + 1] in ("區域", "區間", "區段")
     )
+
+
+def location_prefix(char: str) -> bool:
+    return char in _LOCATION_PREFIXES
+
+
+def generic_town(name: str) -> bool:
+    return name in _GENERIC_TOWNS
+
+
+def place_spans(text: str) -> Iterable[_Hit]:
+    """Read whole gazetteer names, including features that span towns.
+
+    The codes are candidates. A river's registered point alone cannot
+    establish its county.
+    """
+    _, trie = _gazetteer()
+    for start, end, kind, codes in _matches(
+        text.replace("台", "臺"), trie, anchored=False
+    ):
+        yield start, end, kind, tuple(map(current_place_code, codes))
 
 
 def _spans(text: str, *, description: bool):
@@ -177,11 +198,7 @@ def _scoped_matches(
     for start, end, kind, codes in hits:
         if kind == "county":
             continue
-        if (
-            kind == "town"
-            and not counties
-            and text[start:end] in _GENERIC_TOWNS
-        ):
+        if kind == "town" and not counties and generic_town(text[start:end]):
             continue
         parents = {c for c in codes if not counties or areas[c][0] in counties}
         if parents:

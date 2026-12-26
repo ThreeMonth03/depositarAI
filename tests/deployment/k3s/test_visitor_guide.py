@@ -155,7 +155,7 @@ def test_the_shared_record_commands_leave_the_other_search(tmp_path):
     store.append(event())
     other = "f" * 32
     store.append(event(identifier=other))
-    script = example("search-traces delete").replace("python3", '"$python"')
+    script = example("shared-searches delete").replace("python3", '"$python"')
     result = run(
         script,
         python=sys.executable,

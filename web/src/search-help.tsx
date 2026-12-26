@@ -6,6 +6,7 @@ import type { Access } from "./api/endpoints";
 import { featuresOf } from "./features";
 import { helpFor } from "./help/facts";
 import { useMessages, usesTaiwan } from "./locale";
+import { restoreCard, visibleCard } from "./search-position";
 import { siteHref } from "./site-chrome";
 import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
 
@@ -27,26 +28,8 @@ export function followMovedChapter() {
 type SearchPosition = {
   footer: boolean;
   scroll: number;
-  card?: { id: string; top: number };
+  card?: ReturnType<typeof visibleCard>;
 };
-
-function positionOf(opener: HTMLAnchorElement): SearchPosition {
-  const position: SearchPosition = {
-    footer: !!opener.closest("footer"),
-    scroll: window.scrollY,
-  };
-  // The preceding card can still show a few pixels above the one in view.
-  let visible = 0;
-  for (const card of document.querySelectorAll(".result-card[id]")) {
-    const { top, bottom } = card.getBoundingClientRect();
-    const height = Math.min(bottom, window.innerHeight) - Math.max(top, 0);
-    if (height > visible) {
-      position.card = { id: card.id, top };
-      visible = height;
-    }
-  }
-  return position;
-}
 
 function searchPosition() {
   const state = history.state as { position?: SearchPosition } | null;
@@ -54,12 +37,7 @@ function searchPosition() {
 }
 
 function restorePosition(position: SearchPosition) {
-  const card = position.card && document.getElementById(position.card.id);
-  if (card?.getClientRects().length && position.card) {
-    window.scrollBy(0, card.getBoundingClientRect().top - position.card.top);
-  } else {
-    window.scrollTo(0, position.scroll);
-  }
+  if (!restoreCard(position.card)) window.scrollTo(0, position.scroll);
 }
 
 export function useHelpNavigation() {
@@ -129,7 +107,11 @@ export function useHelpNavigation() {
 
   function openHelp(event: MouseEvent<HTMLAnchorElement>) {
     if (!followHere(event)) return;
-    const position = positionOf(event.currentTarget);
+    const position: SearchPosition = {
+      footer: !!event.currentTarget.closest("footer"),
+      scroll: window.scrollY,
+      card: visibleCard(),
+    };
     history.replaceState({ ...history.state, position }, "");
     history.pushState({ fromSearch: true }, "", event.currentTarget.href);
     setShowHelp(true);

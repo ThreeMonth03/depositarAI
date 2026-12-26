@@ -27,7 +27,7 @@ from depositarai.operations.metadata_sync.storage import (
 )
 from depositarai.operations.shared import source_identity
 
-from . import difference, preflight, reader
+from . import difference, preflight, reader, retirement
 from . import status as refresh_status
 from .candidate import build_candidate, candidate_release
 from .cluster import (
@@ -122,6 +122,8 @@ def prepare_catalog(
             "status": "paused",
             "reason": "catalog_embedding_identity_changed",
         }
+    if pause := retirement.review(cfg, state, bundle.recipe_version):
+        return pause
     progress.stage = "disk_space"
     if problem := disk_space(Path(cfg["root"]), active, client):
         return {

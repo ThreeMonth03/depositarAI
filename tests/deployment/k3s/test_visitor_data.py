@@ -227,7 +227,7 @@ def lacking(*options):
             ),
             {"public_entry"},
         ),
-        (("--set", "trace.enabled=false"), {"sharing"}),
+        (("--set", "sharedSearches.enabled=false"), {"sharing"}),
     ],
 )
 def test_the_website_learns_what_the_site_lacks(options, lacks):
@@ -244,7 +244,7 @@ def test_the_website_reads_the_days_that_the_monitoring_writes(tmp_path):
         "--set-string",
         f"productNamespace={NAMESPACE}",
         "--set",
-        "qa.retentionDays=200,access.retentionDays=30,collectCountry=true",
+        "questionLogs.retentionDays=200,access.retentionDays=30,collectCountry=true",
     )
     volumes, container, _ = website()
     [mount] = [
@@ -271,7 +271,11 @@ def test_the_website_reads_the_days_that_the_monitoring_writes(tmp_path):
 def test_days_that_are_text_reach_the_website_as_numbers(tmp_path):
     options = [
         f"{layer}.retentionDays={days}"
-        for layer, days in (("qa", 200), ("access", 30), ("metrics", 90))
+        for layer, days in (
+            ("questionLogs", 200),
+            ("access", 30),
+            ("metrics", 90),
+        )
     ]
     [written] = records("--set-string", ",".join(options))
     path = tmp_path / MONITORING_FILE.name

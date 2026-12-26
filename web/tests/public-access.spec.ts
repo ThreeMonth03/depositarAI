@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import {
+  activeAlert,
   anonymousAccess,
   newSession,
   privateAccess,
@@ -105,7 +106,7 @@ for (const access of [privateAccess, anonymousAccess]) {
     });
     await rechecked;
     await expect(input).toBeEnabled();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     expect(versions).toEqual(["3", "3"]);
   });
 }
@@ -126,7 +127,7 @@ test("a lost search session requires reset without offering a login route in pri
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+  await expect(activeAlert(page)).toContainText("請開始新搜尋");
   await expect(
     page.getByRole("link", { name: "免費登入", exact: true }),
   ).toHaveCount(0);
@@ -139,7 +140,7 @@ test("a lost search session requires reset without offering a login route in pri
 
 for (const [code, message] of [
   ["quota_exceeded", "新搜尋的次數已達上限"],
-  ["session_capacity", "使用人數已滿"],
+  ["session_capacity", "目前開啟的搜尋太多，請稍後再試。"],
   ["session_busy", "先前的搜尋還在進行"],
   ["rate_limited", "頻率較高"],
 ] as const)
@@ -156,7 +157,7 @@ for (const [code, message] of [
     });
     await page.goto("/");
     await submitRivers(page);
-    await expect(page.getByRole("alert")).toContainText(message);
+    await expect(activeAlert(page)).toContainText(message);
     await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
     expect(calls).toEqual(["/api/access", "/api/session"]);
   });
@@ -173,7 +174,7 @@ test("access service failure keeps search disabled and offers a bounded manual c
       : route.fulfill({ json: privateAccess });
   });
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
@@ -198,7 +199,7 @@ test("maintenance on access offers a manual recheck before enabling search", asy
       : route.fulfill({ json: anonymousAccess });
   });
   await page.goto("/");
-  const notice = page.getByRole("alert");
+  const notice = page.locator(".state-notice");
   await expect(notice).toContainText("搜尋服務維護中，請稍後再試。");
   await expect(notice).toHaveCSS("border-left-color", "rgb(20, 100, 72)");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
@@ -238,12 +239,12 @@ test("a guest can retry invalid input and unavailable service with the same sess
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText("無法讀取這個問題");
+  await expect(activeAlert(page)).toContainText("無法讀取這個問題");
   await searchEnded(page);
   expect(turns).toHaveLength(1);
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText("暫時無法完成搜尋");
-  await expect(page.getByRole("alert")).toHaveCSS(
+  await expect(activeAlert(page)).toContainText("暫時無法完成搜尋");
+  await expect(page.locator(".state-notice")).toHaveCSS(
     "border-left-color",
     "rgb(138, 48, 39)",
   );
@@ -251,7 +252,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
   expect(turns).toHaveLength(2);
   await submitRivers(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   expect(sessions).toBe(1);
   expect(turns).toEqual(
     Array.from({ length: 3 }, () => ({
@@ -272,7 +273,7 @@ test("an unknown time zone keeps the question without a retry", async ({
   );
   await page.goto("/");
   await submitRivers(page);
-  const alert = page.getByRole("alert");
+  const alert = page.locator(".state-notice");
   await expect(alert).toContainText("網站無法辨識瀏覽器的時區。");
   await expect(alert.getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("textbox")).toHaveValue("河川水質");
@@ -300,13 +301,11 @@ test("maintenance during a turn allows retry with the existing session and versi
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText(
-    "搜尋服務維護中，請稍後再試。",
-  );
+  await expect(activeAlert(page)).toContainText("搜尋服務維護中，請稍後再試。");
   expect(turns).toEqual([0]);
   await page.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   expect(sessions).toBe(1);
   expect(turns).toEqual([0, 0]);
 });
@@ -362,7 +361,7 @@ test.describe("office edge maintenance", () => {
         });
         await page.goto("/");
         await submitRivers(page);
-        const notice = page.getByRole("alert");
+        const notice = page.locator(".state-notice");
         await expect(notice).toContainText("服務維護中，預計 12:30 恢復");
         const { background, border, text } = maintenanceColors[colorScheme];
         await expect(notice).toHaveCSS("background-color", background);
@@ -411,7 +410,7 @@ test.describe("office edge maintenance", () => {
     });
     await page.goto("/");
     await submitRivers(page);
-    await expect(page.getByRole("alert")).toContainText("服務維護中");
+    await expect(activeAlert(page)).toContainText("服務維護中");
     await page.clock.fastForward(121_000);
     await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
       "河川水質",
@@ -451,7 +450,7 @@ test("an interrupted turn requires a new search before another model request", a
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText(
+  await expect(activeAlert(page)).toContainText(
     "搜尋已到期或狀態不同步，請開始新搜尋。",
   );
   await expect(
@@ -592,7 +591,7 @@ for (const [code, message] of [
       .getByRole("textbox", { name: "搜尋或追問" })
       .fill("改成 2024 年");
     await page.getByRole("button", { name: "送出搜尋" }).click();
-    const alert = page.getByRole("alert");
+    const alert = page.locator(".state-notice");
     await expect(alert).toContainText(message);
     await expect(alert).toHaveCSS("border-left-color", "rgb(138, 48, 39)");
     await expect(alert).toContainText("約 2 分鐘後再試");
@@ -609,7 +608,7 @@ for (const [code, message] of [
     await expect(retry).toBeDisabled();
     await page.clock.fastForward(120_000);
     await retry.click();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     await expect(page.locator(".assistant")).toHaveCount(2);
     await expect(page.locator(".message.user")).toHaveCount(2);
     expect(sessions).toBe(1);
@@ -668,7 +667,7 @@ test("identity changes discard the old conversation and use a fresh session", as
   await submitRivers(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText("使用資格已更新");
+  await expect(activeAlert(page)).toContainText("使用資格已更新");
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
   await submitRivers(page);
@@ -689,10 +688,10 @@ test("malformed access never enables search", async ({ page }) => {
     });
   });
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
   await page.getByRole("button", { name: "重新確認" }).click();
   await expect.poll(() => calls).toEqual(["/api/access", "/api/access"]);
-  await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
@@ -717,7 +716,7 @@ test("multiple reset headers are treated as hints and never trigger automatic re
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText("約 2 分鐘後再試");
+  await expect(activeAlert(page)).toContainText("約 2 分鐘後再試");
   expect(sessions).toBe(1);
 });
 
@@ -747,6 +746,6 @@ for (const [retryAfter, hint] of [
     });
     await page.goto("/");
     await submitRivers(page);
-    await expect(page.getByRole("alert")).toContainText(hint);
+    await expect(activeAlert(page)).toContainText(hint);
     expect(sessions).toBe(1);
   });

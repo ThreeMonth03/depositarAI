@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai import eligibility
+from depositarai import eligibility, site
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview import sentences
 from depositarai.api.conversation.overview.evidence import dataset_input
@@ -83,6 +83,128 @@ def text(explanation, english=False, request="找水質資料", **values):
 
 
 class ComposedSentenceTests(unittest.TestCase):
+    def test_a_question_cannot_supply_a_place(self):
+        for title, query, words in (
+            ("Upper reach fish survey", "嘉義", "收錄嘉義上游河段魚類調查"),
+            ("Water in Lugu", "坪林", "記錄坪林溪流域水溫"),
+            ("溪流", "Taoyuan", "lists ponds in Taoyuan"),
+            ("溪流", "新竹", "記錄水溫，另列新竹測站"),
+            ("新北市", "Taipei", "covers roads in Taipei"),
+            ("嘉義市", "嘉義縣", "記錄嘉義縣水位"),
+            ("南投縣", "鹿谷鄉", "收錄鹿谷鄉水溫"),
+            ("水位", "日月潭", "記錄日月潭水位"),
+            ("水位", "北勢溪", "記錄北勢溪的水位"),
+            ("鹿谷鄉", "坪林里", "記錄坪林里的水位"),
+            ("日月潭", "鹿谷鄉", "收錄鹿谷鄉的雨量"),
+            ("嘉義市", "嘉義縣", "收錄嘉義縣的降雨"),
+            ("新店溪", "新店區", "收錄新店區的水質"),
+            ("街道", "大安區", "列出大安區街道"),
+            ("雨量", "臺北市", "記錄台北市雨量"),
+            ("雨量", "Chiayi", "lists rainfall in chiayi"),
+        ):
+            with self.subTest(words=words):
+                record = dataset(title, description="", formats=["CSV"])
+                items, counts = overview.checked_sentences(
+                    [draft(1, words)], [record], query, english=words.isascii()
+                )
+                expected = sentences.sentence(
+                    record, None, query, english=words.isascii()
+                )
+                self.assertEqual(items, [{"text": expected, "sources": [1]}])
+                self.assertEqual(counts["metadata_fallback"], 1)
+                self.assertEqual(counts["invalid_text"], 1)
+
+    def test_the_record_can_name_a_place_in_either_language(self):
+        for title, words in (
+            ("花蓮水位", "records levels in Hualien"),
+            ("Water in Yilan", "記錄宜蘭水位"),
+            ("阿里山鄉", "lists birds in Chiayi County"),
+            ("坪林區", "收錄新北市水質"),
+            ("鹿谷水位", "收錄南投水位"),
+            ("日月潭", "records levels in Nantou"),
+            ("秀峰村", "收錄鹿谷鄉的水質"),
+            ("日月潭", "收錄中部水位"),
+            ("鹿谷鄉", "records levels in central Taiwan"),
+            ("新北市", "covers roads in New Taipei City"),
+            ("新北市坪林區", "記錄坪林水位"),
+            ("臺北市大安區", "收錄台北市水質"),
+            ("嘉義縣", "records rainfall in Chiayi"),
+            ("北勢溪", "記錄北勢溪水位"),
+        ):
+            with self.subTest(words=words):
+                self.assertIn(
+                    words,
+                    text(words, words.isascii(), title=title, description=""),
+                )
+
+    def test_places_in_the_model_input_files_support_a_summary(self):
+        files = (
+            {
+                "name": "表",
+                "format": "CSV",
+                "columns": ["臺南市雨量"],
+                "excerpt": "",
+            },
+            {
+                "name": "文",
+                "format": "PDF",
+                "columns": [],
+                "excerpt": "新竹市雨量",
+            },
+        )
+        record = dataset_input(
+            1,
+            document(IDS[0], resource_context=files),
+            conditions(None, None),
+        )
+        for words in ("收錄臺南市雨量", "收錄新竹市雨量"):
+            with self.subTest(words=words):
+                [item] = shown(draft(1, words), datasets=[record])
+                self.assertIn(words, item["text"])
+
+    def test_bare_town_stems_can_be_ordinary_words(self):
+        for words in (
+            "記錄稻田中的青蛙種類",
+            "記錄山上的植物種類",
+            "收錄繁殖成功的巢位",
+            "收錄獅子的叫聲",
+            "記錄鹿谷茶園水位",
+        ):
+            with self.subTest(words=words):
+                self.assertIn(words, text(words, title="調查", description=""))
+
+    def test_a_name_is_not_always_a_location(self):
+        for query, words in (
+            ("大安", "收錄大安森林公園的樹種"),
+            ("中山", "列出中山大學校友"),
+            ("信義", "討論信義與誠實"),
+            ("和平", "記錄和平談判"),
+            ("和平", "討論和平"),
+            ("信義", "討論信義"),
+            ("太平", "描述太平盛世"),
+            ("Central Bank", "tracks the Central Bank rate"),
+            ("Chiayi", "doesn't name Chiayi"),
+            ("嘉義", "未提及嘉義"),
+            ("巴黎", "記錄巴黎人口"),
+            ("日本東部", "記錄日本東部人口"),
+            ("Paris", "lists residents of Paris"),
+        ):
+            with self.subTest(words=words):
+                self.assertIn(words, text(words, words.isascii(), query))
+
+    def test_only_the_cited_record_supplies_a_place(self):
+        records = [dataset("魚類"), dataset("嘉義縣河川")]
+        [item] = shown(
+            draft(1, "記錄嘉義魚類"), datasets=records, request="嘉義"
+        )
+        self.assertEqual(item["text"], "〈魚類〉。")
+
+    def test_another_catalog_keeps_its_own_names(self):
+        other = SimpleNamespace(address="example.org")
+        with patch.object(site, "SITE", other):
+            words = "lists residents of Taipei"
+            self.assertIn(words, text(words, True, "Taipei"))
+
     def test_the_title_leads_and_the_explanation_follows(self):
         self.assertEqual(
             "〈綠島溪流水質〉收錄溪流的水溫。", text("收錄溪流的水溫。")
@@ -548,7 +670,8 @@ class ExplanationCheckTests(unittest.TestCase):
             ("covers depth, with 1,250 samples", True, "covers depth"),
             ("contains 1,250 field samples", True, None),
             ("covers depth, in csv files", True, "covers depth"),
-            ("covers depth, at 蘭嶼", True, "covers depth"),
+            ("covers depth, at 蘭嶼", True, None),
+            ("covers depth, at 東京", True, "covers depth"),
             ("covers tides, at 鹿谷", True, "covers tides, at 鹿谷"),
             ("收錄水深；共四十筆，附相片", False, "收錄水深"),
             ("收錄四十個測站的水深，附相片", False, None),
@@ -716,11 +839,11 @@ class ExplanationCheckTests(unittest.TestCase):
             self.assertEqual("“綠島溪流水質” (2023–2025, CSV).", item["text"])
 
     def test_only_the_subject_adds_names_to_those_of_the_record(self):
-        words = "covers stream temperature in Tainan"
+        words = "covers stream temperature in Paris"
         for values, expected in (
-            ({"request": "streams in Tainan"}, words),
+            ({"request": "streams in Paris"}, words),
             (
-                {"request": "streams", "follow_up": "only Tainan"},
+                {"request": "streams", "follow_up": "only Paris"},
                 "covers stream temperature",
             ),
         ):
@@ -869,7 +992,7 @@ class ExplanationCheckTests(unittest.TestCase):
 
     def test_a_name_in_wide_letters_is_checked_like_any_other(self):
         self.assertEqual(
-            "“綠島溪流水質” covers water temperature.",
+            "“綠島溪流水質”.",
             text("covers water temperature in Ｋｅｅｌｕｎｇ", True),
         )
 
@@ -1150,6 +1273,44 @@ class GenerateTests(unittest.TestCase):
         return overview.generate(
             self.payload(**values), FakePlanner(*drafts), self.settings
         )
+
+    def test_only_the_card_county_is_known_from_coordinates(self):
+        facts = self.bundle.condition_metadata[IDS[1]]
+        facts["extent"] = {
+            "provenance": "file_coordinates",
+            "codes": ["10008070"],
+        }
+        for name, keep in (
+            ("南投縣", True),
+            ("鹿谷鄉", False),
+            ("嘉義", False),
+        ):
+            with self.subTest(name=name):
+                words = f"收錄{name}魚類"
+                planner = FakePlanner(draft(1, words))
+                result = overview.generate(
+                    self.payload(query=name), planner, self.settings
+                )
+                self.assertEqual(words in result["sentences"][0]["text"], keep)
+                self.assertNotIn("10008070", str(planner.calls))
+                self.assertNotIn("10008", str(planner.calls))
+
+    def test_places_outside_the_model_input_still_count(self):
+        for field, value in (
+            ("organization_title", "嘉義縣政府"),
+            ("notes", "魚類。" * 300 + "嘉義縣"),
+            ("tags", ("魚類",) * 12 + ("嘉義",)),
+        ):
+            with self.subTest(field=field):
+                record = document(IDS[1], **{field: value})
+                self.bundle.by_id[IDS[1]] = record
+                reply = self.generate(draft(1, "收錄嘉義魚類"), query="魚類")
+                self.assertIn("收錄嘉義魚類", reply["sentences"][0]["text"])
+        self.bundle.by_id[IDS[1]] = document(IDS[1])
+        facts = self.bundle.condition_metadata[IDS[1]]
+        facts["resource_names"] = (("嘉義.csv", "CSV"),)
+        reply = self.generate(draft(1, "收錄嘉義魚類"), query="魚類")
+        self.assertIn("收錄嘉義魚類", reply["sentences"][0]["text"])
 
     def test_the_model_reads_the_records_with_their_numbers(self):
         planner = FakePlanner(draft(2, "收錄溪流的水溫"))
@@ -1525,6 +1686,7 @@ class OverviewHTTPTests(unittest.TestCase):
         self.backend.overview = {
             "status": "ok",
             "sentences": [{"text": "綠島資料。", "sources": [9]}],
+            "timing_ms": {},
             "model_ms": 1.0,
         }
         self.assertEqual(503, self.fixture.overview().status_code)
@@ -1533,6 +1695,7 @@ class OverviewHTTPTests(unittest.TestCase):
         self.backend.overview = {
             "status": "none",
             "sentences": [],
+            "timing_ms": {},
             "model_ms": 1.0,
         }
         response = self.fixture.overview()

@@ -7,7 +7,7 @@ web:
   tmp: 64Mi
   env:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
-    DEPOSITAR_SITE: '{{ include "shadow.site" . }}'
+    DEPOSITAR_SITE: '{{ include "depositarai.site" . }}'
     DEPOSITAR_PAGE_TITLE: '{{ .Values.page.title | default "" }}'
     WEB_ORIGIN: http://127.0.0.1:18083
     WEB_NATIVE_PUBLIC_ORIGIN: '{{ .Values.entry.origin }}'
@@ -18,7 +18,7 @@ web:
     WEB_AI_SUMMARY: '{{ ternary "1" "0" .Values.models.reranker.enabled }}'
     WEB_CATALOG_DOWNLOAD: '{{ ternary "0" "1" (empty .Values.inputs.catalogDownload) }}'
     WEB_PUBLIC_ENTRY: '{{ ternary "1" "0" .Values.publicEntry.enabled }}'
-    WEB_SHARING: '{{ ternary "1" "0" .Values.trace.enabled }}'
+    WEB_SHARING: '{{ ternary "1" "0" .Values.sharedSearches.enabled }}'
     WEB_ANSWER_PROVIDER: '{{ ternary "own" .Values.models.answer.provider (eq .Values.models.answer.api "ollama") }}'
     WEB_SCOPE_PROVIDER: '{{ ternary "own" .Values.models.scope.provider (eq .Values.models.scope.api "ollama") }}'
     WEB_UPSTREAM: http://conversation-api:8000
@@ -44,7 +44,7 @@ conversation-api:
   tmp: 64Mi
   env:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
-    DEPOSITAR_SITE: '{{ include "shadow.source" . }}'
+    DEPOSITAR_SITE: '{{ include "depositarai.source" . }}'
     SEARCH_API_RERANK_ENABLED: "1"
     # For five cards, each ordinary branch takes up to 20 per wording.
     # Fusion keeps up to 40 for scoring so a hit from one branch has a chance.
@@ -124,7 +124,7 @@ reranker:
   http: /healthz
   tmp: 512Mi
   env:
-    DEPOSITAR_SITE: '{{ include "shadow.source" . }}'
+    DEPOSITAR_SITE: '{{ include "depositarai.source" . }}'
   mounts:
     modelCache: {reranker: /model}
 filtered-embedding:
@@ -258,10 +258,10 @@ public-entry:
     - -ec
     - >-
       exec 3<>/dev/tcp/127.0.0.1/8080;
-      printf 'GET /healthz HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$SHADOW_AUTHORITY" >&3;
+      printf 'GET /healthz HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$ENTRY_HEALTHCHECK_HOST" >&3;
       read -r protocol status message <&3; test "$status" = 200
   env:
-    SHADOW_AUTHORITY: '{{ get (urlParse .Values.entry.origin) "host" }}'
+    ENTRY_HEALTHCHECK_HOST: '{{ get (urlParse .Values.entry.origin) "host" }}'
   scratch:
     apisix-conf: [16Mi, /usr/local/apisix/conf]
     apisix-logs: [16Mi, /usr/local/apisix/logs]

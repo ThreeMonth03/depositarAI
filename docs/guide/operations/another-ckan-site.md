@@ -63,6 +63,26 @@ site](machine-in-front.md#change-the-settings-of-the-machine-in-front) shows the
 too, so make its settings anew with the option `--site ~/my-site/site.yaml`. The title used to be
 `site.title`, and this name still works until March 31, 2027.
 
+## A link from your CKAN site
+
+CKAN looks for the words that somebody typed. A link below its results can take the same words to
+this search. For this, your CKAN theme needs a file `templates/package/search.html`:
+
+```jinja
+{% ckan_extends %}
+
+{% block package_search_results_api %}
+  <p>
+    <a href="https://search.example.org/#q={{ q | urlencode }}">Ask in your own words</a>
+  </p>
+  {{ super() }}
+{% endblock %}
+```
+
+Put the address of your own site at its beginning. The link opens the page with the words in the
+search box. The search starts only when the visitor sends it, so they can write a whole question
+first. A browser keeps the part of an address after `#` to itself, so no server log contains it.
+
 ## The size of your site
 
 The catalog takes at most 10,000 datasets. To see how many your site has, open this address in a

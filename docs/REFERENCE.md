@@ -45,14 +45,14 @@ the first six rows except `catalogDownload`, and also `placement.nodeName`, `ref
 | `identity.bundle`, `identity.manifest`, `identity.embeddingManifest` | SHA-256 of the *bundle*, which is the folder with [the finished catalog](guide/reference/catalog.md), of its manifest and of the embedding model |
 | `inputs.modelCache`, `catalogBundle`, `catalogDictionary`, `catalogDownload` | Names of PersistentVolumeClaims. Without `catalogDownload`, visitors can't download the catalog file, and **Help** doesn't offer it. |
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. The file names in them are in [workloads.yaml](../deploy/k3s/chart/workloads.yaml). |
-| `inputs.catalogSettings`, `queryBinding`, `eligibility`, `notice`, `entryMode` | Names of ConfigMaps. `eligibility` is the list of [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
+| `inputs.catalogSettings`, `queryBinding`, `withdrawals`, `notice`, `entryMode` | Names of ConfigMaps. `withdrawals` is the list of [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
 | `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `entry.proxy.settings` | Nothing on a site with a [machine in front](guide/operations/machine-in-front.md): [the release](guide/operations/release.md#the-steps) writes them. |
 | `entryPolicy` | The [quotas of the public entry](guide/reference/limits.md#quotas) |
 | `refresh.user` | The Kubernetes user of the nightly refresh. The chart gives it its rights. |
 | `entry.origin`, `placement.nodeName` | The HTTPS address of the site and the name of its node |
 | `refresh.slot` | The release writes which copy of the catalog answers the searches. Such a copy is called a [slot](guide/operations/nightly-refresh.md). |
 | `entry.proxy.*` | The [listener for the machine in front of the site](guide/operations/machine-in-front.md#set-up-the-listener) |
-| `trace.hostPath`, `trace.nodeHostname` | Only if visitors may [share their searches](guide/reference/logs.md#shared-searches) |
+| `sharedSearches.hostPath`, `sharedSearches.nodeHostname` | Only if visitors may [share their searches](guide/reference/logs.md#shared-searches) |
 | `logCleanupConfirmed` | `true` once [the timer that deletes old logs](guide/operations/visitor-data.md#set-up-the-deletion) works. A public entry needs it, and so do questions that are stored in full. |
 
 ## Variables of the search API

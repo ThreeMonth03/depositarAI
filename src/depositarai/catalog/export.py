@@ -17,10 +17,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from uuid import uuid4
 
+from depositarai.catalog.formats import canonical_format
 from depositarai.catalog.public_values import public_value
 from depositarai.catalog.resources import is_active
-from depositarai.site import SITE
+from depositarai.site import SITE, original_has_value
 
 SCHEMA = """
 CREATE TABLE site (key TEXT PRIMARY KEY, value);
@@ -31,7 +33,8 @@ CREATE TABLE datasets (
   file_count INTEGER, raw TEXT);
 CREATE TABLE files (
   id TEXT COLLATE NOCASE, dataset_id TEXT COLLATE NOCASE, name TEXT,
-  description TEXT, link TEXT, format TEXT, size INTEGER, raw TEXT);
+  description TEXT, link TEXT, format TEXT, size INTEGER, raw TEXT,
+  canonical_format TEXT);
 CREATE TABLE file_contents (
   dataset_id TEXT, file_id TEXT, file TEXT, kind TEXT, columns TEXT,
   text TEXT);
@@ -107,6 +110,8 @@ def plain(row: Sequence[Any]):
 
 
 def year(value: Any):
+    if not original_has_value("start_time", value):
+        return None
     match = re.match(r"\d{4}(?!\d)", str(value or ""))
     return int(match[0]) if match else None
 
@@ -158,21 +163,48 @@ def add_dataset(
         ((identity, *label) for label in record_labels(record)),
     )
     database.executemany(
-        "INSERT INTO files VALUES (?,?,?,?,?,?,?,?)",
-        (plain(file_row(identity, item)) for item in files),
+        "INSERT INTO files VALUES (?,?,?,?,?,?,?,?,?)",
+        (plain(file_row(site, identity, name, item)) for item in files),
     )
 
 
-def file_row(dataset: str, item: Mapping[str, Any]):
+def file_link(site: str, dataset: str, name: str, item: Mapping[str, Any]):
+    """CKAN can serve a stored resource by ID without a download name."""
+    url, resource = item.get("url"), item.get("id")
+    if item.get("url_type") != "upload" or not isinstance(url, str):
+        return url
+    if not isinstance(resource, str) or not re.fullmatch(
+        r"[a-zA-Z0-9_-]+", resource
+    ):
+        return url
+    if item.get("package_id", dataset) != dataset:
+        return url
+    prefix, _, filename = url.rpartition("/")
+    if not filename or re.search(r"[?#\\\s]|%2[fF]|%5[cC]", url):
+        return url
+    route = (
+        re.escape(site)
+        + r"(?:/[A-Za-z]{2}(?:_[A-Za-z]{2})?)?"
+        + rf"/dataset/([a-zA-Z0-9_-]+)/resource/{resource}/download"
+    )
+    match = re.fullmatch(route, prefix)
+    if match and match[1] in (dataset, name):
+        return prefix
+    return url
+
+
+def file_row(site: str, dataset: str, name: str, item: Mapping[str, Any]):
+    declared = item.get("format")
     return (
         item.get("id"),
         dataset,
         item.get("name"),
         item.get("description"),
-        item.get("url"),
-        item.get("format"),
+        file_link(site, dataset, name, item),
+        declared,
         item.get("size"),
         json.dumps(item, ensure_ascii=False),
+        canonical_format(declared) if isinstance(declared, str) else None,
     )
 
 
@@ -203,7 +235,13 @@ def export(
                 " ? FROM files WHERE dataset_id = ? AND id = ?",
                 contents,
             )
-            facts = {"address": site, "built": built, "datasets": count}
+            facts = {
+                "address": site,
+                "built": built,
+                "datasets": count,
+                "schema_version": 2,
+                "snapshot_id": uuid4().hex,
+            }
             if site == SITE.address:
                 facts["name"] = SITE.name["en"]
             database.executemany(

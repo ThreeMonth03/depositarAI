@@ -14,11 +14,14 @@ from unittest.mock import Mock, patch
 
 from depositarai.operations import cli
 from depositarai.operations.shared.paths import repository_root
+from tests.support.handbook import commands_under
 
 ROOT = repository_root()
 LAUNCHER = ROOT / "scripts/depositarai.py"
 EXISTING = str(Path(__file__).resolve())
-CLI_PROBE = Path(__file__).resolve().with_name("fixtures") / "cli_startup.py"
+FIXTURES = Path(__file__).resolve().with_name("fixtures")
+CLI_PROBE = FIXTURES / "cli_startup.py"
+SLOW_SEARCH_PROGRAMS = FIXTURES / "slow_search_programs.sh"
 
 
 class CLIStartupTests(unittest.TestCase):
@@ -125,6 +128,153 @@ class CLIStartupTests(unittest.TestCase):
                 )
                 usage = f"usage: depositarai.py {command} "
                 self.assertEqual(usage, output[: len(usage)])
+
+    def test_request_finds_the_same_id_without_printing_question_text(self):
+        prefix = "0123456789ab"
+        full = prefix + "c" * 20
+        rows = [
+            {
+                "request_id": full,
+                "event": "request",
+                "status": 503,
+                "upstream_request_id": "e" * 32,
+                "pod": "private",
+                "duration_ms": 123.4,
+            },
+            {
+                "request_id": full,
+                "event": "turn",
+                "source": "api",
+                "question_analysis": "private",
+                "status": "unavailable",
+                "timing_ms": {
+                    "queue": 1.5,
+                    "private text": 2,
+                    "search": "private",
+                    "total": True,
+                },
+                "model_calls": {
+                    "planner": {
+                        "attempts": 2,
+                        "queue_ms": 0,
+                        "service_ms": 42.5,
+                        "note": "private",
+                    },
+                    "private role": {"attempts": 1},
+                    "other": {"service_ms": {"note": "private"}},
+                },
+            },
+            {
+                "request_id": full,
+                "event": "conversation_failed",
+                "stage": "eligibility_unavailable",
+                "reason": "please find my records",
+                "cause": "請幫我找這些資料。",
+                "step": "lookup.v2-1",
+                "kind": "MixedCase",
+            },
+            {"request_id": "e" * 32, "event": "request", "status": 200},
+        ]
+        for key in (prefix, full):
+            lines = "plain text\n" + "\n".join(map(json.dumps, rows))
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", LAUNCHER, "request", key],
+                input=lines,
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertNotIn("private", result.stdout)
+            found = json.loads(result.stdout)
+            self.assertEqual(found["request_id"], full)
+            self.assertEqual(
+                found["events"],
+                [
+                    {
+                        "event": "request",
+                        "status": 503,
+                        "upstream_request_id": "e" * 32,
+                        "duration_ms": 123.4,
+                    },
+                    {
+                        "event": "turn",
+                        "source": "api",
+                        "status": "unavailable",
+                        "timing_ms": {"queue": 1.5},
+                        "model_calls": {
+                            "planner": {
+                                "attempts": 2,
+                                "queue_ms": 0,
+                                "service_ms": 42.5,
+                            }
+                        },
+                    },
+                    {
+                        "event": "conversation_failed",
+                        "stage": "eligibility_unavailable",
+                        "reason": "omitted",
+                        "cause": "omitted",
+                        "step": "lookup.v2-1",
+                        "kind": "omitted",
+                    },
+                ],
+            )
+        missing = subprocess.run(
+            [sys.executable, "-I", "-B", LAUNCHER, "request", "d" * 12],
+            input=lines,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(json.loads(missing.stdout), {"status": "unknown"})
+        rows.append({"request_id": prefix + "a" * 20, "event": "request"})
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", LAUNCHER, "request", prefix],
+            input="\n".join(map(json.dumps, rows)),
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(json.loads(result.stdout), {"status": "ambiguous"})
+
+    def test_slow_search_commands_read_the_serving_api(self):
+        for page, heading in (
+            ("alarms.md", "If one search was slow"),
+            ("alarms.zh-TW.md", "單次搜尋太慢時"),
+        ):
+            commands = commands_under(page, heading)
+            for slot in ("seed", "first", "a" * 16):
+                api = "conversation-api"
+                if len(slot) == 16:
+                    api += "-" + slot
+                result = subprocess.run(
+                    ["bash", "-eu", "-o", "pipefail", "-c", commands],
+                    cwd=ROOT,
+                    env={
+                        **os.environ,
+                        "python": sys.executable,
+                        "slot": slot,
+                        "api": api,
+                        "request_id": "a" * 32,
+                        "SITE_NAMESPACE": "library",
+                        "BASH_ENV": str(SLOW_SEARCH_PROGRAMS),
+                        "from_utc": "2026-01-01T00:00:00Z",
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=10,
+                )
+                self.assertEqual(
+                    json.loads(result.stdout),
+                    {
+                        "timing_ms": {"queue": 1},
+                        "model_calls": {"planner": {"attempts": 2}},
+                    },
+                )
 
     def test_previous_stage_command_uses_the_same_error_dispatch(self):
         options = cli.parser().parse_args(["sync", "--state-root", "/state"])

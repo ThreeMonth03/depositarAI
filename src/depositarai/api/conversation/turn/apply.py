@@ -352,7 +352,12 @@ def _with_subject(draft: SearchState, subject: str):
         return draft
     if draft == SearchState():
         return None
-    draft = draft.updated({"browse": True})
+    return as_browse(draft)
+
+
+def as_browse(draft: SearchState):
+    """Use the conditions alone, without ranking by a preferred place."""
+    draft = draft.updated({"browse": True, "topic": ""})
     kind, _, code = (draft.place or "").partition(":")
     # A list without a subject has no order of relevance to prefer a place.
     return draft.with_place(f"county:{code}") if kind == "prefer" else draft

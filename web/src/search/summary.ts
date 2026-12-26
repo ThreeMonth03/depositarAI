@@ -8,6 +8,18 @@ import type { SearchMessage } from "./messages";
 
 type Search = NonNullable<TurnResult["search"]>;
 
+/** Only public catalog identity goes into the draft, never search text. */
+export function missingDatasetLink(search: Search, email?: string) {
+  if (search.cards.length && search.relevant_count !== 0) return undefined;
+  if (!email || !/^[\w.+-]+@[\w.-]+$/.test(email)) return undefined;
+  const version = search.data_version;
+  if (!version || !/^data-[0-9a-f]{24}$/.test(version)) return undefined;
+  const m = getMessages();
+  const subject = encodeURIComponent(m.missingDatasetSubject);
+  const body = encodeURIComponent(m.catalogVersion(version));
+  return `mailto:${email}?subject=${subject}&body=${body}`;
+}
+
 function filtersByArea(search: Search) {
   const place = search.applied_conditions?.place;
   return !!place && !isAreaPreference(place);
@@ -23,6 +35,19 @@ function conditionsApplied(search: Search, areaFilter: boolean): boolean {
     applied?.extensions ||
     catalogFields.some((field) => applied?.[field]),
   );
+}
+
+function resultLabel(
+  shown: number[],
+  relevant: number | null,
+  conditioned: boolean,
+) {
+  const m = getMessages();
+  if (relevant === null && conditioned)
+    return m.resultCountConfirmed(shown.length);
+  if (relevant !== null && shown.every((index) => index < relevant))
+    return m.resultCountRelevant(shown.length);
+  return m.resultCountGeneral(shown.length);
 }
 
 export function resultSections(search: Search, comparisonVisibleCount = 0) {
@@ -64,16 +89,8 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
         ),
       ).length
     : 0;
-  const m = getMessages();
   const locationCount = mapArea ? duplicates.size - unknownLocationCount : 0;
-  const label =
-    relevant !== null
-      ? shown.some((index) => index >= relevant)
-        ? m.resultCountGeneral(shown.length)
-        : m.resultCountRelevant(shown.length)
-      : conditioned
-        ? m.resultCountConfirmed(shown.length)
-        : m.resultCountGeneral(shown.length);
+  const label = resultLabel(shown, relevant, conditioned);
   return {
     conditioned,
     emptyMessage: emptyMessage(search, conditioned),
@@ -81,6 +98,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     weaker: representatives(weaker),
     pending: representatives(pending),
     noLocation: representatives(noLocation),
+    moreCount: duplicates.size - shown.length,
     duplicates,
     label,
     countLabel: `${shown.length} ${label}`,
@@ -107,6 +125,7 @@ export type ResultView = {
   sections: ResultSections;
   current: boolean;
   replaced: boolean;
+  summaryLink?: { href: string; ranks: Set<number> };
   showNote: boolean;
   announce: boolean;
   canRetry: boolean;
@@ -119,8 +138,37 @@ function canLoadMore(source: SearchMessage, search: Search) {
   return (
     source.requestedTopK === DEFAULT_RESULT_LIMIT &&
     search.cards.length === DEFAULT_RESULT_LIMIT &&
-    (search.relevant_count === null ||
-      search.relevant_count >= search.cards.length)
+    (search.more_relevant ??
+      (search.relevant_count === null ||
+        search.relevant_count >= search.cards.length))
+  );
+}
+
+function canRequestSummary(overview: SearchMessage["overview"]) {
+  return (
+    overview?.state === "offered" ||
+    (overview?.state === "failed" && overview.retry)
+  );
+}
+
+export function overviewAnchor(id: string) {
+  return `overview-${id}`;
+}
+
+function summaryLink({ overview, id }: SearchMessage) {
+  if (overview?.state !== "ready" || !overview.sentences.length)
+    return undefined;
+  return {
+    href: "#" + overviewAnchor(id),
+    ranks: new Set(overview.sentences.flatMap(({ sources }) => sources)),
+  };
+}
+
+function announceSummary(message: SearchMessage, announcing?: SearchMessage) {
+  return (
+    message === announcing ||
+    (message.superseded !== undefined &&
+      message.overview !== message.superseded.overview)
   );
 }
 
@@ -129,23 +177,26 @@ function resultView(
   result: ResultView["result"],
   current: boolean,
   replaced: boolean,
-  mayShowNote: boolean,
-  latest: SearchMessage | undefined,
+  visible: boolean,
+  noted: boolean,
+  announcing: SearchMessage | undefined,
   conditionTurn: SearchMessage | undefined,
 ): ResultView {
   const { search, status } = result;
   const { overview } = message;
+  const link = visible ? summaryLink(message) : undefined;
   const canChoosePlace = message === conditionTurn;
   return {
     result,
     sections: resultSections(search, result.comparison_visible_count),
     current,
     replaced,
-    showNote: mayShowNote && overview?.state === "ready",
-    announce: message === latest,
-    canRetry: current && overview?.state === "failed" && overview.retry,
+    summaryLink: link,
+    showNote: !noted && visible && overview?.state === "ready",
+    announce: current && announceSummary(message, announcing),
+    canRetry: current && canRequestSummary(overview),
     showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
-    isSettled: message === latest && status === "ok",
+    isSettled: message === announcing && status === "ok",
     canChoosePlace,
   };
 }
@@ -156,6 +207,7 @@ export function selectTurns(
 ) {
   const results = new Map<string, ResultView>();
   const latest = messages.at(-1);
+  const announcing = latest?.superseded ? undefined : latest;
   const newestFirst = [...messages].reverse();
   const latestResult = newestFirst.find((item) => item.result?.search);
   const conditionTurn = newestFirst.find((item) => item.role === "assistant");
@@ -170,8 +222,9 @@ export function selectTurns(
       { ...result, search: result.search },
       current,
       replaced,
-      !noted && !replaced && (current || openResults.has(id)),
-      latest,
+      !replaced && (current || openResults.has(id)),
+      noted,
+      announcing,
       conditionTurn,
     );
     results.set(id, view);
@@ -179,7 +232,7 @@ export function selectTurns(
     // Load more replaces the preceding list, even if it was open.
     replaced = Boolean(message.expandedResults);
   }
-  return { messages, latest, latestResult, conditionTurn, results };
+  return { messages, latest, announcing, latestResult, conditionTurn, results };
 }
 
 function emptyMessage(search: Search, conditioned: boolean): string {
@@ -219,6 +272,21 @@ function groupDuplicates(
   return groups;
 }
 
+function previousSearch(messages: { result?: TurnResult }[]) {
+  return messages.filter((message) => message.result?.search).at(-1)?.result;
+}
+
+export function expandedResults(
+  messages: { result?: TurnResult }[],
+  result: TurnResult,
+) {
+  const last = previousSearch(messages);
+  const prior = new Set(last?.search?.cards.map((c) => c.dataset_id));
+  return result.search?.cards.some((c) => !prior.has(c.dataset_id))
+    ? "added"
+    : "updated";
+}
+
 /** Keep the line about the last message when "load more" repeats its search. */
 export function withShownChanges(
   result: TurnResult,
@@ -226,6 +294,5 @@ export function withShownChanges(
   edit?: ConditionEdit,
 ): TurnResult {
   if (edit?.op !== "repeat") return result;
-  const shown = messages.filter((message) => message.result?.search).at(-1);
-  return { changes: shown?.result?.changes, ...result };
+  return { changes: previousSearch(messages)?.changes, ...result };
 }

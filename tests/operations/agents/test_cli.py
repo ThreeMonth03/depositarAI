@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 import tomllib
+import yaml
 
 from depositarai.api.conversation.agents import answer, ask
+from depositarai.api.conversation.agents.load import DEFAULT
 from depositarai.operations.agents import cli
 from depositarai.operations.shared.paths import repository_root
 
@@ -46,6 +48,88 @@ def run(folder, capsys):
         return code, capsys.readouterr().out
 
     return started
+
+
+@pytest.mark.parametrize("name", ["flows.yaml", "flow.yaml", None])
+def test_check_names_the_effective_steps_and_agents(folder, run, name):
+    (folder / "extensions.yaml").write_text("{}")
+    if name:
+        shutil.copy(SITE_FLOW / "hours.py", folder)
+        (folder / name).write_text(
+            "message: [{id: hours, class: hours.Hours, next: {answered: end}}]"
+        )
+    code, shown = run("check")
+    assert code == 0
+    assert "extensions.yaml" in shown
+    assert "No agents configured" in shown
+    assert "summary (built-in)" in shown
+    if name == "flow.yaml":
+        assert "message (flow.yaml): hours" in shown
+        assert "Missing from message: dispatch, read, judge, agents" in shown
+        assert "Missing from summary" not in shown
+    else:
+        assert "message (built-in): dispatch, read" in shown
+        assert "flows.yaml" not in shown
+        assert "Missing from" not in shown
+
+
+def test_check_compares_only_the_replaced_list_by_id(folder, run):
+    rows = yaml.safe_load(DEFAULT.read_bytes())["message"]
+    message = [row for row in rows if row["id"] != "count"]
+    plan = next(row for row in message if row["id"] == "plan")
+    plan["next"]["planned"] = "apply"
+    (folder / "flow.yaml").write_text(yaml.safe_dump({"message": message}))
+    status, shown = run("check")
+    assert status == 0
+    assert [line for line in shown.splitlines() if "Missing from" in line] == [
+        "Missing from message: count"
+    ]
+
+
+def test_check_names_the_file_class_and_missing_argument(folder, run):
+    broken = Path(__file__).parent / "broken/arguments.py"
+    shutil.copy(broken, folder / "my_code.py")
+    status, shown = run("check")
+    assert status == 1
+    tool, constructor, agent = shown.splitlines()
+    assert "my_code.py" in tool and "Measure.run(request)" in tool
+    assert "locale" in tool
+    assert "my_code.py" in constructor and "Today()" in constructor
+    assert "clock" in constructor
+    assert "my_code.py" in agent and "Counter.answer(turn)" in agent
+    assert "region" in agent
+
+
+def test_check_names_the_argument_of_a_step(folder, run):
+    (folder / "my_code.py").write_text(
+        "from depositarai.api.conversation.flow import Piece\n"
+        "class Stop(Piece):\n"
+        "    async def run(self, turn, value, clock): pass\n"
+    )
+    (folder / "extensions.yaml").write_text("{}")
+    (folder / "flow.yaml").write_text(
+        "message: [{id: stop, class: my_code.Stop, next: {}}]"
+    )
+    status, shown = run("check")
+    assert status == 1
+    assert "flow.yaml: message: row 1" in shown
+    assert "my_code.py" in shown and "Stop.run(turn, value)" in shown
+    assert "clock" in shown
+
+
+def test_constructor_errors_name_the_class_and_row(folder, run):
+    shutil.copy(Path(__file__).parent / "broken/my_code.py", folder)
+    agents = SETTINGS[SETTINGS.index("agents:") :]
+    (folder / "extensions.yaml").write_text(agents.replace("measure, ", ""))
+    (folder / "flow.yaml").write_text(
+        "message: [{id: stop, class: my_code.Stop, next: {}}]"
+    )
+    code, shown = run("check")
+    assert code == 1
+    assert "agents.counter" in shown and "wrong setting" in shown
+    assert "flow.yaml: message: row 1: class:" in shown
+    assert "my_code.Stop" in shown and "missing file" in shown
+    assert "without arguments" not in shown
 
 
 def test_check_shows_what_the_file_adds(run):

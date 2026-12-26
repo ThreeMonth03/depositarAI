@@ -11,13 +11,18 @@ data:
   log-collection-alerts.yaml: |
     {{- .Files.Get "files/log-collection-alerts.yaml" | nindent 4 }}
   config.alloy: |
-    {{- .Files.Get "files/collector.alloy" | replace "__OBS_NAME__" $name | replace "__PRODUCT_SELECTOR__" (toJson .Values.productPodSelector) | nindent 4 }}
+    {{- $selector := .Values.productPodSelector }}
+    {{- /* Remove after 2027-03-31: the old default may be in stored values. */}}
+    {{- if eq $selector "app.kubernetes.io/name=depositarai-shadow" }}
+    {{- $selector = "app.kubernetes.io/name in (depositarai,depositarai-shadow)" }}
+    {{- end }}
+    {{- .Files.Get "files/collector.alloy" | replace "__OBS_NAME__" $name | replace "__PRODUCT_SELECTOR__" (toJson $selector) | nindent 4 }}
   {{- end }}
   {{- if .Values.grafana.provisionAbuseAlerts }}
   abuse-alerts.yaml: |
     {{- .Files.Get "files/abuse-alerts.yaml" | nindent 4 }}
   {{- end }}
-  {{- if .Values.scrapeEligibility }}
+  {{- if include "observability.scrapeWithdrawals" . }}
   eligibility-alert.yaml: |
     {{- .Files.Get "files/eligibility-alert.yaml" | nindent 4 }}
   {{- end }}
@@ -93,15 +98,17 @@ data:
             regex: k3s_certificate_expiration_seconds
             action: keep
       {{- end }}
-      {{- if .Values.scrapeEligibility }}
+      {{- if include "observability.scrapeWithdrawals" . }}
       - job_name: conversation-eligibility
         static_configs:
           - targets: [conversation-api.{{ default .Release.Namespace .Values.productNamespace }}.svc:8000]
       {{- end }}
   {{- if .Values.collectLogs }}
+  {{- $questions := include "observability.questionLogs" . | fromJson }}
   {{- range $key := list "qa" "access" }}
+    {{- $layer := ternary $questions $.Values.access (eq $key "qa") }}
   {{ $key }}.yaml: |
-    {{- tpl ($.Files.Get "files/loki.yaml") (dict "layer" (get $.Values $key) "Template" $.Template) | nindent 4 }}
+    {{- tpl ($.Files.Get "files/loki.yaml") (dict "layer" $layer "Template" $.Template) | nindent 4 }}
   {{- end }}
   {{- end }}
   datasources.yaml: |

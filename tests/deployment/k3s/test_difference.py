@@ -1,4 +1,4 @@
-"""A large change at the source needs one approval, and only for itself."""
+"""An approval covers one source change or one pair of catalogs."""
 
 import json
 import sys
@@ -8,13 +8,30 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai import private_io
+from depositarai import eligibility, private_io
+from depositarai.catalog import policy, steps
+from depositarai.catalog.build import identity
 from depositarai.operations import refresh_policy, withdrawals
-from depositarai.operations.catalog import build_index
+from depositarai.operations.catalog import build_index, build_inputs
 from depositarai.operations.cli import main as run_command
-from depositarai.operations.deployment.refresh import difference
-from depositarai.operations.metadata_sync import ckan, visibility
-from tests.deployment.k3s.test_refresh import RefreshFixture
+from depositarai.operations.deployment.refresh import (
+    candidate,
+    cluster,
+    difference,
+    preflight,
+    prepare,
+    record,
+    retirement,
+    status,
+)
+from depositarai.operations.deployment.refresh import visibility as watchdog
+from depositarai.operations.metadata_sync import ckan, scan_pair, visibility
+from tests.deployment.k3s.test_refresh import (
+    EXTENT_A,
+    EXTENT_B,
+    RefreshFixture,
+)
+from tests.support.handbook import PAGES
 
 GONE = 25
 
@@ -102,9 +119,7 @@ class ShortScanTests(unittest.TestCase):
             confirm.assert_not_called()
 
 
-class NightlyDifferenceTests(RefreshFixture):
-    document_count = 45
-
+class DifferenceFixture(RefreshFixture):
     def night(self, day):
         """Run the timer of one night, and return the last line of its log."""
         self.set_window(day)
@@ -123,6 +138,194 @@ class NightlyDifferenceTests(RefreshFixture):
     def accept(self, result):
         code, report = self.command("--accept", result["difference"])
         self.assertEqual((0, "accepted"), (code, report["status"]))
+
+
+class RecipeRetirementTests(DifferenceFixture):
+    seed_producer = policy.recipe_source_identity(3)
+
+    def setUp(self):
+        with patch.object(steps, "STEPS", steps.STEPS[:-1]):
+            super().setUp()
+        self.use_patch(
+            scan_pair, "operator_time", lambda: self.wall.timestamp()
+        )
+        with (
+            patch.object(steps, "STEPS", steps.STEPS[:-1]),
+            patch.object(identity, "RECIPE_VERSION", 3),
+            patch.object(prepare, "RECIPE_VERSION", 3),
+            patch.object(candidate, "RECIPE_VERSION", 3),
+            patch.object(build_inputs, "RECIPE_VERSION", 3),
+        ):
+            self.assertEqual("refreshed", self.night(15)["status"])
+        self.extent(EXTENT_A)
+        self.assertEqual("refreshed", self.night(16)["status"])
+        self.before = self.state()
+        self.old = self.before["previous"]
+        self.index = preflight.catalog_index_name(self.old)
+        self.extent(EXTENT_B)
+
+    def restore(self):
+        # The fixture uses one Pod address for every non-seed candidate.
+        slot = self.old["slot"]
+        self.manifests[slot] = self.manifests.pop(slot)
+        code, result = self.run_cli("--use-previous")
+        self.assertEqual((0, "restored"), (code, result["status"]))
+
+    def test_pause_keeps_both_slots_and_raises_the_alarm(self):
+        bundles = self.root / "cache/bundles"
+        paths = set(bundles.iterdir())
+        indexes = set(self.indexes)
+        for day in (17, 24):
+            self.set_window(day)
+            code, result = self.run_cli("--record-scheduled-result")
+            self.assertIn(self.index, self.indexes)
+            self.assertEqual((1, "paused"), (code, result["status"]))
+            self.assertEqual("refresh_recipe_changed", result["reason"])
+            self.assertEqual(self.before, self.state())
+            self.assertEqual(self.before["active"]["slot"], self.routed)
+            self.assertEqual(indexes, set(self.indexes))
+            self.assertEqual(paths, set(bundles.iterdir()))
+            self.assertIn("k3s-difference", result["next_step"])
+            for slot in ("previous", "active"):
+                self.assertEqual(
+                    self.before[slot]["catalog_day"],
+                    result["catalogs"][slot]["catalog_day"],
+                )
+            record_file = json.loads(
+                (self.root / "last-run.json").read_bytes()
+            )
+            self.assertEqual(result["reason"], record_file["reason"])
+            self.assertEqual(result["next_step"], record_file["next_step"])
+            self.assertNotIn("catalogs", record_file)
+            with patch.object(
+                status, "STATUS_FILE", self.root / "last-run.json"
+            ):
+                self.assertEqual("refresh_failed", status.check())
+        _, shown = self.command()
+        [entry] = shown["differences"]
+        self.assertEqual(result["difference"], entry["difference"])
+        self.assertEqual(result["catalogs"], entry["catalogs"])
+        self.assertEqual(3, entry["catalogs"]["previous"]["recipe"])
+        self.assertEqual(
+            identity.RECIPE_VERSION, entry["catalogs"]["active"]["recipe"]
+        )
+
+    def test_the_update_guide_links_the_pause_to_its_approval(self):
+        result = self.night(17)
+        text = (PAGES / "update-the-site.md").read_text()
+        section = text.split("After the first refresh", 1)[1]
+        bullet = section.split(result["reason"], 1)[1].split("\n-", 1)[0]
+        self.assertIn("nightly-refresh.md#it-has-paused", bullet)
+
+    def test_an_older_copy_without_a_day_still_needs_approval(self):
+        previous = dict(self.old)
+        del previous["catalog_day"]
+        result = difference.review_retirement(
+            self.root,
+            previous,
+            self.before["active"],
+            3,
+            identity.RECIPE_VERSION,
+        )
+        self.assertEqual("paused", result["status"])
+        self.assertIsNone(result["catalogs"]["previous"]["catalog_day"])
+        _, shown = self.command()
+        [entry] = shown["differences"]
+        self.assertEqual(result["difference"], entry["difference"])
+        self.assertEqual(result["catalogs"], entry["catalogs"])
+
+    def test_only_the_approved_pair_can_be_retired(self):
+        paused = self.night(17)
+        self.accept(paused)
+        self.assertFalse(difference.accepted(self.root))
+        self.assertEqual("refreshed", self.night(18)["status"])
+        self.assertNotIn(self.index, self.indexes)
+        self.assertEqual(self.before["active"], self.state()["previous"])
+
+    def test_approval_for_another_active_catalog_does_not_cover_this_one(self):
+        other = {
+            **self.before["active"],
+            "manifest": self.cfg["seed"]["manifest"],
+        }
+        earlier = difference.review_retirement(
+            self.root, self.old, other, 3, identity.RECIPE_VERSION
+        )
+        self.accept(earlier)
+        result = self.night(17)
+        self.assertEqual("paused", result["status"])
+        self.assertNotEqual(earlier["difference"], result["difference"])
+        self.assertIn(self.index, self.indexes)
+        self.assertEqual(self.before, self.state())
+
+    def test_an_expired_approval_keeps_the_previous_catalog(self):
+        self.accept(self.night(17))
+        self.assertEqual("paused", self.night(19)["status"])
+        self.assertIn(self.index, self.indexes)
+
+    def test_approval_does_not_waive_the_limit_for_changed_datasets(self):
+        retirement = self.night(17)
+        self.accept(retirement)
+        self.rows[0]["groups"] = [{"name": "new"}]
+        with patch.object(refresh_policy, "DEFAULT_MAX_CHANGED", 0):
+            result = self.night(18)
+        self.assertEqual("refresh_changed_limit", result["reason"])
+        self.assertIn(self.index, self.indexes)
+        self.accept(result)
+        self.accept(retirement)
+        self.assertEqual("refreshed", self.night(19)["status"])
+
+    def test_unknown_previous_recipe_needs_approval(self):
+        manifest = {"builder": {"source_sha256": "0" * 64}}
+        with patch.object(
+            retirement, "bundle_manifest", return_value=manifest
+        ):
+            result = retirement.review(self.cfg, self.before, None)
+        self.assertEqual("refresh_recipe_changed", result["reason"])
+
+    def test_returning_to_the_older_recipe_needs_no_retirement_approval(self):
+        paused = self.night(17)
+        self.accept(paused)
+        # A return switches the pair while the approval is still valid.
+        self.restore()
+        self.assertEqual("resumed", self.run_cli("--resume")[1]["status"])
+        switched = self.state()
+        result = self.night(18)
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(switched["active"], self.state()["previous"])
+        self.assertNotIn(
+            preflight.catalog_index_name(switched["previous"]), self.indexes
+        )
+        self.assertTrue(
+            record.rejected(self.state(), switched["previous"]["bundle_id"])
+        )
+
+    def test_withdrawal_during_pause_applies_to_both_slots(self):
+        self.assertEqual("paused", self.night(17)["status"])
+        key = self.rows[0]["id"]
+        with (
+            patch.object(watchdog, "time", self.time),
+            patch.object(watchdog, "publish") as publish,
+        ):
+            result = watchdog.run(self.cfg, watchdog.WITHDRAW, key)
+        self.assertEqual("withdrawn", result["status"])
+        self.withdrawn = publish.call_args.args[3]
+        for slot in ("active", "previous"):
+            deployment = record.name(self.before[slot]["slot"])
+            spec = self.standbys[deployment]["spec"]
+            name = cluster.withdrawal_list(spec)
+            listed = self.cluster.get("configmap", name)
+            self.assertIn(
+                key,
+                eligibility.parse(
+                    listed["data"][eligibility.FILE_NAME].encode()
+                ).ids,
+            )
+        self.restore()
+        self.assertNotIn(key, self.downloaded())
+
+
+class NightlyDifferenceTests(DifferenceFixture):
+    document_count = 45
 
     def assert_paused(self, result, reason):
         self.assertEqual(

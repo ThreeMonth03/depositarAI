@@ -1,7 +1,8 @@
 """Replay recorded turns through the numbered-mention planner path.
 
 Each input line is a JSON object with a query and optional id, state, context
-and shown records. Other keys, such as expected results, are not read.
+and shown records. For publisher phrases, catalog.publisher lists the exact
+labels for this turn. Other keys, such as expected results, are not read.
 
 Compare two versions by the number of right states. The output has the changes
 that the page shows, so only an error outside them goes unnoticed.
@@ -24,17 +25,19 @@ from depositarai.api.conversation.actions import apply_plan
 from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.commit import PlannedSearch
 from depositarai.api.conversation.context import TurnContext
-from depositarai.api.conversation.message import Judged, Read
+from depositarai.api.conversation.message import Judged, MessageReading
 from depositarai.api.conversation.planning import (
     NoPlan,
-    Planned,
+    PlannerDecision,
     PlanSearch,
     Question,
+    catalog_kinds,
 )
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     Order,
     PlannerRequest,
+    Reading,
     Reply,
     Values,
     generate,
@@ -46,7 +49,7 @@ from depositarai.api.conversation.turn.mentions import (
     only_conditions,
     read_mentions,
 )
-from depositarai.api.conversation.turn.roles import KINDS
+from depositarai.api.conversation.turn.roles import COUNT_KINDS
 from depositarai.api.conversation.wire.types import (
     SearchState,
     ShownRecord,
@@ -65,7 +68,7 @@ from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
-from depositarai.query_text import checked_query
+from depositarai.query_text import checked_message
 from depositarai.serialization import strict_json
 
 
@@ -75,6 +78,7 @@ class RecordedTurn(StrictModel):
     state: SearchState = Field(default_factory=SearchState)
     context: QueryContext | None = None
     shown: list[ShownRecord] = Field(default_factory=list, max_length=20)
+    catalog: dict[str, list[str]] | None = None
 
 
 def rotated(places: int, values: Values) -> Values:
@@ -97,11 +101,11 @@ def reply_order(raw: str, schema: dict[str, Any]):
     }
 
 
-def _format_effects(request: PlannerRequest, read: Read):
+def _format_effects(request: PlannerRequest, read: MessageReading):
     """Show consequences only for one uncontested file format."""
-    if len(read.mentions) != 1 or not read.state.has_search:
+    if len(read.condition_mentions) != 1 or not read.state.has_search:
         return request
-    (mention,) = read.mentions
+    (mention,) = read.condition_mentions
     if mention.field != "formats" or not mention.values:
         return request
     message = json.loads(request.message)
@@ -117,13 +121,13 @@ def _format_effects(request: PlannerRequest, read: Read):
     )
 
 
-def _effects(read: Read, roles: Sequence[str]):
+def _effects(read: MessageReading, roles: Sequence[str]):
     effects: dict[str, str] = {}
     for role in roles:
         if role in {"topic", "unsure"}:
             continue
         applied = apply_roles(
-            read.state, read.mentions, {"1": role}, None, "refine"
+            read.state, read.condition_mentions, {"1": role}, None, "refine"
         )
         if applied.placed["1"] != "state":
             continue
@@ -140,7 +144,9 @@ def _effects(read: Read, roles: Sequence[str]):
 class _Replay:
     """Supply the planner backend, recording each attempt in order."""
 
-    def __init__(self, planner: AnswerModelClient, read: Read, hints: bool):
+    def __init__(
+        self, planner: AnswerModelClient, read: MessageReading, hints: bool
+    ):
         self.planner = planner
         self.read = read
         self.hints = hints
@@ -207,7 +213,7 @@ class _Replay:
             arrived=now,
             started=now,
         )
-        judged = Judged(self.read, KINDS)
+        judged = Judged(self.read, catalog_kinds(turn.state, turn.shown))
         _, decision = await PlanSearch().decide(context, judged, turn.shown)
         row = {
             "id": turn.id,
@@ -222,8 +228,10 @@ class _Replay:
             return {**row, "kind": "record_question", "record": decision.rank}
         if isinstance(decision, NoPlan):
             return {**row, "kind": "unavailable"}
-        if not isinstance(decision, Planned):
+        if not isinstance(decision, PlannerDecision):
             return {**row, "kind": "unsafe"}
+        if decision.plan.kind in COUNT_KINDS:
+            return {**row, "kind": decision.plan.kind}
         applied = apply_plan(request, decision, {})
         if not isinstance(applied, PlannedSearch):
             return {**row, "kind": "clarify", "notices": list(applied.notices)}
@@ -245,15 +253,25 @@ def replay(
     hints: bool = False,
 ) -> dict[str, Any]:
     """Replay the first answer or the decision with retries and overrides."""
-    query = checked_query(turn.query)
+    query = checked_message(turn.query)
     context = turn.context.model_dump() if turn.context else None
     year = committed_year(turn.state.time)
-    mentions = read_mentions(query, context, year)
+    mentions = read_mentions(
+        query,
+        context,
+        year,
+        publisher_labels=(turn.catalog or {}).get("publisher", ()),
+    )
     if production:
-        read = Read(turn.state, mentions, only_conditions(query, mentions))
+        read = MessageReading(
+            turn.state, mentions, only_conditions(query, mentions)
+        )
         return asyncio.run(_Replay(planner, read, hints).decide(turn))
     shown = {record.rank: record.title for record in turn.shown}
-    request = planner_request(query, turn.state, mentions, shown, order)
+    allowed = catalog_kinds(turn.state, turn.shown)
+    request = planner_request(
+        query, turn.state, mentions, shown, order, allowed=allowed
+    )
     result = generate(planner, request)
     raw = result["visible_output"]
     error, reply = None, Reply()
@@ -261,7 +279,9 @@ def replay(
         error = "planner_incomplete"
     else:
         try:
-            reply = read_reply(raw, query, turn.state, mentions, shown)
+            reply = read_reply(
+                raw, query, turn.state, mentions, shown, Reading(allowed)
+            )
         except ValueError:
             error = "planner_invalid_output"
     applied = apply_roles(

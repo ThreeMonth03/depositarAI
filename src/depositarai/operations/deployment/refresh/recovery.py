@@ -16,6 +16,7 @@ from .cluster import (
 )
 from .preflight import catalog_index_name
 from .record import (
+    FIRST_SLOTS,
     SLOT,
     name,
 )
@@ -186,7 +187,7 @@ def retain_candidate(
         catalog_index_name(active),
     }
     if retirable:
-        check(slot not in {"seed", active["slot"]})
+        check(slot not in FIRST_SLOTS and slot != active["slot"])
     try:
         cluster.verify_route(active, state["service_uid"])
     except BaseException:
@@ -206,11 +207,11 @@ def retain_candidate(
 
 
 def retired_slot(cfg: Mapping[str, Any], state: dict[str, Any]):
-    """Name the slot that the next candidate replaces, but never the seed."""
+    """Name the copy to replace, excluding the first one."""
     previous = state.get("previous")
     if (
         not previous
-        or previous["slot"] == "seed"
+        or previous["slot"] in FIRST_SLOTS
         or catalog_index_name(previous) == catalog_index_name(cfg["seed"])
     ):
         return None

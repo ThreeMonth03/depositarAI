@@ -12,16 +12,21 @@ from depositarai.api.conversation.wire.condition_edits import (
     RepeatCondition,
     RestoreCondition,
 )
-from depositarai.api.conversation.wire.types import MapArea, TurnRequest
+from depositarai.api.conversation.wire.types import (
+    InterfaceLocale,
+    MapArea,
+    TurnRequest,
+)
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_TOP_K
-from depositarai.query_text import checked_query
+from depositarai.query_text import checked_message
 
 from .session_limits import MAX_QUESTIONS
 from .sessions import Session, SessionError, Sessions
 
 
 class TurnSettings(StrictModel):
+    locale: InterfaceLocale | None = None
     top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
     timezone: str = Field(default="Asia/Taipei", max_length=64)
     version: int = Field(ge=0, le=MAX_QUESTIONS)
@@ -29,7 +34,7 @@ class TurnSettings(StrictModel):
 
 class UserTurn(TurnSettings):
     map_area: MapArea | None = None
-    query: Annotated[str, AfterValidator(checked_query)]
+    query: Annotated[str, AfterValidator(checked_message)]
     search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     agent: Name | None = None
 
@@ -110,6 +115,7 @@ def upstream_turn(
     """Add the search so far, for the private API."""
     fields = {
         "state": session.state,
+        "locale": payload.locale,
         "context": context,
         "top_k": payload.top_k,
     }

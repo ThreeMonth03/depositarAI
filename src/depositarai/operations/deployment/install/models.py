@@ -5,11 +5,14 @@ knows the model and keeps to a JSON schema.
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_errors import SetupError
+from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.operations.models import preparation
 from depositarai.serialization import strict_json
 from depositarai.transport.http import UrllibTransport
 
@@ -25,6 +28,24 @@ QUESTION = {
         "required": ["colour"],
     },
 }
+
+
+def local_answer(models: Mapping[str, Mapping[str, Any]]):
+    """The chart starts the pinned answer on GPUs without a private scope."""
+    answer = models["answer"]
+    return (
+        not answer["address"]
+        and answer["device"] != "cpu"
+        and models["scope"]["use"] == "answer"
+    )
+
+
+def prepare_answer(folder: Path):
+    """Resume the verified download into the read-only mount of Ollama."""
+    store = folder / "models/api"
+    store.mkdir(mode=0o700, exist_ok=True)
+    print(f"{PLANNER_MODEL} SHA-256 {PLANNER_MODEL_DIGEST}", flush=True)
+    preparation.fetch(store, answer_only=True)
 
 
 def check(models: Mapping[str, Mapping[str, Any]], keys: Mapping[str, str]):

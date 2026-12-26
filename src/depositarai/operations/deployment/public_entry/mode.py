@@ -1,4 +1,4 @@
-"""Close, open or limit the public entry without a release."""
+"""Change entry quotas or automatic summaries without a release."""
 
 import argparse
 import fcntl
@@ -17,15 +17,16 @@ from depositarai.operations.deployment.release.commands import (
 )
 from depositarai.serialization import strict_json
 
-from .policy import MODE_OPEN_FILE
+from .policy import MODE_OPEN_FILE, SUMMARY_MODE_FILE
 
-SELECTOR = "app.kubernetes.io/component=public-edge"
 UNCONFIRMED = "Check the public address and run the command again."
 
 
 def _change(switch: Mapping[str, Any], action: str):
     """Move the selected quotas out of the way while the entry is closed."""
     data = switch["data"]
+    if action in ("manual", "automatic"):
+        return action, {"op": "add", "path": "/data/summary", "value": action}
     if action == "open" and "open" in data:
         return data["open"], None
     if action == "open" and "previous" not in data:
@@ -51,12 +52,20 @@ def _change(switch: Mapping[str, Any], action: str):
 
 
 def _sync(scope: tuple[str, str], expected: str | None):
-    """Ask kubelet to project the change now and check each running edge."""
+    """Ask kubelet to project the change now and check each affected Pod."""
+    summary = expected in {"manual", "automatic"}
+    component = "web" if summary else "public-edge"
     raw = settings._run(
         "kubectl",
         scope,
         "get",
-        ("pods", "-l", SELECTOR, "-o", "json"),
+        (
+            "pods",
+            "-l",
+            ("app.kubernetes.io/component=" + component),
+            "-o",
+            "json",
+        ),
         timeout=5,
     )
     pods = [
@@ -80,27 +89,33 @@ def _sync(scope: tuple[str, str], expected: str | None):
             if settings.get(scope[1], "pod", pod, output="name"):
                 raise
             continue
-        _confirm(scope, pod, expected)
+        _confirm(scope, pod, expected, component)
 
 
-def _confirm(scope: tuple[str, str], pod: str, expected: str | None):
+def _confirm(
+    scope: tuple[str, str], pod: str, expected: str | None, component: str
+):
     # The volume is read-only. Check the projected file, not the API copy.
     check = 'test "$(cat "$1")" = "$2"' if expected else 'test ! -e "$1"'
-    # An old or custom nginx configuration might mount the file but ignore it.
-    check = (
-        r"""grep -Fq "set \$entry_open '$1';" /etc/nginx/nginx.conf && """
-        + check
-    )
+    if component == "web":
+        file = SUMMARY_MODE_FILE
+        check = 'test "$WEB_SUMMARY_MODE_FILE" = "$1" && ' + check
+    else:
+        file = MODE_OPEN_FILE
+        check = (
+            r"""grep -Fq "set \$entry_open '$1';" /etc/nginx/nginx.conf && """
+            + check
+        )
     command = (
         pod,
         "-c",
-        "public-edge",
+        component,
         "--",
         "sh",
         "-ec",
         check,
         "entry",
-        MODE_OPEN_FILE,
+        file,
         expected or "",
     )
     deadline = time.monotonic() + 8
@@ -159,7 +174,8 @@ def _apply(scope: tuple[str, str], values: Mapping[str, Any], action: str):
             "Set entryPolicy.tightened_quotas first.",
         )
     if operation and not switch["data"]:
-        operation = {"op": "add", "path": "/data", "value": {"open": expected}}
+        key = operation["path"].split("/")[-1]
+        operation = {"op": "add", "path": "/data", "value": {key: expected}}
     try:
         _write(scope, name, switch, operation)
         _sync(scope, expected)
@@ -168,6 +184,8 @@ def _apply(scope: tuple[str, str], values: Mapping[str, Any], action: str):
     print(
         {
             None: "Entry closed.",
+            "manual": "Wait for a click before summarizing.",
+            "automatic": "Automatic summaries restored.",
             "normal": "Entry open. Normal quotas.",
             "tightened": "Entry open. Tightened quotas.",
         }[expected]
@@ -203,7 +221,10 @@ def _write(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("close", "open", "limit", "normal"))
+    parser.add_argument(
+        "action",
+        choices=("close", "open", "limit", "normal", "manual", "automatic"),
+    )
     action = parser.parse_args().action
     for name in ("SITE_NAMESPACE", "HELM_RELEASE"):
         if not os.environ.get(name):

@@ -1,4 +1,4 @@
-"""Render the office VM HTTPS listener and its maintenance responses."""
+"""Render the machine in front HTTPS listener and its maintenance responses."""
 
 from __future__ import annotations
 

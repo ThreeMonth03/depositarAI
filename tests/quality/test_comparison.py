@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from hashlib import sha256
 from math import log2
 from pathlib import Path
 
@@ -51,6 +52,43 @@ def paired(before, after, judgments):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_first_loss_of_each_answer_on_both_sides(self):
+        keys = ["miss", "fusion", "weak", "page", "shown"]
+        before = survey(
+            ["shown", "weak"], dict.fromkeys(keys, "relevant"), scores=[2, -15]
+        )
+        after = survey(["shown"], None, scores=[2])
+
+        def hits(ids):
+            return [{"dataset_id": key, "score": 2.0} for key in ids]
+
+        stages = {
+            "status": dict.fromkeys(
+                ("bm25", "vector", "rrf", "rerank"), "executed"
+            ),
+            "bm25": [{"form": 0, "candidates": hits(keys[2:])}],
+            "vector": [{"form": 1, "candidates": hits(["fusion"])}],
+            "rrf": hits(keys[2:]),
+            "rerank": hits(["shown", "page"])
+            + [{"dataset_id": "weak", "score": -15.0}],
+        }
+        before["response"]["stages"] = stages
+        old = capture(before)
+        report = compare(old, capture(after), plan_for(old))
+        row = report["cases"][0]["turns"][0]
+        self.assertEqual(
+            {
+                "miss": "not_found",
+                "fusion": "fusion",
+                "weak": "reranking",
+                "page": "page",
+                "shown": "shown",
+            },
+            row["baseline_first_loss"],
+        )
+        self.assertEqual("unknown", row["candidate_first_loss"]["miss"])
+        self.assertEqual("shown", row["candidate_first_loss"]["shown"])
+
     def test_refusal_changes_even_when_both_rankings_score_zero(self):
         ids = ["moss", "reed"]
         pool = dict.fromkeys(ids, "irrelevant")
@@ -376,6 +414,9 @@ class ComparisonTests(unittest.TestCase):
                 report = json.loads(output.getvalue())
                 self.assertEqual("compared", report["status"])
                 self.assertEqual(verdict, report["verdict"])
+                losses = report["cases"][0]["turns"][0]["baseline_first_loss"]
+                expected = {sha256(b"reed").hexdigest(): "shown"}
+                self.assertEqual(expected, losses)
                 self.assertEqual(-code, report["difference"])
                 self.assertNotIn("reed", output.getvalue())
             first.write_text(json.dumps(after))

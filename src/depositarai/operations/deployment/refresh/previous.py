@@ -21,6 +21,7 @@ from .cluster import (
 from .preflight import verify_index
 from .promotion import promote
 from .record import (
+    FIRST_SLOTS,
     SLOT,
     name,
     rejected,
@@ -40,10 +41,10 @@ def previous_target(
     previous = state["previous"]
     slot = previous["slot"]
     check(slot != state["active"]["slot"])
-    check(slot == "seed" or re.fullmatch(GENERATION, slot))
-    check(previous.get("generation") == (None if slot == "seed" else slot))
-    # A release may have changed the API since the last refresh.
-    check(previous["revision"] == state["active"]["revision"])
+    check(slot in FIRST_SLOTS or re.fullmatch(GENERATION, slot))
+    check(
+        previous.get("generation") == (None if slot in FIRST_SLOTS else slot)
+    )
     bundle = Baseline(Path(previous["bundle_path"]), previous["manifest"])
     check(bundle.catalog.bundle_id == previous["bundle_id"])
     client, _ = preflight.check_refresh_tls(cluster, cfg)
@@ -82,6 +83,9 @@ def use_previous(
         or rejected(state, previous["bundle_id"])
     ):
         return {"status": "failed", "reason": "no_previous_catalog"}
+    # A release may have changed the API since the last refresh.
+    if previous["revision"] != active["revision"]:
+        return {"status": "failed", "reason": "previous_release"}
     row = previous_target(cluster, cfg, state)
     state.update(pending=previous, returning=row["spec"]["replicas"])
     try:

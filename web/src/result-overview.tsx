@@ -4,6 +4,7 @@ import type { Card } from "./api/endpoints";
 import { localize, useMessages } from "./locale";
 import { cardAnchor } from "./result-cards";
 import type { OverviewView } from "./search/messages";
+import { overviewAnchor } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
 import { useRetryCountdown } from "./search-progress";
 
@@ -20,7 +21,8 @@ function unfold(id: string) {
 }
 
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
-  if (overview.state === "loading" && overview.retry) return m.overviewRetrying;
+  if (overview.state === "loading" && overview.manual)
+    return overview.manual === "retry" ? m.overviewRetrying : m.overviewLoading;
   if (overview.state === "ready") return m.overviewReady;
   if (overview.state === "failed") return localize(overview.message, m);
   return "";
@@ -63,6 +65,17 @@ function OverviewFooter({
   const left = useRetryCountdown(
     overview.state === "failed" ? overview.until : null,
   );
+  if (overview.state === "offered")
+    return (
+      <div className="overview-footer">
+        {onRetry && (
+          <button className="overview-retry" type="button" onClick={onRetry}>
+            {m.overviewRequest}
+          </button>
+        )}
+        <AnswerFeedback />
+      </div>
+    );
   if (overview.state !== "failed")
     return (
       <div className="overview-footer">
@@ -118,7 +131,12 @@ export function OverviewPanel({
   return (
     <section className="overview" aria-label={m.overview}>
       <div className="overview-header">
-        <h3 className="overview-title" tabIndex={-1} ref={heading}>
+        <h3
+          id={overviewAnchor(anchor)}
+          className="overview-title"
+          tabIndex={-1}
+          ref={heading}
+        >
           <span aria-hidden="true">✦</span> {m.overview}
         </h3>
         {canExpand && (

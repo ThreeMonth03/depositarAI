@@ -3,10 +3,10 @@
 set -euo pipefail
 
 uv lock --check --project dependencies --no-python-downloads
-CI_TEST_SUITE=office-smoke node --test \
+CI_TEST_SUITE=public-entry-smoke node --test \
   --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=./scripts/ci/runner/node-test-proof.mjs --test-reporter-destination=stdout \
-  tests/office-smoke.test.cjs
+  tests/public-entry-smoke.test.cjs
 pre-commit run --all-files
 bash scripts/ci/source/python-unused.sh
 # Older functions and modules above a limit may stay, but not grow.

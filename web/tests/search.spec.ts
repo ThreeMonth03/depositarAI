@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { privateAccess } from "./access-fixture";
+import { activeAlert, privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 
 const latest = (page: import("@playwright/test").Page) =>
@@ -598,7 +598,7 @@ test("expired session demands a new search, never silently loses conditions", as
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
   await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.locator(".search-progress")).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+  await expect(activeAlert(page)).toContainText("請開始新搜尋");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
@@ -621,7 +621,7 @@ test("short year uses ROC, preserves the topic and later keeps CSV", async ({
   await expect(
     applied(page).filter({ hasText: wholeYear("2022") }),
   ).toHaveCount(1);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   await ask(page, "民國111年");
   await expect(page.locator(".results").last()).toContainText("澎湖古蹟");
   await expect(latest(page).locator(".search-topic")).toHaveText(
@@ -714,7 +714,7 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
   await about(page).click();
   await expect(conditions(page).getByText(/沒有依農曆日期篩選/)).toBeVisible();
   await expect(page.locator(".results")).toHaveCount(1);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   // The lunar date is only text search: no date in the applied conditions.
   await expect(conditions(page)).toContainText("農曆日期只作文字搜尋");
   await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
@@ -726,7 +726,7 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
   ).toHaveCount(1);
   await ask(page, "改成民國111年2月29日");
   await expect(caption(page)).toHaveText("未套用：民國111年2月29日");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
   await expect(
     applied(page).filter({ hasText: overlap("2022 年 2 月 1 日") }),
@@ -757,7 +757,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
     applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toHaveCount(1);
   await expect(conditions(page)).toContainText("農曆日期只作文字搜尋");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   await ask(page, "只要 CSV");
   await expect(caption(page)).toHaveText("未套用：農曆日期");
   await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
@@ -801,7 +801,7 @@ test("private mode: busy retries a bounded number of times, then leaves reset av
     });
   });
   await ask(page, "氣候");
-  await expect(page.getByRole("alert")).toContainText("服務正在處理其他搜尋");
+  await expect(activeAlert(page)).toContainText("服務正在處理其他搜尋");
   // The first attempt plus three automatic retries.
   expect(calls).toBe(4);
   await expect(page.locator(".retry-countdown")).toBeVisible();

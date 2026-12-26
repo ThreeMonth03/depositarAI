@@ -1,4 +1,7 @@
-{{- include "shadow.check" . }}
+{{- $faults := dict }}
+{{- $check := dict "Values" .Values "Release" .Release "Files" .Files
+    "faults" $faults }}
+{{- include "depositarai.check" $check }}
 {{- $contracts := .Files.Get "workloads.yaml" | fromYaml }}
 {{- $groups := dict
   "web" (list "web") "conversation-api" (list "conversation-api")
@@ -8,14 +11,21 @@
   "quota-redis" (list "quota-redis") "resource-extractor" (list "resource-extractor")
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search") }}
-{{- include "shadow.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
-{{- include "shadow.placeAgents" (dict "Values" .Values "contracts" $contracts) }}
+{{- include "depositarai.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
+{{- include "depositarai.placeAgents" (dict "Values" .Values "contracts" $contracts) }}
 {{- $proxy := .Values.entry.proxy }}
 {{- $slot := (.Values.refresh | default dict).slot }}
+{{- $first := include "depositarai.firstSlot" . }}
 {{- $office := or $proxy.precheck $proxy.enabled }}
 {{- $ai := .Values.aiConcurrency }}
-{{- if or (gt (int $ai.scope_slots) (int $ai.scope_ollama_parallel)) (gt (int $ai.answer_slots) (int $ai.answer_ollama_parallel)) }}
-{{- fail "each AI model slot count must be at most its Ollama parallelism" }}
+{{- range $role := list "scope" "answer" }}
+{{- $slots := printf "%s_slots" $role }}
+{{- $parallel := printf "%s_ollama_parallel" $role }}
+{{- if gt (int (get $ai $slots)) (int (get $ai $parallel)) }}
+{{- $reason := printf "aiConcurrency.%s must be at most aiConcurrency.%s"
+    $slots $parallel }}
+{{- $_ := set $faults $reason true }}
+{{- end }}
 {{- end }}
 {{- if $office }}
 {{- $_ := set $groups "office-origin" (list "office-origin") }}
@@ -30,16 +40,23 @@
 {{- $_ := unset $web.env "WEB_EDGE_SECRET_FILE" }}
 {{- $_ := unset $web.env "WEB_NATIVE_PUBLIC_ORIGIN" }}
 {{- end }}
+{{- if .Values.inputs.entryMode }}
+{{- $web := get $contracts "web" }}
+{{- $_ := set $web.mounts "entryMode" "/etc/depositar-public-entry-mode/current" }}
+{{- $_ := set $web.env "WEB_SUMMARY_MODE_FILE" "/etc/depositar-public-entry-mode/current/summary" }}
+{{- end }}
 {{- range $name, $_ := .Values.requests }}
-{{- if not (hasKey $contracts $name) }}
-{{- fail (printf "requests names the unknown container %s" $name) }}
+{{- if not (or (hasKey $contracts $name) (eq $name "frontMachineListener")) }}
+{{- $reason := printf "requests names the unknown container %s" $name }}
+{{- $_ := set $faults $reason true }}
 {{- end }}
 {{- end }}
 {{- /* Check the finished site before the first step builds the index. */}}
 {{- range $containers := $groups }}
 {{- range $name := $containers }}
-{{- $args := dict "root" $ "name" $name "contract" (get $contracts $name) }}
-{{- include "shadow.resources" $args }}
+{{- $args := dict "root" $ "name" $name "contract" (get $contracts $name)
+    "faults" $faults }}
+{{- include "depositarai.resources" $args }}
 {{- end }}
 {{- end }}
 {{- if .Values.onlyIndex }}
@@ -47,14 +64,19 @@
 {{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
 {{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}
-{{- fail (printf "restartNonce target %s must be a rendered Deployment" $target) }}
+{{- $reason := printf
+    "restartNonce target %s must be a rendered Deployment" $target }}
+{{- $_ := set $faults $reason true }}
 {{- end }}
+{{- end }}
+{{- if $faults }}
+{{- fail (keys $faults | sortAlpha | join "\n") }}
 {{- end }}
 {{- range $group, $containers := $groups }}
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
 {{- $privateFiles := $primary.privateInputs }}
-{{- $trace := and $.Values.trace.enabled (eq $group "web") }}
+{{- $trace := and $.Values.sharedSearches.enabled (eq $group "web") }}
 {{- $refreshAPI := and $slot (eq $group "conversation-api") }}
 {{- $recreate := or $primary.gpu $primary.recreate (eq $group "office-origin") (and (eq $group "public-edge") (not $proxy.enabled)) }}
 {{- $drain := and (not $recreate) (has $group (list "conversation-api" "web" "web-nginx" "public-edge")) }}
@@ -68,10 +90,10 @@ metadata:
   name: {{ $group }}
   namespace: {{ $.Release.Namespace | quote }}
   labels:
-    {{- include "shadow.selector" $group | nindent 4 }}
+    {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 4 }}
 spec:
   {{- $replicas := ternary 0 1 (eq true $primary.onDemand) }}
-  {{- if and $refreshAPI (ne $slot "seed") }}
+  {{- if and $refreshAPI (ne $slot $first) }}
   {{- $replicas = 0 }}
   {{- end }}
   replicas: {{ $replicas }}
@@ -86,7 +108,7 @@ spec:
         accessModes: [ReadWriteOnce]
         resources:
           requests:
-            storage: {{ get $.Values.storage $claim }}
+            storage: {{ get $.Values.storage (ternary "visitorCounters" $claim (eq $claim "quota")) }}
   {{- else if $recreate }}
   strategy: {type: Recreate}
   {{- else if $drain }}
@@ -100,9 +122,9 @@ spec:
   {{- end }}
   selector:
     matchLabels:
-      {{- include "shadow.selector" $group | nindent 6 }}
+      {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 6 }}
       {{- if $refreshAPI }}
-      depositarai-catalog-slot: seed
+      depositarai-catalog-slot: {{ $first }}
       {{- end }}
   template:
     metadata:
@@ -117,9 +139,9 @@ spec:
         {{- end }}
       {{- end }}
       labels:
-        {{- include "shadow.selector" $group | nindent 8 }}
+        {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 8 }}
         {{- if $refreshAPI }}
-        depositarai-catalog-slot: seed
+        depositarai-catalog-slot: {{ $first }}
         {{- end }}
     spec:
       {{- if $drain }}
@@ -165,7 +187,7 @@ spec:
                     values: [{{ $.Values.placement.nodeName | quote }}]
       {{- if $privateFiles }}
       initContainers:
-        {{- include "shadow.privateFiles" (dict "root" $ "name" $group "contract" $primary "trace" $trace) | nindent 8 }}
+        {{- include "depositarai.privateFiles" (dict "root" $ "name" $group "contract" $primary "trace" $trace) | nindent 8 }}
       {{- end }}
       containers:
         {{- range $name := $containers }}
@@ -198,15 +220,15 @@ spec:
         {{- if eq $name "public-edge" }}
         {{- $_ := set $contract "probeHost" (get (urlParse $.Values.entry.origin) "host") }}
         {{- else if eq $name "office-origin" }}
-        {{- $_ := set $contract "image" (required "office origin needs its own image pin" (get $.Values.images $name)) }}
+        {{- $_ := set $contract "image" (required "set images.frontMachineListener to the pinned listener image" $.Values.images.frontMachineListener) }}
         {{- if $proxy.enabled }}
         {{- $_ := set $contract "hostPort" (int $proxy.bindPort) }}
         {{- end }}
         {{- end }}
         {{- if $trace }}
-        {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.trace.directory }}
+        {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.sharedSearches.directory }}
         {{- end }}
-        {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace "preStopSeconds" $preStopSeconds) | nindent 8 }}
+        {{- include "depositarai.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace "preStopSeconds" $preStopSeconds) | nindent 8 }}
         {{- range $key, $_ := $contract.mounts }}
         {{- if not (hasPrefix "data-" $key) }}
         {{- $_ := set $inputs $key true }}
@@ -242,11 +264,11 @@ spec:
         {{- if eq $key "officeOriginSettings" }}
         - name: office-origin-settings
           configMap:
-            name: {{ required "office origin ConfigMap required" $proxy.settings | quote }}
+            name: {{ required "entry.proxy.settings must name the listener ConfigMap" $proxy.settings | quote }}
         {{- else if eq $key "officeOriginTLS" }}
         - name: office-origin-tls
           secret:
-            secretName: {{ required "office origin TLS Secret required" $proxy.tls | quote }}
+            secretName: {{ required "entry.proxy.tls must name the listener TLS Secret" $proxy.tls | quote }}
             defaultMode: 288
         {{- else if hasSuffix "ModelKey" $key }}
         {{- $source := get (get $.Values.models (trimSuffix "ModelKey" $key)) "keySecret" }}
@@ -277,7 +299,7 @@ spec:
             name: monitoring-records
             optional: true
         {{- else }}
-        {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
+        {{- include "depositarai.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}
         {{- end }}
 {{- if and (ne $group "office-origin") (not $primary.onDemand) (or (ne $group "public-edge") $office) }}
@@ -289,7 +311,7 @@ metadata:
 spec:
   {{- if eq $group "public-edge" }}
   type: ClusterIP
-  # Keep the office origin on one edge's local limits during a rollout.
+  # Keep the listener on one edge's local limits during a rollout.
   sessionAffinity: ClientIP
   sessionAffinityConfig:
     clientIP:
@@ -297,7 +319,7 @@ spec:
       timeoutSeconds: 300
   {{- end }}
   selector:
-    {{- include "shadow.selector" $group | nindent 4 }}
+    {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 4 }}
     {{- if $refreshAPI }}
     depositarai-catalog-slot: {{ $slot | quote }}
     {{- end }}
@@ -313,7 +335,7 @@ metadata:
 spec:
   clusterIP: None
   selector:
-    {{- include "shadow.selector" $group | nindent 4 }}
+    {{- include "depositarai.selector" (dict "root" $ "component" $group) | nindent 4 }}
   ports:
     - {name: service, port: {{ $primary.port }}}
 {{- end }}

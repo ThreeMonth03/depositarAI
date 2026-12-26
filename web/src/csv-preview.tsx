@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { columnPreview, importExamples, rowMeaning } from "./csv";
+import { columnPreview, firstNames, importExamples, rowMeaning } from "./csv";
 import type { CsvResourceContext } from "./generated/public-types";
 import { useMessages } from "./locale";
 
@@ -69,7 +69,7 @@ export function CsvPreview({
               {matches.join(m.listSeparator)}
             </span>
           ) : (
-            <span>{m.csvExcerpt}</span>
+            <span>{firstNames(file, m)}</span>
           )}{" "}
           <span>{count}</span>
         </summary>

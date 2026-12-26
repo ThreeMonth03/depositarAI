@@ -4,7 +4,7 @@ A release puts a commit of `main` on the site: its images, its settings and its 
 about ten minutes, and visitors see the maintenance page meanwhile. If the new version is bad, [go
 back](#go-back) to the one before in the same way.
 
-**Did `install` make your site?** Then you don't need these steps. [Get a new
+**For install**, use the other guide. [Get a new
 version](update-the-site.md#get-a-new-version) and [go
 back](update-the-site.md#go-back-to-the-version-before) with the same command.
 
@@ -22,8 +22,8 @@ not, it goes back by itself. **Three things only you can see.** They are marked 
 
 ### Prepare
 
-On the host, open `tmux`, go to your own checkout, and set the [names in the
-commands](../operations.md#names-in-the-commands). The site lease ends with the shell that takes it,
+On the host, open `tmux`, go to your own checkout, and use [`site`](../operations.md) to set the
+[names](../operations.md#names-in-the-commands). The site lease ends with the shell that takes it,
 and with `tmux`, the shell stays when your connection breaks.
 
 Then take the newest commit of `main` whose run of `Container image security` is green:
@@ -59,8 +59,7 @@ exec 8<"$SITE_LEASE"
 flock --exclusive --nonblock 8 && echo "You have the site lease."
 ```
 
-Write into the [site record](recovery.md#the-site-record) that you have the lease, and why the page
-is on. Whoever comes later must know whether it may be taken off.
+Tell the next operator who has the lease and why the page is on.
 
 Then, on the [machine in front of the site](machine-in-front.md), set `EDGE_TLS_VM_DIR` to the
 folder of the running proxy:
@@ -85,8 +84,7 @@ sudo find /proc/[0-9]*/fd -maxdepth 1 -lname "$(realpath "$SITE_LEASE")" 2>/dev/
 ```
 
 You may end the other shell only if nobody answers and `systemctl is-active depositarai-k3s-release`
-prints `inactive`. Write into the site record that you do it, and see there what the other person
-was doing. Then take the lease again:
+prints `inactive`. Check [`site`](../operations.md) and note what you stopped. Then take the lease again:
 
 ```sh
 other_shell=    # the number after /proc/
@@ -130,8 +128,8 @@ as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh
 ```
 
 If something doesn't fit, it stops, and one or both timers stay off. Repair the cause and run it
-again. Then give back the lease with `exec 8<&-`, and write down the commit in your [site
-record](recovery.md#the-site-record). You can delete an old checkout in
+again. Check the commit with [`site`](../operations.md) and give back the lease with `exec 8<&-`.
+You can delete an old checkout in
 `/var/lib/depositarai-release` when no unit names it.
 
 If visitors can [share searches](visitor-data.md#let-visitors-share-a-search), the timer that
@@ -140,7 +138,7 @@ deletes these belongs to another account. Give it the new version yourself:
 ```sh
 TRACE_UNIT=depositarai-trace-expiry.service
 TRACE_SOURCE=/var/lib/depositarai-release/$COMMIT
-sudo sed -Ei "s#[^ ]+/scripts/.* prune #$TRACE_SOURCE/scripts/depositarai.py search-traces prune #" \
+sudo sed -Ei "s#[^ ]+/scripts/.* prune #$TRACE_SOURCE/scripts/depositarai.py shared-searches prune #" \
   "/etc/systemd/system/$TRACE_UNIT"
 sudo systemctl daemon-reload && sudo systemctl start "$TRACE_UNIT"
 ```
@@ -158,7 +156,7 @@ GitHub](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/O
 | --- | --- | --- |
 | `release_receipt` | the version that you have just released | Go on with [Compare the models](#compare-the-models). |
 | An error, and none of the lines below | the version from before this release | Nothing has changed. [Messages and codes](messages.md#a-release-refuses-to-start) explains the error. Go on [below the table](#the-version-from-before-still-runs). |
-| `release_rollback=ok` | the version from before this release | The other one didn't work. Go on [below the table](#the-version-from-before-still-runs). |
+| `release_rollback=ok` | the version from before this release | For a refreshed slot, the search API confirmed the previous revision, catalog digest and conversation contract. Go on [below the table](#the-version-from-before-still-runs). |
 | `release_slot_sync=failed` | the version from before this release, but Helm is in the middle of it | Leave the page, the timer and the lease as they are, and don't run `helm rollback`. Do [Release](#release) again. It goes on where it stopped. |
 | `refresh binding update failed` | the version that you have just released | Leave page, timer and lease. Do [Release](#release) again until it prints `release_receipt`. The version stays, even if this stops with another error. |
 | Any other `release_rollback`, or `timeout` after 80 minutes | unknown | Leave page, timer and lease, and [go back by hand](release-by-hand.md#go-back-by-hand). |
@@ -199,14 +197,19 @@ and look up the result in the table above.
 `install`](update-the-site.md#go-back-to-the-version-before) too. An older `make release` can refuse
 the settings that a newer `install` has stored.
 
-You release the version before once more. The catalog and your settings stay as they are now. Older
-settings come back only when Helm itself goes back: after a release that failed, and when you [go
-back by hand](release-by-hand.md#go-back-by-hand). On the maintainers' own site, [a version from
+A new release of an earlier commit uses the current settings. Helm restores its own
+saved values after a failed release or when you [go back by hand](release-by-hand.md#go-back-by-hand). On the maintainers' own site, [a version from
 before the end of
 2026](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#going-back-to-a-commit-from-before-the-end-of-2026)
 needs other steps, so read these first.
 
 <a id="before-you-go-back"></a>
+
+**Keep the settings of the version you want back.** Until 2027-03-31, the commands
+read old names and tell you which ones to use. If both names disagree, keep one.
+The earlier chart needs its own keys, Pod labels and first catalog slot. If it
+doesn't know the stored names, [go back by hand](release-by-hand.md#go-back-by-hand)
+with its own Helm revision.
 
 **Before you go back** to a version of December 2026 or earlier:
 
@@ -223,15 +226,13 @@ needs other steps, so read these first.
 - Bad since the release: it is the program, and you are right here.
 - Bad since you changed a setting: [change it back](#change-a-setting) with the version that runs
   now. An older version may not bring it to the search API.
-- Good after the release, and bad since the nightly refresh: it is [the
-  catalog](recovery.md#leave-a-wrong-catalog). The refresh moves the searches to it at about 20:40
-  UTC, which is 4:40 in Taiwan. Before that, it can't be tonight's catalog.
+- Good after the release, and bad since the nightly refresh. If only the catalog is wrong,
+  [leave it](recovery.md#leave-a-wrong-catalog). To change both, continue below.
 
-**Is the catalog newer than the version before?** This is so if the bad version has a higher
-`RECIPE_VERSION` in `src/depositarai/catalog/build/identity.py`, and the nightly refresh has [built a
-new catalog](nightly-refresh.md#after-a-version-that-fills-a-new-field) since. The older version can't
-read it. So first [go back to the old catalog](recovery.md#leave-a-wrong-catalog), which exists only
-until the next refresh. After that, only a corrected version helps.
+If the recipe changed, the earlier program may be unable to read the new catalog.
+The refresh [asks before deleting an older copy](nightly-refresh.md#it-has-paused).
+The first catalog stays, but after the second changed night `--use-previous` can no
+longer reach it. Choose the catalog in step 3 while the new program still runs.
 
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at
@@ -252,7 +253,19 @@ once.
     Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
     one of them still works.
 
-3. Find the version before. This prints one line for each version, with its commit at the end:
+3. **Choose the catalog.**
+
+    - Only the program is wrong. Keep the serving catalog if the old version can read it.
+    - The program and catalog are wrong before the first refresh. The release still uses
+      the old catalog. Skip `--use-previous`. Go back with that catalog, then correct
+      the source and refresh it with the corrected version.
+    - A refresh has switched to a newer recipe. If you need the earlier recipe, [restore
+      the previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only
+      after `restored` or `already_restored`. If that copy is gone, stop. Use a version
+      that can read the serving catalog or [rebuild](recovery.md#rebuild-from-empty-storage)
+      with the settings and code you need.
+
+4. Find the version before. This prints one line for each version, with its commit at the end:
 
     ```sh
     helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
@@ -267,7 +280,7 @@ once.
     The version that runs is `deployed`. From there, go up to the first line that says `superseded`
     and has another commit. This is the version before.
 
-4. Set `GOOD_COMMIT` to that commit, and take it instead of the newest `main`:
+5. Set `GOOD_COMMIT` to that commit, and take it instead of the newest `main`:
 
     ```sh
     git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main &&
@@ -277,11 +290,11 @@ once.
     **Go on only if** the last line is `Going back to` and this commit. Otherwise, you would release
     what is checked out now, perhaps the bad version.
 
-5. Do the steps from [See what would change](#see-what-would-change) through [Take the page
+6. Do the steps from [See what would change](#see-what-would-change) through [Take the page
    off](#take-the-page-off), and give back the lease. Leave out [Finish](#finish), because both timers
    stay off until there is a corrected version. Meanwhile, nothing takes datasets out of the search
    that are no longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one.
-6. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
+7. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
    the refresh on. The one of the hourly check needs a command of its own:
 
     ```sh
@@ -470,7 +483,7 @@ doesn't need them.
   than 80% full. All images together have about 12 GB, and if one of them is missing on the node,
   there must be room for all of them below these 80%.
 - If the registry answers 403, the package isn't public or doesn't exist yet.
-- The release checks no signature for `images.office-origin`, because it comes from your values.
+- The release checks no signature for `images.frontMachineListener`, because it comes from your values.
   Check this digest yourself when you set it.
 
 **On a host without a refresh,** the refresh root is empty, and the release runs as you. Set

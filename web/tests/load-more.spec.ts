@@ -2,8 +2,64 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
+import { expandedResults, selectTurns } from "../src/search/summary";
 import { searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+
+test("stopping a repeat leaves the earlier summary quiet", () => {
+  const message = {
+    id: "first",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+    overview: { state: "ready" as const, sentences: [] },
+  };
+  expect(selectTurns([message]).results.get("first")?.announce).toBe(true);
+  const stopped = { ...message, superseded: { overview: message.overview } };
+  const turns = selectTurns([stopped]);
+  expect(turns.announcing).toBeUndefined();
+  expect(turns.results.get("first")?.announce).toBe(false);
+  expect(turns.results.get("first")?.showNote).toBe(true);
+  const updated = { ...stopped, overview: { ...message.overview } };
+  const after = selectTurns([updated]);
+  expect(after.announcing).toBeUndefined();
+  expect(after.results.get("first")?.announce).toBe(true);
+});
+
+test("a smaller list can still add a dataset", () => {
+  const cards = sampleCards(10);
+  const before = [{ result: results({ cards }) }];
+  const six = results({ cards: cards.slice(0, 6) });
+  expect(expandedResults(before, six)).toBe("updated");
+  const changed = results({ cards: sampleCards(11).slice(5) });
+  expect(expandedResults(before, changed)).toBe("added");
+});
+
+test("a weak map card can leave a strong result for Load more", () => {
+  const cards = sampleCards(10);
+  const view = (more_relevant: boolean, requestedTopK = 10) =>
+    selectTurns([
+      {
+        id: "map",
+        role: "assistant",
+        text: "",
+        requestedTopK,
+        result: results({
+          cards,
+          applied_conditions: {
+            time: null,
+            formats: null,
+            place: "county:63000",
+          },
+          relevant_count: 9,
+          more_relevant,
+        }),
+      },
+    ]).results.get("map")?.showMore;
+  expect(view(true)).toBe(true);
+  expect(view(false)).toBe(false);
+  expect(view(true, 20)).toBe(false);
+});
 
 const labels = {
   "zh-TW": {
@@ -29,6 +85,7 @@ async function showResults(
   count: number,
   relevant: number | null,
   includeUnknown = true,
+  headers?: Record<string, string>,
 ) {
   const cards = sampleCards(count).map((card, index) => ({
     ...card,
@@ -48,7 +105,7 @@ async function showResults(
       }),
   }));
   await fixture(page, (route) =>
-    reply(route, results({ cards, relevant_count: relevant })),
+    reply(route, results({ cards, relevant_count: relevant }), {}, headers),
   );
   await page.goto(`/?lang=${locale}`);
   const input = page.getByRole("textbox", { name: labels[locale].input });
@@ -81,6 +138,23 @@ for (const { name, count, relevant, visible } of [
   });
 }
 
+test("withdrawals update the list without claiming growth", async ({
+  page,
+}) => {
+  const list = await showResults(page, "en", 10, 10, false);
+  await page.route("**/api/turn", (route) =>
+    reply(route, results({ cards: sampleCards(6), relevant_count: null })),
+  );
+  await list.getByRole("button", { name: labels.en.load }).press("Enter");
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "Results updated. Found 6 confirmed matches.",
+  );
+  await expect(page.locator(".transcript-action")).toHaveText(
+    "Results updated",
+  );
+  await expect(page.locator(".result-card")).toHaveCount(6);
+});
+
 for (const locale of ["zh-TW", "en"] as const) {
   test(`load more announces an unchanged count: ${locale}`, async ({
     page,
@@ -99,8 +173,13 @@ for (const locale of ["zh-TW", "en"] as const) {
     await expect(page.locator(".turn-heading").last()).toBeFocused();
     await expect(announcement).toHaveText(
       locale === "en"
-        ? `Loaded more results. ${count}`
-        : `已載入更多結果。 ${count}`,
+        ? `Loaded more results. ${count} Show 10 more possible matches.`
+        : `已載入更多結果。 ${count} 查看其他 10 筆可能相關的結果。`,
+    );
+    await expect(page.locator(".more-results-toggle")).toHaveAccessibleName(
+      locale === "en"
+        ? "Show 10 more possible matches"
+        : "查看其他 10 筆可能相關的結果",
     );
   });
 
@@ -219,6 +298,48 @@ for (const { name, answer, stop, cards } of [
       page.locator(".results").last().locator(".result-card:visible"),
     ).toHaveCount(cards);
     await expect(end).toHaveCount(0);
+  });
+}
+
+test("stopping Load more never repeats the first answer", async ({ page }) => {
+  const list = await showResults(page, "en", 10, 10, false);
+  const live = list.locator(".overview [aria-live]");
+  await expect(live).toHaveText("AI summary is ready.");
+  const requested = page.waitForRequest("**/api/turn");
+  await page.route("**/api/turn", () => Promise.resolve());
+  await list.getByRole("button", { name: labels.en.load }).press("Enter");
+  await requested;
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  await expect(page.locator(".search-progress")).toHaveCount(0);
+  await expect(live).toBeEmpty();
+  await expect(page.locator(".turn-announcement")).toBeEmpty();
+  await expect(list.locator(".overview-text")).toBeVisible();
+});
+
+for (const action of ["stop", "fail"]) {
+  test(`a requested summary speaks after a repeat ends in ${action}`, async ({
+    page,
+  }) => {
+    const list = await showResults(page, "en", 10, 10, false, {
+      "X-Search-Summary": "manual",
+    });
+    await page.route("**/api/turn", (route) =>
+      action === "stop"
+        ? Promise.resolve()
+        : route.fulfill({
+            status: 500,
+            json: { error: { code: "unavailable" } },
+          }),
+    );
+    const offer = list.getByRole("button", { name: "Generate AI summary" });
+    await expect(offer).toBeEnabled();
+    await list.getByRole("button", { name: labels.en.load }).click();
+    if (action === "stop")
+      await page.getByRole("button", { name: "Stop waiting" }).click();
+    await expect(offer).toBeEnabled();
+    await offer.press("Enter");
+    await expect(list.locator(".overview [aria-live]")).not.toBeEmpty();
+    await expect(page.locator(".turn-announcement")).toBeEmpty();
   });
 }
 

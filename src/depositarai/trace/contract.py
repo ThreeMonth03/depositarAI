@@ -11,6 +11,7 @@ from depositarai.api.conversation.wire.turn_plan import (
     CommittedPlan,
     TurnPlan,
 )
+from depositarai.api.conversation.wire.turn_replies import WITHOUT_SEARCH
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import (
     ConditionCounts,
@@ -310,15 +311,14 @@ class TraceEvent(TraceRecord):
             and plan.action == "refine"
         ):
             raise ValueError("trace_query_missing")
-        no_search = self.output.reason in {
-            "catalog_metadata",
-            "earlier_search",
-            "agent_answer",
-        }
+        no_search = self.output.reason in WITHOUT_SEARCH
         if no_search and (
             isinstance(plan, TurnPlan)
             or self.output.search is not None
-            or (self.output.reason == "agent_answer" and plan is not None)
+            or (
+                self.output.reason in {"agent_answer", "catalog_count"}
+                and plan is not None
+            )
         ):
             raise ValueError("trace_catalog_metadata_has_search")
         if self.output.status != "ok" or no_search:

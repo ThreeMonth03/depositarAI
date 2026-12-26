@@ -70,8 +70,18 @@ CHANGES = (
     "Cards can show two file descriptions with their names. "
     "CSV previews can carry the layout and original column positions. "
     "A CSV can quote the publisher’s statement about what one row represents.",
+    "Cards can flag truncated descriptions and show requested filename years "
+    "outside the stated period. "
+    "A busy reply can mark a charged subject check. "
+    "The website can offer a summary only on request. "
+    "Catalog counts answer without committing a plan or a search. "
+    "A search can report more relevant results with more_relevant. "
+    "A message or condition edit can carry the page locale. "
+    "Saved retrieval text can carry search words separately from the topic. "
+    "The serving API can explain a dataset in a fresh search.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
+TURN_LOCALE_VERSION = 37
 
 
 def verify_ready(value: object, documents: int, *, reranker: bool):

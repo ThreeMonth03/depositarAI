@@ -73,7 +73,7 @@ FORMS = {
         "https:// and the name of the site in small letters, without a slash "
         "at the end, such as https://search.example.org",
     ),
-    "entry.proxy.vmCIDR": (
+    "entry.proxy.frontMachineCIDR": (
         vm_address,
         "one IPv4 address with /32, such as 192.0.2.7/32",
     ),
@@ -111,24 +111,19 @@ def merged_values(
     namespace: str,
     options: Sequence[str | Path],
     *files: Path,
-    check: str = "",
 ):
     """Let Helm merge the options, with a chart that prints its values.
 
-    :param files: the values, the schema and templates of a chart, to use them
-    :param check: the name of a template that refuses wrong values
+    :param files: the values and schema of a chart, to use them
     """
     with TemporaryDirectory() as folder:
         template = Path(folder, "templates/values.yaml")
         template.parent.mkdir()
         for file in files:
-            shutil.copy(
-                file, template.parent if file.suffix == ".tpl" else folder
-            )
+            shutil.copy(file, folder)
         chart = {"apiVersion": "v2", "name": "options", "version": "0.0.0"}
         Path(folder, "Chart.yaml").write_text(json.dumps(chart))
-        refuse = f'{{{{ include "{check}" . }}}}\n' if check else ""
-        template.write_text(refuse + "{{ toJson .Values }}")
+        template.write_text("{{ toJson .Values }}")
         scope, arguments = ("--namespace", namespace), ("options", folder)
         text = _run(
             "helm", scope, "template", (*arguments, *options), timeout=60
@@ -184,7 +179,7 @@ def site_overrides(
         owners.add("install")
     # A site without the listener may have its own ConfigMaps.
     if install or _uses_listener(_proxy(given)):
-        owners.add("office")
+        owners.add("frontMachine")
     paths = sorted(_reserved_paths(given, schema, owners))
     if paths:
         lines = [
@@ -194,8 +189,19 @@ def site_overrides(
         raise ReleaseError("\n".join(lines))
     _folders(given, options)
     _logo_path(given, options)
-    _page(given)
-    return given
+    # The release may supply only a few overrides. Use chart defaults for
+    # schema validation, without writing them into the installed values.
+    with NamedTemporaryFile() as normalized:
+        normalized.write(canonical_json(given))
+        normalized.flush()
+        values = merged_values(
+            namespace,
+            ["-f", normalized.name],
+            CHART / "values.yaml",
+            CHART / "values.schema.json",
+        )
+    _page(values)
+    return values
 
 
 def _folders(values: dict[str, Any], options: Sequence[str | Path]):
@@ -266,13 +272,15 @@ def installed_inputs(folder: str | Path):
 
 
 def show_images(folder: str | Path):
-    """Print the images that change. The office origin has its own pin."""
+    """Print the images that change. The listener has its own pin."""
     installed, new = (
         strict_json(Path(folder, name).read_bytes()).get("images") or {}
         for name in ("installed.json", "images.json")
     )
     print("Images that change (- installed, + new):")
-    for name in sorted({*installed, *new} - {"office-origin"}):
+    # Remove the old key after 2027-03-31.
+    pins = {"frontMachineListener", "office-origin"}
+    for name in sorted({*installed, *new} - pins):
         if installed.get(name) != new.get(name):
             print(f"- {name}: {installed.get(name, 'none')}")
             print(f"+ {name}: {new.get(name, 'none')}")
@@ -285,7 +293,7 @@ def require_listener(values: Mapping[str, Any]):
         "inputs.entryTLS": (values.get("inputs") or {}).get("entryTLS"),
         "entryPolicy": values.get("entryPolicy"),
         "entry.origin": entry.get("origin"),
-        "entry.proxy.vmCIDR": office.get("vmCIDR"),
+        "entry.proxy.frontMachineCIDR": office.get("frontMachineCIDR"),
         "entry.proxy.clientFingerprints": office.get("clientFingerprints"),
     }
     missing = [name for name, value in given.items() if not value]
@@ -315,6 +323,9 @@ def entry_mode(namespace: str, name: str):
     _require(isinstance(data, dict), error)
     modes = [data[key] for key in ("open", "previous") if key in data]
     _require(all(value in ("normal", "tightened") for value in modes), error)
+    _require(
+        data.get("summary", "automatic") in ("manual", "automatic"), error
+    )
     switch["data"] = data
     return switch
 
@@ -359,7 +370,7 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
             )
             .decode()
             .split(),
-            office_peer=vm_address(office["vmCIDR"]),
+            office_peer=vm_address(office["frontMachineCIDR"]),
             client_fingerprints=office["clientFingerprints"],
             country_collector=collector,
             namespace=namespace,
@@ -369,7 +380,7 @@ def render(namespace: str, values: Mapping[str, Any], title: str):
 
 
 def render_inner(namespace: str, entry_tls: str):
-    """Return the files that a site without an office entry needs too."""
+    """Return the files that a site without a machine in front needs too."""
     with NamedTemporaryFile() as file:
         file.write(secret_key(namespace, entry_tls, "public-entry.pem"))
         file.flush()
@@ -442,12 +453,23 @@ def _release_values(
         installed = migrate(strict_json(stored.read_bytes()))
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
+    if values.get("sourceRevision"):
+        values.setdefault("nameOverride", "")
+    if installed and "nameOverride" in installed:
+        _require(
+            values.get("nameOverride") == installed["nameOverride"],
+            "nameOverride must keep the name on the running Pods",
+        )
     if installed and installed.get("sourceRevision"):
         _require(
             catalog_source(installed.get("site"))
             == catalog_source(values.get("site")),
             "site changed. See update-the-site.md#make-the-catalog-anew.",
         )
+    if values.get("sourceRevision"):
+        refresh = values.setdefault("refresh", {})
+        first = "seed" if refresh.get("slot") == "seed" else "first"
+        refresh.setdefault("firstSlot", first)
     _folders(values, options)
     logo = (values.get("page") or {}).get("logo")
     if isinstance(logo, str):

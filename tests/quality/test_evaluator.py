@@ -630,7 +630,7 @@ class QualityPlanTests(unittest.TestCase):
         # Plain searches, questions about one dataset and answers of an agent
         # have no plan.
         others = {"plan_unavailable", "agent_answer"}
-        others |= {"catalog_metadata", "earlier_search"}
+        others |= {"catalog_count", "catalog_metadata", "earlier_search"}
         self.assertEqual(
             {*get_args(Reason)} - others,
             set().union(*contract.OUTCOMES.values()),

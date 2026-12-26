@@ -27,6 +27,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import EligibilityReply
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
+    CHARGED_HEADER,
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     NETWORK_HEADER,
@@ -52,7 +53,10 @@ from depositarai.http_server.request_audit import (
 from depositarai.reranker.contract import validate_replay
 from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
-from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
+from depositarai.transport.version import (
+    CONVERSATION_CONTRACT_VERSION,
+    TURN_LOCALE_VERSION,
+)
 
 from .settings import WebSettings
 
@@ -186,7 +190,10 @@ def _accept_replay(result: TurnResponse, raw: object):
 
 
 class UpstreamError(Exception):
-    def __init__(self, status: int = 503, retry_after: int = 2):
+    def __init__(
+        self, status: int = 503, retry_after: int = 2, *, charged: bool = False
+    ):
+        self.charged = charged
         self.status, self.retry_after = status, retry_after
 
 
@@ -233,7 +240,7 @@ class Upstream:
         }
         return await self._post(
             "/v1/turn",
-            payload,
+            await self._turn_payload(payload),
             TurnResponse,
             MAX_TURN_DOWNLOAD_BYTES,
             TURN_TIMEOUT,
@@ -285,6 +292,48 @@ class Upstream:
             admission={k: v for k, v in keys.items() if v is not None},
         )
 
+    async def _version(self) -> dict[str, Any]:
+        """Read what the serving API says about itself."""
+        raw, response = await self._exchange("/v1/version", None, 65536, 8)
+        try:
+            value = strict_json(bytes(raw))
+            if response.status_code != 200 or not isinstance(value, dict):
+                raise ValueError("invalid version reply")
+        except ValueError:
+            raise UpstreamError() from None
+        return value
+
+    async def _turn_payload(self, payload: Mapping[str, Any]):
+        """Leave out what an API of the previous release would refuse."""
+        texts = {
+            name: payload[name]
+            for name in ("retrieval_text", "previous_search")
+            if (payload.get(name) or {}).get("search_words")
+        }
+        if not payload.get("locale") and not texts:
+            return payload
+        version = (await self._version()).get("conversation_contract_version")
+        if type(version) is int and version >= TURN_LOCALE_VERSION:
+            return payload
+        old = {k: v for k, v in payload.items() if k != "locale"}
+        for name, text in texts.items():
+            old[name] = {k: v for k, v in text.items() if k != "search_words"}
+        return old
+
+    async def catalog_snapshot(self) -> tuple[str, str] | None:
+        """Name the catalog and the withdrawals that a count was made from."""
+        try:
+            version = await self._version()
+            manifest = version["catalog_manifest_sha256"]
+            withdrawals = version["eligibility"]["sha256"]
+            for digest in (manifest, withdrawals):
+                if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    return None
+        except (KeyError, TypeError, UpstreamError):
+            return None
+        else:
+            return manifest, withdrawals
+
     async def _post(
         self,
         path: str,
@@ -295,6 +344,32 @@ class Upstream:
         *,
         admission: Mapping[str, str] | None = None,
     ) -> _Reply:
+        raw, response = await self._exchange(
+            path, payload, limit, deadline, admission
+        )
+        try:
+            value = _upstream_value(raw, model, admission)
+            if isinstance(value, OverviewResponse):
+                value._sentence_counts = _overview_counts(
+                    response.headers.get(OVERVIEW_COUNTS_HEADER)
+                )
+            if (response.status_code == 503) != (
+                value.status == "unavailable"
+            ):
+                raise ValueError("upstream status mismatch")
+        except ValueError:
+            raise UpstreamError() from None
+        else:
+            return value
+
+    async def _exchange(
+        self,
+        path: str,
+        payload: Mapping[str, Any] | None,
+        limit: int,
+        deadline: float,
+        admission: Mapping[str, str] | None = None,
+    ):
         try:
             async with asyncio.timeout(deadline):
                 async with httpx.AsyncClient(
@@ -312,7 +387,7 @@ class Upstream:
                         + read_secret(self.settings.key_file),
                     }
                     async with client.stream(
-                        "POST",
+                        "GET" if payload is None else "POST",
                         self.settings.upstream + path,
                         json=payload,
                         headers=headers,
@@ -323,8 +398,14 @@ class Upstream:
                                 retry_hint(
                                     response.headers.get("retry-after")
                                 ),
+                                charged=response.headers.get(CHARGED_HEADER)
+                                == "1",
                             )
-                        if response.status_code == 422 and "edit" in payload:
+                        if (
+                            response.status_code == 422
+                            and payload
+                            and "edit" in payload
+                        ):
                             raise UpstreamError(422)
                         if response.status_code not in {200, 503}:
                             raise UpstreamError()
@@ -338,15 +419,6 @@ class Upstream:
                             raw.extend(block)
                             if len(raw) > limit:
                                 raise ValueError("upstream response limit")
-                        value = _upstream_value(raw, model, admission)
-                        if isinstance(value, OverviewResponse):
-                            value._sentence_counts = _overview_counts(
-                                response.headers.get(OVERVIEW_COUNTS_HEADER)
-                            )
-                        if (response.status_code == 503) != (
-                            value.status == "unavailable"
-                        ):
-                            raise ValueError("upstream status mismatch")
-                    return value
+                    return raw, response
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):
             raise UpstreamError() from None

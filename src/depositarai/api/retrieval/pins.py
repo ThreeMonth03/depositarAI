@@ -7,6 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from depositarai.api.shared.catalog_limits import MAX_PUBLIC_KEYS
 from depositarai.api.shared.title_matching import TITLE_TERM, distinctive_title
 
 from .ranking import ordered_rows
@@ -226,9 +227,18 @@ def pin_first(
     literal_query: str | None,
     exact_ids: Collection[str] | None,
 ):
-    """Promote a verified match and include it in the relevant set."""
+    """Promote a single match or reserve verified IDs at their own scores."""
     if result["rerank_status"] != "applied" or not rows:
-        return
+        return set()
+    # Only the verified lookup path can reserve several places. An ID
+    # mentioned in passing must not promote a weak result.
+    if exact_ids and 1 < len(exact_ids) <= MAX_PUBLIC_KEYS:
+        return {
+            row["dataset_id"]
+            for row in rows
+            if row["dataset_id"] in exact_ids
+            and _verified_conditions(result, row["dataset_id"])
+        }
     literal = _literal(literal_query) if literal_query else None
     pinned = _exact_pin(
         rows, literal or _literal(request.query), exact_ids, result
@@ -242,3 +252,4 @@ def pin_first(
         result["_pinned_first"] = pinned
         if relevant is not None:
             relevant.add(pinned)
+    return set()

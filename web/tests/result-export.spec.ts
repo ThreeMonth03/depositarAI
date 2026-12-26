@@ -11,7 +11,7 @@ import {
   MAX_EXPORT_BYTES,
   serializeResultExport,
 } from "../src/search/export";
-import { anonymousAccess, privateAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 import { ask, searchEnded } from "./ask";
 
 const DATA_A = "data-" + "a".repeat(24);
@@ -729,7 +729,7 @@ test("zero-result browser files retain metadata and malformed export fields only
   const unavailable = page.getByText("目前無法下載這份清單。");
   await expect(unavailable).toHaveCount(0);
   await exportMenu(page).click();
-  await expect(page.getByRole("alert")).toHaveText("目前無法下載這份清單。");
+  await expect(activeAlert(page)).toHaveText("目前無法下載這份清單。");
   await exportMenu(page).press("Escape");
   await expect(unavailable).toBeHidden();
 });
@@ -780,13 +780,11 @@ test("a failed download reports the error only after choosing a format", async (
   });
   await exportMenu(page).press("Enter");
   await expect(menu).toHaveAttribute("data-test-toggle", "complete");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   await page.getByRole("button", { name: "下載清單 JSON" }).press("Enter");
-  await expect(page.getByRole("alert")).toHaveText(
-    "無法下載這份清單，請稍後再試。",
-  );
+  await expect(activeAlert(page)).toHaveText("無法下載這份清單，請稍後再試。");
   await exportMenu(page).press("Escape");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(activeAlert(page)).toHaveCount(0);
   expect(JSON.parse(await download(page, "JSON")).items).toHaveLength(2);
 });
 

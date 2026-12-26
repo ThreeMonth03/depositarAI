@@ -34,6 +34,7 @@ Some things don't work yet, so this site is for trying and not for visitors:
 | Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama). |
 | Catalog | A CKAN site with at most 10,000 public datasets, which this machine can reach over `https` |
 
+For local models, see [the memory and disk space for two cards](models.md#use-two-cards-in-one-machine).
 You don't need a graphics card. With one from NVIDIA, your site can show an AI summary, after you
 have
 [set up the reranker on it](models.md#use-your-own-card-for-the-reranker).
@@ -206,6 +207,9 @@ One file has all settings of your site:
    file say which other entries there are. The page **Data and privacy** of your site names the
    service and says what it gets.
 
+    **To run the answer model and reranker here**, follow [Use two cards in one
+    machine](models.md#use-two-cards-in-one-machine) and go straight to [Install](#install).
+
     **If the model runs on [your own Ollama](models.md#use-a-model-on-your-own-ollama),** write
     `answer` as in the example there, without `keySecret`. Then leave out step 4 and [Store the
     key](#store-the-key), and go on with [Install](#install). The command makes the namespace
@@ -237,6 +241,20 @@ The computing of the vectors stops when your shell ends. `tmux` keeps a shell ru
 `tmux new -A -s install` opens one, and later brings you back to it. [Set the names](#set-the-names)
 there, and then start the installation.
 
+### Check the settings first
+
+```sh
+cd ~/depositarAI
+python3 scripts/depositarai.py install --check ~/my-site
+```
+
+Give the folder or its `site.yaml`. Helm must be on your path. **Would install** lists
+the programs for the index, then those for the whole site. The command reads your agent files
+and checks both steps locally. It needs no cluster, keys or model replies.
+
+If it stops, correct the named settings and try again. [Messages and codes](messages.md)
+explains the errors. The installation repeats these checks before it changes the site.
+
 ### Start the installation
 
 ```sh
@@ -256,7 +274,8 @@ minutes, the machine is downloading images, or it waits for the index.
 The first time, and after each change under `models`, the command says where the questions of
 visitors will go, and whether there will be an AI summary. Then it asks each service one invented
 question. If a reply doesn't follow a JSON schema, it stops, and your site gets none of the new
-settings. It doesn't ask a model that runs in the cluster.
+settings. It skips service addresses in the cluster. With [two cards](models.md#use-two-cards-in-one-machine),
+it checks the answer model after the release, on each run.
 
 Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
 catalog, computes the vectors and starts the site. If it stops for any reason, start it again: it

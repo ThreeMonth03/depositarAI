@@ -9,8 +9,11 @@ import subprocess
 import zlib
 from base64 import b64encode
 from hashlib import sha256
+from html import unescape
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, quote, urlsplit
+from xml.etree import ElementTree
 
 import pytest
 
@@ -37,7 +40,7 @@ VALUES = {
     "entry": {
         "origin": "https://office.example.test",
         "proxy": {
-            "vmCIDR": "192.0.2.7/32",
+            "frontMachineCIDR": "192.0.2.7/32",
             "enabled": True,
             "clientFingerprints": ["a" * 64],
         },
@@ -63,7 +66,7 @@ def folder(tmp_path):
     images = {
         "installed": {
             "web": "web:old",
-            "office-origin": "own",
+            "frontMachineListener": "own",
             "api": "a@1",
             "retired": "old",
         },
@@ -126,7 +129,7 @@ def site(monkeypatch, folder):
 
 
 def mount_switch(folder, data):
-    for name in ("open", "previous"):
+    for name in ("open", "previous", "summary"):
         path = folder / name
         if name in data:
             path.write_text(data[name])
@@ -138,6 +141,10 @@ def _move_switch(args, data, config, synced):
     test, move = json.loads(args[-1])
     assert test["value"] == config["metadata"]["resourceVersion"]
     if move["op"] == "add":
+        if move["path"] == "/data/summary":
+            data["summary"] = move["value"]
+            synced.clear()
+            return
         assert move["path"] == "/data"
         data.update(move["value"])
         return
@@ -189,6 +196,8 @@ def entry_switch(monkeypatch, tmp_path, start):
 
     monkeypatch.setattr(settings, "_run", run)
     monkeypatch.setattr(mode, "MODE_OPEN_FILE", str(mounted))
+    monkeypatch.setattr(mode, "SUMMARY_MODE_FILE", str(tmp_path / "summary"))
+    monkeypatch.setenv("WEB_SUMMARY_MODE_FILE", str(tmp_path / "summary"))
     monkeypatch.setenv("SITE_NAMESPACE", "site")
     monkeypatch.setenv("HELM_RELEASE", "library")
     return data, synced
@@ -211,6 +220,18 @@ def test_close_and_open_restore_the_selected_quotas(entry_switch, start):
             assert data["open"] == "normal"
 
 
+@pytest.mark.parametrize("start", ["normal", "tightened"])
+def test_summary_switch_keeps_quotas_and_syncs_the_website(
+    entry_switch, start
+):
+    data, synced = entry_switch
+    with patch("sys.argv", ["depositarai.py"]):
+        for action in ("manual", "automatic"):
+            assert cli.main(["entry", action]) == 0
+            assert data == {"open": start, "other": "keep", "summary": action}
+            assert synced == {"old", "new"}
+
+
 def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
     render, _ = site
     with pytest.raises(ValueError, match="inputs.entryMode"):
@@ -223,7 +244,9 @@ def test_locations_with_substitutions_include_page_settings():
     config = Path("deploy/config/web-nginx/website-static.conf").read_text()
     locations = re.split(r"^location ", config, flags=re.M)[1:]
     for location in locations:
-        if "sub_filter " in location:
+        if location.startswith("= /opensearch.xml "):
+            assert "page-*.conf" not in location
+        elif "sub_filter " in location:
             assert "include /etc/nginx/k3s/page-*.conf;" in location
     assert "location = /help { rewrite ^ /index.html last; }" in config
     assert "location = /privacy { rewrite ^ /index.html last; }" in config
@@ -256,6 +279,61 @@ def test_a_single_oversized_value_names_its_limit(site, capsys):
         site[0](
             capsys, operator={"security": "https://example.org/" + "a" * 4096}
         )
+
+
+@pytest.mark.parametrize(
+    ("page", "language", "title"),
+    [
+        ({}, "zh-TW", "depositar AI"),
+        (
+            {"language": "en", "title": "A & B <Library> '$1' \\ 文獻"},
+            "en",
+            "A & B <Library> '$1' \\ 文獻",
+        ),
+    ],
+)
+def test_address_bar_fills_only_the_fragment(
+    site, capsys, page, language, title
+):
+    items, values, _ = site[0](capsys, page=page)
+    key = values["inputs"]["gatewaySettings"]
+    config = Path("deploy/config/web-nginx/website-static.conf").read_text()
+    location = config.split("location = /opensearch.xml {")[1].split("\n}")[0]
+    assert "alias /etc/nginx/k3s/opensearch.xml;" in location
+    assert "default_type application/opensearchdescription+xml;" in location
+    html = Path("web/index.html").read_text()
+    home = config.split("location / {")[1]
+    assert "include /etc/nginx/k3s/page-*.conf;" in home
+    rules = items[key]["data"].get("page-settings.conf", "")
+    for old, new in re.findall(r"sub_filter '([^']+)' '([^']*)';", rules):
+        html = html.replace(old, new)
+    link = html.split('rel="search"')[1].split("/>")[0]
+    assert unescape(link.split('title="')[1].split('"')[0]) == title
+    assert 'rel="search"' in html
+    assert 'href="/opensearch.xml"' in html
+    xml = items[key]["data"]["opensearch.xml"]
+    location = location.replace("$scheme", "https")
+    for old, new in re.findall(r"sub_filter '([^']+)' '([^']*)';", location):
+        xml = xml.replace(
+            old, new.replace("$website_authority", "example.test")
+        )
+    root = ElementTree.fromstring(xml)
+    assert root.findtext("{*}ShortName") == title[:16].rstrip()
+    assert root.findtext("{*}LongName") == title
+    assert root.findtext("{*}Language") == language
+    [url] = root.findall("{*}Url")
+    assert url.attrib["type"] == "text/html"
+    question = "「河川」 + # %"
+    target = urlsplit(
+        url.attrib["template"].replace("{searchTerms}", quote(question))
+    )
+    assert (target.scheme, target.netloc, target.path, target.query) == (
+        "https",
+        "example.test",
+        "/",
+        "",
+    )
+    assert parse_qs(target.fragment) == {"q": [question]}
 
 
 def test_local_settings_reach_the_first_html_and_security_file(site, capsys):
@@ -632,7 +710,7 @@ def test_the_changes_are_shown_before_a_release(site, capsys):
     assert "- web: web:old\n+ web: web:new\n" in shown
     assert "Settings that" in shown
     assert "- retired: old\n+ retired: none" in shown
-    assert "office-origin:" not in shown
+    assert "frontMachineListener:" not in shown
     assert {item["kind"] for item in items.values()} == {"ConfigMap"}
     # Before a release, the same list appears, and the cluster stays as it is.
     assert site[0](capsys, "--pull-only") == (
@@ -647,7 +725,7 @@ def test_a_site_without_visitors_gets_the_inner_settings(site, capsys):
     named = render(capsys)[1]["inputs"]
     inputs = {"entryTLS": "entry-tls"}
     items, values, shown = render(capsys, inputs=inputs, entry={})
-    # They are the same as those of a site with an office VM.
+    # They are the same as those of a site with a machine in front.
     del named["entrySettings"]
     assert values == {"inputs": named}
     assert set(named.values()) == set(items)
@@ -739,7 +817,7 @@ def failure(folder, monkeypatch, values):
 
 
 ORIGIN = "entry.origin: expected https:// and the name of the site"
-VM = "entry.proxy.vmCIDR: expected one IPv4 address with /32"
+VM = "entry.proxy.frontMachineCIDR: expected one IPv4 address with /32"
 FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
 
 
@@ -749,9 +827,17 @@ FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
         ("https://office.example.test/", {}, ORIGIN),
         ("https://Office.example.test", {}, ORIGIN),
         ("http://office.example.test", {}, ORIGIN),
-        ("https://office.example.test", {"vmCIDR": "192.0.2.0/24"}, VM),
-        ("https://office.example.test", {"vmCIDR": "192.0.2.7"}, VM),
-        ("https://office.example.test", {"vmCIDR": "vm.example.test/32"}, VM),
+        (
+            "https://office.example.test",
+            {"frontMachineCIDR": "192.0.2.0/24"},
+            VM,
+        ),
+        ("https://office.example.test", {"frontMachineCIDR": "192.0.2.7"}, VM),
+        (
+            "https://office.example.test",
+            {"frontMachineCIDR": "vm.example.test/32"},
+            VM,
+        ),
         *(
             (
                 "https://office.example.test",
@@ -763,8 +849,8 @@ FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
         ),
         (
             "",
-            {"vmCIDR": ""},
-            "set entry.origin, entry.proxy.vmCIDR",
+            {"frontMachineCIDR": ""},
+            "set entry.origin, entry.proxy.frontMachineCIDR",
         ),
     ],
 )
@@ -795,7 +881,7 @@ def test_listener_reports_all_bad_fields_before_reading_secrets(
     site, folder, monkeypatch
 ):
     proxy = VALUES["entry"]["proxy"] | {
-        "vmCIDR": "private",
+        "frontMachineCIDR": "private",
         "clientFingerprints": ["private"],
     }
     values = VALUES | {"entry": {"origin": "private", "proxy": proxy}}
@@ -859,10 +945,28 @@ def test_helm_merges_the_options(tmp_path):
     assert settings.merged_values("site", options) == {
         "entryPolicy": {"quota_global": 900, "session_per_guest": 60}
     }
-    # Without an office entry, the site keeps the names that it has.
+    # Without a machine in front, the site keeps the names that it has.
     settings.main("site", tmp_path, *options)
     assert (tmp_path / "settings.json").read_text() == "{}"
     assert not (tmp_path / "objects.json").exists()
+
+
+def test_release_refuses_unknown_names_before_merging(tmp_path, capsys):
+    given = tmp_path / "site.yaml"
+    given.write_text("moddels: {}\npage: {tittle: Wrong}\n")
+    with pytest.raises(ValueError):
+        settings.main("--check-site", "site", "-f", str(given))
+    err = capsys.readouterr().err
+    assert "moddels" in err and "tittle" in err
+
+
+def test_release_cannot_override_the_selector(tmp_path):
+    given = tmp_path / "site.yaml"
+    given.write_text("nameOverride: depositarai-shadow")
+    with pytest.raises(
+        ValueError, match="nameOverride: the commands set this"
+    ):
+        settings.site_overrides("site", ["-f", given], install=False)
 
 
 def test_release_checks_only_the_site_before_merging(tmp_path):
@@ -873,7 +977,7 @@ def test_release_checks_only_the_site_before_merging(tmp_path):
         "prepared: true\n"
         "cutover: {nodeName: fixture, office: {tls: own}}\n"
         "inputs: {entryTLS: own, gatewaySettings: own, catalogDownload: c}\n"
-        "images: {office-origin: pin}\n"
+        "images: {frontMachineListener: pin}\n"
     )
     settings.main(*options)
     with given.open("a") as file:

@@ -6,6 +6,7 @@
 !web/package-lock.json
 !web/index.html
 !skills/ckan-catalog/SKILL.md
+!skills/ckan-catalog/catalog.py
 !web/tsconfig.json
 !web/vite.config.ts
 !web/public/robots.txt

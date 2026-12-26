@@ -2,14 +2,17 @@
 
 import json
 import re
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from itertools import islice, pairwise
 from os.path import commonprefix
 from typing import Any, Literal
 
-from depositarai.api.conversation.cues import announces_search, stated_rank
+from depositarai.api.conversation.cues import (
+    announces_search,
+    literal_text,
+    stated_rank,
+)
 from depositarai.api.conversation.notices import area_label, period_label
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import (
@@ -28,6 +31,7 @@ from depositarai.serialization import strict_json
 from .file_polarity import may_refuse
 from .mentions import MAX_MENTIONS, Mention, numbered, own_words, words_beside
 from .roles import (
+    COUNT_KINDS,
     KINDS,
     OVERRULED_KINDS,
     SEARCH_KINDS,
@@ -161,6 +165,13 @@ ODS as well, any year is fine
 {"topic":null,"kind":"record_question","record":2,"roles":{}}
 stone walls
 {"topic":"stone walls","kind":"refine","record":null,"roles":{}}
+"""
+COUNTS = """
+For questions about the catalog itself, use these kinds with the same topic
+and roles. Copy the topic exactly from the message, or use null for all data.
+- count: how many datasets fit.
+- top_publisher: who publishes the most such datasets.
+- years: which years such datasets cover.
 """
 # Asked on its own, after a question about a dataset and if the visit had other
 # lists. In the first request, their subjects would change how searches read.
@@ -408,6 +419,8 @@ def read_reply(
     # After "Which dataset do you mean?", the winter one is no new search.
     if not reading.open_question:
         kind = _kind(raw, query, state)
+    if kind in COUNT_KINDS:
+        return Reply(kind, topic, raw["roles"], raw.get("record"))
     if kind not in _SEARCHES:
         return Reply(kind, None, raw["roles"], raw.get("record"))
     topic = checked_query(topic) if topic and not reading.own_topic else None
@@ -540,8 +553,7 @@ def _matches(value: Any, schema: Mapping[str, Any]):
 
 def _words(*texts: str):
     """Split text into words; each Han character counts as one word."""
-    text = unicodedata.normalize("NFKC", " ".join(texts)).casefold()
-    return _WORD.findall(text.replace("臺", "台"))
+    return _WORD.findall(literal_text(" ".join(texts)))
 
 
 def _taken_from(
@@ -589,6 +601,7 @@ class PlannerRequest(StrictModel):
     reply_schema: dict[str, Any]
     open_question: bool = False
     doubted: bool = False
+    counts: bool = False
     which_list: bool = False
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
@@ -613,6 +626,7 @@ def planner_request(
         ),
         open_question=open_question is not None,
         doubted=allowed == OVERRULED_KINDS,
+        counts=any(kind in allowed for kind in COUNT_KINDS),
     )
 
 
@@ -655,7 +669,8 @@ def generate(
     planner: AnswerModelClient, request: PlannerRequest
 ) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
-    notes = OPEN_QUESTION * request.open_question
+    notes = COUNTS * request.counts
+    notes += OPEN_QUESTION * request.open_question
     notes += DOUBTED * request.doubted
     notes += SECOND_TRY[request.second_try] if request.second_try else ""
     given = request.message, request.reply_schema

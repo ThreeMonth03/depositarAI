@@ -1,4 +1,4 @@
-"""Show or accept a large difference between the source and the catalog.
+"""Show or accept a large change or the retirement of an older catalog.
 
 A limit stops the nightly refresh or the hourly check when much has changed at
 the source. The program that stopped writes down each dataset and its new
@@ -31,7 +31,9 @@ if TYPE_CHECKING:
     from .run import Cluster
 
 FILE = "differences.json"
-# Two differences with 10,000 datasets each.
+RETIREMENT = "k3s-refresh-retirement"
+RECIPE_CHANGED = "refresh_recipe_changed"
+# Two differences with 10,000 datasets each and one catalog pair.
 MAX_BYTES = 4 * 1024**2
 # Long enough for the next night, whenever somebody accepts.
 LASTS = timedelta(hours=30)
@@ -47,7 +49,7 @@ def _time(later: timedelta = timedelta()):
     return now.isoformat(timespec="seconds")
 
 
-def _validate_approval(entry: Mapping[str, Any]):
+def _validate_approval(program: str, entry: Mapping[str, Any]):
     until = entry["accepted_until"]
     if until is not None:
         date = datetime.fromisoformat(until)
@@ -56,7 +58,20 @@ def _validate_approval(entry: Mapping[str, Any]):
             or date.isoformat(timespec="seconds") != until
         ):
             raise ValueError("expected a UTC approval deadline")
-    for state in entry["states"].values():
+    states = entry["states"]
+    if program == RETIREMENT:
+        if (
+            entry["reason"] != RECIPE_CHANGED
+            or set(states) != {"previous", "active", "revision"}
+            or not re.fullmatch("[0-9a-f]{40}", states["revision"])
+            or not all(
+                re.fullmatch("[0-9a-f]{64}", states[key])
+                for key in ("previous", "active")
+            )
+        ):
+            raise ValueError("expected two manifests and a revision")
+        return
+    for state in states.values():
         if state is not None and not re.fullmatch("[0-9a-f]{64}", state):
             raise ValueError("expected a state digest or a missing dataset")
 
@@ -72,7 +87,7 @@ def _read(fd: int):
             private_io.read_file(fd, FILE, mode=0o600, max_bytes=MAX_BYTES)
         )
         for item in found.items():
-            _validate_approval(item[1])
+            _validate_approval(*item)
             _report(*item)  # This needs every field.
     except FileNotFoundError:
         return {}
@@ -113,8 +128,9 @@ def accepted(root: Path | str):
     with _differences(root) as found:
         return {
             pair
-            for entry in found.values()
-            if (entry["accepted_until"] or "") > _time()
+            for program, entry in found.items()
+            if program != RETIREMENT
+            and (entry["accepted_until"] or "") > _time()
             for pair in entry["states"].items()
         }
 
@@ -131,15 +147,65 @@ def stop(
     :param states: The new digest of each changed dataset, and None for each
         one that is missing.
     """
+    examples = {key: titles[key] for key in sorted(states)[:5]}
     with _differences(root, write=True) as found:
-        found[program] = {
-            "reason": reason,
-            "found_at": _time(),
-            "states": states,
-            "examples": {key: titles[key] for key in sorted(states)[:5]},
-            "accepted_until": None,
-        }
+        found[program] = _entry(reason, states, examples)
     return _digest(states)
+
+
+def _entry(
+    reason: str, states: Mapping[str, str | None], examples: Mapping[str, Any]
+):
+    return {
+        "reason": reason,
+        "found_at": _time(),
+        "states": states,
+        "examples": examples,
+        "accepted_until": None,
+    }
+
+
+def review_retirement(
+    root: Path | str,
+    previous: Mapping[str, Any],
+    active: Mapping[str, Any],
+    old_recipe: int | None,
+    active_recipe: int | None,
+):
+    """Ask about this ordered pair, independently of source changes."""
+    states = {
+        "previous": previous["manifest"],
+        "active": active["manifest"],
+        "revision": active["revision"],
+    }
+    with _differences(root) as found:
+        entry = found.get(RETIREMENT)
+        if (
+            entry
+            and entry["states"] == states
+            and (entry["accepted_until"] or "") > _time()
+        ):
+            return None
+    catalogs = {
+        key: {
+            "slot": row["slot"],
+            "catalog_day": row.get("catalog_day"),
+            "recipe": recipe,
+            "manifest": row["manifest"],
+        }
+        for key, row, recipe in (
+            ("previous", previous, old_recipe),
+            ("active", active, active_recipe),
+        )
+    }
+    with _differences(root, write=True) as found:
+        found[RETIREMENT] = _entry(RECIPE_CHANGED, states, catalogs)
+    return {
+        "status": "paused",
+        "reason": RECIPE_CHANGED,
+        "difference": _digest(states),
+        "catalogs": catalogs,
+    }
 
 
 def confirmed_gone(cluster: Cluster, spec: Mapping[str, Any]):
@@ -224,16 +290,25 @@ def review(
 
 
 def _report(program: str, entry: Mapping[str, Any]):
-    missing = list(entry["states"].values()).count(None)
-    return {
+    report = {
         "program": program,
         "difference": _digest(entry["states"]),
         "reason": entry["reason"],
         "found_at": entry["found_at"],
+        "accepted_until": entry["accepted_until"],
+    }
+    if program == RETIREMENT:
+        return {
+            **report,
+            "catalogs": entry["examples"],
+            "revision": entry["states"]["revision"],
+        }
+    missing = list(entry["states"].values()).count(None)
+    return {
+        **report,
         "missing": missing,
         "changed": len(entry["states"]) - missing,
         "examples": entry["examples"],
-        "accepted_until": entry["accepted_until"],
     }
 
 

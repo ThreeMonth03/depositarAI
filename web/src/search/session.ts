@@ -14,6 +14,7 @@ import {
   isSessionChanged,
   isVerificationRequired,
   maintenanceMessage,
+  withReference,
 } from "../api/errors";
 import { request } from "../api/http";
 import type { ConditionEdit, TurnReconciliation } from "../api/turn";
@@ -601,7 +602,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     if ("uncommitted" in sent) {
       recording.update(current, sent.trace, attempt.traceGeneration);
       setNotice({
-        message: (m) => m.turnUnavailable,
+        message: withReference((m) => m.turnUnavailable, sent.requestId),
         tone: "error",
         retry: { query: retryOf(attempt, sent.recoveryAttempt), until: null },
       });
@@ -609,7 +610,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     }
     if ("committedVersion" in sent)
       history.missing(current, sent.committedVersion);
-    else history.applyReply(attempt, current, decodeReply(sent.reply, current));
+    else
+      history.applyReply(
+        attempt,
+        current,
+        decodeReply(sent.reply, current),
+        sent.summaryOnRequest,
+      );
     checkTurnLimit(current);
   }
 

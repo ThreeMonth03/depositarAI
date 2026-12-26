@@ -22,20 +22,21 @@ from rest_framework.response import Response
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import bounded_facets
 from depositarai.api.shared.admission import (
+    CHARGED_HEADER,
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     NETWORK_HEADER,
-    PLAIN_SEARCH_SLOTS,
-    PUBLIC_PLAIN_SLOTS,
+    PLAIN_SEARCH_CAPACITY,
+    PUBLIC_PLAIN_LIMIT,
     RERANK_REPLAY_FIELD,
     RERANK_REPLAY_HEADER,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     SESSION_TTL_SECONDS,
     Busy,
+    ConcurrencyLimit,
     FairQueue,
     ScoreSession,
-    Slots,
 )
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.catalog import public_keys, withdrawals
@@ -74,13 +75,16 @@ from depositarai.http_server.application import (
     application,
     route_classes,
 )
-from depositarai.http_server.request_audit import mark_event
+from depositarai.http_server.request_audit import mark_event, mark_refusal
 from depositarai.http_server.views import APIView, JSONRenderer
+from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
+from depositarai.transport.version import TURN_LOCALE_VERSION
 
 from .agents.load import extensions_from_environment
 from .conversation_backend import ConversationBackend
 from .engine import ConversationEngine
+from .explain import ExplainRequest, explain
 from .overview.reply import OverviewEngine
 from .wire.condition_edits import (
     ConditionEditRequest,
@@ -108,13 +112,38 @@ _TURN_REQUEST = TypeAdapter(TurnRequest | ConditionEditRequest)
 _OVERVIEW_REQUEST = TypeAdapter(OverviewRequest)
 
 
+def _busy_response(busy: Busy, request_id: str):
+    response = error_response(429, request_id, busy.retry_after)
+    if busy.charged:
+        response[CHARGED_HEADER] = "1"
+    return response
+
+
 def error_response(status: int, request_id: str, retry_after: int = 2):
     data, headers = error_details(status, request_id, retry_after)
     return Response(data, status=status, headers=headers)
 
 
+def _downgrade_turn(data: dict[str, Any], version: str | None):
+    # Remove after 2027-03-31: older pages validate the private reply.
+    if data["reason"] == "catalog_count":
+        data["reason"] = (
+            "catalog_metadata" if data["status"] == "ok" else "missing_topic"
+        )
+    if text := data.get("retrieval_text"):
+        text.pop("search_words", None)
+    search = data.get("search") or {}
+    search.pop("more_relevant", None)
+    for card in search.get("cards", ()):
+        card.pop("snippet_truncated", None)
+    if version == "36":
+        return
+    _downgrade_search(search)
+
+
 def _downgrade_search(search: dict[str, Any]):
-    # Remove after 2027-03-31: contract 35 validates cards strictly.
+    # Remove after 2027-03-31: contract 35 validates cards strictly. Its
+    # first website knows no citation and no suggested filters.
     search.pop("filter_suggestions", None)
     for card in search.get("cards", ()):
         card.pop("citation", None)
@@ -134,8 +163,9 @@ def _downgrade_search(search: dict[str, Any]):
 
 def _fit_turn_facets(data: dict[str, Any], headers: Mapping[str, str]):
     search = data.get("search") or {}
-    if headers.get(TURN_CONTRACT_HEADER) != str(CONVERSATION_CONTRACT_VERSION):
-        _downgrade_search(search)
+    version = headers.get(TURN_CONTRACT_HEADER)
+    if version != str(TURN_LOCALE_VERSION):
+        _downgrade_turn(data, version)
     if not (facets := search.get("facets")):
         return
     renderer = JSONRenderer()
@@ -388,6 +418,8 @@ def _validate_request(request: Request, adapter: TypeAdapter[_Payload]):
     try:
         payload = adapter.validate_python(request.data)
     except ValidationError:
+        data: Any = request.data
+        mark_refusal(message_refusal(data))
         return error_response(422, request_id)
     return payload, request_id, keys
 
@@ -412,7 +444,7 @@ async def _run_with_stage_capture(
         try:
             value = await run()
         except Busy as busy:
-            response = error_response(429, request_id, busy.retry_after)
+            response = _busy_response(busy, request_id)
         except InvalidCatalogConditionError:
             response = error_response(422, request_id)
         except BackendFailure:
@@ -458,7 +490,7 @@ def _respond(
 class Turn(PrivateView):
     http_method_names: ClassVar[list[str]] = ["post"]
     engine: ConversationEngine | None = None
-    public_plain_slots = None
+    public_plain_limit = None
     events = None
 
     async def post(self, request: Request):
@@ -507,8 +539,8 @@ class Turn(PrivateView):
         _, network, _ = keys
         engine = self.engine
         assert engine is not None
-        token = PUBLIC_PLAIN_SLOTS.set(
-            self.public_plain_slots if network is not None else None
+        token = PUBLIC_PLAIN_LIMIT.set(
+            self.public_plain_limit if network is not None else None
         )
         try:
             return await engine.turn(
@@ -519,7 +551,7 @@ class Turn(PrivateView):
                 == "1",
             )
         finally:
-            PUBLIC_PLAIN_SLOTS.reset(token)
+            PUBLIC_PLAIN_LIMIT.reset(token)
 
 
 def _turn_response_data(
@@ -546,6 +578,28 @@ def _turn_response_data(
         if len(renderer.render(proposed)) <= turn_response_budget(proposed):
             return proposed
     return data
+
+
+class Explain(PrivateView):
+    """An operator's new search has no visitor keys, events or replay."""
+
+    http_method_names: ClassVar[list[str]] = ["post"]
+    engine: ConversationEngine | None = None
+
+    async def post(self, request: Request):
+        request_id = request.scope["state"]["request_id"]
+        assert self.engine is not None
+        try:
+            payload = ExplainRequest.model_validate(request.data)
+            with model_caller(None):
+                report = await explain(self.engine, payload, request_id)
+        except ValidationError:
+            return error_response(422, request_id)
+        except Busy as busy:
+            return error_response(429, request_id, busy.retry_after)
+        except EligibilityError:
+            return error_response(503, request_id)
+        return Response(report)
 
 
 class Overview(PrivateView):
@@ -605,7 +659,9 @@ def create_app(
         backend.summary = engine.extensions.summary
     # Keep legacy readiness placement at one turn. With pipelining, readiness
     # has its own request slot and priority at the contended embedding runner.
-    overviews = OverviewEngine(settings, backend, slots=Slots(1), turns=slots)
+    overviews = OverviewEngine(
+        settings, backend, slots=ConcurrencyLimit(1), turns=slots
+    )
     readiness = BackendReadiness(
         backend, slots=slots if settings.turn_slots == 1 else FairQueue()
     )
@@ -638,10 +694,13 @@ def create_app(
             Turn.as_view(
                 engine=engine,
                 events=events,
-                public_plain_slots=Slots(PLAIN_SEARCH_SLOTS - 1),
+                public_plain_limit=ConcurrencyLimit(PLAIN_SEARCH_CAPACITY - 1),
             ),
         ): "turn",
         path("v1/overview", Overview.as_view(engine=overviews)): "overview",
+        path(
+            "v1/explain-search", Explain.as_view(engine=engine)
+        ): "explain-search",
     }
     app = application(
         [*routes, re_path(r"^", missing_endpoint)],
@@ -653,4 +712,5 @@ def create_app(
         key_file=settings.key_file,
         max_body_bytes=16 * 1024,
         routes=route_classes(routes),
+        events=events,
     )

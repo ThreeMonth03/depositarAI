@@ -111,6 +111,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   codeCopied: "Copied",
   copyCodeByHand: "Copying failed. Select the code and copy it yourself.",
   csvExcerptLabel: "CSV field preview",
+  moreColumns: (label: string, count: string) => `${label} +${count} more`,
   columnNames: "Column names: ",
   noLicence: "No licence listed",
   publisherPage: "Publisher’s page",
@@ -133,6 +134,16 @@ const en = (site: string, siteTitle: string): Messages => ({
     incomplete: (fields) => `Missing information: ${fields}.`,
     allSame: "All displayed values match.",
     period: "Time coverage",
+    invalidDate: "Update date couldn’t be read",
+    noCsv: "No CSV listed",
+    shared: "Column names shared with other datasets",
+    noShared: "No shared column names in the preview",
+    version: "Version",
+    identifier: "Dataset ID",
+    save: "Download comparison (.txt)",
+    notes: "My notes",
+    saved: "Comparison downloaded",
+    noPreview: "No column preview",
     updated: "Record updated",
     scroll: "Scroll sideways to see all three datasets.",
   },
@@ -143,10 +154,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   noNewFilters: "No new filters were applied.",
   csvExcerpt: "CSV field preview",
   fileExcerpt: "File excerpt",
+  goToOverview: "Go to AI summary",
+  backToOverview: "Back to AI summary",
   overviewLoading: "Summarizing relevant datasets…",
   overviewNote: "Written by AI. Check the sources.",
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
+  overviewRequest: "Generate AI summary",
   overviewRetry: "Try again",
   overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",
@@ -238,9 +252,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   fileVersion: (date: string) => `File version ${date}`,
   overview: "AI summary",
   overviewSource: (rank: number, title: string) => `Source ${rank}: ${title}`,
-  descriptionAction: (open: boolean, title: string) =>
-    `${open ? "Show less" : "Show full description"}: ${title}`,
+  descriptionAction: (action: string, title: string) => `${action}: ${title}`,
   filenameYears: (value: string) => `Years in file names: ${value}`,
+  unconfirmedFileYears: (value: string) =>
+    `File name mentions ${value} (unconfirmed)`,
   inferredLanguage: (label: string) => `Inferred language: ${label}`,
   showPossibleMatches: (count: number) =>
     `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
@@ -259,6 +274,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} not clear`,
+  missingDataset: "Is a dataset missing here?",
+  missingDatasetSubject: "A dataset that the search doesn’t find",
+  catalogVersion: (version: string) => `Catalog version: ${version}`,
   loadMoreResults: "Load more results",
   endOfList: "That’s the end of the list.",
   noConfirmedConditions: "No results could be confirmed against the filters",
@@ -271,6 +289,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   untitledDataset: "Untitled dataset",
   collapseDescription: "Show less",
   expandDescription: "Show full description",
+  expandExcerpt: "Show full excerpt",
   timeRelation: {
     covers: "Covers your period",
     inside: "Within your period",
@@ -448,7 +467,12 @@ const en = (site: string, siteTitle: string): Messages => ({
     "The limit for new searches has been reached." +
     (retryHint(seconds) || " Try again later.") +
     ` You can still explore public data on ${site}.`,
-  searchCapacity: "Too many people are searching. Try again in a moment.",
+  searchCapacity:
+    "Too many searches are open at the moment. Please try again later.",
+  requestRefused:
+    "The site couldn’t accept this search. Change it and try again.",
+  requestTooLarge: "Your question is too long. Shorten it and try again.",
+  requestReference: (code: string) => ` (Reference ${code})`,
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
   rateLimit: (seconds?: number) =>
@@ -612,6 +636,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   explorePrefix: "Explore ",
   help: "Help",
   homeSubtitle: `Find research data on ${site}.`,
+  resultsUpdated: "Results updated",
   moreResultsLoaded: "Loaded more results",
   yourSearch: "Your search",
   stoppedWaiting: "Stopped waiting",

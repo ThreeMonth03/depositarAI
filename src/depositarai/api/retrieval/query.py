@@ -208,7 +208,8 @@ def _ranked_query(
             or not any(vector)
         ):
             raise ValueError(
-                "expected finite nonzero Granite 768D query vector"
+                f"expected a finite nonzero {DIMENSIONS}-dimensional "
+                "query vector"
             )
         ranked = {
             "nested": {

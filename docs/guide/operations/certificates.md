@@ -69,7 +69,7 @@ the folders of the two CAs, and `NEW_FILES` is an empty folder with mode 0700.
     PYTHONPATH=src python3 -m depositarai.operations.deployment.tls \
       issue-native "$SITE_CA" "$NEW_FILES/site"
     PYTHONPATH=src python3 -m depositarai.operations.deployment.tls \
-      issue-office-hop "$OFFICE_HOP_CA" "$NEW_FILES/hop"
+      issue-front-machine-hop "$OFFICE_HOP_CA" "$NEW_FILES/hop"
     ```
 
 2. See which Secrets the site uses now. Put the names into `OLD_ENTRY`, `OLD_GATEWAY` and
@@ -244,7 +244,7 @@ PYTHONPATH=src python3 -m depositarai.operations.deployment.tls \
   issue-native "$SITE_CA" "$NEW_FILES/site"
 PYTHONPATH=src python3 -m depositarai.operations.deployment.tls create-ca "$OFFICE_HOP_CA"
 PYTHONPATH=src python3 -m depositarai.operations.deployment.tls \
-  issue-office-hop "$OFFICE_HOP_CA" "$NEW_FILES/hop"
+  issue-front-machine-hop "$OFFICE_HOP_CA" "$NEW_FILES/hop"
 ```
 
 | Secret | Files from `site` | Files from `hop` |

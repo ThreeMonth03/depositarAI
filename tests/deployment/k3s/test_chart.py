@@ -213,7 +213,7 @@ REFRESH_RIGHTS = {
         "configmaps": {"create", "delete"},
         "secrets": {"create", "delete"},
         "services/conversation-api": {"get", "patch"},
-        "configmaps/test-eligibility": {"get", "patch"},
+        "configmaps/test-withdrawals": {"get", "patch"},
         "configmaps/test-notice": {"get", "patch"},
     },
 }
@@ -549,11 +549,14 @@ CONTAINER_MOUNTS = {
         ),
         "claim test-catalog-cache": {"/download": "download"},
         "config test-notice": {"/run/site-notice": None},
+        "config test-entry-mode": {
+            "/etc/depositar-public-entry-mode/current": None
+        },
         "config monitoring-records": {"/run/monitoring": None},
     },
     "conversation-api": {
         "claim test-catalog-bundle": {"/catalog/sha256-" + "b" * 64: None},
-        "config test-eligibility": {"/run/eligibility": None},
+        "config test-withdrawals": {"/run/eligibility": None},
         "memory private-files": {
             **files("/run/index", "binding.json"),
             **files("/run/secrets", "api_key", "index_query_password"),
@@ -730,6 +733,12 @@ def selects(selector, labels):
     )
 
 
+def yaml_children(node):
+    if isinstance(node, yaml.MappingNode):
+        return {key.value: value for key, value in node.value}
+    return {}
+
+
 def schema_properties(field, definitions):
     """Include the shared fields of a model before its own restrictions."""
     children = {}
@@ -738,6 +747,61 @@ def schema_properties(field, definitions):
             name = part["$ref"].split("/")[-1]
             children.update(definitions[name].get("properties", {}))
     return children | field.get("properties", {})
+
+
+def test_site_labels_follow_the_chart_or_its_override():
+    for name in ("depositarai", "depositarai-shadow"):
+        options = (
+            () if name == "depositarai" else ("--set", f"nameOverride={name}")
+        )
+        result = helm(*options)
+        assert result.returncode == 0, result.stderr
+        for row in yaml.safe_load_all(result.stdout):
+            spec = row.get("spec", {})
+            key = "app.kubernetes.io/name"
+            if row["kind"] in {"Deployment", "StatefulSet"}:
+                assert spec["template"]["metadata"]["labels"][key] == name
+                assert spec["selector"]["matchLabels"][key] == name
+            if row["kind"] == "Service":
+                assert spec["selector"][key] == name
+            if row["kind"] == "NetworkPolicy":
+                labels = spec["podSelector"].get("matchLabels", {})
+                assert labels.get(key, name) == name
+
+
+class _OwnerCheck:
+    """Each default that a command fills has a remark that names it."""
+
+    def __init__(self, case, lines, owners):
+        self.case, self.lines, self.owners = case, lines, owners
+
+    def comment(self, node):
+        index = node.start_mark.line
+        remark = self.lines[index].partition("#")[2]
+        while index and self.lines[index - 1].startswith("# Set by "):
+            index -= 1
+            remark += self.lines[index]
+        return remark
+
+    def field(self, field, node, path, remarks=""):
+        remarks = remarks or self.comment(node)
+        if (owner := field.get("x-owner")) in self.owners:
+            words = f"Set by {self.owners[owner]}."
+            self.case.assertIn(words, remarks, path)
+        for name, child in field.get("properties", {}).items():
+            if child:
+                self.child(child, node, name, path, remarks)
+        for child in field.get("patternProperties", {}).values():
+            self.field(child, node, path, remarks)
+
+    def child(self, child, node, name, path, remarks):
+        defaults = yaml_children(node)
+        if name in defaults:
+            self.field(child, defaults[name], f"{path}.{name}")
+            return
+        if child.get("x-owner") in self.owners:
+            self.case.assertIn(name, remarks, path)
+        self.field(child, node, f"{path}.{name}", remarks)
 
 
 class HelmTests(unittest.TestCase):
@@ -802,8 +866,8 @@ class HelmTests(unittest.TestCase):
         self.assertNotIn("name: conversation-api-metrics", self.render)
         result = helm(
             "--set",
-            "eligibility.metricsNamespace=fixture-observability,"
-            "eligibility.metricsRelease=fixture",
+            "withdrawals.metricsNamespace=fixture-observability,"
+            "withdrawals.metricsRelease=fixture",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         rendered = {
@@ -925,7 +989,7 @@ class HelmTests(unittest.TestCase):
         schema = json.loads((CHART / "values.schema.json").read_text())
         values = yaml.safe_load((CHART / "values.yaml").read_text())
         # A value without an owner is for the operator of the site.
-        owners = {"install", "release", "office", "command", "retired"}
+        owners = {"install", "release", "frontMachine", "command", "retired"}
 
         def check(field, default, path):
             children = schema_properties(field, schema["definitions"])
@@ -945,6 +1009,19 @@ class HelmTests(unittest.TestCase):
             if "properties" in field:
                 check(field, {}, name)
 
+    def test_generated_values_name_the_command_that_fills_them(self):
+        schema = json.loads((CHART / "values.schema.json").read_text())
+        text = (CHART / "values.yaml").read_text()
+        owners = {
+            "install": "install",
+            "release": "release",
+            "frontMachine": "release with a listener",
+            "command": "install",
+        }
+
+        check = _OwnerCheck(self, text.splitlines(), owners)
+        check.field(schema, yaml.compose(text), "")
+
     def test_images_name_only_what_the_chart_reads(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
         images = schema["properties"]["images"]["properties"]
@@ -958,14 +1035,14 @@ class HelmTests(unittest.TestCase):
             },
             set(targets),
         )
-        self.assertNotIn("x-owner", images["office-origin"])
+        self.assertNotIn("x-owner", images["frontMachineListener"])
         workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
         read = {
             workload.get("imageKey", name)
             for name, workload in workloads.items()
             if "image" not in workload
         }
-        self.assertEqual({*read, "office-origin"}, set(images))
+        self.assertEqual({*read, "frontMachineListener"}, set(images))
         # A stored digest that no container runs would mislead the operator.
         for name in ("antibot", "quota-redis"):
             with self.subTest(name=name):
@@ -1335,7 +1412,7 @@ class HelmTests(unittest.TestCase):
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
         self.assertIn(
-            "scripts/depositarai.py search-traces prune --root ",
+            "scripts/depositarai.py shared-searches prune --root ",
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
 
@@ -1470,6 +1547,30 @@ class HelmTests(unittest.TestCase):
             {"opensearch-search"},
             {c["name"] for c in self.pods["opensearch-search"]["containers"]},
         )
+
+
+def test_visitor_counters_resize_the_existing_claim():
+    result = helm(
+        "--set", "storage.folder=/example,storage.visitorCounters=768Mi"
+    )
+    assert result.returncode == 0, result.stderr
+    specs = {
+        (row["kind"], row["metadata"]["name"]): row["spec"]
+        for row in yaml.safe_load_all(result.stdout)
+        if row["kind"] in {"PersistentVolume", "StatefulSet"}
+    }
+    redis = specs["StatefulSet", "quota-redis"]
+    [claim] = redis["volumeClaimTemplates"]
+    assert claim["metadata"]["name"] == "data-quota"
+    assert claim["spec"]["resources"]["requests"]["storage"] == "768Mi"
+    (volume,) = (
+        spec
+        for (kind, _), spec in specs.items()
+        if kind == "PersistentVolume"
+        and spec["claimRef"]["name"] == "data-quota-quota-redis-0"
+    )
+    assert volume["capacity"]["storage"] == "768Mi"
+    assert volume["local"]["path"] == "/example/quota"
 
 
 class OnlyIndexChartTests(unittest.TestCase):
@@ -1630,6 +1731,23 @@ def take_back(entries, changed):
             entries.remove(entry)
 
 
+def test_entry_healthcheck_sends_the_public_host_and_port():
+    result = helm("--set", "entry.origin=https://example.org:8443")
+    assert result.returncode == 0, result.stderr
+    (entry,) = (
+        container
+        for row in yaml.safe_load_all(result.stdout)
+        if row["kind"] == "Deployment"
+        for container in row["spec"]["template"]["spec"]["containers"]
+        if container["name"] == "public-entry"
+    )
+    env = {field["name"]: field["value"] for field in entry["env"]}
+    assert env["ENTRY_HEALTHCHECK_HOST"] == "example.org:8443"
+    for probe in ("startupProbe", "readinessProbe"):
+        command = entry[probe]["exec"]["command"][-1]
+        assert '"$ENTRY_HEALTHCHECK_HOST"' in command
+
+
 class SiteChartTests(unittest.TestCase):
     def render_office(self, *settings):
         result = helm(*LISTENER, *settings)
@@ -1680,7 +1798,7 @@ class SiteChartTests(unittest.TestCase):
         )
         cluster = Mock(key="fixture")
         cluster.get.return_value = seed
-        active = {"slot": "seed"}
+        active = {"slot": "first"}
         for slot in ("0123456789abcdef", "fedcba9876543210"):
             candidate.deploy(
                 cluster,
@@ -1734,16 +1852,20 @@ class SiteChartTests(unittest.TestCase):
         )
 
     def test_shared_records_need_their_deletion(self):
-        result = helm("--set", "trace.enabled=true")
+        result = helm("--set", "sharedSearches.enabled=true")
         self.assertNotEqual(0, result.returncode)
-        self.assertIn("requires trace.expiryReady", result.stderr)
+        self.assertIn(
+            "requires sharedSearches.deletionTimerVerified", result.stderr
+        )
 
     def test_trace_storage_and_secrets_are_private_to_web(self):
         result = helm(
             "--set",
-            "trace.enabled=true,trace.expiryReady=true",
+            "sharedSearches.enabled=true,sharedSearches.deletionTimerVerified=true",
             "--set-string",
-            "trace.hostPath=/example/trace,trace.directory=/recordings,trace.nodeHostname=storage-node",
+            "sharedSearches.hostPath=/example/trace,"
+            "sharedSearches.directory=/recordings,"
+            "sharedSearches.nodeHostname=storage-node",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         objects = {
@@ -1892,7 +2014,7 @@ class SiteChartTests(unittest.TestCase):
         def render(capacity):
             result = helm(
                 "--set",
-                "refresh.slot=seed",
+                "refresh.slot=first",
                 "--set-json",
                 "aiConcurrency=" + json.dumps(capacity),
             )
@@ -2053,8 +2175,8 @@ class SiteChartTests(unittest.TestCase):
         }
         key = "depositarai-catalog-slot"
         seed = api["Deployment"]
-        self.assertEqual("seed", seed["selector"]["matchLabels"][key])
-        self.assertEqual("seed", seed["template"]["metadata"]["labels"][key])
+        self.assertEqual("first", seed["selector"]["matchLabels"][key])
+        self.assertEqual("first", seed["template"]["metadata"]["labels"][key])
         self.assertEqual("0123456789abcdef", api["Service"]["selector"][key])
 
     def test_refresh_slot_release_only_changes_seed_replicas(self):
@@ -2071,7 +2193,7 @@ class SiteChartTests(unittest.TestCase):
             }
 
         slot = "0123456789012345"
-        seed = api_objects("seed")
+        seed = api_objects("first")
         promoted = api_objects(slot)
         key = "depositarai-catalog-slot"
         self.assertEqual(slot, promoted["Service"]["spec"]["selector"][key])
@@ -2079,7 +2201,7 @@ class SiteChartTests(unittest.TestCase):
         self.assertEqual(0, promoted["Deployment"]["spec"].pop("replicas"))
         self.assertEqual(seed["Deployment"], promoted["Deployment"])
         spec = promoted["Deployment"]["spec"]
-        self.assertEqual("seed", spec["selector"]["matchLabels"][key])
+        self.assertEqual("first", spec["selector"]["matchLabels"][key])
         [api] = spec["template"]["spec"]["containers"]
         self.assertEqual(
             {"cpu": "2", "memory": "2Gi"}, api["resources"]["requests"]
@@ -2571,14 +2693,34 @@ class SiteChartTests(unittest.TestCase):
         for setting, message in (
             ("precheck=true", "precheck and enabled can't both be true"),
             ("bindAddress=0.0.0.0", "entry.proxy.bindAddress"),
-            ("vmCIDR=192.0.2.0/24", "entry.proxy.vmCIDR"),
+            ("frontMachineCIDR=192.0.2.0/24", "entry.proxy.frontMachineCIDR"),
         ):
             with self.subTest(setting=setting):
                 result = helm(*LISTENER, "--set", f"entry.proxy.{setting}")
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(message, result.stderr)
-                if setting.startswith("vmCIDR"):
+                if setting.startswith("frontMachineCIDR"):
                     self.assertIn("with /32", result.stderr)
+
+
+def test_first_catalog_selector_survives_promotion():
+    for first in ("first", "seed"):
+        for slot in (first, "0123456789abcdef"):
+            options = ["--set-string", f"refresh.slot={slot}"]
+            if first == "seed":
+                options.extend(["--set-string", "refresh.firstSlot=seed"])
+            result = helm(*options)
+            assert result.returncode == 0, result.stderr
+            api = {
+                row["kind"]: row["spec"]
+                for row in yaml.safe_load_all(result.stdout)
+                if row["metadata"]["name"] == "conversation-api"
+            }
+            key = "depositarai-catalog-slot"
+            assert api["Service"]["selector"][key] == slot
+            selector = api["Deployment"]["selector"]["matchLabels"]
+            assert selector[key] == first
+            assert api["Deployment"]["replicas"] == int(slot == first)
 
 
 class GPUPluginTests(unittest.TestCase):

@@ -5,20 +5,44 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from depositarai.operations.catalog import (
-    access,
-)
+from depositarai.catalog.policy import bundle_recipe_version
+from depositarai.operations.catalog import access
+from depositarai.operations.metadata_sync.storage import bundle_manifest
 
+from . import difference
 from . import status as refresh_status
 from .cluster import (
     Cluster,
     check,
 )
 from .preflight import admin, catalog_index_name
-from .record import (
-    name,
-)
+from .record import RefreshStateError, name
 from .recovery import ROLLOUT_TIMEOUT_MARGIN, idle_api, retired_slot
+
+
+def review(
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    active_recipe: int | None,
+):
+    """Check the last way back before downloading another catalog."""
+    if retired_slot(cfg, state) is None or state.get("previous_unserved"):
+        return None
+    previous = state["previous"]
+    manifest = bundle_manifest(
+        previous["bundle_path"],
+        previous["manifest"],
+        RefreshStateError("k3s_refresh_previous_manifest_changed"),
+    )
+    old_recipe = bundle_recipe_version(manifest["builder"]["source_sha256"])
+    # After a return, the rejected copy can be newer than the serving one.
+    if old_recipe is not None and (
+        active_recipe is None or old_recipe >= active_recipe
+    ):
+        return None
+    return difference.review_retirement(
+        cfg["root"], previous, state["active"], old_recipe, active_recipe
+    )
 
 
 def retire(

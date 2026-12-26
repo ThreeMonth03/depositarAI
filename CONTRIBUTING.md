@@ -7,7 +7,8 @@ are both fine, also in every Issue. 中文和英文都可以。
 
 - **A question, or something that doesn't work:** use
   [this form](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml).
-  Only the first of its four fields is required. For a search, the exact words help most.
+  Only the first of its four fields is required. For a search, share the words of your own
+  search or invent an example that shows the same problem.
 - **A security problem:** use the [private form](SECURITY.md) and not an Issue, because
   everybody can read Issues.
 

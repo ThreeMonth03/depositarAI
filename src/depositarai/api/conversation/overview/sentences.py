@@ -34,6 +34,7 @@ from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
 
+from .evidence import checked_places
 from .publisher_text import clean_publisher_label, has_contact
 
 MAX_SENTENCES = 3
@@ -288,7 +289,12 @@ def _checked(
         or _has_lead(text, english)
     ):
         return "", "invalid_text"
-    text = _supported_part(text, record, fields, _normal(request), english)
+    places = checked_places(text, record)
+    if places is None:
+        return "", "invalid_text"
+    if english:
+        text = _before_own_names(text, [*fields, _normal(request)], places)
+    text = _supported_part(text, record, fields, english)
     if not text or _is_dictated(text, " ".join(fields)):
         return "", "invalid_text"
     in_language = _is_english(text) if english else _HAN.search(text)
@@ -356,12 +362,9 @@ def _supported_part(
     text: str,
     dataset: Mapping[str, Any],
     fields: Sequence[str],
-    request: str,
     english: bool,
 ):
     """End a text before the first clause with a detail the record lacks."""
-    if english:
-        text = _before_own_names(text, [*fields, request])
     record = "\n".join(fields)
     numbers = _numbers(record)
     # The model also sees integer years from file names. Its source rank
@@ -461,10 +464,17 @@ def _other_names(text: str, english: bool):
     ).split()
 
 
-def _before_own_names(text: str, sources: Sequence[str]):
+def _before_own_names(
+    text: str, sources: Sequence[str], places: Sequence[tuple[int, int]]
+):
     """End a text before a phrase with a name of the model's own spelling."""
     known = {word.casefold() for word in _LATIN.findall(" ".join(sources))}
     for name in _LATIN.finditer(text):
+        if any(
+            start <= name.start() and name.end() <= end
+            for start, end in places
+        ):
+            continue
         if name[0][0].isupper() and name[0].casefold() not in known:
             starts = [m.start() for m in _PHRASE.finditer(text[: name.end()])]
             text = text[: starts[-1]] if starts else ""

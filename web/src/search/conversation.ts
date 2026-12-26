@@ -11,7 +11,7 @@ import { createResultExport } from "./export";
 import type { SearchMessage } from "./messages";
 import { useOverviews } from "./overview";
 import type { resumeSearch } from "./reload";
-import { withShownChanges } from "./summary";
+import { expandedResults, withShownChanges } from "./summary";
 import { useTrace } from "./trace";
 
 // Keep a removed box only through edits to the same search. Restoring an
@@ -125,7 +125,18 @@ export function useConversation() {
 
   function ask(query: LocalizedText, attempt: NewAttempt) {
     const { edit, retry, text } = attempt;
-    if (edit?.op === "repeat" || (retry && !retry.freshSession)) return null;
+    if (edit?.op === "repeat" || (retry && !retry.freshSession)) {
+      // No new question separates the old reply from this attempt. Even a
+      // cancellation must retire the earlier live messages.
+      changeMessages((prev) =>
+        prev.map((message, index) =>
+          index === prev.length - 1
+            ? { ...message, superseded: { overview: message.overview } }
+            : message,
+        ),
+      );
+      return null;
+    }
     const id = String(++nextMessageId.current);
     changeMessages((prev) => [
       ...prev,
@@ -180,7 +191,10 @@ export function useConversation() {
       result: withShownChanges(result, conversation.messages, attempt.edit),
       reportInteraction: interactionReport(current, reply),
       searchVersion: result.search ? reply.version : undefined,
-      expandedResults: attempt.edit?.op === "repeat" && result.status === "ok",
+      expandedResults:
+        attempt.edit?.op === "repeat" && result.status === "ok"
+          ? expandedResults(conversation.messages, result)
+          : undefined,
       requestedTopK: attempt.topK,
       conditionEditor: reply.condition_editor,
       removedBox: removedBox(conversation.messages, attempt, result),
@@ -193,7 +207,12 @@ export function useConversation() {
     };
   }
 
-  function applyReply(attempt: Attempt, current: Session, reply: Reply) {
+  function applyReply(
+    attempt: Attempt,
+    current: Session,
+    reply: Reply,
+    summaryOnRequest: boolean,
+  ) {
     advance(current, reply.version);
     recording.update(current, reply.trace, attempt.traceGeneration);
     const id = String(++nextMessageId.current);
@@ -212,11 +231,15 @@ export function useConversation() {
       versions,
     }));
     if (cited) {
-      overviews.request(id, {
-        session: current,
-        version: reply.version,
-        cited,
-      });
+      overviews.request(
+        id,
+        {
+          session: current,
+          version: reply.version,
+          cited,
+        },
+        summaryOnRequest,
+      );
     }
   }
 

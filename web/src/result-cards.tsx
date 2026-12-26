@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 
 import type {
   Card,
@@ -9,23 +9,19 @@ import type {
 } from "./api/endpoints";
 import { safeDatasetUrl, safePublisherUrl } from "./api/endpoints";
 import {
+  cardPeriod,
   countyNames,
   datasetLanguage,
   lacksFiles,
   licenceText,
   noteText,
+  processingSteps,
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
 import { useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
 import type { AppliedConditions } from "./result-conditions";
-import {
-  coverageLabel,
-  gap,
-  goal,
-  unknownFields,
-  unknownLabel,
-} from "./result-conditions";
+import { gap, goal, unknownFields, unknownLabel } from "./result-conditions";
 import { downloadCitation } from "./search/export";
 import { CardFeedback } from "./search-feedback";
 import type { TopicMatcher } from "./topic-match";
@@ -59,6 +55,16 @@ function UnknownNote({
   );
 }
 
+// A break after an underscore keeps the file name intact when copied.
+function fileName(name: string) {
+  return name.split(/(?<=_)(?=[\p{L}\p{N}])/u).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 export function ResourceLanding({
   resource,
   onOpen,
@@ -67,7 +73,7 @@ export function ResourceLanding({
   onOpen?: () => void;
 }) {
   const href = safeDatasetUrl(resource.url);
-  if (!href) return <span>{resource.name}</span>;
+  if (!href) return <span>{fileName(resource.name)}</span>;
   return (
     <a
       href={href}
@@ -78,7 +84,7 @@ export function ResourceLanding({
         if (event.button === 1) onOpen?.();
       }}
     >
-      {resource.name} <span aria-hidden="true">↗</span>
+      {fileName(resource.name)} <span aria-hidden="true">↗</span>
     </a>
   );
 }
@@ -116,11 +122,11 @@ function ResourcePreview({
               if (event.button === 1) onOpen();
             }}
           >
-            {resource.name.trim() || m.openFileSource}{" "}
+            {fileName(resource.name.trim() || m.openFileSource)}{" "}
             <span aria-hidden="true">↗</span>
           </a>
         ) : (
-          resource.name
+          fileName(resource.name)
         )}
       </div>
       {resource.format === "CSV" ? (
@@ -384,9 +390,8 @@ function CardCoverage({
   applied: AppliedConditions;
 }) {
   const m = useMessages();
-  const filename_years = card.presentation?.filename_years ?? [];
   const language = datasetLanguage(card, m);
-  const timeCoverage = coverageLabel(card.temporal_coverage);
+  const { coverage: timeCoverage, filename } = cardPeriod(card, m);
   return (
     <div className="format-tags" aria-label={m.datasetInfo}>
       {timeCoverage && (
@@ -401,9 +406,7 @@ function CardCoverage({
       {card.resource_formats.map((format) => (
         <DatasetChip key={format} label={format} name={m.cardFormat(format)} />
       ))}
-      {filename_years.length > 0 && (
-        <span>{m.filenameYears(filename_years.join(m.listSeparator))}</span>
-      )}
+      {filename && <span>{filename}</span>}
       {language && <span>{language}</span>}
       {card.condition_status === "unknown" && (
         <UnknownNote card={card} applied={applied} />
@@ -428,6 +431,7 @@ function CardDescription({
         <MarkedText {...{ matchTopic }} text={card.snippet} />
       </p>
     ) : null;
+  const action = card.snippet_truncated ? m.expandExcerpt : m.expandDescription;
   return (
     <>
       <p id={description} className={expanded ? "excerpt" : "excerpt clamped"}>
@@ -439,14 +443,14 @@ function CardDescription({
         aria-expanded={expanded}
         aria-controls={description}
         aria-label={m.descriptionAction(
-          expanded,
+          expanded ? m.collapseDescription : action,
           card.title.trim() || m.untitledDataset,
         )}
         onClick={() => {
           setExpanded(!expanded);
         }}
       >
-        {expanded ? m.collapseDescription : m.expandDescription}
+        {expanded ? m.collapseDescription : action}
       </button>
     </>
   );
@@ -485,9 +489,8 @@ function CardDetails({
   reportClick: () => void;
 }) {
   const m = useMessages();
-  const { summary, process_step } = card.presentation ?? {};
-  const process =
-    summary?.source === "process_step" ? summary.text : process_step;
+  const { summary } = card.presentation ?? {};
+  const process = processingSteps(card);
   return (
     <>
       {summary && summary.source !== "process_step" && (
@@ -559,6 +562,7 @@ export function ResultCard({
   duplicates,
   selection,
   heading: Heading,
+  summaryHref,
 }: {
   card: Card;
   matchTopic: TopicMatcher;
@@ -570,6 +574,7 @@ export function ResultCard({
   duplicates?: ReactNode;
   selection?: ReactNode;
   heading: "h3" | "h4";
+  summaryHref?: string;
 }) {
   const m = useMessages();
   const target = { dataset_id: card.dataset_id, rank };
@@ -586,6 +591,7 @@ export function ResultCard({
       <div className="card-byline">
         <CardSource card={card} />
         <span className="card-marks">
+          {summaryHref && <a href={summaryHref}>{m.backToOverview}</a>}
           <Cite card={card} />
           {weak && <span className="weak-label">{m.weakerLabel}</span>}
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>

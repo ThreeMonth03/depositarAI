@@ -1,0 +1,419 @@
+"""Exercise the operator command with the files and replies of a site."""
+
+import json
+import os
+import pwd
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from depositarai.operations import cli
+from depositarai.operations.deployment.refresh import (
+    inspection,
+    record,
+    status,
+)
+from depositarai.operations.deployment.release import settings, units
+
+COMMIT = "a" * 40
+SLOT = "b" * 16
+SECRET = "private-value"
+
+
+class Site:
+    def __init__(self, folder: Path):
+        self.root = folder / "catalog"
+        self.root.mkdir(mode=0o700)
+        self.config = self.root / record.SETTINGS
+        self.seed = {
+            "slot": "seed",
+            "catalog_day": "2026-01-02",
+            "manifest": "c" * 64,
+        }
+        self.slot = "seed"
+        self.install = True
+        self.enabled = True
+        self.denied = False
+        self.deny_pods = False
+        self.extra = False
+        self.chart = yaml.safe_load(
+            (settings.CHART / "Chart.yaml").read_bytes()
+        )["name"]
+        self.unit = folder / "user" / units.SERVICE
+        self.unit.parent.mkdir()
+        self.write(
+            self.config,
+            {
+                "root": str(self.root),
+                "seed": self.seed,
+                "environment": {
+                    "SITE_NAMESPACE": "library",
+                    "DEPOSITAR_SITE": SECRET,
+                },
+                "api_key": SECRET,
+                "embedding": {},
+            },
+        )
+        self.write(
+            status.STATUS_FILE,
+            {
+                "status": "failed",
+                "ended_at": "2026-01-03T20:00:00Z",
+                "reason": SECRET,
+            },
+        )
+
+    def write(self, path: Path, data: dict):
+        path.write_text(json.dumps(data))
+        path.chmod(0o600)
+
+    def run(self, args: list[str], **kwargs: object):
+        tool, *words = args
+        assert kwargs["env"]["KUBECONFIG"] == "/example/config"
+        if tool == "systemctl":
+            assert "show" in words
+            fields = {
+                "ActiveState": "active" if self.enabled else "inactive",
+                "NextElapseUSecRealtime": "Sun 2026-01-04 19:30:00 UTC",
+            }
+            names = next(w for w in words if w.startswith("--property="))
+            output = "".join(
+                f"{key}={fields[key]}\n"
+                for key in names.split("=")[1].split(",")
+            )
+            return subprocess.CompletedProcess(args, 0, output.encode())
+        if self.denied or (self.deny_pods and "pods" in words):
+            raise subprocess.CalledProcessError(
+                1, args, stderr=SECRET.encode()
+            )
+        if tool == "helm":
+            reply = self.helm(words)
+        else:
+            assert tool == "kubectl" and "get" in words
+            reply = self.kube(words)
+        return subprocess.CompletedProcess(args, 0, json.dumps(reply).encode())
+
+    def helm(self, words: list[str]):
+        if "list" in words:
+            row = {
+                "namespace": "library",
+                "name": "books",
+                "chart": self.chart + "-1.2.3",
+                "status": "deployed",
+            }
+            rows = [row, {**row, "chart": "other-1.0.0", "name": "other"}]
+            if self.extra:
+                rows.append({**row, "namespace": "archive", "name": "papers"})
+            return rows
+        assert "books" in words and "library" in words
+        if "status" in words:
+            return {
+                "info": {
+                    "status": "deployed",
+                    "last_deployed": "2026-01-01T02:00:00Z",
+                }
+            }
+        assert "get" in words and "values" in words
+        return {
+            "sourceRevision": COMMIT,
+            "storage": {"folder": str(self.root) if self.install else ""},
+            "models": {"reranker": {"enabled": not self.install}},
+            "publicEntry": {"enabled": not self.install},
+            "inputs": {"entryMode": "switch"},
+            "operator": {"email": SECRET},
+        }
+
+    def kube(self, words: list[str]):
+        if "namespaces" in words:
+            return {
+                "items": [
+                    {
+                        "metadata": {
+                            "name": "library",
+                            "labels": {"depositarai-folder": "d" * 16},
+                        }
+                    }
+                ]
+                if self.install
+                else []
+            }
+        if "service" in words:
+            return {
+                "metadata": {"uid": "route"},
+                "spec": {"selector": {record.SLOT: self.slot}},
+            }
+        if "configmap" in words:
+            return {"data": {"previous": "normal", "extra": SECRET}}
+        assert "pods" in words and f"{record.SLOT}={self.slot}" in words
+        env = {
+            "SOURCE_REVISION": COMMIT,
+            "SEARCH_API_MANIFEST_SHA256": "c" * 64
+            if self.slot in ("first", "seed")
+            else "e" * 64,
+            "OTHER": SECRET,
+        }
+        pod = {
+            "metadata": {},
+            "status": {
+                "phase": "Running",
+                "conditions": [{"type": "Ready", "status": "True"}],
+            },
+            "spec": {
+                "containers": [
+                    {
+                        "name": record.API,
+                        "env": [
+                            {"name": k, "value": v} for k, v in env.items()
+                        ],
+                    }
+                ]
+            },
+        }
+        return {"items": [pod]}
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    monkeypatch.setattr(status, "STATUS_FILE", tmp_path / "last-run.json")
+    monkeypatch.setenv("KUBECONFIG", "/example/config")
+    monkeypatch.setenv("SITE_LEASE", "/example/lease")
+    monkeypatch.delenv("REFRESH_ROOT", raising=False)
+    fake = Site(tmp_path)
+    monkeypatch.setattr(units, "user_unit_directory", lambda: fake.unit.parent)
+    monkeypatch.setattr(subprocess, "run", fake.run)
+    return fake
+
+
+def report(capsys, *args: str, code: int = 0):
+    result = cli.main(["site", *args, "--json"])
+    assert result == code
+    out, err = capsys.readouterr()
+    assert SECRET not in out and not err
+    return json.loads(out)
+
+
+def test_settings_without_environment_keep_the_old_namespace(
+    site, monkeypatch
+):
+    monkeypatch.setenv("SITE_NAMESPACE", "library")
+    data = json.loads(site.config.read_bytes())
+    del data["environment"]
+    site.write(site.config, data)
+    namespace, _, _ = inspection.settings_file(site.config)
+    assert namespace == "depositarai-shadow"
+
+
+def test_install_without_unit(site, capsys):
+    site.enabled = False
+    result = report(capsys)
+    assert result["method"] == "install"
+    assert result["settings_folder"] == str(site.root)
+    assert result["namespace"] == "library"
+    assert result["release"] == "books"
+    assert result["site_lease"] == "/example/lease"
+    assert result["refresh_account"] == pwd.getpwuid(os.getuid()).pw_name
+    assert result["commit"] == COMMIT
+    assert result["since"] == "2026-01-01T02:00:00+00:00"
+    assert result["slot"] == "seed"
+    assert result["catalog_day"] == "2026-01-02"
+    assert result["entry"] == "private"
+    assert result["summaries"] is False
+    assert result["timer"] == "off" and result["next_refresh"] is None
+    assert "settings enable the refresh" in result["hint"]
+
+
+def test_releases_from_service(site, capsys):
+    site.install = False
+    site.chart = "depositarai-shadow"
+    site.unit.write_text(
+        "[Service]\nExecStart=/python -I -B /scripts/depositarai.py "
+        f'k3s-refresh "{site.config}" --record-scheduled-result\n'
+    )
+    result = report(capsys)
+    assert result["method"] == "releases"
+    assert result["refresh_root"] == str(site.root)
+    assert result["refresh_config"] == str(site.config)
+    assert result["next_refresh"] == "2026-01-04T19:30:00+00:00"
+    assert result["entry"] == "closed" and result["summaries"] is True
+    assert result["last_refresh"] == {
+        "status": "failed",
+        "ended_at": "2026-01-03T20:00:00+00:00",
+    }
+    assert cli.main(["site"]) == 0
+    assert (
+        "Follow the parts of the handbook for releases."
+        in capsys.readouterr().out
+    )
+
+
+def test_two_sites_require_selection(site, capsys):
+    site.extra = True
+    result = report(capsys, code=1)
+    assert {s["namespace"] for s in result["sites"]} == {"library", "archive"}
+    assert report(capsys, str(site.config))["namespace"] == "library"
+    assert report(capsys, "--namespace", "library")["release"] == "books"
+
+
+def test_cluster_denied(site, capsys):
+    site.denied = True
+    result = report(capsys, code=1)
+    assert "sudo" in result["hint"]
+    assert "commit" not in result
+
+
+def test_pending_route_is_not_the_last_recorded_active(site, capsys):
+    site.slot = SLOT
+    journal = site.root / record.STATE
+    site.write(
+        journal,
+        {
+            "service_uid": "route",
+            "active": site.seed,
+            "pending": {
+                "slot": SLOT,
+                "manifest": "e" * 64,
+                "catalog_day": "2026-01-03",
+            },
+        },
+    )
+    before = journal.read_bytes()
+    result = report(capsys)
+    assert result["slot"] == SLOT and result["catalog_day"] == "2026-01-03"
+    assert result["pending"] is True
+    assert journal.read_bytes() == before
+    site.slot = "seed"
+    assert report(capsys)["catalog_day"] == "2026-01-02"
+
+
+def test_disabled_install_has_no_unit_or_history(site, capsys):
+    site.enabled = False
+    data = json.loads(site.config.read_bytes())
+    del data["embedding"]
+    site.write(site.config, data)
+    result = report(capsys)
+    assert result["timer"] == "off" and result["next_refresh"] is None
+    assert result["last_refresh"] is None
+
+
+def test_timer_still_running_with_disabled_settings(site, capsys):
+    data = json.loads(site.config.read_bytes())
+    del data["embedding"]
+    site.write(site.config, data)
+    result = report(capsys)
+    assert result["timer"] == "on"
+    assert result["next_refresh"] == "2026-01-04T19:30:00+00:00"
+    assert "settings turn the refresh off" in result["hint"]
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert "Timer on" in output and result["hint"] in output
+
+
+def test_private_settings_need_the_refresh_account(site, capsys, monkeypatch):
+    original = Path.open
+
+    def deny(path: Path, *args: object, **kwargs: object):
+        if path == site.config:
+            raise PermissionError(SECRET)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", deny)
+    result = report(capsys)
+    assert result["refresh_root"] == str(site.root)
+    assert result["catalog_day"] is None
+    assert "sudo -Hu" in result["hint"]
+
+
+def test_wrong_manifest_does_not_supply_a_date(site, capsys):
+    data = json.loads(site.config.read_bytes())
+    data["seed"]["manifest"] = "1" * 64
+    site.write(site.config, data)
+    assert report(capsys)["catalog_day"] is None
+
+
+def test_wrong_site_does_not_supply_a_refresh(site, capsys):
+    site.install = False
+    data = json.loads(site.config.read_bytes())
+    data["environment"]["SITE_NAMESPACE"] = "another"
+    site.write(site.config, data)
+    site.unit.write_text(
+        "[Service]\nExecStart=/python -I -B /scripts/depositarai.py "
+        f'k3s-refresh "{site.config}" --record-scheduled-result\n'
+    )
+    result = report(capsys)
+    assert result["refresh_config"] is None
+    assert result["last_refresh"] is None and result["catalog_day"] is None
+
+
+def test_lease_is_unknown_without_an_agreed_path(site, capsys, monkeypatch):
+    monkeypatch.delenv("SITE_LEASE")
+    assert report(capsys)["site_lease"] is None
+
+
+def test_denied_pods_keep_the_route_and_explain_the_gap(site, capsys):
+    site.deny_pods = True
+    result = report(capsys)
+    assert result["slot"] == "seed"
+    assert result["commit"] is None and result["catalog_day"] is None
+    assert "sudo" in result["hint"]
+
+
+def test_unverified_service_cannot_supply_a_date(site, capsys):
+    site.write(
+        site.root / record.STATE, {"active": site.seed, "service_uid": "old"}
+    )
+    assert report(capsys)["catalog_day"] is None
+
+
+def test_config_cannot_select_a_different_site(site, capsys):
+    site.extra = True
+    result = report(capsys, "--namespace", "archive", str(site.config), code=1)
+    assert "commit" not in result
+
+
+@pytest.mark.parametrize("slot", ["first", "seed"])
+def test_paused_retirement_reports_the_serving_copy(site, capsys, slot):
+    site.slot = slot
+    data = json.loads(site.config.read_bytes())
+    data["seed"]["slot"] = slot
+    site.write(site.config, data)
+    site.write(
+        status.STATUS_FILE,
+        {
+            "status": "paused",
+            "reason": "refresh_recipe_changed",
+            "ended_at": "2026-01-03T20:00:00Z",
+        },
+    )
+    result = report(capsys)
+    assert result["slot"] == slot
+    assert result["catalog_day"] == "2026-01-02"
+    assert result["pending"] is False
+    assert result["last_refresh"]["reason"] == "refresh_recipe_changed"
+    assert cli.main(["site"]) == 0
+    assert "k3s-difference" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        (
+            "catalog_embedding_identity_changed",
+            "catalog_embedding_identity_changed",
+        ),
+        ("refresh_count_anomaly", "refresh_count_anomaly"),
+        (SECRET, None),
+    ],
+)
+def test_site_only_shows_known_pause_reasons(site, capsys, reason, expected):
+    site.write(
+        status.STATUS_FILE,
+        {
+            "status": "paused",
+            "reason": reason,
+            "ended_at": "2026-01-03T20:00:00Z",
+        },
+    )
+    result = report(capsys)
+    assert result["last_refresh"].get("reason") == expected

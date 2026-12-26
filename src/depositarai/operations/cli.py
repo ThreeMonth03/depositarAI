@@ -26,7 +26,7 @@ MODULES = {
         "check captured search replies",
     ),
     "explain-search": (
-        "depositarai.operations.evaluation.explain",
+        "depositarai.operations.deployment.refresh.explain",
         "explain one dataset's place in a new search",
     ),
     "edge-tls": (
@@ -35,7 +35,7 @@ MODULES = {
     ),
     "entry": (
         "depositarai.operations.deployment.public_entry.mode",
-        "close, open or limit the public entry",
+        "change entry quotas or automatic summaries",
     ),
     "install": (
         "depositarai.operations.deployment.install.run",
@@ -48,6 +48,14 @@ MODULES = {
     "k3s-refresh": (
         "depositarai.operations.deployment.refresh.run",
         "refresh the catalog or restore the previous one",
+    ),
+    "site": (
+        "depositarai.operations.deployment.site",
+        "show the running site and its nightly refresh",
+    ),
+    "request": (
+        "depositarai.operations.deployment.request",
+        "find a request in JSON logs on stdin",
     ),
     "visitor-data": (
         "depositarai.operations.deployment.release.visitor_data",
@@ -65,9 +73,9 @@ MODULES = {
         "depositarai.operations.models.cli",
         "fetch, copy or verify the pinned search models",
     ),
-    "search-traces": (
+    "shared-searches": (
         "depositarai.trace.cli",
-        "inspect, export, replay or delete recorded searches",
+        "inspect, export, replay or delete shared searches",
     ),
 }
 # What the settings of the refresh say about the site. The rest of a site is
@@ -541,8 +549,10 @@ def _name_site(arguments: Sequence[str]):
 
 
 def _run_module(command: str, arguments: Sequence[str]):
-    if command.startswith("k3s-") or command == "withdrawals":
-        _name_site(arguments[:1] if command == "withdrawals" else arguments)
+    if command in {"withdrawals", "explain-search"}:
+        _name_site(arguments[:1])
+    elif command.startswith("k3s-"):
+        _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     return import_module(MODULES[command][0]).main()
 
@@ -550,6 +560,8 @@ def _run_module(command: str, arguments: Sequence[str]):
 def main(argv: Sequence[str] | None = None):
     argv = sys.argv[1:] if argv is None else argv
     # Remove after 2027-03-31: installed timers may use the old command.
+    if argv and argv[0] in {"trace", "search-traces"}:
+        return _run_module("shared-searches", argv[1:])
     if argv and argv[0] == "k3s-visibility":
         return _run_module("withdrawals", argv[1:])
     if argv and argv[0] in MODULES:

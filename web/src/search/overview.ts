@@ -69,23 +69,36 @@ export function useOverviews(
 ) {
   // Only the current version can offer a retry. Earlier requests can still
   // finish and attach a summary to their own cards.
-  const offer = useRef<{ id: string; target: OverviewTarget } | null>(null);
+  const offer = useRef<{
+    id: string;
+    target: OverviewTarget;
+    action: "offer" | "retry";
+  } | null>(null);
 
   // The website allows one overview per turn. It runs beside the next turn,
   // so it never sets the turn's busy flag; a reset or expiry discards it.
-  async function load(id: string, target: OverviewTarget, retry = false) {
+  async function load(
+    id: string,
+    target: OverviewTarget,
+    manual?: "offer" | "retry",
+  ) {
     const locale = getLocale();
+    const currentVersion = () => target.session.version === target.version;
+    const manualRequest = manual ? true : undefined;
     const isCurrent = () => isOpen(target.session);
-    show(id, { state: "loading", retry });
+    show(id, { state: "loading", manual });
     try {
       const sent = await retryWhileBusy(
         () => {
           // A newer version ends the offer of a summary for this one.
-          if (target.session.version !== target.version)
-            throw new Error("overview_superseded");
+          if (!currentVersion()) throw new Error("overview_superseded");
           return request<unknown>(
             "/api/overview",
-            { version: target.version, locale },
+            {
+              version: target.version,
+              locale,
+              manual: manualRequest,
+            },
             target.session.token,
             "POST",
             55_000,
@@ -103,26 +116,39 @@ export function useOverviews(
           : empty,
       );
     } catch (err) {
+      reportFailure(err);
+    }
+
+    function reportFailure(err: unknown) {
       if (!isCurrent()) return;
-      if (target.session.version !== target.version || superseded(err)) {
+      if (!currentVersion()) {
         show(id);
         return;
       }
+      if (superseded(err)) {
+        show(id, manual ? empty : undefined);
+        return;
+      }
       const failure = failureOf(err);
-      if (failure.retry) offer.current = { id, target };
+      if (failure.retry) offer.current = { id, target, action: "retry" };
       show(id, failure);
     }
   }
 
   return {
-    request(id: string, target: OverviewTarget) {
+    request(id: string, target: OverviewTarget, onRequest: boolean) {
+      if (onRequest) {
+        offer.current = { id, target, action: "offer" };
+        show(id, { state: "offered" });
+        return;
+      }
       void load(id, target);
     },
     retry: (id: string) => {
       const pending = offer.current;
       if (pending?.id !== id) return;
       offer.current = null;
-      void load(id, pending.target, true);
+      void load(id, pending.target, pending.action);
     },
     advance(version: number) {
       const pending = offer.current;

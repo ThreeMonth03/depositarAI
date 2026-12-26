@@ -13,8 +13,9 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -32,12 +33,15 @@ from depositarai.operations.deployment.install import (
 from depositarai.operations.deployment.refresh import reader
 from depositarai.operations.deployment.refresh.record import (
     API,
+    FIRST_SLOTS,
+    FOLDER_LABEL,
     SLOT,
     STATE,
 )
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
+    Support,
     _require,
     _run,
 )
@@ -53,7 +57,6 @@ CHART = settings.CHART
 NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai")
 RELEASE = os.environ.get("HELM_RELEASE", "depositarai")
 SCOPE = ("--namespace", NAMESPACE)
-LABEL = "depositarai-folder"
 # Kubernetes puts these into each namespace.
 EMPTY = {"configmap/kube-root-ca.crt", "serviceaccount/default"}
 ERRORS = (OSError, ValueError, CatalogError, subprocess.SubprocessError)
@@ -71,40 +74,48 @@ WAY_IN = " ".join(
 )
 
 
-def install(file: Path):
-    own = "the site needs a namespace of its own, and not default"
-    _require(NAMESPACE != "default", own)
-    overrides = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
-    with NamedTemporaryFile() as normalized:
-        normalized.write(compact_json(overrides))
-        normalized.flush()
-        values = settings.merged_values(
-            NAMESPACE,
-            ["-f", normalized.name],
-            CHART / "values.yaml",
-            CHART / "values.schema.json",
-            CHART / "templates/_models.tpl",
-            check="shadow.checkModels",
-        )
-    _use_site(values["site"] or "")
-    folder, refresh = values["storage"]["folder"], values["refresh"]
-    _require(folder, "storage.folder must name a folder of this machine")
-    folder = Path(folder)
-    own = agents.read(values["agents"]["folder"])
+def check_site(file: Path, *, preview: bool):
+    """Validate both phases before taking a lock or contacting a service."""
+    _require(
+        NAMESPACE != "default",
+        "the site needs a namespace of its own, and not default",
+    )
+    values = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
+    _require(
+        values["storage"]["folder"],
+        "storage.folder must name a folder of this machine",
+    )
+    if values["refresh"]["enabled"]:
+        reader.limits(values["refresh"])
+    files, services = agents.read(values["agents"]["folder"], quiet=preview)
+    made = _example(values, files, services)
+    phases = _render_phases(values, made)
+    return values, files, services, phases
+
+
+def install(file: Path, support: Support):
+    values, files, services, _ = check_site(file, preview=False)
+    support.step = "install.prepare"
+    _use_site(values.get("site") or "")
+    folder = Path(values["storage"]["folder"])
+    refresh = values["refresh"]
     enabled = refresh["enabled"]
-    if enabled:
-        reader.limits(refresh)
     timers = nightly.reserve_timers(folder) if enabled else nullcontext()
     with timers, private_io.locked_directory(folder) as lock:
         revision = require_clean_revision(inputs.ROOT)
+        support.revision = revision
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
         _check_source(folder, has_refresh_journal)
-        made, restart = _prepare(folder, values, *own, has_refresh_journal)
+        made, restart = _prepare(
+            folder, values, files, services, has_refresh_journal
+        )
         manifest = made["identity"]["embeddingManifest"]
+        support.step = "install.catalog"
         if has_refresh_journal:
             record = catalog.read(folder, nightly.SETTINGS)["seed"]
         else:
+            support.step = "install.release"
             if restart:
                 # The site runs on if the next one can't start. The names of
                 # the catalog don't matter for this.
@@ -122,6 +133,7 @@ def install(file: Path):
                 )
             if not _get("service", API):
                 _release(folder, {**made, "onlyIndex": True}, file, lock)
+            support.step = "install.catalog"
             record = catalog.download(folder, revision, manifest)
             catalog.build(folder, record, *_builders(manifest))
         path = os.path.relpath(record["bundle_path"], folder / "catalog")
@@ -129,6 +141,7 @@ def install(file: Path):
         whole = _whole(
             made, record["bundle_id"], record["manifest"], path, names
         )
+        support.step = "install.release"
         _release(
             folder,
             whole,
@@ -136,13 +149,102 @@ def install(file: Path):
             lock,
             str(folder) if has_refresh_journal else "",
         )
-        first = {**record, "revision": revision}
+        support.step = "install.refresh"
+        first = {
+            **record,
+            "revision": revision,
+            "slot": made["refresh"]["firstSlot"],
+        }
         embedding = _builders(manifest)[1] if enabled else None
         nightly.configure(
             folder, NAMESPACE, first, embedding, refresh["files"]
         )
+        if models.local_answer(values["models"]):
+            support.step = "install.warm"
+            _warm_answer()
     print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
+
+
+def _example(
+    values: dict[str, Any],
+    files: Mapping[str, Any],
+    services: dict[str, Any],
+):
+    """Stand in for published images and objects that have no names yet."""
+    digest = "0" * 64
+    names: dict[str, Any] = dict.fromkeys(
+        (*inputs.SECRETS, "catalogSettings"), "example"
+    )
+    names.update(inputs.LISTS)
+    if files:
+        names["agents"] = "example"
+    names.update(gatewaySettings="gateway", sessionsSettings="sessions")
+    others = (*values["models"].values(), *services.values())
+    keys = {other.get("keySecret") for other in others}
+    if any(keys):
+        names["serviceKeys"] = dict.fromkeys(
+            filter(None, keys), f"servicekey-{digest}"
+        )
+    made = _made(values, names, services, "example")
+    schema = strict_json((CHART / "values.schema.json").read_bytes())
+    images = schema["properties"]["images"]["properties"]
+    made["images"] = {
+        name: f"{name}@sha256:{digest}"
+        for name, field in images.items()
+        if field.get("x-owner") == "release"
+    }
+    made["sourceRevision"] = "0" * 40
+    if settings._uses_listener(values["entry"]["proxy"]):
+        names = made["inputs"]
+        names["entrySettings"] = "entry-settings"
+        made["entry"] = {"proxy": {"settings": "office-settings"}}
+        if values["countryCollector"]["release"]:
+            made["countryCollector"] = {"entrySettings": "entry-settings"}
+        settings.require_listener(values | {"inputs": names})
+        settings.validate_entry_policy(values["entryPolicy"])
+    return made
+
+
+def _render_phases(values: dict[str, Any], made: dict[str, Any]):
+    """Use the installation's two sets of values, including the final index."""
+    digest = "0" * 64
+    names = {"queryBinding": "binding", "queryCredentials": "credentials"}
+    final = _whole(made, digest, digest, f"bundles/{digest}", names)
+    phases = []
+    errors = []
+    diagnostics = StringIO()
+    for phase in (made | {"onlyIndex": True}, final):
+        try:
+            with redirect_stderr(diagnostics):
+                phases.append(_render(values, phase))
+        except ReleaseError as error:
+            errors.append(str(error))
+    if errors:
+        for line in dict.fromkeys(diagnostics.getvalue().splitlines()):
+            print(line, file=sys.stderr)
+        raise ReleaseError("\n".join(dict.fromkeys(errors)))
+    return phases
+
+
+def _render(values: dict[str, Any], made: dict[str, Any]):
+    import yaml
+
+    with NamedTemporaryFile() as site, NamedTemporaryFile() as generated:
+        site.write(compact_json(values))
+        site.flush()
+        generated.write(compact_json(made))
+        generated.flush()
+        options = ("-f", site.name, "-f", generated.name)
+        manifest = _run(
+            "helm", SCOPE, "template", (RELEASE, CHART, *options), timeout=60
+        )
+    programs = sorted(
+        row["metadata"]["name"]
+        for row in yaml.safe_load_all(manifest)
+        if row and row["kind"] in {"Deployment", "StatefulSet"}
+    )
+    return ", ".join(programs)
 
 
 def _whole(
@@ -222,39 +324,69 @@ def _prepare(
     owner = _owner(folder, {f"secret/{name}" for name in keys})
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
     if not last and not owner[2]:
-        missing = 60_000_000_000 - shutil.disk_usage(folder).free
+        required = 60_000_000_000
+        if (
+            models.local_answer(values["models"])
+            and not (folder / "models/api").exists()
+        ):
+            required += 14_000_000_000
+        missing = required - shutil.disk_usage(folder).free
         _require(
             missing <= 0,
             f"Need {missing} bytes more for install. Make room.",
         )
-    deployed, versions = _preflight(
+    installed, versions = _preflight(
         folder, values["models"], keys, last, has_refresh_journal
     )
+    lists, missing = inputs.lists(NAMESPACE, installed)
     _claim(folder, *owner)
     inputs.make_files(folder)
-    objects = inputs.objects(folder) | inputs.lists(NAMESPACE) | own
+    if models.local_answer(values["models"]):
+        models.prepare_answer(folder)
+    objects = inputs.objects(folder) | missing | own
     names = _store_inputs(
         folder, objects, versions or inputs.service_keys(folder, keys)
     )
+    names.update(lists)
+    first = "first"
+    if installed:
+        refresh = installed.get("refresh", {})
+        first = refresh.get("firstSlot") or "seed"
+    made = _made(values, names, services, nodes[0]["metadata"]["name"], first)
+    # The old chart had no override. Its selectors are immutable.
+    made["nameOverride"] = (
+        installed.get("nameOverride", "depositarai-shadow")
+        if installed
+        else ""
+    )
+    restart = bool(last) and (
+        not installed or _replace_programs(folder, has_refresh_journal)
+    )
+    return made, restart
+
+
+def _made(
+    values: Mapping[str, Any],
+    names: dict[str, Any],
+    services: dict[str, Any],
+    node: str,
+    first: str = "first",
+) -> dict[str, Any]:
     volumes = {"modelCache": "models", "catalogBundle": "catalog"}
     volumes["catalogDictionary"] = "dictionary"
     manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
-    made = {
+    return {
         "prepared": True,
         "identity": {
             "uid": os.getuid(),
             "gid": os.getgid(),
             "embeddingManifest": manifest,
         },
-        "placement": {"nodeName": nodes[0]["metadata"]["name"]},
-        "refresh": {"slot": "seed"},
+        "placement": {"nodeName": node},
+        "refresh": {"slot": first, "firstSlot": first},
         "agents": {"services": services},
         "inputs": names | volumes,
     }
-    restart = bool(last) and (
-        not deployed or _replace_programs(folder, has_refresh_journal)
-    )
-    return made, restart
 
 
 def _preflight(
@@ -274,7 +406,7 @@ def _preflight(
     _check_models(roles, keys, versions, installed)
     if rollback:
         _run("helm", SCOPE, "rollback", (RELEASE, rollback), timeout=300)
-    return deployed, versions
+    return installed, versions
 
 
 def _check_models(
@@ -311,7 +443,7 @@ def _store_inputs(
     }
     copies = {references[name]: row for name, row in versions.items()}
     stored = _store(folder, objects | copies)
-    names: dict[str, Any] = inputs.LISTS | {k: stored[k] for k in objects}
+    names: dict[str, Any] = {k: stored[k] for k in objects}
     if references:
         names["serviceKeys"] = references
     return names
@@ -344,7 +476,7 @@ def _owner(folder: Path, keys: set[str]):
     site = compact_json([str(folder), cluster, NAMESPACE, RELEASE])
     label = sha256(site).hexdigest()[:16]
     space = _get("namespace", NAMESPACE)
-    found = space and space["metadata"].get("labels", {}).get(LABEL)
+    found = space and space["metadata"].get("labels", {}).get(FOLDER_LABEL)
     _require(
         text in ("new", label) if text or found == label else not rest,
         f"{folder} must be empty, or made for this namespace and cluster",
@@ -360,7 +492,9 @@ def _claim(folder: Path, label: str, found: str | None, text: str):
     # The word `new` stays until the namespace has the label.
     inputs.write(mark, text or label)
     if not found:
-        new = {"metadata": {"name": NAMESPACE, "labels": {LABEL: label}}}
+        new = {
+            "metadata": {"name": NAMESPACE, "labels": {FOLDER_LABEL: label}}
+        }
         new = {"apiVersion": "v1", "kind": "Namespace", **new}
         # Kubernetes refuses the second one of two folders with this conflict.
         _store(folder, {"namespace": new}, f"depositarai-{label}")
@@ -416,7 +550,8 @@ def _recovery(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
     slot = api and api["spec"].get("selector", {}).get(SLOT)
     if not has_refresh_journal and api:
         _require(
-            slot == "seed", "the nightly refresh has lost its refresh.json"
+            slot in FIRST_SLOTS,
+            "the nightly refresh has lost its refresh.json",
         )
     if last and last[0]["status"] == "deployed":
         return True, ""
@@ -492,6 +627,21 @@ def _release(
     )
 
 
+def _warm_answer():
+    """Use the routed API, also after the refresh has replaced its Pod."""
+    print("Asking the answer model a question on the GPU.", flush=True)
+    args = (
+        f"service/{API}",
+        "--",
+        "python",
+        "-m",
+        "depositarai.operations.shared.runtime_probe",
+        "--answer-only",
+    )
+    result = _run("kubectl", SCOPE, "exec", args, timeout=330)
+    print(result.decode().strip())
+
+
 def _builders(manifest: str):
     """Return the addresses, the model and the present catalog of the site."""
     embedding = "filtered-embedding"
@@ -512,14 +662,44 @@ def _builders(manifest: str):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="check both steps without installing",
+    )
     parser.add_argument("settings", type=Path, help="the settings of the site")
-    file = parser.parse_args().settings.resolve()
-    # The Pods run as this user, and nobody else needs the files.
-    os.umask(0o077)
+    support = Support("install.settings")
     try:
+        _run_install(parser, support)
+    except SystemExit as stopped:
+        if stopped.code and "--check" not in sys.argv:
+            support.report(int(stopped.code))
+        raise
+
+
+def _run_install(parser: argparse.ArgumentParser, support: Support):
+    options = parser.parse_args()
+    file = options.settings.resolve()
+    if options.check and file.is_dir():
+        file /= "site.yaml"
+    try:
+        if not shutil.which("helm"):
+            print(
+                "Get Helm with bash scripts/operations/k3s-release-tools.sh "
+                "TOOLS_DIR.",
+                file=sys.stderr,
+            )
+            raise ReleaseError("helm template failed")
+        if options.check:
+            with redirect_stdout(sys.stderr):
+                _, _, _, phases = check_site(file, preview=True)
+            print(f"Would install {phases[0]}, then {phases[1]}.")
+            return
+        # The Pods run as this user, and nobody else needs the files.
+        os.umask(0o077)
         _require(os.getuid(), "start this as yourself, not as root")
         os.environ.setdefault("KUBECONFIG", str(Path.home() / ".kube/config"))
-        install(file)
+        install(file, support)
     except BlockingIOError:
         parser.exit(
             1,
@@ -528,4 +708,7 @@ def main():
     except KeyboardInterrupt:
         parser.exit(130, "\nThe same command goes on from here.\n")
     except ERRORS as e:
+        if options.check:
+            print(e, file=sys.stderr)
+            parser.exit(1)
         parser.exit(1, f"The installation stopped: {e}\n{EXPLAINED}\n")

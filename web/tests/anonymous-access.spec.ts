@@ -2,10 +2,12 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { ApiError, classifySearchError } from "../src/api/errors";
+import { fetchApi } from "../src/api/http";
 import { localize } from "../src/locale";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
 import {
+  activeAlert,
   anonymousAccess,
   newSession,
   rejectedReply,
@@ -80,7 +82,7 @@ for (const [code, retryAfter, message] of [
     });
     await page.goto("/");
     await submitRivers(page);
-    const alert = page.getByRole("alert");
+    const alert = page.locator(".state-notice");
     await expect(alert).toHaveText(new RegExp(`^${message}`));
     await expect(alert).not.toContainText("登入");
     await expectNoLogin(page);
@@ -89,6 +91,99 @@ for (const [code, retryAfter, message] of [
     else await expect(button).toBeEnabled();
     expect(turns).toBe(1);
   });
+
+test("a failed search lookup shows the gateway reference", async ({ page }) => {
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/api/access"))
+      return route.fulfill({ json: anonymousAccess });
+    if (request.url().endsWith("/api/turn"))
+      return route.fulfill({
+        status: 504,
+        headers: { "X-Request-ID": "0123456789abcdef".repeat(2) },
+      });
+    return route.fulfill({
+      json: request.method() === "GET" ? { status: "failed" } : newSession,
+    });
+  });
+  await page.goto("/");
+  await submitRivers(page);
+  await expect(page.locator(".state-notice")).toContainText(
+    "參考編號 0123456789ab",
+  );
+});
+
+test("the alert identifies the failed turn, not the open session", async ({
+  page,
+}) => {
+  const id = "0123456789abcdef".repeat(2);
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/turn")
+      return route.fulfill({
+        status: 413,
+        headers: { "X-Request-ID": id },
+        json: { error: { code: "invalid_request" } },
+      });
+    return route.fulfill({
+      headers: { "X-Request-ID": "a".repeat(32) },
+      json: path === "/api/access" ? anonymousAccess : newSession,
+    });
+  });
+  await page.goto("/");
+  await submitRivers(page);
+  const alert = page.locator(".state-notice");
+  await expect(alert).toContainText("你的問題太長");
+  await expect(alert).toContainText("參考編號 0123456789ab");
+  await expect(alert).not.toContainText(id);
+  await expect(alert).not.toContainText("aaaaaaaaaaaa");
+  await expect(
+    alert.getByRole("button", { name: "重試這次搜尋" }),
+  ).toBeEnabled();
+});
+
+test("a refusal shows only a valid short request reference", async () => {
+  const original = globalThis.fetch;
+  const id = "0123456789abcdef".repeat(2);
+  try {
+    for (const status of [400, 403, 413, 429, 503]) {
+      for (const header of [id, "private", id.toUpperCase(), null]) {
+        globalThis.fetch = async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: "busy", request_id: "b".repeat(32) },
+            }),
+            {
+              status,
+              headers: header ? { "X-Request-ID": header } : {},
+            },
+          );
+        const error = await fetchApi(
+          "/api/turn",
+          {},
+          undefined,
+          "POST",
+          5000,
+        ).catch((reason: unknown) => reason);
+        expect(error).toBeInstanceOf(ApiError);
+        const { recovery, message } = classifySearchError(error);
+        expect(recovery).toBe("retry");
+        for (const text of [
+          localize(message, en("Example", "Example"), "en"),
+          localize(message, zhTW("Example", "Example"), "zh-TW"),
+        ]) {
+          expect(text).not.toMatch(/connection dropped|連線中斷|private/i);
+          if (header === id) expect(text).toContain(id.slice(0, 12));
+          else expect(text).not.toContain(id.slice(0, 12));
+          expect(text).not.toContain(id);
+          expect(text).not.toContain("bbbbbbbbbbbb");
+        }
+      }
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("the search limit gives one retry instruction in each language", () => {
   for (const code of ["rate_limited", "quota_exceeded"] as const) {
@@ -134,7 +229,7 @@ test("an anonymous identity refusal starts over instead of asking for login", as
   });
   await page.goto("/");
   await submitRivers(page);
-  await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+  await expect(activeAlert(page)).toContainText("請開始新搜尋");
   await expect(
     page.getByRole("heading", { name: "免費登入後開始搜尋" }),
   ).toHaveCount(0);
@@ -145,7 +240,7 @@ test("an anonymous identity refusal starts over instead of asking for login", as
       new PageTransitionEvent("pageshow", { persisted: true }),
     ),
   );
-  await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
   await expectNoLogin(page);
 });
 
@@ -155,7 +250,7 @@ test("a user principal never enables search", async ({ page }) => {
     route.fulfill({ json: { ...anonymousAccess, principal: user } }),
   );
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
+  await expect(activeAlert(page)).toContainText("暫時無法確認使用狀態");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
@@ -182,7 +277,7 @@ for (const address of ["/auth/login", "https://attacker.example/login"])
     await page.goto("/");
     await submitRivers(page);
     await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     await expectNoLogin(page);
     expect(await page.content()).not.toContain(address);
     expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);

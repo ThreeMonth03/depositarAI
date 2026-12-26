@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Report the website or the nightly refresh to Healthchecks.
 
-A systemd user timer runs this every five minutes: ``website`` on the office
-VM and ``refresh`` on the site host. It needs only the standard library.
+A systemd user timer runs this every five minutes: ``website`` on the machine
+in front and ``refresh`` on the site host. It needs only the standard library.
 """
 
 import json

@@ -127,15 +127,18 @@ spec:
       ports:
         - {port: {{ $port }}, protocol: TCP}
 {{- end }}
-{{- if .Values.scrapeEligibility }}
+{{- if include "observability.scrapeWithdrawals" . }}
     - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ default .Release.Namespace .Values.productNamespace | quote }}
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: depositarai-shadow
               app.kubernetes.io/component: conversation-api
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [depositarai, depositarai-shadow]
       ports:
         - {port: 8000, protocol: TCP}
 {{- end }}

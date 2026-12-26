@@ -491,9 +491,10 @@ def fetch(
     *,
     source: Path | None = None,
     open_blob: _OpenBlob = _registry_blob,
+    answer_only: bool = False,
 ):
-    """Stage a model set from verified manifests and blobs."""
-    pins = PINS
+    """Stage both API models, or just the public answer model for install."""
+    pins = {PLANNER_MODEL: PINS[PLANNER_MODEL]} if answer_only else PINS
     manifests, blobs, blob_models, local_files = {}, {}, {}, {}
     for model, expected in pins.items():
         path = PINNED_MANIFESTS / (_model_path(model) + ".json")

@@ -1,9 +1,9 @@
 """Print the conversation graph in Mermaid."""
 
 from .agents.load import extensions_from_environment
-from .engine import PlainSearch
 from .flow import Piece, PlacedPiece
-from .message import JudgeMessage
+from .message import Judged, JudgeMessage
+from .planning import NoPlan
 
 
 def picture(
@@ -13,12 +13,22 @@ def picture(
     lines = [
         "flowchart TD",
         f"    queue[Queue and deadline] -->|admitted| step_{first}",
-        "    queue -->|full, first search, skip steps| "
-        f"bypass[{_label(PlainSearch())}]",
-        "    queue -->|full, other request, skip steps| busy[Busy]",
-        "    bypass --> end_reply[Reply]",
+        f"    queue -->|full, first search with room| step_{first}",
+        "    queue -->|otherwise full| busy[Busy]",
+        "    end_reply[Reply]",
     ]
     lines.extend(_edges(steps, "step", "end_reply"))
+    plain = [k for k, s in steps.items() if s.piece.Input is NoPlan]
+    for key, step in steps.items():
+        if (
+            step.piece.Input is Judged
+            or Judged not in step.piece.Output.values()
+        ):
+            continue
+        node = f"step_{key}"
+        lines.append(f"    {node} -->|full, no check| busy")
+        if len(plain) == 1:
+            lines.append(f"    {node} -->|full, allowed| step_{plain[0]}")
     first = next(iter(summary))
     lines.extend(
         [
@@ -55,3 +65,5 @@ def _edges(steps: dict[str, PlacedPiece], prefix: str, end: str):
 if __name__ == "__main__":
     site = extensions_from_environment()
     print(picture(site.steps, site.summary))
+    for line in site.missing_rows():
+        print(f"%% {line}")

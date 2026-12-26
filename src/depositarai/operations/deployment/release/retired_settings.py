@@ -9,8 +9,17 @@ from typing import Any
 from .commands import ReleaseError
 
 RENAMES = {
+    "trace.enabled": "sharedSearches.enabled",
+    "trace.expiryReady": "sharedSearches.deletionTimerVerified",
+    "trace.hostPath": "sharedSearches.hostPath",
+    "trace.nodeHostname": "sharedSearches.nodeHostname",
+    "trace.directory": "sharedSearches.directory",
     "site.title": "page.title",
+    "storage.quota": "storage.visitorCounters",
     "monitoring": "monitoringKeepsLogs",
+    "inputs.eligibility": "inputs.withdrawals",
+    "eligibility.metricsNamespace": "withdrawals.metricsNamespace",
+    "eligibility.metricsRelease": "withdrawals.metricsRelease",
     "sourceLogExpiryReady": "logCleanupConfirmed",
     "cutover.publicOrigin": "entry.origin",
     "cutover.nodeName": "placement.nodeName",
@@ -22,7 +31,11 @@ RENAMES = {
     "cutover.office.enabled": "entry.proxy.enabled",
     "cutover.office.bindAddress": "entry.proxy.bindAddress",
     "cutover.office.bindPort": "entry.proxy.bindPort",
-    "cutover.office.vmCIDR": "entry.proxy.vmCIDR",
+    "cutover.office.vmCIDR": "entry.proxy.frontMachineCIDR",
+    "entry.proxy.vmCIDR": "entry.proxy.frontMachineCIDR",
+    "images.office-origin": "images.frontMachineListener",
+    "limits.office-origin": "limits.frontMachineListener",
+    "requests.office-origin": "requests.frontMachineListener",
     "cutover.office.clientFingerprints": "entry.proxy.clientFingerprints",
     "cutover.office.settings": "entry.proxy.settings",
     "cutover.office.tls": "entry.proxy.tls",
@@ -45,7 +58,8 @@ def _parent(values: dict[str, Any], path: str, *, create: bool = False):
             values.setdefault(part, {}) if create else values.get(part, {})
         )
         if not isinstance(values, dict):
-            if not create and parts[0] == "entryPolicy":
+            if not create and parts[0] in {"entryPolicy", "inputs"}:
+                # The schema checks these tables, including blank overrides.
                 return {}, key
             raise ReleaseError(f"{part} must be a table")
     return values, key
@@ -103,7 +117,16 @@ def migrate(
         if not _rename(values, installed or {}, new, value):
             raise ReleaseError(f"{old} and {new} disagree")
 
-    cutover = values.pop("cutover", {})
-    if cutover.pop("office", {}) or cutover:
-        raise ReleaseError("unknown setting below cutover")
+    if values.pop("trace", {}):
+        raise ReleaseError("unknown setting below trace")
+    _remove_retired_tables(values)
     return values
+
+
+def _remove_retired_tables(values: dict[str, Any]):
+    cutover = values.get("cutover", {})
+    if cutover.pop("office", {}):
+        raise ReleaseError("unknown setting below cutover")
+    for name in ("cutover", "eligibility"):
+        if values.pop(name, {}):
+            raise ReleaseError(f"unknown setting below {name}")

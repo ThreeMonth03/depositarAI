@@ -44,7 +44,11 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.language_fixture import language_bundle, language_report
 from tests.support.recall_fixture import retrieve
-from tests.support.sealed_catalog_fixture import evaluate
+from tests.support.sealed_catalog_fixture import (
+    SealedCatalogFixture,
+    _record,
+    evaluate,
+)
 
 INDEX = catalog_index("a" * 64)
 BINDING = {"index": INDEX, "username": scoped_query_user(INDEX)}
@@ -737,6 +741,84 @@ class IndexBoundaryTests(unittest.TestCase):
             with self.assertRaises(backend_contract.BackendTimeout):
                 backend_contract.CallDeadline(2).run(client.embed, ["水質"])
             self.assertEqual([2], bounds)
+
+    def test_a_catalog_selection_keeps_the_same_filename_evidence(self):
+        from depositarai.api.retrieval.results import catalog_card
+        from depositarai.conditions.predicates import validate_conditions
+
+        raw = _record(1, "stations")
+        raw.update(start_time="2019", end_time="2025")
+        raw["resources"][0]["name"] = "stations_2018_2024_2026.csv"
+        fixture = SealedCatalogFixture([raw])
+        self.addCleanup(fixture.close)
+        bundle = fixture.bundle
+        key = raw["id"]
+        interval = validate_conditions(
+            {"time": {"start": "2026", "end": "2026"}}
+        )["time"]
+        card = catalog_card(
+            bundle.by_id[key],
+            bundle.condition_metadata[key],
+            1,
+            display=bundle.display.get(key),
+            interval=interval,
+        )
+        self.assertEqual([2026], card["presentation"]["filename_years"])
+
+    def test_only_requested_file_years_outside_coverage_reach_the_card(self):
+        raw = _record(1, "stations")
+        raw.update(start_time="2019", end_time="2025")
+        raw["resources"][0]["name"] = "stations_2018_2024_2026.csv"
+        raw["resources"][0]["url"] = "https://example.test/stations.csv"
+        fixture = SealedCatalogFixture([raw])
+        self.addCleanup(fixture.close)
+        settings = SimpleNamespace(
+            bundle_path=fixture.path, manifest_sha256=fixture.manifest_sha256
+        )
+        identifier = raw["id"]
+        metadata = fixture.bundle.condition_metadata[identifier]
+        hit = SimpleNamespace(id=identifier, score=1.0)
+        keys = set()
+        with (
+            patch.object(index, "IndexClient", return_value=fixture.bundle),
+            patch.object(
+                pipeline,
+                "retrieve_with_embedding",
+                return_value=([hit], {"lexical": [identifier]}, False),
+            ),
+        ):
+            for year, state, years in (
+                ("2026", "unknown", [2026]),
+                ("2024", "match", None),
+                ("2018", "unknown", [2018]),
+            ):
+                conditions = {"time": {"start": year, "end": year}}
+                parts = index.condition_parts(
+                    identifier, metadata, conditions, None
+                )
+                self.assertEqual(state, parts["time"])
+                result = index.retrieve(
+                    {
+                        "query": "測站",
+                        "top_k": 1,
+                        "conditions": conditions,
+                        "withdrawn": [],
+                    },
+                    settings,
+                )
+                card = ValidatedSearch.from_report(
+                    "測站",
+                    result,
+                    conditions=conditions,
+                    manifest_sha256=fixture.manifest_sha256,
+                    maximum=1,
+                ).cards()[0]
+                self.assertEqual("2025", card["temporal_coverage"]["end"])
+                self.assertEqual(
+                    years, card["presentation"].get("filename_years")
+                )
+                keys.add(card["presentation"]["duplicate_key"])
+        self.assertEqual(1, len(keys))
 
     def test_cards_use_sealed_coverage_without_index_or_query_date_inference(
         self,

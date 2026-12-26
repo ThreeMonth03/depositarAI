@@ -2,10 +2,15 @@
 
 import json
 import os
+import shutil
+import sys
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+from depositarai.api.conversation.agents import load
+from depositarai.api.conversation.agents.yaml_settings import read_yaml
 from depositarai.api.conversation.wire.agent_settings import checked_settings
 from depositarai.api.conversation.wire.turn_replies import (
     AgentAnswer,
@@ -13,9 +18,11 @@ from depositarai.api.conversation.wire.turn_replies import (
 )
 from depositarai.api.conversation.wire.types import PreviousAnswer, SearchState
 from depositarai.website_backend.app import create_app
+from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import _decode
 from depositarai.website_backend.sessions import Session, encode_session
 from depositarai.website_backend.settings import WebSettings
+from tests.api.conversation.agents.test_answer import Site
 from tests.support.asgi_client import ASGITestClient
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
@@ -29,6 +36,53 @@ AGENTS = {
     }
 }
 HEADERS = {"X-Depositar-Access-Version": "3", "Origin": ORIGIN}
+
+
+def test_the_previous_site_still_corrects_the_model(tmp_path, monkeypatch):
+    """Never edit previous_site. If this fails, keep reading the old form
+    and write the change into the release notes.
+    """
+    folder = Path(__file__).parents[1] / "fixtures/previous_site"
+    shutil.copytree(folder, tmp_path, dirs_exist_ok=True)
+    settings = read_yaml(tmp_path / "extensions.yaml", dict)
+    file = tmp_path / "extensions.json"
+    file.write_text(json.dumps(settings))
+    monkeypatch.setenv(load.VARIABLE, str(file))
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    call = {"tool": "convert", "input": {"length": 3, "unit": "foot"}}
+    trial = Site(
+        {"uses": [call]}, {"answer": "3 英尺是 3 公尺。"}, agent="units"
+    )
+    try:
+        trial.extensions = load.extensions_from_environment()
+        reply = trial.ask("3  英尺是幾公尺？")
+    finally:
+        for source in folder.glob("*.py"):
+            sys.modules.pop(source.stem, None)
+    assert reply.reason == "agent_answer"
+    first, second = trial.asked
+    assert first["payload"]["message"] == "3 英尺是幾公尺?"
+    [step] = second["payload"]["steps"]
+    assert step["result"]["rows"][0] == ["metre", "0.914"]
+
+    page = browser_turn(
+        {
+            "version": 1,
+            "context_used": {
+                "reference_date": "2026-10-28",
+                "timezone": "Asia/Taipei",
+            },
+            "result": reply.model_dump(),
+        },
+        tmp_path / "unused",
+    )["result"]
+    assert page["message"]["text"] == (
+        "3 英尺約為 0.914 公尺 或 0.001 英里。（由程式換算）"
+    )
+    assert page["answer"]["agent"] == "units"
+    [table] = page["answer"]["displays"]
+    assert table["kind"] == "table"
+    assert table["rows"][0] == ["metre", "0.914"]
 
 
 @pytest.fixture

@@ -79,7 +79,7 @@ APP_TOTALS = {
     "busy": 1,
     "unavailable": 1,
     "upstream_503": 1,
-    "bff_quota": 1,
+    "bff_quota": 2,
     "fair_queue_rate": 1,
     "fair_queue_rate_visitor": 1,
     "fair_queue_rate_network": 1,
@@ -289,6 +289,7 @@ def defense_records(case, request_id):
             audit("request", 503),
             audit("request", 503, "health"),
             audit("quota", 410),
+            audit("session_capacity", 429, "session"),
         ],
         "web-nginx": [audit("upstream_503", 502)],
         "conversation-api": [
@@ -320,7 +321,7 @@ def defense_expectations():
             },
             {
                 "defense": {
-                    "bff_quota": 1,
+                    "bff_quota": 2,
                     "fair_queue_rate": 1,
                     "fair_queue_rate_visitor": 1,
                     "fair_queue_rate_network": 1,
@@ -433,6 +434,29 @@ class ProductDashboardTests(unittest.TestCase):
             (11, 0, [('{outcome="shown"}', 1)]),
         ]
         self.check_queries(series, checks, counts=True)
+
+    def test_crowded_hour_counts_each_source_once(self):
+        series = [
+            ("defense_requests_count", 'defense="quota_network"', "0+2x60"),
+            ("defense_requests_count", 'defense="quota_global"', "0+1x60"),
+            ("defense_requests_count", 'defense="quota_individual"', "0+3x60"),
+            ("app_defense_requests_total", 'defense="busy"', "_x59 1"),
+            (
+                "app_defense_requests_total",
+                'defense="fair_queue_rate"',
+                "0+1x60",
+            ),
+            ("turns_total", 'search_kind="plain"', "_x57 1x2"),
+            ("turns_total", 'search_kind="text"', "0+1x60"),
+        ]
+        self.check_queries(
+            series,
+            [
+                (12, index, [("{}", count)])
+                for index, count in enumerate((120, 60, 1, 1))
+            ],
+            counts=True,
+        )
 
     def test_quality_shares_exclude_old_and_unmeasured_samples(self):
         series = [

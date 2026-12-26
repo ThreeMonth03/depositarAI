@@ -78,7 +78,7 @@ def routed_inputs(
             private_io.read_file(fd, record.STATE, mode=0o600, max_bytes=32768)
         )
     except FileNotFoundError:
-        active = {**config["seed"], "slot": "seed"}
+        active = record.initial_catalog(config["seed"])
         service = cluster.get("service", record.API)
     else:
         if (
@@ -320,7 +320,7 @@ def run(
             reason, states = str(error), dict.fromkeys(error.datasets)
             report = {
                 "status": "anomaly",
-                "eligibility": previous.report(),
+                "withdrawals": previous.report(),
                 "reason": reason,
                 "difference": difference.stop(
                     config["root"],
@@ -336,7 +336,7 @@ def run(
             return {
                 "status": "failed",
                 "reason": "withdrawal_list_full",
-                "eligibility": previous.report(),
+                "withdrawals": previous.report(),
                 "limit": eligibility.MAX_DATASETS,
             }
         if datasets.keys() != previous.datasets.keys():
@@ -344,7 +344,7 @@ def run(
             refresh_export.offered(config["root"]).unlink(missing_ok=True)
         return {
             **report,
-            "eligibility": publish(
+            "withdrawals": publish(
                 cluster,
                 configmap,
                 previous,

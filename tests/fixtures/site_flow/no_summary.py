@@ -2,17 +2,18 @@
 
 from typing import ClassVar
 
-from depositarai.api.conversation.flow import Piece
-from depositarai.api.conversation.overview.reply import WorkerReply
+from depositarai.api.conversation.flow import SummaryPiece
+from depositarai.api.conversation.overview.ask import Summary
+from depositarai.api.conversation.overview.reply import SummaryReply
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 
 seen = []
 
 
-class Skip(Piece):
+class Skip(SummaryPiece[OverviewRequest]):
     Input = OverviewRequest
-    Output: ClassVar = {"reply": WorkerReply}
+    Output: ClassVar = {"reply": SummaryReply}
 
-    async def run(self, turn, value):
+    async def run(self, turn: Summary, value: OverviewRequest):
         seen.append(value.query)
-        return "reply", WorkerReply("none", {})
+        return "reply", SummaryReply(status="none", sentences=[])

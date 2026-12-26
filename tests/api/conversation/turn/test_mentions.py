@@ -39,6 +39,152 @@ def read(query, context=CLOCK):
 
 
 @pytest.mark.parametrize(
+    ("query", "phrase", "label"),
+    [
+        ("找台北市政府發布的空氣品質", "台北市政府發布", "臺北市政府"),
+        ("由中央研究院提供的土壤", "由中央研究院提供", "中央研究院"),
+        ("臺南市政府發布的潮位", "臺南市政府發布", "臺南市政府"),
+        ("環保署發布的空污", "環保署發布", "環保署"),
+        ("環境部發布的空污", "環境部發布", "環境部"),
+        (
+            "published by BAY LAB EAST",
+            "published by BAY LAB EAST",
+            "Bay Lab East",
+        ),
+        (
+            "issued by Bay Lab (A+B)",
+            "issued by Bay Lab (A+B)",
+            "Bay Lab (A+B)",
+        ),
+        ("released by STRAßE LAB", "released by STRAßE LAB", "Straße Lab"),
+        ("provided by İzmir Lab", "provided by İzmir Lab", "İzmir Lab"),
+        ("北岸中心發布的潮位", "北岸中心發布", "北岸中心股份有限公司"),
+        (
+            "北岸中心有限公司出版的潮位",
+            "北岸中心有限公司出版",
+            "北岸中心有限公司",
+        ),
+        (
+            "published by 北岸中心股份有限公司",
+            "published by 北岸中心股份有限公司",
+            "北岸中心股份有限公司",
+        ),
+    ],
+)
+def test_publisher_phrase_keeps_its_words_and_longest_label(
+    query, phrase, label
+):
+    labels = [label, "臺南", "Bay Lab", "環保署", "環境部", label]
+    if "有限公司" in phrase:
+        labels += ["北岸中心有限公司", "北岸中心股份有限公司"]
+    (item,) = read_mentions(query, publisher_labels=labels)
+    assert (item.field, item.text, item.values) == (
+        "publisher",
+        phrase,
+        (label,),
+    )
+    assert item.source == query
+    assert item.span == (
+        query.index(phrase),
+        query.index(phrase) + len(phrase),
+    )
+
+
+@pytest.mark.parametrize(
+    ("query", "labels"),
+    [
+        ("北岸中心發布的潮位", ["北岸中心股份有限公司", "北岸中心有限公司"]),
+        ("北岸中心發布的潮位", ["北岸中心股份有限公司", "北岸中心"]),
+        ("找台北市政府發布的空氣品質", ["台北市政府", "臺北市政府"]),
+        ("published by Bay Lab", ["Bay Lab", "BAY LAB"]),
+        ("published by Bay Lab or East Lab", ["Bay Lab", "East Lab"]),
+        ("published by Bay Lab or East Lab", ["Bay Lab"]),
+        ("published by Bay Lab and East Lab", ["Bay Lab", "East Lab"]),
+        ("published by EastBay Lab", ["Bay Lab"]),
+        ("published by theBay Lab", ["Bay Lab"]),
+        ("published by East Bay Lab", ["Bay Lab"]),
+        ("published by Bay Lab West", ["Bay Lab"]),
+        ("臺南市政府或中央研究院發布的潮位", ["臺南市政府", "中央研究院"]),
+        ("臺南市政府或中央研究院發布的潮位", ["中央研究院"]),
+        ("published by Bay Labs", ["Bay Lab"]),
+        ("published by Bay Lab_2", ["Bay Lab"]),
+        ("published by Unknown", ["published by", "Bay Lab"]),
+        ("published by Academia Sinica", ["中央研究院"]),
+        ("published by Bay Lab", []),
+        ("published by Bay Lab", ["Bay Lab", "Bay Lab有限公司"]),
+        ("published by Bay Lab", ["Bay Lab East"]),
+        ("環保署發布的空污", ["環境部"]),
+        ("臺南市政府發布的潮位", ["臺南"]),
+    ],
+)
+def test_unresolved_publisher_keeps_the_notice(query, labels):
+    original = read_mentions(query)
+    (item,) = original
+    assert item.field == "other"
+    found = read_mentions(query, publisher_labels=labels)
+    assert found == original
+    result = apply_roles(
+        SearchState(), found, {"1": "include"}, "潮位", "new_search"
+    )
+    assert result.state.publisher is None
+    assert result.placed == {"1": "notice"}
+    assert item.text in result.notices[0]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "生態檢核資料",
+        "生態檢核發布的資料",
+        "history of Bay Lab",
+        "soil from Bay Lab",
+        "《published by Bay Lab》",
+        "《臺南市政府發布的潮位》",
+        "2020 年發布的資料",
+        "去年台北市政府發布的空氣品質，花蓮，CSV",
+        "clear the publisher filter",
+    ],
+)
+def test_only_a_surviving_publisher_phrase_uses_labels(query):
+    labels = ["生態檢核", "Bay Lab", "臺南市政府", "臺北市政府"]
+    assert read_mentions(
+        query, CLOCK, publisher_labels=labels
+    ) == read_mentions(query, CLOCK)
+
+
+def test_publisher_beside_a_date_place_and_format():
+    query = "去年，台北市政府發布的空氣品質，花蓮，CSV"
+    found = read_mentions(query, CLOCK, publisher_labels=["臺北市政府"])
+    assert [(m.field, m.text) for m in found] == [
+        ("time", "去年"),
+        ("publisher", "台北市政府發布"),
+        ("place", "花蓮"),
+        ("formats", "CSV"),
+    ]
+    for item in found:
+        assert query[slice(*item.span)] == item.text
+
+
+def test_publisher_label_can_include_a_comma_and_a_place():
+    name = "Department of Health, Taipei City Government"
+    query = f"datasets published by {name}"
+    (item,) = read_mentions(
+        query, publisher_labels=["Department of Health", name]
+    )
+    assert item.values == (name,)
+    assert item.text == f"published by {name}"
+
+
+def test_each_publisher_phrase_uses_the_same_catalog():
+    query = "published by Bay Lab, not issued by East Lab"
+    found = read_mentions(
+        query, publisher_labels=iter(["Bay Lab", "East Lab"])
+    )
+    assert [item.values for item in found] == [("Bay Lab",), ("East Lab",)]
+    assert found[1].cue == "undecided"
+
+
+@pytest.mark.parametrize(
     ("query", "expected"),
     [
         ("2016 年前後", ("2016 年", (), "")),

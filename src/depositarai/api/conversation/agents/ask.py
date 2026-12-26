@@ -130,11 +130,16 @@ def step_request(
         )
         schema = {"anyOf": [_batch_form(tools, remaining), schema]}
     rules = RULES.format(offer=offer)
+    english = (
+        request.locale == "en"
+        if request.locale
+        else needs_translation(request.query)
+    )
     return {
         "prompt": f"{agent.settings.prompt.rstrip()}\n{rules}",
         "payload": {
             **_given(request),
-            "language": "en" if needs_translation(request.query) else "zh",
+            "language": "en" if english else "zh",
             "now": visitor_time(request),
             "steps": steps,
         },

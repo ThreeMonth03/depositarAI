@@ -7,6 +7,7 @@
 | --- | --- |
 | `agents` | [agents/cli.py](agents/cli.py) |
 | `install` | [deployment/install/run.py](deployment/install/run.py) |
+| `site` | [deployment/site.py](deployment/site.py) |
 | `stage-catalog` | [metadata_sync/stage_catalog.py](metadata_sync/stage_catalog.py) and [metadata_sync/sync.py](metadata_sync/sync.py) |
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |
 | `k3s-difference` | [deployment/refresh/difference.py](deployment/refresh/difference.py) |
@@ -18,7 +19,7 @@
 | `notice` | [deployment/notice.py](deployment/notice.py) |
 | `measure-search-capacity` | [capacity.py](capacity.py) |
 | `check-search-quality` | [evaluation/quality.py](evaluation/quality.py) |
-| `search-traces` | [../trace/cli.py](../trace/cli.py) |
+| `shared-searches` | [../trace/cli.py](../trace/cli.py) |
 | The [test of the models](../../../docs/guide/operations/models.md#test-the-models) | [shared/check_models.py](shared/check_models.py) |
 | A release, `make release` | [deployment/release/run.py](deployment/release/run.py) |
 

@@ -20,6 +20,7 @@ from depositarai.api.shared.backend import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import Action
 from depositarai.conditions.clock import normalize_context
+from depositarai.http_server.request_audit import log_diagnostic
 
 from .agents.load import Extensions, extensions_from_environment
 from .changes import conditions
@@ -30,7 +31,8 @@ from .context import TurnContext
 from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
 from .execute.search import retrieval_failure
-from .flow import Piece, run
+from .flow import MessagePiece, run
+from .message import Judged, rejected
 from .planning import NoPlan
 from .wire.condition_edits import (
     ConditionEditRequest,
@@ -41,6 +43,12 @@ from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState, TurnRequest
 
 LOGGER = logging.getLogger(__name__)
+_QUEUE_CAUSES = {
+    "client already admitted",
+    "network already waiting",
+    "waiting line full",
+    "waited too long",
+}
 
 
 class ConversationEngine:
@@ -70,12 +78,14 @@ class ConversationEngine:
         session: ScoreSession | None = None,
         *,
         capture_replay: bool = False,
+        require_slot: bool = False,
     ) -> TurnResponse:
         """Plan and search one turn. Without a search in force, fall back
         to a plain search if the line is full or the planner fails.
 
         :raises Busy: when neither the queue nor a plain search can take
-            the turn. After admission, lost capacity yields unavailable.
+            the turn. With require_slot, refuse instead of overflowing to
+            a plain search. After admission, lost capacity yields unavailable.
         """
         now = time.monotonic()
         services = (self.settings, self.backend, self.search)
@@ -89,16 +99,21 @@ class ConversationEngine:
             extensions=self.extensions,
         )
         async with AsyncExitStack() as claims:
-            without_turn_slot = await self._claim_turn_or_reserve_plain_search(
-                turn, client, network, claims
+            turn.crowded = await self._claim_turn_or_reserve_plain_search(
+                turn, client, network, claims, require_slot=require_slot
             )
             turn.started = time.monotonic()
             turn.timing["queue"] = round(
                 (turn.started - turn.arrived) * 1000, 3
             )
-            reply = await self._run_with_deadline(turn, without_turn_slot)
+            reply = await self._run_with_deadline(turn)
         # Nothing of a search belongs to the answer of an agent.
-        if reply.status == "degraded" or reply.answer:
+        if (
+            turn.crowded
+            or reply.status == "degraded"
+            or reply.answer
+            or reply.reason == "catalog_count"
+        ):
             return reply
         return await finish_reply(turn, reply)
 
@@ -108,6 +123,8 @@ class ConversationEngine:
         client: str | None,
         network: str | None,
         stack: AsyncExitStack,
+        *,
+        require_slot: bool,
     ):
         """Return True for a plain search outside the queue.
 
@@ -118,18 +135,21 @@ class ConversationEngine:
         except Busy as busy:
             request = turn.request
             if (
-                isinstance(request, ConditionEditRequest)
+                require_slot
+                or isinstance(request, ConditionEditRequest)
                 or request.scope_override
                 # Only the planner can distinguish a new topic from a
                 # follow-up. A plain search would replace the whole state.
                 or request.state.has_search
             ):
                 raise
-            LOGGER.warning(
-                "conversation_degraded request_id=%s cause=%s",
+            log_diagnostic(
+                LOGGER,
+                "conversation_degraded",
                 turn.request_id,
-                busy,
+                cause=str(busy) if str(busy) in _QUEUE_CAUSES else "busy",
             )
+            await stack.enter_async_context(self.search.plain_capacity())
             key = client if network is None else network
             if key in self.plain_keys:
                 raise Busy("plain search already running") from None
@@ -142,38 +162,45 @@ class ConversationEngine:
     async def _run_with_deadline(
         self,
         turn: TurnContext,
-        without_turn_slot: bool,
     ):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + turn.deadline - time.monotonic()
         try:
             async with asyncio.timeout_at(deadline):
-                if without_turn_slot:
-                    turn.step = "plain"
-                    _, reply = await PlainSearch().run(turn, NoPlan(None))
-                    return reply
-                reply = await run(self.extensions.steps, turn)
+                reply = await run(
+                    self.extensions.steps,
+                    turn,
+                    until=Judged if turn.crowded else None,
+                )
+                if isinstance(reply, Judged):
+                    if not reply.allowed_kinds:
+                        return rejected(turn, "off_topic")
+                    reply = await run(
+                        self.extensions.steps, turn, start=NoPlan(None)
+                    )
                 assert isinstance(reply, TurnResponse)
                 return reply
         except InvalidCatalogConditionError:
             raise
         except Exception as error:
-            if without_turn_slot and isinstance(error, Busy):
+            if turn.crowded and isinstance(error, Busy):
+                error.charged = turn.scope_started
                 raise
             # After admission, a 429 would refund an attempt that already ran.
             # Exception text can contain the question or model output.
-            LOGGER.warning(
-                "conversation_failed request_id=%s stage=%s kind=%s step=%s%s",
+            log_diagnostic(
+                LOGGER,
+                "conversation_failed",
                 turn.request_id,
-                turn.stage,
-                type(error).__name__,
-                turn.step,
-                f" {turn.failure}" if turn.failure else "",
+                stage=turn.stage,
+                kind=type(error).__name__,
+                step=turn.step,
+                failure=turn.failure or None,
             )
             return turn.response("unavailable", UNAVAILABLE)
 
 
-class PlainSearch(Piece):
+class PlainSearch(MessagePiece[NoPlan]):
     """Search literally for a first message, keeping any existing search."""
 
     Input = NoPlan
@@ -183,10 +210,11 @@ class PlainSearch(Piece):
     async def run(self, turn: TurnContext, value: NoPlan):
         reason: Literal["none", "plan_unavailable"] = "none"
         if value.cause is not None:
-            LOGGER.warning(
-                "conversation_degraded request_id=%s cause=%s",
+            log_diagnostic(
+                LOGGER,
+                "conversation_degraded",
                 turn.request_id,
-                value.cause,
+                cause=value.cause,
             )
             if turn.request.state.has_search:
                 return "reply", turn.response("unavailable", UNAVAILABLE)
@@ -203,6 +231,7 @@ class PlainSearch(Piece):
         result = await turn.retrieval.plain_search(
             RetrievalRequest(query=text, top_k=turn.request.top_k),
             turn.request_id,
+            admitted=turn.crowded,
         )
         result["context_used"] = normalize_context(turn.clock)
         search = RetrievalResponse.model_validate(result)

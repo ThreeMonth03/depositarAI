@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { privateAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
 
@@ -174,6 +175,69 @@ test("places answer feedback after the results when there is no overview", async
   await expect(
     panel.locator(".more-results ~ .answer-feedback"),
   ).toHaveAttribute("aria-label", "這次結果有幫助嗎？");
+});
+
+test("a count under manual summaries is announced once as text", async ({
+  page,
+}) => {
+  const text = "The catalog has 5 datasets.";
+  const count = {
+    ...results(),
+    catalog_count: true as const,
+    state: { topic: "", time: null, formats: null },
+    message: { text },
+    search: null,
+  };
+  const requests: string[] = [];
+  await fixture(page, (route) =>
+    reply(route, count, {}, { "X-Search-Summary": "manual" }),
+  );
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/overview")) requests.push(request.url());
+  });
+  await page.goto("/?lang=en");
+  await search(page, "How many datasets?");
+  await expect(page.locator(".message-text").last()).toHaveText(text);
+  await expect(page.locator(".turn-announcement")).toHaveText(text);
+  await expect(
+    page.locator(".overview, .results, .answer-feedback"),
+  ).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test("a missing dataset draft includes the version alone", async ({ page }) => {
+  const data_version = "data-" + "b".repeat(24);
+  await fixture(page, (route) =>
+    reply(route, results({ cards: [], relevant_count: 0, data_version })),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...privateAccess,
+        trace_policy: {
+          available: false,
+          consent_version: "search-trace-v3",
+          retention_days: 3,
+          operator: {
+            name: "Library",
+            email: ["help", "example.test"].join("@"),
+          },
+        },
+      },
+    }),
+  );
+  await page.goto("/?lang=en");
+  await search(page, "private words & body=secret");
+  const link = page.locator(".results").getByRole("link", {
+    name: "Is a dataset missing here?",
+  });
+  await expect(link).toBeVisible();
+  const draft = new URL((await link.getAttribute("href"))!);
+  expect(draft.pathname).toBe(["help", "example.test"].join("@"));
+  expect(draft.searchParams.get("body")).toBe(
+    "Catalog version: " + data_version,
+  );
+  expect(draft.href).not.toContain("secret");
 });
 
 test("empty lists each accept their own vote", async ({ page }) => {

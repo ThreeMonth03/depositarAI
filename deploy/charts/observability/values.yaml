@@ -2,11 +2,11 @@ collectLogs: true
 # Count ephemeral country observations from the product entry.
 collectCountry: false
 storageClassName: observability-quota
-# Every Pod of the site has this label, whatever its namespace and release are called.
-productPodSelector: app.kubernetes.io/name=depositarai-shadow
+# Every Pod of a site has one of these labels. Older sites keep the second.
+productPodSelector: app.kubernetes.io/name in (depositarai,depositarai-shadow)
 # Read product logs in this namespace. Empty uses the release namespace.
 productNamespace: ""
-scrapeEligibility: false
+scrapeWithdrawals: null
 # Read when the certificates of k3s end, and raise an alarm before.
 scrapeK3sCertificates: false
 # Pre-bound node-local claim on the image filesystem. Empty disables collection.
@@ -20,10 +20,11 @@ apiServer:
 metrics:
   retentionDays: 395
   quotaGiB: 16
-qa:
-  retentionDays: 365
-  quotaGiB: 24
-  ingestionMiBPerSecond: 0.1
+# Questions, answers and feedback. Set only the fields you want to change.
+questionLogs: {}
+#   retentionDays: 365
+#   quotaGiB: 24
+#   ingestionMiBPerSecond: 0.1
 access:
   retentionDays: 180
   quotaGiB: 16

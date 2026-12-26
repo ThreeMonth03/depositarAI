@@ -31,10 +31,10 @@ MODELS = ("-f", str(Path(__file__).with_name("values-models.yaml")))
 SITE = (
     *LISTENER,
     "--set",
-    "rawQuestionEvents=true,trace.enabled=true,trace.expiryReady=true",
+    "rawQuestionEvents=true,sharedSearches.enabled=true,sharedSearches.deletionTimerVerified=true",
     "--set-string",
     "refresh.slot=0123456789abcdef,"
-    "trace.hostPath=/example/trace,trace.nodeHostname=storage-node",
+    "sharedSearches.hostPath=/example/trace,sharedSearches.nodeHostname=storage-node",
 )
 PROFILES = ((), SITE)
 CONTAINERS = {

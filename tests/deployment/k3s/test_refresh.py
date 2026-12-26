@@ -987,7 +987,14 @@ class PreviousCatalogTests(RefreshFixture):
         self.before["previous"]["revision"] = "2" * 40
         (self.root / record.STATE).write_bytes(canonical_json(self.before))
         self.standbys[record.API]["spec"]["replicas"] = 0
-        self.assertEqual(1, self.leave()[0])
+        with redirect_stderr(StringIO()) as err:
+            code, result = self.leave()
+        self.assertEqual(1, code)
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("previous_release", result["reason"])
+        self.assertNotIn("stage", result)
+        self.assertIn("previous release", err.getvalue())
+        self.assertNotIn("pending", err.getvalue())
         self.assert_unchanged()
         self.assertEqual(0, self.replicas["seed"])
         self.assertEqual([], self.patches)
@@ -2632,6 +2639,24 @@ class RefreshTests(RefreshFixture):
         index = self.indexes[refresh_preflight.catalog_index_name(active)]
         self.assertEqual(len(self.rows), len(index.documents))
         self.assertEqual("unchanged", unchanged["status"])
+
+    def test_second_changed_night_keeps_seed_but_cannot_return_to_it(self):
+        seed = self.cfg["seed"]
+        self.extent(EXTENT_A)
+        version = identity.RECIPE_VERSION + 1
+        with (
+            patch.object(identity, "RECIPE_VERSION", version),
+            patch.object(prepare, "RECIPE_VERSION", version),
+            patch.object(refresh_candidate, "RECIPE_VERSION", version),
+            patch.object(build_inputs, "RECIPE_VERSION", version),
+        ):
+            self.assertEqual("refreshed", self.run_window()["status"])
+            first = self.state()["active"]
+            self.assertEqual("seed", self.state()["previous"]["slot"])
+            self.extent(EXTENT_B)
+            self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.assertEqual(first, self.state()["previous"])
+        self.assertIn(refresh_preflight.catalog_index_name(seed), self.indexes)
 
     def test_reverted_extent_builds_new_index_without_writing_seed(self):
         self.run_window()

@@ -319,6 +319,16 @@ def assert_loki_retention(test, items, layer):
 
 
 @unittest.skipUnless(HELM, "offline Helm required")
+def test_log_collection_follows_both_product_names():
+    result = render()
+    assert result.returncode == 0, result.stderr
+    config = chart_files(yaml.safe_load_all(result.stdout))
+    assert (
+        "app.kubernetes.io/name in (depositarai,depositarai-shadow)"
+        in (config["config.alloy"])
+    )
+
+
 class ReleaseNameTests(unittest.TestCase):
     def test_instance_labels_keep_the_release_name_as_text(self):
         for name in ("on", "2027"):
@@ -374,7 +384,7 @@ class ChartTests(unittest.TestCase):
         api_address, api_port = "203.0.113.10", 6443
         result = render(
             "--set",
-            "productNamespace=fixture-product,scrapeEligibility=true",
+            "productNamespace=fixture-product,scrapeWithdrawals=true",
             "--set",
             f"apiServer.address={api_address},apiServer.port={api_port}",
         )
@@ -575,9 +585,18 @@ class ChartTests(unittest.TestCase):
                     },
                     "podSelector": {
                         "matchLabels": {
-                            "app.kubernetes.io/name": "depositarai-shadow",
                             COMPONENT: "conversation-api",
-                        }
+                        },
+                        "matchExpressions": [
+                            {
+                                "key": "app.kubernetes.io/name",
+                                "operator": "In",
+                                "values": [
+                                    "depositarai",
+                                    "depositarai-shadow",
+                                ],
+                            }
+                        ],
                     },
                 }
             ],
@@ -625,7 +644,7 @@ class ChartTests(unittest.TestCase):
     def test_visibility_alert_scrapes_the_routed_service(self):
         result = render(
             "--set",
-            "productNamespace=fixture-product,scrapeEligibility=true",
+            "productNamespace=fixture-product,scrapeWithdrawals=true",
             namespace="fixture-observability",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -916,7 +935,7 @@ class ChartTests(unittest.TestCase):
     def test_policy_values_override_and_invalid_inputs_fail(self):
         result = render(
             "--set",
-            "qa.retentionDays=91,access.retentionDays=45,"
+            "questionLogs.retentionDays=91,access.retentionDays=45,"
             "metrics.retentionDays=30",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -924,6 +943,8 @@ class ChartTests(unittest.TestCase):
         self.assertIn("retention_period: 1080h", result.stdout)
         self.assertIn("time: 30d", result.stdout)
         for layer, days in POLICY.items():
+            if layer == "qa":
+                layer = "questionLogs"
             for invalid in (0, days + 1):
                 with self.subTest(layer=layer, days=invalid):
                     result = render(
@@ -933,7 +954,7 @@ class ChartTests(unittest.TestCase):
                     self.assertIn(f"{layer}.retentionDays", result.stderr)
         for option in (
             "geoip.sha256=bad",
-            "qa.ingestionMiBPerSecond=4",
+            "questionLogs.ingestionMiBPerSecond=4",
             "access.quotaGiB=2",
         ):
             with self.subTest(option=option):
@@ -990,6 +1011,23 @@ class ChartTests(unittest.TestCase):
         self.assertIn('has_search = "to_string(has_search)"', collector)
         self.assertIn('search_kind = "search_kind"', collector)
 
+    def test_crowded_hour_uses_four_distinct_counts(self):
+        panels = json.loads(self.files["product.json"])["panels"]
+        panel = next(p for p in panels if p["id"] == 12)
+        selectors = (
+            'depositar_defense_requests_count{defense="quota_network"}',
+            'depositar_defense_requests_count{defense="quota_global"}',
+            'depositar_app_defense_requests_total{defense="busy"}',
+            'depositar_turns_total{search_kind="plain"}',
+        )
+        for target, selector in zip(panel["targets"], selectors, strict=True):
+            expr = target["expr"]
+            self.assertIn(f"increase({selector}[1h])", expr)
+            self.assertNotIn("fair_queue_rate", expr)
+            if "_total" in selector:
+                self.assertIn(f"unless {selector} offset 1h", expr)
+        self.assertEqual(len({t["refId"] for t in panel["targets"]}), 4)
+
     def test_quality_shares_exclude_old_samples_and_unmeasured_searches(self):
         panels = json.loads(self.files["product.json"])["panels"]
         panel = next(p for p in panels if p["id"] == 4)
@@ -1003,7 +1041,7 @@ class ChartTests(unittest.TestCase):
     def test_summaries_reach_qa_and_only_outcomes_reach_metrics(self):
         collector = self.files["config.alloy"].replace(r"\"", '"')
         qa = collector.split('loki.process "access"', 1)[0]
-        self.assertIn("turn|overview|feedback|result_click", qa)
+        self.assertIn("turn|turn_refused|overview|feedback|result_click", qa)
         overview = collector.split('source="bff",event="overview"', 1)[1]
         overview = overview.split('source="bff",event="turn"', 1)[0]
         self.assertIn('values = ["outcome"]', overview)
@@ -1086,6 +1124,24 @@ class ChartTests(unittest.TestCase):
                         )
 
 
+def test_question_logs_keep_the_old_volume_and_retention():
+    options = "retentionDays=91,questionLogs.quotaGiB=32"
+    result = render("--set", f"questionLogs.{options}")
+    assert result.returncode == 0, result.stderr
+    rows = list(yaml.safe_load_all(result.stdout))
+    assert "retention_period: 2184h" in chart_files(rows)["qa.yaml"]
+    assert "32Gi" in result.stdout
+    old = render("--set", "qa.retentionDays=91,qa.quotaGiB=32")
+    assert old.stdout == result.stdout
+    conflict = render(
+        "--set", "qa.retentionDays=91,questionLogs.retentionDays=90"
+    )
+    assert conflict.returncode != 0
+    assert "qa.retentionDays and questionLogs.retentionDays disagree" in (
+        conflict.stderr
+    )
+
+
 class DiskTests(unittest.TestCase):
     def test_digest_and_hard_volume_limit(self):
         fixture = b"synthetic db for verification only"
@@ -1117,6 +1173,21 @@ class DiskTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
+def test_monitoring_accepts_the_old_withdrawal_switch():
+    old = render("--set", "scrapeEligibility=true")
+    new = render("--set", "scrapeWithdrawals=true")
+    assert new.returncode == 0, new.stderr
+    assert "conversation-eligibility" in new.stdout
+    assert old.stdout == new.stdout
+    conflict = render(
+        "--set", "scrapeEligibility=true,scrapeWithdrawals=false"
+    )
+    assert conflict.returncode != 0
+    assert (
+        "scrapeEligibility and scrapeWithdrawals disagree" in conflict.stderr
+    )
+
+
 class MetricsOnlyTests(unittest.TestCase):
     def render_metrics(self, *args):
         return render(

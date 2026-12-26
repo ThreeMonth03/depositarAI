@@ -22,7 +22,7 @@ from depositarai.conditions.query import (
     checked_map_area,
     is_map_area,
 )
-from depositarai.query_text import checked_query
+from depositarai.query_text import checked_message, checked_query
 
 from .agent_settings import Name
 
@@ -86,6 +86,7 @@ class SearchState(CatalogConditions):
         default=None, exclude_if=lambda value: value is None
     )
     topic: str = ""
+    # List the catalog by date without a topic, applying any conditions.
     browse: bool = Field(default=False, exclude_if=lambda value: not value)
     time: Interval | None = None
     formats: FormatCondition | None = None
@@ -177,7 +178,11 @@ SavedTopic = Annotated[
 ]
 
 
+InterfaceLocale = Literal["zh-TW", "en"]
+
+
 class TurnRequest(StrictModel):
+    locale: InterfaceLocale | None = OMITTED
     query: str
     earlier_topics: list[SavedTopic] = Field(
         default_factory=list,
@@ -227,7 +232,12 @@ class TurnRequest(StrictModel):
         """The typed words that the rules for the results read."""
         return self.query
 
-    @field_validator("query", "record_question")
+    @field_validator("query")
+    @classmethod
+    def message_text(cls, value: str):
+        return checked_message(value)
+
+    @field_validator("record_question")
     @classmethod
     def query_text(cls, value: str | None):
         return checked_query(value) if value is not None else None

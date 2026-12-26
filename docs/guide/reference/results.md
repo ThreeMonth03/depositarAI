@@ -231,6 +231,9 @@ A program checks each explanation before it is shown:
 - It has no contact details, links or markup, and no title of another dataset.
 - Its numbers, formats and names in another script also stand in the record. If one
   doesn't, the text ends before it.
+- On depositar, a recognized Taiwanese place needs evidence in the cited record.
+  Otherwise only the title and facts stay. A town or the county shown on the card
+  can support a county name.
 
 The text of a record can influence the summary, because the model reads it. And the
 program can't tell whether a true number describes the right thing. So the page asks the

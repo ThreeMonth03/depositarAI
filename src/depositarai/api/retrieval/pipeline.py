@@ -5,6 +5,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
 from depositarai.api.shared.stages import StageName
+from depositarai.http_server.request_audit import log_diagnostic
 
 if TYPE_CHECKING:
     from .index import IndexClient
@@ -79,7 +80,9 @@ def _retrieve_with_embedding(
                 vector.cancel()
     deadline.remaining()
     if vector_hits is None:
-        LOGGER.warning("retrieval_degraded stage=vector fallback=keyword")
+        log_diagnostic(
+            LOGGER, "retrieval_degraded", stage="vector", fallback="keyword"
+        )
         if (trace := current_trace.get()) is not None:
             trace.recall_failed("vector")
     fused, found = _fuse_recall(
@@ -249,9 +252,8 @@ def _fuse(
     reserve_unknown: bool = False,
     exact_ids: Sequence[str] = (),
 ):
-    preserve = area_ids or exact_ids
-    ranked = _reciprocal_rank_fusion(rankings, None if preserve else top_k)
-    if not preserve:
+    ranked = _reciprocal_rank_fusion(rankings, None)
+    if len(ranked) <= top_k:
         return ranked
 
     reserved = set([hit.id for hit in ranked if hit.id in exact_ids][:top_k])
@@ -262,6 +264,13 @@ def _fuse(
         if reserve_unknown and top_k > 1:
             outside = [hit.id for hit in ranked if hit.id not in area_ids]
             reserved.update(outside[: min(reserve, top_k - len(reserved))])
+    # Repeated translations can outvote even the original first hit.
+    # A shared leader needs only one slot. Fill and emit in fused order.
+    for ranking in rankings:
+        if len(reserved) == top_k:
+            break
+        if ranking:
+            reserved.add(ranking[0][0])
     remaining = [hit.id for hit in ranked if hit.id not in reserved]
     selected = reserved.union(remaining[: top_k - len(reserved)])
     return [hit for hit in ranked if hit.id in selected]
@@ -302,6 +311,7 @@ def _fuse_recall(
     if trace is not None:
         trace.fused(fused)
         if (explanation := trace.explanation) is not None:
+            explanation.recall_limit = top_k
             explanation.vector_used = vector is not None
             explanation.exact = explanation.dataset_id in found.get(
                 "exact", ()

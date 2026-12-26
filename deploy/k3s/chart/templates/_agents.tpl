@@ -2,7 +2,7 @@
 Give the files of the agents and the keys of their services to the search API,
 and the settings file to the website. Without agents, both stay as they are.
 */}}
-{{- define "shadow.placeAgents" -}}
+{{- define "depositarai.placeAgents" -}}
 {{- if .Values.inputs.agents -}}
 {{- $api := get .contracts "conversation-api" -}}
 {{- $web := get .contracts "web" -}}

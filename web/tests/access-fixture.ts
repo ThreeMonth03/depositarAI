@@ -43,3 +43,8 @@ export async function submitRivers(page: Page) {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
   await page.getByRole("button", { name: "送出搜尋" }).click();
 }
+
+// The search keeps its live region mounted between messages.
+export function activeAlert(page: Page) {
+  return page.getByRole("alert").filter({ hasText: /\S/ });
+}

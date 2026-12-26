@@ -7,23 +7,23 @@ in [Visitor data](../operations/visitor-data.md).
 
 ## Follow one request
 
-Every reply has the header `X-Request-ID`. The entry, the website server and the search
-API write the same ID into their lines, so you can put one search together from all of
-them. On a site with k3s,
+Every reply has the header `X-Request-ID`, and a failed search shows its first 12 characters. The
+entry, the website server and the search API write the same ID into their lines, so you can put one
+search together from all of them. A refusal at the entry leaves a line only there. On a site with k3s,
 [Follow one request](../operations/alarms.md#follow-one-request) has the commands.
 
-Each program writes two kinds of lines:
+Each program writes these kinds of lines:
 
 - **Request lines** say that a request came and how it ended. They never contain a
   question.
 - **Search events** say what somebody looked for and whether the search found it.
 
-A third record exists only if a visitor agrees to it: a
+A separate record exists only if a visitor agrees to it: a
 [shared search](#shared-searches), with everything that happened inside.
 
 ## Request lines
 
-Each line has `event`, `route`, `status`, `duration_ms` and `request_id`. One request
+Each request line has `event`, `route`, `status`, `duration_ms` and `request_id`. One request
 can have several lines. `request` comes at the end of each request, and the others only
 if something special happened:
 
@@ -34,7 +34,8 @@ if something special happened:
 | `busy` | There was no place left, and the reply is 429. |
 | `degraded` | The search became a [plain search](limits.md#when-many-people-search). |
 | `rate_limit` | A visitor or a network already had a search in the line. |
-| `quota` | The conversation or its searches are used up. |
+| `quota` | The conversation reached its turn limit. |
+| `session_capacity` | The store has no place for another open conversation. |
 | `cancel` | The visitor left before the reply. |
 | `redis_health` | The store of the conversations was checked or isn't reachable. |
 | `upstream_503` | The website server received a 503 from the search API without an `X-Request-ID` header. |
@@ -58,14 +59,17 @@ The code is in [request_audit.py].
 ### Why a search failed
 
 The visitor gets the same general reply for every reason. The log of the search API says more, in a
-warning with the same `request_id`. It is plain text, not JSON, for example
-`conversation_failed request_id=… stage=eligibility_unavailable`:
+JSON warning with the same `request_id`, for example
+`{"event":"conversation_failed","stage":"eligibility_unavailable","request_id":"…"}`.
+Warnings leave out the question. A `retrieval_degraded` warning with `stage: vector`
+means that keyword search continued without the vectors.
 
 | `stage` | What failed |
 | --- | --- |
 | `eligibility_unavailable` | The API couldn't find out which datasets it may show. Look at the list of withdrawn datasets. |
 | `retrieval_unavailable` | The API got no usable list from the index. Look at OpenSearch. |
 | `condition_filter_unavailable` | The API couldn't check the conditions of the search for the datasets that it found. The index lacks the fields for them. |
+| `browse_unavailable` | The API could not list the newest matches. Check the catalog and withdrawals. |
 
 **Who may read them.** Only the people who run the site or handle an incident. They read
 them on the machine or in the monitoring, and nowhere else.
@@ -97,8 +101,9 @@ here without some of its fields:
 ```
 
 In a search event, `source` is the program that wrote it: `bff` for the website server
-and `api` for the search API. It isn't the code of a network, as in a request line. Both
-programs write a `turn` for each search. Only the website server knows what the visitor
+and `api` for the search API. It isn't the code of a network, as in a request line. With events enabled,
+each program writes a `turn` for the searches it handles. A request refused before
+that point can give `turn_refused` with the HTTP status and reason, without the question. Only the website server knows what the visitor
 did afterwards, and writes `result_click` and `feedback`.
 
 ### Fields of `turn`
@@ -251,13 +256,14 @@ anything, so treat each record as private. A message about distress isn't record
 
 Run the commands as the user of the website server, with the
 [tools](../operations/install.md#get-the-code-and-the-tools) of the version that is running.
-`trace_root` is the folder `records` inside `trace.hostPath` of your Helm values. `record_id`
-is the `shared_search_id` that the visitor saw and that `inspect` lists. In spite of its name,
-`--session` takes this ID, and not the `session_id` of the conversation:
+`trace_root` is the folder `records` inside `sharedSearches.hostPath` of your Helm values, and
+`record_id` is a `shared_search_id` from the output of `inspect`. It is the ID that the
+visitor saw:
 
 ```sh
-python3 scripts/depositarai.py search-traces inspect --root "$trace_root"
-python3 scripts/depositarai.py search-traces replay --root "$trace_root" --session "$record_id"
+python3 scripts/depositarai.py shared-searches inspect --root "$trace_root"
+python3 scripts/depositarai.py shared-searches replay --root "$trace_root" \
+  --shared-search-id "$record_id"
 ```
 
 `inspect` lists the records, their end and what is missing in them. `replay` prints a
@@ -266,9 +272,9 @@ not whether the result was good.
 
 | Other commands | What they do |
 | --- | --- |
-| `export --session ID --output DIRECTORY` | Copies one record into a new folder that only you can read |
+| `export --shared-search-id ID --output DIRECTORY` | Copies one record into a new folder that only you can read |
 | `quality` | Compares a record with [what you expect](quality.md#check-replies) |
-| `delete --session ID` | Deletes one record |
+| `delete --shared-search-id ID` | Deletes one record |
 | `prune` | Deletes all records whose time is over. The website server and a timer on the host do this by themselves. |
 
 A record is `complete` only after the website server that wrote it has stopped. Don't

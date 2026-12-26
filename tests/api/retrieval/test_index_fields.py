@@ -660,7 +660,7 @@ class IndexFilterTests(unittest.TestCase):
             [float("nan")] * 768,
             [True] * 768,
         ):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "768-dimensional query"):
                 compiler.retrieval_query(
                     "水質", {}, "a" * 64, branch="vector", vector=vec
                 )

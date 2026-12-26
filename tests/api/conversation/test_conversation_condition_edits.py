@@ -29,6 +29,17 @@ EDIT = {
 
 
 class ContractTests(unittest.TestCase):
+    def test_pasted_message_keeps_meaningful_joins(self):
+        for raw, expected in (
+            ("\ufeff水\u200b質\u00ad資\u200d料", "水質資料"),
+            ("co\u00adast\u200d", "coast"),
+            ("👩\u200d🔬 研究", "👩\u200d🔬 研究"),
+            ("می\u200cرود", "می\u200cرود"),
+            ("क्\u200dष", "क्\u200dष"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(TurnRequest(query=raw).query, expected)
+
     def test_format_conflict_keeps_the_last_valid_state(self):
         old = SearchState(topic="氣候", formats=format_state(["CSV"]))
         for change in (

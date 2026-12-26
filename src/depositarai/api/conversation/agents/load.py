@@ -7,12 +7,18 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from depositarai.api.conversation.flow import PlacedPiece, prepare
-from depositarai.api.conversation.overview.reply import WorkerReply
+from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.flow import (
+    MessagePiece,
+    PlacedPiece,
+    SummaryPiece,
+    prepare,
+)
+from depositarai.api.conversation.overview.reply import SummaryReply
 from depositarai.api.conversation.wire.agent_settings import (
     CATALOG_SEARCH,
     MAX_TOOL_SECONDS,
@@ -27,10 +33,13 @@ from depositarai.api.shared.model_service import read_key
 from depositarai.extension import Agent, Service, Tool
 
 from .catalog_search import CatalogSearch
-from .classes import collect_mistakes, create
+from .classes import check_call, collect_mistakes, create
 from .foreign_code import ForeignCode
 from .remote_tool import RemoteTool
 from .yaml_settings import read_yaml
+
+if TYPE_CHECKING:
+    from depositarai.api.conversation.overview.ask import Summary
 
 DEFAULT = Path(__file__).parents[3] / "flow.yaml"
 VARIABLE = "SEARCH_API_EXTENSIONS_FILE"
@@ -65,10 +74,17 @@ class Extensions:
     chooser: str
     agents: dict[str, LoadedAgent]
     tools: dict[str, LoadedTool]
-    steps: dict[str, PlacedPiece]
-    summary: dict[str, PlacedPiece]
+    steps: dict[str, PlacedPiece[TurnContext]]
+    summary: dict[str, PlacedPiece["Summary"]]
+    # For each replaced list, the built-in IDs that the site left out.
+    flow_overrides: dict[str, tuple[str, ...]]
     # Gets what failed, and why. Only the command of the operator prints it.
     explain: Callable[[str, BaseException], None] = _tell_nobody
+
+    def missing_rows(self):
+        for name, ids in self.flow_overrides.items():
+            if ids:
+                yield f"Missing from {name}: {', '.join(ids)}"
 
 
 def extensions_from_environment() -> Extensions:
@@ -95,11 +111,11 @@ def load(
     tools = {CATALOG_SEARCH: _checked(CatalogSearch(), None)}
     for name, tool in settings.tools.items():
         with collect_mistakes(f"tools.{name}", mistakes):
-            code = (
-                RemoteTool(tool)
-                if isinstance(tool, McpTool)
-                else create(tool.path, Tool)
-            )
+            if isinstance(tool, McpTool):
+                code = RemoteTool(tool)
+            else:
+                code = create(tool.path, Tool)
+                check_call(tool.path, code.run, "run", "request")
             code.services = {
                 each: services[each]
                 for each in tool.services
@@ -116,18 +132,22 @@ def load(
         ]
         with collect_mistakes(f"agents.{name}", mistakes):
             handler = create(agent.path, Agent) if agent.path else Agent()
+            if agent.path:
+                check_call(agent.path, handler.answer, "answer", "turn")
             agents[name] = LoadedAgent(agent, handler)
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]
             )
-    steps, summary = {}, {}
+    steps, summary, overrides = {}, {}, {}
     try:
-        steps, summary = _load_flow(folder)
+        steps, summary, overrides = _load_flow(folder)
     except SettingsError as error:
         mistakes.extend(error.mistakes)
     if mistakes:
         raise SettingsError(*mistakes)
-    return Extensions(settings.chooser, agents, tools, steps, summary)
+    return Extensions(
+        settings.chooser, agents, tools, steps, summary, overrides
+    )
 
 
 def _load_flow(folder: Path | None):
@@ -143,11 +163,22 @@ def _load_flow(folder: Path | None):
     if not isinstance(plan, dict) or not plan or plan.keys() - ours.keys():
         raise SettingsError(f"{path.name}: use the lists message and summary")
     # A site only writes down the list that it changes.
+    overrides = plan.keys() if path != DEFAULT else ()
     plan = ours | plan
-    return (
-        _prepare(path, "message", plan["message"]),
-        _prepare(path, "summary", plan["summary"]),
+    steps = _prepare(
+        path if "message" in overrides else DEFAULT, "message", plan["message"]
     )
+    summary = _prepare(
+        path if "summary" in overrides else DEFAULT, "summary", plan["summary"]
+    )
+    effective = {"message": steps, "summary": summary}
+    missing = {
+        name: tuple(
+            row["id"] for row in ours[name] if row["id"] not in effective[name]
+        )
+        for name in overrides
+    }
+    return steps, summary, missing
 
 
 @cache
@@ -159,8 +190,8 @@ def default_summary():
 def _prepare(path: Path, name: str, rows: Any):
     try:
         if name == "summary":
-            return prepare(rows, OverviewRequest, WorkerReply)
-        return prepare(rows)
+            return prepare(rows, SummaryPiece, OverviewRequest, SummaryReply)
+        return prepare(rows, MessagePiece)
     except SettingsError as error:
         raise SettingsError(
             *(f"{path.name}: {name}: {mistake}" for mistake in error.mistakes)

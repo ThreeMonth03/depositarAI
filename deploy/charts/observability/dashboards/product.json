@@ -428,6 +428,66 @@
         }
       ],
       "description": "Requests for pending summaries, including retries."
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Busy hours",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(depositar_defense_requests_count{defense=\"quota_network\"}[1h]))",
+          "legendFormat": "Network quota",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(depositar_defense_requests_count{defense=\"quota_global\"}[1h]))",
+          "legendFormat": "Site quota",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "sum((increase(depositar_app_defense_requests_total{defense=\"busy\"}[1h]) or 0 * first_over_time(depositar_app_defense_requests_total{defense=\"busy\"}[1h])) + (first_over_time(depositar_app_defense_requests_total{defense=\"busy\"}[1h]) unless depositar_app_defense_requests_total{defense=\"busy\"} offset 1h or 0 * first_over_time(depositar_app_defense_requests_total{defense=\"busy\"}[1h])))",
+          "legendFormat": "Queue or slot busy",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "D",
+          "expr": "sum((increase(depositar_turns_total{search_kind=\"plain\"}[1h]) or 0 * first_over_time(depositar_turns_total{search_kind=\"plain\"}[1h])) + (first_over_time(depositar_turns_total{search_kind=\"plain\"}[1h]) unless depositar_turns_total{search_kind=\"plain\"} offset 1h or 0 * first_over_time(depositar_turns_total{search_kind=\"plain\"}[1h])))",
+          "legendFormat": "Plain searches",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ],
+      "description": "Counts over the last hour. Quotas count requests. Busy replies include queue and slot refusals and can count retries. Plain searches returned results without the full search."
     }
   ]
 }

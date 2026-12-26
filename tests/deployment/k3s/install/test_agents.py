@@ -246,6 +246,16 @@ def test_a_mistake_stops_before_anything_changes(
     assert line in capfd.readouterr().out
 
 
+def test_preview_with_agents_does_not_need_their_keys(machine, file, agents):
+    del machine.objects["secret", "maps-key"]
+    before = set(agents.iterdir())
+    status, out, err = test_run.invoke(file, "--check")
+    assert (status, err) == (0, "")
+    assert len(out.splitlines()) == 1
+    assert set(agents.iterdir()) == before
+    assert not machine.asked and not machine.changes
+
+
 def test_the_key_of_a_service_must_be_there(machine, file, agents):
     del machine.objects["secret", "maps-key"]
     assert "the Secret maps-key has no key" in refused(file, machine)

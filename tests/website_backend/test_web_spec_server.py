@@ -47,6 +47,18 @@ def test_the_site_has_the_headers_of_the_nginx_configuration(
     assert "immutable" in replies["/assets/a.js"].headers["cache-control"]
 
 
+def test_the_full_queue_fixture_understands_subject_checks():
+    backend = web_fixture.Backend(slot=web_fixture.SearchSlot())
+    for query, decision in (
+        (web_fixture.DISTRESS_QUERY, "distress"),
+        ("自殺率", "data"),
+    ):
+        reply = asyncio.run(
+            backend.call("scope", {"message": query, "search": None}, 2)
+        )
+        assert reply == {"asks_for": decision}
+
+
 def test_only_the_fixture_can_hold_and_release_the_search_slot():
     async def exercise():
         slot = web_fixture.SearchSlot()

@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""Search the downloaded CKAN catalog with Python 3.9 or newer."""
+
+import argparse
+import gzip
+import hashlib
+import json
+import shutil
+import sqlite3
+import sys
+import tempfile
+import urllib.request
+import zlib
+from collections import Counter, defaultdict
+from contextlib import closing, suppress
+from http.client import HTTPException
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+
+DB = Path("catalog.sqlite")
+ETAG = DB.with_suffix(".etag")
+CHANGED = "Catalog changed. Repeat the search and use its new ref or cursor."
+BROKEN = "Check the catalog and download it again."
+REF = "Use a ref from search_datasets."
+YEAR = "Use a year such as 2024 for 民國113年, or a range such as 2020–2024."
+FILES = """
+SELECT f.dataset_id, f.name, f.link, f.format, c.kind, c.columns, c.text
+FROM files f LEFT JOIN file_contents c
+ON f.dataset_id = c.dataset_id AND f.id = c.file_id
+ORDER BY f.dataset_id, f.id
+"""
+DATASETS = """
+SELECT id, title, link, organization AS publisher, license AS licence,
+       start, "end", start_year, end_year, description, raw
+FROM datasets ORDER BY id
+"""
+LABELS = "SELECT dataset_id, kind, value FROM labels"
+FIELDS = ("publisher", "licence", "language", "data_type")
+EVIDENCE = ("title", "labels", "description", "name", "columns", "pdf")
+SUMMARY = ("ref", "title", "link", "publisher", "period", "years", "licence")
+
+
+def digest(path):
+    checksum = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1048576), b""):
+            checksum.update(block)
+    return checksum.hexdigest()
+
+
+def connect(path):
+    db = sqlite3.connect(
+        path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True
+    )
+    db.execute("PRAGMA trusted_schema=OFF")
+    return db
+
+
+def metadata(db):
+    site = dict(db.execute("SELECT key, value FROM site"))
+    version = site.get("schema_version", 1)
+    if isinstance(version, int) and version > 2:
+        raise ValueError("Newer catalog. Update the program.")
+    if version not in (1, 2) or version == 2 and not site.get("snapshot_id"):
+        raise ValueError(BROKEN)
+    return site
+
+
+def validate(path):
+    with closing(connect(path)) as db:
+        site = metadata(db)
+        db.execute("SELECT field, datasets FROM field_use LIMIT 0")
+        for query in (FILES, DATASETS, LABELS):
+            db.execute(query + " LIMIT 0")
+        if site.get("schema_version") == 2:
+            db.execute("SELECT canonical_format FROM files LIMIT 0")
+        count = db.execute("SELECT count(*) FROM datasets").fetchone()[0]
+        check = db.execute("PRAGMA quick_check").fetchone()
+        if count != site.get("datasets") or check != ("ok",):
+            raise ValueError(BROKEN)
+
+
+def download(site):
+    url = site.rstrip("/") + "/catalog.sqlite.gz"
+    address = urlsplit(url)
+    if address.scheme not in ("http", "https") or not address.hostname:
+        raise ValueError("Use the site's full HTTPS address.")
+    request = urllib.request.Request(url)
+    with suppress(OSError, ValueError, TypeError):
+        saved, checksum, tag = json.loads(ETAG.read_text())
+        if saved == url and checksum == digest(DB) and tag:
+            request.add_header("If-None-Match", tag)
+    try:
+        with (
+            urllib.request.urlopen(request, timeout=60) as response,
+            tempfile.TemporaryDirectory(dir=".") as folder,
+        ):
+            path = Path(folder) / DB
+            with (
+                gzip.GzipFile(fileobj=response) as stream,
+                path.open("wb") as out,
+            ):
+                shutil.copyfileobj(stream, out)
+            validate(path)
+            cache = Path(folder) / ETAG
+            tag = response.headers.get("ETag")
+            cache.write_text(json.dumps([url, digest(path), tag]))
+            path.replace(DB)
+            cache.replace(ETAG)
+    except HTTPError as error:
+        if error.code == 304 and request.has_header("If-none-match"):
+            return "Catalog unchanged."
+        wait = error.headers.get("Retry-After")
+        if wait:
+            raise ValueError(
+                f"Retry after {wait} (seconds or HTTP date)."
+            ) from None
+        raise ValueError("Check SITE and retry the download.") from None
+    except URLError:
+        raise ValueError("Check your connection and retry.") from None
+    except (HTTPException, ConnectionError, TimeoutError):
+        raise ValueError("Download interrupted. Retry.") from None
+    except (OSError, EOFError, sqlite3.Error, zlib.error) as error:
+        raise ValueError(BROKEN) from error
+    return "Catalog downloaded."
+
+
+def fold(value):
+    return str(value or "").strip().casefold()
+
+
+def hits(terms, **fields):
+    result = {}
+    for field, values in fields.items():
+        found = [t for t in terms if any(t in fold(v) for v in values)]
+        if found:
+            result[field] = found
+    return result
+
+
+def read_catalog():
+    with closing(connect(DB)) as db:
+        site = metadata(db)
+        snapshot = site.get("snapshot_id") or digest(DB)
+        labels = defaultdict(lambda: defaultdict(list))
+        for key, kind, value in db.execute(LABELS):
+            labels[key][kind].append(value)
+        files = defaultdict(list)
+        query = FILES
+        if site.get("schema_version") == 2:
+            fmt = "coalesce(f.canonical_format, f.format) AS format"
+            query = FILES.replace("f.format", fmt)
+        db.row_factory = sqlite3.Row
+        for row in db.execute(query):
+            file = dict(row)
+            file["format"] = file["format"] or file["kind"]
+            file["columns_seen"] = json.loads(file.pop("columns") or "[]")
+            file["unknown"] = unknown(file)
+            files[file.pop("dataset_id")].append(file)
+        items = []
+        for index, row in enumerate(db.execute(DATASETS), 1):
+            item = dict(row)
+            key = item["id"]
+            record = json.loads(item.pop("raw"))
+            item["ref"] = f"{snapshot}:{index}"
+            item["years"] = [item.pop("start_year"), item.pop("end_year")]
+            item["period"] = [item.pop("start"), item.pop("end")]
+            item["files"] = files[key]
+            item["license_id"] = record.get("license_id")
+            for name in ("language", "data_type"):
+                if not labels[key][name] and record.get(name):
+                    labels[key][name].append(record[name])
+            item["labels"] = dict(labels[key])
+            items.append(item)
+        return site.get("built"), snapshot, items
+
+
+def server_reader():
+    previous = data = None
+
+    def read():
+        nonlocal previous, data
+        stat = DB.stat()
+        stamp = (
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        )
+        if stamp != previous:
+            data = read_catalog()
+            previous = stamp
+        return data
+
+    return read
+
+
+def unknown(file):
+    fmt = fold(file["format"])
+    if not fmt:
+        return "format_missing"
+    if fmt == "csv" and not file["columns_seen"]:
+        return "header_missing"
+    if fmt == "pdf" and not file["text"]:
+        return "text_missing"
+    if len(file["columns_seen"]) >= 32:
+        return "columns_truncated"
+    return None
+
+
+def check_handle(value, snapshot, message):
+    if not isinstance(value, str) or ":" not in value:
+        raise ValueError(message)
+    if value.partition(":")[0] != snapshot:
+        raise ValueError(CHANGED)
+
+
+def inspect_dataset(ref, read=read_catalog):
+    built, snapshot, items = read()
+    check_handle(ref, snapshot, REF)
+    for item in items:
+        if item["ref"] == ref:
+            item = dict(item, built=built)
+            item["unknown"] = [
+                k
+                for k in FIELDS
+                if not item.get(k) and not item["labels"].get(k)
+            ]
+            if None in item["years"] or item["years"][0] > item["years"][1]:
+                item["unknown"].append("dates_missing")
+            item["files"] = [
+                {k: v for k, v in file.items() if k != "text"}
+                for file in item["files"]
+            ]
+            return item
+    raise ValueError(REF)
+
+
+def overlap(years, period):
+    first, last = years
+    low, high = period
+    if low is not None and high is not None and low > high:
+        return None
+    if low is not None and low > last or high is not None and high < first:
+        return False
+    return None if None in period else True
+
+
+def dataset_filters(item, query):
+    missing = set()
+    if "year" in query:
+        covered = overlap(query["year"], item["years"])
+        if covered is False:
+            return None
+        if covered is None:
+            missing.add("dates_missing")
+    for key in query.keys() & set(FIELDS):
+        values = (
+            item["labels"].get(key, []) if key not in item else [item[key]]
+        )
+        if key == "licence":
+            values.append(item["license_id"])
+        known = {fold(v) for v in values} - {""}
+        if not known:
+            missing.add(key + "_missing")
+        elif query[key] not in known:
+            return None
+    return missing
+
+
+def file_filters(file, query, parent):
+    reason = file["unknown"]
+    fmt = fold(file["format"])
+    if query.get("format") and fmt and fmt != query["format"]:
+        return None
+    columns = file["columns_seen"]
+    matched = [c for c in columns if fold(c) in query.get("columns_any", ())]
+    if "columns_any" in query and not matched:
+        if file["kind"] == "PDF" or fmt not in ("", "csv"):
+            return None
+        return reason
+    terms = query.get("terms", [])
+    found = hits(
+        terms, name=[file["name"]], columns=columns, pdf=[file["text"]]
+    )
+    if (terms and not (found or parent)) or (not fmt and "format" in query):
+        return reason
+    evidence = {key: file[key] for key in ("name", "link", "format")}
+    return dict(evidence, hits=found, columns_matched=matched)
+
+
+def match(item, query):
+    missing = dataset_filters(item, query)
+    if missing is None:
+        return None
+    terms = query.get("terms", [])
+    labels = [v for values in item["labels"].values() for v in values]
+    fields = {"title": [item["title"]], "description": [item["description"]]}
+    parent = hits(terms, labels=labels, **fields)
+    matches, reasons = [], set()
+    for file in item["files"]:
+        result = file_filters(file, query, parent)
+        if isinstance(result, dict):
+            matches.append(result)
+        elif result:
+            reasons.add(result)
+    required = "format" in query or "columns_any" in query
+    if not matches and required:
+        if not reasons:
+            return None
+        missing.update(reasons)
+    elif not matches and terms and not parent:
+        return None
+    summary = {k: item[k] for k in SUMMARY}
+    return dict(summary, hits=parent, files=matches, unknown=sorted(missing))
+
+
+def rank(item):
+    locations = [item["hits"], *(file["hits"] for file in item["files"])]
+    for level, field in enumerate(EVIDENCE):
+        words = {word for hits in locations for word in hits.get(field, ())}
+        if words:
+            return level, -len(words)
+    return len(EVIDENCE), 0
+
+
+def year_range(value):
+    years = value if isinstance(value, list) else [value, value]
+    valid = all(type(y) is int and 1000 <= y <= 9999 for y in years)
+    if len(years) != 2 or not valid or years[0] > years[1]:
+        raise ValueError(YEAR)
+    return years
+
+
+def normalize(name, value):
+    if name == "year":
+        return year_range(value)
+    if name in ("terms", "columns_any"):
+        valid = isinstance(value, list) and value
+        if not valid or not all(
+            isinstance(v, str) and v.strip() for v in value
+        ):
+            raise ValueError("Use a list of nonempty words for " + name)
+        return sorted({fold(v) for v in value})
+    if name not in (*FIELDS, "format"):
+        raise ValueError("Use only the filters in search_datasets.")
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Use a nonempty name for " + name)
+    return fold(value)
+
+
+def page(items, snapshot, cursor, limit, query):
+    data = json.dumps(query, sort_keys=True).encode()
+    token = hashlib.sha256(data).hexdigest()[:16]
+    keys = [item["ref"] + ":" + token for item in items]
+    start = 0
+    if cursor is not None:
+        message = "Use the cursor from the same search."
+        check_handle(cursor, snapshot, message)
+        if cursor not in keys:
+            raise ValueError(message)
+        start = keys.index(cursor) + 1
+    end = start + limit
+    return items[start:end], keys[end - 1] if end < len(items) else None
+
+
+def alternatives(rows, query):
+    without = {}
+    for name in query:
+        shorter = {k: v for k, v in query.items() if k != name}
+        count = sum(
+            not item["unknown"]
+            for row in rows
+            if (item := match(row, shorter))
+        )
+        if count:
+            without[name] = count
+    return without
+
+
+def search_datasets(limit=5, cursor=None, include_uncertain=False, **filters):
+    return search(read_catalog, limit, cursor, include_uncertain, **filters)
+
+
+def search(read, /, limit=5, cursor=None, include_uncertain=False, **filters):
+    if type(limit) is not int or not 1 <= limit <= 10:
+        raise ValueError("Use a limit from 1 to 10.")
+    if type(include_uncertain) is not bool:
+        raise ValueError("Use true or false for include_uncertain.")
+    query = {name: normalize(name, value) for name, value in filters.items()}
+    built, snapshot, rows = read()
+    matches, uncertain = [], []
+    reasons = Counter()
+    for row in rows:
+        if item := match(row, query):
+            (uncertain if item["unknown"] else matches).append(item)
+            reasons.update(item["unknown"])
+    counts = Counter()
+    if "terms" in query:
+        matches.sort(key=rank)
+        uncertain.sort(key=rank)
+        counts.update(EVIDENCE[rank(item)[0]] for item in matches)
+    results = matches + uncertain if include_uncertain else matches
+    scope = [query, include_uncertain]
+    items, more = page(results, snapshot, cursor, limit, scope)
+    without = alternatives(rows, query) if not matches else {}
+    return {
+        "matched": len(matches),
+        "by_evidence": dict(counts),
+        "uncertain": len(uncertain),
+        "uncertain_by_reason": dict(reasons),
+        "snapshot": snapshot,
+        "built": built,
+        "items": items,
+        "next": more,
+        "without": without,
+    }
+
+
+STRING = {"type": "string"}
+WORDS = {"type": "array", "items": STRING, "minItems": 1}
+INTEGER = {"type": "integer"}
+YEAR_RANGE = {"type": "array", "items": INTEGER, "minItems": 2, "maxItems": 2}
+PROPERTIES = {
+    **dict.fromkeys((*FIELDS, "format", "cursor"), STRING),
+    "terms": dict(WORDS, description="Any phrase in metadata or files."),
+    "columns_any": dict(WORDS, description="Any exact CSV column name."),
+    "year": {"oneOf": [INTEGER, YEAR_RANGE]},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+    "include_uncertain": {"type": "boolean"},
+}
+
+
+def tool(name, description, properties, required):
+    inputs = {"type": "object", "properties": properties, "required": required}
+    inputs["additionalProperties"] = False
+    definition = {"name": name, "description": description}
+    definition["inputSchema"] = inputs
+    definition["outputSchema"] = {"type": "object"}
+    definition["annotations"] = {"readOnlyHint": True}
+    return definition
+
+
+TOOLS = [
+    tool("search_datasets", "Count datasets and find files.", PROPERTIES, []),
+    tool("inspect_dataset", "Read saved columns.", {"ref": STRING}, ["ref"]),
+]
+METHODS = {"initialize", "server/discover", "tools/list", "tools/call", "ping"}
+
+
+def call(params, read=read_catalog):
+    args = params.get("arguments", {})
+    if not isinstance(args, dict):
+        raise ValueError("Supply an object of tool arguments.")
+    if params.get("name") == "search_datasets":
+        return search(read, **args)
+    if params.get("name") == "inspect_dataset" and args.keys() == {"ref"}:
+        return inspect_dataset(read=read, **args)
+    raise ValueError("Use search_datasets or inspect_dataset with a ref.")
+
+
+def respond(method, params, read=read_catalog):
+    info = {"name": "ckan-catalog", "version": "2"}
+    if method in ("initialize", "server/discover"):
+        version = "2025-11-25" if method == "initialize" else "2026-07-28"
+        hello = {"protocolVersion": version, "serverInfo": info}
+        return dict(hello, capabilities={"tools": {}})
+    if method == "tools/list":
+        return {"tools": TOOLS}
+    if method == "ping":
+        return {}
+    try:
+        data = call(params, read)
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        result = {"structuredContent": data, "isError": False}
+    except (ValueError, OSError, sqlite3.Error) as error:
+        text = str(error) if isinstance(error, ValueError) else BROKEN
+        result = {"isError": True}
+    return dict(result, content=[{"type": "text", "text": text}])
+
+
+def mcp():
+    read = server_reader()
+    for line in sys.stdin.buffer:
+        reply = {"jsonrpc": "2.0", "id": None}
+        try:
+            message = json.loads(line)
+            if "id" not in message:
+                continue
+            reply["id"] = message["id"]
+            method = message["method"]
+            if method in METHODS:
+                params = message.get("params", {})
+                result = respond(method, params, read)
+                if "_meta" in params:
+                    result = dict(result, resultType="complete")
+                reply["result"] = result
+            else:
+                reply["error"] = {"code": -32601, "message": "Use tools/list."}
+        except (ValueError, TypeError, KeyError, AttributeError):
+            reply["error"] = {"code": -32600, "message": "Use JSON-RPC."}
+        print(json.dumps(reply), flush=True)
+
+
+def print_item(item):
+    print(item["ref"], item["title"], item["link"])
+    period = " – ".join(str(v or "?") for v in item["period"])
+    print("Publisher", item["publisher"] or "?", "Period", period)
+    print("Licence", item["licence"] or "?")
+    for field in ("unknown", "hits"):
+        if item.get(field):
+            print(" ", field, item[field])
+    for file in item["files"]:
+        print(" ", file["name"], file["format"], file["link"])
+        for field in (
+            "columns_seen",
+            "columns_matched",
+            "hits",
+            "unknown",
+        ):
+            if file.get(field):
+                print("  ", field, file[field])
+
+
+def human(result):
+    print("Catalog", result["built"])
+    if "items" in result:
+        print("Matches", result["matched"], "Uncertain", result["uncertain"])
+        if result["by_evidence"]:
+            counts = result["by_evidence"].items()
+            print("Best evidence", ", ".join(f"{k} {v}" for k, v in counts))
+        for reason, count in result["uncertain_by_reason"].items():
+            print(" ", reason, count)
+        for name, count in result["without"].items():
+            print("Without", name, count, "datasets.")
+    for item in result.get("items", [result]):
+        print_item(item)
+    if result.get("next"):
+        print("Next:", result["next"])
+
+
+def year_number(text):
+    if len(text) != 4 or not text.isdecimal():
+        raise argparse.ArgumentTypeError(YEAR)
+    return int(text)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("download").add_argument("site")
+    commands.add_parser("mcp")
+    show = commands.add_parser("show")
+    show.add_argument("ref")
+    search = commands.add_parser("search")
+    for command in (show, search):
+        command.add_argument("--json", action="store_true")
+    for name in (*FIELDS, "format", "cursor"):
+        search.add_argument("--" + name.replace("_", "-"))
+    for name in ("--terms", "--columns-any"):
+        search.add_argument(name, nargs="+")
+    search.add_argument("--year", nargs="+", type=year_number, help=YEAR)
+    search.add_argument("--limit", type=int)
+    search.add_argument("--include-uncertain", action="store_true")
+    args = vars(parser.parse_args())
+    command = args.pop("command")
+    if command == "mcp":
+        mcp()
+        return
+    if command == "download":
+        print(download(args["site"]))
+        return
+    as_json = args.pop("json")
+    if args.get("year") and len(args["year"]) == 1:
+        args["year"] = args["year"][0]
+    values = {k: v for k, v in args.items() if v is not None}
+    function = search_datasets if command == "search" else inspect_dataset
+    result = function(**values)
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        human(result)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, sqlite3.Error, ValueError) as error:
+        sys.exit(str(error) if isinstance(error, ValueError) else BROKEN)

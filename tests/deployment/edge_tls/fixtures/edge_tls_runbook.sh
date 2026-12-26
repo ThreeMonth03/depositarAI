@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-python3() { [[ "$1 $2 $3" == 'scripts/depositarai.py edge-tls render-vm' ]]; }
+python3() { [[ "$1 $2 $3" == 'scripts/depositarai.py edge-tls render-front-machine' ]]; }
 docker() {
   case "$*" in
     "${FIXTURE_COMPOSE:?} pull") return 0 ;;

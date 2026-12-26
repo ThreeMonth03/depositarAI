@@ -274,6 +274,25 @@ for (const way of ["by itself", "by hand"] as const)
     expect(calls).toEqual(["/api/access", "/api/access"]);
   });
 
+test("a search template fills the box without sending a question", async ({
+  page,
+}) => {
+  const query = "「河川」 + # %";
+  const turns: string[] = [];
+  await fixture(page, (route) => {
+    turns.push(route.request().url());
+    return reply(route);
+  });
+  await page.goto("/#q=" + encodeURIComponent(query));
+  await expect(page.locator('link[rel="search"]')).toHaveAttribute(
+    "href",
+    "/opensearch.xml",
+  );
+  await expect(box(page)).toHaveValue(query);
+  await expect(page).toHaveURL(/\/$/);
+  expect(turns).toEqual([]);
+});
+
 test("a link fills in at most what a search may have, and only as text", async ({
   page,
 }) => {

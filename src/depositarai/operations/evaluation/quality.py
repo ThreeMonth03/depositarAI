@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Sequence
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
 
@@ -50,9 +51,19 @@ def _report(
         }
     capture = read_input(input_path)
     if candidate_path is not None:
-        return comparison.compare(
+        report = comparison.compare(
             capture, read_input(candidate_path), cast(dict[str, Any], plan)
         )
+        # The CLI report can be shared without exposing the review keys.
+        for case in report["cases"]:
+            for turn in case["turns"]:
+                for name in ("baseline_first_loss", "candidate_first_loss"):
+                    losses: dict[str, str] = turn[name]
+                    turn[name] = {
+                        sha256(key.encode()).hexdigest(): stage
+                        for key, stage in losses.items()
+                    }
+        return report
     bundle = (
         CatalogBundle.load(
             bundle_path, expected_manifest_sha256=cast(str, manifest)

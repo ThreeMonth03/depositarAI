@@ -3,10 +3,47 @@
 Look here when a command, a log or a web page shows a message that you don't understand. Search this
 page for a part of the message, because names and numbers in it can differ.
 
+If somebody misses a dataset, [ask the site where it fell out](#a-dataset-doesnt-appear).
+
 Three other pages explain their own results: [A new version](release.md#how-it-ended) for a release
 that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) for `status` and
 `reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the `error_code` of
 `stage-catalog`.
+
+## A dataset doesn't appear
+
+Somebody asks why their dataset isn't in the results. This command asks the question again and says
+what happened to that dataset. [Set the names](../operations.md#names-in-the-commands) first, and use
+the same settings as for a [withdrawal](withdraw-a-dataset.md):
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py explain-search "$REFRESH_CONFIG" \
+  --question - --dataset roadside-trees
+```
+
+Then type the question on one line and press Enter, so that it doesn't get into the history of the
+shell. `--dataset` takes the name in the address of the dataset, its ID or its exact title.
+
+| Answer | What to do |
+| --- | --- |
+| `Missing from catalog` | Check the name. A new dataset comes with [the nightly refresh](nightly-refresh.md). |
+| `Withdrawn` | It is on [the list of withdrawn datasets](withdraw-a-dataset.md). |
+| `Excluded by …` | It doesn't meet this filter of the question. If it should, the publisher has to correct the description of the dataset. The next refresh reads it. |
+| `No hit` | Neither its words nor its meaning are close to the question. A better title or description helps. |
+| `Below the candidate cut`, `Below the ranking cut` | Other datasets fit better. Nothing is wrong. |
+| `Beyond the page` | It is further down in the list. **Load more results** shows up to twenty, and so does `--top-k 20`. |
+| `Weaker match`, `Folded into another card` | It is on the page, behind the button for weaker matches or on the first card of its copies. |
+
+The search takes a place in the queue like that of a visitor, and [your models](models.md) get the
+question. It opens no conversation, keeps no record and counts against no quota.
+
+## Ask for help
+
+If an installation or release stops, copy only the last line starting with
+`depositarAI step=` into the [public form](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml).
+It gives the step, outcome, commit, local k3s and Helm versions, and the number
+and size of the graphics cards in MiB. A `?` means the value was unavailable.
+Keep the other lines private.
 
 ## The installation stops
 
@@ -36,11 +73,13 @@ it goes on where it was. If it stops with the same message, look here:
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
 | `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
 | `Permission denied`, `private_io_…` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
-| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`. Make room there, or name a folder on another disk. |
+| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`, and 74 GB if it [downloads the answer model](models.md#use-two-cards-in-one-machine) too. [Make room](recovery.md#the-data-of-the-site) there, or name a folder on another disk. |
 | `No space left on device` | [Make room](recovery.md#full-storage). |
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
 | `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC. Wait for it. |
 | `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another namespace. |
+| `The ConfigMaps eligibility and withdrawals differ` | Compare the two lists in the namespace. Keep all withdrawals in `withdrawals`, then remove `eligibility` and start again. |
+| `…: the commands set this. Delete it from your settings.` | Remove the named setting from your file. For `nameOverride`, the site keeps the label that selects its running Pods. |
 | `the site needs a namespace of its own` | [Set the names](install.md#set-the-names) with another namespace than `default`. |
 | `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, [say so](#the-folder-of-a-site-on-a-new-kubernetes). |
 | `… is a link`, `agents.folder: use files without links` | The command writes only into real folders. Move the files to the place of the link. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |
@@ -118,20 +157,21 @@ error page. A program gets JSON with `error.code`:
 | Status and code | Who answers | What it means, and what to do |
 | --- | --- | --- |
 | 403 `challenge_required` | Browser check | The browser hasn't passed the check yet. The page does this by itself, but a program can't. |
-| 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `vmCIDR` in `entry.proxy`. |
+| 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `frontMachineCIDR` in `entry.proxy`. |
 | 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
 | 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
 | 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
 | 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
+| 429 `session_capacity` | Website server | Too many open conversations. Wait for one to expire. |
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the machine in front | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
 | 503 `service_unavailable`, or the page "We can’t verify your browser at the moment" | Browser check | The next part doesn't answer, or the browser check itself doesn't. See which [Pod isn't ready](../operations.md#is-the-site-well). |
 | 503 `public_entry_maintenance` | Browser check, or the machine in front | Somebody [closed the entry](alarms.md#close-or-limit-the-entry) or shows the maintenance page. [Find out why](alarms.md#why-is-the-maintenance-page-on) before you open it. |
 
 To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). You
-need its ID for that. The page doesn't show it. In the developer tools of the browser, it is the
-header `X-Request-ID` of the answer. The codes of the website and of the search are in the [API
+can use the 12-character reference shown on a failed search when the reply has a valid ID.
+For the full ID, look at that reply's `X-Request-ID` in the browser's developer tools. The codes of the website and of the search are in the [API
 reference](../reference/api.md#when-it-fails).
 
 ### A quota is used up
@@ -146,7 +186,7 @@ reference](../reference/api.md#when-it-fails).
 the answer says how long that is. If your site has set `quota_window_seconds`, the time is as long
 as it says.
 
-**New conversations have limits of their own,** and the code is always `quota_exceeded`, whichever
+**New conversations have hourly limits of their own.** The code is `quota_exceeded`, whichever
 of the three limits it was. Their time is `session_window_seconds`. [Limits and
 capacity](../reference/limits.md#limits-that-you-can-change) has all limits, and says how to change
 one.

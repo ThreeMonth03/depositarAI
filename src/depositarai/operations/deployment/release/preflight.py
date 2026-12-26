@@ -366,7 +366,7 @@ def main(argv: Sequence[str] | None = None):
     modes.add_argument(
         "--pod-affinity",
         action="store_true",
-        help="check the local k3s Pod CPU boundary before shadow deployment",
+        help="check the local k3s Pod CPU boundary before deployment",
     )
     parser.add_argument("--runtime-endpoint")
     parser.add_argument("--runtime-namespace")
@@ -422,7 +422,9 @@ def _active_refresh_slot(root: Path):
                 os.close(fd)
         if "pending" not in state:
             slot = state["active"]["slot"]
-            if re.fullmatch(r"seed|[0-9a-f]{16}", slot):
+            if slot in refresh_record.FIRST_SLOTS or re.fullmatch(
+                r"[0-9a-f]{16}", slot
+            ):
                 return slot
     except (KeyError, OSError, RecursionError, TypeError, ValueError):
         return None

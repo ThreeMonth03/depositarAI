@@ -5,7 +5,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { anonymousAccess, privateAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 
 const queryKey = "depositar.verification.query";
 const cooldownKey = "depositar.verification.redirectedAt";
@@ -254,7 +254,7 @@ test("a refused follow-up stays visible until the user chooses to verify and rep
   await search(page, "河川水質");
   await expect(page.locator(".assistant")).toContainText(replyMessage);
   await search(page, "只要 CSV");
-  await expect(page.getByRole("alert")).toContainText(
+  await expect(activeAlert(page)).toContainText(
     "需要重新完成瀏覽器驗證，驗證後會重新開始搜尋。",
   );
   await expect(page.locator(".assistant")).toContainText(replyMessage);
@@ -361,7 +361,7 @@ test("a second challenge offers same-tab verification and the automatic cooldown
   const retry = page.getByRole("button", { name: "重新驗證" });
   await expect(retry).toBeVisible();
   await expect(input(page)).toBeDisabled();
-  await expect(page.getByRole("alert")).toContainText(
+  await expect(activeAlert(page)).toContainText(
     "無法完成瀏覽器驗證。請確認瀏覽器允許 cookie 與 JavaScript，再重新驗證。",
   );
   await expect(page.getByRole("button", { name: /重新確認/ })).toHaveCount(0);
@@ -437,9 +437,7 @@ for (const code of ["challenge_required", "busy"] as const) {
       await expect(
         page.getByRole("button", { name: "重試這次搜尋" }),
       ).toBeVisible();
-      await expect(page.getByRole("alert")).toContainText(
-        "服務正在處理其他搜尋",
-      );
+      await expect(activeAlert(page)).toContainText("服務正在處理其他搜尋");
     }
     expect(visits).toEqual(["/verify"]);
     expect(turns).toBe(1);
@@ -649,7 +647,7 @@ test("retrying a failed verification preserves the edited draft for manual submi
   await page.getByRole("link", { name: "回到搜尋" }).click();
   await expect(input(page)).toBeEnabled();
   await expect(input(page)).toHaveValue(query);
-  await expect(page.getByRole("alert")).toContainText(
+  await expect(activeAlert(page)).toContainText(
     "請確認瀏覽器允許 cookie 與 JavaScript",
   );
   expect(visits).toEqual(["/verify"]);

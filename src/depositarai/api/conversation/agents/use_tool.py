@@ -19,6 +19,7 @@ from depositarai.extension import (
     Tool,
     ToolError,
 )
+from depositarai.http_server.request_audit import log_diagnostic
 
 from .catalog_search import CatalogSearch
 from .load import Extensions
@@ -63,11 +64,12 @@ async def use_tool(
         # The code of an operator can raise anything. The log and the model
         # get no text of it, because it can hold a message or a key.
         error = "the tool failed"
-        LOGGER.warning(
-            "conversation_tool_failed request_id=%s tool=%s kind=%s",
+        log_diagnostic(
+            LOGGER,
+            "conversation_tool_failed",
             turn.request_id,
-            name,
-            type(raised).__name__,
+            tool=name,
+            kind=type(raised).__name__,
         )
         extensions.explain(f"the tool {name} failed", raised)
     spent = (time.monotonic() - started) * 1000

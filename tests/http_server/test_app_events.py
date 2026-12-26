@@ -31,7 +31,7 @@ from depositarai.website_backend.app import create_app
 from depositarai.website_backend.upstream import Upstream
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import KEY, ConversationHTTPFixture
-from tests.support.web_support import ORIGIN, SETTINGS
+from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 QUESTION = "  氣候資料  fixture@example.test  "
 SESSION_ID = "a" * 64
@@ -168,6 +168,11 @@ class BlockedStream(StringIO):
 
 
 class AppEventTests(unittest.TestCase):
+    def test_pasted_address_is_masked(self):
+        address = QUESTION.split()[-1].replace("@", "\u200b@")
+        pasted = "氣候資料 " + address.replace("example", "exam\u00adple")
+        self.assertEqual(redact(pasted), "氣候資料 [EMAIL]")
+
     def test_feedback_only_names_a_previous_choice_on_replacement(self):
         self.assertNotIn("previous_action", EVENT.fields(False))
         changed = replace(EVENT, previous_action="not_helpful")
@@ -253,7 +258,7 @@ class AppEventTests(unittest.TestCase):
             self.assertFalse(event.fields(False)["has_search"])
 
     def test_answers_without_a_search_keep_their_own_scope_outcome(self):
-        for reason in ("catalog_metadata", "agent_answer"):
+        for reason in ("catalog_metadata", "agent_answer", "catalog_count"):
             event = TurnEvent(
                 REQUEST_ID, SESSION_ID, QUESTION, status="ok", reason=reason
             )
@@ -424,7 +429,9 @@ class AppEventTests(unittest.TestCase):
 
     def test_residence_numbers_in_questions_and_filters(self):
         question = "查Q812345678的資料"
-        event = TurnEvent(REQUEST_ID, SESSION_ID, question, private=False)
+        event = TurnEvent(
+            REQUEST_ID, SESSION_ID, question, log_without_question=False
+        )
         event.applied_conditions = Conditions.model_construct(
             publisher=CatalogCondition.model_construct(include=["XB12345678"])
         )
@@ -587,6 +594,12 @@ class FixtureUpstream(Upstream):
         super().__init__(settings)
         self.api = api
 
+    async def _version(self):
+        response = self.api.get(
+            "/v1/version", headers={"Authorization": "Bearer " + KEY}
+        )
+        return response.raise_for_status().json()
+
     async def _post(
         self, path, payload, model, _limit, _deadline, *, admission=None
     ):
@@ -603,6 +616,79 @@ class FixtureUpstream(Upstream):
 
 
 class EventHTTPTests(unittest.TestCase):
+    def test_oversize_before_django(self):
+        import asyncio
+
+        import httpx
+
+        async def post():
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app),
+                base_url="http://testserver",
+            ) as client:
+                return await client.post(
+                    "/api/turn",
+                    headers={"Origin": ORIGIN},
+                    json={"query": "private" * 1000},
+                )
+
+        sink = AppEventSink("bff", keep_raw=True)
+        with patch(
+            "depositarai.website_backend.app.configured_events",
+            return_value=sink,
+        ):
+            app = create_app(SETTINGS, FakeUpstream())
+            reply = asyncio.run(post())
+            self.assertEqual(reply.status_code, 413)
+            _, event = sink.queue.get_nowait()
+            row = event.fields(True)
+            self.assertEqual(row["request_id"], reply.headers["X-Request-ID"])
+            self.assertEqual(row["reason"], "body_limit")
+            self.assertNotIn("private", str(row))
+
+    def test_refusals_have_a_reason_but_no_words_even_with_raw_logging(self):
+        output = StringIO()
+        with (
+            redirect_stdout(output),
+            patch.dict(
+                os.environ,
+                {
+                    "DEPOSITAR_APP_EVENTS": "1",
+                    "DEPOSITAR_APP_EVENTS_RAW_TEXT": "1",
+                },
+            ),
+        ):
+            api = ConversationHTTPFixture(self)
+            settings = replace(SETTINGS, key_file=api.key_file)
+            expected = []
+            with ASGITestClient(create_app(settings, FakeUpstream())) as bff:
+                for client, path, headers in (
+                    (bff, "/api/turn", {"Origin": ORIGIN}),
+                    (api.client, "/v1/turn", api.headers),
+                ):
+                    for query, status, reason in (
+                        ("private\u202e", 422, "query invisible characters"),
+                        ("private" * 3000, 413, "body_limit"),
+                    ):
+                        reply = client.post(
+                            path,
+                            json={"query": query, "version": 0},
+                            headers=headers,
+                        )
+                        self.assertEqual(reply.status_code, status)
+                        expected.append(
+                            (reply.headers["X-Request-ID"], reason)
+                        )
+            api.client.close()
+        self.assertNotIn("private", output.getvalue())
+        self.assertEqual(
+            [(row["request_id"], row["reason"]) for row in records(output)],
+            expected,
+        )
+        self.assertTrue(
+            all(row["event"] == "turn_refused" for row in records(output))
+        )
+
     def exercise(self, enabled):
         output = StringIO()
         with (

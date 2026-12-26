@@ -1,25 +1,32 @@
 """Define, check and run the steps of a message or summary."""
 
-import inspect
 import re
 from abc import ABC, abstractmethod
 from types import UnionType
-from typing import Any, ClassVar, NamedTuple
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, TypeVar
 
 from depositarai.api.shared.model_slots import CHAT_ROLES
 
-from .agents.classes import collect_mistakes, create
-from .context import Request
+from .agents.classes import check_call, collect_mistakes, create
+from .context import Request, TurnContext
 from .wire.agent_settings import SettingsError
 from .wire.turn_replies import TurnResponse
 
+if TYPE_CHECKING:
+    from .overview.ask import Summary
 
-class Piece(ABC):
-    """Take one Input and return an outcome and its declared value.
+_Turn = TypeVar("_Turn", bound="TurnContext | Summary", default=Any)
+_Value = TypeVar("_Value", default=Any)
+_Request = TypeVar("_Request", bound=Request, default=Request)
 
-    Each outcome goes to a later step with exactly that Input, or to end
-    with the reply type of the flow. Instances serve concurrent requests.
-    Keep request data in the context and values, not on self.
+
+class Piece(ABC, Generic[_Turn, _Value]):
+    """Take Input and return an outcome and its Output value.
+
+    At startup the loader calls __init__ once per step without arguments.
+    Read settings beside __file__ there. Concurrent requests share self.
+    Keep request data on turn. Test without models by passing your site
+    folder to tests.support.site_flow.site_engine.
     """
 
     Input: ClassVar[type | UnionType]
@@ -28,26 +35,47 @@ class Piece(ABC):
     possible_models: tuple[str, ...] = ()
 
     @abstractmethod
-    async def run(self, turn: Any, value: Any) -> tuple[str, object]:
+    async def run(self, turn: _Turn, value: _Value) -> tuple[str, object]:
         """Use the turn's services and return an outcome and its value.
 
         This runs in the event loop. Put slow synchronous work in a thread.
         """
 
 
-class PlacedPiece(NamedTuple):
-    piece: Piece
+class MessagePiece(
+    Piece[TurnContext[_Request], _Value], Generic[_Value, _Request]
+):
+    """Handle a message or edit using TurnContext.
+
+    Use turn.locale for the page language, or None for older callers.
+    See turn.answer for a standalone reply and TurnResponse for searches.
+    """
+
+
+class SummaryPiece(Piece["Summary", _Value]):
+    """Handle a summary using Summary. Return SummaryReply at the end."""
+
+
+class PlacedPiece(NamedTuple, Generic[_Turn]):
+    piece: Piece[_Turn]
     targets: dict[str, str]
 
 
 _ROLES = sorted(CHAT_ROLES | {"embedding", "reranker"})
 
 
-def _piece(path: object) -> Piece:
-    if not isinstance(path, str) or not path:
+def _piece(path: object, base: type[Piece[_Turn]]) -> Piece[_Turn]:
+    if not isinstance(path, str) or not all(
+        part.isidentifier() for part in path.split(".")
+    ):
         raise SettingsError("class: use module.Class for a Piece")
     try:
         piece = create(path, Piece)
+        if isinstance(piece, (MessagePiece, SummaryPiece)) and not isinstance(
+            piece, base
+        ):
+            raise SettingsError(f"use {base.__name__} for this list")
+        check_call(path, piece.run, "run", "turn", "value", asynchronous=True)
         _check_piece(piece)
     except SettingsError as error:
         raise SettingsError(f"class: {error}") from None
@@ -61,14 +89,6 @@ def _piece(path: object) -> Piece:
 
 
 def _check_piece(piece: Piece):
-    if not callable(getattr(piece, "run", None)):
-        raise SettingsError("define async run(turn, value)")
-    if not inspect.iscoroutinefunction(piece.run):
-        raise SettingsError("use async def run(self, turn, value)")
-    try:
-        inspect.signature(piece.run).bind(None, None)
-    except (TypeError, ValueError):
-        raise SettingsError("run must take (turn, value)") from None
     _check_types(piece)
     if hasattr(piece, "models") or hasattr(piece, "possible_model"):
         raise SettingsError("use possible_models")
@@ -95,7 +115,9 @@ def _check_types(piece: Piece):
             raise SettingsError("Output values must be types")
 
 
-def _row(row: object, steps: dict[str, PlacedPiece]) -> None:
+def _row(
+    row: object, steps: dict[str, PlacedPiece[_Turn]], base: type[Piece[_Turn]]
+) -> None:
     if not isinstance(row, dict):
         raise SettingsError("each step needs id, class and next")
     name = row.get("id")
@@ -108,7 +130,7 @@ def _row(row: object, steps: dict[str, PlacedPiece]) -> None:
         raise SettingsError("id: choose a unique name other than end")
     if row.keys() - {"id", "class", "next"}:
         raise SettingsError("use only id, class and next")
-    piece = _piece(row.get("class"))
+    piece = _piece(row.get("class"), base)
     targets = row.get("next")
     if not isinstance(targets, dict) or targets.keys() != piece.Output.keys():
         raise SettingsError(f"next: use exactly {list(piece.Output)}")
@@ -116,15 +138,18 @@ def _row(row: object, steps: dict[str, PlacedPiece]) -> None:
 
 
 def prepare(
-    rows: Any, start: type | UnionType = Request, finish: type = TurnResponse
-) -> dict[str, PlacedPiece]:
+    rows: Any,
+    base: type[Piece[_Turn]],
+    start: type | UnionType = Request,
+    finish: type = TurnResponse,
+) -> dict[str, PlacedPiece[_Turn]]:
     if not isinstance(rows, list) or not rows:
         raise SettingsError("give a nonempty list of steps")
-    steps: dict[str, PlacedPiece] = {}
+    steps: dict[str, PlacedPiece[_Turn]] = {}
     mistakes: list[str] = []
     for index, row in enumerate(rows, 1):
         with collect_mistakes(f"row {index}", mistakes):
-            _row(row, steps)
+            _row(row, steps, base)
     if mistakes:
         raise SettingsError(*mistakes)
     first = next(iter(steps))
@@ -132,10 +157,29 @@ def prepare(
         expected = start.__name__ if isinstance(start, type) else "Request"
         raise SettingsError(f"row 1: class: start with Input = {expected}")
     _check(steps, first, finish)
+    if base is MessagePiece:
+        _check_fallback(steps)
     return steps
 
 
-def _check(steps: dict[str, PlacedPiece], first: str, finish: type):
+def _check_fallback(steps: dict[str, PlacedPiece]):
+    # Steps import this module to declare their inputs and outputs.
+    from .message import Judged
+    from .planning import NoPlan
+
+    if not any(
+        Judged in step.piece.Output.values() for step in steps.values()
+    ):
+        return
+    entries = sum(step.piece.Input is NoPlan for step in steps.values())
+    if entries != 1:
+        raise SettingsError(
+            "For a full queue, a flow returning Judged needs exactly "
+            "one step with Input = NoPlan."
+        )
+
+
+def _check(steps: dict[str, PlacedPiece[_Turn]], first: str, finish: type):
     reached = {first}
     later = {name: f"row {n}" for n, name in enumerate(steps, 1)}
     for index, (name, (piece, targets)) in enumerate(steps.items(), 1):
@@ -146,7 +190,7 @@ def _check(steps: dict[str, PlacedPiece], first: str, finish: type):
         for port, target in targets.items():
             given = piece.Output[port]
             allowed = {
-                key: row
+                key: f"{key} ({row})"
                 for key, row in later.items()
                 if steps[key].piece.Input is given
             }
@@ -162,11 +206,24 @@ def _check(steps: dict[str, PlacedPiece], first: str, finish: type):
 
 
 async def run(
-    steps: dict[str, PlacedPiece],
-    turn: Any,
+    steps: dict[str, PlacedPiece[_Turn]],
+    turn: _Turn,
+    *,
+    until: type | None = None,
+    start: object | None = None,
 ) -> object:
+    """Run the configured steps, optionally stopping at a typed boundary."""
     name = next(iter(steps))
     value: object = turn.request
+    if start is not None:
+        entries = [
+            key
+            for key, step in steps.items()
+            if step.piece.Input is type(start)
+        ]
+        if len(entries) != 1:
+            raise ValueError("expected one entry for the fallback")
+        name, value = entries[0], start
     while name != "end":
         turn.step = name
         piece, targets = steps[name]
@@ -182,5 +239,7 @@ async def run(
         if type(value) is not expected:
             turn.failure = f"{port} requires {expected.__name__}"
             raise TypeError(turn.failure)
+        if expected is until:
+            return value
         name = targets[port]
     return value

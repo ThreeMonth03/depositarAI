@@ -83,10 +83,12 @@ from depositarai.website_backend.origin import (
 )
 from depositarai.website_backend.public_models import PublicConditionEditor
 from depositarai.website_backend.public_reply import (
+    browser_turn,
     data_version,
     filter_headers,
 )
 from depositarai.website_backend.sessions import (
+    SavedReply,
     Session,
     SessionError,
     Sessions,
@@ -465,6 +467,52 @@ class PublicReplyTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_a_step_notice_reaches_the_transcript(self):
+        reply = TurnResponse(
+            status="ok",
+            state=SearchState(topic="氣候"),
+            message="",
+            followup_notice="A",
+            notices=["B"],
+            revision="b" * 40,
+            plan=TurnPlan(
+                action="new_search",
+                topic="氣候",
+                time_op="keep",
+                time=None,
+                formats="keep",
+            ),
+            search=plain_search(),
+        )
+        shown = browser_turn(
+            {
+                "version": 1,
+                "context_used": {
+                    "reference_date": "2026-10-28",
+                    "timezone": "Asia/Taipei",
+                },
+                "result": reply.model_dump(exclude=TRACE_ONLY),
+            },
+            Path("missing"),
+        )
+        self.assertEqual({"text": "A"}, shown["result"]["followup_notice"])
+        self.assertEqual([{"text": "B"}], shown["result"]["notices"])
+
+    def test_turn_locale_reaches_the_search_api(self):
+        session = Session(expires=100, state=SearchState(topic="氣候"))
+        store = Sessions()
+        for body, locale in [
+            ({"query": "climate"}, "en"),
+            ({"edit": {"op": "repeat"}}, "zh-TW"),
+        ]:
+            payload = user_turn({"version": 0, "locale": locale, **body})
+            turn = upstream_turn(payload, session, store, None)
+            data = turn.model_dump()
+            self.assertEqual(locale, data["locale"])
+            self.assertEqual(locale, type(turn).model_validate(data).locale)
+        with self.assertRaises(ValueError):
+            user_turn({"version": 0, "locale": "fr", "query": "climate"})
+
     def test_place_edit_only_accepts_the_offered_name_and_code(self):
         store = Sessions()
         session = Session(
@@ -3034,6 +3082,43 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_count_recovery_checks_both_sides_of_the_turn(self):
+        initial = ("b" * 64, "c" * 64)
+        changed = (initial[0], "d" * 64)
+        result = TurnResponse(
+            status="ok",
+            reason="catalog_count",
+            message="1 dataset matches: format CSV.",
+            state=SearchState(),
+            revision="b" * 40,
+        )
+        for after in (initial, changed, None):
+            token = self.store.create()
+            attempt = {"X-Search-Turn": "0:" + "a" * 32}
+            snapshots = iter([initial, after, initial])
+
+            async def snapshot():
+                return next(snapshots)
+
+            self.upstream.catalog_snapshot = snapshot
+            with patch.object(self.upstream, "turn", return_value=result):
+                saved = await self.turn(token, **attempt)
+            self.assertEqual(200, saved.status_code, saved.text)
+            recovered = await self.client.get(
+                "/api/session",
+                headers={
+                    "Origin": ORIGIN,
+                    "Authorization": "Bearer " + token,
+                    **attempt,
+                },
+            )
+            self.assertEqual(
+                saved.json()
+                if after == initial
+                else {"status": "committed", "version": 1},
+                recovered.json(),
+            )
+
     async def test_admission_key_is_derived_by_the_website_per_session(self):
         first, second = self.store.create(), self.store.create()
         forged = {
@@ -3152,6 +3237,14 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.store.cache_key(session_a), self.store.cache_key(session_b)
         )
 
+    async def test_charged_busy_reaches_the_browser(self):
+        token = self.store.create()
+        self.upstream.error = UpstreamError(429, 7, charged=True)
+        response = await self.turn(token)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["x-depositar-turn-charged"], "1")
+        self.assertNotIn("x-depositar-quota-refund", response.headers)
+
     async def test_api_busy_reaches_the_browser_with_its_hint(self):
         token = self.store.create()
         self.upstream.error = UpstreamError(429, 7)
@@ -3162,6 +3255,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.json()["error"]["code"], "busy")
         self.assertEqual(response.headers["retry-after"], "7")
+        self.assertNotIn("x-depositar-turn-charged", response.headers)
         self.assertNotIn("x-depositar-quota-refund", response.headers)
         session = self.store.get(token)
         self.assertEqual(
@@ -3720,6 +3814,52 @@ class FixtureImportTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_count_recovery_requires_the_original_catalog_and_withdrawals(
+        self,
+    ):
+        from depositarai.website_backend.session_status import _can_replay
+
+        current = ["b" * 64, "c" * 64]
+
+        def handle(request: httpx.Request):
+            self.assertEqual(request.method, "GET")
+            self.assertEqual(request.url.path, "/v1/version")
+            return httpx.Response(
+                200,
+                json={
+                    "catalog_manifest_sha256": current[0],
+                    "eligibility": {"sha256": current[1]},
+                },
+            )
+
+        upstream = Upstream(SETTINGS)
+        saved = SavedReply(
+            revision="b" * 40,
+            result={"catalog_count": True},
+            context_used={},
+        )
+        factory = httpx.AsyncClient
+        with (
+            patch(
+                "depositarai.website_backend.upstream.read_secret",
+                return_value="1" * 64,
+            ),
+            patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                side_effect=lambda **kwargs: factory(
+                    transport=httpx.MockTransport(handle), **kwargs
+                ),
+            ),
+        ):
+            self.assertFalse(asyncio.run(_can_replay(saved, upstream)))
+            saved.count_snapshot = tuple(current)
+            self.assertTrue(asyncio.run(_can_replay(saved, upstream)))
+            for index in (0, 1):
+                original = current[index]
+                current[index] = "d" * 64
+                self.assertFalse(asyncio.run(_can_replay(saved, upstream)))
+                current[index] = original
+
     def search_response(self):
         engine = ConversationEngine(
             Settings(
@@ -3734,7 +3874,9 @@ class TransportTests(unittest.TestCase):
         self.assertTrue(response.search.cards)
         return response.model_dump()
 
-    def invoke(self, handler: Callable[[httpx.Request], httpx.Response]):
+    def invoke(
+        self, handler: Callable[[httpx.Request], httpx.Response], payload=None
+    ):
         factory = httpx.AsyncClient
         with (
             patch(
@@ -3748,7 +3890,9 @@ class TransportTests(unittest.TestCase):
                 ),
             ) as constructor,
         ):
-            value = asyncio.run(Upstream(SETTINGS).turn({"query": "氣候"}))
+            value = asyncio.run(
+                Upstream(SETTINGS).turn(payload or {"query": "氣候"})
+            )
             self.assertFalse(constructor.call_args.kwargs["trust_env"])
             self.assertFalse(constructor.call_args.kwargs["follow_redirects"])
             context = constructor.call_args.kwargs["verify"]
@@ -3762,6 +3906,49 @@ class TransportTests(unittest.TestCase):
                 ),
             )
             return value
+
+    def test_an_older_api_gets_only_fields_that_it_knows(self):
+        from tests.api.conversation.test_catalog_counts import in_memory
+
+        with patch("asyncio.to_thread", in_memory):
+            response = self.search_response()
+        saved = {"query": "氣候", "search_words": "rain"}
+        for version in (35, 36, 37):
+            for payload in (
+                {"query": "氣候", "locale": "en"},
+                {"query": "那雨量呢", "previous_search": saved},
+                {
+                    "edit": {"op": "repeat"},
+                    "state": {"topic": "氣候"},
+                    "locale": "zh-TW",
+                    "retrieval_text": saved,
+                },
+            ):
+                with self.subTest(version=version, payload=payload):
+                    sent = []
+
+                    def handler(request: httpx.Request):
+                        if request.url.path == "/v1/version":
+                            return httpx.Response(
+                                200,
+                                json={
+                                    "conversation_contract_version": version
+                                },
+                            )
+                        sent.append(json.loads(request.content))
+                        return httpx.Response(200, json=response)
+
+                    self.invoke(handler, payload)
+                    self.assertEqual(len(sent), 1)
+                    if version >= 37:
+                        self.assertEqual(sent[0], payload)
+                    else:
+                        self.assertNotIn("locale", sent[0])
+                        self.assertNotIn("search_words", str(sent[0]))
+                        self.assertEqual(
+                            payload.keys() - sent[0].keys(),
+                            payload.keys() & {"locale"},
+                        )
 
     def test_fixed_endpoint_credential_and_schema(self):
         def handler(request: httpx.Request):

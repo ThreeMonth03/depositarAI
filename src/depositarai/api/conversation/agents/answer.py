@@ -14,6 +14,7 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.extension import MAX_REPLY_CHARS, Agent, Step, Text, Turn
+from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import compact_json
 
 from .ask import CHOOSE, STEP, choice_request, step_request, visitor_time
@@ -68,11 +69,12 @@ async def answer(
         async with asyncio.timeout(min(AGENT_S, left)):
             return await _run_agent(turn, extensions, name)
     except (BackendFailure, Busy, NoAnswerError, TimeoutError) as error:
-        LOGGER.warning(
-            "conversation_agent_failed request_id=%s agent=%s kind=%s",
+        log_diagnostic(
+            LOGGER,
+            "conversation_agent_failed",
             turn.request_id,
-            name,
-            type(error).__name__,
+            agent=name,
+            kind=type(error).__name__,
         )
         extensions.explain(f"the agent {name}", error)
         return None

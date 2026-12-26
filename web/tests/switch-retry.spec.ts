@@ -7,7 +7,7 @@ import {
   isVerificationRequired,
 } from "../src/api/errors";
 import { manualRetryUntil, sendTurn } from "../src/api/turn";
-import { anonymousAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 
 test("maintenance honors the full manual retry deadline", () => {
@@ -91,7 +91,7 @@ for (const outage of [
     await submit(page);
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 12_000 });
     await searchEnded(page);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     await expect(page.locator(".message.user")).toHaveCount(1);
     expect(posts[0].identity.attempt).toMatch(/^0:[a-f0-9]{32}$/);
     for (const post of posts) expect(post).toEqual(posts[0]);
@@ -154,8 +154,8 @@ test("repeated gateway failures back off with jitter and stop within the recover
   await expect(page.locator(".turn-announcement")).toContainText(
     "正在重新連線",
   );
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("這次搜尋沒有完成", {
+  await expect(activeAlert(page)).toHaveCount(0);
+  await expect(activeAlert(page)).toContainText("這次搜尋沒有完成", {
     timeout: 12_000,
   });
 
@@ -211,7 +211,7 @@ for (const reply of ["delivered", "lost again"] as const) {
         "正在處理你的搜尋",
       );
       await new Promise((resolve) => setTimeout(resolve, 10_200));
-      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(activeAlert(page)).toHaveCount(0);
       expect(lookups).toEqual([posts[0]]);
     } finally {
       release();
@@ -296,7 +296,7 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
     );
     await expect(input(page)).toBeEditable();
     await expect(page.locator(".composer button")).toBeDisabled();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
   } finally {
     release();
   }
@@ -318,7 +318,7 @@ test("a rejected protected attempt does not fall back to an unprotected POST", a
     });
   });
   await submit(page);
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(activeAlert(page)).toBeVisible();
   expect(attempts).toEqual([expect.stringMatching(/^v2:/)]);
 });
 
@@ -410,12 +410,9 @@ test("a confirmed upstream failure preserves the current search and manual retry
   await input(page).fill("限 2024 年");
   gate.resolve();
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
-  await expect(page.getByRole("alert")).toContainText(
-    "畫面上仍是先前的結果。",
-    {
-      timeout: 12_000,
-    },
-  );
+  await expect(activeAlert(page)).toContainText("畫面上仍是先前的結果。", {
+    timeout: 12_000,
+  });
   await expect(retry).toBeVisible();
   await searchEnded(page);
   await expect(page.locator(".results")).toHaveCount(1);
@@ -505,12 +502,9 @@ test("a stalled first lookup times out without authorizing another POST", async 
     await expect(page.locator(".turn-announcement")).toContainText(
       "正在重新連線",
     );
-    await expect(page.getByRole("alert")).toContainText(
-      "無法確認這次搜尋是否完成",
-      {
-        timeout: 12_000,
-      },
-    );
+    await expect(activeAlert(page)).toContainText("無法確認這次搜尋是否完成", {
+      timeout: 12_000,
+    });
   } finally {
     resume();
   }
@@ -547,7 +541,7 @@ for (const code of [
       });
     });
     await submit(page);
-    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(activeAlert(page)).toBeVisible();
     await expect(page.getByRole("status")).toHaveCount(0);
     expect(exchanges).toEqual(["POST"]);
   });
@@ -586,6 +580,32 @@ async function loseReply(route: Route) {
 }
 
 const attemptOf = (exchange: string) => exchange.split(" ")[1];
+
+test("a failed lookup keeps the original gateway reference", async () => {
+  const original = globalThis.fetch;
+  const id = "0123456789abcdef".repeat(2);
+  globalThis.fetch = async (_url, options) =>
+    options?.method === "POST"
+      ? new Response(null, { status: 504, headers: { "X-Request-ID": id } })
+      : Response.json({ status: "failed" });
+  try {
+    const result = await sendTurn(
+      {
+        query: "climate",
+        version: 0,
+        timezone: "UTC",
+        top_k: 10,
+        attempt: "a".repeat(32),
+      },
+      "session",
+      () => true,
+      () => {},
+    );
+    expect(result).toMatchObject({ uncommitted: true, requestId: id });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("a guest looks up a lost reply without resending", async () => {
   const original = globalThis.fetch;
@@ -728,7 +748,7 @@ for (const failure of ["connection", "entry"] as const)
     });
     await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
     await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(activeAlert(page)).toHaveCount(0);
     await searchEnded(page);
     await expect(input(page)).toHaveValue("");
     const attempt = attemptOf(exchanges[0]);
@@ -768,7 +788,7 @@ test("a guest who stays away gets the question back in a new search", async ({
   });
   await expect(page.locator(".turn-announcement")).toContainText("連線中斷");
   for (let minute = 0; minute < 11; minute++) await page.clock.runFor(60_000);
-  await expect(page.getByRole("alert")).toContainText("連線中斷");
+  await expect(activeAlert(page)).toContainText("連線中斷");
   await expect(input(page)).toBeDisabled();
   await expect(input(page)).toHaveValue("氣候資料");
   await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
@@ -798,7 +818,7 @@ test("a guest sends a search that never arrived again by hand", async ({
       isLost ? route.abort("connectionreset") : route.continue(),
     lookup: (route) => route.continue(),
   });
-  await expect(page.getByRole("alert")).toContainText("這次搜尋沒有完成");
+  await expect(activeAlert(page)).toContainText("這次搜尋沒有完成");
   await expect(input(page)).toHaveValue("氣候資料");
   expect(exchanges).toHaveLength(2);
   isLost = false;
@@ -818,7 +838,7 @@ test("a guest whose search has ended keeps the question", async ({ page }) => {
       }),
     lookup: (route) => route.continue(),
   });
-  await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+  await expect(activeAlert(page)).toContainText("請開始新搜尋");
   await expect(input(page)).toBeDisabled();
   await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
   await expect(input(page)).toBeEnabled();

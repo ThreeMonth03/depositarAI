@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import eligibility
-from depositarai.api.shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
+from depositarai.api.shared.admission import (
+    PLAIN_SEARCH_CAPACITY,
+    SEARCH_CAPACITY,
+)
 from depositarai.api.shared.backend_contract import current_deadline
 from depositarai.api.shared.catalog import (
     card_citation,
@@ -47,7 +50,11 @@ from depositarai.catalog.query import (
 from depositarai.catalog.resources import validate_resource_context
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.conditions import index_fields as filters
-from depositarai.conditions.predicates import choice_state, combine, project
+from depositarai.conditions.predicates import (
+    choice_state,
+    combine,
+    project,
+)
 from depositarai.conditions.query import (
     ADDED_FORMATS,
     classify_parts,
@@ -68,6 +75,7 @@ from depositarai.transport.http import (
 from .metadata import (
     add_row_descriptions,
     card_coverage,
+    card_file_years,
     card_licence,
     card_presentation,
 )
@@ -88,7 +96,7 @@ from .results import (
 _AREA_RECALL_WAIT_S = 0.25
 # Pair each admitted search's recall with an in-area request on a bounded pool.
 _area_recall_workers = ThreadPoolExecutor(
-    max_workers=PLAIN_SEARCH_SLOTS + SEARCH_SLOTS,
+    max_workers=PLAIN_SEARCH_CAPACITY + SEARCH_CAPACITY,
     thread_name_prefix="area-recall",
 )
 
@@ -675,10 +683,12 @@ def _result_rows(
     documents: Mapping[str, Mapping[str, Any]],
     conditions: Mapping[str, Mapping[str, Any]],
     topic: str,
-    wanted_formats: set[str],
+    checked: Mapping[str, Any],
 ):
     if not fused:
         return
+    interval = checked.get("time")
+    wanted_formats = set(checked.get("formats", (None, (), ()))[1])
     display_metadata = catalog_display_metadata(
         settings.bundle_path, settings.manifest_sha256
     )
@@ -686,8 +696,10 @@ def _result_rows(
         document = documents[hit.id]
         row = {k: mutable_json(document[k]) for k in METADATA_FIELDS}
         metadata = conditions[hit.id]
-        coverage = card_coverage(metadata)
+        projected = project(metadata)
+        coverage = card_coverage(metadata, projected=projected)
         contexts = mutable_json(document["resource_context"])
+        years = card_file_years(projected, interval)
         if display := display_metadata.get(hit.id):
             add_row_descriptions(contexts, display["resources"])
             if presentation := card_presentation(
@@ -695,12 +707,15 @@ def _result_rows(
                 display,
                 coverage,
                 topic=topic,
+                requested_years=years,
                 wanted_formats=wanted_formats,
                 evidence=metadata.get("resource_evidence", ()),
             ):
                 row["presentation"] = presentation
             if citation := card_citation(settings, hit.id, display):
                 row["citation"] = citation
+        elif years:
+            row["presentation"] = {"filename_years": years}
         if inferred := metadata.get("inferred_language"):
             row["inferred_language"] = inferred
         row.update(
@@ -780,7 +795,7 @@ def retrieve(payload: Mapping[str, Any], settings: Settings):
                 client.by_id,
                 bundle.condition_metadata,
                 query,
-                set(include),
+                checked,
             )
         ),
     }

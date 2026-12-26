@@ -1029,6 +1029,11 @@
         },
         "citation": {
           "$ref": "#/$defs/PublicCitation"
+        },
+        "snippet_truncated": {
+          "const": true,
+          "title": "Snippet Truncated",
+          "type": "boolean"
         }
       },
       "required": [
@@ -2407,6 +2412,10 @@
         "condition_counts": {
           "$ref": "#/$defs/PublicConditionCounts"
         },
+        "more_relevant": {
+          "title": "More Relevant",
+          "type": "boolean"
+        },
         "relevant_count": {
           "anyOf": [
             {
@@ -3013,6 +3022,11 @@
             }
           ],
           "title": "Message"
+        },
+        "catalog_count": {
+          "const": true,
+          "title": "Catalog Count",
+          "type": "boolean"
         },
         "state": {
           "$ref": "#/$defs/PublicState"

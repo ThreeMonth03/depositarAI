@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useId, useRef, useState } from "react";
+import { Component, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type {
@@ -26,9 +26,14 @@ import {
   serializeResultExport,
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
-import type { ResultSections, ResultView } from "./search/summary";
+import {
+  missingDatasetLink,
+  type ResultSections,
+  type ResultView,
+} from "./search/summary";
 import { mapCounts } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
+import { restoreCard, visibleCard } from "./search-position";
 import { topicMatcher } from "./topic-match";
 
 function MoreResults({
@@ -223,6 +228,7 @@ function ResultList({
   applied,
   report,
   anchor,
+  summaryLink,
   canCompare,
   moreOpen,
   setMoreOpen,
@@ -235,6 +241,7 @@ function ResultList({
   applied: AppliedConditions;
   report?: ReportInteraction;
   anchor?: string;
+  summaryLink: ResultView["summaryLink"];
   canCompare?: boolean;
   moreOpen: boolean;
   setMoreOpen: (open: boolean) => void;
@@ -267,6 +274,9 @@ function ResultList({
       matchTopic={matchTopic}
       report={report}
       rank={index + 1}
+      summaryHref={
+        summaryLink?.ranks.has(index + 1) ? summaryLink.href : undefined
+      }
       id={anchor && cardAnchor(anchor, index + 1)}
       applied={applied}
       weak={relevant !== null && index >= relevant}
@@ -301,8 +311,7 @@ function ResultList({
         ),
       );
     });
-  const { primary, weaker, pending, noLocation } = sections;
-  const moreCount = pending.length + noLocation.length + weaker.length;
+  const { primary, weaker, pending, noLocation, moreCount } = sections;
   return (
     <>
       {renderSection(primary, "h3")}
@@ -347,6 +356,32 @@ function ResultList({
       )}
     </>
   );
+}
+
+type SummarySpace = { overview?: OverviewView; children: ReactNode };
+
+// Read the card before React removes the reserved space. A layout effect
+// would already see the shorter panel, even without browser scroll anchoring.
+class KeepCardInPlace extends Component<SummarySpace> {
+  getSnapshotBeforeUpdate(previous: SummarySpace) {
+    const { overview } = this.props;
+    if (!previous.overview || previous.overview === overview) return null;
+    if (!overview || (overview.state === "failed" && !overview.retry))
+      return visibleCard() ?? null;
+    return null;
+  }
+
+  componentDidUpdate(
+    _previous: SummarySpace,
+    _state: unknown,
+    position: ReturnType<typeof visibleCard> | null,
+  ) {
+    if (position) restoreCard(position);
+  }
+
+  render() {
+    return this.props.children;
+  }
 }
 
 function ResultHeader({
@@ -551,11 +586,22 @@ function ResultFilters({
 }
 
 function ResultFeedback({ overview }: { overview?: OverviewView }) {
-  if (overview?.state === "ready" || overview?.state === "loading") return null;
+  if (overview && overview.state !== "failed") return null;
   return <AnswerFeedback />;
 }
 
+function MissingDataset(props: { search: Search; email?: string }) {
+  const m = useMessages();
+  const link = missingDatasetLink(props.search, props.email);
+  return link ? (
+    <p className="result-context">
+      <a href={link}>{m.missingDataset}</a>
+    </p>
+  ) : null;
+}
+
 export function Results({
+  operatorEmail,
   report,
   exportSnapshot,
   canExportSnapshot,
@@ -568,6 +614,7 @@ export function Results({
   onRelax,
   disabled,
 }: {
+  operatorEmail?: string;
   report?: ReportInteraction;
   exportSnapshot?: ResultExportSnapshot | null;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
@@ -615,19 +662,21 @@ export function Results({
   );
   return (
     <div className="results" ref={panel}>
-      <ResultHeader
-        cards={cards}
-        anchor={anchor}
-        overview={overview}
-        onRetryOverview={onRetryOverview}
-        view={view}
-        primary={primary.length}
-        countLabel={countLabel}
-        duration={result.timing_ms.total}
-        topic={filters.showTopic ? topic : null}
-        exportSnapshot={exportSnapshot}
-        canExportSnapshot={canExportSnapshot}
-      />
+      <KeepCardInPlace overview={overview}>
+        <ResultHeader
+          cards={cards}
+          anchor={anchor}
+          overview={overview}
+          onRetryOverview={onRetryOverview}
+          view={view}
+          primary={primary.length}
+          countLabel={countLabel}
+          duration={result.timing_ms.total}
+          topic={filters.showTopic ? topic : null}
+          exportSnapshot={exportSnapshot}
+          canExportSnapshot={canExportSnapshot}
+        />
+      </KeepCardInPlace>
       <ResultNotices
         editor={conditionEditor}
         result={result}
@@ -653,6 +702,7 @@ export function Results({
         applied={result.search.applied_conditions}
         report={report}
         anchor={anchor}
+        summaryLink={view.summaryLink}
         canCompare={view.current}
         moreOpen={moreOpen}
         setMoreOpen={setMoreOpen}
@@ -666,6 +716,7 @@ export function Results({
           conditionEditor={conditionEditor}
         />
       </ResultList>
+      <MissingDataset search={result.search} email={operatorEmail} />
     </div>
   );
 }

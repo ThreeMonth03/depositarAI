@@ -39,11 +39,23 @@ class WebSettings:
     native_public_origin: str | None = None
     notice_root: Path = MOUNT
     projected_notice_root: Path | None = None
+    summary_mode_file: Path | None = None
     operator: Operator | None = None
     records: RecordSettings = field(default_factory=RecordSettings)
     services: dict[str, dict[str, str | None]] = field(default_factory=dict)
     extensions: ExtensionSettings = field(default_factory=ExtensionSettings)
     features: dict[str, dict[str, bool]] = field(default_factory=dict)
+
+    def summary_on_request(self):
+        """Read the live switch for each turn and each summary request."""
+        if self.summary_mode_file is None:
+            return False
+        try:
+            return self.summary_mode_file.read_bytes() != b"automatic"
+        except FileNotFoundError:
+            return False  # Older ConfigMaps have no summary key.
+        except OSError:
+            return True
 
     @property
     def data_users(self):
@@ -101,6 +113,7 @@ class WebSettings:
         upstream_ca_file = os.environ.get("WEB_UPSTREAM_CA_FILE")
         session_password = os.environ.get("WEB_SESSION_REDIS_PASSWORD_FILE")
         projected_notice_root = os.environ.get("WEB_PROJECTED_NOTICE_ROOT")
+        summary_mode = os.environ.get("WEB_SUMMARY_MODE_FILE")
         return cls(
             os.environ.get("WEB_ORIGIN", ""),
             os.environ.get("WEB_UPSTREAM", ""),
@@ -128,6 +141,7 @@ class WebSettings:
             projected_notice_root=(
                 Path(projected_notice_root) if projected_notice_root else None
             ),
+            summary_mode_file=Path(summary_mode) if summary_mode else None,
             operator=read_operator(os.environ),
             records=RecordSettings.from_environment(os.environ),
             services=read_services(os.environ),

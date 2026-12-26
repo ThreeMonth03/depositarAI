@@ -174,7 +174,11 @@ test("the help page leads to the catalog file and to its instructions", async ({
   const links = page
     .locator('section[aria-labelledby="catalog"]')
     .getByRole("link");
-  await expect(links).toHaveCount(2);
+  await expect(links).toHaveCount(3);
+  await expect(links.nth(1)).toHaveAttribute(
+    "href",
+    "/skills/ckan-catalog/catalog.py",
+  );
   await expect(links.first()).toHaveAttribute("href", "/catalog.sqlite.gz");
   await expect(links.last()).toHaveAttribute(
     "href",
@@ -185,6 +189,17 @@ test("the help page leads to the catalog file and to its instructions", async ({
     fullPage: true,
   });
 });
+
+for (const [lang, button] of [
+  ["en", "Generate AI summary"],
+  ["zh-TW", "產生 AI 摘要"],
+]) {
+  test(`help names the manual summary button in ${lang}`, async ({ page }) => {
+    await page.goto(`/help?lang=${lang}`);
+    await expect(page.locator("h2#summary")).toBeVisible();
+    await expect(page.getByText(button, { exact: false })).toBeVisible();
+  });
+}
 
 test("help leaves out the summary and the file of a site without them", async ({
   page,

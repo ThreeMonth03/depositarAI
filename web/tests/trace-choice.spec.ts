@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { anonymousAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess } from "./access-fixture";
 import { searchEnded } from "./ask";
 import { results } from "./english-fixture";
 import { observeLateReply } from "./late-reply";
@@ -145,7 +145,7 @@ for (const code of ["session_store_unavailable", "a_later_code"]) {
     await openTrace(page);
     await choice(page).check();
     await submit(page);
-    await expect(page.getByRole("alert")).toContainText("這次無法提供紀錄");
+    await expect(activeAlert(page)).toContainText("這次無法提供紀錄");
     await expect(page.getByRole("button", { name: "＋ 新搜尋" })).toBeEnabled();
     await openTrace(page);
     await expect(choice(page)).not.toBeChecked();
@@ -673,7 +673,7 @@ test("upstream errors preserve capture degradation and require manual retry", as
   await traceDisclosure(page).click();
   await submit(page, "改 2023");
   // The reply before had no results, so the page can't point to any.
-  await expect(page.getByRole("alert")).toContainText("條件未修改");
+  await expect(activeAlert(page)).toContainText("條件未修改");
   await openTrace(page);
   await expect(page.locator(".trace-state")).toContainText("有些紀錄沒能保存");
   expect(api.turns).toEqual([

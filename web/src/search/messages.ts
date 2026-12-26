@@ -9,7 +9,8 @@ import type { LocalizedText } from "../locale";
 import type { ResultExportSnapshot } from "./export";
 
 export type OverviewView =
-  | { state: "loading"; retry?: boolean }
+  | { state: "offered" }
+  | { state: "loading"; manual?: "offer" | "retry" }
   | { state: "ready"; sentences: OverviewSentence[] }
   | {
       state: "failed";
@@ -26,7 +27,7 @@ export type SearchMessage = {
   result?: TurnResult;
   searchVersion?: number;
   savedSearch?: PublicSavedSearch;
-  expandedResults?: boolean;
+  expandedResults?: "added" | "updated";
   requestedTopK?: number;
   conditionEditor?: ConditionEditor | null;
   removedBox?: string;
@@ -34,4 +35,5 @@ export type SearchMessage = {
   overview?: OverviewView;
   reportInteraction?: ReportInteraction;
   stopped?: boolean;
+  superseded?: { overview?: OverviewView };
 };

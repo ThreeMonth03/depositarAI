@@ -43,7 +43,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from depositarai.api.shared.admission import FairQueue, Slots
+from depositarai.api.shared.admission import ConcurrencyLimit, FairQueue
 from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
@@ -120,6 +120,7 @@ def full_search_reply():
         notes=[{"condition": "file_access", "value": "available"}],
         language=["eng"],
         inferred_language="eng",
+        snippet_truncated=True,
         citation={"author": "Example", "version": "2", "doi": "10.1234/test"},
         matched_resources=[
             {
@@ -166,6 +167,7 @@ def full_search_reply():
                 "filter_suggestions": [
                     {"group": "formats_include", "count": 6}
                 ],
+                "more_relevant": True,
                 "candidate_count": 1,
             },
         }
@@ -221,9 +223,9 @@ class SessionSchemaTests(unittest.TestCase):
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
             (
-                36,
-                "52e6183e97a2a2b2afb5888dfa65df55"
-                "f09eda785939348526238235382adea3",
+                37,
+                "3fc9e68b00f61e2dc934909e2456fc63"
+                "409eb92efc25186521daa5e21d3b769a",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -231,6 +233,42 @@ class SessionSchemaTests(unittest.TestCase):
             "that goes or changes its meaning stays for one more release, "
             "because open pages still read it.",
         )
+
+    def test_turn_fields_match_the_two_previous_contracts(self):
+        for version in ("35", "36"):
+            headers = {TURN_CONTRACT_HEADER: version}
+            reply = full_search_reply()
+            data = reply.model_dump()
+            data["retrieval_text"]["search_words"] = "rain"
+            result = _turn_response_data(reply, data, headers)
+            search = result["search"]
+            self.assertNotIn("search_words", result["retrieval_text"])
+            self.assertNotIn("more_relevant", search)
+            self.assertNotIn("snippet_truncated", search["cards"][0])
+            # The first website with contract 35 knew none of these fields.
+            card = search["cards"][0]
+            for field, fields in (
+                ("citation", card),
+                ("filter_suggestions", search),
+                ("csv_layout", card["resource_context"][0]),
+            ):
+                self.assertEqual(field in fields, version == "36", field)
+            for status, reason in (
+                ("ok", "catalog_metadata"),
+                ("clarification_required", "missing_topic"),
+            ):
+                count = TurnResponse(
+                    status=status,
+                    reason="catalog_count",
+                    message="Text",
+                    state=SearchState(),
+                    revision="b" * 40,
+                )
+                adapted = _turn_response_data(
+                    count, count.model_dump(), headers
+                )
+                self.assertEqual(adapted["reason"], reason)
+                self.assertEqual(adapted["message"], count.message)
 
     def test_suggestions_cross_only_the_new_contract(self):
         group = {"formats": {"include": ["CSV"]}}
@@ -328,7 +366,9 @@ class SessionSchemaTests(unittest.TestCase):
                     0,
                     owner="a" * 64,
                     state=state,
-                    retrieval_text=RetrievalText(query="河川水質"),
+                    retrieval_text=RetrievalText(
+                        query="河川水質", search_words="溪流"
+                    ),
                     version=3,
                     has_previous_results=True,
                     previous_dataset_ids=(first, second),
@@ -450,7 +490,7 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
         self.trace_sink = mock.Mock()
         self.trace = SearchTrace(SETTINGS, self.trace_sink)
         self.events = mock.Mock()
-        self.slots = Slots(2)
+        self.slots = ConcurrencyLimit(2)
 
     async def script(self, script, keys, *args):
         if script == redis_sessions._READ_TURN:

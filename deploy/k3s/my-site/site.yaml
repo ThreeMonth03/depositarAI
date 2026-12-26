@@ -33,7 +33,11 @@ page:
   #   - {number: "112", name: {zh: 緊急電話, en: Emergency}}
 
 # Who runs the site, and where people write to about their data. Give both or none.
-# operator: {name: Example Library, email: search@example.org}
+# operator:
+#   name: Example Library
+#   email: search@example.org
+#   # A web address for reports of security problems. Left out: people write to the e-mail.
+#   security: https://example.org/security
 
 # A folder on a disk of this machine, for all data and passwords of the site.
 # The command install doesn't start without it.
@@ -55,9 +59,9 @@ monitoringKeepsLogs: false
 # is in the Secret model-key. docs/guide/operations/models.md has the other ways, such as
 # a card in this machine.
 models:
-  # Reads each question and writes the AI summary. Don't leave it out: the chart would
-  # start our own model, and you can't download that yet. The address needs https. Only a
-  # service with a private address, such as one in your own network, can have http.
+  # Reads each question and writes the AI summary. For two cards, replace this
+  # whole section as in docs/guide/operations/models.md#use-two-cards-in-one-machine.
+  # The address needs https. Only a service with a private address can have http.
   answer:
     api: openai
     address: https://models.example/v1
@@ -78,7 +82,7 @@ models:
 # docs/guide/operations/your-own-agents.md. Left out: the site only searches.
 
 # CPU and memory that stay free for each part. A part may use more, up to its limit.
-# These fit a machine with 16 GB. Left out: larger numbers, which don't fit there.
+# These fit the example without cards on a machine with 16 GB.
 requests:
   web: {cpu: 250m, memory: 256Mi}
   web-nginx: {cpu: 50m, memory: 64Mi}

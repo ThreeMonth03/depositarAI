@@ -73,8 +73,8 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
       )}
       <p>
         “For commercial use” finds datasets with an open licence. Many datasets
-        name no licence, so read the terms on the source page before you use the
-        data.
+        name no licence, and a single file can have terms of its own. Read them
+        on the source page before you use the data.
       </p>
       <p>
         In the filter bar, you can also filter by {choiceTexts.en.names}, or
@@ -146,6 +146,10 @@ export const summary = {
         number after each sentence leads to the dataset below, so that you can
         check it.
       </p>
+      <p>
+        Some sites write the summary only when you ask for it. If you want one,
+        select “Generate AI summary” above the results.
+      </p>
     </>
   ),
 };
@@ -212,14 +216,19 @@ export const catalog = (site: string) => ({
         day, and you download it as one compressed file.
       </p>
       <p>
-        Give the two links below to an AI tool such as Claude Code or Codex, and
-        ask your question, for example “Which organizations publish the most
+        Give the three links below to an AI tool such as Claude Code or Codex,
+        and ask your question, for example “Which organizations publish the most
         water quality data?” If you know SQL, you can also query the file
         yourself.
       </p>
       <ul>
         <li>
           <a href={address.catalog}>Download the catalog (SQLite)</a>
+        </li>
+        <li>
+          <a href={address.program} download>
+            Download the search program (Python)
+          </a>
         </li>
         <li>
           <a href={address.skill} target="_blank" rel="noopener">

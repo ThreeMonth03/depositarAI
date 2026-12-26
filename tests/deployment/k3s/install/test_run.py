@@ -25,7 +25,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from depositarai import eligibility, private_io
+from depositarai import eligibility, model_policy, private_io
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
@@ -40,9 +40,10 @@ from depositarai.operations.deployment.install import (
 from depositarai.operations.deployment.refresh import cluster, visibility
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
+from depositarai.operations.deployment.release import commands, settings, units
 from depositarai.operations.deployment.release import run as release
-from depositarai.operations.deployment.release import settings, units
 from depositarai.operations.metadata_sync import cache
+from depositarai.operations.models import preparation
 from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
@@ -334,7 +335,10 @@ class Machine:
         if not made.get("onlyIndex"):
             services.append("conversation-api")
         for name in services:
-            spec = {"clusterIP": "172.20.0.2", "selector": {SLOT: "seed"}}
+            spec = {
+                "clusterIP": "172.20.0.2",
+                "selector": {SLOT: made["refresh"]["slot"]},
+            }
             self.objects["service", name] = {"spec": spec}
         env = [{"name": "A", "value": "1"}]
         container = {"image": self.image, "env": env}
@@ -414,6 +418,7 @@ def machine(file, tmp_path):
             XDG_CONFIG_HOME=str(tmp_path / "config"),
         ),
         patch.object(subprocess, "run", side_effect=machine.run),
+        patch.object(commands, "_probe", return_value=""),
         patch.object(inputs, "import_embedding"),
         patch.object(
             shutil,
@@ -441,12 +446,12 @@ def refresh_config(file):
     return file
 
 
-def invoke(file):
+def invoke(file, *flags):
     """Return the status, the output and the errors of the command."""
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
         try:
-            status = cli.main(["install", str(file)]) or 0
+            status = cli.main(["install", *flags, str(file)]) or 0
         except SystemExit as stopped:
             status = stopped.code
     return status, out.getvalue(), err.getvalue()
@@ -527,6 +532,25 @@ def test_the_guides_choose_the_latest_release(tmp_path):
     other = tmp_path / "other"
     other.mkdir()
     assert follow(update) == follow(install, other) == release
+
+
+def test_install_keeps_the_previous_chart_label(machine, file):
+    installed(file)
+    machine.values["nameOverride"] = "depositarai-shadow"
+    installed(file)
+    assert machine.releases[-1][1]["nameOverride"] == "depositarai-shadow"
+
+
+@pytest.mark.parametrize("label", ['""', "depositarai-shadow"])
+def test_site_file_cannot_override_the_installed_selector(
+    machine, file, label
+):
+    installed(file)
+    machine.values["nameOverride"] = "depositarai-shadow"
+    file.write_text(file.read_text() + f"\nnameOverride: {label}\n")
+    machine.changes.clear()
+    machine.releases.clear()
+    assert "nameOverride: the commands set this" in refused(file, machine)
 
 
 def test_reinstall_after_uninstall(machine, folder, file):
@@ -640,7 +664,9 @@ def test_visitors_need_only_the_settings_of_their_page(
         visitors |= yaml.safe_load(text)
     office = visitors["entry"]["proxy"]
     office |= {"clientFingerprints": ["a" * 64], "tls": "office-tls"}
-    visitors["images"]["office-origin"] = RELEASE["images"]["office-origin"]
+    visitors["images"]["frontMachineListener"] = RELEASE["images"][
+        "frontMachineListener"
+    ]
     values = yaml.safe_load(file.read_text()) | visitors
     file.write_text(yaml.safe_dump(values))
     installed(file)
@@ -665,7 +691,9 @@ def test_repeated_install_pins_the_same_pod_templates(machine, file, tmp_path):
     values["entry"]["proxy"].update(
         clientFingerprints=["a" * 64], tls="office-tls"
     )
-    values["images"]["office-origin"] = RELEASE["images"]["office-origin"]
+    values["images"]["frontMachineListener"] = RELEASE["images"][
+        "frontMachineListener"
+    ]
     file.write_text(yaml.safe_dump(values))
     runner = release.Release("depositarai", "depositarai", "")
     work = tmp_path / "release"
@@ -844,6 +872,82 @@ def test_an_operator_change_to_index_users_survives_reinstallation(
     assert base64.b64decode(data["internal_users.yml"]) == changed
 
 
+def test_reinstall_preserves_the_withdrawal_list(machine, file):
+    installed(file)
+    names = machine.values["inputs"]
+    assert names["withdrawals"] == "withdrawals"
+    listing = machine.objects.pop(("configmap", names.pop("withdrawals")))
+    listing["metadata"]["name"] = "eligibility"
+    names["eligibility"] = "eligibility"
+    machine.objects["configmap", "eligibility"] = listing
+    machine.objects["configmap", "withdrawals"] = {"data": {}}
+    installed(file)
+    assert machine.values["inputs"]["withdrawals"] == "eligibility"
+    assert machine.objects["configmap", "withdrawals"] == {"data": {}}
+    assert machine.objects["configmap", "eligibility"] == listing
+
+
+@pytest.mark.parametrize("other", ["absent", "same", "different"])
+def test_uninstalled_site_keeps_withdrawals(machine, file, other):
+    installed(file)
+    listing = machine.objects.pop(("configmap", "withdrawals"))
+    listing["metadata"]["name"] = "eligibility"
+    dataset = "a" * 8 + "-aaaa-aaaa-aaaa-" + "a" * 12
+    entry = {"evidence": "manual", "observed_at": "2026-01-01T00:00:00Z"}
+    listing["data"][eligibility.FILE_NAME] = eligibility.encode(
+        1, {dataset: entry}
+    ).decode()
+    machine.objects["configmap", "eligibility"] = listing
+    if other != "absent":
+        copy_of_list = copy.deepcopy(listing)
+        copy_of_list["metadata"]["name"] = "withdrawals"
+        if other == "different":
+            copy_of_list["data"][eligibility.FILE_NAME] = eligibility.encode(
+                0, {}
+            ).decode()
+        machine.objects["configmap", "withdrawals"] = copy_of_list
+
+    machine.helm.clear()
+    machine.objects.pop(("service", "conversation-api"))
+    machine.changes.clear()
+    machine.releases.clear()
+    if other == "different":
+        error = refused(file, machine)
+        assert "eligibility and withdrawals differ" in error
+        assert "remove eligibility" in error
+        return
+    installed(file)
+    name = machine.values["inputs"]["withdrawals"]
+    assert name == ("eligibility" if other == "absent" else "withdrawals")
+    assert machine.objects["configmap", name]["data"] == listing["data"]
+    assert (("configmap", "withdrawals") in machine.objects) == (
+        other == "same"
+    )
+
+
+def test_interruption_after_own_uninstall_keeps_the_old_list(machine, file):
+    installed(file)
+    listing = machine.objects.pop(("configmap", "withdrawals"))
+    listing["metadata"]["name"] = "eligibility"
+    names = machine.values["inputs"]
+    names.pop("withdrawals")
+    names["eligibility"] = "eligibility"
+    machine.objects["configmap", "eligibility"] = listing
+
+    def interrupt():
+        if not machine.helm:
+            raise KeyboardInterrupt
+
+    with later(machine, 366):
+        machine.before = interrupt
+        assert invoke(file)[0] == 130
+        assert "uninstall" in machine.changes and not machine.helm
+        machine.before = lambda: None
+        installed(file)
+    assert machine.values["inputs"]["withdrawals"] == "eligibility"
+    assert ("configmap", "withdrawals") not in machine.objects
+
+
 def test_a_second_run_makes_nothing_again(machine, folder, file):
     installed(file)
     before = dict(machine.objects)
@@ -870,7 +974,9 @@ def test_a_second_run_makes_nothing_again(machine, folder, file):
 def test_it_goes_on_after_a_failed_build(machine, folder, file):
     machine.fill.side_effect = KeyboardInterrupt
     status, _, err = invoke(file)
-    assert (status, err) == (130, "\nThe same command goes on from here.\n")
+    assert status == 130
+    assert err.startswith("\nThe same command goes on from here.\n")
+    assert "step=install.catalog outcome=interrupted" in err.splitlines()[-1]
     machine.fill.side_effect = machine.build
     installed(file)
     only_index = [made.get("onlyIndex") for _, made, _ in machine.releases]
@@ -1215,7 +1321,7 @@ def test_it_never_takes_a_namespace_with_other_things(
 
 
 def test_it_never_takes_the_site_of_another_folder(machine, folder, file):
-    other = space(**{run.LABEL: "another"})
+    other = space(**{run.FOLDER_LABEL: "another"})
     machine.objects["namespace", "depositarai"] = other
     assert "has things of others" in refused(file, machine)
     assert not list(folder.iterdir())
@@ -1232,13 +1338,16 @@ def test_two_folders_never_get_one_namespace(machine, file, exists):
         file.write_text(text)
 
     def race():
-        machine.objects[name] = space(**{run.LABEL: "another"})
-        machine.owners[run.LABEL] = "another"
+        machine.objects[name] = space(**{run.FOLDER_LABEL: "another"})
+        machine.owners[run.FOLDER_LABEL] = "another"
 
     machine.race = race
     status, _, _ = invoke(file)
     assert status == 1 and not machine.releases
-    assert machine.objects[name]["metadata"]["labels"][run.LABEL] == "another"
+    assert (
+        machine.objects[name]["metadata"]["labels"][run.FOLDER_LABEL]
+        == "another"
+    )
     assert not machine.changes
 
 
@@ -1457,6 +1566,86 @@ def test_a_missing_key_stops_before_anything_is_made(machine, folder, file):
     assert not (folder / "private/api_key").exists()
 
 
+def test_install_ends_with_only_public_fields(machine, file):
+    private = "private input with spaces"
+    versions = {
+        "git": REVISION,
+        "k3s": "k3s version v1.36.7+k3s1 (01234567)\ngo version go1.26",
+        "helm": "v3.21.4+gabc1234",
+        "nvidia-smi": "24576\n8192",
+    }
+    with (
+        patch.object(
+            commands,
+            "_probe",
+            side_effect=lambda *a: versions[a[0]],
+        ),
+        patch.object(
+            run.settings, "site_overrides", side_effect=ValueError(private)
+        ),
+    ):
+        status, _, err = invoke(file)
+    assert status == 1
+    assert err.splitlines()[-1] == (
+        f"depositarAI step=install.settings outcome=failed commit={REVISION} "
+        "k3s=v1.36.7+k3s1 helm=v3.21.4 cards=2 MiB=24576,8192"
+    )
+
+    with (
+        patch.object(commands, "_probe", return_value=private),
+        patch.object(
+            run.settings, "site_overrides", side_effect=ValueError(private)
+        ),
+    ):
+        status, _, err = invoke(file)
+    assert status == 1
+    assert err.splitlines()[-1] == (
+        "depositarAI step=install.settings outcome=failed commit=? "
+        "k3s=? helm=? cards=? MiB=?"
+    )
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_check_renders_both_phases_without_touching_the_site(
+    machine, file, directory
+):
+    before = file.read_bytes()
+    status, out, err = invoke(file.parent if directory else file, "--check")
+    assert (status, err) == (0, "")
+    assert len(out.splitlines()) == 1
+    first, last = out.split(", then ")
+    assert "filtered-embedding" in first and "web" not in first
+    assert "web" in last and "conversation-api" in last
+    assert file.read_bytes() == before
+    assert not machine.asked and not machine.changes
+    assert not machine.copy.called
+    assert all("template" in words for words in machine.programs)
+    renders = [words for words in machine.programs if str(CHART) in words]
+    assert len(renders) == 2
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize("contact", ["name: Reader", "email: a@example.org"])
+def test_contact_and_resources_fail_before_writes(
+    machine, file, folder, flags, contact
+):
+    text = file.read_text().replace("cpu: 250m", "cpu: 999000m")
+    file.write_text(text + f"\noperator: {{{contact}}}\n")
+    status, _, err = invoke(file, *flags)
+    assert status == 1
+    assert "operator.name" in err and "operator.email" in err
+    assert err.count("requests.web.cpu") == 1
+    assert not machine.changes and not machine.asked
+    assert not machine.copy.called and not list(folder.iterdir())
+
+
+def test_check_needs_helm_even_without_a_cluster(machine, file, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    status, _, err = invoke(file, "--check")
+    assert status == 1 and "k3s-release-tools.sh" in err
+    assert not machine.programs
+
+
 def test_wrong_settings_stop_first(machine, folder, file):
     file.write_text(
         file.read_text().replace("monitoringKeepsLogs:", "monitorring:")
@@ -1494,7 +1683,7 @@ def test_old_names_and_empty_values_stop_together(machine, file):
         settings_file.write(
             "cutover: {refreshSlot: null, office: {settings: private}}\n"
             "inputs: {catalogTLS: '', catalogDownload: cache}\n"
-            "images: {web: private, office-origin: pin}\n"
+            "images: {web: private, frontMachineListener: pin}\n"
             "onlyIndex: false\n"
         )
     error = refused(file, machine)
@@ -1507,7 +1696,7 @@ def test_old_names_and_empty_values_stop_together(machine, file):
     ):
         assert f"{path}: " in error
     assert "private" not in error
-    assert "office-origin" not in error
+    assert "frontMachineListener" not in error
     assert "catalogDownload" not in error
 
 
@@ -1548,6 +1737,86 @@ def test_settings_without_a_folder_are_refused(machine, file):
     assert machine.releases == []
     status, _, err = invoke(file)
     assert status == 1 and "storage" in err
+
+
+def test_two_cards_install_and_warm_only_the_answer(
+    machine, folder, file, tmp_path, monkeypatch
+):
+    example = commands_under(
+        "models.md", "Use two cards in one machine", "yaml"
+    )
+    cards = yaml.safe_load(example)
+    site = yaml.safe_load(file.read_text())
+    site["models"] = cards["models"]
+    site["requests"].update(cards["requests"])
+    file.write_text(yaml.safe_dump(site))
+    del machine.objects["secret", "model-key"]
+    assert "14000000000 bytes" in refused(file, machine)
+    shutil.disk_usage.return_value.free = 74_000_000_000
+    fetch = unittest.mock.Mock()
+    monkeypatch.setattr(preparation, "fetch", fetch)
+
+    def warm(words: list[str]):
+        assert words == [
+            "service/conversation-api",
+            "--",
+            "python",
+            "-m",
+            "depositarai.operations.shared.runtime_probe",
+            "--answer-only",
+        ]
+        assert "onlyIndex" not in machine.values
+        return b'{"status":"ready"}'
+
+    probe = unittest.mock.Mock(side_effect=warm)
+    monkeypatch.setattr(machine, "exec", probe, raising=False)
+    out = installed(file)
+    probe.assert_called_once()
+    assert model_policy.PLANNER_MODEL_DIGEST in out
+    fetch.assert_called_once_with(folder / "models/api", answer_only=True)
+    assert not machine.asked
+    text = render(tmp_path, machine.values, file)
+    assert validate(text).returncode == 0
+    workloads = pods(text)
+    assert "scope-model" not in workloads
+    assert "nvidia.com/gpu" not in text
+    for name, device in (("answer-model", "0"), ("reranker", "1")):
+        pod = workloads[name]
+        assert pod["runtimeClassName"] == "nvidia"
+        [container] = pod["containers"]
+        env = {e["name"]: e["value"] for e in container["env"]}
+        assert env["NVIDIA_VISIBLE_DEVICES"] == device
+        assert container["resources"]["requests"]["memory"] == "4Gi"
+    [answer] = workloads["answer-model"]["containers"]
+    assert answer["image"] == RELEASE["images"]["scope-model"]
+    assert {"name": "OLLAMA_NO_CLOUD", "value": "1"} in answer["env"]
+    assert {
+        "name": "model-cache",
+        "mountPath": "/models",
+        "subPath": "api",
+        "readOnly": True,
+    } in answer["volumeMounts"]
+    ingress = [
+        row["spec"]["ingress"]
+        for row in yaml.safe_load_all(text)
+        if row["kind"] == "NetworkPolicy"
+        and row["spec"]["podSelector"]
+        .get("matchLabels", {})
+        .get("app.kubernetes.io/component")
+        == "answer-model"
+        and "ingress" in row["spec"]
+    ]
+    [[rule]] = ingress
+    [peer] = rule["from"]
+    labels = peer["podSelector"]["matchLabels"]
+    assert labels["app.kubernetes.io/component"] == "conversation-api"
+    assert rule["ports"] == [{"port": 11434}]
+    assert "conversation-api-to-answer-address" not in text
+
+    probe.side_effect = subprocess.CalledProcessError(1, "exec")
+    status, out, err = invoke(file)
+    assert status == 1 and "kubectl exec failed" in err
+    assert "The site runs" not in out
 
 
 def test_a_model_that_cannot_do_the_work_stops_first(machine, folder, file):
@@ -1743,7 +2012,7 @@ def test_withdraw_on_a_site_without_timers(machine, folder, file):
     assert settings["seed"]["manifest"] == RECORD["manifest"]
     assert not (folder / STATE).exists()
     assert not units.user_unit_directory().exists()
-    name = inputs.LISTS["eligibility"]
+    name = inputs.LISTS["withdrawals"]
     listing = machine.objects["configmap", name]
     listing["metadata"].update(uid="list", resourceVersion="1")
     dataset = "00000000-0000-4000-8000-000000000001"
@@ -1797,11 +2066,20 @@ def test_withdraw_on_a_site_without_timers(machine, folder, file):
         )
     installed(file)
     cluster.target.assert_called_once_with(
-        {**settings["seed"], "slot": "seed"}
+        {**settings["seed"], "slot": "first"}
     )
     saved = machine.objects["configmap", name]["data"][eligibility.FILE_NAME]
     assert eligibility.parse(saved.encode()).ids == {dataset}
     assert not machine.timers and not (folder / STATE).exists()
+
+
+def test_install_uses_first_only_for_a_new_site(machine, file):
+    installed(file)
+    assert machine.values["refresh"]["slot"] == "first"
+    machine.values["refresh"] = {"slot": "seed"}
+    machine.objects["service", run.API]["spec"]["selector"][SLOT] = "seed"
+    installed(file)
+    assert machine.values["refresh"]["slot"] == "seed"
 
 
 def test_the_refresh_starts_with_the_first_installation(
@@ -1816,7 +2094,7 @@ def test_the_refresh_starts_with_the_first_installation(
     assert [scope[2] for scope, _, _ in machine.releases] == ["", ""]
     state = json.loads((folder / STATE).read_text())
     settings = json.loads((folder / nightly.SETTINGS).read_text())
-    assert state["active"] == {**settings["seed"], "slot": "seed"}
+    assert state["active"] == {**settings["seed"], "slot": "first"}
     assert state["service_uid"] == "service-1"
     assert settings["seed"]["revision"] == REVISION
     assert settings["seed"]["vectors_sha256"] == "3"
@@ -1913,7 +2191,9 @@ def test_a_run_that_broke_off_leaves_no_timer_that_nobody_turns_off(
             raise KeyboardInterrupt
 
     machine.before = end
-    assert invoke(refresh_config)[0] == 130 and machine.timers
+    status, _, err = invoke(refresh_config)
+    assert status == 130 and machine.timers
+    assert "step=install.refresh outcome=interrupted" in err.splitlines()[-1]
     machine.before = lambda: None
     refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
     installed(refresh_config)
@@ -2071,7 +2351,7 @@ def test_the_release_itself_goes_on_with_the_slot_of_the_refresh(
     machine.objects["service", "conversation-api"]["spec"]["selector"] = {
         SLOT: slot
     }
-    # The newest good revision still names `seed`, which has no programs.
+    # The newest good revision still names `first`, which has no programs.
     machine.saved[2] = copy.deepcopy(machine.values)
     machine.helm.append("pending-upgrade")
     machine.values["refresh"]["slot"] = slot
@@ -2107,3 +2387,29 @@ def test_it_never_moves_the_visitors_of_a_refreshed_site(
     assert status == 1 and not machine.releases
     assert "rollback" not in machine.changes
     assert "the nightly refresh has lost its refresh.json" in err
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_old_setting_names_are_checked_before_writes(machine, file, flags):
+    legacy = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
+    file.write_text(legacy)
+    code, out, err = invoke(file, *flags)
+    assert code == 0, err
+    notice = "monitoring: use monitoringKeepsLogs by 2027-03-31."
+    assert (out + err).count(notice) == 1
+    assert file.read_text() == legacy
+    if flags:
+        assert not machine.changes and not machine.asked
+        assert out.startswith("Would install ")
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_old_name_errors_use_the_current_setting(machine, file, flags):
+    legacy = file.read_text().replace(
+        "monitoringKeepsLogs: false", "monitoring: [invalid]"
+    )
+    file.write_text(legacy)
+    code, _, err = invoke(file, *flags)
+    assert code == 1 and "monitoringKeepsLogs" in err
+    assert not machine.changes and not machine.asked
+    assert file.read_text() == legacy

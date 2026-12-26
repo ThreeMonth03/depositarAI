@@ -2,6 +2,16 @@
 
 本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。除了修復，這些頁面目前只有英文版。
 
+**如果你還不熟悉這個網站，請先執行以下指令。** 它不會變更任何內容：
+
+```sh
+python3 scripts/depositarai.py site
+```
+
+指令會列出網站目前的版本和資料集目錄、上次更新的結果、下次更新的時間、公開入口是否開放，以及其他指令需要的名稱。第一行會說明應閱讀手冊的哪些部分：以 `install` 安裝的網站，或以 `make release` 發行的網站。如果同一個叢集有兩個網站，請加上 `--namespace` 和 `--release`。所有時間都是 UTC。這個指令不會檢查[前置機器](operations/machine-in-front.md)（英文）。
+
+如果每晚更新的設定顯示為 `unknown`，請在 `site` 之後加上設定檔的路徑。如果更新已暫停，請依照 `Reason` 查看[處理方式](operations/nightly-refresh.md#it-has-paused)（英文）。
+
 ## 網站的組成
 
 ```text
@@ -13,9 +23,9 @@
 | 名詞 | 意思 |
 | --- | --- |
 | 主機 | 執行整個網站的機器。主機上的 k3s 是小型的 Kubernetes，用來管理容器。 |
-| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。設定和告警將它稱為 `vm` 或 `office`。只供自己使用的網站沒有這台機器。 |
+| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。舊告警和部分程式名稱仍使用 `office`。只供自己使用的網站沒有這台機器。 |
 | Pod | 一個執行中的程式，例如搜尋 API 或網站伺服器。 |
-| slot | 一份資料集目錄，以及它專用的索引和搜尋 API。每晚更新時會建立新的 slot，完成後再將搜尋切換過去。第一個名為 `seed`。所有 slot 使用相同的模型。 |
+| slot | 一份資料集目錄，以及它專用的索引和搜尋 API。每晚更新時會建立新的 slot，完成後再將搜尋切換過去。第一個名為 `first`，舊站沿用 `seed`。所有 slot 使用相同的模型。 |
 | 發行 | 將新版程式部署到網站，英文稱為 release。發行由 Helm 執行。Helm 會保留最近十個版本，稱為 revision。 |
 | 站台鎖 | 主機上的一個檔案，英文稱為 site lease。只有持有站台鎖的人可以變更網站。 |
 | Healthchecks | 外部服務，會在發生問題時寄信通知你。前置機器、主機和 Grafana 都向它回報狀態。 |
@@ -41,6 +51,8 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 
 除非另有說明，本頁的指令都在主機上執行。請使用你自己的帳號，並先切換到程式碼的資料夾。`SITE_NAMESPACE` 的意思見[指令中的名稱](#names-in-the-commands)。
 
+<a id="did-the-nightly-refresh-work"></a>
+
 ## 確認每晚更新是否成功
 
 每晚更新的時間見[自動執行的時間](#what-runs-when)。請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。`status` 有下列幾種：
@@ -61,7 +73,7 @@ unit=depositarai-k3s-refresh.service
 sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-每晚更新失敗時，網站通常會繼續使用舊的資料，訪客不會察覺，下一晚也會自動重試。**不過，當天必須確認[是否還有 `pending` 的 slot](operations/recovery.zh-TW.md#finish-an-interrupted-refresh)。** 如果有，就無法開始每晚更新，也無法發行新版，每小時的檢查也會失敗。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。
+如果更新服務已停止，而 `site` 仍顯示有待處理的 slot，請在當天[完成中斷的更新](operations/recovery.zh-TW.md#finish-an-interrupted-refresh)。在此之前，發行和兩項檢查都會停止。
 
 <a id="what-runs-when"></a>
 
@@ -95,23 +107,20 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ### 指令中的名稱
 
-維運頁面的指令使用相同的名稱。每次在主機上開啟新的 shell 時，請先設定這些名稱。第一段指令可以填好後存放在你們自己的維運筆記中，需要時直接貼上：
+維運頁面的指令使用相同的名稱。每次在主機上開啟新的 shell 時，請先設定這些名稱。第一段指令可以填好後存放在你們自己的維運筆記中，需要時直接貼上。大部分的值都可以從 `site` 的輸出取得：
 
 ```sh
 export KUBECONFIG=~/.kube/depositarai    # kubectl 和 helm 連線到叢集時使用的檔案
-export SITE_NAMESPACE=  # 網站在 k3s 中的命名空間，查詢指令為 helm list --all-namespaces
-export HELM_RELEASE=    # 發行名稱，使用相同的指令查詢
-export REFRESH_ROOT=    # 存放每晚更新狀態檔的資料夾
-SITE_LEASE=      # 站台鎖檔案的絕對路徑，所有維運人員都必須使用同一個
-OBS_NAMESPACE=   # 監控所在的命名空間，使用相同的指令查詢
-OBS_RELEASE=     # 監控的發行名稱
+export SITE_NAMESPACE=  # site 輸出中的 Namespace
+export HELM_RELEASE=    # Release
+export REFRESH_ROOT=    # 每晚更新的帳號之後的 Folder
+REFRESH_CONFIG=  # Refresh settings
+SITE_LEASE=      # Site lease，所有維運人員都必須使用同一個絕對路徑
+OBS_NAMESPACE=   # 監控所在的命名空間，查詢指令為 helm list --all-namespaces
+OBS_RELEASE=     # 監控的發行名稱，使用相同的指令查詢
 ```
 
-如果網站是以 [`install`](operations/install.md)（英文）安裝的，請略過這兩段指令，改用[安裝頁的指令](operations/install.md#set-the-names)（英文），並閱讀[這類網站的差異](#on-a-site-from-install)。如果不知道網站是如何安裝的，請執行下列指令。只有以 `install` 安裝的網站，最後一欄才會顯示網站的資料夾：
-
-```sh
-kubectl get namespace "$SITE_NAMESPACE" -L depositarai-folder
-```
+如果 `site` 的第一行寫著 `install`，請略過這兩段指令，改用[安裝頁的指令](operations/install.md#set-the-names)（英文），並閱讀[這類網站的差異](#on-a-site-from-install)。
 
 `SITE_LEASE` 可以是任何空白檔案，但所有維運人員都必須能讀取。不要使用以 `~` 開頭的路徑，因為每個帳號會因此使用不同的檔案，兩個人就可能同時取得站台鎖。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
@@ -131,7 +140,7 @@ as_refresh() {
 
 在前置機器上，只需要設定 `EDGE_TLS_VM_DIR`，也就是執行中的 proxy 所使用的資料夾。
 
-`KUBECONFIG` 的檔案由 k3s 產生，但只有 root 可以讀取，因此需要先為你的帳號複製一份，每次更新 k3s 之後再重新複製。如果你的家目錄位於網路儲存空間，請改用主機磁碟上的資料夾：
+`KUBECONFIG` 的檔案由 k3s 產生，只有 root 能讀取。首次使用和每次更新 k3s 後，請為你的帳號複製一份。如果你的家目錄位於網路儲存空間，請改用主機磁碟上的資料夾：
 
 ```sh
 mkdir -p ~/.kube
@@ -150,7 +159,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 發行新版
 
-**如果網站是以 `install` 安裝的**，請改為依照 [Get a new version](operations/update-the-site.md#get-a-new-version)（英文）進行。本節的步驟適用於以 `make release` 發行的網站。
+**使用 install 時**，請改為依照 [Get a new version](operations/update-the-site.md#get-a-new-version)（英文）進行。本節的步驟適用於以 `make release` 發行的網站。
 
 發行約需十分鐘，期間訪客會看到維護頁。原因、完整步驟和各種結果的處理方式，詳見[發行與退回](operations/release.md#the-steps)（英文）。步驟摘要如下，其中的英文名稱都是該頁的小節：
 
@@ -251,4 +260,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: e017fd174a16 -->
+<!-- English: e9b4a40b6c6a -->

@@ -66,11 +66,13 @@ def gateway_methods():
         "/privacy",
         "/assets/*",
         "/favicon.ico",
+        "/opensearch.xml",
         "/robots.txt",
         "/.well-known/security.txt",
         "/social-preview.png",
         "/catalog.sqlite.gz",
         "/skills/ckan-catalog/SKILL.md",
+        "/skills/ckan-catalog/catalog.py",
         "/*",
     }
     gateway = {}

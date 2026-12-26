@@ -303,6 +303,7 @@ class ConversationFixture:
         self.calls = []
         self.plan = copy.deepcopy(PLAN)
         self.scope = {"decision": "search"}
+        self.subject = {"asks_for": "data"}
         # Agrees with every refusal of the scope model. Every typed message
         # asks for it at the same time as the scope, so it is listed apart.
         self.opinion = {"asks_for": "nothing"}
@@ -324,6 +325,7 @@ class ConversationFixture:
             "sentences": [
                 {"text": "氣候觀測資料涵蓋 2020 年。", "sources": [1]}
             ],
+            "timing_ms": {},
             "model_ms": 1.0,
         }
 
@@ -355,8 +357,7 @@ class ConversationFixture:
                 raise self.plan
             return planner_reply(payload, self.plan)
         if operation in self.MODEL_REPLIES:
-            reply = getattr(self, self.MODEL_REPLIES[operation])
-            return copy.deepcopy(reply(payload) if callable(reply) else reply)
+            return self.model_reply(operation, payload)
         if operation == "ready":
             return {"ready": True, "documents": 5, "reranker_ready": True}
         if operation == "retrieve":
@@ -377,6 +378,13 @@ class ConversationFixture:
                 "order": list(range(len(payload["passages"]))),
             }
         raise AssertionError(operation)
+
+    def model_reply(self, operation, payload):
+        name = self.MODEL_REPLIES[operation]
+        if name == "scope" and "message" in payload:
+            name = "subject"
+        reply = getattr(self, name)
+        return copy.deepcopy(reply(payload) if callable(reply) else reply)
 
     def _retrieve(self, payload: Mapping[str, Any], settings: Settings):
         if isinstance(self.retrieval, Exception):

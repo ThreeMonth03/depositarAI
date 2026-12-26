@@ -1,4 +1,4 @@
-{{- with .Values.eligibility }}
+{{- with .Values.withdrawals }}
 {{- if .metricsNamespace }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -6,7 +6,7 @@ metadata: {name: conversation-api-metrics}
 spec:
   podSelector:
     matchLabels:
-      {{- include "shadow.selector" "conversation-api" | nindent 6 }}
+      {{- include "depositarai.selector" (dict "root" $ "component" "conversation-api") | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -16,7 +16,7 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: depositarai-observability
-              app.kubernetes.io/instance: {{ required "eligibility.metricsRelease is required" .metricsRelease | quote }}
+              app.kubernetes.io/instance: {{ required "withdrawals.metricsRelease is required" .metricsRelease | quote }}
               app.kubernetes.io/component: metrics
       ports:
         - {port: 8000, protocol: TCP}

@@ -1,15 +1,15 @@
-{{- $trace := .Values.trace }}
-{{- if or (not (kindIs "bool" $trace.enabled)) (not (kindIs "bool" $trace.expiryReady)) }}
-{{- fail "trace.enabled and trace.expiryReady must be booleans" }}
+{{- $trace := .Values.sharedSearches }}
+{{- if or (not (kindIs "bool" $trace.enabled)) (not (kindIs "bool" $trace.deletionTimerVerified)) }}
+{{- fail "sharedSearches.enabled and sharedSearches.deletionTimerVerified must be booleans" }}
 {{- end }}
 {{- if $trace.enabled }}
-{{- if not $trace.expiryReady }}
-{{- fail "trace.enabled requires trace.expiryReady: the machine must delete old records every day" }}
+{{- if not $trace.deletionTimerVerified }}
+{{- fail "sharedSearches.enabled requires sharedSearches.deletionTimerVerified: the machine must delete old records every day" }}
 {{- end }}
 {{- $absolute := "^(/[a-zA-Z0-9_.-]+)+$" }}
 {{- range list $trace.hostPath $trace.directory }}
 {{- if or (not (regexMatch $absolute .)) (ne (clean .) .) }}
-{{- fail "trace.hostPath and trace.directory must be absolute, normalized directory paths" }}
+{{- fail "sharedSearches.hostPath and sharedSearches.directory must be absolute, normalized directory paths" }}
 {{- end }}
 {{- end }}
 {{- $volume := printf "%s-search-traces" .Release.Namespace }}

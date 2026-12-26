@@ -15,7 +15,7 @@ SETTINGS = "extensions.yaml"
 MAX_BYTES = 500_000
 
 
-def read(folder: str | Path | None):
+def read(folder: str | Path | None, *, quiet: bool = False):
     """Return the Secret with the files, and each service that gets data.
 
     :raises ValueError: if a mistake would stop the search API later
@@ -36,8 +36,14 @@ def read(folder: str | Path | None):
             f"every account of this machine may change {path}",
         )
     file = folder / SETTINGS
-    check = [sys.executable, inputs.ROOT / "scripts/depositarai.py"]
-    ended = subprocess.run([*check, "agents", "check", file], check=False)
+    script = inputs.ROOT / "scripts/depositarai.py"
+    ended = subprocess.run(
+        [sys.executable, "-B", script, "agents", "check", file],
+        check=False,
+        stdout=subprocess.PIPE if quiet else None,
+    )
+    if quiet and ended.returncode:
+        print(ended.stdout.decode(errors="replace"), file=sys.stderr, end="")
     _require(not ended.returncode, "agents check found the mistakes above")
     files = {}
     for path in folder.iterdir():

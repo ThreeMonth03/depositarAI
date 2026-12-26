@@ -65,7 +65,7 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
         </p>
       )}
       <p>
-        寫成「可以商用」時，網站會尋找採用開放授權的資料集。許多資料集沒有標示授權，使用前請在原始資料頁確認授權條款。
+        寫成「可以商用」時，網站會尋找採用開放授權的資料集。許多資料集沒有標示授權，個別檔案也可能另有條款，使用前請在原始資料頁確認。
       </p>
       <p>
         條件列也可以依{choiceTexts.zh.names}
@@ -123,6 +123,10 @@ export const summary = {
       <p>
         摘要由 AI
         模型根據目錄中的標題、說明、標籤和檔名撰寫，沒有讀取檔案裡的數值。每句後面的編號對應下方的資料集，可以用來核對。
+      </p>
+      <p>
+        有些網站在你提出要求後才產生摘要。需要時，請按搜尋結果上方的「產生 AI
+        摘要」。
       </p>
     </>
   ),
@@ -185,13 +189,18 @@ export const catalog = (site: string) => ({
         上所有公開資料集的資訊，適合用於統計，或一次比較大量資料集。目錄每天更新，並以壓縮檔提供。
       </p>
       <p>
-        請將下列兩個連結提供給 Claude Code 或 Codex 等 AI
+        請將下列三個連結提供給 Claude Code 或 Codex 等 AI
         工具，再提出問題，例如「哪些單位發布最多水質資料？」熟悉 SQL
         的使用者也可以直接查詢目錄檔。
       </p>
       <ul>
         <li>
           <a href={address.catalog}>下載目錄（SQLite）</a>
+        </li>
+        <li>
+          <a href={address.program} download>
+            下載查詢程式（Python）
+          </a>
         </li>
         <li>
           <a href={address.skill} target="_blank" rel="noopener">

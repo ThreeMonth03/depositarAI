@@ -9,7 +9,7 @@
 1. 開啟網站並搜尋一次，以確認訪客看到的情形。
 2. 如果最近 24 小時內有人發行新版或進行修復，先聯絡對方，再變更任何項目。如果聯絡不到對方，而訪客看到的內容有誤，就繼續處理。
 3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](release.md#show-the-maintenance-page)，並等到每晚更新結束。
-4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在[前置機器](machine-in-front.md)（英文）上執行，也就是位於網站前方、負責轉送請求的機器。其他告警的指令都在執行網站的主機上執行。在主機上執行之前，先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
+4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在[前置機器](machine-in-front.md)（英文）上執行，也就是位於網站前方、負責轉送請求的機器。其他告警的指令都在執行網站的主機上執行。在主機上請先執行 [`site`](../operations.zh-TW.md)。
 
 <a id="checks-from-outside"></a>
 
@@ -62,7 +62,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 
 #### 查明顯示維護頁的原因
 
-查明原因之前，請保留維護頁。修復失敗或主機重新啟動之後，保留維護頁是有原因的，[網站紀錄](recovery.zh-TW.md#the-site-record)應有說明。如果沒有，就確認維護頁從何時開始顯示，以及主機在那之後是否重新啟動過：
+查明原因前，請保留維護頁。請用 [`site`](../operations.zh-TW.md) 查詢發行時間，並比對維護頁開始顯示的時間和主機上次啟動的時間：
 
 ```sh
 ls -l "$EDGE_TLS_VM_DIR/maintenance"    # 在前置機器上：由誰、在何時顯示維護頁
@@ -77,15 +77,8 @@ uptime --since                          # 在主機上：何時啟動
 
 **是否緊急？** 應在當天處理，即使搜尋仍然正常。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。請在此之前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新或發行新版，每小時的檢查也會停止。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。
 
-**首先，** 在主機上查看結果和紀錄：
-
-```sh
-cat /var/lib/depositarai-refresh-status/last-run.json
-unit=depositarai-k3s-refresh.service
-sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
-```
-
-接著在[每晚更新](nightly-refresh.md#see-whether-it-worked)的 See whether it worked 一節（英文），查詢 `status` 的意思和處理方式。
+**首先，** 請看 `site` 顯示的上次更新結果。若更新暫停，請依照 `Reason` 處理。
+如果你需要查看紀錄，請見[確認每晚更新是否成功](../operations.zh-TW.md#did-the-nightly-refresh-work)。
 
 **如果仍未解決，** 請查看信件結尾的 `code`：
 
@@ -217,7 +210,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   --selector app.kubernetes.io/component=conversation-api |
-  grep -o 'conversation_degraded.*' | grep -o 'cause=[^"]*' | sort | uniq -c
+  jq -Rr 'fromjson? | select(.event == "conversation_degraded") | .cause' | sort | uniq -c
 ```
 
 | 原因 | 意思和處理方式 |
@@ -344,6 +337,12 @@ python3 scripts/depositarai.py entry open
 python3 scripts/depositarai.py entry limit
 ```
 
+**讓摘要等訪客按下按鈕才產生。** 每次摘要最多會占用回答模型 30 秒。執行以下指令後，頁面會改為顯示按鈕，只有訪客按下時才產生摘要。已經開始的摘要會繼續完成。要恢復自動摘要，請將 `manual` 改為 `automatic`：
+
+```sh
+python3 scripts/depositarai.py entry manual
+```
+
 如果指令顯示 `Check the public address and run the command again`，代表它無法確認入口是否已讀取變更。請從公開的網址查看網站，再執行一次。如果顯示 `The site folder is locked`，代表其他程式正在執行，例如每小時的檢查，最多需要 21 分鐘。如果訪客仍能進入而你無法等待，請[顯示維護頁](release.md#show-the-maintenance-page)。
 
 如果是計畫中的維護，應改用維護頁，因為它會告訴訪客網站正在維護。
@@ -352,39 +351,40 @@ python3 scripts/depositarai.py entry limit
 
 ## 追蹤一次請求
 
-每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。請設定 `request_id`，並將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`：
+每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。搜尋失敗時，頁面會顯示這個編號的前 12 個字元，作為參考編號。請將 `request_id` 設為其中一種，並將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再將各部分的紀錄送給指令：
 
 ```bash
-request_lines() {
-  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$1" --container "$2" \
-    --since-time "$from_utc" |
-    jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
-}
-request_lines office-origin office-origin
-request_lines public-edge public-edge
-request_lines public-edge antibot
-request_lines public-edge public-entry
-request_lines web-nginx web-nginx
-request_lines web web
-request_lines conversation-api conversation-api
+for part in office-origin/office-origin public-edge/{public-edge,antibot,public-entry} \
+  web-nginx/web-nginx web/web conversation-api/conversation-api; do
+  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/${part%/*}" --container "${part#*/}" \
+    --since-time "$from_utc"
+done | python3 scripts/depositarai.py request "$request_id"
 ```
 
-指令的順序就是請求經過的路徑，從接收前置機器連線的程式，一直到搜尋 API。請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
+欄位內容如果不符合代碼格式，指令會顯示 `omitted`。各部分依請求經過的順序排列，因此請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
 
-- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>`，而 `conversation-api` 不再有任何 Pod。可用 `kubectl --namespace "$SITE_NAMESPACE" get deployments` 查詢。
-- 沒有紀錄的部分仍可能收到過請求，因為指令只顯示 JSON 格式的紀錄。Nginx 的錯誤訊息是一般文字，因此也請查看未經 `jq` 處理的紀錄。
-- 指令只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
-- 在前置機器上，使用 `docker logs --since "$from_utc"` 和容器的 ID，並加上相同的 `jq` 指令。
+- `ambiguous` 表示有兩筆請求的前 12 個字元相同，請改用完整的 32 個字元。
+- `unknown` 表示沒有任何 JSON 格式的紀錄包含這個編號。該部分仍可能收到過請求，因為 Nginx 的錯誤訊息是一般文字，因此也請查看它的紀錄。
+- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>/conversation-api`，而 `conversation-api` 不再有任何 Pod。`site` 指令會顯示目前的 slot。
+- `kubectl logs` 只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
+- 在前置機器上，請將 `docker logs --since "$from_utc"` 加上容器 ID 的輸出，送給同一個指令。
 
 <a id="if-one-search-was-slow"></a>
 
 ### 單次搜尋太慢時
 
-如果搜尋成功但花費的時間太長，請在瀏覽器中開啟開發人員工具的 **Network**，再搜尋一次。將 `POST /api/turn` 的 `X-Request-ID` 設為 `request_id`，再以搜尋 API 目前的名稱執行下列指令，查看時間花在哪裡：
+如果搜尋成功但花費的時間太長，請在瀏覽器中開啟開發人員工具的 **Network**，再搜尋一次。將 `POST /api/turn` 的 `X-Request-ID` 設為 `request_id`，並依上方說明設定 `from_utc`。下列指令會查詢目前提供搜尋的 slot。如果你搜尋時用的是另一個 slot，請改看當時的 Pod 紀錄：
 
 ```bash
-request_lines conversation-api conversation-api |
-  jq 'select(.event == "turn") | {timing_ms, model_calls}'
+slot=$(python3 scripts/depositarai.py site --json | jq -er .slot) &&
+  case "$slot" in
+    first|seed) api=conversation-api ;;
+    *) api="conversation-api-$slot" ;;
+  esac &&
+  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api" \
+    --container conversation-api --since-time "$from_utc" |
+  python3 scripts/depositarai.py request "$request_id" |
+  jq '.events[]? | select(.event == "turn") | {timing_ms, model_calls}'
 ```
 
 | 輸出的欄位 | 意思 |
@@ -406,4 +406,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 6eaccd03f7a2 -->
+<!-- English: 2247d0c6555b -->

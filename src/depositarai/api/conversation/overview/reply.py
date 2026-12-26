@@ -2,19 +2,22 @@
 
 import logging
 import time
-from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+
+from pydantic import Field
 
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.public_replies import (
+    OverviewContent,
     OverviewRequest,
     OverviewResponse,
     sentence_counts,
 )
-from depositarai.api.shared.admission import Busy, FairQueue, Slots
+from depositarai.api.shared.admission import Busy, ConcurrencyLimit, FairQueue
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import server
+from depositarai.api.shared.schemas import OMITTED
+from depositarai.http_server.request_audit import log_diagnostic
 
 from .evidence import require_eligible
 
@@ -33,11 +36,11 @@ class OverviewEngine:
         settings: Settings,
         backend: LocalBackend,
         *,
-        slots: Slots | None = None,
+        slots: ConcurrencyLimit | None = None,
         turns: FairQueue | None = None,
     ):
         self.settings, self.backend = settings, backend
-        self.slots = slots if slots is not None else Slots(1)
+        self.slots = slots if slots is not None else ConcurrencyLimit(1)
         # Without its own service the summary uses the answer model.
         summary = server("summary")
         shared = not summary or summary in (server("answer"), server("scope"))
@@ -61,13 +64,18 @@ class OverviewEngine:
                     _worker_payload(request),
                     OVERVIEW_DEADLINE_S,
                 )
+                worker = SummaryReply.model_validate(value)
                 reply = OverviewResponse(
-                    status=value["status"],
-                    sentences=value["sentences"],
+                    status=worker.status,
+                    sentences=worker.sentences,
                     revision=self.settings.revision,
                     timing_ms={
-                        **value.get("timing_ms", {}),
-                        "overview_model": value["model_ms"],
+                        **worker.timing_ms,
+                        **(
+                            {"overview_model": worker.model_ms}
+                            if worker.model_ms is not None
+                            else {}
+                        ),
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },
                 )
@@ -76,15 +84,16 @@ class OverviewEngine:
                     for sentence in reply.sentences
                 ):
                     raise ValueError("overview source outside the request")
-                counts = sentence_counts(value.get("sentence_counts"))
+                counts = sentence_counts(worker.sentence_counts)
                 if reply.sentences:
                     require_eligible(request.dataset_ids, self.settings)
             except (BackendFailure, KeyError, TypeError, ValueError) as error:
                 # Model output and adapter diagnostics stay private.
-                LOGGER.warning(
-                    "overview_failed request_id=%s kind=%s",
+                log_diagnostic(
+                    LOGGER,
+                    "overview_failed",
                     request_id,
-                    type(error).__name__,
+                    kind=type(error).__name__,
                 )
                 reply = OverviewResponse(
                     status="unavailable",
@@ -110,22 +119,12 @@ def _worker_payload(request: OverviewRequest):
     return payload
 
 
-class WorkerReply(dict[str, Any]):
-    """The JSON fields returned to OverviewEngine."""
+class SummaryReply(OverviewContent):
+    """Return checked sentences to OverviewEngine.
 
-    def __init__(
-        self,
-        status: Literal["ok", "none", "unavailable"],
-        timing: Mapping[str, float],
-        sentences: Sequence[Mapping[str, Any]] = (),
-        model_ms: float = 0.0,
-        counts: Mapping[str, int] | None = None,
-    ):
-        super().__init__(
-            status=status,
-            timing_ms=timing,
-            sentences=list(sentences),
-            model_ms=round(model_ms, 3),
-        )
-        if counts is not None:
-            self["sentence_counts"] = counts
+    Only sentences reach the page. Unknown fields raise a validation error.
+    """
+
+    timing_ms: dict[str, float] = Field(default_factory=dict)
+    model_ms: float | None = None
+    sentence_counts: dict[str, int] | None = OMITTED

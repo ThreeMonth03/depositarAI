@@ -202,6 +202,7 @@ export type Value3 = string;
 export type Date1 = string;
 export type Text7 = string;
 export type Text8 = string;
+export type CatalogCount = true;
 export type Place1 = string;
 export type Rank = number;
 export type DatasetId = string;
@@ -322,6 +323,7 @@ export type TimeRelation = "covers" | "inside" | "partial";
 export type Author = string;
 export type Version5 = string;
 export type Doi = string;
+export type SnippetTruncated = true;
 /**
  * @maxItems 20
  */
@@ -372,6 +374,7 @@ export type Match = number;
 export type Unknown = number;
 export type Outside = number;
 export type NotChecked = number;
+export type MoreRelevant = boolean;
 export type RelevantCount = number | null;
 export type DataVersion = string;
 export type Total = number;
@@ -656,6 +659,7 @@ export interface PublicInteraction {
 export interface PublicTurnResult {
   status: Status3;
   message: Message;
+  catalog_count?: CatalogCount;
   state: PublicState;
   changes?: PublicConditionChanges;
   search: PublicSearch | null;
@@ -756,6 +760,7 @@ export interface PublicSearch {
   parsed_conditions?: PublicConditions;
   applied_conditions?: PublicConditions | null;
   condition_counts?: PublicConditionCounts;
+  more_relevant?: MoreRelevant;
   relevant_count: RelevantCount;
   data_version?: DataVersion;
 }
@@ -784,6 +789,7 @@ export interface PublicCard {
   file_access?: FileAccess1;
   time_relation?: TimeRelation;
   citation?: PublicCitation;
+  snippet_truncated?: SnippetTruncated;
 }
 export interface PublicNamedLicence {
   id: Id1;

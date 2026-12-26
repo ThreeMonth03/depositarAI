@@ -1,9 +1,4 @@
 {
-  "../scripts/operations/office-smoke.cjs": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "acceptance/private-runtime.spec.ts": {
     "complexity": {
       "count": 1
@@ -34,9 +29,6 @@
     },
     "complexity": {
       "count": 4
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
     }
   },
   "src/condition-editor.tsx": {

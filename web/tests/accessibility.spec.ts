@@ -367,7 +367,15 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   const citation = summary(page).getByRole("link").first();
   await expect(citation).toHaveAccessibleName(/^來源：第 1 筆「.+」$/);
   await page.keyboard.press("Tab");
+  const go = page.getByRole("link", { name: "前往 AI 摘要" });
+  await expectFocusMark(go);
+  await page.keyboard.press("Tab");
   await expectFocusMark(page.getByRole("button", { name: "複製目前搜尋" }));
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  const titleOfSummary = summary(page).locator(".overview-title");
+  await expect(titleOfSummary).toBeFocused();
+  await expect(titleOfSummary).toHaveCSS("outline-style", "none");
   await page.keyboard.press("Tab");
   await expectFocusMark(citation);
   const cited = page.locator((await citation.getAttribute("href"))!);
@@ -376,8 +384,14 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Tab");
   await expectFocusMark(cited.getByRole("heading").getByRole("link"));
 
+  const back = cited.getByRole("link", { name: "回到 AI 摘要" });
+  await tabTo(page, back);
+  await expectFocusMark(back);
+  await page.keyboard.press("Enter");
+  await expect(titleOfSummary).toBeFocused();
+
   const exportTrigger = page.locator(".result-export > summary");
-  await tabTo(page, exportTrigger, true);
+  await tabTo(page, exportTrigger);
   await page.keyboard.press("Enter");
   await expect(page.locator(".result-export")).toHaveJSProperty("open", true);
   await page.keyboard.press("Tab");
@@ -448,14 +462,14 @@ test("new results, condition omissions and errors update live semantics once per
       characterData: true,
       childList: true,
     });
-    new MutationObserver((entries) => {
-      for (const entry of entries)
-        for (const node of entry.addedNodes)
-          if (node instanceof Element && node.getAttribute("role") === "alert")
-            updates.alerts.push(node.querySelector("p")?.textContent ?? "");
-    }).observe(document.body, { subtree: true, childList: true });
+    const alert = document.querySelector('[role="alert"]')!;
+    new MutationObserver(() => {
+      if (alert.textContent) updates.alerts.push(alert.textContent);
+    }).observe(alert, { subtree: true, characterData: true, childList: true });
     return updates;
   });
+  const alert = page.getByRole("alert");
+  await expect(alert).toBeEmpty();
   await expect(page.locator(".turn-announcement")).toHaveAttribute(
     "aria-live",
     "polite",
@@ -482,6 +496,8 @@ test("new results, condition omissions and errors update live semantics once per
   await ask(page, errorQuery);
   await expectFocusMark(page.getByRole("button", { name: "重試這次搜尋" }));
 
+  await expect(alert).toHaveText("搜尋服務維護中，請稍後再試。");
+  await expect(alert.getByRole("button")).toHaveCount(0);
   expect(await readChanges.jsonValue()).toEqual({
     turns: [
       "找到 2 筆高度相關。",

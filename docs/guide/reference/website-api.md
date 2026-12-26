@@ -37,6 +37,8 @@ For a shared search, send the `consent_version` of the words the visitor read. T
 policy lists the accepted `consent_versions`. The reply gives the `shared_search_id`
 for deletion. A `network_limit` stops sharing for this search.
 
+On a message or edit, send the page language in `locale` (`en` or `zh-TW`).
+
 `version` is the number of the last answer. If another tab was faster, the reply is 409
 `session_changed`, so an old page can't overwrite a newer search. `Origin` must be the
 address of the site.
@@ -44,6 +46,10 @@ address of the site.
 `/api/overview` takes this number too, as in `{"version": 1}`. It gives the summary of a search
 once. A second request, or one after a newer search, gets 409 `overview_unavailable`. So does a
 search without a relevant dataset. After 429 `busy`, ask again.
+
+If `/api/turn` returns `X-Search-Summary: manual`, wait for the visitor to choose
+**Generate AI summary**. Then send `{"version": 1, "locale": "en", "manual": true}`
+to `/api/overview`. An automatic request gets 409 `overview_unavailable` here.
 
 The replies leave out what only operators need, such as the versions of the code and the
 time of each step. [public-schema.json] describes them, and `make format` writes the
@@ -65,15 +71,19 @@ which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `ve
 | Reply | Meaning |
 | --- | --- |
 | The reply of the search | It has ended. The site keeps the reply for ten minutes. |
-| `{"status": "committed", "version": 1}` | It has ended, but the reply is too old, or one of its datasets is no longer public. Go on with this `version`. |
+| `{"status": "committed", "version": 1}` | It has ended. The reply expired, a dataset was withdrawn, or the catalog or withdrawal list changed since a count. Go on with this `version`. |
 | `{"status": "failed"}` with `trace` | It has started and failed. |
 | 204 without a body | It never started. |
 | 429 `busy` | It is still running. Ask again. |
 | 409 `session_changed` | The conversation has gone on with another search. |
 
-On a public site, each search counts toward the quota. So if a reply is lost, neither the entry nor
-the page sends the search again by itself. After 429 `busy`, which doesn't count, the page tries up
-to three more times. There it leaves out `v2:`, and 204 can then also mean that the search failed.
+On a public site, the page leaves out `v2:` and only looks up a lost reply. Here 204 can
+also mean that the search failed.
+
+A 429 `busy` from `POST /api/turn` counts once the subject check has started. If the
+reply has `X-Depositar-Turn-Charged: 1`, wait for the visitor to retry. Three automatic
+retries could charge one question four times. For an uncharged `busy`, the page waits
+for `Retry-After` and tries up to three more times.
 The rules are in [turn.ts] and [session.ts].
 
 [public-schema.json]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/generated/public-schema.json

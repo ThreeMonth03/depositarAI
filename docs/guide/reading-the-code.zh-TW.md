@@ -31,11 +31,15 @@
 
 [flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。
 
-若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `Piece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
+若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `MessagePiece` 或 `SummaryPiece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
 
-網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
+網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `MessagePiece` 或 `SummaryPiece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
 
-**並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟也不會收到這則訊息。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
+例如，可以用 `MessagePiece[PlannedSearch]` 加入搜尋詞 `search_words`，搜尋的主題不會改變。頁面語言由 `turn.locale` 取得。
+
+若要停用資料集統計，請複製整份 `message` 清單，刪除 `count` 這一列，並將 `plan` 的 `planned` 指向 `apply`。
+
+**並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
 以下指令會依照本專案的檔案畫出流程圖：
 
@@ -43,19 +47,19 @@
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```
 
-若要畫出自己的 `flow.yaml`，由於沒有 `install` 代為產生 JSON 檔案，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。
+若要畫出自己的 `flow.yaml`，由於沒有 `install` 代為產生 JSON 檔案，請在旁邊放一份內容為 `{}` 的 `extensions.json`，再將 `SEARCH_API_EXTENSIONS_FILE` 設為這個 JSON 檔案的路徑。圖後的註解會列出你的清單沒有包含的內建步驟。
 
 ```mermaid
 flowchart TD
     queue[Queue and deadline] -->|admitted| step_dispatch
-    queue -->|full, first search, skip steps| bypass[PlainSearch<br>may ask embedding]
-    queue -->|full, other request, skip steps| busy[Busy]
-    bypass --> end_reply[Reply]
+    queue -->|full, first search with room| step_dispatch
+    queue -->|otherwise full| busy[Busy]
+    end_reply[Reply]
     step_dispatch[Dispatch]
     step_dispatch -->|message · TurnRequest| step_read
     step_dispatch -->|edit · ConditionEditRequest| step_edit
     step_read[ReadMessage]
-    step_read -->|read · Read| step_judge
+    step_read -->|read · MessageReading| step_judge
     step_judge[JudgeMessage<br>may ask scope, answer in parallel]
     step_judge -->|judged · Judged| step_agents
     step_judge -->|refused · TurnResponse| end_reply
@@ -65,10 +69,13 @@ flowchart TD
     step_plan[PlanSearch<br>may ask answer]
     step_plan -->|refused · TurnResponse| end_reply
     step_plan -->|about_a_dataset · Question| step_answer
-    step_plan -->|planned · Planned| step_apply
+    step_plan -->|planned · PlannerDecision| step_count
     step_plan -->|no_plan · NoPlan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
+    step_count[CountCatalog]
+    step_count -->|answered · TurnResponse| end_reply
+    step_count -->|search · PlannerDecision| step_apply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
     step_apply -->|committed · PlannedSearch| step_search
@@ -78,16 +85,18 @@ flowchart TD
     step_search -->|reply · TurnResponse| end_reply
     step_plain[PlainSearch<br>may ask embedding]
     step_plain -->|reply · TurnResponse| end_reply
+    step_judge -->|full, no check| busy
+    step_judge -->|full, allowed| step_plain
     overview[Overview slot and deadline] -->|admitted| summary_collect
     overview -->|busy| busy
     summary_reply[Overview reply]
     summary_collect[CollectRecords]
-    summary_collect -->|records · Records| summary_write
+    summary_collect -->|records · SummaryRecords| summary_write
     summary_write[WriteDrafts<br>may ask summary]
-    summary_write -->|incomplete · WorkerReply| summary_reply
-    summary_write -->|drafts · Drafts| summary_check
+    summary_write -->|incomplete · SummaryReply| summary_reply
+    summary_write -->|drafts · SummaryDrafts| summary_check
     summary_check[CheckSentences]
-    summary_check -->|reply · WorkerReply| summary_reply
+    summary_check -->|reply · SummaryReply| summary_reply
 ```
 
 ### 從句子到條件
@@ -124,13 +133,13 @@ flowchart TD
 | 重排模型為每個資料集評分 | `rerank_candidates` | [rerank.py] |
 | 搜尋 API 主要依分數排序，並捨去最後面的資料集 | `render_cards`、`ordered_rows` | [cards.py]、[ranking.py] |
 | 如果訪客要找最新的資料、指定了地點，或載入更多結果，再將部分資料集移到前面 | `_ordered` | [answer.py] |
-| 網站伺服器把相關且符合所有條件的資料集移到最前面 | `as_shown` | [website turn.py] |
+| 網站伺服器把相關且符合所有條件的資料集移到最前面 | `as_shown` | [turn_replies.py] |
 
 最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。下一個問題可以直接提到卡片。「第二筆」指的是網頁上的第二張卡片，即使搜尋 API 把它排在第三。`tests/website_backend/test_website.py` 的 `test_the_second_one_is_the_second_card_of_the_page` 說明了整個過程。細節請見[結果如何排序和摘要](reference/results.md)。
 
 ### AI 摘要
 
-只要有一筆相關的資料集，網頁就會送出第二個請求 `POST /api/overview`。因此訪客不必等摘要完成，就能先看到卡片。
+只要有一筆相關的資料集，網頁通常會在顯示清單後送出 `POST /api/overview`。如果回覆的標頭有 `X-Search-Summary: manual`，網頁就會等你按下「產生 AI 摘要」才送出 `manual: true`。網站伺服器會在使用這次摘要機會前再次檢查設定。舊頁面會收到 409，靜默略過摘要，這次機會仍保留。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
@@ -167,7 +176,7 @@ flowchart TD
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | [message.py] 的 `JudgeMessage` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
-| 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[website turn.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
+| 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[turn_replies.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
 | 出現「這次直接以你輸入的文字搜尋」，條件沒有套用 | 回答模型無法解讀問題時，看 [engine.py] 的 `PlainSearch.run`。排隊名額已滿時，看同一個檔案的 `_claim_turn_or_reserve_plain_search`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 [website app.py] 所記錄的 `overview` 中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
@@ -266,6 +275,7 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [boundary.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/boundary.py
 [website app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py
 [user_turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/user_turn.py
+[turn_replies.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/turn_replies.py
 [website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
 [upstream.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py
 [public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py
@@ -301,4 +311,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 6ec5d710d64b -->
+<!-- English: 883547b051b5 -->
