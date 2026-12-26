@@ -91,6 +91,22 @@ def test_fallback_and_commit(query, phrase, first, last):
     check_period(query, phrase, (first, last))
 
 
+@pytest.mark.parametrize(
+    ("query", "phrase", "first", "last"),
+    [
+        ("2015-20年水質", "2015-20年", "2015", "2020"),
+        ("2018-20年", "2018-20年", "2018", "2020"),
+        ("2015-16學年度", "2015-16", "2015", "2016"),
+        ("2010-12年雨量", "2010-12年", "2010", "2012"),
+        ("2010-15年", "2010-15年", "2010", "2015"),
+        ("2023年春季到秋季", "2023年", "2023", "2023"),
+        ("2023年夏季至冬季", "2023年", "2023", "2023"),
+    ],
+)
+def test_written_year_ranges(query, phrase, first, last):
+    check_period(query, phrase, (first, last))
+
+
 def test_nearest_owns_only_its_own_recency_word():
     query = "淡水區最近的氣象測站"
     (place,) = read_mentions(query)

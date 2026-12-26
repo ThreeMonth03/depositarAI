@@ -169,7 +169,9 @@ _YEAR_PART = re.compile(
 YEAR_PART = re.compile(rf"(?![\s一二三]){_YEAR_PART.pattern}", re.I)
 # Name winter by its December. Winter 2023 ends in February 2024.
 _SEASONS = {"春": (3, 5), "夏": (6, 8), "秋": (9, 11), "冬": (12, 2)}
-_SEASON = re.compile(r"\s*(?:的\s*)?([春夏秋冬])(?:季|天)")
+_SEASON = re.compile(
+    rf"\s*(?:的\s*)?([春夏秋冬])(?:季|天)(?!{_RANGE_LINK.pattern})"
+)
 _SHARED_YEAR_MONTH = re.compile(
     rf"\s*(?:到|至|~|〜|–|—)\s*(?P<month>{_NUMBER})\s*月"
     rf"(?:\s*(?P<day>{_NUMBER})\s*[日號号])?"

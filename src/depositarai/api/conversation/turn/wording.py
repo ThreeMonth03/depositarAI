@@ -115,9 +115,10 @@ _PLAIN_FORMS = tuple(
         (
             # Reserve YYYY-01 through YYYY-31 for months, even invalid ones.
             rf"(?<![\w-])(?P<first>(?P<century>(?P<old>1[6-9])|20)\d\d(?:\s*年)?"
-            rf"(?:{_RANGE_LINK.pattern}))(?!(?<=-)(?:[0-2]\d|3[01]))"
+            rf"(?:{_RANGE_LINK.pattern}))(?!(?<=-)(?:[0-2]\d|3[01])"
+            r"(?!\s*(?:年|[學学]年度)))"
             r"(?P<last>(?(old)[3-9]|\d)\d)"
-            r"(?=\s*年|(?<=1[3-9]|[2-9]\d)(?![a-z\d%-]|\s*[月個个]))",
+            r"(?=\s*(?:年|[學学]年度)|(?<=1[3-9]|[2-9]\d)(?![a-z\d%-]|\s*[月個个]))",
             r"\g<first>\g<century>\g<last>",
         ),
     )
