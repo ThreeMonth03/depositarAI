@@ -2,83 +2,102 @@
 
 import inspect
 import json
-import re
+from typing import Annotated, get_args, get_origin
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from depositarai import extension
 
-# A change here breaks the agents and tools of every operator. A new name, or
-# a new field with a default, breaks none.
+# Review changes here as an author of a subclass and as a caller. Keep
+# reading the old form and document the change in the release notes.
 PUBLIC = {
-    "Agent": {"answer": "(self, turn: Turn) -> str"},
-    "Form": {},
-    "Item": {"text": "required", "note": "''", "url": "''"},
-    "List": {"kind": "'list'", "items": "required"},
-    "Service": {"address": "required", "key": "''"},
-    "Step": {
-        "tool": "required",
-        "input": "required",
-        "result": "None",
-        "error": "''",
-    },
-    "Table": {"kind": "'table'", "columns": "required", "rows": "required"},
-    "Text": {"kind": "'text'", "text": "required"},
-    "Tool": {
-        "purpose": "''",
-        "seconds": "10",
-        "Input": "{}",
-        "services": "mappingproxy({})",
-        "run": "(self, request: Any) -> Any",
-    },
-    "ToolError": {},
-    "Turn": {
-        "message": "required",
-        "language": "required",
-        "reply": "required",
-        "steps": "()",
-        "previous": "''",
-        "now": "''",
-    },
+    "Agent": ("()", {"answer": "(self, turn: Turn) -> str"}),
+    "Form": ("() -> None", {}),
+    "Item": ("(*, text: str, note: str = '', url: str = '') -> None", {}),
+    "List": (
+        "(*, kind: Literal['list'] = 'list', items: list[Item]) -> None",
+        {},
+    ),
+    "Service": ("(*, address: str, key: str = '') -> None", {}),
+    "Step": (
+        "(*, tool: str, input: dict[str, Any], result: Any = None, "
+        "error: str = '') -> None",
+        {},
+    ),
+    "Table": (
+        "(*, kind: Literal['table'] = 'table', columns: list[str], "
+        "rows: list[list[str]]) -> None",
+        {},
+    ),
+    "Text": ("(*, kind: Literal['text'] = 'text', text: str) -> None", {}),
+    "Tool": (
+        "()",
+        {
+            "purpose": "''",
+            "seconds": "10",
+            "Input": "Form",
+            "services": "mappingproxy({})",
+            "run": "(self, request: Any) -> Any",
+        },
+    ),
+    "ToolError": ("(self, /, *args, **kwargs)", {}),
+    "Turn": (
+        "(*, message: str, language: Literal['zh', 'en'], reply: str, "
+        "steps: Sequence[Step] = (), previous: str = '', "
+        "now: str = '') -> None",
+        {},
+    ),
 }
 
 
-def _surface(public):
-    if issubclass(public, BaseModel):
-        return {
-            name: "required" if field.is_required() else repr(field.default)
-            for name, field in public.model_fields.items()
-        }
-    if hasattr(public, "__dataclass_fields__"):
-        parameters = inspect.signature(public).parameters.values()
-        assert {each.kind for each in parameters} == {
-            inspect.Parameter.KEYWORD_ONLY
-        }
-        return {
-            each.name: "required"
-            if each.default is each.empty
-            else repr(each.default)
-            for each in parameters
-        }
-    return {
-        name: _described(value)
-        for name, value in vars(public).items()
-        if not name.startswith("_")
-    }
+def _annotation(value):
+    # Pydantic includes validator addresses in Annotated metadata.
+    if get_origin(value) is Annotated:
+        return _annotation(get_args(value)[0])
+    if get_origin(value) is list:
+        return list[_annotation(get_args(value)[0])]
+    return value
+
+
+def _signature(function):
+    signature = inspect.signature(function)
+    parameters = [
+        parameter.replace(annotation=_annotation(parameter.annotation))
+        for parameter in signature.parameters.values()
+    ]
+    words = str(signature.replace(parameters=parameters))
+    return (
+        words.replace("typing.", "")
+        .replace("depositarai.extension.", "")
+        .replace("collections.abc.", "")
+    )
 
 
 def _described(value):
     if inspect.isfunction(value):
-        return re.sub(
-            r"depositarai\.extension\.|'", "", str(inspect.signature(value))
-        )
+        return _signature(value)
     if inspect.isclass(value):
-        return repr(value.model_fields)
+        return value.__name__
     return repr(value)
 
 
+def _surface(public):
+    # Exception itself has no introspectable constructor signature.
+    constructor = public.__init__ if public is extension.ToolError else public
+    fields = inspect.signature(constructor).parameters
+    members = {
+        name: _described(value)
+        for name, value in vars(public).items()
+        if not name.startswith("_")
+        and name != "model_config"
+        and name not in fields
+    }
+    return _signature(constructor), members
+
+
 def test_the_public_names_and_signatures_stay():
+    assert len(extension.__all__) == len(PUBLIC)
     found = {
         name: _surface(getattr(extension, name)) for name in extension.__all__
     }
