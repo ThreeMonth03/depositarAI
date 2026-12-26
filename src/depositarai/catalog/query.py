@@ -73,25 +73,7 @@ def normalize_query(value: str) -> str:
     # Join only runs of single characters. A space between two words
     # can mark a boundary, and punctuation still separates terms.
     normalized = _SPACED_HAN.sub(_join_han, normalized)
-    # Keep user text literal across lexical and embedding inputs. Compile to
-    # Unicode letters, marks, numbers and underscore only. Punctuation becomes
-    # a separator, so ordinary questions remain usable without exposing field,
-    # wildcard, range, boolean, boost, or grouping operators.
-    literal = "".join(
-        character
-        if character == "_"
-        or character.isspace()
-        or unicodedata.category(character)[:1] in ("L", "M", "N")
-        else " "
-        for character in normalized
-    )
-    # A variation selector after an emoji is a mark, but on its own
-    # it supplies no searchable word. Keep marks attached to a word.
-    words = [
-        term
-        for term in literal.split()
-        if any(char.isalnum() or char == "_" for char in term)
-    ]
+    words = _literal_words(normalized)
     terms = [
         term.casefold() if term in _QUERY_OPERATOR_WORDS else term
         for term in words[:MAX_QUERY_TERMS]
@@ -99,3 +81,23 @@ def normalize_query(value: str) -> str:
     if not terms:
         raise UnsafeQueryError("query has no words")
     return " ".join(terms)
+
+
+def _literal_words(normalized: str):
+    # Keep user text literal across lexical and embedding inputs. Compile to
+    # Unicode letters, marks, numbers and underscore only. Punctuation becomes
+    # a separator, so ordinary questions remain usable without exposing field,
+    # wildcard, range, boolean, boost, or grouping operators.
+    literal = []
+    for character in normalized:
+        category = unicodedata.category(character)[0]
+        if character == "_" or category in ("L", "N"):
+            literal.append(character)
+        elif category == "M":
+            # A discarded symbol takes its marks with it. A selector
+            # must not attach to the next word across the separator.
+            if literal and literal[-1] != " ":
+                literal.append(character)
+        else:
+            literal.append(" ")
+    return "".join(literal).split()

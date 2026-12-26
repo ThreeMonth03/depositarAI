@@ -1589,7 +1589,7 @@ class IndexPipelineTests(unittest.TestCase):
         ):
             result = index.retrieve(
                 {
-                    "query": "air quality",
+                    "query": "air☀️quality",
                     "top_k": 20,
                     "conditions": {},
                     "withdrawn": [],

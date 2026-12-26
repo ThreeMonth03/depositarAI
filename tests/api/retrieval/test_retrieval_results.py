@@ -52,6 +52,15 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertEqual("河川水質", normalize_query("☀️ 河川水質"))
         self.assertEqual("कि", normalize_query("कि"))
 
+    def test_discarded_symbols_take_their_marks_with_them(self):
+        for symbol in ("☀", "☀️", "☀︎", "☀️\u0301", "…️"):
+            with self.subTest(symbol=symbol):
+                query = normalize_query(f"河川{symbol}水質")
+                self.assertEqual("河川 水質", query)
+                self.assertEqual(query, normalize_query(query))
+        self.assertEqual("कि 水質", normalize_query("कि☀️水質"))
+        self.assertEqual("葛\U000e0100", normalize_query("葛\U000e0100"))
+
     def test_an_emphasized_heading_and_an_empty_image_become_plain_text(self):
         self.assertEqual(
             "Overview Water",
