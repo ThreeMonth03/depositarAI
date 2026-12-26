@@ -156,6 +156,55 @@ class SessionSchemaTests(unittest.TestCase):
                     }
                 )
 
+    def test_csv_fields_follow_the_turn_contract(self):
+        card = _card(dataset_fixtures.result(1, 1.0), 1)
+        identifier = "11111111-1111-4111-8111-111111111111"
+        context = {
+            "resource_id": identifier,
+            "name": "water.csv",
+            "format": "CSV",
+            "url": card["url"] + "/resource/" + identifier,
+            "columns": ["station", "date"],
+            "excerpt": "",
+            "csv_layout": {
+                "encoding": "utf-8",
+                "separator": ",",
+                "header_line": 1,
+                "column_count": 2,
+                "positions": [1, 2],
+                "certain": True,
+            },
+            "one_row": "One row per station.",
+        }
+        card["resource_context"] = [context]
+        card.update(condition_status="not_checked", condition_parts={})
+        reply = TurnResponse.model_validate(
+            {
+                "status": "ok",
+                "message": "Example",
+                "state": {"topic": "氣候"},
+                "revision": "b" * 40,
+                "plan": SEARCH_PLAN,
+                "search": {
+                    **plain_search().model_dump(),
+                    "cards": [card],
+                    "candidate_count": 1,
+                },
+            }
+        )
+        for version in ("35", str(CONVERSATION_CONTRACT_VERSION)):
+            data = _turn_response_data(
+                reply, reply.model_dump(), {TURN_CONTRACT_HEADER: version}
+            )
+            public = PublicSearch.model_validate(data["search"]).model_dump()
+            file = public["cards"][0]["resource_context"][0]
+            if version == "35":
+                self.assertNotIn("csv_layout", file)
+                self.assertNotIn("one_row", file)
+                self.assertEqual(file["columns"], context["columns"])
+            else:
+                self.assertEqual(file, context)
+
     def test_the_size_limit_counts_bytes(self):
         session = Session(1, message="水" * 512)
         size = len(_encode(session))
