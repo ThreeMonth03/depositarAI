@@ -186,15 +186,15 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                 reason="file_contents_unavailable",
                 followup_notice=MESSAGES["file_contents_unavailable"],
             )
-        if (
-            value.allowed_kinds == KINDS
-            and turn.extensions
-            and independent_search(state, request.previous_dataset_ids)
-        ):
+        if value.allowed_kinds == KINDS and turn.extensions:
             steps = turn.extensions.steps
             target = steps[turn.step].targets["planned"]
             if isinstance(steps[target].piece, CountCatalog):
-                value = value._replace(allowed_kinds=(*KINDS, *COUNT_KINDS))
+                value = value._replace(
+                    allowed_kinds=catalog_kinds(
+                        state, request.previous_dataset_ids
+                    )
+                )
         records = await asyncio.to_thread(
             catalog_answers.shown_records, turn.settings, request
         )
@@ -346,6 +346,15 @@ def _count_topic(topic: str, kind: str):
     return subject.rstrip() or topic
 
 
+def catalog_kinds(state: SearchState, previous: Sequence[object]):
+    """Offer counts when the catalog step can answer them."""
+    return (
+        (*KINDS, *COUNT_KINDS)
+        if independent_search(state, previous)
+        else KINDS
+    )
+
+
 def independent_search(state: SearchState, previous: Sequence[object]):
     """A catalog question can only start a search of its own."""
     return state == SearchState() and not previous
@@ -372,15 +381,15 @@ def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
     )
     if applied.needs_topic or "notice" in applied.placed.values():
         return None
-    if set(reply.roles.values()) - {"include", "only"} or len(
-        {m.field for m in mentions}
-    ) != len(mentions):
-        return replace(reply, kind="new_search", topic=topic or None)
-    if applied.state.topic != topic or applied.state.unapplied_time:
-        return None
-    if set(applied.placed.values()) == {"state"}:
+    if (
+        set(reply.roles.values()) <= {"include", "only"}
+        and len({m.field for m in mentions}) == len(mentions)
+        and applied.state.topic == topic
+        and not applied.state.unapplied_time
+        and set(applied.placed.values()) == {"state"}
+    ):
         return applied.state
-    return None
+    return replace(reply, kind="new_search", topic=topic or None)
 
 
 def _basis(state: SearchState, mentions: tuple[Mention, ...], lang: int):

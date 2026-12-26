@@ -31,11 +31,13 @@ from depositarai.api.conversation.planning import (
     PlannerDecision,
     PlanSearch,
     Question,
+    catalog_kinds,
 )
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     Order,
     PlannerRequest,
+    Reading,
     Reply,
     Values,
     generate,
@@ -47,7 +49,7 @@ from depositarai.api.conversation.turn.mentions import (
     only_conditions,
     read_mentions,
 )
-from depositarai.api.conversation.turn.roles import KINDS
+from depositarai.api.conversation.turn.roles import COUNT_KINDS
 from depositarai.api.conversation.wire.types import (
     SearchState,
     ShownRecord,
@@ -211,7 +213,7 @@ class _Replay:
             arrived=now,
             started=now,
         )
-        judged = Judged(self.read, KINDS)
+        judged = Judged(self.read, catalog_kinds(turn.state, turn.shown))
         _, decision = await PlanSearch().decide(context, judged, turn.shown)
         row = {
             "id": turn.id,
@@ -228,6 +230,8 @@ class _Replay:
             return {**row, "kind": "unavailable"}
         if not isinstance(decision, PlannerDecision):
             return {**row, "kind": "unsafe"}
+        if decision.plan.kind in COUNT_KINDS:
+            return {**row, "kind": decision.plan.kind}
         applied = apply_plan(request, decision, {})
         if not isinstance(applied, PlannedSearch):
             return {**row, "kind": "clarify", "notices": list(applied.notices)}
@@ -264,7 +268,10 @@ def replay(
         )
         return asyncio.run(_Replay(planner, read, hints).decide(turn))
     shown = {record.rank: record.title for record in turn.shown}
-    request = planner_request(query, turn.state, mentions, shown, order)
+    allowed = catalog_kinds(turn.state, turn.shown)
+    request = planner_request(
+        query, turn.state, mentions, shown, order, allowed=allowed
+    )
     result = generate(planner, request)
     raw = result["visible_output"]
     error, reply = None, Reply()
@@ -272,7 +279,9 @@ def replay(
         error = "planner_incomplete"
     else:
         try:
-            reply = read_reply(raw, query, turn.state, mentions, shown)
+            reply = read_reply(
+                raw, query, turn.state, mentions, shown, Reading(allowed)
+            )
         except ValueError:
             error = "planner_invalid_output"
     applied = apply_roles(

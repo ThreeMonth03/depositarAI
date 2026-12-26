@@ -91,6 +91,25 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     assert sent[1]["shown"] == {"1": "Otter sightings"}
 
 
+@pytest.mark.parametrize("production", [False, True])
+def test_replay_offers_counts_only_for_first_questions(production):
+    planner = FakePlanner(
+        ("ok", json.dumps({"kind": "count", "topic": None, "roles": {}})),
+        ("ok", json.dumps(REPLIES[1])),
+    )
+    for turn in ({"query": "How many datasets?"}, TURNS[1]):
+        result = turn_roles.replay(
+            planner,
+            turn_roles.RecordedTurn.model_validate(turn),
+            production=production,
+        )
+        _, schema = planner.requests[-1]
+        first = schema.get("anyOf", [schema])[0]
+        kinds = first["properties"]["kind"]["enum"]
+        assert ("count" in kinds) == ("state" not in turn)
+        assert result["kind"] == ("count" if "state" not in turn else "refine")
+
+
 def test_publisher_replay_uses_only_the_labels_of_this_turn(tmp_path):
     query = "tides published by Bay Lab"
     catalog = {"publisher": ["Bay Lab", "Bay Lab East", "Private label"]}
