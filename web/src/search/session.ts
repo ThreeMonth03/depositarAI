@@ -236,8 +236,12 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       rememberForReload(reload);
       return;
     }
+    // A question that still runs ends with the page, but not the search.
     const available =
-      versions.length > 0 && !mustReset && !trace.isBlocked && !work.current();
+      versions.length > 0 &&
+      !mustReset &&
+      !trace.isBlocked &&
+      work.current()?.kind !== "reset";
     rememberForReload(
       available && opened
         ? { token: opened.session.token, expiresAt: opened.expiresAt }

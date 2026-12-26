@@ -433,6 +433,33 @@ for (const outcome of endings) {
   });
 }
 
+test("a reload during a question keeps the earlier searches", async ({
+  page,
+}) => {
+  await earlier(page);
+  await page.route("**/api/turn", () => {});
+  const sent = page.waitForRequest("**/api/turn");
+  await search(page, "Only CSV");
+  await sent;
+  await page.reload();
+  await expect(page.locator(".state-notice")).toContainText("was reloaded");
+  await expect(action(page, 1)).toBeVisible();
+  await expect(action(page, 2)).toBeVisible();
+});
+
+test("a reload after sleep says that the search has ended", async ({
+  page,
+}) => {
+  await installClock(page, new Date("2026-12-24T12:00:00Z"));
+  await earlier(page);
+  // The clock of the computer goes on while it sleeps. A timer doesn't.
+  await page.clock.setSystemTime(new Date("2026-12-24T13:00:00Z"));
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("no longer kept");
+  await expect(advance(page)).toBeEnabled();
+  expect(await handle(page)).toBeNull();
+});
+
 for (const navigation of ["reload", "back"]) {
   test(`${navigation} during retry keeps one copy of the search`, async ({
     page,

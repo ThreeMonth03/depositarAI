@@ -20,7 +20,7 @@ function isReload() {
 
 export function rememberForReload(saved?: Handle) {
   try {
-    if (saved && saved.expiresAt > Date.now())
+    if (saved)
       sessionStorage.setItem(key, `${String(saved.expiresAt)}:${saved.token}`);
     else sessionStorage.removeItem(key);
   } catch {
@@ -35,8 +35,8 @@ export function readReload(returning = false): Handle | undefined {
     if (!returning && !isReload()) return undefined;
     const [expires, token] = stored.split(":");
     const expiresAt = Number(expires);
-    const remaining = expiresAt - Date.now();
-    if (token && remaining > 0 && remaining <= limits.searchMinutes * 60_000)
+    // The page says that an expired search is no longer kept.
+    if (token && expiresAt <= Date.now() + limits.searchMinutes * 60_000)
       return { token, expiresAt };
   } catch {
     // No session can be resumed without the tab's handle.
