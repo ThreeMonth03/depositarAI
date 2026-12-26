@@ -100,14 +100,16 @@ test("headings keep their own topic and filters after a late summary", async ({
   const hold = Promise.withResolvers<void>();
   await earlier(page, undefined, hold.promise);
   const headings = page.locator(".turn-heading");
-  const first = "Search results: River water quality, 2020–2025, CSV";
+  // The browser puts a space before the part that only screen readers get.
+  const first = "Search results : River water quality, 2020–2025, CSV";
+  const last = "Search results : Birds";
   await expect(headings.first()).toHaveAccessibleName(first);
-  await expect(headings.last()).toHaveAccessibleName("Search results: Birds");
+  await expect(headings.last()).toHaveAccessibleName(last);
   await expect(headings.first().locator(".sr-only")).toHaveCount(1);
   hold.resolve();
   await expect(page.locator(".overview-text:visible")).toHaveCount(1);
   await expect(headings.first()).toHaveAccessibleName(first);
-  await expect(headings.last()).toHaveAccessibleName("Search results: Birds");
+  await expect(headings.last()).toHaveAccessibleName(last);
 });
 
 test("the earlier list runs once by keyboard and moves focus to the new results", async ({
