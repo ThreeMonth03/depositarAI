@@ -115,12 +115,11 @@ async function previewFixture(
 }
 
 async function citationFixture(page: Page) {
+  // The server's line is shared with the other tests and can be full.
   await page.route("**/api/overview", async (route) => {
-    const response = await route.fetch();
-    const reply: { version: number; overview: Overview } =
-      await response.json();
-    reply.overview.sentences = citationSentences;
-    await route.fulfill({ response, json: reply });
+    const { version } = route.request().postDataJSON();
+    const summary: Overview = { status: "ok", sentences: citationSentences };
+    await route.fulfill({ json: { version, overview: summary } });
   });
 }
 
