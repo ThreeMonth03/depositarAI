@@ -617,7 +617,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       // A 204 can overtake the POST. Only a confirmed failure ends the lookup.
       if (sent.recoveryAttempt) return;
       recording.update(current, sent.trace, attempt.traceGeneration);
-      setNotice({ message: (m) => m.stoppedFailed, tone: "info" });
+      setNotice({
+        message: (m) => (attempt.edit ? m.stoppedEditFailed : m.stoppedFailed),
+        tone: "info",
+      });
       return;
     }
     applySent(attempt, current, sent);

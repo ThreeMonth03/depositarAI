@@ -141,7 +141,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     incomplete: (fields) => `Missing information: ${fields}.`,
     allSame: "All displayed values match.",
     period: "Time coverage",
-    commonYears: "Common years",
+    commonYears: "Years with data in every dataset",
     noCommonYear: "No year in common",
     missingPeriod: (names) => `No confirmed period for ${names}`,
     rowMeaning: "What one row means",
@@ -464,6 +464,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
   stoppedSent: "Stopped waiting. Your question may have reached the server.",
   checkReply: "Check for results",
+  stoppedEditFailed: "This search was stopped before it had results.",
   stoppedFailed:
     "This search was stopped before it had results. You can send your question again.",
   stoppedUnsent: "Stopped waiting.",

@@ -153,7 +153,8 @@ export function expandedResults(
 ) {
   const last = previousSearch(messages);
   const prior = new Set(last?.result?.search?.cards.map((c) => c.dataset_id));
-  return result.search?.cards.some((c) => !prior.has(c.dataset_id))
+  return prior.size &&
+    result.search?.cards.some((c) => !prior.has(c.dataset_id))
     ? "added"
     : "updated";
 }

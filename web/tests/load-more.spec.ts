@@ -27,6 +27,11 @@ test("stopping a repeat leaves the earlier summary quiet", () => {
   expect(after.results.get("first")?.announce).toBe(true);
 });
 
+test("a retry after an empty list updates the results", () => {
+  const before = [{ result: results({ cards: [], relevant_count: null }) }];
+  expect(expandedResults(before, results())).toBe("updated");
+});
+
 test("a smaller list can still add a dataset", () => {
   const cards = sampleCards(10);
   const before = [{ result: results({ cards }) }];
@@ -307,6 +312,22 @@ for (const { name, answer, stop, cards } of [
     await expect(end).toHaveCount(0);
   });
 }
+
+test("a failed stopped edit does not invite another question", async ({
+  page,
+}) => {
+  const list = await showResults(page, "en", 10, 10, false);
+  await page.route("**/api/turn", () => Promise.resolve());
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ json: { status: "failed" } }),
+  );
+  await list.getByRole("button", { name: labels.en.load }).click();
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  await page.getByRole("button", { name: "Check for results" }).click();
+  await expect(page.locator(".state-notice")).toHaveText(
+    "This search was stopped before it had results.",
+  );
+});
 
 test("stopping Load more never repeats the first answer", async ({ page }) => {
   const list = await showResults(page, "en", 10, 10, false);
