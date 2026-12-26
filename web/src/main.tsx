@@ -19,7 +19,7 @@ import { HelpNote, helpPlace } from "./crisis-lines";
 import { isEnter } from "./enter-key";
 import { examplesFor, localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/question-link";
-import { MAX_QUERY_LENGTH, queryTooLong } from "./search/question-texts";
+import { MAX_QUERY_LENGTH, questionStatus } from "./search/question-texts";
 import { useSearchSession } from "./search/session";
 import { selectTurns } from "./search/turn-views";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
@@ -73,9 +73,12 @@ function SearchComposer({
 }) {
   const m = useMessages();
   const input = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
   const [text, setText] = useState<string>();
-  const [composing, setComposing] = useState(false);
   const { sendWhenReady, setSendWhenReady } = queue;
+  function endComposition() {
+    composing.current = false;
+  }
   useImperativeHandle(control, () => ({
     focus: () => input.current?.focus(),
     setText(value) {
@@ -85,9 +88,9 @@ function SearchComposer({
     getText: () => (text === undefined ? undefined : input.current?.value),
   }));
   const value = text ?? "";
-  const tooLong = queryTooLong(value);
-  const valid = !tooLong && !!value.trim();
-  const canSubmit = !disabled && valid;
+  const status = questionStatus(value);
+  const tooLong = status === "tooLong";
+  const canSubmit = !disabled && status === "ready";
   // Enter during the access check sends the question once the check is over.
   useEffect(() => {
     if (sendWhenReady && canSubmit) input.current?.form?.requestSubmit();
@@ -115,13 +118,18 @@ function SearchComposer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          const visible = input.current?.value ?? value;
-          if (disabled || !visible.trim() || queryTooLong(visible)) return;
+          const field = input.current;
+          if (disabled || !field) return;
           // Let the answer take focus unless the visitor returns to type.
-          input.current?.blur();
+          field.blur();
+          const visible = field.value;
+          if (questionStatus(visible) !== "ready") {
+            setText(visible);
+            return;
+          }
           setText("");
           setSendWhenReady(false);
-          onSubmit(visible.trim());
+          onSubmit(visible);
         }}
       >
         <TextareaAutosize
@@ -130,23 +138,27 @@ function SearchComposer({
           enterKeyHint="search"
           value={value}
           onCompositionStart={() => {
+            composing.current = true;
             setSendWhenReady(false);
-            setComposing(true);
           }}
-          onCompositionEnd={() => {
-            setComposing(false);
-          }}
+          onCompositionEnd={endComposition}
+          onBlur={endComposition}
           onChange={(event) => {
             setText(event.currentTarget.value);
             setSendWhenReady(false);
           }}
           onKeyDown={(event) => {
-            if (isEnter(event) && !event.shiftKey) {
-              event.preventDefault();
-              if (composing) return;
-              if (canSubmit) event.currentTarget.form?.requestSubmit();
-              else if (drafting === "access" && valid) setSendWhenReady(true);
-            }
+            // Safari can omit compositionend after a dead key. The first
+            // plain key clears the flag but could still finish a candidate.
+            const wasComposing = composing.current;
+            if (!event.nativeEvent.isComposing) endComposition();
+            if (!isEnter(event) || event.shiftKey) return;
+            if (event.ctrlKey || event.altKey || event.metaKey) return;
+            event.preventDefault();
+            if (wasComposing) return;
+            if (drafting !== "access") event.currentTarget.form?.requestSubmit();
+            else if (questionStatus(event.currentTarget.value) === "ready")
+              setSendWhenReady(true);
           }}
           aria-label={label ?? m.composerInput}
           aria-invalid={tooLong || undefined}

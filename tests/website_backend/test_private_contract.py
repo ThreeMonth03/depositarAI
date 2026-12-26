@@ -3,6 +3,7 @@
 import asyncio
 import json
 from functools import cache
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -24,7 +25,7 @@ from depositarai.api.conversation.wire.turn_replies import (
     TURN_CONTRACT_HEADER,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
@@ -37,10 +38,34 @@ from depositarai.transport.version import (
 from depositarai.website_backend import upstream as api
 from depositarai.website_backend.sessions import Session, Sessions
 from depositarai.website_backend.upstream import Upstream, UpstreamError
-from depositarai.website_backend.user_turn import upstream_turn, user_turn
+from depositarai.website_backend.user_turn import (
+    UserTurn,
+    upstream_turn,
+    user_turn,
+)
 from scripts.ci.source.freeze_contract import SCHEMAS, reader_schema
 from tests.support.web_support import SETTINGS, plain_search
 from tests.website_backend.test_shared_sessions import full_search_reply
+
+QUESTIONS = Path(__file__).parents[2] / "web/tests/question-texts.json"
+
+
+@pytest.mark.parametrize(
+    ("part", "count", "suffix", "status"),
+    json.loads(QUESTIONS.read_text("utf-8")),
+)
+def test_question_limits(part: str, count: int, suffix: str, status: str):
+    raw = part * count + suffix
+    if status == "ready":
+        turn = user_turn({"version": 0, "query": raw})
+        assert isinstance(turn, UserTurn)
+        assert turn.query == TurnRequest(query=raw).query
+        assert TurnRequest(query=turn.query).query == turn.query
+    else:
+        with pytest.raises(ValidationError):
+            user_turn({"version": 0, "query": raw})
+        with pytest.raises(ValidationError):
+            TurnRequest(query=raw)
 
 
 def _read(version):

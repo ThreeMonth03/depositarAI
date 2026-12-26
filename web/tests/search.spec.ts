@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 import { shortQuery } from "../src/graphemes";
+import { questionStatus } from "../src/search/question-texts";
 import { activeAlert, privateAccess } from "./access-fixture";
 import { ask, searchEnded } from "./ask";
+import cases from "./question-texts.json" with { type: "json" };
 
 const latest = (page: import("@playwright/test").Page) =>
   page.locator(".results").last();
@@ -75,6 +77,65 @@ for (const { method, accepted, extra } of [
     expect(turns).toEqual([accepted]);
   });
 }
+
+test("the page counts the same pasted questions as the server", () => {
+  for (const [part, count, suffix, status] of cases) {
+    expect(questionStatus(String(part).repeat(Number(count)) + suffix)).toBe(
+      status,
+    );
+  }
+});
+
+test("only plain, uncancelled Enter submits after a missing end", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.fill("\u200b\u00ad\u200d");
+  await expect(page.locator(".composer button")).toBeDisabled();
+  await box.fill("水質");
+  for (const flags of [
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { repeat: true },
+  ]) {
+    await box.dispatchEvent("keydown", { key: "Enter", ...flags });
+  }
+  await box.evaluate((input) => {
+    input.addEventListener("keydown", (event) => event.preventDefault(), {
+      once: true,
+    });
+  });
+  await box.press("Enter");
+  await expect(box).toHaveValue("水質");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  await box.dispatchEvent("compositionstart");
+  await box.press("Enter");
+  await expect(box).toHaveValue("水質");
+  const turn = page.waitForRequest("**/api/turn");
+  await box.press("Enter");
+  expect((await turn).postDataJSON().query).toBe("水質");
+});
+
+test("blur clears a missing end and Enter reads past stale React text", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.focus();
+  await box.dispatchEvent("compositionstart");
+  await box.blur();
+  await box.focus();
+  const turn = page.waitForRequest("**/api/turn");
+  await box.evaluate((input: HTMLTextAreaElement) => {
+    input.value = "水";
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+  expect((await turn).postDataJSON().query).toBe("水");
+});
 
 test("composer keeps multiline and composing input until plain Enter", async ({
   page,

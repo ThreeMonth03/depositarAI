@@ -455,7 +455,7 @@ export function useSearchSession(
 
   async function submit(
     query: LocalizedText,
-    options: AttemptOptions = { agent },
+    options: AttemptOptions & { fromBox?: boolean } = { agent, fromBox: true },
     onReject?: (message: LocalizedText, until?: number | null) => boolean,
   ): Promise<false | undefined> {
     const text = localize(query);
@@ -463,6 +463,7 @@ export function useSearchSession(
     if (options.edit && filterWaiting) return false;
     const message = newAttempt(text, messages, options);
     if (!canSend(message)) return undefined;
+    prepareBox(message, options.fromBox, check.dismiss());
     const turn = beginAttempt(query, message);
     try {
       await deliver(turn);
@@ -499,7 +500,6 @@ export function useSearchSession(
   /** Show the message, and note what makes this attempt the newest one. */
   function beginAttempt(query: LocalizedText, message: NewAttempt): Turn {
     setNotice(null);
-    prepareBox(message, check.dismiss());
     const attempt: Attempt = {
       ...message,
       id: history.ask(query, message),
@@ -520,9 +520,10 @@ export function useSearchSession(
     return work.owns(turn) && !endIfDue();
   }
 
-  function prepareBox(message: NewAttempt, waiting?: Draft) {
+  function prepareBox(message: NewAttempt, fromBox = false, waiting?: Draft) {
     if (message.edit) return;
-    const typed = boxText() || message.replay?.followUp || "";
+    // The composer already read the field after blur.
+    const typed = fromBox ? "" : boxText() || message.replay?.followUp || "";
     const previous =
       waiting && waiting.text !== message.text
         ? { ...waiting, isDraft: true }

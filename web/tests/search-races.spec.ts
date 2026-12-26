@@ -459,9 +459,9 @@ test("only a fresh Enter sends the draft after the answer", async ({
   await expect(box).toBeFocused();
   await expect(box).toHaveValue("CSV only");
   await expect(send).toBeEnabled();
-  await box.press("Enter");
-  await box.dispatchEvent("compositionend");
   await box.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await box.dispatchEvent("compositionend");
+  await box.dispatchEvent("keydown", { key: "Enter", keyCode: 229 });
   await expect(box).toHaveValue("CSV only");
   expect(queries).toEqual(["Rivers"]);
   await box.press("Enter");
@@ -469,28 +469,35 @@ test("only a fresh Enter sends the draft after the answer", async ({
   expect(queries).toEqual(["Rivers", "CSV only"]);
 });
 
-test("a button press sends the visible word during composition", async ({
-  page,
-}) => {
-  await fixture(page, (route) => reply(route));
-  await page.goto("/?lang=en");
-  const box = advance(page);
-  await box.focus();
-  await box.dispatchEvent("compositionstart");
-  await box.fill("River");
-  const send = page.locator(".composer button");
-  await expect(send).toBeEnabled();
-  await box.press("Enter");
-  await expect(page.locator(".message.user")).toHaveCount(0);
-  const turn = page.waitForRequest("**/api/turn");
-  // The keyboard can finish a word before React sees the input event.
-  await box.evaluate((input: HTMLTextAreaElement) => {
-    input.value = "River stations";
+for (const action of ["button", "Enter"]) {
+  test(action + " submits the value after blur once", async ({ page }) => {
+    const queries: string[] = [];
+    await fixture(page, (route) => {
+      queries.push(route.request().postDataJSON().query);
+      return reply(route);
+    });
+    await page.goto("/?lang=en");
+    const box = advance(page);
+    await box.fill("River");
+    await box.dispatchEvent("compositionstart");
+    await box.evaluate((input: HTMLTextAreaElement) => {
+      input.addEventListener("blur", () => {
+        input.value = " River stations ";
+        input.dispatchEvent(new CompositionEvent("compositionend"));
+      });
+    });
+    if (action === "button") {
+      // A touch can submit the form without first moving focus.
+      await page.locator(".composer button").dispatchEvent("click");
+    } else {
+      await box.dispatchEvent("keydown", { key: "a", isComposing: false });
+      await box.dispatchEvent("keydown", { key: "Enter", isComposing: false });
+    }
+    await expect(page.locator(".message.assistant")).toHaveCount(1);
+    expect(queries).toEqual([" River stations "]);
+    await expect(box).toHaveValue("");
   });
-  await send.click();
-  expect((await turn).postDataJSON().query).toBe("River stations");
-  await expect(box).toHaveValue("");
-});
+}
 
 test("a focused follow-up stays above the visible keyboard during a reply", async ({
   page,
