@@ -151,6 +151,40 @@ class IndexBoundaryTests(unittest.TestCase):
         self.assertEqual("Polygon", shape["shape"]["type"])
         self.assertEqual({"place": key}, validate_conditions({"place": key}))
 
+    def test_map_box_keeps_contact_but_excludes_a_hole(self):
+        key = "bbox:139.5000000,35.5000000,140.0000000,36.0000000"
+        clause = index.area_filter(key)
+        outer = spatial.bbox_shape((138, 34, 142, 38))
+        hole = spatial.bbox_shape((139, 35, 141, 37))
+        shapes = {
+            "station": {"type": "Point", "coordinates": [139.75, 35.75]},
+            "line": {
+                "type": "LineString",
+                "coordinates": [[139.6, 35.6], [139.9, 35.9]],
+            },
+            "twin": spatial.bbox_shape((139.5, 35.5, 140, 36)),
+            "edge": spatial.bbox_shape((140, 35.5, 141, 36)),
+            "hole": {
+                "type": "Polygon",
+                "coordinates": [
+                    outer["coordinates"][0],
+                    hole["coordinates"][0][::-1],
+                ],
+            },
+        }
+        hits = set()
+        for identifier, shape in shapes.items():
+            extent, invalid = spatial.dataset_extent(shape, [])
+            self.assertFalse(invalid)
+            if evaluate(clause, {spatial.FIELD: extent["shape"]}):
+                hits.add(identifier)
+        self.assertEqual(hits, {"station", "line", "twin", "edge"})
+        crossing = {
+            "type": "LineString",
+            "coordinates": [[139, 35.75], [141, 35.75]],
+        }
+        self.assertTrue(evaluate(clause, {spatial.FIELD: crossing}))
+
     def test_county_evidence_only_supports_county_selection(self):
         key = IDS[0]
         metadata = {"extent": spatial.UNKNOWN, "inferred_county": "63000"}
