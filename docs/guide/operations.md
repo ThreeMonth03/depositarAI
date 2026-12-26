@@ -285,8 +285,9 @@ without the nightly refresh. Such a site has no hourly check, so there you take 
 yourself.
 
 If a dataset is public again, it comes back by itself, but not at once. A catalog can still hold its
-old text, so it stays hidden until every catalog that the site could use has read it again. This can
-take several nights. One that you took out yourself stays out until you bring it back.
+old text, so the current catalog must read it again. If the previous copy still holds different old
+text, the wait can last indefinitely. After checking both copies, you can use `withdrawals … remove`.
+One that you took out yourself stays out until you bring it back.
 
 ## An alarm came
 

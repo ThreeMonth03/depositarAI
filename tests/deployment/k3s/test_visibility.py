@@ -36,6 +36,12 @@ IDS = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
 CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))
 
 
+def datasets(names):
+    return {
+        key: watchdog.Dataset(name, name, name) for key, name in names.items()
+    }
+
+
 class VisibilityTests(unittest.TestCase):
     def setUp(self):
         self.root = self.enterContext(TemporaryDirectory())
@@ -73,7 +79,9 @@ class VisibilityTests(unittest.TestCase):
             )
         )
         self.enterContext(
-            patch.object(watchdog, "catalog_datasets", return_value=CATALOG)
+            patch.object(
+                watchdog, "catalog_datasets", return_value=datasets(CATALOG)
+            )
         )
         self.sleep = self.enterContext(patch.object(withdrawals.time, "sleep"))
         self.write_file = self.enterContext(
@@ -170,7 +178,9 @@ class VisibilityTests(unittest.TestCase):
 
     def test_missing_and_ambiguous_names_change_nothing(self):
         catalog = {**CATALOG, IDS[0]: "second"}
-        with patch.object(watchdog, "catalog_datasets", return_value=catalog):
+        with patch.object(
+            watchdog, "catalog_datasets", return_value=datasets(catalog)
+        ):
             for name, reason in (
                 ("Second", "withdrawal_dataset_unknown"),
                 ("second", "withdrawal_dataset_ambiguous"),
@@ -344,6 +354,10 @@ class VisibilityTests(unittest.TestCase):
                 (report["status"], report["reason"]),
             )
             self.assertEqual([], self.calls)
+            [entry] = difference.run({"root": self.root})["differences"]
+            self.assertEqual(
+                {key: CATALOG[key] for key in IDS[:2]}, entry["examples"]
+            )
             difference.run({"root": self.root}, report["difference"])
             report = self.check(
                 ["third"], [visibility.PRIVATE, visibility.PUBLIC]
@@ -355,7 +369,9 @@ class VisibilityTests(unittest.TestCase):
         catalog = {
             f"00000000-0000-4000-8000-{n:012d}": str(n) for n in range(20)
         }
-        with patch.object(watchdog, "catalog_datasets", return_value=catalog):
+        with patch.object(
+            watchdog, "catalog_datasets", return_value=datasets(catalog)
+        ):
             report = self.check(["other"], [visibility.PRIVATE] * 20)
         self.assertEqual("checked", report["status"])
         self.assertEqual(
@@ -531,7 +547,7 @@ class VisibilityTests(unittest.TestCase):
             patch.object(
                 watchdog,
                 "catalog_datasets",
-                side_effect=lambda slot: (
+                side_effect=lambda slot: datasets(
                     CATALOG if slot is self.active else {IDS[0]: "old name"}
                 ),
             ),
@@ -556,7 +572,9 @@ class VisibilityTests(unittest.TestCase):
                 return_value=(self.active, "eligibility-fixture", standby),
             ),
             patch.object(
-                watchdog, "catalog_datasets", side_effect=[CATALOG, OSError]
+                watchdog,
+                "catalog_datasets",
+                side_effect=[datasets(CATALOG), OSError],
             ),
         ):
             result = self.check(["first", "third"], ["private", "public"])
@@ -601,7 +619,7 @@ class VisibilityTests(unittest.TestCase):
                 patch.object(
                     watchdog,
                     "catalog_datasets",
-                    return_value={**CATALOG, IDS[0]: "renamed"},
+                    return_value=datasets({**CATALOG, IDS[0]: "renamed"}),
                 )
             )
             report = self.check(["first"], [visibility.PRIVATE])
@@ -662,7 +680,9 @@ class VisibilityTests(unittest.TestCase):
             patch.object(withdrawals.time, "time", return_value=1800000001)
         )
         returned = {**CATALOG, gone: "fourth"}
-        with patch.object(watchdog, "catalog_datasets", return_value=returned):
+        with patch.object(
+            watchdog, "catalog_datasets", return_value=datasets(returned)
+        ):
             self.check(returned.values(), [visibility.PUBLIC])
         self.assertEqual({IDS[0]: "manual"}, self.listed())
 

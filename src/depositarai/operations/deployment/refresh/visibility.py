@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping, Set
 from http.client import HTTPException
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
@@ -116,6 +116,12 @@ def routed_inputs(
     return active, listed, record.rollback_catalog(journal)
 
 
+class Dataset(NamedTuple):
+    name: str
+    document: str
+    presentation: str
+
+
 def catalog_datasets(active: Mapping[str, Any]):
     bundle = CatalogBundle.load(
         Path(active["bundle_path"]),
@@ -124,11 +130,20 @@ def catalog_datasets(active: Mapping[str, Any]):
     refresh_cluster.check(
         bundle.bundle_id == active["bundle_id"] and bundle.documents
     )
-    return {row["dataset_id"]: row["name"] for row in bundle.documents}
+    return {
+        key: Dataset(
+            row["name"],
+            row["depositar_document_sha256"],
+            bundle.presentation[key],
+        )
+        for key, row in bundle.by_id.items()
+    }
 
 
 def _standby(
-    previous: Mapping[str, Any] | None, listed: eligibility.Withdrawals
+    previous: Mapping[str, Any] | None,
+    listed: eligibility.Withdrawals,
+    active: Mapping[str, Dataset],
 ):
     if previous is None or not listed.ids:
         return frozenset(), None
@@ -137,7 +152,14 @@ def _standby(
     except (CatalogError, OSError, ValueError, LookupError, TypeError):
         # An unreadable standby must block restorations, not new withdrawals.
         return listed.ids, None
-    return catalog.keys(), previous.get("fetched_at")
+    # A rollback can expose old text only where the verified document
+    # or its presentation differs. A matching copy shares the newer read.
+    different = {
+        key
+        for key in listed.ids & catalog.keys()
+        if catalog[key] != active.get(key)
+    }
+    return different, previous.get("fetched_at")
 
 
 def _last_observations(
@@ -261,7 +283,7 @@ def publish_missing(
 
 
 def _check(
-    catalog: Mapping[str, str],
+    catalog: Mapping[str, Dataset],
     previous: eligibility.Withdrawals,
     deadline: float,
     *,
@@ -273,10 +295,10 @@ def _check(
     accepted = difference.accepted(root)
     deadline = min(deadline, time.monotonic() + withdrawals.CHECK_SECONDS)
     plan = withdrawals.plan_visibility(
-        catalog,
+        {key: row.name for key, row in catalog.items()},
         _last_observations(previous, data),
         fetched_at=active.get("fetched_at"),
-        standby=_standby(standby, previous),
+        standby=_standby(standby, previous, catalog),
         deadline=deadline,
         resume=data.get(RESUME),
         accepted=frozenset(key for key, state in accepted if state is None),
@@ -302,7 +324,7 @@ def _check(
 def _manual(
     command: str,
     dataset_id: str,
-    catalog: Mapping[str, str],
+    catalog: Mapping[str, Dataset],
     previous: eligibility.Withdrawals,
     data: Mapping[str, str],
 ):
@@ -349,8 +371,8 @@ def _list(previous: eligibility.Withdrawals, data: Mapping[str, str]):
     }
 
 
-def _named_id(catalog: Mapping[str, str], name: str):
-    matches = [key for key, value in catalog.items() if value == name]
+def _named_id(catalog: Mapping[str, Dataset], name: str):
+    matches = [key for key, value in catalog.items() if value.name == name]
     if not name or not matches:
         raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")
     if len(matches) > 1:
@@ -420,7 +442,7 @@ def run(
                     OLD_ACTIONS[command],
                     reason,
                     states,
-                    catalog,
+                    {key: catalog[key].name for key in states},
                 ),
             }
             return report | refresh_policy.next_step(report)

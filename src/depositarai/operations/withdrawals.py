@@ -4,7 +4,7 @@ The visibility check publishes the list and the conversation API applies it on
 every request (see ``depositarai.eligibility``).
 
 Automatic entries record the last definite withdrawal. They leave only
-when the dataset is public again and every usable catalog containing it
+when the dataset is public again and every distinct copy of its record
 was compared with the source after that withdrawal. A check asks only
 about datasets in the current catalog. Manual entries leave only through
 an explicit restore.
@@ -82,7 +82,7 @@ def plan_visibility(
         raise WithdrawalError("withdrawal_source_unavailable") from None
     now = time.time()
     compared = _comparison_time(fetched_at, now)
-    standby_ids, standby_time = standby
+    different_ids, standby_time = standby
     # Both slots read the same list, including after a release rollback.
     oldest = min(compared, _comparison_time(standby_time, now))
 
@@ -111,7 +111,7 @@ def plan_visibility(
         budget -= 1
         time.sleep(pause)
         answer = visibility.dataset_state(key, deadline)
-        read_at = oldest if key in standby_ids else compared
+        read_at = oldest if key in different_ids else compared
         _apply_answer(plan, key, answer, read_at, now)
     return plan
 

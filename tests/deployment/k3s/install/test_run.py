@@ -2300,7 +2300,9 @@ def test_withdraw_on_a_site_without_timers(machine, folder, file):
             visibility.refresh_cluster, "Cluster", return_value=cluster
         ),
         patch.object(
-            visibility, "catalog_datasets", return_value={dataset: "a"}
+            visibility,
+            "catalog_datasets",
+            return_value={dataset: visibility.Dataset("a", "a", "a")},
         ),
         patch.object(visibility.refresh_export, "replace_outdated"),
         patch.object(sys, "argv", ["depositarai.py"]),

@@ -1401,6 +1401,12 @@ class RefreshTests(RefreshFixture):
                 evidence.select_datasets([key], bundle, settings)
         self.assertEqual(1, report["waiting_for_refresh"])
 
+    def test_identical_text_can_return_after_one_changed_night(self):
+        self.withdraw_first()
+        self.rows[1]["notes"] = "Another change"
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.check_return(False)
+
     def test_changed_text_waits_for_the_routed_catalog(self):
         self.withdraw_first()
         self.rows[0]["notes"] = "New public description"
