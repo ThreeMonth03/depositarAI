@@ -201,8 +201,8 @@ class PlanSearch(Piece):
         try:
             reply = await self._reply(turn, value, records)
         except PlanUnavailableError as error:
-            if value.fallback:
-                return "refused", rejected(turn, value.fallback)
+            if value.refusal_if_no_plan:
+                return "refused", rejected(turn, value.refusal_if_no_plan)
             return "no_plan", NoPlan(str(error))
         if reply.kind == "unsafe":
             return "refused", rejected(turn, reply.kind)

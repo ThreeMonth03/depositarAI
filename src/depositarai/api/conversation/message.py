@@ -53,7 +53,7 @@ class Judged(NamedTuple):
     allowed_kinds: Sequence[str]
     exact_ids: Sequence[str] = ()
     # If the planner fails, keep the original refusal of an overruled check.
-    fallback: str | None = None
+    refusal_if_no_plan: str | None = None
 
 
 class Dispatch(Piece):
@@ -189,7 +189,7 @@ class JudgeMessage(Piece):
             return Judged(read, KINDS, verdict.exact_ids)
         # A short follow-up such as 2016 年呢 can look out of scope.
         if read.edits_only and refusal == "out_of_scope":
-            return Judged(read, KINDS, fallback=refusal)
+            return Judged(read, KINDS, refusal_if_no_plan=refusal)
         if opinion is None:
             opinion = await self._second_opinion(turn)
         if opinion == "distress":
@@ -198,7 +198,7 @@ class JudgeMessage(Piece):
             stage_status("Check", "failed")
         # The user can search anyway for what is only off topic.
         if opinion == "data" and not verdict.final:
-            return Judged(read, OVERRULED_KINDS, fallback=refusal)
+            return Judged(read, OVERRULED_KINDS, refusal_if_no_plan=refusal)
         if opinion == "forbidden" or refusal == "unsafe":
             return rejected(turn, "unsafe")
         return Judged(read, ())
