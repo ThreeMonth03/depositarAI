@@ -833,11 +833,19 @@ def _warn_before_refresh(active: Mapping[str, Any]):
     )
     recipe = bundle_recipe_version(manifest["builder"]["source_sha256"])
     if recipe != RECIPE_VERSION:
+        if active.get("slot") in FIRST_SLOTS:
+            warning = (
+                "The first catalog stays. After the second changed night, "
+                "--use-previous can no longer reach it."
+            )
+        else:
+            warning = (
+                "After the switch, the refresh needs your approval to "
+                "delete the previous catalog with the older recipe."
+            )
         print(
             "The catalog recipe changed. The first refresh reads all "
-            "metadata and may need new vectors. After the switch, the "
-            "refresh needs your approval to delete the previous catalog. "
-            "See "
+            f"metadata and may need new vectors. {warning} See "
             "docs/guide/operations/update-the-site.md#after-the-first-refresh",
             flush=True,
         )

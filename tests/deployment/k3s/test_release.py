@@ -1262,6 +1262,29 @@ class ReleaseTests(unittest.TestCase):
                     out.index(warning), out.index("release_revision=")
                 )
 
+    def test_first_catalog_warning_explains_the_limit_of_use_previous(self):
+        manifest = {
+            "builder": {
+                "source_sha256": recipe_source_identity(RECIPE_VERSION - 1)
+            }
+        }
+        for slot in ("seed", "first"):
+            active = {
+                "slot": slot,
+                "manifest": MANIFEST,
+                "bundle_path": "/example/bundle",
+            }
+            with (
+                patch.object(
+                    storage, "bundle_manifest", return_value=manifest
+                ),
+                redirect_stdout(StringIO()) as output,
+            ):
+                release._warn_before_refresh(active)
+            self.assertIn("second changed night", output.getvalue())
+            self.assertIn("--use-previous", output.getvalue())
+            self.assertNotIn("approval", output.getvalue())
+
     def test_release_moves_binding_and_retry_keeps_the_same_file(self):
         fake, code, out, err = self.run_release("helm-first")
         self.assertEqual(0, code, err)

@@ -230,7 +230,9 @@ with its own Helm revision.
   [leave it](recovery.md#leave-a-wrong-catalog). To change both, continue below.
 
 If the recipe changed, the earlier program may be unable to read the new catalog.
-Choose the catalog in step 3 while the new program still runs.
+The refresh [asks before deleting an older copy](nightly-refresh.md#it-has-paused).
+The first catalog stays, but after the second changed night `--use-previous` can no
+longer reach it. Choose the catalog in step 3 while the new program still runs.
 
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at

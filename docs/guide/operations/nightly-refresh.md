@@ -74,7 +74,7 @@ serving slot in place.
 | `reason` | What it means | What to do |
 | --- | --- | --- |
 | `catalog_rejected` | Somebody went back to the catalog of the night before. | When the source is right again, [let the refresh run](recovery.md#leave-a-wrong-catalog). |
-| `refresh_recipe_changed` | The new version of the program builds the catalog in another way. The copy from before is your way back to the old version, so the refresh doesn't delete it without your word. | If you no longer want to go back, [accept it](#accept-a-large-change). |
+| `refresh_recipe_changed` | The previous catalog has an older or unknown recipe. The refresh needs your approval to delete it. | If you no longer want to go back, [accept it](#accept-a-large-change). |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |
@@ -134,9 +134,13 @@ is higher than before. Then the change isn't at the source, but it counts toward
 
 With 200 datasets or fewer, the first night already does what the second one does here.
 
-The night after that, the refresh pauses with `refresh_recipe_changed`, because it would delete the
-last catalog of the old version. [Accept it](#accept-a-large-change) when you no longer want to go
-back.
+Before deleting a previous catalog with an older or unknown recipe, the refresh pauses
+with `refresh_recipe_changed`. [Accept it](#accept-a-large-change) when you no longer
+want to go back.
+
+The first catalog (`seed` or `first`) stays on disk, so the refresh doesn't pause to
+delete it. After the second night that changes the catalog, `--use-previous` can only
+reach the copy from the first changed night. It can no longer reach the first catalog.
 
 ## Files of new datasets
 

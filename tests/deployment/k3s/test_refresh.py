@@ -2640,6 +2640,24 @@ class RefreshTests(RefreshFixture):
         self.assertEqual(len(self.rows), len(index.documents))
         self.assertEqual("unchanged", unchanged["status"])
 
+    def test_second_changed_night_keeps_seed_but_cannot_return_to_it(self):
+        seed = self.cfg["seed"]
+        self.extent(EXTENT_A)
+        version = identity.RECIPE_VERSION + 1
+        with (
+            patch.object(identity, "RECIPE_VERSION", version),
+            patch.object(prepare, "RECIPE_VERSION", version),
+            patch.object(refresh_candidate, "RECIPE_VERSION", version),
+            patch.object(build_inputs, "RECIPE_VERSION", version),
+        ):
+            self.assertEqual("refreshed", self.run_window()["status"])
+            first = self.state()["active"]
+            self.assertEqual("seed", self.state()["previous"]["slot"])
+            self.extent(EXTENT_B)
+            self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.assertEqual(first, self.state()["previous"])
+        self.assertIn(refresh_preflight.catalog_index_name(seed), self.indexes)
+
     def test_reverted_extent_builds_new_index_without_writing_seed(self):
         self.run_window()
         first = self.state()["active"]

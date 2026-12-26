@@ -68,77 +68,67 @@ in the order of the night:
 | `deploy_candidate`, `candidate_readiness` | It started the new search API. | `kubectl describe pod` of the newest `conversation-api` |
 | `wait_for_promotion` to `commit`, `recover` | It moved the searches, or went back. | Whether there is [a `pending` slot](recovery.md#finish-an-interrupted-refresh) |
 
-### It has paused
+<a id="it-has-paused"></a>
 
-Start with the reason in `site` or the result of the refresh. A pause leaves the
-serving slot in place.
+### 更新已暫停
 
-| `reason` | What it means | What to do |
+請先查看 `site` 或更新結果中的 `reason`。暫停時，網站會繼續使用目前的 slot。
+
+| `reason` | 意思 | 你可以怎麼做 |
 | --- | --- | --- |
-| `catalog_rejected` | Somebody went back to the catalog of the night before. | When the source is right again, [let the refresh run](recovery.md#leave-a-wrong-catalog). |
-| `refresh_recipe_changed` | The new version of the program builds the catalog in another way. The copy from before is your way back to the old version, so the refresh doesn't delete it without your word. | If you no longer want to go back, [accept it](#accept-a-large-change). |
-| `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
-| `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
-| `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |
-| `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
-| `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
+| `catalog_rejected` | 已換回前一晚的資料集目錄。 | 來源恢復正常後，[讓每晚更新繼續](recovery.zh-TW.md#leave-a-wrong-catalog)。 |
+| `refresh_recipe_changed` | 前一份資料集目錄的建置方式較舊或不明。更新需要你同意才能刪除它。 | 如果你已經不需要退回舊版，請[同意變更](#accept-a-large-change)。 |
+| `refresh_missing_limit` | 超過 20 筆資料集消失了。每小時檢查已移除的資料集另有[上限](../reference/catalog.md#if-the-hourly-check-fails)。 | [查看並同意變更](#accept-a-large-change)。 |
+| `refresh_changed_limit` | 超過 200 筆資料集有變更。 | 如果剛發行新版，先看[新版的影響](#after-a-version-that-fills-a-new-field)，再確認變更。 |
+| `refresh_unconfirmed_missing` | 來源兩次提供的筆數都比總數少，也無法確認缺少的資料集都已消失。 | 確認來源是否正常。下一晚會再試一次。 |
+| `refresh_count_anomaly` | 資料集數量超過原本的兩倍。 | 確認來源是否正確。如果正確，[重新建立索引](#when-the-index-must-be-built-again)。 |
+| `catalog_embedding_identity_changed` | 索引中的向量來自另一個模型。 | [重新建立索引](#when-the-index-must-be-built-again)。 |
 
-With `refresh_recipe_changed`, you can take your time. The alarm `refresh_failed` comes each night
-until you decide, but the hourly check still takes withdrawn datasets out of both copies. After you
-have accepted it, the next refresh can delete the old copy even if its new index fails.
+看到 `refresh_recipe_changed` 時，你可以慢慢確認。在你決定之前，每晚都會有 `refresh_failed` 告警，但每小時的檢查仍會從兩份資料集目錄移除已撤下的資料集。你同意後，即使建立新索引失敗，下一次更新仍可能已經刪除舊的資料集目錄。
 
-### Accept a large change
+<a id="accept-a-large-change"></a>
 
-This is also for the hourly check, if its log says `anomaly`. The names are those of [the
-check](#check-it-without-running-it).
+### 同意大幅變更
 
-1. **See what is different.** Check `found_at`, because old entries stay in the list.
-   A change at the source shows up to five examples. An entry with `k3s-refresh-retirement` asks
-   about the copy from before a new version: `catalogs.active` should be the slot that
-   [`site`](../operations.md) prints, and `catalogs.previous` is the one that would be deleted.
+每小時檢查的紀錄如果顯示 `anomaly`，也可以用這個方法。請先[設定指令中的名稱](#check-it-without-running-it)。
+
+1. **查看差異。** 先確認 `found_at`，因為清單也會保留舊紀錄。來源變更會列出最多五個例子。看到 `k3s-refresh-retirement` 時，請確認 `catalogs.active` 和 [`site`](../operations.zh-TW.md) 顯示的 slot 一致。`catalogs.previous` 是即將刪除的那一份。
 
     ```sh
     as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG"
     ```
 
-2. **Look at the source.** Open some of these datasets there. **Stop if** the source has a problem,
-   for example if it shows only half of its datasets. When it is repaired, the next run goes on by
-   itself.
-3. **Accept it.** Set `difference` to the value of the entry that you have checked:
+2. **查看來源。** 開啟其中幾筆資料集。如果來源有問題，例如只顯示一半的資料集，請停止。來源修復後，下一次更新會自行繼續。
+3. **同意變更。** 將 `difference` 設為你已確認的那筆紀錄中的值。
 
     ```sh
     as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG" \
       --accept "$difference"
     ```
 
-    It must print `"status": "accepted"`. With `unknown`, there is a newer change, so start again
-    with step 1.
+    結果應顯示 `"status": "accepted"`。如果顯示 `unknown`，代表有新的變更，請從第一步重新開始。
 
-Each approval lasts 30 hours and covers only the exact change. The hourly check still asks
-the source about each missing dataset before it takes it out. A new version of the program can
-compare more than the one before, such as the size of a file. Then the refresh asks once more.
+每次同意只適用於該次變更，有效期限為 30 小時。每小時檢查仍會先向來源確認每一筆缺少的資料集，才會移除。
 
-If the log says `differences_unreadable`, delete `differences.json`. The next run that needs
-approval writes it again.
+如果紀錄顯示 `differences_unreadable`，請刪除 `differences.json`。下一次需要你同意時，程式會重新寫入。
 
-### After a version that fills a new field
+<a id="after-a-version-that-fills-a-new-field"></a>
 
-A new version of the code can fill a field in many datasets at once, for example a location that it
-finds in their files. The pull request says so, and `RECIPE_VERSION` in
-[identity.py](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/build/identity.py)
-is higher than before. Then the change isn't at the source, but it counts toward the same limit:
+### 新版程式填入新欄位後
 
-| When | What happens | What you do |
+新版程式可能一次填入許多資料集的欄位，例如從檔案中找到的地名。這時 [`identity.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/build/identity.py) 裡的 `RECIPE_VERSION` 會提高。即使來源沒有變更，這些資料集仍會計入上限。
+
+| 時間 | 發生什麼事 | 你可以怎麼做 |
 | --- | --- | --- |
-| Release | The new version still uses the old catalog, so visitors don't see the new field yet. | Nothing |
-| First night | The refresh stops with `refresh_changed_limit`. Visitors keep the old catalog. | [Accept the change](#accept-a-large-change) before the next night. The number should be about the one in the pull request. |
-| Second night | The refresh builds the new catalog and moves the searches to it. | Search for something that only the new field can find. |
+| 發行時 | 新版仍使用舊資料集目錄，訪客還看不到新欄位。 | 等待每晚更新。 |
+| 第一晚 | 更新因 `refresh_changed_limit` 暫停。 | 在下一晚前[同意變更](#accept-a-large-change)。筆數應與 PR 中的數字接近。 |
+| 第二晚 | 更新建立新的資料集目錄並切換搜尋。 | 搜尋只有新欄位才能找到的內容。 |
 
-With 200 datasets or fewer, the first night already does what the second one does here.
+如果變更不超過 200 筆，第一晚就會完成切換。
 
-The night after that, the refresh pauses with `refresh_recipe_changed`, because it would delete the
-last catalog of the old version. [Accept it](#accept-a-large-change) when you no longer want to go
-back.
+更新要刪除建置方式較舊或不明的前一份資料集目錄前，會因 `refresh_recipe_changed` 暫停。如果你已經不需要退回舊版，請[同意變更](#accept-a-large-change)。
+
+第一份資料集目錄（`seed` 或 `first`）會保留在磁碟上，所以更新不會為了刪除它而暫停。第二次有變更的夜間更新完成後，`--use-previous` 只能換回第一次有變更時建立的那一份，無法再換回第一份資料集目錄。
 
 ## Files of new datasets
 
