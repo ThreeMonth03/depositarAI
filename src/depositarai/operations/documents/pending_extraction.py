@@ -110,8 +110,8 @@ def fingerprint(resource: Mapping[str, Any]):
     return canonical_json_sha256(identity)
 
 
-def _is_due(entry: Mapping[str, Any] | None, fingerprint: str, today: date):
-    if entry is None or entry["fingerprint"] != fingerprint:
+def _is_due(entry: Mapping[str, Any], today: date):
+    if not entry:
         return True
     if entry["tries"] >= NO_MORE_TRIES:
         return False
@@ -158,7 +158,7 @@ def _priority(
             return True
     elif text is not None and tried.get("status") != "failed":
         return None
-    if not _is_due(tried or None, fingerprint, today):
+    if not _is_due(tried, today):
         return None
     return text is not None or bool(tried.get("reread"))
 
