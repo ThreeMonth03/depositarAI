@@ -4,7 +4,12 @@ import { expect, test } from "@playwright/test";
 import type { Access } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
 import { retryWhileBusy, sendTurn } from "../src/api/turn";
-import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
+import {
+  activeAlert,
+  anonymousAccess,
+  pauseClock,
+  privateAccess,
+} from "./access-fixture";
 
 test("a charged busy turn needs a fresh decision", async () => {
   const original = globalThis.fetch;
@@ -95,6 +100,15 @@ function busy(route: Route, code = "busy", seconds = 1) {
     contentType: "application/json",
     body: JSON.stringify({ error: { code } }),
   });
+}
+
+async function exhaustRetries(page: Page) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const hint = page.locator(".progress-hint");
+    await expect(hint).toContainText(new RegExp(`${attempt}(?:／| of )3`));
+    // The one-second hint has up to 250 ms of jitter.
+    await page.clock.runFor(1250);
+  }
 }
 
 test("private mode: a busy search waits and retries with a fresh attempt", async ({
@@ -188,6 +202,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     page,
   }) => {
     const bodies: unknown[] = [];
+    await pauseClock(page);
     await useAccess(page, access);
     await page.route("**/api/turn", (route) => {
       bodies.push(route.request().postDataJSON());
@@ -195,6 +210,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     });
     await page.goto("/");
     await submit(page, "氣候");
+    await exhaustRetries(page);
     const alert = page.locator(".state-notice");
     await expect(alert).toContainText("服務正在處理其他搜尋", {
       timeout: 15_000,
@@ -204,10 +220,11 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
     expect(bodies).toHaveLength(4);
     await expect(alert).not.toContainText("額度");
     await expect(alert.locator(".retry-countdown")).toBeVisible();
+    await page.clock.runFor(1000);
     await expect(alert.locator(".retry-countdown")).toHaveText(
       "現在可以按「重試這次搜尋」。",
     );
-    await page.waitForTimeout(500);
+    await page.clock.runFor(1250);
     expect(bodies).toHaveLength(4);
     await alert.getByRole("button", { name: "重試這次搜尋" }).click();
     await expect(page.locator(".results")).toHaveCount(1);
@@ -221,6 +238,7 @@ for (const [name, access] of [["guest", anonymousAccess]] as const) {
 for (const code of ["session_busy", "rate_limited", "quota_exceeded"])
   test(`${code} is not retried automatically`, async ({ page }) => {
     let calls = 0;
+    await pauseClock(page);
     await useAccess(page, privateAccess);
     await page.route("**/api/turn", (route) => {
       calls++;
@@ -229,7 +247,7 @@ for (const code of ["session_busy", "rate_limited", "quota_exceeded"])
     await page.goto("/");
     await submit(page, "氣候");
     await expect(activeAlert(page)).toBeVisible();
-    await page.waitForTimeout(1500);
+    await page.clock.runFor(60_000);
     expect(calls).toBe(1);
   });
 
@@ -304,6 +322,7 @@ for (const locale of ["zh-TW", "en-US"])
     test.use({ locale });
 
     test("the countdown names the button below it", async ({ page }) => {
+      await pauseClock(page);
       let calls = 0;
       // The page sends again three times. Then the countdown takes longer.
       await page.route("**/api/turn", (route) =>
@@ -312,17 +331,21 @@ for (const locale of ["zh-TW", "en-US"])
       await page.goto("/");
       const box = page.getByRole("textbox");
       await box.fill("氣候");
+      await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
       await box.press("Enter");
+      await exhaustRetries(page);
+      expect(calls).toBe(4);
       const alert = page.locator(".state-notice");
       const button = alert.getByRole("button");
       await expect(button).toBeVisible({ timeout: 15_000 });
       const label = await button.innerText();
       const countdown = alert.locator(".retry-countdown");
-      // Read it at once: a moment later, the second sentence stands there.
+      await expect(button).toBeDisabled();
       const counting = await countdown.innerText();
       expect(counting).toMatch(/\d/);
       expect(counting).toContain(label);
-      // The countdown alone takes five seconds.
+      await page.clock.runFor(5000);
+      await expect(button).toBeEnabled();
       await expect(countdown).not.toHaveText(/\d/, { timeout: 10_000 });
       await expect(countdown).toContainText(label);
     });

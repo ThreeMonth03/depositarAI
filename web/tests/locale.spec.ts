@@ -171,10 +171,12 @@ test("a full-length publisher name can be removed", async ({ page }) => {
   );
   await page.goto("/?lang=en");
   await page.getByRole("textbox").fill("Water quality");
+  await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
   await page.getByRole("textbox").press("Enter");
   const remove = page.getByRole("button", {
     name: /^Remove filter: Publisher/,
   });
+  await expect(remove).toBeEnabled();
   await remove.press("Enter");
   await expect(page.locator(".message.assistant")).toHaveCount(2);
   await expect(remove).toHaveCount(0);

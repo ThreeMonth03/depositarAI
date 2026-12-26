@@ -68,6 +68,7 @@ test("the result count clears Download with spaced text at 320px", async ({
 });
 
 async function showFilters(page: Page) {
+  await expect(toolbar(page)).toBeVisible();
   for (const name of [/^More filters/, /^More$/]) {
     const toggle = toolbar(page).getByRole("button", { name });
     if (
@@ -646,7 +647,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const time = await openFilter(page, "Time");
         await time.getByLabel("End year").selectOption("2090");
         await time.getByLabel("Start year").selectOption("2090");
-        await time.getByRole("button", { name: "Apply" }).press("Enter");
+        const apply = time.getByRole("button", { name: "Apply" });
+        await expect(apply).toBeEnabled();
+        await apply.press("Enter");
         await expect(latest(page).locator(".result-total")).toContainText(
           "0 confirmed matches",
         );
@@ -654,9 +657,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
           latest(page).getByText("Try fewer filters:"),
         ).toBeVisible();
         await capture("conditions-wrapped", toolbar(page));
-        await toolbar(page)
-          .getByRole("button", { name: "Edit filter: 2090" })
-          .press("Enter");
+        const year = toolbar(page).getByRole("button", {
+          name: "Edit filter: 2090",
+        });
+        await expect(year).toBeEnabled();
+        await year.press("Enter");
         await expect(toolbar(page).getByLabel("Start year")).toBeFocused();
         await capture("conditions-empty");
         refuseEdit = true;

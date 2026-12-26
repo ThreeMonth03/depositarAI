@@ -128,7 +128,7 @@ test("the help link and browser Back restore the live search, draft, and scroll"
     await expect(page.locator(".assistant")).toContainText(answer);
     await expect(input).toHaveValue(draft);
     await expect(link).toBeFocused();
-    expect(await page.evaluate(() => window.scrollY)).toBe(saved);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(saved);
   }
   expect(documentPaths).toEqual(["/"]);
 });

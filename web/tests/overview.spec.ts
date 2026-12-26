@@ -504,6 +504,7 @@ test("retry focuses the summary and leaves later focus alone", async ({
   const panel = overview(page);
   const live = panel.locator('[aria-live="polite"]');
   const retry = panel.getByRole("button", { name: "再試一次" });
+  await expect(retry).toBeEnabled();
   const request = page.waitForRequest("**/api/overview");
   await retry.press("Enter");
   await request;

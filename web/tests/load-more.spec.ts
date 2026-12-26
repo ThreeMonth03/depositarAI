@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Card } from "../src/api/endpoints";
 import { expandedResults, selectTurns } from "../src/search/summary";
-import { searchEnded } from "./ask";
+import { pressEnter, searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 test("stopping a repeat leaves the earlier summary quiet", () => {
@@ -145,7 +145,7 @@ test("withdrawals update the list without claiming growth", async ({
   await page.route("**/api/turn", (route) =>
     reply(route, results({ cards: sampleCards(6), relevant_count: null })),
   );
-  await list.getByRole("button", { name: labels.en.load }).press("Enter");
+  await pressEnter(list.getByRole("button", { name: labels.en.load }));
   await expect(page.locator(".turn-announcement")).toHaveText(
     "Results updated. Found 6 confirmed matches.",
   );
@@ -167,9 +167,7 @@ for (const locale of ["zh-TW", "en"] as const) {
     await page.route("**/api/turn", (route) =>
       reply(route, results({ cards: sampleCards(20), relevant_count: 10 })),
     );
-    await list
-      .getByRole("button", { name: labels[locale].load })
-      .press("Enter");
+    await pressEnter(list.getByRole("button", { name: labels[locale].load }));
     await expect(page.locator(".turn-heading").last()).toBeFocused();
     await expect(announcement).toHaveText(
       locale === "en"
@@ -305,9 +303,11 @@ test("stopping Load more never repeats the first answer", async ({ page }) => {
   const list = await showResults(page, "en", 10, 10, false);
   const live = list.locator(".overview [aria-live]");
   await expect(live).toHaveText("AI summary is ready.");
+  const load = list.getByRole("button", { name: labels.en.load });
+  await expect(load).toBeEnabled();
   const requested = page.waitForRequest("**/api/turn");
   await page.route("**/api/turn", () => Promise.resolve());
-  await list.getByRole("button", { name: labels.en.load }).press("Enter");
+  await load.press("Enter");
   await requested;
   await page.getByRole("button", { name: "Stop waiting" }).click();
   await expect(page.locator(".search-progress")).toHaveCount(0);

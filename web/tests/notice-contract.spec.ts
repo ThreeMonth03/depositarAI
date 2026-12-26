@@ -77,13 +77,14 @@ test("the place buttons name the options once in the page language", async ({
 });
 
 async function submit(page: Page, query: string): Promise<Response> {
+  const input = page.getByRole("textbox");
+  await input.fill(query);
+  await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
   const pending = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/turn") &&
       response.request().method() === "POST",
   );
-  const input = page.getByRole("textbox");
-  await input.fill(query);
   await input.press("Enter");
   return pending;
 }
@@ -113,8 +114,13 @@ for (const [code, expected] of Object.entries(copy)) {
     const disclosure = page
       .getByText("About these results", { exact: true })
       .last();
-    if (!(await notice.isVisible()) && (await disclosure.isVisible()))
-      await disclosure.click();
+    await expect
+      .poll(
+        async () =>
+          (await notice.isVisible()) || (await disclosure.isVisible()),
+      )
+      .toBe(true);
+    if (!(await notice.isVisible())) await disclosure.click();
     await expect(notice).toBeVisible();
     await expect(notice).not.toHaveText(EAST_ASIAN);
     await expect(page.getByText("測試備用文字", { exact: true })).toHaveCount(

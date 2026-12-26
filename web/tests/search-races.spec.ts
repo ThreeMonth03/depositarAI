@@ -682,6 +682,7 @@ test("switching pickers resets the draft and Apply uses the last change", async 
   await time.click();
   await expect(toolbar.getByLabel("End year")).toHaveValue("2025");
   await toolbar.getByLabel("End year").selectOption("2023");
+  await expect(apply).toBeEnabled();
   await apply.press("Enter");
   await expect(toolbar.locator("form")).toHaveCount(0);
   expect(edits.at(-1)).toMatchObject({
@@ -732,6 +733,7 @@ test("a click in the box as a filter closes gets the next key", async ({
   await page.goto("/?lang=en");
   await search(page);
   const tools = page.locator(".condition-tools");
+  await expect(tools).toBeVisible();
   const filters = tools.locator(".filter-disclosure");
   if (await filters.isVisible()) await filters.click();
   await tools.getByRole("button", { name: "Format", exact: true }).click();

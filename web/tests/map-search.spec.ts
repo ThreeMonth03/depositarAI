@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { boxKey } from "../src/map-area";
-import { privateAccess } from "./access-fixture";
-import { searchEnded } from "./ask";
+import { pauseClock, privateAccess } from "./access-fixture";
+import { pressEnter, searchEnded } from "./ask";
 import { conditions, fixture, reply, results } from "./english-fixture";
 
 test("a box must still have an area after rounding for the search", () => {
@@ -28,12 +28,15 @@ const apply = (page: Page) =>
 
 async function query(page: Page, text: string) {
   await input(page).fill(text);
+  await expect(page.getByRole("search").getByRole("button")).toBeEnabled();
   await input(page).press("Enter");
 }
 
 async function showFilters(page: Page) {
-  const more = latest(page).locator(".filter-disclosure");
-  if (await more.isVisible()) await more.click();
+  const tools = latest(page).locator(".condition-tools");
+  await expect(tools).toBeVisible();
+  const more = tools.locator(".filter-disclosure");
+  if (page.viewportSize()!.width <= 640) await more.click();
 }
 
 test("draws the map only when the results Area panel opens", async ({
@@ -69,7 +72,7 @@ test("draws the map only when the results Area panel opens", async ({
     .poll(() => mapAssets)
     .toEqual(expect.arrayContaining([expect.stringMatching(/\.js$/)]));
   expect(mapAssets.join()).not.toContain("basemap");
-  await area(page).press("Enter");
+  await pressEnter(area(page));
   await expect(boxButton(page)).toBeEnabled();
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
   expect(mapAssets).toEqual(
@@ -82,9 +85,9 @@ test("draws the map only when the results Area panel opens", async ({
   await page.keyboard.press("Escape");
   await expect(area(page)).toBeFocused();
   await expect(area(page)).toHaveAttribute("aria-expanded", "false");
-  await area(page).press("Enter");
+  await pressEnter(area(page));
   await expect(panel(page)).toBeVisible();
-  await area(page).press("Enter");
+  await pressEnter(area(page));
   await expect(panel(page)).toHaveCount(0);
   expect(thirdParty).toEqual([]);
 });
@@ -102,7 +105,7 @@ test("a release after the first result takes no part of the page away", async ({
   await query(page, "北部的地圖土壤樣本");
   await expect.poll(() => loaded.size).toBe(3);
   await page.route(laterParts, (route) => route.fulfill({ status: 404 }));
-  await area(page).press("Enter");
+  await pressEnter(area(page));
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
   await page.getByRole("button", { name: "English" }).click();
   await expect(
@@ -120,6 +123,14 @@ for (const state of ["complete", "interactive"])
     page.on("request", (request) => {
       if (request.isNavigationRequest()) loads++;
     });
+    await pauseClock(page);
+    await page.addInitScript(() => {
+      // A failed stylesheet can prevent the map module itself from loading.
+      let handled = 0;
+      window.addEventListener("vite:preloadError", () => {
+        document.documentElement.dataset.failures = String(++handled);
+      });
+    });
     const missing = new Set<string>();
     await page.route(laterParts, (route) => {
       missing.add(route.request().url());
@@ -136,14 +147,18 @@ for (const state of ["complete", "interactive"])
     const card = latest(page).locator(".result-card").first();
     await expect(card).toBeVisible();
     // The page asks for these files before anybody opens the map.
+    await page.clock.runFor(1000);
     await expect.poll(() => missing.size).toBe(3);
-    expect(await page.evaluate(() => document.readyState)).toBe(state);
+    await expect(page.locator("html")).toHaveAttribute("data-failures", "2");
+    await expect
+      .poll(() => page.evaluate(() => document.readyState))
+      .toBe(state);
     // A page that takes itself for broken loads again within three seconds.
-    await page.waitForTimeout(3500);
+    await page.clock.runFor(3500);
     expect(loads).toBe(1);
     await expect(page.locator(".start-notice")).toBeHidden();
 
-    await area(page).press("Enter");
+    await pressEnter(area(page));
     await expect(panel(page).locator(".map-load-status")).toHaveText(
       "地圖無法載入。仍可選縣市或輸入座標。",
     );
@@ -167,7 +182,7 @@ test("the keyboard can preview the visible area and hear the counts", async ({
   await page.goto("/");
   await expect(input(page)).toBeEnabled();
   await query(page, "地圖土壤樣本");
-  await area(page).press("Enter");
+  await pressEnter(area(page));
   const visible = panel(page).getByRole("button", {
     name: "使用目前顯示的範圍",
   });
@@ -193,6 +208,7 @@ test("the keyboard can preview the visible area and hear the counts", async ({
     await expect(status).toContainText(name);
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
   await expect(map(page).locator(".map-selection")).toBeVisible();
+  await expect(apply(page)).toBeEnabled();
   const request = page.waitForRequest("**/api/turn");
   await apply(page).press("Enter");
   expect((await request).postDataJSON()).toMatchObject({
@@ -490,7 +506,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
     latest(page).getByRole("link", { name: "東京土壤樣本" }),
   ).toBeVisible();
   await showFilters(page);
-  await area(page).press("Enter");
+  await pressEnter(area(page));
   await expect(panel(page)).toBeFocused();
   const requests: unknown[] = [];
   page.on("request", (request) => {
@@ -539,12 +555,12 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   await expect(area(page)).toBeFocused();
   expect(requests).toEqual([]);
 
-  await area(page).press("Enter");
+  await pressEnter(area(page));
   await expect(apply(page)).toBeDisabled();
   await panel(page)
     .getByRole("combobox", { name: "選擇縣市" })
     .selectOption({ label: "臺北市" });
-  await apply(page).press("Enter");
+  await pressEnter(apply(page));
   await expect(
     latest(page).getByText(/縣市範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
@@ -560,7 +576,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
     }),
   ]);
   await showFilters(page);
-  await area(page).press("Enter");
+  await pressEnter(area(page));
   await panel(page).getByRole("spinbutton", { name: "東界經度" }).fill("122");
   await expect(apply(page)).toBeDisabled();
   await panel(page).getByRole("button", { name: "清除地區" }).press("Enter");
@@ -570,7 +586,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   await expect(
     latest(page).getByRole("button", { name: "移除條件：臺北市" }),
   ).toBeVisible();
-  await apply(page).press("Enter");
+  await pressEnter(apply(page));
   await expect(
     latest(page).getByRole("link", { name: "東京土壤樣本" }),
   ).toBeVisible();

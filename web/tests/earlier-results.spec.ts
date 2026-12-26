@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { readReload } from "../src/search/reload";
-import { activeAlert, anonymousAccess } from "./access-fixture";
+import { activeAlert, anonymousAccess, installClock } from "./access-fixture";
 import { searchEnded } from "./ask";
 import {
   advance,
@@ -96,6 +96,7 @@ async function earlier(
   await searchEnded(page);
   await search(page, "Birds");
   await expect(page.locator(".previous-results")).toHaveCount(1);
+  await expect(action(page, 1)).toBeEnabled();
 }
 
 test("headings keep their own topic and filters after a late summary", async ({
@@ -487,21 +488,6 @@ test("a failed access check keeps the search for retry", async ({ page }) => {
   await expect(action(page, 1)).toHaveAccessibleName(/CSV/);
   expect(await handle(page)).toBeNull();
 });
-
-/** The fake clock hides how the page was opened, and so every reload. */
-async function installClock(page: Page, time: Date) {
-  await page.addInitScript(() => {
-    const opened = performance.getEntriesByType("navigation");
-    let clock = performance;
-    Object.defineProperty(window, "performance", {
-      get: () => clock,
-      set: (fake: Performance) => {
-        clock = Object.assign(fake, { getEntriesByType: () => opened });
-      },
-    });
-  });
-  await page.clock.install({ time });
-}
 
 const endings = ["expired", "empty", "abandon", "deadline", "identity"];
 for (const outcome of endings) {

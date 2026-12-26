@@ -284,6 +284,9 @@ for (const language of ["zh-TW", "en"] as const)
         await page.goto(`/?lang=${language}`);
         const box = page.getByRole("textbox", { name: text.box });
         await box.fill("樣本觀測");
+        await expect(
+          page.getByRole("search").getByRole("button"),
+        ).toBeEnabled();
         await turn(page, () => box.press("Enter"));
         const row = page.locator(".condition-tools");
         const capture = (state: string) =>
@@ -327,7 +330,10 @@ for (const language of ["zh-TW", "en"] as const)
         // The button of a condition that is set stays, also without "More".
         await other.click();
         await row.getByRole("checkbox").first().check();
-        await turn(page, () => row.locator(".condition-apply").press("Enter"));
+        const submit = row.locator(".condition-apply");
+        await expect(submit).toBeEnabled();
+        await turn(page, () => submit.press("Enter"));
+        await expect(row.locator(".condition-chip")).toHaveCount(1);
         const toggle = row.getByRole("button", { name, exact: !phone });
         if ((await toggle.getAttribute("aria-expanded")) === "true")
           await toggle.click();
