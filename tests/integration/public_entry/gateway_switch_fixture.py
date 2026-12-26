@@ -7,7 +7,6 @@ import time
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from ipaddress import IPv4Network
-from socket import socket
 
 from depositarai import private_io
 from depositarai.operations.deployment import tls
@@ -20,16 +19,12 @@ from tests.support.public_entry_gateway import PRIVATE_LISTENER_ALIAS
 ROUTE_ROOT = "/etc/nginx/routes"
 
 
-def _port():
-    with socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
-
-
 class GatewaySwitchFixture:
-    def __init__(self, fixture, subnet, image, *, render_route):
+    def __init__(self, fixture, subnet, image, *, render_route, listener):
         self.fixture = fixture
-        self.port = _port()
+        # Both BFFs need their exact WEB_ORIGIN before nginx starts.
+        self.listener = listener
+        self.port = self.listener.getsockname()[1]
         self.project = fixture.project + "-gateway"
         self.ingress = self.project + "_ingress"
         self.network = fixture.project + "_release"
@@ -190,6 +185,7 @@ class GatewaySwitchFixture:
         self.compose("create", "--pull", "never")
 
     def start_gateway(self):
+        self.listener.close()
         self.compose("up", "--wait", "--pull", "never", timeout=45)
 
     def cleanup_gateway(self):

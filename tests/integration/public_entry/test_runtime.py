@@ -607,6 +607,29 @@ http {
             "isolated HTTPS entrance did not become ready: " + str(last)
         )
 
+    def wait_for_redis(self):
+        # Use the fixture's authenticated health check without spending quota.
+        services = json.loads(self.compose_file.read_text())["services"]
+        health = services["quota-redis"]["healthcheck"]
+        _, command = health["test"]
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            try:
+                self.compose(
+                    "exec",
+                    "-T",
+                    "quota-redis",
+                    "/bin/sh",
+                    "-c",
+                    command,
+                    timeout=deadline - time.monotonic(),
+                )
+            except AssertionError:
+                time.sleep(0.1)
+            else:
+                return
+        self.fail("quota Redis did not become ready")
+
     def calls(self):
         return self.probe("counter")["value"]["calls"]
 
@@ -903,7 +926,7 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
         )
         self.assertEqual(self.calls(), 15)
         self.compose("start", "quota-redis", timeout=15)
-        time.sleep(1)
+        self.wait_for_redis()
         self.assertEqual(
             self.probe(
                 "turn",
@@ -932,6 +955,7 @@ class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):
         self.assert_site_quota_denies_fresh_guest("source-4-after-redis")
 
         self.compose("restart", "--timeout", "2", "quota-redis", timeout=15)
+        self.wait_for_redis()
         self.assert_site_quota_denies_fresh_guest("source-5-after-full-redis")
 
         self.compose("restart", "public-entry", timeout=30)

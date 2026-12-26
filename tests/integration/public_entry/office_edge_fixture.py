@@ -10,7 +10,7 @@ from http.client import parse_headers
 from io import BytesIO
 from pathlib import Path
 from selectors import EVENT_READ, DefaultSelector
-from socket import create_connection, socket
+from socket import create_connection
 from socketserver import BaseRequestHandler, ThreadingTCPServer
 from tempfile import mkdtemp
 from threading import Event, Thread
@@ -221,7 +221,7 @@ class OfficeEdgeFixture:
             "--ip",
             str(self.subnet[2]),
             "--publish",
-            f"127.0.0.1:{self.origin_port}:{edge.PORT}/tcp",
+            f"127.0.0.1::{edge.PORT}/tcp",
             "--user",
             f"{os.geteuid()}:{os.getegid()}",
             "--runtime",
@@ -268,6 +268,13 @@ class OfficeEdgeFixture:
             raise AssertionError("fixture origin requires a full container ID")
         self.container = identifier
         self.docker(["container", "start", identifier])
+        published = self.docker(
+            ["container", "port", identifier, f"{edge.PORT}/tcp"]
+        ).strip()
+        host, port = published.rsplit(":", 1)
+        if host != proxy_tls_config.LOOPBACK:
+            raise AssertionError("fixture origin must publish on loopback")
+        self.origin_port = int(port)
         self.docker(
             [
                 "container",
@@ -287,9 +294,6 @@ class OfficeEdgeFixture:
 
     def start_origin(self, *, transport):
         self._mark_health_route()
-        with socket() as reserved:
-            reserved.bind(("127.0.0.1", 0))
-            self.origin_port = reserved.getsockname()[1]
         # Nginx sees the loopback publication as the bridge gateway.
         reverse = transport == proxy_tls_config.SSH_REVERSE
         source = str(self.subnet[1 if reverse else 4])

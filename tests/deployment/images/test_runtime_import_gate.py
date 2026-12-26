@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.images import runtime_imports
@@ -312,6 +312,8 @@ class RuntimeImportGateTests(unittest.TestCase):
                 compose_file=root / "entry.json",
                 profile=SimpleNamespace(native_gateway_tls=root),
             )
+            listener = Mock()
+            listener.getsockname.return_value = ("localhost", 24000)
             with patch(
                 "depositarai.operations.deployment.tls.certificate_serial",
                 return_value="AA",
@@ -321,7 +323,16 @@ class RuntimeImportGateTests(unittest.TestCase):
                     "198.51.100.0/29",
                     "fixture",
                     render_route=gateway_routes,
+                    listener=listener,
                 )
+            self.assertEqual(gateway.port, 24000)
+            listener.close.assert_not_called()
+            with patch.object(gateway, "compose") as compose:
+                compose.side_effect = lambda *a, **kw: (
+                    listener.close.assert_called_once_with()
+                )
+                gateway.start_gateway()
+                compose.assert_called_once()
             active = gateway.routes / "active.conf"
             gateway._write_route("active.conf", "first")
             previous = active.read_bytes()

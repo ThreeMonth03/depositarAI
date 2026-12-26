@@ -235,7 +235,7 @@ class AntibotDurableQuotaTests(AntibotGatewayFixture):
         self.assert_admission_unavailable(quota_down)
         self.assertEqual(self.calls(), 2)
         self.compose("start", "quota-redis", timeout=15)
-        time.sleep(1)
+        self.wait_for_redis()
         self.assertEqual(
             self.probe("turn", "bob", {"query": "氣候", "version": 0})[
                 "status"

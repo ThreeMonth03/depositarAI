@@ -174,12 +174,17 @@ def test_a_setup_runs_again_when_docker_networks_change():
             if errors:
                 raise AssertionError(errors.pop())
 
-    errors, removed = ["Pool overlaps with x", "network aa not found"], []
+    errors = [
+        "Pool overlaps with x",
+        "network aa not found",
+        "bind() failed (98: Address already in use)",
+    ]
+    removed = []
     Fixture.addClassCleanup(removed.append, "images")
     Fixture.setUpClass()
-    assert removed == [2, 1]
+    assert removed == [3, 2, 1]
     Fixture.doClassCleanups()
-    assert removed == [2, 1, 0, "images"]
+    assert removed == [3, 2, 1, 0, "images"]
     errors.append("cannot start")
     with pytest.raises(AssertionError, match="cannot start"):
         Fixture.setUpClass()
