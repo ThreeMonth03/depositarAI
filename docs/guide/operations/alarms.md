@@ -302,6 +302,17 @@ is used up.
 
 The alarm for the certificates of k3s itself is in [Update k3s](k3s-update.md#the-alarm).
 
+### Product certificate source unreadable
+
+**What it means.** For five minutes, the monitoring couldn't read a certificate from the Secret
+or entry named in the message. It can still report the dates of the other certificates.
+
+**Is it urgent?** Today. You may get no warning before this certificate ends.
+
+**First,** check the name in `productHealth.secretNames` or `productHealth.edgeTargets`.
+For a Secret, check that it still holds a certificate. For an entry, check the address and port.
+Then [see what expires](certificates.md#see-what-expires).
+
 ### Product certificate expires within 30 days
 
 This is also for the alarm at 7 days.

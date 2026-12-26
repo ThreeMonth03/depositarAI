@@ -23,6 +23,9 @@ contactPoints:
               if eq .Status "resolved" }}over{{
               else if .Labels.rulename }}no measurement{{
               else }}active{{ end }}
+              {{ if and (eq .RuleUID "depositar-certificate-source") .Labels.name -}}
+              {{ .Labels.source }}: {{ .Labels.name }}
+              {{ end -}}
               {{ range .Labels.SortedPairs }}{{
               if and (eq .Name "cause")
               (or (eq .Value "queue") (eq .Value "planner")) -}}

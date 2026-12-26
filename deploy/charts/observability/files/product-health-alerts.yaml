@@ -43,6 +43,22 @@ groups:
         annotations:
           summary: Renew the certificate identified by the alert labels before it interrupts service.
           runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#product-certificate-expires-within-30-days
+      - uid: depositar-certificate-source
+        title: Product certificate source unreadable
+        condition: A
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - <<: *prometheus
+            model:
+              <<: *instant
+              expr: depositar_certificate_source_up == bool 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Check the certificate at {{ $labels.source }} {{ $labels.name }}.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#product-certificate-source-unreadable
       - uid: depositar-search-workload-unready
         title: Search workload has unready or missing Pods
         condition: A

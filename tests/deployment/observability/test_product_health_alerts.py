@@ -57,6 +57,39 @@ def make_certificate(directory, name):
 
 
 class ProductHealthReaderTests(unittest.TestCase):
+    def test_only_the_unreadable_source_triggers_the_alarm(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        cert, _ = make_certificate(directory, "fixture.test")
+        client = Mock()
+        client.get.side_effect = [
+            {"data": {"leaf": b64encode(cert).decode()}},
+            OSError(),
+        ]
+        rules = yaml.safe_load(
+            (CHART / "files/product-health-alerts.yaml").read_text()
+        )["groups"][0]["rules"]
+        (rule,) = (
+            r for r in rules if r["uid"] == "depositar-certificate-source"
+        )
+        self.assertEqual(rule["for"], "5m")
+        metric, operator, boolean, value = rule["data"][0]["model"][
+            "expr"
+        ].split()
+        self.assertEqual((operator, boolean), ("==", "bool"))
+        failed = []
+        for name in ("healthy", "missing"):
+            samples = health.certificate_samples(
+                "secret",
+                name,
+                lambda: health.secret_certificates(client, name),
+            )
+            if (
+                f'{metric}{{source="secret",name="{name}"}} {value}\n'
+                in samples
+            ):
+                failed.append(name)
+        self.assertEqual(failed, ["missing"])
+
     def test_exports_all_pem_blocks_including_same_cn_and_no_key_material(
         self,
     ):
@@ -374,6 +407,35 @@ class ProductHealthAlertTests(unittest.TestCase):
                         ("6m", uid, []),
                     ],
                 ),
+            ]
+        )
+
+    def test_only_the_failed_source_fires_after_five_minutes(self):
+        uid = "depositar-certificate-source"
+        metric = "depositar_certificate_source_up"
+        self.run_fixture(
+            [
+                scenario(
+                    [
+                        (
+                            f'{metric}{{source="secret",name="healthy"}}',
+                            "1x12",
+                        ),
+                        (
+                            f'{metric}{{source="edge",name="missing"}}',
+                            "0x10 1",
+                        ),
+                    ],
+                    [
+                        ("4m30s", uid, []),
+                        (
+                            "5m",
+                            uid,
+                            self.alert(uid, source="edge", name="missing"),
+                        ),
+                        ("5m30s", uid, []),
+                    ],
+                )
             ]
         )
 

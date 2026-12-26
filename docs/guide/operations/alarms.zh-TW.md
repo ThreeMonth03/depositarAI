@@ -235,6 +235,14 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）。
 
+### Product certificate source unreadable
+
+**意思。** 監控連續五分鐘無法從信中所列的 Secret 或入口讀取憑證。其他憑證的到期日仍可查詢。
+
+**是否緊急？** 請在當天處理。這張憑證到期前，你可能收不到提醒。
+
+**首先，** 確認 `productHealth.secretNames` 或 `productHealth.edgeTargets` 中的名稱。若是 Secret，請確認其中仍有憑證。若是入口，請檢查位址和連接埠。接著[查看哪些憑證即將到期](certificates.md#see-what-expires)。
+
 ### Product certificate expires within 30 days
 
 本節也適用於剩 7 天的告警。
