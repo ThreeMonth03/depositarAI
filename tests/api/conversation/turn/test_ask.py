@@ -713,6 +713,31 @@ def test_unreadable_reply_is_an_error(text):
         read_reply(text, "蛙類", SearchState(), (), {})
 
 
+def test_only_one_explicit_rank_replaces_the_record_choice():
+    for query in ("第二筆是誰做的？", "Who made the second one?"):
+        request = planner_request(query, IBIS, (), SHOWN)
+        fields = request.reply_schema["properties"]
+        assert list(fields) == ["topic", "kind", "roles"]
+        assert "record_question" in fields["kind"]["enum"]
+        reply = {"topic": None, "kind": "record_question", "roles": {}}
+        for raw in (reply, {**reply, "record": 1}):
+            read = read_reply(json.dumps(raw), query, IBIS, (), SHOWN)
+            assert read.kind == "record_question"
+        with pytest.raises(ValueError):
+            read_reply(
+                json.dumps({**reply, "record": 9}), query, IBIS, (), SHOWN
+            )
+
+    for query in (
+        "「第二筆」",
+        "第一筆或第二筆",
+        "number 1 or number 2",
+        "the winter survey",
+    ):
+        request = planner_request(query, IBIS, (), SHOWN)
+        assert request.reply_schema == reply_schema(IBIS, (), SHOWN)
+
+
 def test_message_bounds_the_shown_titles():
     shown = dict.fromkeys(range(1, 60), "x" * 100000)
     sent = json.loads(turn_message("蛙類", IBIS, (), shown))

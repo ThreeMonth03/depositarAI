@@ -241,7 +241,7 @@
         "schema": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["topic", "kind", "record", "roles"],
+          "required": ["topic", "kind", "roles"],
           "properties": {
             "topic": {
               "anyOf": [
@@ -262,12 +262,6 @@
                 "replace",
                 "record_question",
                 "unsafe"
-              ]
-            },
-            "record": {
-              "anyOf": [
-                {"type": "null"},
-                {"type": "integer", "enum": [1, 2]}
               ]
             },
             "roles": {

@@ -331,6 +331,8 @@ def reply_schema(
     shown: Titles,
     order: Order = tuple,
     allowed: Sequence[str] = KINDS,
+    *,
+    query: str = "",
 ) -> dict[str, Any]:
     """Constrain the reply. The order hook rearranges every enum alike."""
 
@@ -340,7 +342,7 @@ def reply_schema(
     def reply(kinds: Sequence[str], topic: Mapping[str, Any]):
         # The words of the message come first, so that they settle the kind.
         fields = {"topic": topic, "kind": choice(kinds)}
-        if shown:
+        if shown and not stated_rank(query):
             number = choice(tuple(shown)[:MAX_SHOWN_RECORDS], "integer")
             fields["record"] = {"anyOf": [{"type": "null"}, number]}
         return closed_object({**fields, "roles": closed_object(roles)})
@@ -391,7 +393,15 @@ def read_reply(
     :raises ValueError: when nothing of the reply may be used.
     """
     raw = strict_json(text.encode())
-    schema = reply_schema(state, mentions, shown, allowed=reading.allowed)
+    # A recorded reply can still carry the old, bounded record choice.
+    ranked = isinstance(raw, dict) and "record" not in raw
+    schema = reply_schema(
+        state,
+        mentions,
+        shown,
+        allowed=reading.allowed,
+        query=query if ranked else "",
+    )
     if not _matches(raw, schema):
         raise ValueError("the reply does not match the schema")
     kind, topic = raw["kind"], raw["topic"]
@@ -419,7 +429,7 @@ def _kind(raw: Mapping[str, Any], query: str, state: SearchState):
     topic = _words(raw["topic"] or "")
     if (
         raw["kind"] != "record_question"
-        or raw["record"]
+        or raw.get("record")
         or not topic
         or _new(topic, _words(query))
         or stated_rank(query)
@@ -598,7 +608,9 @@ def planner_request(
         message=turn_message(
             query, state, mentions, shown, open_question, order
         ),
-        reply_schema=reply_schema(state, mentions, shown, order, allowed),
+        reply_schema=reply_schema(
+            state, mentions, shown, order, allowed, query=query
+        ),
         open_question=open_question is not None,
         doubted=allowed == OVERRULED_KINDS,
     )
