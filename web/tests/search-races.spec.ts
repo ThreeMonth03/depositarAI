@@ -258,7 +258,7 @@ test("only a fresh Enter sends the draft after the answer", async ({
   await expect(page.locator(".results")).toBeVisible();
   await expect(box).toBeFocused();
   await expect(box).toHaveValue("CSV only");
-  await expect(send).toBeDisabled();
+  await expect(send).toBeEnabled();
   await box.press("Enter");
   await box.dispatchEvent("compositionend");
   await box.dispatchEvent("keydown", { key: "Enter", isComposing: true });
@@ -267,6 +267,29 @@ test("only a fresh Enter sends the draft after the answer", async ({
   await box.press("Enter");
   await expect(page.locator(".message.assistant")).toHaveCount(2);
   expect(queries).toEqual(["Rivers", "CSV only"]);
+});
+
+test("a button press sends the visible word during composition", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  const box = advance(page);
+  await box.focus();
+  await box.dispatchEvent("compositionstart");
+  await box.fill("River");
+  const send = page.locator(".composer button");
+  await expect(send).toBeEnabled();
+  await box.press("Enter");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  const turn = page.waitForRequest("**/api/turn");
+  // The keyboard can finish a word before React sees the input event.
+  await box.evaluate((input: HTMLTextAreaElement) => {
+    input.value = "River stations";
+  });
+  await send.click();
+  expect((await turn).postDataJSON().query).toBe("River stations");
+  await expect(box).toHaveValue("");
 });
 
 test("a focused follow-up stays above the visible keyboard during a reply", async ({

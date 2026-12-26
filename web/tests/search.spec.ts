@@ -122,7 +122,7 @@ test("Zhuyin confirmation after compositionend leaves Enter for the next key", a
   await input.focus();
   await input.dispatchEvent("compositionstart");
   await input.fill("臺");
-  await expect(send).toBeDisabled();
+  await expect(send).toBeEnabled();
   await input.dispatchEvent("compositionend", { data: "臺" });
   await input.dispatchEvent("keydown", {
     key: "Enter",

@@ -72,8 +72,7 @@ function SearchComposer({
     getText: () => input.current?.value ?? "",
   }));
   const tooLong = queryTooLong(text);
-  const query = text.trim();
-  const canSubmit = !disabled && !composing && !tooLong && !!query;
+  const canSubmit = !disabled && !tooLong && !!text.trim();
   return (
     <>
       {tooLong && (
@@ -97,11 +96,12 @@ function SearchComposer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canSubmit) return;
+          const visible = input.current?.value ?? text;
+          if (disabled || !visible.trim() || queryTooLong(visible)) return;
           // Let the answer take focus unless the visitor returns to type.
           input.current?.blur();
           setText("");
-          onSubmit(query);
+          onSubmit(visible.trim());
         }}
       >
         <TextareaAutosize
@@ -126,7 +126,8 @@ function SearchComposer({
               event.keyCode !== 229
             ) {
               event.preventDefault();
-              if (canSubmit) event.currentTarget.form?.requestSubmit();
+              if (!composing && canSubmit)
+                event.currentTarget.form?.requestSubmit();
             }
           }}
           aria-label={m.composerInput}
