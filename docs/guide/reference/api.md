@@ -142,9 +142,12 @@ says what the message did:
 }
 ```
 
-In the real reply, each of the three has all fields of `state`, and those without a
-value are `null`. Send `state` back as it is. If you want to change a condition
+In the real reply, each of the three has all fields of `state`. An unused `topic` is
+`""` and other unused fields are `null`. Send `state` back as it is. If you want to change a condition
 yourself, do it in the next message or with an [edit](#conditions).
+
+Send the new `state` with `"query": "改成 2022 年"` to change only the year.
+The topic stays 氣候 and `changes.kept.formats` still includes CSV.
 
 ## Conditions
 
@@ -178,9 +181,11 @@ request has an `edit` in place of the `query`, always with a `state`:
 The answer model doesn't read anything then. The kinds of edits are in
 [condition_edits.py].
 
-If a place name in the message means several places, the reply has the notice
-`ambiguous_place`. Its `params.value` is the name, and `params.codes` has the codes of the
-places. To choose one, send the `state` of the reply back with this edit:
+For place choices, send the `conversation_contract_version` from `/v1/version` in the
+`X-Depositar-Turn-Contract` header on both requests. If a place name means several
+places, `notice_details.notices` has an `ambiguous_place` notice. Its `params.value`
+is the name, and `params.codes` has the codes of the places. To choose one, send the
+`state` of the reply back with this edit:
 
 ```json
 {"op": "add", "value": {"group": "place_choice", "name": "中正區", "code": "63000050"}}
