@@ -7,7 +7,7 @@ import type {
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
 
-export const noticeVersion = "search-trace-v5";
+export const noticeVersion = "search-trace-v4";
 
 export function status(enabled = false): TraceStatus {
   return {

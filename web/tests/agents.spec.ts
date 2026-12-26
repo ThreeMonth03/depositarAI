@@ -220,7 +220,7 @@ test("an invalid question comes back for editing without a retry", async ({
     { times: 1 },
   );
   await page.goto("/");
-  const question = "river\u202ewater";
+  const question = "river\u200bwater";
   const button = page.getByRole("button", { name: title.zh, exact: true });
   await button.click();
   await ask(page, question);

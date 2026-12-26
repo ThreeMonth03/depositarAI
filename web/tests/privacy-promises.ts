@@ -13,7 +13,7 @@ export const promisedWords = {
     "deletion-on-request":
       "由於紀錄不包含帳號或 IP 位址，我們通常無法確認哪些紀錄屬於你，因此一般不提供個別刪除。如果你的提問包含可以辨識身分的內容，可以寄信到 privacy@example.test 申請刪除，並說明提問的內容和大約時間。我們會在 30 天內回覆是否刪除。",
     "shared-record-can-go":
-      "如果你同意「協助改進搜尋」，我們會另外保存該次搜尋用的提問，最長 3 天。這份紀錄可以要求刪除。",
+      "如果你同意「協助改進搜尋」，我們會另外保存該次搜尋的原文，最長 3 天。這份紀錄可以要求刪除。",
     "delete-while-active":
       "搜尋仍有效時，請開啟頁面上方的「已同意提供紀錄」，再按「撤回並刪除紀錄」。網站會停止記錄，並刪除已保存的內容，頁面隨後會顯示紀錄是否已刪除。",
     "delete-by-mail":
@@ -43,7 +43,7 @@ export const promisedWords = {
     "deletion-on-request":
       "Because the records contain no account and no IP address, we usually can’t confirm which of them are yours. For this reason, we don’t normally delete single records. If your question contains something that identifies you, you can write to privacy@example.test and ask us to delete it. Please give the words of the question and the approximate time. We will tell you within 30 days whether we delete it.",
     "shared-record-can-go":
-      "If you agree to “Help improve search”, we also save the questions used for that search, for up to 3 days. You can ask us to delete this record.",
+      "If you agree to “Help improve search”, we also save the original words of that search, for up to 3 days. You can ask us to delete this record.",
     "delete-while-active":
       "While the search is active, open “Sharing is on” at the top of the page and select “Stop sharing and delete this record”. The site stops recording and deletes what it has saved. The page then says whether the record is deleted.",
     "delete-by-mail":
@@ -66,9 +66,9 @@ export const promisedWords = {
 };
 
 const sentInChinese =
-  "搜尋用的提問；目前搜尋的主題、條件和列出的資料集標題，以及之前幾次搜尋的主題；找到的資料集的公開資訊，包括部分檔案內容";
+  "提問的原文；目前搜尋的主題、條件和列出的資料集標題，以及之前幾次搜尋的主題；找到的資料集的公開資訊，包括部分檔案內容";
 const sentInEnglish =
-  "The question used for search; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files";
+  "The original words of your question; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files";
 
 /** For each work of a service, the first and the last cell of its row. */
 export const wordsOfWork = {
@@ -77,11 +77,11 @@ export const wordsOfWork = {
     question: ["理解提問", sentInChinese],
     summary: [
       "撰寫 AI 摘要",
-      "搜尋用的提問，或目前搜尋的主題和條件；找到的資料集的公開資訊，包括部分檔案內容",
+      "提問的原文，或目前搜尋的主題和條件；找到的資料集的公開資訊，包括部分檔案內容",
     ],
     scope: [
       "判斷提問是否與資料有關",
-      "搜尋用的提問；目前搜尋的主題；資料集的公開資訊",
+      "提問的原文；目前搜尋的主題；資料集的公開資訊",
     ],
   },
   en: {
@@ -92,11 +92,11 @@ export const wordsOfWork = {
     question: ["Understanding your question", sentInEnglish],
     summary: [
       "Writing the AI summary",
-      "The question used for search, or the subject and filters of your search so far; public information about the datasets found, including parts of their files",
+      "The original words of your question, or the subject and filters of your search so far; public information about the datasets found, including parts of their files",
     ],
     scope: [
       "Checking whether your question is about data",
-      "The question used for search; the subject of your search so far; public information about datasets",
+      "The original words of your question; the subject of your search so far; public information about datasets",
     ],
   },
 };
@@ -112,7 +112,7 @@ export const wordsWithService = {
       answer: "Example Models",
       words: {
         "outside-service": [
-          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題和條件，以及資料集的公開資訊。",
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
         ],
         "outside-service-rules":
           "提問不會先遮蔽，請避免輸入個人資料。對方如何使用這些內容，以及保存多久，依 Example Models 的規定辦理。詳見外部的 AI 服務。",
@@ -133,7 +133,7 @@ export const wordsWithService = {
       scope: "範例 大學",
       words: {
         "outside-service": [
-          "搜尋和 AI 摘要都在我們管理的伺服器上執行。判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題，以及資料集的公開資訊。",
+          "搜尋和 AI 摘要都在我們管理的伺服器上執行。判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題，以及資料集的公開資訊。",
         ],
         "rules-of-the-service":
           "對方如何使用這些內容，以及保存多久，依範例 大學的規定辦理。刪除網站上的紀錄時，不會一併刪除對方保存的內容。",
@@ -146,8 +146,8 @@ export const wordsWithService = {
       scope: "範例 大學",
       words: {
         "outside-service": [
-          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題和條件，以及資料集的公開資訊。",
-          "判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題，以及資料集的公開資訊。",
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+          "判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題，以及資料集的公開資訊。",
         ],
         "rules-of-the-service":
           "對方如何使用這些內容，以及保存多久，依 Example Models 和範例 大學的規定辦理。刪除網站上的紀錄時，不會一併刪除對方保存的內容。",
@@ -167,7 +167,7 @@ export const wordsWithService = {
       scope: "範例 大學",
       words: {
         "outside-service": [
-          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題和條件，以及資料集的公開資訊。",
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
         ],
       },
       rows: [
@@ -180,7 +180,7 @@ export const wordsWithService = {
       summary: "範例 大學",
       words: {
         "outside-service": [
-          "搜尋在我們管理的伺服器上執行。撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你搜尋用的提問，或搜尋的主題和條件，以及資料集的公開資訊。",
+          "搜尋在我們管理的伺服器上執行。撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你的提問原文，或搜尋的主題和條件，以及資料集的公開資訊。",
         ],
       },
       rows: [["summary", "範例 大學"]],
@@ -192,7 +192,7 @@ export const wordsWithService = {
       summary: null,
       words: {
         "outside-service": [
-          "搜尋和 AI 摘要都在我們管理的伺服器上執行。理解提問時，會使用 Example Models 的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題和條件，以及資料集的公開資訊。",
+          "搜尋和 AI 摘要都在我們管理的伺服器上執行。理解提問時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
         ],
       },
       rows: [["question", "Example Models"]],
@@ -208,9 +208,9 @@ export const wordsWithService = {
       scope: "範例 大學",
       words: {
         "outside-service": [
-          "搜尋在我們管理的伺服器上執行。理解提問時，會使用 Example Models 的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題和條件，以及資料集的公開資訊。",
-          "撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你搜尋用的提問，或搜尋的主題和條件，以及資料集的公開資訊。",
-          "判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題，以及資料集的公開資訊。",
+          "搜尋在我們管理的伺服器上執行。理解提問時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+          "撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你的提問原文，或搜尋的主題和條件，以及資料集的公開資訊。",
+          "判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題，以及資料集的公開資訊。",
         ],
         "rules-of-the-service":
           "對方如何使用這些內容，以及保存多久，依 Example Models 和範例 大學的規定辦理。刪除網站上的紀錄時，不會一併刪除對方保存的內容。",
@@ -232,7 +232,7 @@ export const wordsWithService = {
       summary: "Example Models",
       words: {
         "outside-service": [
-          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題和條件，以及資料集的公開資訊。",
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
         ],
       },
       rows: [["answer", "Example Models"]],
@@ -248,7 +248,7 @@ export const wordsWithService = {
       answer: "Example Models",
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the question used for search, the subject and the filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
         ],
         "outside-service-rules":
           "The question isn’t masked first, so please don’t enter personal data. The rules of Example Models decide how this content is used there and how long it is kept. See Outside AI services.",
@@ -268,7 +268,7 @@ export const wordsWithService = {
       scope: "Example University",
       words: {
         "outside-service": [
-          "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example University to check whether your question is about data. This service gets the question used for search, the subject of your search, and public information about datasets.",
+          "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example University to check whether your question is about data. This service gets the original words of your question, the subject of your search, and public information about datasets.",
         ],
       },
       rows: [["scope", "Example University"]],
@@ -283,8 +283,8 @@ export const wordsWithService = {
       scope: "Example University",
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the question used for search, the subject and the filters of your search, and public information about datasets.",
-          "The site also uses the AI service of Example University to check whether your question is about data. This service gets the question used for search, the subject of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The site also uses the AI service of Example University to check whether your question is about data. This service gets the original words of your question, the subject of your search, and public information about datasets.",
         ],
         "rules-of-the-service":
           "The rules of Example Models and Example University decide how this content is used there and how long it is kept. If a record of this site is deleted, that deletes nothing there.",
@@ -304,7 +304,7 @@ export const wordsWithService = {
       scope: "Example Models",
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the question used for search, the subject and the filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
         ],
       },
       rows: [
@@ -321,7 +321,7 @@ export const wordsWithService = {
       summary: "Example University",
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example University to write the AI summary. This service gets the question used for search, or the subject and filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example University to write the AI summary. This service gets the original words of your question, or the subject and filters of your search, and public information about datasets.",
         ],
       },
       rows: [["summary", "Example University"]],
@@ -337,7 +337,7 @@ export const wordsWithService = {
       summary: null,
       words: {
         "outside-service": [
-          "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the question used for search, the subject and the filters of your search, and public information about datasets.",
+          "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
         ],
       },
       rows: [["question", "Example Models"]],
@@ -353,8 +353,8 @@ export const wordsWithService = {
       scope: "Example Models",
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the question used for search, the subject and the filters of your search, and public information about datasets.",
-          "The site also uses the AI service of Example University to write the AI summary. This service gets the question used for search, or the subject and filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The site also uses the AI service of Example University to write the AI summary. This service gets the original words of your question, or the subject and filters of your search, and public information about datasets.",
         ],
         "rules-of-the-service":
           "The rules of Example Models and Example University decide how this content is used there and how long it is kept. If a record of this site is deleted, that deletes nothing there.",
@@ -436,7 +436,7 @@ export const wordsWithAgents = {
       providers: [["Example Models"], ["Example Models"]],
       words: {
         "outside-service": [
-          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你搜尋用的提問、搜尋的主題和條件，以及資料集的公開資訊。",
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
           "「單位換算」和「郵遞區號」可能會使用 Example Models 的服務。對方可能收到你這則訊息、前一則訊息和搜尋主題的全部或部分文字，以及你當地的日期、時間和時區，即使你最後沒有得到回答也一樣。",
         ],
       },
@@ -507,7 +507,7 @@ export const wordsWithAgents = {
       providers: [["Example Models"], ["Example Models"]],
       words: {
         "outside-service": [
-          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the question used for search, the subject and the filters of your search, and public information about datasets.",
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
           "“Unit converter” and “Postcodes” can use the service of Example Models, which can get your message, the message before it and the subject of your search, or parts of them, and also the day, the time and the time zone where you are, even if you get no answer.",
         ],
       },

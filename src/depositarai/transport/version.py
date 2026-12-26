@@ -78,7 +78,6 @@ CHANGES = (
     "A search can report more relevant results with more_relevant. "
     "A message or condition edit can carry the page locale. "
     "Saved retrieval text can carry search words separately from the topic. "
-    "The page can show the revised consent for normalized questions. "
     "The serving API can explain a dataset in a fresh search.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)

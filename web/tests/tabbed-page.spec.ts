@@ -322,7 +322,7 @@ test("the address of a section that this site lacks opens its group", async ({
   const operator = { name: "Example Operator", email: "privacy@example.test" };
   const policy: TracePolicy = {
     available: false,
-    consent_version: "search-trace-v5",
+    consent_version: "search-trace-v4",
     retention_days: 3,
     operator,
     records: { raw_questions: false, addresses: false, monitoring: null },
@@ -425,7 +425,7 @@ test("a late answer that removes the open section moves the focus to the title",
   });
   const policy: TracePolicy = {
     available: false,
-    consent_version: "search-trace-v5",
+    consent_version: "search-trace-v4",
     retention_days: 3,
     features: {
       ai_summary: true,

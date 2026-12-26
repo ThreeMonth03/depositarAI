@@ -315,17 +315,7 @@ def test_site_folder_sets_up_a_localized_reply(tmp_path, monkeypatch):
     (tmp_path / "flow.yaml").write_text(
         "message: [{id: welcome, class: welcome.Welcome, next: {sent: end}}]"
     )
-    (tmp_path / "welcome.py").write_text(
-        "from depositarai.api.conversation.flow import MessagePiece, Request, "
-        "TurnResponse\n"
-        "class Welcome(MessagePiece[Request]):\n"
-        "    Input = Request\n"
-        "    Output = {'sent': TurnResponse}\n"
-        "    async def run(self, turn, value):\n"
-        "        text = 'A' if turn.locale == 'en' else 'B'\n"
-        "        return 'sent', turn.response('clarification_required', '', "
-        "followup_notice=text)\n"
-    )
+    shutil.copy(Path(__file__).parent / "fixtures/welcome.py", tmp_path)
     try:
         engine = site_engine(tmp_path)
         for locale, expected in [("en", "A"), ("zh-TW", "B"), (None, "B")]:

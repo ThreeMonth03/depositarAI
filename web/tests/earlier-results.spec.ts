@@ -22,7 +22,7 @@ const action = (page: Page, version: number) =>
 const trace = {
   enabled: false,
   shared_search_id: null,
-  consent_version: "search-trace-v5",
+  consent_version: "search-trace-v4",
   retention_days: 3,
   capture_status: "disabled",
   deletion_status: "none",

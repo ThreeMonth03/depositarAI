@@ -769,6 +769,41 @@ def test_site_labels_follow_the_chart_or_its_override():
                 assert labels.get(key, name) == name
 
 
+class _OwnerCheck:
+    """Each default that a command fills has a remark that names it."""
+
+    def __init__(self, case, lines, owners):
+        self.case, self.lines, self.owners = case, lines, owners
+
+    def comment(self, node):
+        index = node.start_mark.line
+        remark = self.lines[index].partition("#")[2]
+        while index and self.lines[index - 1].startswith("# Set by "):
+            index -= 1
+            remark += self.lines[index]
+        return remark
+
+    def field(self, field, node, path, remarks=""):
+        remarks = remarks or self.comment(node)
+        if (owner := field.get("x-owner")) in self.owners:
+            words = f"Set by {self.owners[owner]}."
+            self.case.assertIn(words, remarks, path)
+        for name, child in field.get("properties", {}).items():
+            if child:
+                self.child(child, node, name, path, remarks)
+        for child in field.get("patternProperties", {}).values():
+            self.field(child, node, path, remarks)
+
+    def child(self, child, node, name, path, remarks):
+        defaults = yaml_children(node)
+        if name in defaults:
+            self.field(child, defaults[name], f"{path}.{name}")
+            return
+        if child.get("x-owner") in self.owners:
+            self.case.assertIn(name, remarks, path)
+        self.field(child, node, f"{path}.{name}", remarks)
+
+
 class HelmTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -977,7 +1012,6 @@ class HelmTests(unittest.TestCase):
     def test_generated_values_name_the_command_that_fills_them(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
         text = (CHART / "values.yaml").read_text()
-        lines = text.splitlines()
         owners = {
             "install": "install",
             "release": "release",
@@ -985,32 +1019,8 @@ class HelmTests(unittest.TestCase):
             "command": "install",
         }
 
-        def comment(node):
-            index = node.start_mark.line
-            remark = lines[index].partition("#")[2]
-            while index and lines[index - 1].startswith("# Set by "):
-                index -= 1
-                remark += lines[index]
-            return remark
-
-        def check(field, node, path, remarks=""):
-            remarks = remarks or comment(node)
-            if (owner := field.get("x-owner")) in owners:
-                self.assertIn(f"Set by {owners[owner]}.", remarks, path)
-            defaults = yaml_children(node)
-            for name, child in field.get("properties", {}).items():
-                if not child:
-                    continue
-                if name in defaults:
-                    check(child, defaults[name], f"{path}.{name}")
-                else:
-                    if child.get("x-owner") in owners:
-                        self.assertIn(name, remarks, path)
-                    check(child, node, f"{path}.{name}", remarks)
-            for child in field.get("patternProperties", {}).values():
-                check(child, node, path, remarks)
-
-        check(schema, yaml.compose(text), "")
+        check = _OwnerCheck(self, text.splitlines(), owners)
+        check.field(schema, yaml.compose(text), "")
 
     def test_images_name_only_what_the_chart_reads(self):
         schema = json.loads((CHART / "values.schema.json").read_text())

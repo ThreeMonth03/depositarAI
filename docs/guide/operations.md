@@ -126,8 +126,7 @@ again when the check has ended.
 ### Names in the commands
 
 Many commands on the pages for operators use the same names. Set them in each new shell on the
-host. Keep this first block filled in, in a file of your own beside the [site
-record](operations/recovery.md#the-site-record), so that you only have to paste it.
+host. Keep this first block filled in, in a file of your own, so that you only have to paste it.
 [`site`](#look-after-the-site) prints most of the values:
 
 ```sh

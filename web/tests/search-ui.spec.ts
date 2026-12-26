@@ -556,7 +556,7 @@ async function captureHeaderPanel(page: Page, prefix: string, width: number) {
         trace_policy: {
           available: true,
           consent_version: "search-trace-v3",
-          consent_versions: ["search-trace-v3", "search-trace-v5"],
+          consent_versions: ["search-trace-v3", "search-trace-v4"],
           retention_days: 3,
         },
       },

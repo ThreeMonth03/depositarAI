@@ -3,7 +3,7 @@
 Look here when a command, a log or a web page shows a message that you don't understand. Search this
 page for a part of the message, because names and numbers in it can differ.
 
-If [a dataset doesn't appear](#a-dataset-doesnt-appear), ask the site where it fell out.
+If somebody misses a dataset, [ask the site where it fell out](#a-dataset-doesnt-appear).
 
 Three other pages explain their own results: [A new version](release.md#how-it-ended) for a release
 that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) for `status` and
@@ -12,27 +12,30 @@ that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) 
 
 ## A dataset doesn't appear
 
-On the machine that runs the site, [set the names](../operations.md#names-in-the-commands).
-Use the same settings as for [withdrawals](withdraw-a-dataset.md). Give the dataset's name
-from its address, its ID or its exact title.
+Somebody asks why their dataset isn't in the results. This command asks the question again and says
+what happened to that dataset. [Set the names](../operations.md#names-in-the-commands) first, and use
+the same settings as for a [withdrawal](withdraw-a-dataset.md):
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py explain-search "$REFRESH_CONFIG" \
   --question - --dataset roadside-trees
 ```
 
-Type the question on one line and press Enter. This keeps it out of the command line and
-shell history. For a public question you can write `--question "Find trees by the road"`.
-The [models of your site](models.md) get the question as in any search.
+Then type the question on one line and press Enter, so that it doesn't get into the history of the
+shell. `--dataset` takes the name in the address of the dataset, its ID or its exact title.
 
-The command runs a new search with the current catalog and the first ten cards. Use `--top-k 20`
-to check the longer list. It takes a place in the search queue without opening a session,
-saving a search or using a visitor's quota. If the site is busy, try again later.
+| Answer | What to do |
+| --- | --- |
+| `Missing from catalog` | Check the name. A new dataset comes with [the nightly refresh](nightly-refresh.md). |
+| `Withdrawn` | It is on [the list of withdrawn datasets](withdraw-a-dataset.md). |
+| `Excluded by …` | It doesn't meet this filter of the question. If it should, the publisher has to correct the description of the dataset. The next refresh reads it. |
+| `No hit` | Neither its words nor its meaning are close to the question. A better title or description helps. |
+| `Below the candidate cut`, `Below the ranking cut` | Other datasets fit better. Nothing is wrong. |
+| `Beyond the page` | It is further down in the list. **Load more results** shows up to twenty, and so does `--top-k 20`. |
+| `Weaker match`, `Folded into another card` | It is on the page, behind the button for weaker matches or on the first card of its copies. |
 
-For example, `Rank 12, limit 10. Beyond the page. Try Load more results.` means the dataset
-made the ranked list. For a missing dataset, check the name and [the nightly refresh](nightly-refresh.md).
-If you see `Excluded by publisher`, the applied filter ruled it out. Check the publisher's description
-and wait for the next refresh after a correction. If the card is folded, open the duplicates on the first card of the group.
+The search takes a place in the queue like that of a visitor, and [your models](models.md) get the
+question. It opens no conversation, keeps no record and counts against no quota.
 
 ## Ask for help
 

@@ -93,9 +93,9 @@ python3 scripts/depositarai.py visitor-data --record "$SITE_NAMESPACE" |
   systemd-cat -t depositarai-visitor-data
 ```
 
-The journal deletes its old lines at some time. So copy these lines into your [site
-record](recovery.md#the-site-record) now and then. The command reads them from a file in the same
-way. A new setting changes only new logs: if you turn the questions in full off, the older lines
+The journal deletes its old lines at some time. So copy these lines into a file now and then, and
+[keep it elsewhere](recovery.md#what-to-keep-elsewhere). The command reads them from a file in the
+same way. A new setting changes only new logs: if you turn the questions in full off, the older lines
 still have them.
 
 ## See that it is deleted

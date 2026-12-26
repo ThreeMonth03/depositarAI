@@ -81,7 +81,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   const consentResponse = await consent;
   expect(consentResponse.request().postDataJSON()).toEqual({
     capture: true,
-    consent_version: "search-trace-v5",
+    consent_version: "search-trace-v4",
   });
   const session = await consentResponse.json();
   const identifier = session.trace.shared_search_id;

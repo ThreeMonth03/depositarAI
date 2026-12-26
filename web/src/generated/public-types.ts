@@ -18,13 +18,10 @@ export type AccessVerified = true;
 export type Turns = number | null;
 export type WindowSeconds = number | null;
 export type ConsentVersion =
-  | ("search-trace-v3" | "search-trace-v4" | "search-trace-v5")
-  | "search-trace-v2";
+  ("search-trace-v3" | "search-trace-v4") | "search-trace-v2";
 export type RetentionDays = number;
 export type Available = boolean;
-export type ConsentVersions = (
-  "search-trace-v3" | "search-trace-v4" | "search-trace-v5"
-)[];
+export type ConsentVersions = ("search-trace-v3" | "search-trace-v4")[];
 export type Address = string;
 export type Zh = string;
 export type En = string;
@@ -87,8 +84,7 @@ export type Code =
   | "unavailable"
   | "upstream_unavailable";
 export type ConsentVersion1 =
-  | ("search-trace-v3" | "search-trace-v4" | "search-trace-v5")
-  | "search-trace-v2";
+  ("search-trace-v3" | "search-trace-v4") | "search-trace-v2";
 export type RetentionDays1 = number;
 export type Enabled = boolean;
 export type SharedSearchId = string | null;

@@ -69,15 +69,7 @@ def test_check_names_the_effective_steps_and_agents(folder, run, name):
 
 
 def test_constructor_errors_name_the_class_and_row(folder, run):
-    (folder / "my_code.py").write_text(
-        "from depositarai.extension import Agent\n"
-        "from depositarai.api.conversation.flow import Piece\n"
-        "class Counter(Agent):\n"
-        "    def __init__(self): raise ValueError('wrong setting')\n"
-        "class Stop(Piece):\n"
-        "    def __init__(self): raise OSError('missing file')\n"
-        "    async def run(self, turn, value): pass\n"
-    )
+    shutil.copy(Path(__file__).parent / "broken/my_code.py", folder)
     agents = SETTINGS[SETTINGS.index("agents:") :]
     (folder / "extensions.yaml").write_text(agents.replace("measure, ", ""))
     (folder / "flow.yaml").write_text(

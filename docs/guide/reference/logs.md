@@ -7,11 +7,12 @@ in [Visitor data](../operations/visitor-data.md).
 
 ## Follow one request
 
-A failed search can show the first 12 digits of the reply's `X-Request-ID`.
-Use the full ID when you have it. A refusal at the entry may leave only an entry log. On a site with k3s,
+Every reply has the header `X-Request-ID`, and a failed search shows its first 12 characters. The
+entry, the website server and the search API write the same ID into their lines, so you can put one
+search together from all of them. A refusal at the entry leaves a line only there. On a site with k3s,
 [Follow one request](../operations/alarms.md#follow-one-request) has the commands.
 
-The programs can write these lines:
+Each program writes these kinds of lines:
 
 - **Request lines** say that a request came and how it ended. They never contain a
   question.
@@ -112,7 +113,7 @@ did afterwards, and writes `result_click` and `feedback`.
 | `session_id`, `turn_version` | The conversation, and the number of the answer in it. Nobody can open the conversation with this ID. |
 | `input_kind` | `text`, or `condition_edit` for a change in the condition bar |
 | `question_analysis` | The question, masked |
-| `question_raw` | The question submitted to this program, only if you turned it on |
+| `question_raw` | The question as it was typed, only if you turned it on |
 | `status`, `reason` | As in the [API](api.md#what-comes-back). Also `error`, with the code as the reason, and `cancelled`. |
 | `scope_outcome` | `search`, `catalog_metadata` for an answer about one dataset, `out_of_scope` or `unsafe` |
 | `scope_verdict`, `second_opinion` | Only from the API: what the [subject check](questions.md#when-a-message-is-refused) and the answer model said. If the answer model does the subject check too, the first one follows from the second. |
@@ -240,7 +241,7 @@ Deleting the record or the cookie doesn't change that.
 
 A record is a folder with one file for each message:
 
-- the message after standardizing characters and removing extra spaces and some invisible formatting, without masking, and the conditions before and
+- the message as it was typed, without anything masked, and the conditions before and
   after it
 - what both searches found, the order of the reranker, and which conditions each dataset
   met

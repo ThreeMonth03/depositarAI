@@ -59,6 +59,7 @@ def create(path: str, base: type[_Code]) -> _Code:
             )
         try:
             return found()
+        # The class of an operator can raise anything.
         except Exception as error:  # noqa: BLE001
             kind = type(error).__name__
             if _diagnostics.get():

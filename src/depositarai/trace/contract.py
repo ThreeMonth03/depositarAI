@@ -32,10 +32,8 @@ from depositarai.reranker.contract import validate_replay
 TRACE_VERSION = 7
 # People agree to words, and each record names the version that they read. The
 # words are in web/src/privacy/consent.ts and in the panel of the search page.
-ConsentVersion = Literal[
-    "search-trace-v3", "search-trace-v4", "search-trace-v5"
-]
-# Remove after 2027-01-31, with v3 and v4 above: a page that was open
+ConsentVersion = Literal["search-trace-v3", "search-trace-v4"]
+# Remove after 2027-01-31, with "search-trace-v3" above: a page that was open
 # before the release shows these words, and sends the version that the policy
 # names.
 PREVIOUS_NOTICE_VERSION = "search-trace-v3"
