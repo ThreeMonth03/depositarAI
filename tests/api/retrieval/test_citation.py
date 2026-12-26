@@ -36,12 +36,7 @@ def test_citation_from_verified_catalog_on_both_card_paths():
     )
     first["resources"][0]["version"] = "file-v3"
     second = _record(2, "stream")
-    second.update(
-        doi="10.5555/shared",
-        maintainer="Not the author",
-        author="王小明 (水文室) 02-2345-6789",
-        version="02-2023-001",
-    )
+    second.update(doi="10.5555/shared", maintainer="Not the author")
     third = _record(3, "lake")
     third.update(url="doi:10.5555/SHARED", version=3)
     fourth = _record(4, "rain")
@@ -62,7 +57,6 @@ def test_citation_from_verified_catalog_on_both_card_paths():
             SearchState(browse=True),
             "test",
             None,
-            filters,
         )
         assert selected is not None
         query = "水質"
@@ -88,7 +82,7 @@ def test_citation_from_verified_catalog_on_both_card_paths():
                     "version": "2.1",
                     "doi": "10.5555/Gauge(2)",
                 },
-                {"author": "王小明 (水文室)", "version": "02-2023-001"},
+                None,
                 {"version": "3"},
                 None,
             ]

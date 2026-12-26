@@ -21,7 +21,6 @@ from depositarai.catalog.choices import (
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.catalog.policy import (
-    DOI_TEXT,
     MAX_CATALOG_LABEL,
     MAX_FACET_OPTIONS,
     InferredLanguage,

@@ -6,7 +6,6 @@ from collections.abc import Collection, Iterable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-from depositarai.catalog.policy import DOI_TEXT
 from depositarai.catalog.presentation import (
     DOI_WRAPPER,
     PublicKey,
