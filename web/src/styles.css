@@ -739,6 +739,10 @@ h1[tabindex="-1"]:focus,
   overflow-anchor: none;
 }
 
+.has-conversation .composer-area:focus-within {
+  inset-block-end: calc(var(--conversation-inset) + var(--keyboard-inset, 0px));
+}
+
 /* A sticky input can cover what the keyboard reaches, even when the browser
    considers it in view. A click or the page itself, which focuses the heading
    of a new answer, must not take the input away. A short viewport also needs

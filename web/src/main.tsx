@@ -14,6 +14,7 @@ import TextareaAutosize from "react-textarea-autosize";
 
 import { AgentChoice, useAgentTitle } from "./agents";
 import type { Access } from "./api/endpoints";
+import { followVisualViewport } from "./composer-viewport";
 import { HelpNote, helpPlace } from "./crisis-lines";
 import { localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/link";
@@ -106,6 +107,7 @@ function SearchComposer({
         <TextareaAutosize
           ref={input}
           name="input"
+          enterKeyHint="search"
           value={text}
           onCompositionStart={() => {
             setComposing(true);
@@ -259,9 +261,15 @@ function SearchBox({
   const m = useMessages();
   const titleOf = useAgentTitle();
   const asked = agents?.find(({ name }) => name === agent);
+  const area = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (hasConversation && area.current)
+      return followVisualViewport(area.current);
+    return undefined;
+  }, [hasConversation]);
   return (
     <>
-      <div className="composer-area">
+      <div ref={area} className="composer-area">
         {alternate && !drafting && (
           <button
             type="button"

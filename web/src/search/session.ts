@@ -1,4 +1,10 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { Session, TraceStatus } from "../api/endpoints";
 import {
@@ -237,10 +243,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     };
   }, [reload]);
 
-  const save = useEffectEvent(() => {
+  const save = useEffectEvent((leaving: boolean) => {
     if (reload) {
       // A hidden page must not consume the handle while another page reads it.
-      if (work.current()?.kind === "resume") work.cancel();
+      if (leaving && work.current()?.kind === "resume") work.cancel();
       rememberForReload(reload);
       return;
     }
@@ -256,16 +262,30 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
         : undefined,
     );
   });
+  // A reply can arrive after the screen locks, before the browser discards
+  // the tab. Recheck eligibility when the turn settles or the search ends.
+  useLayoutEffect(() => {
+    if (document.hidden && !hidden.current) save(false);
+  }, [activity, opened, versions, mustReset, trace.isBlocked, reload]);
+
   useEffect(() => {
+    const onVisibility = () => {
+      // A page in the back-forward cache still needs its handle on pageshow.
+      if (hidden.current) return;
+      if (document.hidden) save(false);
+      else if (!reload) rememberForReload();
+    };
     const onHide = (event: PageTransitionEvent) => {
       hidden.current = event.persisted;
-      save();
+      save(true);
     };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onHide);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
     };
-  }, []);
+  }, [reload]);
 
   function isBusy() {
     return !!work.current() || recording.isBusy();

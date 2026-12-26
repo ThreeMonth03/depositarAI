@@ -11,6 +11,7 @@ const key = "depositar.search";
 type Handle = { token: string; expiresAt: number };
 
 function isReload() {
+  if ("wasDiscarded" in document && document.wasDiscarded === true) return true;
   const navigation = performance.getEntriesByType("navigation")[0];
   return (
     navigation instanceof PerformanceNavigationTiming &&
