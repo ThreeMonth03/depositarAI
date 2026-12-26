@@ -245,12 +245,14 @@ class SessionSchemaTests(unittest.TestCase):
             self.assertNotIn("search_words", result["retrieval_text"])
             self.assertNotIn("more_relevant", search)
             self.assertNotIn("snippet_truncated", search["cards"][0])
-            self.assertIn("citation", search["cards"][0])
-            self.assertIn("filter_suggestions", search)
-            self.assertEqual(
-                "csv_layout" in search["cards"][0]["resource_context"][0],
-                version == "36",
-            )
+            # The first website with contract 35 knew none of these fields.
+            card = search["cards"][0]
+            for field, fields in (
+                ("citation", card),
+                ("filter_suggestions", search),
+                ("csv_layout", card["resource_context"][0]),
+            ):
+                self.assertEqual(field in fields, version == "36", field)
             for status, reason in (
                 ("ok", "catalog_metadata"),
                 ("clarification_required", "missing_topic"),

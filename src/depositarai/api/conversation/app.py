@@ -138,16 +138,15 @@ def _downgrade_turn(data: dict[str, Any], version: str | None):
         card.pop("snippet_truncated", None)
     if version == "36":
         return
-    _downgrade_search(search, version)
+    _downgrade_search(search)
 
 
-def _downgrade_search(search: dict[str, Any], version: str | None):
-    # Remove after 2027-03-31: contract 35 validates cards strictly.
-    if version != "35":
-        search.pop("filter_suggestions", None)
+def _downgrade_search(search: dict[str, Any]):
+    # Remove after 2027-03-31: contract 35 validates cards strictly. Its
+    # first website knows no citation and no suggested filters.
+    search.pop("filter_suggestions", None)
     for card in search.get("cards", ()):
-        if version != "35":
-            card.pop("citation", None)
+        card.pop("citation", None)
         presentation = card.get("presentation") or {}
         if files := presentation.pop("file_descriptions", None):
             presentation.setdefault(
