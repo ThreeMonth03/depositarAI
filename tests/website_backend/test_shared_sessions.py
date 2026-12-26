@@ -9,7 +9,6 @@ import unittest
 import zlib
 from contextlib import nullcontext
 from dataclasses import replace
-from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -48,7 +47,6 @@ from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
-from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions, sessions
 from depositarai.website_backend.app import _observe_website_turn, create_app
 from depositarai.website_backend.public_models import PublicSearch
@@ -152,7 +150,7 @@ def full_search_reply():
             "revision": "b" * 40,
             "plan": SEARCH_PLAN,
             "comparison_visible_count": 1,
-            "retrieval_text": {"query": "氣候"},
+            "retrieval_text": {"query": "氣候", "search_words": "rain"},
             "ranking_query": "climate",
             "log_without_question": True,
             "notices": ["Example notice"],
@@ -209,68 +207,7 @@ def previous_turn():
 
 
 class SessionSchemaTests(unittest.TestCase):
-    def test_wire_field_changes_require_a_contract_version(self):
-        models = (TurnRequest, ConditionEditRequest, TurnResponse)
-        fields = {}
-        for model in models:
-            schema = model.model_json_schema()
-            definitions = {**schema.get("$defs", {}), model.__name__: schema}
-            fields[model.__name__] = {
-                name: sorted(definition["properties"])
-                for name, definition in definitions.items()
-                if "properties" in definition
-            }
-        fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
-        self.assertEqual(
-            (
-                37,
-                "3fc9e68b00f61e2dc934909e2456fc63"
-                "409eb92efc25186521daa5e21d3b769a",
-            ),
-            (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
-            "Add an entry to CHANGES in transport/version.py. Review the "
-            "changed fields and the rollback, then update this pair. A field "
-            "that goes or changes its meaning stays for one more release, "
-            "because open pages still read it.",
-        )
-
-    def test_turn_fields_match_the_two_previous_contracts(self):
-        for version in ("35", "36"):
-            headers = {TURN_CONTRACT_HEADER: version}
-            reply = full_search_reply()
-            data = reply.model_dump()
-            data["retrieval_text"]["search_words"] = "rain"
-            result = _turn_response_data(reply, data, headers)
-            search = result["search"]
-            self.assertNotIn("search_words", result["retrieval_text"])
-            self.assertNotIn("more_relevant", search)
-            self.assertNotIn("snippet_truncated", search["cards"][0])
-            # The first website with contract 35 knew none of these fields.
-            card = search["cards"][0]
-            for field, fields in (
-                ("citation", card),
-                ("filter_suggestions", search),
-                ("csv_layout", card["resource_context"][0]),
-            ):
-                self.assertEqual(field in fields, version == "36", field)
-            for status, reason in (
-                ("ok", "catalog_metadata"),
-                ("clarification_required", "missing_topic"),
-            ):
-                count = TurnResponse(
-                    status=status,
-                    reason="catalog_count",
-                    message="Text",
-                    state=SearchState(),
-                    revision="b" * 40,
-                )
-                adapted = _turn_response_data(
-                    count, count.model_dump(), headers
-                )
-                self.assertEqual(adapted["reason"], reason)
-                self.assertEqual(adapted["message"], count.message)
-
-    def test_suggestions_cross_only_the_new_contract(self):
+    def test_public_suggestions_and_invalid_counts(self):
         group = {"formats": {"include": ["CSV"]}}
         suggestion = {"group": "formats_include", "count": 6}
         reply = TurnResponse.model_validate(
@@ -289,13 +226,7 @@ class SessionSchemaTests(unittest.TestCase):
                 },
             }
         )
-        headers = {TURN_CONTRACT_HEADER: "34"}
-        old = _turn_response_data(reply, reply.model_dump(), headers)
-        self.assertNotIn("filter_suggestions", old["search"])
-        headers[TURN_CONTRACT_HEADER] = str(CONVERSATION_CONTRACT_VERSION)
-        search = _turn_response_data(reply, reply.model_dump(), headers)[
-            "search"
-        ]
+        search = reply.model_dump()["search"]
         public = PublicSearch.model_validate(search).model_dump()
         self.assertEqual([suggestion], public["filter_suggestions"])
         for invalid in (
@@ -311,24 +242,6 @@ class SessionSchemaTests(unittest.TestCase):
                         "search": {**search, "filter_suggestions": invalid},
                     }
                 )
-
-    def test_csv_fields_follow_the_turn_contract(self):
-        reply = full_search_reply()
-        context = reply.model_dump()["search"]["cards"][0]["resource_context"][
-            0
-        ]
-        data = _turn_response_data(
-            reply,
-            reply.model_dump(),
-            {TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION)},
-        )
-        public = PublicSearch.model_validate(data["search"]).model_dump()
-        self.assertEqual(public["cards"][0]["resource_context"][0], context)
-        search = previous_turn()["result"]["search"]
-        old = search["cards"][0]["resource_context"][0]
-        self.assertNotIn("csv_layout", old)
-        self.assertNotIn("one_row", old)
-        self.assertEqual(old["columns"], context["columns"])
 
     def test_the_size_limit_counts_bytes(self):
         session = Session(1, message="水" * 512)

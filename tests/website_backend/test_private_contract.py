@@ -1,0 +1,430 @@
+"""Exercise the two private senders against the readers shipped with them."""
+
+import asyncio
+import json
+from functools import cache
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from pydantic_core import SchemaValidator, ValidationError
+from pydantic_core import core_schema as core
+
+from depositarai.api.conversation.app import _respond
+from depositarai.api.conversation.wire.notice_codes import (
+    coded,
+    notice_details,
+)
+from depositarai.api.conversation.wire.public_replies import (
+    OverviewRequest,
+    OverviewResponse,
+)
+from depositarai.api.conversation.wire.turn_replies import (
+    OVERVIEW_PUBLISHER_HEADER,
+    TURN_CONTRACT_HEADER,
+    TurnResponse,
+)
+from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval.schemas import RetrievalText
+from depositarai.http_server.views import JSONRenderer
+from depositarai.transport.version import (
+    CONVERSATION_CONTRACT_VERSION,
+    LIVE_CONTRACT,
+    SUPPORTED_CONTRACTS,
+    TURN_LOCALE_VERSION,
+)
+from depositarai.website_backend.sessions import Session, Sessions
+from depositarai.website_backend.upstream import Upstream, UpstreamError
+from depositarai.website_backend.user_turn import upstream_turn, user_turn
+from scripts.ci.source.freeze_contract import SCHEMAS, reader_schema
+from tests.support.web_support import SETTINGS, plain_search
+from tests.website_backend.test_shared_sessions import full_search_reply
+
+
+def _read(version):
+    return json.loads((SCHEMAS / f"{version}.json").read_text())
+
+
+def _changes(old, new, path=""):
+    if isinstance(old, dict) and isinstance(new, dict):
+        for key in sorted(old.keys() | new.keys()):
+            child = f"{path}.{key}" if path else key
+            if key not in old or key not in new:
+                yield child
+            else:
+                yield from _changes(old[key], new[key], child)
+    elif type(old) is not type(new) or old != new:
+        yield path
+
+
+def test_private_contract_is_frozen():
+    expected = {f"{v}.json" for v in SUPPORTED_CONTRACTS}
+    actual = {path.name for path in SCHEMAS.glob("*.json")}
+    message = (
+        "Raise the contract number with a new CHANGES entry in "
+        "transport/version.py. Run python -m scripts.ci.source.freeze_contract"
+        " to freeze the new file. Remove files for unsupported numbers."
+    )
+    assert actual == expected, message
+    current = CONVERSATION_CONTRACT_VERSION
+    changes = list(_changes(_read(current), reader_schema()))
+    assert not changes, f"Contract {current}: {', '.join(changes)}. {message}"
+
+
+def _object(node):
+    if "properties" in node:
+        required = node.get("required", ())
+        fields = {
+            name: core.typed_dict_field(
+                _model(value), required=name in required
+            )
+            for name, value in node["properties"].items()
+        }
+        assert node["additionalProperties"] is False
+        return core.typed_dict_schema(fields, extra_behavior="forbid")
+    values = node.get("additionalProperties", True)
+    keys = node.get("propertyNames", {})
+    return core.dict_schema(_model(keys), _model(values))
+
+
+def _unique(values):
+    if len(set(values)) != len(values):
+        raise ValueError("duplicate items")
+    return values
+
+
+def _array(node):
+    items = core.list_schema(
+        _model(node.get("items", True)),
+        min_length=node.get("minItems"),
+        max_length=node.get("maxItems"),
+    )
+    if node.get("uniqueItems"):
+        return core.no_info_after_validator_function(_unique, items)
+    return items
+
+
+def _model(node):
+    """Compile the Pydantic JSON schema subset into strict core models."""
+    if node is True or node == {}:
+        return core.any_schema()
+    if "$ref" in node:
+        return core.definition_reference_schema(node["$ref"])
+    if "const" in node or "enum" in node:
+        return core.literal_schema(node.get("enum", [node.get("const")]))
+    if "discriminator" in node:
+        tag = node["discriminator"]
+        choices = {
+            key: core.definition_reference_schema(ref)
+            for key, ref in tag["mapping"].items()
+        }
+        return core.tagged_union_schema(choices, tag["propertyName"])
+    if "anyOf" in node:
+        return core.union_schema([_model(item) for item in node["anyOf"]])
+    kind = node["type"]
+    if kind == "object":
+        return _object(node)
+    if kind == "array":
+        return _array(node)
+    if kind == "string":
+        return core.str_schema(
+            min_length=node.get("minLength"),
+            max_length=node.get("maxLength"),
+            pattern=node.get("pattern"),
+        )
+    if kind in ("integer", "number"):
+        number = core.int_schema if kind == "integer" else core.float_schema
+        return number(ge=node.get("minimum"), le=node.get("maximum"))
+    return {"null": core.none_schema, "boolean": core.bool_schema}[kind]()
+
+
+@cache
+def _reader(version, name):
+    definitions = [
+        {**_model(node), "ref": f"#/$defs/{key}"}
+        for key, node in _read(version)["$defs"].items()
+    ]
+    root = core.definition_reference_schema(f"#/$defs/{name}")
+    return SchemaValidator(core.definitions_schema(root, definitions))
+
+
+def _validate(version, name, data):
+    try:
+        _reader(version, name).validate_python(data, strict=True)
+    except ValidationError as error:
+        paths = [
+            ".".join(str(part) for part in item["loc"] if part != "typed-dict")
+            for item in error.errors()
+        ]
+        raise AssertionError(f"{version} {name}: {', '.join(paths)}") from None
+
+
+def _replies():
+    search = full_search_reply()
+    yield search
+    access = {"file_access": {"include": ["available"]}}
+    yield TurnResponse.model_validate(
+        {
+            **search.model_dump(),
+            "state": {"topic": search.state.topic, **access},
+            "changes": {"kept": access, "added": {}, "removed": {}},
+            "plan": {
+                **search.plan.model_dump(),
+                "file_access": {
+                    "include": {"mode": "any", "values": ["available"]},
+                    "exclude": "keep",
+                },
+            },
+            "search": {
+                **search.search.model_dump(),
+                "applied_conditions": access,
+                "parsed_conditions": access,
+                "facets": {
+                    "file_access": [{"value": "available", "count": 1}]
+                },
+                "filter_suggestions": [
+                    {"group": "file_access_include", "count": 1}
+                ],
+                "cards": [
+                    {
+                        **search.search.cards[0].model_dump(),
+                        "time_relation": None,
+                        "condition_parts": {"file_access": "match"},
+                    }
+                ],
+            },
+        }
+    )
+    fields = {"state": search.state, "revision": search.revision}
+    yield TurnResponse(
+        status="degraded",
+        message=coded("degraded", "Plain search"),
+        search=plain_search(),
+        retrieval_text=search.retrieval_text,
+        **fields,
+    )
+    yield TurnResponse(
+        status="rejected",
+        reason="distress",
+        message="Help",
+        log_without_question=True,
+        **fields,
+    )
+    for status in ("ok", "clarification_required"):
+        yield TurnResponse(
+            status=status, reason="catalog_count", message="Count", **fields
+        )
+    yield TurnResponse(
+        status="ok",
+        reason="agent_answer",
+        message="Answer",
+        answer={
+            "agent": "catalog",
+            "title": {"zh": "資料", "en": "Data"},
+            "displays": [{"kind": "text", "text": "Example"}],
+        },
+        **fields,
+    )
+    yield TurnResponse(
+        status="clarification_required",
+        reason="missing_topic",
+        message="Which topic?",
+        **fields,
+    )
+    yield TurnResponse(
+        status="ok",
+        reason="earlier_search",
+        message="Earlier search",
+        plan={
+            "action": "ask_about_earlier_search",
+            "earlier_search": 1,
+            "record_rank": None,
+        },
+        **fields,
+    )
+    yield TurnResponse(
+        status="clarification_required",
+        reason="missing_topic",
+        message=coded(
+            "ambiguous_place",
+            "Which place?",
+            value="Town",
+            options=["A", "B"],
+            codes=["10002", "10004"],
+            count=2,
+        ),
+        state={
+            "topic": "Rain",
+            "place_choices": {
+                "Town": {
+                    "topic": "Rain",
+                    "areas": ["county:10002", "county:10004"],
+                }
+            },
+        },
+        revision=search.revision,
+    )
+    yield OverviewResponse(
+        status="ok",
+        revision=search.revision,
+        sentences=[{"text": "Water levels", "sources": [1]}],
+    )
+
+
+@pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
+def test_replies_reach_the_frozen_reader(version):
+    headers = {
+        OVERVIEW_PUBLISHER_HEADER: "1",
+        TURN_CONTRACT_HEADER: str(version),
+    }
+    for reply in _replies():
+        data = json.loads(JSONRenderer().render(_respond(reply, headers).data))
+        _validate(version, type(reply).__name__, data)
+        if version == LIVE_CONTRACT:
+            # The released website has no contract header.
+            live = _respond(reply, {OVERVIEW_PUBLISHER_HEADER: "1"})
+            assert json.loads(JSONRenderer().render(live.data)) == data
+        if version == CONVERSATION_CONTRACT_VERSION:
+            expected = json.loads(reply.model_dump_json())
+            if isinstance(reply, TurnResponse) and (
+                details := notice_details(reply)
+            ):
+                expected["notice_details"] = details
+            assert data == expected
+        if isinstance(reply, TurnResponse) and reply.reason == "catalog_count":
+            assert data["message"] == reply.message
+            if version < TURN_LOCALE_VERSION:
+                assert data["reason"] == (
+                    "catalog_metadata"
+                    if reply.status == "ok"
+                    else "missing_topic"
+                )
+
+
+def _requests():
+    sessions = Sessions()
+    session = Session(0)
+    context = {
+        "reference_time": "2026-01-01T00:00:00Z",
+        "timezone": "Asia/Taipei",
+    }
+    options = {"version": 0, "locale": "en"}
+    yield upstream_turn(
+        user_turn({**options, "query": "Rain"}), session, sessions, context
+    )
+    session.state = SearchState(
+        topic="Rain",
+        place_choices={
+            "Town": {
+                "topic": "Rain",
+                "areas": ["county:10002", "county:10004"],
+            }
+        },
+    )
+    session.retrieval_text = RetrievalText(query="Rain", search_words="water")
+    session.version = 1
+    session.remember_search()
+    session.state = SearchState(
+        topic="Rivers",
+        formats={"include": ["CSV"]},
+        place_choices={
+            "Town": {
+                "topic": "Rivers",
+                "areas": ["county:10002", "county:10004"],
+            }
+        },
+    )
+    session.retrieval_text = RetrievalText(
+        query="Rivers", search_words="streams"
+    )
+    session.version = 2
+    session.message = "Rivers"
+    session.has_previous_results = True
+    session.previous_dataset_ids = ("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",)
+    for page in (
+        {"query": "More?"},
+        {
+            "edit": {
+                "op": "remove",
+                "id": sessions.condition_ids(session)["formats_include"],
+            }
+        },
+        {"edit": {"op": "repeat"}},
+        {
+            "edit": {
+                "op": "add",
+                "value": {
+                    "group": "place_choice",
+                    "name": "Town",
+                    "code": "10002",
+                },
+            }
+        },
+        {"edit": {"op": "restore", "version": 1}},
+    ):
+        yield upstream_turn(
+            user_turn({**page, "version": 2}), session, sessions, context
+        )
+    yield OverviewRequest(
+        query="Rain",
+        locale="en",
+        catalog_manifest_sha256="b" * 64,
+        dataset_ids=list(session.previous_dataset_ids),
+        confirmed_sources=[1],
+    )
+
+
+@pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
+def test_requests_reach_the_frozen_reader(version):
+    upstream = Upstream(SETTINGS)
+    info = {"conversation_contract_version": version}
+    with (
+        patch.object(upstream, "_version", AsyncMock(return_value=info)),
+        patch.object(upstream, "_post", AsyncMock()) as post,
+    ):
+        for request in _requests():
+            original = request.model_dump()
+            send = (
+                upstream.overview
+                if isinstance(request, OverviewRequest)
+                else upstream.turn
+            )
+            asyncio.run(send(original))
+            data = json.loads(json.dumps(post.await_args.args[1]))
+            _validate(version, type(request).__name__, data)
+            assert original == request.model_dump()
+            if version == CONVERSATION_CONTRACT_VERSION:
+                assert data == original
+            if (
+                version == LIVE_CONTRACT
+                and original.get("edit", {}).get("op") == "restore"
+            ):
+                assert data["state"]["topic"] == "Rain"
+                assert data["retrieval_text"]["query"] == "Rain"
+
+
+def test_an_old_api_cannot_silently_drop_a_file_access_filter():
+    upstream = Upstream(SETTINGS)
+    info = {"conversation_contract_version": LIVE_CONTRACT}
+    with patch.object(upstream, "_version", AsyncMock(return_value=info)):
+        for payload in (
+            {
+                "query": "Rain",
+                "state": {
+                    "topic": "Rain",
+                    "file_access": {"include": ["available"]},
+                },
+            },
+            {
+                "state": {"topic": "Rain"},
+                "edit": {
+                    "op": "add",
+                    "value": {
+                        "group": "file_access_include",
+                        "values": ["available"],
+                    },
+                },
+            },
+        ):
+            with pytest.raises(UpstreamError) as error:
+                asyncio.run(upstream._turn_payload(payload))
+            assert error.value.status == 422

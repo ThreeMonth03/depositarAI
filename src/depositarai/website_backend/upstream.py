@@ -11,6 +11,9 @@ from typing import Any, TypeVar
 
 import httpx
 
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
 from depositarai.api.conversation.wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
     OverviewResponse,
@@ -55,6 +58,8 @@ from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
+    LIVE_CONTRACT,
+    PLACE_CHOICES_VERSION,
     TURN_LOCALE_VERSION,
 )
 
@@ -204,6 +209,39 @@ def retry_hint(value: str | None):
     return 2
 
 
+def _downgrade_edit(payload: dict[str, Any], version: int, group: str):
+    edit = payload.get("edit") or {}
+    if version <= LIVE_CONTRACT:
+        payload.pop("earlier_topics", None)
+        if group.startswith("file_access_"):
+            raise UpstreamError(422)
+    # Repeat on the resolved state to keep the saved translations and
+    # avoid reinterpreting a saved search as a new question.
+    if edit.get("op") == "restore" and version <= LIVE_CONTRACT:
+        payload["state"] = edit["state"]
+        payload["edit"] = {"op": "repeat"}
+    elif group == "place_choice":
+        request = ConditionEditRequest.model_validate(payload)
+        payload["state"] = request.plan().apply(request.state).model_dump()
+        payload["edit"] = {"op": "repeat"}
+    elif edit.get("op") == "restore":
+        payload["edit"] = {
+            **edit,
+            "state": _older_state(edit["state"], version),
+        }
+    if "state" in payload:
+        payload["state"] = _older_state(payload["state"], version)
+
+
+def _older_state(state: Mapping[str, Any], version: int):
+    # Dropping an active filter would silently broaden the search.
+    if version <= LIVE_CONTRACT and state.get("file_access"):
+        raise UpstreamError(422)
+    return {
+        key: value for key, value in state.items() if key != "place_choices"
+    }
+
+
 class Upstream:
     def __init__(self, settings: WebSettings):
         self.settings = settings
@@ -305,19 +343,36 @@ class Upstream:
 
     async def _turn_payload(self, payload: Mapping[str, Any]):
         """Leave out what an API of the previous release would refuse."""
-        texts = {
-            name: payload[name]
-            for name in ("retrieval_text", "previous_search")
-            if (payload.get(name) or {}).get("search_words")
-        }
-        if not payload.get("locale") and not texts:
+        edit = payload.get("edit") or {}
+        state = payload.get("state") or {}
+        group = edit.get("group") or (edit.get("value") or {}).get("group", "")
+        texts = ("retrieval_text", "previous_search")
+        if not (
+            payload.get("locale")
+            or payload.get("earlier_topics")
+            or state.get("place_choices")
+            or state.get("file_access")
+            or edit.get("op") == "restore"
+            or group == "place_choice"
+            or group.startswith("file_access_")
+            or any(
+                "search_words" in (payload.get(name) or {}) for name in texts
+            )
+        ):
             return payload
         version = (await self._version()).get("conversation_contract_version")
-        if type(version) is int and version >= TURN_LOCALE_VERSION:
+        if type(version) is not int:
+            version = LIVE_CONTRACT
+        if version >= TURN_LOCALE_VERSION:
             return payload
-        old = {k: v for k, v in payload.items() if k != "locale"}
-        for name, text in texts.items():
-            old[name] = {k: v for k, v in text.items() if k != "search_words"}
+        old = dict(payload)
+        old.pop("locale", None)
+        for name in texts:
+            if name in old and old[name] is not None:
+                old[name] = dict(old[name])
+                old[name].pop("search_words", None)
+        if version < PLACE_CHOICES_VERSION:
+            _downgrade_edit(old, version, group)
         return old
 
     async def catalog_snapshot(self) -> tuple[str, str] | None:

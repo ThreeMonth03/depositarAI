@@ -62,6 +62,7 @@ from depositarai.api.shared.stages import (
     StageTrace,
     capture_stages,
 )
+from depositarai.conditions.predicates import combine
 from depositarai.eligibility import CHECKED_AT, EligibilityError
 from depositarai.http_server.app_events import (
     EVENT_SESSION_HEADER,
@@ -79,7 +80,12 @@ from depositarai.http_server.request_audit import mark_event, mark_refusal
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
-from depositarai.transport.version import TURN_LOCALE_VERSION
+from depositarai.transport.version import (
+    FIRST_CARD_READER,
+    LIVE_CONTRACT,
+    PLACE_CHOICES_VERSION,
+    TURN_LOCALE_VERSION,
+)
 
 from .conversation_backend import ConversationBackend
 from .engine import ConversationEngine
@@ -123,8 +129,9 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
     return Response(data, status=status, headers=headers)
 
 
-def _downgrade_turn(data: dict[str, Any], version: str | None):
-    # Remove after 2027-03-31: older pages validate the private reply.
+def _downgrade_turn(data: dict[str, Any], version: int):
+    if version >= TURN_LOCALE_VERSION:
+        return
     if data["reason"] == "catalog_count":
         data["reason"] = (
             "catalog_metadata" if data["status"] == "ok" else "missing_topic"
@@ -135,36 +142,76 @@ def _downgrade_turn(data: dict[str, Any], version: str | None):
     search.pop("more_relevant", None)
     for card in search.get("cards", ()):
         card.pop("snippet_truncated", None)
-    if version == "36":
-        return
-    _downgrade_search(search)
+    if version < PLACE_CHOICES_VERSION:
+        _downgrade_search(search, version)
+        _downgrade_places(data)
+    if version <= LIVE_CONTRACT:
+        _downgrade_live_turn(data, search)
 
 
-def _downgrade_search(search: dict[str, Any]):
-    # Remove after 2027-03-31: contract 35 validates cards strictly. Its
-    # first website knows no citation and no suggested filters.
+def _downgrade_places(data: dict[str, Any]):
+    for state in (data["state"], *data.get("changes", {}).values()):
+        state.pop("place_choices", None)
+    place = (data.get("plan") or {}).get("place") or {}
+    place.pop("place_choices", None)
+    details = data.get("notice_details", {})
+    for notice in (
+        details.get("message", {}),
+        details.get("followup_notice", {}),
+        *details.get("notices", ()),
+    ):
+        if notice.get("code") == "ambiguous_place":
+            notice["params"].pop("codes", None)
+
+
+def _downgrade_live_turn(data: dict[str, Any], search: dict[str, Any]):
+    if "log_without_question" in data:
+        data["private"] = data.pop("log_without_question")
+    if data["reason"] == "earlier_search":
+        data.update(reason="catalog_reference", plan=None)
+    for state in (data["state"], *data.get("changes", {}).values()):
+        state.pop("file_access", None)
+    if plan := data.get("plan"):
+        plan.pop("file_access", None)
+    if search:
+        search["api_version"] = "1-draft"
+        for field in ("parsed_conditions", "applied_conditions", "facets"):
+            (search.get(field) or {}).pop("file_access", None)
+
+
+def _downgrade_search(search: dict[str, Any], version: int):
+    # Both readers of 35 accept the first one's fields.
     search.pop("filter_suggestions", None)
     for card in search.get("cards", ()):
         card.pop("citation", None)
         presentation = card.get("presentation") or {}
         if files := presentation.pop("file_descriptions", None):
-            presentation.setdefault(
-                "summary",
-                {
-                    "source": "resource_description",
-                    "text": files[0]["text"],
-                },
-            )
+            presentation["summary"] = {
+                "source": "resource_description",
+                "text": files[0]["text"],
+            }
         for resource in card["resource_context"]:
             resource.pop("csv_layout", None)
             resource.pop("one_row", None)
+        if version <= LIVE_CONTRACT:
+            _downgrade_live_card(card, presentation)
 
 
-def _fit_turn_facets(data: dict[str, Any], headers: Mapping[str, str]):
+def _downgrade_live_card(card: dict[str, Any], presentation: dict[str, Any]):
+    for field in ("file_access", "time_relation", "coverage_source", "notes"):
+        card.pop(field, None)
+    presentation.pop("process_step", None)
+    for resource in card["resource_context"]:
+        resource.pop("matching_columns", None)
+    parts = card["condition_parts"]
+    if parts.pop("file_access", None):
+        card["condition_status"] = (
+            combine(parts.values()) if parts else "not_checked"
+        )
+
+
+def _fit_turn_facets(data: dict[str, Any]):
     search = data.get("search") or {}
-    version = headers.get(TURN_CONTRACT_HEADER)
-    if version != str(TURN_LOCALE_VERSION):
-        _downgrade_turn(data, version)
     if not (facets := search.get("facets")):
         return
     renderer = JSONRenderer()
@@ -553,23 +600,29 @@ class Turn(PrivateView):
             PUBLIC_PLAIN_LIMIT.reset(token)
 
 
+def _reader_version(headers: Mapping[str, str]):
+    version = headers.get(TURN_CONTRACT_HEADER)
+    if version is None and headers.get(OVERVIEW_PUBLISHER_HEADER) == "1":
+        # The live website sends only the publisher header.
+        return LIVE_CONTRACT
+    if (
+        version
+        and version.isascii()
+        and version.isdigit()
+        and len(version) <= 3
+    ):
+        return int(version)
+    return FIRST_CARD_READER
+
+
 def _turn_response_data(
     value: TurnResponse, data: dict[str, Any], headers: Mapping[str, str]
 ):
     if headers.get(OVERVIEW_PUBLISHER_HEADER) != "1" and data["search"]:
         for card in data["search"]["cards"]:
             card.pop("organization_id", None)
-    # Remove after 2027-03-31: the previous website requests publisher
-    # IDs and strictly validates the old turn and retrieval fields.
-    if (
-        headers.get(OVERVIEW_PUBLISHER_HEADER) == "1"
-        and TURN_CONTRACT_HEADER not in headers
-    ):
-        if "log_without_question" in data:
-            data["private"] = data.pop("log_without_question")
-        if data["search"]:
-            data["search"]["api_version"] = "1-draft"
-    _fit_turn_facets(data, headers)
+    _downgrade_turn(data, _reader_version(headers))
+    _fit_turn_facets(data)
     replay = value.search._rerank_replay if value.search else None
     if replay is not None and len(canonical_json(replay)) <= MAX_REPLAY_BYTES:
         proposed = {**data, RERANK_REPLAY_FIELD: replay}

@@ -3999,49 +3999,6 @@ class TransportTests(unittest.TestCase):
             )
             return value
 
-    def test_an_older_api_gets_only_fields_that_it_knows(self):
-        from tests.api.conversation.test_catalog_counts import in_memory
-
-        with patch("asyncio.to_thread", in_memory):
-            response = self.search_response()
-        saved = {"query": "氣候", "search_words": "rain"}
-        for version in (35, 36, 37):
-            for payload in (
-                {"query": "氣候", "locale": "en"},
-                {"query": "那雨量呢", "previous_search": saved},
-                {
-                    "edit": {"op": "repeat"},
-                    "state": {"topic": "氣候"},
-                    "locale": "zh-TW",
-                    "retrieval_text": saved,
-                },
-            ):
-                with self.subTest(version=version, payload=payload):
-                    sent = []
-
-                    def handler(request: httpx.Request):
-                        if request.url.path == "/v1/version":
-                            return httpx.Response(
-                                200,
-                                json={
-                                    "conversation_contract_version": version
-                                },
-                            )
-                        sent.append(json.loads(request.content))
-                        return httpx.Response(200, json=response)
-
-                    self.invoke(handler, payload)
-                    self.assertEqual(len(sent), 1)
-                    if version >= 37:
-                        self.assertEqual(sent[0], payload)
-                    else:
-                        self.assertNotIn("locale", sent[0])
-                        self.assertNotIn("search_words", str(sent[0]))
-                        self.assertEqual(
-                            payload.keys() - sent[0].keys(),
-                            payload.keys() & {"locale"},
-                        )
-
     def test_fixed_endpoint_credential_and_schema(self):
         def handler(request: httpx.Request):
             self.assertEqual(

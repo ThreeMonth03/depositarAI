@@ -218,7 +218,7 @@ def _valid_duplicate_key(value: object):
     return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value)
 
 
-_PRESENTATION_FIELDS = {
+PRESENTATION_FIELDS = {
     "summary": (_valid_summary, dict),
     "file_descriptions": (_valid_file_descriptions, list),
     "process_step": (_valid_excerpt, str),
@@ -232,13 +232,13 @@ def validate_card_presentation(value: object):
     """Check and copy the optional data carried by a result card."""
     if (
         type(value) is not dict
-        or value.keys() - _PRESENTATION_FIELDS.keys()
+        or value.keys() - PRESENTATION_FIELDS.keys()
         or {"summary", "file_descriptions"} <= value.keys()
     ):
         raise ValueError("invalid card presentation")
     copy = {}
     for key, item in value.items():
-        validate, constructor = _PRESENTATION_FIELDS[key]
+        validate, constructor = PRESENTATION_FIELDS[key]
         if not validate(item):
             raise ValueError("invalid card presentation")
         copy[key] = (
