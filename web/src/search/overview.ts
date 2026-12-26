@@ -7,7 +7,7 @@ import {
   isPublicEntryMaintenance,
   maintenanceMessage,
 } from "../api/errors";
-import { request } from "../api/http";
+import { fetchApi } from "../api/http";
 import {
   BUSY_RETRY_ATTEMPTS,
   decodeOverview,
@@ -92,7 +92,7 @@ export function useOverviews(
         () => {
           // A newer version ends the offer of a summary for this one.
           if (!currentVersion()) throw new Error("overview_superseded");
-          return request<unknown>(
+          return fetchApi(
             "/api/overview",
             {
               version: target.version,
@@ -102,7 +102,8 @@ export function useOverviews(
             target.session.token,
             "POST",
             55_000,
-          );
+            { Accept: "application/json; depositar-fields=1" },
+          ).then((response): Promise<unknown> => response.json());
         },
         isCurrent,
         BUSY_RETRY_ATTEMPTS,

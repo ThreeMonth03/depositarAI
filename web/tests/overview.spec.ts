@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { decodeOverview } from "../src/api/turn";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
@@ -219,6 +220,92 @@ for (const [device, viewport] of Object.entries({
   }
 }
 
+test("only one cited card can have a named source field", () => {
+  const read = (sentence: unknown) =>
+    decodeOverview(
+      { version: 1, overview: { status: "ok", sentences: [sentence] } },
+      1,
+      2,
+    );
+  const sentence = { text: "Water levels.", sources: [1] };
+  expect(read(sentence).sentences).toEqual([sentence]);
+  const marked = { ...sentence, field: "description" };
+  expect(read(marked).sentences).toEqual([marked]);
+  expect(() => read({ ...marked, sources: [1, 2] })).toThrow();
+  expect(() => read({ ...marked, field: "a quote" })).toThrow();
+});
+
+test("a source opens its field and focuses only its card at 320px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ forcedColors: "active" });
+  await fixture(page, (route) => reply(route, results()));
+  await page.route("**/api/overview", (route) => {
+    expect(route.request().headers().accept).toBe(
+      "application/json; depositar-fields=1",
+    );
+    return route.fulfill({
+      json: {
+        version: 1,
+        overview: {
+          status: "ok",
+          sentences: [
+            {
+              text: "The records include dates.",
+              sources: [1],
+              field: "description",
+            },
+            {
+              text: "The station reports measurements.",
+              sources: [2],
+              field: "publisher",
+            },
+            { text: "Both cover water quality.", sources: [1, 2] },
+          ],
+        },
+      },
+    });
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "Water quality");
+  const cards = page.locator(".result-card");
+  const links = page.locator(".overview-cite");
+  await expect(page.locator(".overview-note")).toHaveText(
+    "AI can be wrong. Check the sources.",
+  );
+  const marks = page.locator("[data-source-field]");
+  await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await links.first().press("Enter");
+  await expect(cards.first()).toBeFocused();
+  await expect(cards.first().locator(".description-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveAccessibleName("Source: Description");
+  await expect(marks).toHaveCSS("outline-style", "solid");
+  await expect(marks).toContainText("as a CSV file.");
+  await expect(cards.first().locator(".clamped")).toHaveCount(0);
+  await links.nth(1).press("Enter");
+  await expect(cards.nth(1)).toBeFocused();
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveAccessibleName("Source: Publisher");
+  await expect(marks).toHaveText("River Monitoring Center");
+  await links.nth(3).press("Enter");
+  await expect(cards.nth(1)).toBeFocused();
+  await expect(marks).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await links.first().press("Enter");
+  await page.goBack();
+  await expect(marks).toHaveCount(0);
+});
+
 test("browser Back restores the native scroll position after an overview citation", async ({
   page,
 }) => {
@@ -243,7 +330,9 @@ test("the newest visible ready overview carries the single source note", async (
 }) => {
   await page.goto("/");
   await ask(page, "颱風路徑");
-  await expect(overview(page).locator(".overview-note")).toBeVisible();
+  await expect(overview(page).locator(".overview-note")).toHaveText(
+    "由 AI 撰寫，可能有誤，請核對原始資料。",
+  );
   await ask(page, "颱風路徑");
   await expect(overview(page).locator(".overview-note")).toBeVisible();
   const earlier = page.locator(".previous-results > summary");

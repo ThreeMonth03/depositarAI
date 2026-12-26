@@ -1155,6 +1155,14 @@ h1[tabindex="-1"]:focus,
   outline-offset: 2px;
 }
 
+/* A source keeps its outline in forced colours and takes no layout space. */
+.result-card [data-source-field] {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--tint);
+}
+
 .card-title {
   margin: 0 0 var(--space-1);
   font-size: var(--text-xl);

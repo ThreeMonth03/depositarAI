@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 
-import type { Card } from "./api/endpoints";
+import type { Card, OverviewSentence } from "./api/endpoints";
 import { citationStart } from "./graphemes";
 import { localize, useMessages } from "./locale";
 import { cardAnchor } from "./result-cards";
@@ -106,7 +106,7 @@ export function OverviewPanel({
   cards: Card[];
   anchor: string;
   onRetry?: () => void;
-  onRevealCard: (id: string) => void;
+  onRevealCard: (id: string, field: OverviewSentence["field"]) => void;
   announce: boolean;
   showNote: boolean;
 }) {
@@ -186,8 +186,19 @@ export function OverviewPanel({
                               rank,
                               cards[rank - 1]?.title ?? "",
                             )}
-                            onClick={({ currentTarget }) => {
-                              onRevealCard(currentTarget.hash.slice(1));
+                            onClick={({
+                              currentTarget,
+                              ctrlKey,
+                              metaKey,
+                              shiftKey,
+                              altKey,
+                            }) => {
+                              if (ctrlKey || metaKey || shiftKey || altKey)
+                                return;
+                              onRevealCard(
+                                currentTarget.hash.slice(1),
+                                sentence.field,
+                              );
                             }}
                           >
                             {rank}

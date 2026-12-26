@@ -821,11 +821,13 @@ export function decodeOverview(
     !isPublicOverviewReply(value) ||
     value.version !== version ||
     (value.overview.status === "ok") !== value.overview.sentences.length > 0 ||
-    !value.overview.sentences.every(({ sources }) =>
-      sources.every(
-        (source, index) =>
-          source <= cited && (index === 0 || source > sources[index - 1]),
-      ),
+    !value.overview.sentences.every(
+      ({ sources, field }) =>
+        (field === undefined || sources.length === 1) &&
+        sources.every(
+          (source, index) =>
+            source <= cited && (index === 0 || source > sources[index - 1]),
+        ),
     )
   )
     throw new Error("invalid_overview_response");

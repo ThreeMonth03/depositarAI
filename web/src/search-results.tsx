@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { Component, useId, useRef, useState } from "react";
+import { Component, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type {
   Card,
   ConditionEditor as EditorOptions,
+  OverviewSentence,
   ReportInteraction,
   SearchState,
   TurnResult,
@@ -246,7 +247,10 @@ function ListEnd({
 
 const MAX_COMPARED_DATASETS = 3;
 
+type Source = { id: string; field: OverviewSentence["field"] };
+
 function ResultList({
+  source,
   cards,
   topic,
   sections,
@@ -267,6 +271,7 @@ function ResultList({
   report?: ReportInteraction;
   anchor?: string;
   summaryLink: ResultView["summaryLink"];
+  source?: Source;
   canCompare?: boolean;
   moreOpen: boolean;
   setMoreOpen: (open: boolean) => void;
@@ -305,6 +310,11 @@ function ResultList({
         summaryLink?.ranks.has(index + 1) ? summaryLink.href : undefined
       }
       id={anchor && cardAnchor(anchor, index + 1)}
+      field={
+        anchor && source?.id === cardAnchor(anchor, index + 1)
+          ? source.field
+          : undefined
+      }
       applied={applied}
       weak={relevant !== null && index >= relevant}
       duplicates={duplicates}
@@ -431,7 +441,7 @@ function ResultHeader({
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
-  onRevealCard: (id: string) => void;
+  onRevealCard: (id: string, field: Source["field"]) => void;
   view: ResultView;
   primary: number;
   countLabel: string;
@@ -672,17 +682,38 @@ export function Results({
   const { cards } = result.search;
   const { label: countLabel, primary } = sections;
 
+  const [source, setSource] = useState<Source>();
+  useEffect(() => {
+    function clearSource() {
+      if (location.hash.slice(1) !== source?.id) setSource(undefined);
+    }
+    window.addEventListener("hashchange", clearSource);
+    return () => {
+      window.removeEventListener("hashchange", clearSource);
+    };
+  }, [source]);
+
   // Reveal the group before native fragment navigation so Back still works.
-  function revealCard(id: string) {
+  function revealCard(id: string, field: Source["field"]) {
     const card = document.getElementById(id);
     if (!card || !panel.current?.contains(card)) return;
     const group = card.closest<HTMLDetailsElement>(".result-card details");
     if (group) group.open = true;
-    if (!moreOpen && card.closest(".more-results")) {
-      flushSync(() => {
-        setMoreOpen(true);
-      });
-    }
+    flushSync(() => {
+      if (!moreOpen && card.closest(".more-results")) setMoreOpen(true);
+      setSource({ id, field });
+      if (field === "description")
+        card
+          .querySelector<HTMLButtonElement>(
+            ':scope > .description-toggle[aria-expanded="false"]',
+          )
+          ?.click();
+    });
+    for (const details of card.querySelectorAll<HTMLDetailsElement>(
+      ".resource-context details:has([data-source-field])",
+    ))
+      details.open = true;
+    card.focus({ preventScroll: true });
   }
 
   function jumpToFirstCard() {
@@ -756,6 +787,7 @@ export function Results({
         applied={result.search.applied_conditions}
         report={report}
         anchor={anchor}
+        source={source}
         summaryLink={view.summaryLink}
         canCompare={view.current}
         moreOpen={moreOpen}

@@ -57,7 +57,9 @@ function OpenFile({ file }: { file: CsvResourceContext }) {
 export function CsvPreview({
   file,
   descriptions,
+  source,
 }: {
+  source?: { "data-source-field": string; role: string; "aria-label": string };
   file: CsvResourceContext;
   descriptions?: { name: string; text: string }[];
 }) {
@@ -84,6 +86,7 @@ export function CsvPreview({
           // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex
           tabIndex={0}
           aria-label={m.csvExcerptLabel}
+          {...source}
         >
           {names.map((column, index) => (
             <code key={index}>{column}</code>
