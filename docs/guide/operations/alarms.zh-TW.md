@@ -91,6 +91,8 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | `code` | 處理方式 |
 | --- | --- |
+| `refresh_certificate_expiring` | 請查看 `kubeconfig.days_left`，並在到期前[更新執行每晚更新的帳號所用的憑證](k3s-update.md#4-see-that-it-worked)。 |
+| `refresh_certificate_unavailable` | 請確認[更新設定](nightly-refresh.md#the-settings)中的 kubeconfig，再[重新檢查](nightly-refresh.md#check-it-without-running-it)。 |
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
 | `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
@@ -282,6 +284,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **如果仍未解決，** 請在紀錄中尋找下列文字：
 
+- `withdrawal_list_full`：請在下次檢查前[確認移除清單](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
 - `anomaly`：一次有過多資料集消失，因此檢查沒有變更任何資料。如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)。
 - `k3s_visibility_blocked`：檢查無法完成。`cause` 說明原因，處理方式請參考[這張表](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
 
@@ -320,37 +323,27 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 ### 關閉或限制入口
 
-入口的開關是某個 ConfigMap 中的 `open`。**只有 `entryPolicy` 包含 `tightened_quotas` 時，這個開關才有作用，** 關閉入口時也是如此。因此請事先依照 [Turn on the entry](open-to-visitors.md#turn-on-the-entry) 的範例（英文），將這組較小的額度寫入設定。下列第一個指令顯示這個 ConfigMap 的名稱，第二個指令顯示六個額度：
+請在主機上[設定名稱](../operations.md#names-in-the-commands)，再到網站目前使用的版本所在的資料夾執行下列指令。指令會變更 `inputs.entryMode` 指定的 ConfigMap，並要求每個運作中的入口立即讀取變更。每次變更後，請從公開網址確認結果。
+
+**關閉入口。** 首頁和搜尋應回應 503。即使你沒有設定較小的額度，也可以關閉入口：
 
 ```sh
-ENTRY_MODE=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq -r .inputs.entryMode) && echo "$ENTRY_MODE"
-helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq .entryPolicy.tightened_quotas
+python3 scripts/depositarai.py entry close
 ```
 
-如果第二個指令顯示 `null`，這個開關就沒有任何作用，此時只能用[維護頁](release.md#show-the-maintenance-page)阻擋訪客。否則，下列變更約在一分鐘後生效，不需要重新啟動。變更之後，請從公開的網址確認網站的狀態。
-
-**限制入口，** 改用較小的額度：
+**重新開放入口。** 這會恢復你關閉入口前使用的額度：
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":"tightened"}}'
+python3 scripts/depositarai.py entry open
 ```
 
-**關閉入口。** 這個指令會刪除 `open`。沒有這個鍵時，首頁和所有搜尋都回應 503：
+**限制入口。** 你需要先設定 `entryPolicy.tightened_quotas`。若要恢復一般額度，請將 `limit` 改成 `normal`：
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":null}}'
+python3 scripts/depositarai.py entry limit
 ```
 
-**重新開放入口，** 恢復一般的額度：
-
-```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":"normal"}}'
-```
+如果指令無法確認變更，請從公開網址檢查網站，再執行一次。如果訪客仍能進入，請[顯示維護頁](release.md#show-the-maintenance-page)。
 
 如果是計畫中的維護，應改用維護頁，因為它會告訴訪客網站正在維護。
 

@@ -61,10 +61,10 @@ time that it worked:
 | `unchanged` | Nothing changed at the source that matters for the search. | The same |
 | `deferred` | There wasn't enough time or room, so the site keeps the old catalog tonight. | Nothing, if `last_success_at` is less than 50 hours old. If it is older or empty, find out why. |
 | `skipped` | A first run of that night was cut off early. The refresh starts only once a day. | The same as with `deferred` |
-| `paused` | Very much changed at once, or the model for the vectors is another one. The refresh waits for you. | Find out whether the source really changed that much, or whether the download went wrong. If the change is real, [accept it](operations/nightly-refresh.md#accept-a-large-change). |
+| `paused` | The refresh waits for you. | Follow [the reason for the pause](operations/nightly-refresh.md#it-has-paused). |
 | `failed` | Something broke, or the refresh didn't start on time. The site keeps the old catalog. | Read the log to see where it stopped. |
 
-The file doesn't say why something failed, but the log does:
+Follow `next_step` if present. The log gives more detail.
 [`stage`](operations/nightly-refresh.md#see-whether-it-worked) is the step where it stopped, and
 `reason` or `exception` is the cause. This shows the log, whichever account runs the refresh:
 
@@ -119,8 +119,8 @@ record](operations/recovery.md#the-site-record), so that you only have to paste 
 
 ```sh
 export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
-SITE_NAMESPACE=  # where the site runs in k3s, as in: helm list --all-namespaces
-HELM_RELEASE=    # its name in the same list
+export SITE_NAMESPACE=  # where the site runs in k3s, as in: helm list --all-namespaces
+export HELM_RELEASE=    # its name in the same list
 REFRESH_ROOT=    # the folder with the record of the nightly refresh
 SITE_LEASE=      # the lock file of the site lease, one absolute path for all of you
 OBS_NAMESPACE=   # where the monitoring runs, in the same list
@@ -259,19 +259,16 @@ You put that one on the site again. Don't begin with the steps above, because th
 
 ## A dataset must disappear now
 
-[Take it out of the search](operations/withdraw-a-dataset.md) with two commands.
+[Take it out of the search](operations/withdraw-a-dataset.md) by name with one command.
 It is gone about a minute later. If the hourly check is running, you have to wait for up to 21
 minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
 
 If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
 the check skips an hour when another program has its lock, and it can fail. So if it matters, search
-for the dataset yourself, and use the two commands if it is still there.
+for the dataset yourself, and use the command if it is still there.
 
-**Without the nightly refresh, there is no hourly check, and the two commands don't work.** If your
-settings say `refresh: {enabled: false}`, [turn it
-on](operations/nightly-refresh.md#turn-it-on-or-off). `install` then makes what the commands need.
-If this machine can't have the refresh, show the maintenance page, wait until the dataset is gone at
-the source, and [make the catalog anew](operations/update-the-site.md#make-the-catalog-anew).
+**Without the nightly refresh,** you can still use this command. You need to take datasets
+out yourself because the hourly check is off.
 
 ## An alarm came
 

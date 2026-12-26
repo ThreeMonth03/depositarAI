@@ -11,7 +11,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -142,26 +142,45 @@ class VisibilityTests(unittest.TestCase):
             report["kubeconfig"], {"code": "refresh_certificate_unavailable"}
         )
 
-    def test_the_handbook_withdraws_with_either_hourly_unit(self):
-        page = (PAGES / "withdraw-a-dataset.md").read_text()
-        command = page.split("check=$(sed", 1)[1].split("' _ ", 1)[0]
-        command = command.split("\n", 1)[1]
-        for unit in ("k3s-visibility check-visibility", "withdrawals check"):
-            name, action = unit.split()
-            with self.subTest(unit=unit):
-                check = f"printf '%s\\n' {name} test.json {action}"
-                result = subprocess.run(
-                    ["bash", "-ec", command, "_", IDS[0]],
-                    env={"check": check},
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                    timeout=5,
+    def test_name_withdraws_exactly_one_id_and_repeats_safely(self):
+        code, output, message = self.run_cli("add", "--dataset-name", "second")
+        self.assertEqual(0, code)
+        self.assertEqual("withdrawn", json.loads(output)["status"])
+        self.assertEqual(1, len(message.splitlines()))
+        listed = self.configmap["data"][eligibility.FILE_NAME]
+        self.assertEqual({IDS[1]}, eligibility.parse(listed.encode()).ids)
+
+        code, _, errors = self.run_cli("add", "--dataset-name", "second")
+        self.assertEqual(1, code)
+        self.assertIn("withdrawal_already_manual", errors)
+        self.assertEqual(1, len(self.calls))
+
+    def test_missing_and_ambiguous_names_change_nothing(self):
+        catalog = {**CATALOG, IDS[0]: "second"}
+        with patch.object(watchdog, "catalog_datasets", return_value=catalog):
+            for name, reason in (
+                ("Second", "withdrawal_dataset_unknown"),
+                ("second", "withdrawal_dataset_ambiguous"),
+            ):
+                code, output, errors = self.run_cli(
+                    "add", "--dataset-name", name
                 )
-                self.assertEqual(
-                    result.stdout.splitlines(),
-                    [name, "test.json", "add", "--dataset-id", IDS[0]],
-                )
+                self.assertEqual((1, ""), (code, output))
+                first, message = errors.splitlines()
+                self.assertEqual(reason, json.loads(first[3:])["reason"])
+                self.assertTrue(message)
+        self.assertEqual([], self.calls)
+        self.write_file.assert_not_called()
+
+    def test_name_cannot_bypass_a_refused_list_update(self):
+        original = self.configmap["data"].copy()
+        self.cluster.call = Mock(
+            side_effect=subprocess.CalledProcessError(1, "fixture")
+        )
+        code, _, errors = self.run_cli("add", "--dataset-name", "third")
+        self.assertEqual(1, code)
+        self.assertIn("list_not_changed", errors)
+        self.assertEqual(original, self.configmap["data"])
 
     def test_launcher_runs_scheduled_and_manual_commands(self):
         with patch.object(
@@ -182,7 +201,9 @@ class VisibilityTests(unittest.TestCase):
                     command, "--dataset-id", IDS[0]
                 )
                 self.assertEqual(0, code)
-                self.assertEqual("", errors)
+                self.assertEqual(
+                    int(command == "add"), len(errors.splitlines())
+                )
                 report = json.loads(output)
                 self.assertEqual(expected, report["status"])
                 self.assertEqual(count, report["eligibility"]["count"])
@@ -240,7 +261,9 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(1, manual[0])
         self.assertEqual("", manual[1])
         self.assertTrue(manual[2].startswith("<3>"))
-        self.assertEqual(report, json.loads(manual[2].removeprefix("<3>")))
+        self.assertEqual(
+            report, json.loads(manual[2].splitlines()[0].removeprefix("<3>"))
+        )
         self.assertEqual([], self.calls)
 
     def test_an_incomplete_check_without_changes_does_not_write(self):
@@ -582,7 +605,9 @@ class VisibilityTests(unittest.TestCase):
                 with self.subTest(args=args):
                     code, _, errors = self.run_cli(*args)
                     self.assertEqual(1, code)
-                    report = json.loads(errors.removeprefix("<3>"))
+                    report = json.loads(
+                        errors.splitlines()[0].removeprefix("<3>")
+                    )
                     self.assertEqual("withdrawal_list_full", report["reason"])
         self.assertEqual([], self.calls)
         self.assertEqual(original, data[eligibility.FILE_NAME])
@@ -711,7 +736,11 @@ def withdraw(tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(sys, "argv", ["withdrawals", *arguments])
         assert watchdog.main() == 1
         line, *others = capsys.readouterr().err.splitlines()
-        assert all("k3s_refresh_catalog_file_failed" in row for row in others)
+        message, *remaining = others
+        assert message
+        assert all(
+            "k3s_refresh_catalog_file_failed" in row for row in remaining
+        )
         return json.loads(line.removeprefix("<3>"))
 
     return run

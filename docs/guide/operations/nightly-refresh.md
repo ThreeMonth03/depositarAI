@@ -72,6 +72,7 @@ says:
 
 | `reason` | What it means | What to do |
 | --- | --- | --- |
+| `catalog_rejected` | You went back to the previous catalog. | [Check the correction and start the refresh by hand](recovery.md#leave-a-wrong-catalog). |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |
@@ -228,6 +229,10 @@ changes nothing, and you can do it at any time when the refresh isn't running:
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
 ```
 
+Read `kubeconfig.days_left` for the refresh account. With `refresh_certificate_expiring`,
+[renew its certificate](k3s-update.md#4-see-that-it-worked). With `refresh_certificate_unavailable`,
+check the path in [the settings](#the-settings). A token gives `refresh_token_no_expiry`.
+
 Before that, set the [names in the commands](../operations.md#names-in-the-commands). If your site
 isn't from `install`, `REFRESH_CONFIG` is the path before `--record-scheduled-result` in the service:
 
@@ -269,7 +274,7 @@ fails.
 the example settings say. The refresh runs as your account, and its root is the folder of the site.
 
 - **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. The site keeps
-  its last catalog, and no program checks whether a dataset is still public.
+  its last catalog, and you can still [withdraw a dataset](withdraw-a-dataset.md) yourself.
 - **On again:** write `refresh: {enabled: true}`, and start `install`. If the site is from the time
   before there was this setting, first type the last two commands of [Install
   Kubernetes](install.md#install-kubernetes).
@@ -328,6 +333,7 @@ for verb in get patch; do may "$verb" configmaps; may "$verb" secrets; done
 ### The settings
 
 `install` writes `refresh-settings.json` into the folder of the site, and writes it anew each time.
+With the timers off, the file needs only `environment`, `root`, `kubeconfig`, `api_key` and `seed`.
 So change `my-site.yaml` and not this file. Only the account of the refresh may read it, and all
 paths in it are absolute:
 

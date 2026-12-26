@@ -51,10 +51,10 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 | `unchanged` | 來源沒有影響搜尋的變更。 | 與上一列相同。 |
 | `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時，或這個欄位是空的，就須查明原因。 |
 | `skipped` | 當晚的第一次執行在初期中斷。每晚更新每天只會開始一次。 | 與 `deferred` 相同。 |
-| `paused` | 一次變更的資料過多，或向量模型已經更換。每晚更新已暫停，等待你確認。 | 確認來源是否確實大幅變更，或是下載的資料有誤。如果變更屬實，就[接受這次變更](operations/nightly-refresh.md#accept-a-large-change)。 |
+| `paused` | 每晚更新已暫停，等待你確認。 | 請依照[暫停原因](operations/nightly-refresh.md#it-has-paused)處理。 |
 | `failed` | 每晚更新發生錯誤，或沒有在預定的時間開始。網站繼續使用舊資料。 | 查看紀錄，找出停在哪個步驟。 |
 
-這個檔案不包含失敗的原因，原因記錄在每晚更新的紀錄中：[`stage`](operations/nightly-refresh.md#see-whether-it-worked) 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論每晚更新以哪個帳號執行，都可以用下列指令查看紀錄：
+如果檔案中有 `next_step`，請先依照其中的指示處理。詳細原因記錄在每晚更新的紀錄中：[`stage`](operations/nightly-refresh.md#see-whether-it-worked) 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論每晚更新以哪個帳號執行，都可以用下列指令查看紀錄：
 
 ```sh
 unit=depositarai-k3s-refresh.service
@@ -206,11 +206,11 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 立即移除某個資料集
 
-用兩個指令就能[將資料集移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
+你可以用一個指令，依名稱[將資料集移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
 
-如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述的兩個指令。
+如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述指令。
 
-**如果沒有啟用每晚更新，就沒有每小時的檢查，上述的兩個指令也無法使用。** 如果設定為 `refresh: {enabled: false}`，請先[啟用每晚更新](operations/nightly-refresh.md#turn-it-on-or-off)，`install` 會產生這兩個指令需要的檔案。如果這台主機無法使用每晚更新，請顯示維護頁，等到來源已經移除該資料集，再[重新建立資料集目錄](operations/update-the-site.md#make-the-catalog-anew)。
+**即使未啟用每晚更新，** 你仍可使用這個指令。此時沒有每小時的檢查，你須自行移除資料集。
 
 資料集重新公開後，要等下一次每晚更新完成才會重回搜尋，這樣訪客不會看到舊的內容。你手動移除的資料集則不會自動恢復。
 

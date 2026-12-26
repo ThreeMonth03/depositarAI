@@ -106,7 +106,8 @@ def _entry_settings(
             (),
             abuse_allowlist=policy.abuse_allowlist,
             observability_access=policy.observability_access,
-            mode_enabled=bool(policy.quotas.tightened_quotas),
+            # The chart always mounts the switch, even with one set of quotas.
+            mode_enabled=True,
             mtls_gateway=LOOPBACK,
             dns_resolver=dns,
         )

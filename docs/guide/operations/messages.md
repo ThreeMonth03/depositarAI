@@ -118,7 +118,7 @@ error page. A program gets JSON with `error.code`:
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the machine in front | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
 | 503 `service_unavailable`, or the page "We can’t verify your browser at the moment" | Browser check | The next part doesn't answer, or the browser check itself doesn't. See which [Pod isn't ready](../operations.md#is-the-site-well). |
-| 503 `public_entry_maintenance` | Browser check, or the machine in front | Somebody closed the site on purpose. |
+| 503 `public_entry_maintenance` | Browser check, or the machine in front | Check whether somebody [closed the entry](alarms.md#close-or-limit-the-entry) for maintenance. |
 
 To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). You
 need its ID for that. The page doesn't show it. In the developer tools of the browser, it is the
@@ -153,6 +153,7 @@ one.
 | `Can't handle RDB format version` | Both | An older Redis can't read the files of a newer one. Go back to the newer image. |
 | `trace_prune_skipped` | `depositarai-trace-expiry.service` | The folder with the shared searches has something in it that doesn't belong there. [Look at it today](visitor-data.md#let-visitors-share-a-search). |
 | `k3s_visibility_blocked` | `depositarai-k3s-visibility.service`, or the command that takes out a dataset | The dataset can still be found. `cause` says what stopped the program, and [this table](withdraw-a-dataset.md#if-it-cant-be-taken-out) says what to do. |
+| `withdrawal_dataset_ambiguous` | The command that takes out a dataset | [Use the ID](withdraw-a-dataset.md#if-it-cant-be-taken-out) for a shared name. |
 | `withdrawal_already_manual` | The command that takes out a dataset | An earlier command has taken the dataset out, and visitors don't find it any more. You have nothing to do. |
 | `product_operation_recovery_required` | Command `stage-catalog` | An earlier `stage-catalog` was cut off. Keep its folder as it is, and run `stage-catalog` again with a new `--state-root`. |
 | `site_notice_k3s_target_invalid` | Command `notice` | The site runs with another ConfigMap than `inputs.notice` names, or with none. [Release](release.md#the-steps) again. |

@@ -118,6 +118,8 @@ also says what to do.
 
 | `code` | What to do |
 | --- | --- |
+| `refresh_certificate_expiring` | Read `kubeconfig.days_left` and [renew the refresh account's certificate](k3s-update.md#4-see-that-it-worked) before it ends. |
+| `refresh_certificate_unavailable` | Check the kubeconfig in [the refresh settings](nightly-refresh.md#the-settings), then [run the check again](nightly-refresh.md#check-it-without-running-it). |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
@@ -359,6 +361,8 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **If that doesn't help,** look for one of these in the log:
 
+- `withdrawal_list_full`: [check the list](withdraw-a-dataset.md#if-it-cant-be-taken-out)
+  before the next check.
 - `anomaly`: too many datasets were missing at once, and the check changed nothing. If they are
   really gone, [accept it](nightly-refresh.md#accept-a-large-change).
 - `k3s_visibility_blocked`: something stopped the check. `cause` says what, and [this
@@ -402,42 +406,32 @@ they are real visitors, compare their number with the
 
 ### Close or limit the entry
 
-The switch for this is the key `open` in a ConfigMap. **It works only if `entryPolicy` has
-`tightened_quotas`,** also for closing. So put these smaller quotas into your settings before you
-need them, as in the example of [Turn on the entry](open-to-visitors.md#turn-on-the-entry). The
-first command prints the name of the ConfigMap, and the second one the six numbers:
+On the host, [set the names](../operations.md#names-in-the-commands) and run these commands
+in the checkout of the version on the site. They change the ConfigMap in `inputs.entryMode`
+and ask each running entry to read it now. Check the public address after each change.
+
+**Close the entry.** The home page and searches should answer with 503. You can do this
+without smaller quotas:
 
 ```sh
-ENTRY_MODE=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq -r .inputs.entryMode) && echo "$ENTRY_MODE"
-helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-  jq .entryPolicy.tightened_quotas
+python3 scripts/depositarai.py entry close
 ```
 
-If the second one prints `null`, the switch changes nothing. Then only the [maintenance
-page](release.md#show-the-maintenance-page) keeps visitors out. Otherwise, each of these changes
-works after about a minute, without a restart. Look at the site through its public address then.
-
-**Limit the entry** to the smaller quotas:
+**Open it again.** This restores the quotas that were in use when you closed it:
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":"tightened"}}'
+python3 scripts/depositarai.py entry open
 ```
 
-**Close it.** This deletes the key. Without it, the home page and every search answer with 503:
+**Limit the entry.** This needs `entryPolicy.tightened_quotas`. To go back to the usual
+quotas, use `normal` in place of `limit`:
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":null}}'
+python3 scripts/depositarai.py entry limit
 ```
 
-**Open it again** with the usual quotas:
-
-```sh
-kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
-  --type merge --patch '{"data":{"open":"normal"}}'
-```
+If the command can't confirm the change, check the public address and run it again.
+If visitors can still get in, [show the maintenance page](release.md#show-the-maintenance-page).
 
 For planned work, use the maintenance page instead, because it says that somebody works on the site.
 

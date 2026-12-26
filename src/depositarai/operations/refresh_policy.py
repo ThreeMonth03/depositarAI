@@ -68,6 +68,14 @@ def next_step(result: Mapping[str, Any]):
         return {"next_step": _ACCEPT}
     if code == "k3s_visibility_blocked":
         return {"next_step": _LOOK_UP}
+    if code == "catalog_rejected":
+        return {
+            "next_step": (
+                "Check the source. When it is right, run k3s-refresh by hand "
+                "at the next start time (see docs/guide/operations/"
+                "recovery.md#leave-a-wrong-catalog)."
+            )
+        }
     if code in _NEEDS_NEW_INDEX:
         return {"next_step": _BUILD}
     stopped_by = (result.get("files") or {}).get("stopped_by")

@@ -320,8 +320,8 @@ that page, [set the names](#set-the-names).
   next night has no refresh.
 - Nothing deletes the old catalogs in the folder `cache`. For 3,700 datasets, one has about 30 MB.
   [Make room](nightly-refresh.md#make-room-on-the-disk) before the disk is full.
-- With `refresh: {enabled: false}` in your settings, `install` turns the timers off.
-- The timers have fixed names, so only one site of a machine can have a refresh.
+- With `refresh: {enabled: false}`, you can still [withdraw a dataset](withdraw-a-dataset.md).
+- The timers and the result file are shared, so `install` refuses a second site with a refresh.
 
 ## If something goes wrong
 

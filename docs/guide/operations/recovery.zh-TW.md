@@ -141,19 +141,23 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 - 如果是來源的資料有誤，下一次每晚更新會重新讀取。
 - 如果是新版程式造成的錯誤，則須發行修正後的版本，並等待下一次每晚更新。
 
-如果不能繼續使用這份資料集目錄，可以改用前一天的 slot，它會保留到下一次每晚更新為止。目前沒有指令可以自動切換，必須手動處理：
+如果需要立即換回上一份資料集目錄，請先完成[修復之前的步驟](#before-you-repair-something)，釋放更新鎖，再用[更新設定檔](nightly-refresh.md#check-it-without-running-it)執行：
 
-1. 完成[修復之前的步驟](#before-you-repair-something)，再用 `sudo jq .previous "$REFRESH_ROOT/refresh.json"` 查看前一天的 slot。**如果它的資料集目錄檔案、索引、磁碟區、唯讀使用者或 API 已經不存在，就不能繼續。** 此時只能[從零重建](#rebuild-from-empty-storage)。
-2. 如果上次每晚更新之後發行過版本，舊的 slot 的 API 就已經停止，即使那次發行最後退回舊版也是如此。請重新啟動這個 API。將 `OLD_API` 設為 `conversation-api-` 加上 slot 的名稱，如果 slot 是 `seed`，則只設為 `conversation-api`：
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
+```
 
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" scale --replicas=1 "deployment/$OLD_API"
-    kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$OLD_API"
-    ```
+指令會檢查上一份資料集目錄、索引和搜尋 API，並確認兩個 API 使用同一份移除清單。必要時會啟動舊的 API。看到 `restored` 或 `already_restored` 後，請[完成修復](#when-you-are-done)。下次發行會依照紀錄更新 Helm。
 
-3. 將舊的 slot 寫入 Service `conversation-api` 的 selector、每晚更新的狀態檔 `refresh.json`，以及 Helm 設定中的 `refresh.slot`。三者必須相同，否則無法發行下一個版本。
-4. [完成修復](#when-you-are-done)。
-5. 如果剛才重新啟動過 API，它使用的仍是發行之前的映像。請將目前的版本再[發行](release.md#the-steps)一次。
+如果失敗，請保留維護頁。紀錄中若有 `pending`，請[完成中斷的更新](#finish-an-interrupted-refresh)。如果舊的 slot 已不存在，或 API 版本不同，請[重建資料集目錄](#the-index-is-gone-or-damaged)。
+
+若有資料集正等候更新，換回上一份資料集目錄後仍會隱藏。下次排程會以 `catalog_rejected` 暫停。確認來源已修正後，請先停止排程，在臺灣時間凌晨 3:30 到 3:32 手動執行：
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG"
+```
+
+如果來源仍提供同一份有誤的資料集目錄，更新會再次停止。看到 `refreshed` 或 `unchanged` 後，請重新啟用排程。
 
 <a id="full-storage"></a>
 

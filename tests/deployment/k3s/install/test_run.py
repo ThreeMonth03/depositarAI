@@ -25,7 +25,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from depositarai import private_io
+from depositarai import eligibility, private_io
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
@@ -37,7 +37,7 @@ from depositarai.operations.deployment.install import (
     nightly,
     run,
 )
-from depositarai.operations.deployment.refresh import cluster
+from depositarai.operations.deployment.refresh import cluster, visibility
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
 from depositarai.operations.deployment.release import run as release
@@ -1596,6 +1596,74 @@ def test_another_site_starts_the_program_again(machine, file):
     assert not machine.releases
 
 
+def test_withdraw_on_a_site_without_timers(machine, folder, file):
+    installed(file)
+    config = folder / nightly.SETTINGS
+    settings = json.loads(config.read_text())
+    assert settings["environment"]["SITE_NAMESPACE"] == run.NAMESPACE
+    assert settings["root"] == str(folder)
+    assert settings["seed"]["manifest"] == RECORD["manifest"]
+    assert not (folder / STATE).exists()
+    assert not units.user_unit_directory().exists()
+    name = inputs.LISTS["eligibility"]
+    listing = machine.objects["configmap", name]
+    listing["metadata"].update(uid="list", resourceVersion="1")
+    dataset = "00000000-0000-4000-8000-000000000001"
+
+    def publish(*args, body):
+        assert args[:3] == ("patch", "configmap", name)
+        listing["data"][eligibility.FILE_NAME] = body[-1]["value"]
+
+    cluster = unittest.mock.Mock()
+    cluster.deadline = float("inf")
+    pod = {
+        "containers": [
+            {
+                "volumeMounts": [
+                    {
+                        "name": "eligibility",
+                        "readOnly": True,
+                        "mountPath": str(eligibility.CONTAINER_ROOT),
+                    }
+                ]
+            }
+        ],
+        "volumes": [{"name": "eligibility", "configMap": {"name": name}}],
+    }
+    deployment = {"spec": {"template": {"spec": pod}}}
+    cluster.get.side_effect = [
+        machine.objects["service", "conversation-api"],
+        deployment,
+        listing,
+    ]
+    cluster.endpoints.return_value = [cluster.target.return_value]
+    cluster.version.return_value = {
+        "catalog_manifest_sha256": RECORD["manifest"]
+    }
+    cluster.call.side_effect = publish
+    with (
+        patch.object(visibility.refresh, "Cluster", return_value=cluster),
+        patch.object(
+            visibility, "catalog_datasets", return_value={dataset: "a"}
+        ),
+        patch.object(visibility.refresh_export, "replace_outdated"),
+        patch.object(sys, "argv", ["depositarai.py"]),
+    ):
+        assert (
+            cli.main(
+                ["withdrawals", str(config), "add", "--dataset-name", "a"]
+            )
+            == 0
+        )
+    installed(file)
+    cluster.target.assert_called_once_with(
+        {**settings["seed"], "slot": "seed"}
+    )
+    saved = machine.objects["configmap", name]["data"][eligibility.FILE_NAME]
+    assert eligibility.parse(saved.encode()).ids == {dataset}
+    assert not machine.timers and not (folder / STATE).exists()
+
+
 def test_the_refresh_starts_with_the_first_installation(
     machine, folder, refresh_config
 ):
@@ -1725,6 +1793,40 @@ def test_vectors_of_another_image_keep_the_refresh_off(
         assert status == 1 and "the timers of the refresh don't start" in err
         assert machine.helm[-1] == "deployed" and not machine.timers
         assert (folder / units.COMPARED).read_text() == DIGEST
+
+
+def test_a_second_install_cannot_claim_the_timers_during_the_first(
+    machine, folder, refresh_config, tmp_path
+):
+    with nightly.reserve_timers(tmp_path / "other"):
+        assert "another site here has the nightly refresh" in refused(
+            refresh_config, machine
+        )
+    assert not list(folder.iterdir())
+
+
+def test_an_hourly_unit_alone_still_belongs_to_its_site(
+    machine, folder, refresh_config
+):
+    installed(refresh_config)
+    directory = units.user_unit_directory()
+    service = directory / units.SERVICE
+    hourly = directory / units.VISIBILITY
+    rendered = units.render_units(
+        inputs.ROOT,
+        Path(sys.executable),
+        Path("/srv/library") / nightly.SETTINGS,
+    )
+    hourly.write_bytes(rendered[units.VISIBILITY])
+    service.unlink()
+    machine.timers, machine.hourly_only = False, True
+    machine.releases.clear()
+    machine.changes.clear()
+    assert "another site here has the nightly refresh" in refused(
+        refresh_config, machine
+    )
+    assert machine.hourly_only
+    assert hourly.read_bytes() == rendered[units.VISIBILITY]
 
 
 def test_two_sites_never_share_the_timers(machine, folder, refresh_config):

@@ -3,10 +3,14 @@
 import json
 import runpy
 import shutil
+import subprocess
 from base64 import b64encode
+from unittest.mock import patch
 
 import pytest
 
+from depositarai.operations import cli
+from depositarai.operations.deployment.public_entry import mode
 from depositarai.operations.deployment.release import (
     commands as release_commands,
 )
@@ -19,6 +23,7 @@ VALUES = {
     "inputs": {
         "entryTLS": "entry-tls",
         "entrySettings": "entry-old",
+        "entryMode": "mode",
     },
     "entryPolicy": {"quota_per_guest": 30, "quota_per_network": 60},
     "countryCollector": {"namespace": "monitoring", "release": "metrics"},
@@ -70,7 +75,10 @@ def site(monkeypatch, folder):
         r"jsonpath={.data.public-edge\.pem}": "public-edge.pem",
         r"jsonpath={.data.public-entry\.pem}": "public-entry.pem",
     }
-    objects = {"entry-old": {"abuse.js": "old line\n"}}
+    objects = {
+        "entry-old": {"abuse.js": "old line\n"},
+        "mode": {"open": "normal"},
+    }
     reads, stored, empty = [], [], {}
 
     def kubectl(tool, scope, action, arguments, *, timeout, log_stderr=True):
@@ -108,6 +116,85 @@ def site(monkeypatch, folder):
         return items, values, capsys.readouterr().out
 
     return render, reads
+
+
+@pytest.fixture
+def entry_switch(monkeypatch, tmp_path, start):
+    data = {"open": start, "other": "keep"}
+    config = {"metadata": {"resourceVersion": "1"}, "data": data}
+    values = VALUES | {
+        "entryPolicy": {"tightened_quotas": {"quota_global": 1}}
+    }
+    if start == "normal":
+        values = VALUES
+    pods = [
+        {"metadata": {"name": a}, "status": {"phase": "Running"}}
+        for a in ("old", "new")
+    ]
+    synced = set()
+    mounted = tmp_path / "open"
+    nginx = tmp_path / "nginx.conf"
+    nginx.write_text(f"set $entry_open '{mounted}';\n")
+
+    def run(tool, scope, action, args, **options):
+        assert scope == ("--namespace", "site")
+        if tool == "helm":
+            return json.dumps(values).encode()
+        if action == "get":
+            row = config if args[0] == "configmap" else {"items": pods}
+            return json.dumps(row).encode()
+        if action == "patch":
+            test, move = json.loads(args[-1])
+            assert test["value"] == config["metadata"]["resourceVersion"]
+            assert move["op"] == "move"
+            data[move["path"].split("/")[-1]] = data.pop(
+                move["from"].split("/")[-1]
+            )
+            synced.clear()
+        if action == "annotate":
+            synced.add(args[1])
+            for path in (mounted, tmp_path / "previous"):
+                if path.name in data:
+                    path.write_text(data[path.name])
+                else:
+                    path.unlink(missing_ok=True)
+        if action == "exec":
+            assert args[0] in synced
+            shell = list(args[4:])
+            shell[2] = shell[2].replace("/etc/nginx/nginx.conf", str(nginx))
+            subprocess.run(shell, check=True, timeout=5)
+        return b""
+
+    monkeypatch.setattr(settings, "_run", run)
+    monkeypatch.setattr(mode, "MODE_OPEN_FILE", str(mounted))
+    monkeypatch.setenv("SITE_NAMESPACE", "site")
+    monkeypatch.setenv("HELM_RELEASE", "library")
+    return data, synced
+
+
+@pytest.mark.parametrize("start", ["normal", "tightened"])
+def test_close_and_open_restore_the_selected_quotas(entry_switch, start):
+    data, synced = entry_switch
+    with patch("sys.argv", ["depositarai.py"]):
+        for _ in range(2):
+            assert cli.main(["entry", "close"]) == 0
+            assert data == {"previous": start, "other": "keep"}
+            assert synced == {"old", "new"}
+        assert cli.main(["entry", "open"]) == 0
+        assert data == {"open": start, "other": "keep"}
+        assert synced == {"old", "new"}
+        if start == "normal":
+            with pytest.raises(SystemExit, match="1"):
+                cli.main(["entry", "limit"])
+            assert data["open"] == "normal"
+
+
+def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
+    render, _ = site
+    with pytest.raises(ValueError, match="inputs.entryMode"):
+        render(capsys, inputs=VALUES["inputs"] | {"entryMode": "missing"})
+    _, _, output = render(capsys)
+    assert "entryPolicy.tightened_quotas" in output
 
 
 def test_a_release_names_the_settings_after_their_content(site, capsys):
@@ -148,7 +235,8 @@ def test_country_collector_uses_the_chart_service_name(site, capsys, name):
 def test_the_changes_are_shown_before_a_release(site, capsys):
     items, values, shown = site[0](capsys)
     assert "\n-old line\n" in shown
-    assert "- web: web:old\n+ web: web:new\nSettings that" in shown
+    assert "- web: web:old\n+ web: web:new\n" in shown
+    assert "Settings that" in shown
     assert "- retired: old\n+ retired: none" in shown
     assert "office-origin:" not in shown
     assert {item["kind"] for item in items.values()} == {"ConfigMap"}

@@ -683,6 +683,7 @@ class RefreshFixture(unittest.TestCase):
         self.use_patch(refresh_cluster, "time", self.time)
         self.use_patch(refresh.refresh_export, "time", self.time)
         self.use_patch(refresh.refresh_status, "time", self.time)
+        self.use_patch(refresh.refresh_status, "datetime", self.clock)
         self.use_patch(refresh.refresh_export, "datetime", self.clock)
         self.use_patch(refresh.difference, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
@@ -874,7 +875,11 @@ class RefreshFixture(unittest.TestCase):
             },
         }
         return {
-            "metadata": {"name": refresh.name(slot), "uid": f"fixture-{slot}"},
+            "metadata": {
+                "name": refresh.name(slot),
+                "uid": f"fixture-{slot}",
+                "resourceVersion": "1",
+            },
             "spec": {
                 "replicas": 1,
                 "selector": {"matchLabels": selector},
@@ -958,13 +963,16 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual("deployment", kind)
         patch = json.loads(args[-1])
         row = self.standbys[deployment]
+        meta = row["metadata"]
+        if meta["resourceVersion"] != patch[1]["value"]:
+            raise subprocess.CalledProcessError(1, "stale patch")
         self.assertEqual(row["metadata"]["uid"], patch[0]["value"])
         slot = row["spec"]["selector"]["matchLabels"][refresh.SLOT]
-        self.assertEqual(slot, patch[1]["value"])
-        replicas = patch[2]["value"]
+        self.assertEqual(slot, patch[2]["value"])
+        replicas = patch[3]["value"]
         self.assertEqual(
             {"op": "replace", "path": "/spec/replicas", "value": replicas},
-            patch[2],
+            patch[3],
         )
         if replicas == 0:
             self.assertNotEqual(self.routed, slot)
@@ -973,7 +981,10 @@ class RefreshFixture(unittest.TestCase):
             self.assertEqual(0, row["spec"]["replicas"])
         if self.scale_error:
             raise self.scale_error
+        if replicas == row["spec"]["replicas"]:
+            self.assertEqual("/metadata/annotations", patch[4]["path"])
         row["spec"]["replicas"] = replicas
+        meta["resourceVersion"] = str(int(meta["resourceVersion"]) + 1)
 
     def deploy(
         self, _cluster, _claim, active, candidate, binding, _password, *, spec
@@ -996,6 +1007,7 @@ class RefreshFixture(unittest.TestCase):
             if verb == "create" and json.loads(input)["kind"] == "Deployment":
                 row = json.loads(input)
                 row["metadata"]["uid"] = "fixture-candidate"
+                row["metadata"]["resourceVersion"] = "1"
                 self.standbys[row["metadata"]["name"]] = row
                 candidate = self.state()["pending"]
                 self.deployed_candidate = candidate
@@ -1163,6 +1175,271 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual("seed", state["active"]["slot"])
         self.assertNotIn("pending", state)
         self.assertEqual((SERVICE_IP, "seed", "/readyz"), self.probes[-1])
+
+
+class PreviousCatalogTests(RefreshFixture):
+    def setUp(self):
+        super().setUp()
+        self.set_window()
+        self.assertEqual(0, self.run_cli()[0])
+        self.before = self.state()
+        self.current = self.routed
+        self.patches.clear()
+
+    def leave(self):
+        return self.run_cli("--use-previous")
+
+    def assert_unchanged(self):
+        self.assertEqual(self.current, self.routed)
+        self.assertEqual(self.before, self.state())
+
+    def test_restored_catalog_survives_retry_and_next_night(self):
+        code, report = self.leave()
+        self.assertEqual(0, code)
+        self.assertEqual("restored", report["status"])
+        self.assertEqual("seed", self.routed)
+        restored = self.state()
+        self.assertEqual(self.before["previous"], restored["active"])
+        self.assertEqual(self.before["active"], restored["previous"])
+        self.assertNotIn("pending", restored)
+        self.assertTrue(
+            (self.root / "cache/download/made-from")
+            .read_text()
+            .startswith(self.cfg["seed"]["bundle_id"])
+        )
+        self.assertEqual(0, self.leave()[0])
+        self.assertEqual(["seed"], self.patches)
+        self.set_window(day=16)
+        code, report = self.run_cli("--record-scheduled-result")
+        self.assertEqual((1, "paused"), (code, report["status"]))
+        self.assertIn("next_step", report)
+        self.assertEqual(restored, self.state())
+        self.assertEqual(["seed"], self.patches)
+        self.assertEqual("refresh_failed", self.refresh_alarm())
+
+    def refresh_alarm(self):
+        with (
+            patch.object(
+                refresh.refresh_status,
+                "STATUS_FILE",
+                self.root / "last-run.json",
+            ),
+        ):
+            return refresh.refresh_status.check()
+
+    def test_manual_refresh_after_correction_releases_the_hold(self):
+        self.assertEqual(0, self.leave()[0])
+        self.set_window(day=16)
+        self.extent(EXTENT_A)
+        self.assertEqual("unchanged", self.run_cli()[1]["status"])
+        self.set_window(day=17)
+        self.assertEqual("unchanged", self.run_cli("--scheduled")[1]["status"])
+        self.assertEqual("seed", self.routed)
+
+    def test_manual_retry_cannot_republish_the_rejected_bundle(self):
+        self.assertEqual(0, self.leave()[0])
+        self.set_window(day=16)
+        code, result = self.run_cli()
+        self.assertEqual((1, "paused"), (code, result["status"]))
+        self.assertEqual("seed", self.routed)
+        self.assertEqual(["seed"], self.patches)
+        self.assertEqual(0, self.leave()[0])
+        self.assertEqual("seed", self.routed)
+
+    def test_failed_candidate_is_not_a_previous_catalog(self):
+        self.candidate_status.side_effect = [200, 503]
+        self.extent(EXTENT_A)
+        self.set_window(day=16)
+        self.assertEqual(1, self.run_cli()[0])
+        self.before = self.state()
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
+
+    def test_missing_bundle_or_changed_service_refuses_the_switch(self):
+        with patch.object(self.cluster, "service", side_effect=ValueError):
+            self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        bundle = Path(self.before["previous"]["bundle_path"])
+        bundle.rename(bundle.with_name("missing"))
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
+
+    def test_interrupted_return_is_recoverable_with_rollback(self):
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        with (
+            patch.object(refresh, "recover", side_effect=InterruptedError),
+            patch.object(
+                self.cluster, "switch", side_effect=self.switch_then_lose_reply
+            ),
+        ):
+            self.assertEqual(1, self.leave()[0])
+        self.assertEqual("seed", self.routed)
+        self.assertIn("pending", self.state())
+        self.assertEqual(1, self.leave()[0])
+        self.assertEqual(0, self.run_cli("--rollback")[0])
+        self.assert_unchanged()
+        self.assertEqual(0, self.replicas["seed"])
+        self.assertEqual(0, self.leave()[0])
+
+    def switch_then_lose_reply(self, *args, **kwargs):
+        refresh_cluster.Cluster.switch(self.cluster, *args, **kwargs)
+        raise TimeoutError
+
+    def test_cold_start_failure_returns_the_standby_to_zero(self):
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        with patch.object(refresh, "wait_for_api", side_effect=TimeoutError):
+            self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual(0, self.replicas["seed"])
+        self.assertEqual([], self.patches)
+
+    def test_late_start_cannot_wake_the_standby_after_a_timeout(self):
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        delayed = []
+
+        def lose_start(verb, kind, *args, **options):
+            if verb == "patch" and kind == "deployment" and not delayed:
+                delayed.append((verb, kind, *args))
+                raise subprocess.TimeoutExpired("start", 5)
+            return self.kube_call(verb, kind, *args, **options)
+
+        with patch.object(self.cluster, "call", lose_start):
+            self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.kube_call(*delayed[0])
+        self.assertEqual(0, self.replicas["seed"])
+
+    def test_failure_after_pending_replace_leaves_the_original_record(self):
+        original = private_io.write_json
+
+        def lose_reply(fd, name, value, **options):
+            original(fd, name, value, **options)
+            if name == refresh.STATE and "pending" in value:
+                raise OSError
+
+        with patch.object(private_io, "write_json", lose_reply):
+            self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
+
+    def test_busy_lock_does_not_start_a_return(self):
+        with private_io.locked_directory(self.root):
+            self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
+
+    def test_return_to_a_generation_survives_release_preflight(self):
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.extent(EXTENT_A)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        old = self.standbys[refresh.name(self.current)]
+        old["spec"]["replicas"] = 0
+        self.manifests.pop(self.current)
+        self.manifests[self.current] = self.before["active"]["manifest"]
+        self.assertEqual(0, self.leave()[0])
+        self.assertEqual(self.current, self.routed)
+        self.assertEqual(self.before["active"], self.state()["active"])
+        self.assertEqual(
+            self.current, preflight._active_refresh_slot(self.root)
+        )
+
+    def test_mismatched_standby_revision_refuses_before_startup(self):
+        self.before["previous"]["revision"] = "2" * 40
+        (self.root / refresh.STATE).write_bytes(canonical_json(self.before))
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual(0, self.replicas["seed"])
+        self.assertEqual([], self.patches)
+
+    def test_old_withdrawal_list_cannot_reintroduce_a_dataset(self):
+        pod = self.standbys[refresh.API]["spec"]["template"]["spec"]
+        [volume] = [
+            item for item in pod["volumes"] if item["name"] == "eligibility"
+        ]
+        volume["configMap"]["name"] = "old-list"
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
+
+    def test_failed_save_after_replace_restores_the_previous_record(self):
+        original = private_io.write_json
+
+        def lose_reply(fd, name, value, **options):
+            original(fd, name, value, **options)
+            if name == refresh.STATE and value["active"]["slot"] == "seed":
+                raise OSError
+
+        with patch.object(private_io, "write_json", lose_reply):
+            self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual(["seed", self.current], self.patches)
+
+    def test_cold_standby_is_ready_before_the_switch(self):
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.probes.clear()
+        self.assertEqual(0, self.leave()[0])
+        self.assertEqual(1, self.replicas["seed"])
+        self.assertEqual("seed", self.routed)
+        self.assertIn((SEED_POD_IP, "seed", "/readyz"), self.probes)
+        self.assertIn((SERVICE_IP, "seed", "/readyz"), self.probes)
+
+    def test_missing_index_or_deployment_refuses_before_switching(self):
+        self.preflight_client.request.return_value = (404, {})
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.preflight_client.request.return_value = (200, {})
+        del self.standbys[refresh.API]
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
+
+    def test_bad_standby_restores_the_original_replica_count(self):
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.manifests["seed"] = "0" * 64
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual(0, self.replicas["seed"])
+        self.assertEqual([], self.patches)
+
+    def test_timed_out_patch_is_fenced_even_when_it_lands_late(self):
+        self.race = True
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual(["seed", self.current], self.patches)
+        self.assertEqual(1, self.replicas["seed"])
+
+    def test_failed_route_check_restores_the_cold_standby(self):
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        original = self.cluster.probe_routed
+
+        def reject_seed(peer, release):
+            if self.routed == "seed":
+                raise ValueError
+            original(peer, release)
+
+        with patch.object(self.cluster, "probe_routed", reject_seed):
+            self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual(["seed", self.current], self.patches)
+        self.assertEqual(0, self.replicas["seed"])
+
+    def test_record_failure_after_switch_restores_the_site(self):
+        original = private_io.write_json
+
+        def fail_commit(fd, name, value, **options):
+            if name == refresh.STATE and value["active"]["slot"] == "seed":
+                raise OSError
+            original(fd, name, value, **options)
+
+        with patch.object(private_io, "write_json", fail_commit):
+            self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual(["seed", self.current], self.patches)
+        self.assertEqual(1, self.replicas["seed"])
 
 
 class RefreshTests(RefreshFixture):

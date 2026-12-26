@@ -21,6 +21,7 @@ from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.cluster import (
     inspect_kubeconfig,
+    withdrawal_list,
 )
 from depositarai.operations.deployment.refresh.record import (
     SlotPendingError,
@@ -99,24 +100,12 @@ def routed_inputs(
     refresh.check(service["spec"]["selector"][refresh.SLOT] == active["slot"])
     refresh.check(cluster.endpoints(refresh.API) == [cluster.target(active)])
     spec = cluster.get("deployment", refresh.name(active["slot"]))["spec"]
-    pod = spec["template"]["spec"]
-    [api] = pod["containers"]
-    [mount] = [
-        item for item in api["volumeMounts"] if item["name"] == "eligibility"
-    ]
-    refresh.check(
-        mount["mountPath"] == str(eligibility.CONTAINER_ROOT)
-        and mount.get("readOnly") is True
-        and not (mount.keys() & {"subPath", "subPathExpr"})
-    )
-    [volume] = [
-        item for item in pod["volumes"] if item["name"] == "eligibility"
-    ]
+    listed = withdrawal_list(spec)
     manifest = cluster.version(service["spec"]["clusterIP"])[
         "catalog_manifest_sha256"
     ]
     refresh.check(manifest == active["manifest"])
-    return active, volume["configMap"]["name"]
+    return active, listed
 
 
 def catalog_datasets(active: Mapping[str, Any]):
@@ -266,16 +255,27 @@ def plan_changes(
     )
 
 
+def _named_id(catalog: Mapping[str, str], name: str):
+    matches = [key for key, value in catalog.items() if value == name]
+    if not name or not matches:
+        raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")
+    if len(matches) > 1:
+        raise withdrawals.WithdrawalError("withdrawal_dataset_ambiguous")
+    return withdrawals.validate_dataset_id(matches[0])
+
+
 def run(
     config: Mapping[str, Any],
     command: str,
     dataset_id: str | None = None,
     progress: refresh_status.Progress | None = None,
+    *,
+    dataset_name: str | None = None,
 ):
     progress = refresh_status.Progress() if progress is None else progress
     root = Path(config["root"])
     manual = None
-    if command != CHECK:
+    if command != CHECK and dataset_name is None:
         manual = command, withdrawals.validate_dataset_id(dataset_id)
     progress.stage = "initialize"
     with private_io.locked_directory(root) as fd:
@@ -294,6 +294,9 @@ def run(
         )
         progress.stage = "read_catalog"
         catalog = {} if command == RESTORE else catalog_datasets(active)
+        if dataset_name is not None:
+            refresh.check(command == WITHDRAW and dataset_id is None)
+            manual = command, _named_id(catalog, dataset_name)
         progress.stage = "change_list"
         try:
             report, datasets, checked_at, resume = plan_changes(
@@ -376,16 +379,40 @@ def blocked(error: Exception, stage: str):
     return report | refresh_policy.next_step(report)
 
 
-def main():
+def _message(report: Mapping[str, Any]):
+    if report["status"] == "withdrawn":
+        return "The dataset is out of search."
+    messages = {
+        "withdrawal_dataset_unknown": "Check the name or ID and try again.",
+        "withdrawal_dataset_ambiguous": (
+            "Several datasets have this name. Use --dataset-id."
+        ),
+        "withdrawal_dataset_invalid": "Use a dataset ID or --dataset-name.",
+        "withdrawal_already_manual": "You already withdrew this dataset.",
+        "withdrawal_list_full": "The list is full. See Withdraw a dataset.",
+        "refresh_lock_busy": "The refresh is busy. Try again later.",
+    }
+    return messages.get(report["reason"], "The withdrawal failed. See cause.")
+
+
+def _arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     actions = parser.add_subparsers(dest="command", required=True)
     for command, old in OLD_ACTIONS.items():
         action = actions.add_parser(command, aliases=[old])
         action.set_defaults(command=command)
-        if command != CHECK:
+        if command == WITHDRAW:
+            dataset = action.add_mutually_exclusive_group(required=True)
+            dataset.add_argument("--dataset-id")
+            dataset.add_argument("--dataset-name")
+        elif command == RESTORE:
             action.add_argument("--dataset-id", required=True)
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def main():
+    args = _arguments()
     progress = refresh_status.Progress()
     config = None
     try:
@@ -395,6 +422,7 @@ def main():
             args.command,
             getattr(args, "dataset_id", None),
             progress,
+            dataset_name=getattr(args, "dataset_name", None),
         )
     except BlockingIOError:
         report = {"status": "skipped", "reason": "refresh_lock_busy"}
@@ -424,6 +452,15 @@ def main():
         + json.dumps(report),
         file=sys.stderr if failed else sys.stdout,
     )
+    if args.command == WITHDRAW:
+        print(_message(report), file=sys.stderr)
+        # A refused lookup must leave even the download untouched.
+        if report.get("reason") in {
+            "withdrawal_dataset_unknown",
+            "withdrawal_dataset_ambiguous",
+            "withdrawal_dataset_invalid",
+        }:
+            return int(failed)
     # Without the settings, nobody knows where the file for download is.
     if report["status"] != "skipped" and report.get("stage") != "config":
         refresh_export.replace_outdated(args.config)

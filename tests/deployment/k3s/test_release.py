@@ -1854,6 +1854,27 @@ class ReleaseTests(unittest.TestCase):
         ):
             verify._version_plan(row, MANIFEST, Path("/nonexistent"))
 
+    def test_install_checks_the_key_of_its_own_site_without_a_timer(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            key = root / "key"
+            key.write_text("a" * 64)
+            key.chmod(0o600)
+            (root / "refresh-settings.json").write_text(
+                json.dumps({"api_key": str(key)})
+            )
+            row = deployment(ROUTED, OLD, slot=SLOT)
+            with (
+                patch.dict(
+                    os.environ,
+                    {"K3S_RELEASE_REVISION": REVISION, "SITE_LOCK": "4"},
+                ),
+                patch.object(verify, "installed_refresh") as timer,
+            ):
+                selected, _ = verify._version_plan(row, MANIFEST, root)
+            timer.assert_not_called()
+            self.assertEqual(selected, "a" * 64)
+
     def test_the_api_key_and_its_settings_have_a_fixed_format(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)

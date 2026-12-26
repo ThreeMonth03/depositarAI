@@ -98,9 +98,9 @@ machine of the site itself may reach it, with certificates for a test:
     ```
 
 3. Add this part to your settings. In `~/my-site.yaml`, `publicEntry` is there already, so change
-   it instead of writing it twice. [Limits](../reference/limits.md#quotas) explains the quotas. Only
-   with `tightened_quotas` can you [limit or close the entry](alarms.md#close-or-limit-the-entry)
-   later without a release:
+   it instead of writing it twice. [Limits](../reference/limits.md#quotas) explains the quotas. You can
+   [close the entry](alarms.md#close-or-limit-the-entry) without a release. To limit it to smaller
+   quotas, set `tightened_quotas`:
 
     ```yaml
     operator:

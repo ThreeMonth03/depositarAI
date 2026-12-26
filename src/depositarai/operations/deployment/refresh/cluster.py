@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from depositarai import eligibility
 from depositarai.operations.deployment.certificate_check import WARN
 from depositarai.operations.deployment.refresh import status
 from depositarai.operations.deployment.refresh.record import (
@@ -96,6 +97,24 @@ def check(condition: object):
         raise ValueError("k3s_refresh_verification_failed")
 
 
+def withdrawal_list(spec: Mapping[str, Any]):
+    """Identify the list mounted for every search by this API."""
+    pod = spec["template"]["spec"]
+    [api] = pod["containers"]
+    [mount] = [
+        item for item in api["volumeMounts"] if item["name"] == "eligibility"
+    ]
+    check(
+        mount["mountPath"] == str(eligibility.CONTAINER_ROOT)
+        and mount.get("readOnly") is True
+        and not (mount.keys() & {"subPath", "subPathExpr"})
+    )
+    [volume] = [
+        item for item in pod["volumes"] if item["name"] == "eligibility"
+    ]
+    return volume["configMap"]["name"]
+
+
 def remaining(deadline: float, limit: float):
     seconds = min(deadline - time.monotonic(), limit)
     if seconds <= 0:
@@ -108,6 +127,28 @@ def version_fields(release: Mapping[str, Any]):
         "revision": release["revision"],
         "catalog_manifest_sha256": release["manifest"],
     }
+
+
+def guarded_patch(
+    meta: Mapping[str, Any], changes: list[dict[str, Any]], *, fence: bool
+):
+    """Test the exact object and invalidate queued patches even on a no-op."""
+    patch = [
+        {"op": "test", "path": "/metadata/" + field, "value": meta[field]}
+        for field in ("uid", "resourceVersion")
+    ]
+    patch.extend(changes)
+    if fence:
+        annotations = dict(meta.get("annotations", {}))
+        annotations["depositar.ai/catalog-switch"] = uuid4().hex
+        patch.append(
+            {
+                "op": "add",
+                "path": "/metadata/annotations",
+                "value": annotations,
+            }
+        )
+    return patch
 
 
 class Cluster:
@@ -283,26 +324,11 @@ class Cluster:
         timeout: float = 35,
     ):
         check(service["spec"]["selector"][SLOT] == old)
-        meta = service["metadata"]
-        patch = [
-            {"op": "test", "path": "/metadata/uid", "value": meta["uid"]},
-            {
-                "op": "test",
-                "path": "/metadata/resourceVersion",
-                "value": meta["resourceVersion"],
-            },
+        changes = [
             {"op": "test", "path": "/spec/selector/" + SLOT, "value": old},
             {"op": "replace", "path": "/spec/selector/" + SLOT, "value": new},
         ]
-        annotations = dict(meta.get("annotations", {}))
-        annotations["depositar.ai/catalog-switch"] = uuid4().hex
-        patch.append(
-            {
-                "op": "add",
-                "path": "/metadata/annotations",
-                "value": annotations,
-            }
-        )
+        patch = guarded_patch(service["metadata"], changes, fence=True)
         self.call(
             "patch",
             "service",

@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from uuid import uuid4
 
 from depositarai import private_io
 from depositarai.catalog.build.identity import RECIPE_VERSION
-from depositarai.catalog.index_name import catalog_index
+from depositarai.catalog.index_name import GENERATION, catalog_index
 from depositarai.operations import refresh_policy
 from depositarai.operations.catalog import (
     access,
@@ -38,8 +39,10 @@ from depositarai.operations.deployment.refresh.cluster import (
     APIStatusError,
     Cluster,
     check,
+    guarded_patch,
     inspect_kubeconfig,
     remaining,
+    withdrawal_list,
 )
 from depositarai.operations.deployment.refresh.record import (
     API,
@@ -254,10 +257,27 @@ def recover(
                 raise
         else:
             break
-    retain_candidate(cluster, state, save, seed_index, progress)
+    if "returning" in state:
+        undo_return(cluster, state, save, progress)
+    else:
+        retain_candidate(cluster, state, save, seed_index, progress)
 
 
-def scale_down_candidate(cluster: Cluster, slot: str):
+def undo_return(
+    cluster: Cluster,
+    state: dict[str, Any],
+    save: Callable[[], None],
+    progress: refresh_status.Progress,
+):
+    """Keep the previous catalog, including its original standby state."""
+    cluster.verify_route(state["active"], state["service_uid"])
+    if state["returning"] == 0:
+        check(idle_api(cluster, state, state["pending"]["slot"], progress))
+    del state["returning"], state["pending"]
+    save()
+
+
+def scale_down_candidate(cluster: Cluster, slot: str, *, fence: bool = False):
     deployment = name(slot)
     row = cluster.call(
         "get",
@@ -268,7 +288,7 @@ def scale_down_candidate(cluster: Cluster, slot: str):
         "json",
         timeout=5,
     )
-    if row is None or row["spec"]["replicas"] == 0:
+    if row is None or (row["spec"]["replicas"] == 0 and not fence):
         return
     set_api_replicas(cluster, slot, row, 0)
 
@@ -276,12 +296,7 @@ def scale_down_candidate(cluster: Cluster, slot: str):
 def set_api_replicas(
     cluster: Cluster, slot: str, row: Mapping[str, Any], replicas: int
 ):
-    patch = [
-        {
-            "op": "test",
-            "path": "/metadata/uid",
-            "value": row["metadata"]["uid"],
-        },
+    changes = [
         {
             "op": "test",
             "path": f"/spec/selector/matchLabels/{SLOT}",
@@ -289,6 +304,9 @@ def set_api_replicas(
         },
         {"op": "replace", "path": "/spec/replicas", "value": replicas},
     ]
+    patch = guarded_patch(
+        row["metadata"], changes, fence=replicas == row["spec"]["replicas"]
+    )
     cluster.call(
         "patch",
         "deployment",
@@ -331,7 +349,10 @@ def idle_api(
         active = state["active"]["slot"]
         service = cluster.service(state["service_uid"], timeout=5)
         check(slot != active and service["spec"]["selector"][SLOT] == active)
-        scale_down_candidate(cluster, slot)
+        if "returning" in state:
+            scale_down_candidate(cluster, slot, fence=True)
+        else:
+            scale_down_candidate(cluster, slot)
         if wait:
             wait_for_pod_drain(cluster, slot)
     except (
@@ -385,6 +406,8 @@ def retain_candidate(
         raise
     if retirable:
         state["previous"] = {**pending, "idle_retry": True}
+        # This slot is kept for retirement. It never passed promotion.
+        state["previous_unserved"] = True
     del state["pending"]
     # Save before scaling so interruption still leaves a retirement record.
     save()
@@ -540,6 +563,9 @@ def prepare_catalog(
         return {**result, "fetched_at": report["fetched_at"]}
     if result["status"] != "changed":
         return result
+    # A manual restart must not silently promote the rejected bundle either.
+    if report["bundle_id"] == state.get("rejected"):
+        return {"status": "paused", "reason": "catalog_rejected"}
     progress.stage = "scheduler_capacity"
     progress.capacity = capacity.capacity_counts(headroom)
     if headroom["reasons"]:
@@ -593,6 +619,7 @@ def build_candidate(
     remaining(cluster.deadline, 1)
     progress.stage = "stage_candidate"
     state.update(previous=None, pending=candidate)
+    state.pop("previous_unserved", None)
     save()
     work = root / candidate["slot"]
     work.mkdir(mode=0o700, exist_ok=False)
@@ -625,6 +652,7 @@ def promote(
 ):
     active, candidate = state["active"], state["pending"]
     cluster.deadline = deadline - ROLLBACK_RESERVE
+    before = state.copy()
     try:
         progress.stage = "switch_route"
         cluster.switch(service, active["slot"], candidate["slot"])
@@ -632,16 +660,24 @@ def promote(
         cluster.verify_route(candidate, state["service_uid"])
         progress.stage = "commit"
         state.update(active=state.pop("pending"), previous=active)
+        if "returning" in state:
+            del state["returning"]
+            state["rejected"] = active["bundle_id"]
+        else:
+            state.pop("rejected", None)
         try:
             save()
         except OSError:
             save()
     except BaseException:
-        # A failed directory sync can follow a successful journal rename.
-        # Keep the verified route. The journal either names it as active
-        # or still has both slots for explicit recovery.
+        # A directory sync can fail after a rename. For a regular refresh,
+        # keep the verified route. For a return, restore the original
+        # route and journal together, including the standby's replica count.
         if progress.stage == "commit":
-            raise
+            if "returning" not in before:
+                raise
+            state.clear()
+            state.update(before)
         failed_stage, progress.stage = progress.stage, "recover"
         cluster.deadline = deadline
         recover(
@@ -738,6 +774,13 @@ def check_refresh_tls(cluster: Cluster, cfg: Mapping[str, Any]):
     return client, report
 
 
+def verify_index(client: OpenSearchClient, release: Mapping[str, Any]):
+    status, _ = client.request(
+        "GET", f"/{catalog_index_name(release)}/_mapping"
+    )
+    check(status == 200)
+
+
 def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
     """Verify refresh TLS, the routed API and index mapping read-only."""
     progress.stage = "initialize"
@@ -753,8 +796,7 @@ def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
         cluster.verify_route(active, state["service_uid"])
         progress.stage = "verify_refresh_ca"
         index = catalog_index_name(active)
-        status, _ = client.request("GET", f"/{index}/_mapping")
-        check(status == 200)
+        verify_index(client, active)
         day = active.get("catalog_day")
         return {
             **report,
@@ -770,10 +812,76 @@ def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
         }
 
 
+def previous_target(
+    cluster: Cluster, cfg: Mapping[str, Any], state: dict[str, Any]
+):
+    previous = state["previous"]
+    slot = previous["slot"]
+    check(slot != state["active"]["slot"])
+    check(slot == "seed" or re.fullmatch(GENERATION, slot))
+    check(previous.get("generation") == (None if slot == "seed" else slot))
+    # A release may have changed the API since the last refresh.
+    check(previous["revision"] == state["active"]["revision"])
+    bundle = Baseline(Path(previous["bundle_path"]), previous["manifest"])
+    check(bundle.catalog.bundle_id == previous["bundle_id"])
+    client, _ = check_refresh_tls(cluster, cfg)
+    verify_index(client, previous)
+    row = cluster.get("deployment", name(slot))
+    spec = row["spec"]
+    check(spec["selector"]["matchLabels"][SLOT] == slot)
+    check(spec["replicas"] in (0, 1))
+    active = cluster.get("deployment", name(state["active"]["slot"]))
+    check(withdrawal_list(spec) == withdrawal_list(active["spec"]))
+    return row
+
+
+def use_previous(
+    cluster: Cluster,
+    cfg: Mapping[str, Any],
+    state: dict[str, Any],
+    save: Callable[[], None],
+    progress: refresh_status.Progress,
+):
+    progress.stage = "verify_active"
+    cluster.verify_route(state["active"], state["service_uid"])
+    if "rejected" in state:
+        return {"status": "already_restored"}
+    progress.stage = "verify_previous"
+    if not state.get("previous") or state.get("previous_unserved"):
+        return {"status": "failed", "reason": "no_previous_catalog"}
+    row = previous_target(cluster, cfg, state)
+    previous = state["previous"]
+    state.update(pending=previous, returning=row["spec"]["replicas"])
+    try:
+        save()
+    except BaseException:
+        # A directory fsync can fail after the pending file was replaced.
+        del state["pending"], state["returning"]
+        save()
+        raise
+    try:
+        if not state["returning"]:
+            cluster.deadline += MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN
+            set_api_replicas(cluster, previous["slot"], row, 1)
+            wait_for_api(cluster, previous)
+        else:
+            cluster.probe(cluster.target(previous)[1], previous, retry=False)
+        service = cluster.service(state["service_uid"])
+    except BaseException:
+        cluster.deadline = time.monotonic() + ROLLBACK_RESERVE
+        undo_return(cluster, state, save, progress)
+        raise
+    deadline = time.monotonic() + VERIFY_RESERVE
+    promote(cluster, cfg, state, save, service, deadline, progress)
+    return {"status": "restored"}
+
+
 def run(
     cfg: Mapping[str, Any],
     *,
     rollback: bool = False,
+    restore: bool = False,
+    scheduled: bool = True,
     progress: refresh_status.Progress | None = None,
 ):
     progress = refresh_status.Progress() if progress is None else progress
@@ -782,8 +890,9 @@ def run(
     root = Path(cfg["root"])
     started = time.monotonic()
     now = datetime.now(timezone.utc)
-    schedule = None if rollback else window(now)
-    if not rollback and schedule is None:
+    manual = rollback or restore
+    schedule = None if manual else window(now)
+    if not manual and schedule is None:
         return {"status": "skipped", "reason": "outside_start_window"}
     prepare_seconds = (
         (schedule.prepare_end - now).total_seconds()
@@ -799,8 +908,8 @@ def run(
             )
 
         cluster = Cluster(cfg, started + prepare_seconds)
-        state = _read_state(cluster, cfg, fd, rollback=rollback)
-        if schedule is None:
+        state = _read_state(cluster, cfg, fd, rollback=manual)
+        if rollback:
             progress.stage = "recover"
             warm_rollback_target(cluster, state)
             recover(
@@ -808,13 +917,40 @@ def run(
             )
             return {"status": "rolled_back"}
         require_clear_journal(state)
+        if restore:
+            return use_previous(cluster, cfg, state, save, progress)
+        if "rejected" in state and scheduled:
+            return {"status": "paused", "reason": "catalog_rejected"}
+        if schedule is None:
+            raise ValueError("k3s_refresh_verification_failed")
         if state.get("day") == now.date().isoformat():
             return {"status": "skipped", "reason": "already_started"}
         check(window(datetime.now(timezone.utc)) == schedule)
         deadline = started + (schedule.promote_end - now).total_seconds()
-        return refresh_once(
+        result = refresh_once(
             cluster, cfg, state, save, schedule, deadline, progress
         )
+
+        if result["status"] == "unchanged" and "rejected" in state:
+            del state["rejected"]
+            save()
+        return result
+
+
+def report_return(result: Mapping[str, Any], config: Path):
+    messages = {
+        "restored": "Catalog restored. Check the source before restarting.",
+        "already_restored": "Already restored. Check the source first.",
+        "no_previous_catalog": (
+            "No previous catalog. See recovery.md#leave-a-wrong-catalog."
+        ),
+        "product_operation_busy": "The refresh is busy. Try again later.",
+    }
+    code = result.get("reason", result["status"])
+    fallback = "Check refresh.json. With pending, run k3s-refresh --rollback."
+    print(messages.get(code, fallback), file=sys.stderr)
+    if result["status"] in {"restored", "already_restored"}:
+        refresh_export.replace_outdated(config)
 
 
 def _failed(error: Exception, stage: str):
@@ -839,6 +975,7 @@ def main(argv: Sequence[str] | None = None):
     parser.add_argument("config", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rollback", action="store_true")
+    mode.add_argument("--use-previous", action="store_true")
     mode.add_argument("--preflight", action="store_true")
     # Remove after 2027-03-31: older nightly units use --scheduled.
     mode.add_argument(
@@ -853,7 +990,13 @@ def main(argv: Sequence[str] | None = None):
         if args.preflight:
             result = run_preflight(config, progress)
         else:
-            result = run(config, rollback=args.rollback, progress=progress)
+            result = run(
+                config,
+                rollback=args.rollback,
+                restore=args.use_previous,
+                scheduled=args.record_scheduled_result,
+                progress=progress,
+            )
     except (
         certificate_check.CertificateRefusalError,
         capacity.SchedulerCapacityError,
@@ -862,7 +1005,7 @@ def main(argv: Sequence[str] | None = None):
         exit_code = 1
     except BlockingIOError:
         result = refresh_policy.skipped()
-        exit_code = int(args.preflight)
+        exit_code = int(args.preflight or args.use_previous)
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
         result = _failed(error, progress.stage)
@@ -879,5 +1022,8 @@ def main(argv: Sequence[str] | None = None):
     if args.record_scheduled_result:
         result = refresh_status.record(result)
     print(json.dumps(result), flush=True)
-    refresh_export.write(args.config, result)
+    if args.use_previous:
+        report_return(result, args.config)
+    else:
+        refresh_export.write(args.config, result)
     return exit_code or int(result["status"] in {"failed", "paused"})

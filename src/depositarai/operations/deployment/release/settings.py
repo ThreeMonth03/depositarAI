@@ -250,10 +250,32 @@ def require_listener(values: Mapping[str, Any]):
             raise ReleaseError(f"{name}: expected {form}") from None
 
 
+def entry_mode(namespace: str, name: str):
+    """Read the mutable switch without changing a closure during release."""
+    error = "inputs.entryMode needs a mutable ConfigMap with the entry switch"
+    _require(name, error)
+    raw = get(namespace, "configmap", name, output="json")
+    _require(raw, error)
+    switch = strict_json(raw)
+    _require(not switch.get("immutable"), error)
+    data = switch.get("data") or {}
+    modes = [data[key] for key in ("open", "previous") if key in data]
+    _require(len(modes) == 1 and modes[0] in ("normal", "tightened"), error)
+    return switch
+
+
 def render(namespace: str, values: Mapping[str, Any]):
     """Return the files of each object for the site with these values."""
     require_listener(values)
     inputs, office = values["inputs"], values["entry"]["proxy"]
+    switch = entry_mode(namespace, inputs.get("entryMode", ""))
+    if not values["entryPolicy"].get("tightened_quotas"):
+        _require(
+            switch["data"].get("open") != "tightened"
+            and switch["data"].get("previous") != "tightened",
+            "Set entryPolicy.tightened_quotas first.",
+        )
+        print("WARNING: To limit the entry, set entryPolicy.tightened_quotas.")
     country = values.get("countryCollector", {})
     collector = None
     if country.get("release"):
@@ -375,6 +397,8 @@ def main(*arguments: str):
     elif inputs.get("entryTLS") and not inputs.get("gatewaySettings"):
         files = render_inner(namespace, inputs["entryTLS"])
     else:
+        if inputs.get("entrySettings") and not values.get("onlyIndex"):
+            print("WARNING: Check the entry switch in your own entrySettings.")
         chosen.write_text("{}")
         return
     installed = installed_inputs(folder) | inputs

@@ -163,28 +163,30 @@ Often you don't need to go back:
 - A new version of the code made the mistake: release a corrected one, and wait for the next
   refresh.
 
-If the site can't stay like this, the slot of the day before still exists until the next refresh. No
-command goes back to it, so this is work by hand:
+If you need the previous catalog now, do [the steps before a repair](#before-you-repair-something).
+Let go of the lock and use [the settings of the refresh](nightly-refresh.md#check-it-without-running-it):
 
-1. Do [the steps before a repair](#before-you-repair-something). Look at the old slot with
-   `sudo jq .previous "$REFRESH_ROOT/refresh.json"`. **Stop if** its bundle, its index, its claim,
-   its read-only user or its API is gone. Then only [Start from
-   nothing](#rebuild-from-empty-storage) is left.
-2. A release since the last refresh has stopped the API of the old slot, even if the release went
-    back. Start this API again. Set `OLD_API` to `conversation-api-` and the name of the slot, or
-    only to `conversation-api` if the slot is `seed`:
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
+```
 
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" scale --replicas=1 "deployment/$OLD_API"
-    kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/$OLD_API"
-    ```
+The command checks the old catalog, its index and its search API. Both APIs must use the same
+withdrawal list. It starts the API if needed. A dataset waiting for a later refresh stays hidden.
+With `restored` or `already_restored`, [finish the repair](#when-you-are-done). The next release
+reads the slot from the record and updates Helm.
 
-3. Write the old slot into the selector of the Service `conversation-api`, the record of the
-   refresh, and `refresh.slot` in the Helm values. All three must name the same one, or the
-   next release refuses.
-4. [Finish the repair](#when-you-are-done).
-5. If you had to start the API again, it still has the images from before the release.
-   [Release](release.md#the-steps) the version that runs once more.
+**If it fails,** keep the maintenance page on. If the record still has `pending`, [finish the
+interrupted refresh](#finish-an-interrupted-refresh). If the old slot is gone or runs another
+version, [build the catalog again](#the-index-is-gone-or-damaged).
+
+**The next night pauses** with `catalog_rejected`. When you have checked the correction, turn off
+the timer as above and run this by hand between 19:30 and 19:32 UTC:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG"
+```
+
+The same catalog stops the refresh again. With `refreshed` or `unchanged`, turn the timer back on.
 
 ## Full storage
 

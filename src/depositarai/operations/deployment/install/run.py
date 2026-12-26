@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -33,7 +34,7 @@ from depositarai.operations.deployment.refresh.record import (
     SLOT,
     STATE,
 )
-from depositarai.operations.deployment.release import settings, units
+from depositarai.operations.deployment.release import settings
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _require,
@@ -82,10 +83,11 @@ def install(file: Path):
     _require(folder, "storage.folder must name a folder of this machine")
     folder = Path(folder)
     own = agents.read(values["agents"]["folder"])
-    if refresh["enabled"]:
+    enabled = refresh["enabled"]
+    if enabled:
         reader.limits(refresh)
-        nightly.require_prepared(folder)
-    with private_io.locked_directory(folder) as lock:
+    timers = nightly.reserve_timers(folder) if enabled else nullcontext()
+    with timers, private_io.locked_directory(folder) as lock:
         revision = require_clean_revision(inputs.ROOT)
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
@@ -125,12 +127,11 @@ def install(file: Path):
             lock,
             str(folder) if has_refresh_journal else "",
         )
-        if refresh["enabled"]:
-            first = {**record, "revision": revision}
-            embedding, files = _builders(manifest)[1], refresh["files"]
-            nightly.turn_on(folder, NAMESPACE, first, embedding, files)
-        elif nightly.holder() == folder:
-            units.switch_timers("disable")
+        first = {**record, "revision": revision}
+        embedding = _builders(manifest)[1] if enabled else None
+        nightly.configure(
+            folder, NAMESPACE, first, embedding, refresh["files"]
+        )
     print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
 

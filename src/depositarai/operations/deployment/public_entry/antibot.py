@@ -89,10 +89,10 @@ def render_challenge_assets(
     public_origin: str,
     proxy_sources: Sequence[str],
     *,
+    mode_enabled: bool,
     audit_peer: str | None = None,
     abuse_allowlist: Sequence[str] = (),
     observability_access: bool = False,
-    mode_enabled: bool = False,
     mtls_gateway: str | None = None,
     dns_resolver: str | None = None,
 ):

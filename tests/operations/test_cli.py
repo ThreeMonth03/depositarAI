@@ -166,6 +166,36 @@ class CLIStartupTests(unittest.TestCase):
                 cli.main(["k3s-refresh", str(settings), "--preflight"])
                 self.assertEqual(expected, seen[-1])
 
+    def test_a_dataset_name_cannot_supply_the_site_settings(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        settings = root / "settings.json"
+        settings.write_text("{}")
+        name = root / "dataset"
+        name.write_text(
+            json.dumps(
+                {
+                    "environment": {
+                        "SITE_NAMESPACE": "other",
+                        "DEPOSITAR_SITE": "",
+                    }
+                }
+            )
+        )
+        with (
+            patch.dict(os.environ, SITE_NAMESPACE="library"),
+            patch.object(cli, "import_module", return_value=Mock()),
+        ):
+            cli.main(
+                [
+                    "withdrawals",
+                    str(settings),
+                    "add",
+                    "--dataset-name",
+                    str(name),
+                ]
+            )
+            self.assertEqual("library", os.environ["SITE_NAMESPACE"])
+
     def test_the_launcher_takes_only_the_site_from_the_settings(self):
         """The first program of the check says what the command gave it."""
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

@@ -103,11 +103,11 @@ def _properties(name: str, data: bytes):
     return {field: unit.get(section, field, fallback="") for field in fields}
 
 
-def installed_refresh():
+def installed_refresh(service: str = SERVICE):
     """Return the Python and the settings file of the installed service."""
-    path = user_unit_directory() / SERVICE
-    _require(path.is_file(), f"{SERVICE} is not installed")
-    unit = _properties(SERVICE, read_bounded(path, MAX_BYTES))
+    path = user_unit_directory() / service
+    _require(path.is_file(), f"{service} is not installed")
+    unit = _properties(service, read_bounded(path, MAX_BYTES))
     command = unit["ExecStart"].replace("%%", "%").replace("$$", "$")
     python, *_, config, _ = shlex.split(command)
     return Path(python), Path(config)

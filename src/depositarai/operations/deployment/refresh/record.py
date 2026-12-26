@@ -17,6 +17,7 @@ NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai-shadow")
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
 STATE = "refresh.json"
+SETTINGS = "refresh-settings.json"
 MAX_BYTES = 32768
 # The timer in deploy/systemd starts the refresh at this time, in UTC. The
 # code counts all other times of the refresh from it, and the tests compare it
