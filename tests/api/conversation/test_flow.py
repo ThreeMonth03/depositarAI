@@ -60,6 +60,7 @@ from tests.support.dataset_fixtures import (
     IDS,
     ConversationFixture,
     ConversationHTTPFixture,
+    browse_bundle,
     report,
 )
 
@@ -93,6 +94,27 @@ def test_bad_edges_fail_before_a_turn(name, change, error):
     next(row for row in plan if row["id"] == name).update(change)
     with pytest.raises(ValueError, match=f"row .*{error}"):
         prepare(plan)
+
+
+def test_without_count_the_original_planner_browses_by_format(monkeypatch):
+    plan = [row for row in rows() if row["id"] != "count"]
+    next(row for row in plan if row["id"] == "plan")["next"]["planned"] = (
+        "apply"
+    )
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend)
+    engine.extensions = replace(engine.extensions, steps=prepare(plan))
+    monkeypatch.setattr(
+        "depositarai.api.conversation.execute.periods.sealed_bundle",
+        lambda _: browse_bundle(),
+    )
+    backend.plan = {"kind": "new_search"}
+    request = TurnRequest(query="How many datasets have a CSV file?")
+    reply = asyncio.run(engine.turn(request, "test"))
+    assert reply.state.browse and reply.search
+    payload = backend.calls[1][1]
+    assert "count" not in str(payload["reply_schema"])
+    assert not payload.get("counts")
 
 
 def test_every_step_must_be_reachable():
@@ -387,6 +409,8 @@ async def _substitute(name, turn, value):
         return "search", value
     if name == "plan":
         return "planned", Planned(value, Reply("new_search", "氣候"))
+    if name == "count":
+        return "search", value
     if name in {"apply", "edit"}:
         plan = executed_plan(
             request.state, SearchState(topic="氣候"), "new_search"

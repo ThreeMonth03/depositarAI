@@ -377,6 +377,7 @@ class PublicTurnResult(PublicModel):
         "ok", "rejected", "clarification_required", "unavailable", "degraded"
     ]
     message: PublicNotice
+    catalog_count: Literal[True] | MISSING = MISSING
     state: PublicState
     changes: PublicConditionChanges | MISSING = MISSING
     search: PublicSearch | None

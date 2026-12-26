@@ -29,12 +29,17 @@ message:
     next:
       refused: end
       about_a_dataset: answer
-      planned: apply
+      planned: count
       no_plan: plain
   - id: answer
     class: depositarai.api.conversation.planning.AnswerAboutDataset
     next:
       answered: end
+  - id: count
+    class: depositarai.api.conversation.planning.CountCatalog
+    next:
+      answered: end
+      search: apply
   - id: apply
     class: depositarai.api.conversation.actions.ApplyPlan
     next:

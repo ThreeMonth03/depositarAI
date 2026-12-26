@@ -191,11 +191,16 @@ Look at `status` first:
 
 | `status` | Meaning | What to do |
 | --- | --- | --- |
-| `ok` | The search ran, or a question about a dataset was answered. | Show `search.cards`. An answer about one dataset has no `search`, but `message`, and below it `quotes`, `catalog_sources` or both. A number such as `[1]` in the message means an entry of `catalog_sources`. |
+| `ok` | The search ran, or the site answered a question about the catalog or a dataset. | Show `search.cards`. An answer about one dataset has no `search`, but `message`, and below it `quotes`, `catalog_sources` or both. A number such as `[1]` in the message means an entry of `catalog_sources`. |
 | `clarification_required` | The message doesn't say what data is meant. | Show `message`. The next message goes on from the same `state`. |
 | `rejected` | This is no search for data, or the files of a dataset don't have the answer. `reason` says why. | Show `message`. With the reason `distress`, somebody may want to die or to hurt themselves, so show where to get help. |
 | `degraded` | Only a [plain search](limits.md#when-many-people-search) ran. | Show the cards, and say that the conditions weren't used. |
 | `unavailable` | The search couldn't finish. The HTTP status is 503. | Keep the old `state`, and offer to try again. |
+
+For `catalog_count`, show `message` alone and keep the state. There is no search
+or summary. The count covers the whole selection before pagination. A topic
+matches literally in the title or description. A full queue can give a plain
+search instead.
 
 If `reason` is `earlier_search`, the question was about a dataset of an earlier search, and
 nothing was searched. Show `message`, and keep the current list. `plan.earlier_search` says
@@ -231,6 +236,10 @@ it, send the usual edit of this group. The list is empty if no condition helps.
 - `temporal_coverage` is the period of the data, not the date of the last change. Its
   `status` is `complete`, `partial`, `absent` or `invalid`, and `source` says whether the
   period comes from the catalog (`metadata`) or from the `title`.
+- `presentation.filename_years` can show requested years in file names outside
+  the stated period. These years are unconfirmed. Without a stated period the
+  card can list other file years too.
+- `snippet_truncated: true` marks an excerpt cut by the server.
 - `licence` is `{"id": "cc-by"}` for a licence that [choices.py] names, `{"text": "…"}` with
   the words of the publisher for another one, and `null` if the catalog has none.
 - `time_relation` describes a confirmed overlap when the dates allow it.
@@ -280,7 +289,7 @@ An error looks like this:
 | --- | --- | --- |
 | 400, 408, 411, 413, 415, 422 | `invalid_request` and others | Correct the request. Trying again doesn't help. |
 | 401 | `unauthorized` | Check the service key. |
-| 429 | `busy` | The search hasn't started. Wait as many seconds as `Retry-After` says, and try again a few times at most. |
+| 429 | `busy` | No search ran. With `X-Depositar-Turn-Charged: 1` the subject check already started. Wait as many seconds as `Retry-After` says, and try again a few times at most. |
 | 503 | `unavailable` | A part of the site is missing. Try again later. |
 | 500, or no reply | `internal_error` | Note the `request_id`, and look for it in the [logs](logs.md#follow-one-request). |
 

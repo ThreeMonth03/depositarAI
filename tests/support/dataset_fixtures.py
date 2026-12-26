@@ -385,7 +385,6 @@ class ConversationFixture:
         reply = getattr(self, name)
         return copy.deepcopy(reply(payload) if callable(reply) else reply)
 
-
     def _retrieve(self, payload: Mapping[str, Any], settings: Settings):
         if isinstance(self.retrieval, Exception):
             raise self.retrieval

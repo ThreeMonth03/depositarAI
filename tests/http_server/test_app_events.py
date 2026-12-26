@@ -253,7 +253,7 @@ class AppEventTests(unittest.TestCase):
             self.assertFalse(event.fields(False)["has_search"])
 
     def test_answers_without_a_search_keep_their_own_scope_outcome(self):
-        for reason in ("catalog_metadata", "agent_answer"):
+        for reason in ("catalog_metadata", "agent_answer", "catalog_count"):
             event = TurnEvent(
                 REQUEST_ID, SESSION_ID, QUESTION, status="ok", reason=reason
             )

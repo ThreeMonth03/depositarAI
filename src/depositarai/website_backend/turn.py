@@ -45,6 +45,7 @@ class WebsiteResponse(Response):
     """Carry a JSON object that the website can enrich before rendering."""
 
     data: dict[str, Any]
+    charged = False
 
     def __init__(
         self,
@@ -273,16 +274,7 @@ async def send_turn_and_update_session(
             _settle(session, result, turn)
             if not (_is_catalog_turn(result) or result.log_without_question):
                 _link_overview(session, snapshot)
-            projected = result.model_dump(exclude=TRACE_ONLY)
-            if isinstance(result.plan, CatalogTurnPlan) and (
-                number := result.plan.earlier_search
-            ):
-                saved = session.earlier_searches()[number - 1]
-                projected["earlier_search_version"] = saved.version
-            if not result.notice_details and (
-                details := notice_details(result)
-            ):
-                projected["notice_details"] = details
+            projected = _project_result(session, result)
             response = WebsiteResponse(
                 {
                     "version": session.version,
@@ -294,10 +286,26 @@ async def send_turn_and_update_session(
     except UpstreamError as error:
         session.upstream_busy = error.status == 429
         response = _upstream_problem(error, problem)
+        response.charged = error.charged
     finally:
         trace.finish(session, snapshot, result, started)
     response.data["trace"] = trace.status(session)
     return response, result
+
+
+def _project_result(session: Session, result: TurnResponse):
+    """Keep private plans in the trace and expose the kind of text reply."""
+    projected = result.model_dump(exclude=TRACE_ONLY)
+    if result.reason == "catalog_count" and result.status == "ok":
+        projected["catalog_count"] = True
+    if isinstance(result.plan, CatalogTurnPlan) and (
+        number := result.plan.earlier_search
+    ):
+        saved = session.earlier_searches()[number - 1]
+        projected["earlier_search_version"] = saved.version
+    if not result.notice_details and (details := notice_details(result)):
+        projected["notice_details"] = details
+    return projected
 
 
 def _link_overview(session: Session, snapshot: Mapping[str, Any] | None):

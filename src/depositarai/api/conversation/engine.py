@@ -99,7 +99,12 @@ class ConversationEngine:
             )
             reply = await self._run_with_deadline(turn)
         # Nothing of a search belongs to the answer of an agent.
-        if turn.crowded or reply.status == "degraded" or reply.answer:
+        if (
+            turn.crowded
+            or reply.status == "degraded"
+            or reply.answer
+            or reply.reason == "catalog_count"
+        ):
             return reply
         return await finish_reply(turn, reply)
 

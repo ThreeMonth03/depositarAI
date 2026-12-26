@@ -220,6 +220,12 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.calls, [])
         self.assertEqual(engine.plain_keys, set())
 
+    async def test_full_line_never_counts_a_page_of_results(self):
+        request, reply = await self.plain("How many datasets have CSV files?")
+        self.assert_plain(reply, request)
+        self.assertEqual(reply.status, "degraded")
+        self.assertNotEqual(reply.reason, "catalog_count")
+
     async def test_a_long_message_is_searched_with_its_first_64_words(self):
         words = [f"w{number}" for number in range(87)]
         request, result = await self.plain(", ".join(words))

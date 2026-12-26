@@ -202,6 +202,7 @@ export type Value3 = string;
 export type Date1 = string;
 export type Text7 = string;
 export type Text8 = string;
+export type CatalogCount = true;
 export type Place1 = string;
 export type Rank = number;
 export type DatasetId = string;
@@ -657,6 +658,7 @@ export interface PublicInteraction {
 export interface PublicTurnResult {
   status: Status3;
   message: Message;
+  catalog_count?: CatalogCount;
   state: PublicState;
   changes?: PublicConditionChanges;
   search: PublicSearch | null;

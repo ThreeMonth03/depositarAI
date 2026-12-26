@@ -177,9 +177,40 @@ test("places answer feedback after the results when there is no overview", async
   ).toHaveAttribute("aria-label", "這次結果有幫助嗎？");
 });
 
-test("a missing dataset link uses the result's version and no question", async ({
+test("a count under manual summaries is announced once as text", async ({
   page,
 }) => {
+  const text = "Entire catalog · Confirmed datasets: 5. Unconfirmed: 0.";
+  const count = {
+    ...results(),
+    catalog_count: true as const,
+    state: { topic: "", time: null, formats: null },
+    message: { text },
+    search: null,
+  };
+  const requests: string[] = [];
+  await fixture(page, (route) => reply(route, count));
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "X-Search-Summary": "manual" },
+    });
+  });
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/overview")) requests.push(request.url());
+  });
+  await page.goto("/?lang=en");
+  await search(page, "How many datasets?");
+  await expect(page.locator(".message-text").last()).toHaveText(text);
+  await expect(page.locator(".turn-announcement")).toHaveText(text);
+  await expect(
+    page.locator(".overview, .results, .answer-feedback"),
+  ).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test("a missing dataset draft includes the version alone", async ({ page }) => {
   const data_version = "data-" + "b".repeat(24);
   await fixture(page, (route) =>
     reply(route, results({ cards: [], relevant_count: 0, data_version })),

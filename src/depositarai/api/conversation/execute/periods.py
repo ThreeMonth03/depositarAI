@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from calendar import monthrange
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -16,6 +17,7 @@ from depositarai.api.conversation.dates.calendar_eras import (
 )
 from depositarai.api.conversation.dates.civil_dates import stated_civil_periods
 from depositarai.api.conversation.dates.time import month_shift
+from depositarai.api.conversation.turn.apply import as_browse
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -29,6 +31,7 @@ from depositarai.api.retrieval.index import (
     condition_parts,
     inspect_target,
 )
+from depositarai.api.retrieval.metadata import card_coverage
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.retrieval.schemas import (
@@ -44,8 +47,13 @@ from depositarai.api.shared.catalog import (
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.errors import BundleError, ProtocolError
-from depositarai.conditions.predicates import combine, date_bounds
+from depositarai.conditions.predicates import (
+    combine,
+    date_bounds,
+    validate_conditions,
+)
 from depositarai.eligibility import EligibilityError
 
 _Period = tuple[Interval, str, str]
@@ -419,6 +427,112 @@ def _browse_filters(settings: Settings, state: SearchState):
     return _BrowseFilters(parsed, applied, conditions, area_ids)
 
 
+def _browse_candidates(settings: Settings, state: SearchState):
+    """Prepare one selection before pagination, including unknowns."""
+    bundle = sealed_bundle(settings)
+    filters = _browse_filters(settings, state)
+    if filters is None:
+        return None
+    excluded = withdrawals(settings).ids
+    inspect_target(bundle, filters.conditions, filters.area_ids, excluded)
+    return bundle, filters, excluded, _candidates(bundle, filters, excluded)
+
+
+_PUBLISHER = next(choice for choice in CHOICES if choice.name == "publisher")
+_LIMIT = 10
+
+
+def literal_text(text: str):
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
+def _publishers(rows: list[Mapping[str, Any]], lang: int):
+    counts: Counter[str] = Counter()
+    missing = 0
+    for row in rows:
+        labels = set(_PUBLISHER.values(row))
+        counts.update(labels)
+        missing += not labels
+    if not counts:
+        return (
+            f"沒有可比較的發布者。未標示發布者 {missing} 筆。",
+            f"No publisher labels to compare. Missing publisher: {missing}.",
+        )[lang]
+    largest = max(counts.values())
+    leaders = sorted(k for k, n in counts.items() if n == largest)
+    names = ("、", ", ")[lang].join(leaders[:_LIMIT])
+    if len(leaders) > _LIMIT:
+        names += ("（僅列前 10 個）", " (first 10 only)")[lang]
+    return (
+        f"已知發布者中，最多的是 {names}，各 {largest} 筆。"
+        f"未標示發布者 {missing} 筆。",
+        f"Most by listed publisher name: {names} ({largest} each). "
+        f"Missing publisher: {missing}.",
+    )[lang]
+
+
+def _years(rows: list[Mapping[str, Any]], lang: int):
+    spans = []
+    for row in rows:
+        period = card_coverage(row)
+        if period["status"] == "complete":
+            spans.append((int(period["start"][:4]), int(period["end"][:4])))
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1] + 1:
+            first, last = merged.pop()
+            merged.append((first, max(end, last)))
+        else:
+            merged.append((start, end))
+    years = ", ".join(
+        str(a) if a == b else f"{a}–{b}" for a, b in merged[:_LIMIT]
+    )
+    if len(merged) > _LIMIT:
+        years += ("（僅列前 10 段）", " (first 10 ranges only)")[lang]
+    missing = len(rows) - len(spans)
+    return (
+        f"資料集目錄或標題標示的涵蓋年份：{years or '無'}。"
+        f"期間不完整或不明 {missing} 筆。",
+        f"Coverage years from catalog or title: {years or 'none'}. "
+        f"Incomplete or unknown periods: {missing}.",
+    )[lang]
+
+
+def count_catalog(
+    settings: Settings,
+    state: SearchState,
+    kind: str,
+    lang: int,
+):
+    selection = _browse_candidates(settings, as_browse(state))
+    if selection is None or selection[1].missing:
+        raise EligibilityError("count conditions unavailable")
+    bundle, _, excluded, candidates = selection
+    topic = literal_text(state.topic)
+    rows = []
+    unknown = 0
+    for match, doc in candidates:
+        if topic and not any(
+            topic in literal_text(doc[key]) for key in ("title", "notes")
+        ):
+            continue
+        if match:
+            rows.append(bundle.condition_metadata[doc["dataset_id"]])
+        else:
+            unknown += 1
+    answer = (
+        f"確認符合 {len(rows)} 筆資料集，另有 {unknown} 筆未確認。",
+        f"Confirmed datasets: {len(rows)}. Unconfirmed: {unknown}.",
+    )[lang]
+    if kind == "top_publisher":
+        answer += " " + _publishers(rows, lang)
+    elif kind == "years":
+        answer += " " + _years(rows, lang)
+    if withdrawals(settings).ids != excluded:
+        raise EligibilityError("withdrawals changed during count")
+    return answer
+
+
 def browse_search(
     settings: Settings,
     request: TurnRequest | ConditionEditRequest,
@@ -427,13 +541,10 @@ def browse_search(
     context: dict[str, str] | None,
 ):
     """Select matches first, then unconfirmed rows, newest in each group."""
-    bundle = sealed_bundle(settings)
-    filters = _browse_filters(settings, state)
-    if filters is None:
+    selection = _browse_candidates(settings, state)
+    if selection is None:
         return None
-    conditions, area_ids = filters.conditions, filters.area_ids
-    excluded = withdrawals(settings).ids
-    inspect_target(bundle, conditions, area_ids, excluded)
+    bundle, filters, _, candidates = selection
 
     def priority(item: tuple[bool, Mapping[str, Any]]):
         matched, row = item
@@ -442,7 +553,7 @@ def browse_search(
 
     newest = nlargest(
         request.top_k,
-        _candidates(bundle, filters, excluded),
+        candidates,
         key=priority,
     )
     identifiers = [row["dataset_id"] for _, row in newest]
@@ -491,6 +602,8 @@ def _selected_search(
     documents = bundle.by_id
     cards = []
     wanted = set(conditions.get("formats", {}).get("include", ()))
+    time = conditions.get("time")
+    interval = validate_conditions({"time": time})["time"] if time else None
     counts = dict.fromkeys(("match", "unknown", "outside", "not_checked"), 0)
     for key in identifiers:
         row = metadata[key]
@@ -505,6 +618,7 @@ def _selected_search(
             len(cards) + 1,
             display=bundle.display.get(key),
             wanted_formats=wanted,
+            interval=interval,
         )
         if citation := card_citation(
             settings, key, bundle.display.get(key, {})

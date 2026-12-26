@@ -114,6 +114,7 @@ function announcementFor(
   if (result?.status === "clarification_required")
     return m.turnConditionsUnapplied(renderNotice(result.message, m.notices));
   if (inDistress(result)) return helpText(m);
+  if (result?.catalog_count) return renderNotice(result.message, m.notices);
   return result?.quotes ? m.turnQuotes(result.quotes.length) : m.turnNewReply;
 }
 
@@ -368,6 +369,7 @@ export function Transcript({
   function resultsFor(source: SearchMessage) {
     const view = results.get(source.id);
     if (view?.current) return currentResults(source, view);
+    if (source.result?.catalog_count) return null;
     if (!view && !source.savedSearch) return <AnswerFeedback />;
     const available = goesBack(source);
     if (!available && view?.replaced) return <AnswerFeedback />;

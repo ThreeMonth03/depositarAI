@@ -15,6 +15,7 @@ from depositarai.conditions.predicates import date_bounds
 from .file_polarity import may_refuse
 from .mentions import Mention, numbered, words_beside
 
+COUNT_KINDS = ("count", "top_publisher", "years")
 SEARCH_KINDS = ("new_search", "refine")
 KINDS = ("clarify", *SEARCH_KINDS, "record_question", "unsafe")
 # What a message may become that only the second opinion lets through.

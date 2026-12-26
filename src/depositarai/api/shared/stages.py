@@ -40,6 +40,7 @@ MAX_OVERVIEW_RESPONSE_BYTES = 16 * 1024
 
 
 class Action(StrEnum):
+    COUNT = "catalog_count"
     NEW_SEARCH = "new_search"
     CONTINUE = "refine"
     ASK_SHOWN_RECORD = "ask_about_identified_record"

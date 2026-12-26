@@ -222,8 +222,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 36,
-                "52e6183e97a2a2b2afb5888dfa65df55"
-                "f09eda785939348526238235382adea3",
+                "1c51a481b977ffc7d1710b239c26dfde"
+                "94da4b2554833f11f2f2fbe61f02cf7e",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "

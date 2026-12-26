@@ -86,6 +86,7 @@ Reason = Literal[
     "missing_topic",
     "file_contents_unavailable",
     "plan_unavailable",
+    "catalog_count",
     "catalog_metadata",
     "catalog_reference",
     "earlier_search",
@@ -93,6 +94,7 @@ Reason = Literal[
 ]
 # The search in force stays as it is.
 WITHOUT_SEARCH: set[Reason] = {
+    "catalog_count",
     "catalog_metadata",
     "catalog_reference",
     "earlier_search",
@@ -212,6 +214,8 @@ class TurnResponse(StrictModel):
         ):
             if self.search or self.followup_notice or self.notices:
                 raise ValueError("catalog replies do not run search")
+            if self.reason == "catalog_count" and self.plan is not None:
+                raise ValueError("catalog counts do not commit a plan")
             if self.reason in {"catalog_metadata", "earlier_search"} and (
                 self.status != "ok"
             ):

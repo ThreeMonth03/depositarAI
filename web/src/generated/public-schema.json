@@ -3019,6 +3019,11 @@
           ],
           "title": "Message"
         },
+        "catalog_count": {
+          "const": true,
+          "title": "Catalog Count",
+          "type": "boolean"
+        },
         "state": {
           "$ref": "#/$defs/PublicState"
         },

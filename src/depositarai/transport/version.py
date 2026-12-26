@@ -73,7 +73,8 @@ CHANGES = (
     "Cards can flag truncated descriptions and show requested filename years "
     "outside the stated period. "
     "A busy reply can mark a charged subject check. "
-    "The website can offer a summary only on request.",
+    "The website can offer a summary only on request. "
+    "Catalog counts answer without committing a plan or a search.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

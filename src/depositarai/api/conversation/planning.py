@@ -15,16 +15,20 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
+from depositarai.catalog.policy import catalog_label
 
 from . import catalog_answers, cues
 from .context import TurnContext
+from .execute.periods import count_catalog, literal_text
 from .execute.shown_record import (
     ANSWER_TIMEOUT_S,
     answer_record_question,
     earlier_search_notice,
 )
 from .flow import Piece
-from .message import Judged, rejected
+from .message import Judged, Read, rejected
+from .translation import needs_translation
+from .turn.apply import apply_roles
 from .turn.ask import (
     PlannerRequest,
     Reading,
@@ -40,6 +44,8 @@ from .turn.mentions import (
     says_more,
 )
 from .turn.roles import (
+    COUNT_KINDS,
+    KINDS,
     SEARCH_KINDS,
     plain_roles,
 )
@@ -55,6 +61,7 @@ MIN_RETRY_S = 5
 # Kept back for a plain search.
 PLAIN_RESERVE_S = 10
 _ACTIONS = {
+    **dict.fromkeys(COUNT_KINDS, Action.COUNT),
     "clarify": Action.CLARIFY,
     "new_search": Action.NEW_SEARCH,
     "refine": Action.CONTINUE,
@@ -173,6 +180,11 @@ class PlanSearch(Piece):
                 reason="file_contents_unavailable",
                 followup_notice=MESSAGES["file_contents_unavailable"],
             )
+        if value.allowed_kinds == KINDS and turn.extensions:
+            steps = turn.extensions.steps
+            target = steps[turn.step].targets["planned"]
+            if isinstance(steps[target].piece, CountCatalog):
+                value = value._replace(allowed_kinds=(*KINDS, *COUNT_KINDS))
         records = await asyncio.to_thread(
             catalog_answers.shown_records, turn.settings, request
         )
@@ -303,6 +315,98 @@ class PlanSearch(Piece):
         except (ValueError, TypeError, KeyError):
             return None, PlannerRetry.UNREADABLE
         return reply, _doubt(reply, asked, query, state, mentions)
+
+
+_REFUSAL = (
+    "請你另開新搜尋，寫出要統計的資料集主題或條件。",
+    "Start a new search and specify the dataset topic or filters to count.",
+)
+
+
+def _scope(request: TurnRequest, read: Read, reply: Reply):
+    """Require an independent question with every filter accounted for."""
+    if (
+        read.state != SearchState()
+        or request.previous_dataset_ids
+        or reply.record
+    ):
+        return None
+    topic = reply.topic or ""
+    if topic and (
+        not catalog_label(topic)
+        or literal_text(topic) not in literal_text(request.query)
+    ):
+        return None
+    mentions = read.mentions
+    if not mentions:
+        return SearchState(topic=topic)
+    if set(reply.roles.values()) - {"include", "only"}:
+        return None
+    if len({m.field for m in mentions}) != len(mentions):
+        return None
+    applied = apply_roles(
+        read.state, mentions, reply.roles, topic, "new_search"
+    )
+    if applied.state.topic != topic or applied.state.unapplied_time:
+        return None
+    if not applied.needs_topic and set(applied.placed.values()) == {"state"}:
+        return applied.state
+    return None
+
+
+def _basis(state: SearchState, mentions: tuple[Mention, ...], lang: int):
+    parts = []
+    if state.topic:
+        parts.append(
+            (
+                f"標題或說明含「{state.topic}」",
+                f"title or description contains “{state.topic}”",
+            )[lang]
+        )
+    for item in mentions:
+        if item.field == "formats" and state.formats:
+            label = ("資料集目錄格式", "Catalog format")[lang]
+            parts.append(f"{label} {' / '.join(state.formats.include)}")
+        elif item.field == "time" and state.time:
+            start, end = state.time.start or "…", state.time.end or "…"
+            parts.append(f"{start}–{end}")
+        else:
+            parts.append(item.text)
+    return " · ".join(parts) or ("整份資料集目錄", "Entire catalog")[lang]
+
+
+class CountCatalog(Piece):
+    """Answer catalog questions before a search can commit a new state."""
+
+    Input = Planned
+    Output: ClassVar[dict[str, type]] = {
+        "answered": TurnResponse,
+        "search": Planned,
+    }
+
+    async def run(self, turn: TurnContext[TurnRequest], value: Planned):
+        if value.plan.kind not in COUNT_KINDS:
+            return "search", value
+        read, reply = value.judged.read, value.plan
+        lang = int(needs_translation(turn.request.query))
+        scope = _scope(turn.request, read, reply)
+        if scope is None:
+            record_planning("Check", {"action": Action.CLARIFY, "fields": []})
+            return "answered", turn.response(
+                "clarification_required",
+                _REFUSAL[lang],
+                reason="catalog_count",
+            )
+        fields = [item.field for item in read.mentions]
+        record_planning("Check", {"action": Action.COUNT, "fields": fields})
+        answer = await asyncio.to_thread(
+            count_catalog, turn.settings, scope, reply.kind, lang
+        )
+        return "answered", turn.response(
+            "ok",
+            f"{_basis(scope, read.mentions, lang)} · {answer}",
+            reason="catalog_count",
+        )
 
 
 class AnswerAboutDataset(Piece):

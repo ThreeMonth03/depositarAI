@@ -180,11 +180,16 @@ class ReplayTests(unittest.TestCase):
         read = validate_event(value)
         self.assertEqual(read["execution"]["plan"], value["execution"]["plan"])
         self.assertEqual(read["state_after"], value["state_before"])
-        value["output"].update(reason="agent_answer", status="ok")
-        with self.assertRaisesRegex(ValueError, "catalog_metadata_has_search"):
-            validate_event(value)
-        value["execution"]["plan"] = None
-        validate_event(value)
+        for reason in ("agent_answer", "catalog_count"):
+            with self.subTest(reason=reason):
+                value["output"].update(reason=reason, status="ok")
+                with self.assertRaisesRegex(
+                    ValueError, "catalog_metadata_has_search"
+                ):
+                    validate_event(value)
+                value["execution"]["plan"] = None
+                validate_event(value)
+                value["execution"]["plan"] = read["execution"]["plan"]
 
 
 class ScoreTests(unittest.TestCase):

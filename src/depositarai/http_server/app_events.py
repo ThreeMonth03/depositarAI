@@ -268,6 +268,7 @@ class TurnEvent:
             )
         if self.status == "ok":
             if self.reason in {
+                "catalog_count",
                 "catalog_metadata",
                 "earlier_search",
                 "agent_answer",
