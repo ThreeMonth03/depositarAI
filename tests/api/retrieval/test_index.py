@@ -988,6 +988,22 @@ class WithdrawnRecallTests(unittest.TestCase):
                 )
                 self.assertEqual([self.ids[0]], [key for key, _ in hits])
 
+    def test_whole_town_takes_priority_over_partial_town(self):
+        client = self.area_client(unknown=0, inside=1)
+        place = "bbox:121.5500000,25.0000000,121.6000000,25.0500000"
+        client.area_filter = index.area_filter(place)
+        client.map_area = True
+        codes = ("63000020", "63000010")
+        self.indexed[0][0][spatial.TOWNSHIPS] = list(codes)
+        self.bundle.condition_metadata[self.ids[0]]["extent"]["codes"] = codes
+        with patch.object(client, "_search", side_effect=self.search_response):
+            for branch in ("lexical", "vector"):
+                vector = [0.1] * 768 if branch == "vector" else None
+                hits = client.retrieve(
+                    "水質", {"place": place}, branch, vector
+                )
+                self.assertEqual([self.ids[0]], [key for key, _ in hits])
+
     def test_both_branches_recall_a_match_behind_twenty_unknown_hits(self):
         client = self.area_client(unknown=20, inside=1)
         for branch in ("lexical", "vector"):

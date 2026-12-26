@@ -57,8 +57,18 @@ def with_inferred_towns(clause: Mapping[str, Any], codes: frozenset[str]):
 def _unknown_area(key: str):
     unknown = {"term": {spatial.PROVENANCE: "unknown"}}
     if key.startswith(("bbox:", "radius:")):
-        _, _, partial = drawn_area(key)
-        return with_inferred_towns(unknown, partial)
+        _, whole, partial = drawn_area(key)
+        possible = with_inferred_towns(unknown, partial)
+        if whole and partial:
+            return {
+                "bool": {
+                    "filter": [possible],
+                    "must_not": [
+                        {"terms": {spatial.TOWNSHIPS: sorted(whole)}}
+                    ],
+                }
+            }
+        return possible
     if spatial.county_selection(key):
         return {
             "bool": {
