@@ -8,3 +8,66 @@
   font-size: 0.7rem;
   line-height: 1.2rem;
 }
+
+/* A diagram has colors of its own, so it stands on white in dark mode, too. */
+.md-typeset .handbook-diagram {
+  width: 100%;
+  max-width: none;
+  margin: 1em 0;
+}
+
+.handbook-diagram > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.handbook-diagram button {
+  padding: 0.3rem 0.7rem;
+  color: var(--md-typeset-a-color);
+  border: 1px solid currentcolor;
+  border-radius: 0.3rem;
+}
+
+.handbook-diagram button:hover {
+  background: var(--md-code-bg-color);
+}
+
+.handbook-diagram > [tabindex] {
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: 0.4rem;
+}
+
+.handbook-diagram svg {
+  display: block;
+  margin: auto;
+}
+
+.md-typeset .handbook-diagram figcaption {
+  max-width: none;
+  margin: 0.4rem 0 0;
+  font-style: normal;
+  text-align: start;
+}
+
+.handbook-diagram:fullscreen {
+  display: flex;
+  flex-direction: column;
+  padding: 0.6rem;
+  margin: 0;
+  background: var(--md-default-bg-color);
+}
+
+.handbook-diagram:fullscreen > [tabindex] {
+  flex: 1;
+  min-height: 0;
+}
+
+.handbook-diagram:fullscreen svg {
+  width: 100%;
+  max-width: none !important;
+  height: 100%;
+}
