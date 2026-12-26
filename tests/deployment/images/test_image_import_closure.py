@@ -24,9 +24,10 @@ UNUSED_IMPORTS = {
     }
 }
 # Nothing in the image imports these modules. The API gets them with a whole
-# package. show_flow is a program that a developer starts.
+# package. The installer starts check_model_service, a developer show_flow.
 UNUSED_MODULES = {
     "conversation-api": {
+        "depositarai.api.check_model_service",
         "depositarai.api.conversation.show_flow",
         "depositarai.catalog.export",
         "depositarai.pinned_directories",

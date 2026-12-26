@@ -5,8 +5,9 @@ import re
 
 import pytest
 
+from depositarai.api import check_model_service
 from depositarai.api.shared import model_service
-from depositarai.operations.deployment.install import ask_in_pod, models
+from depositarai.operations.deployment.install import models
 from depositarai.transport.http import (
     HTTPRequest,
     HTTPResponse,
@@ -29,7 +30,7 @@ class Pod:
     """Do here what the Pod of the installation does in the cluster."""
 
     def ask(self, role, service):
-        return ask_in_pod.fault(role, service, UrllibTransport())
+        return check_model_service.fault(role, service, UrllibTransport())
 
 
 class Service:

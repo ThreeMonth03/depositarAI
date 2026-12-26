@@ -4,7 +4,6 @@ import subprocess
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -27,7 +26,7 @@ ASK_SECONDS = 180
 
 # Only the private pipe carries the key or the result. Neither goes in a
 # Pod specification, a process argument, a log or a Kubernetes Secret.
-_ASK = Path(__file__).with_name("ask_in_pod.py").read_text()
+_ASK = ("python", "-m", "depositarai.api.check_model_service")
 
 
 def _pipe(words: Sequence[str], data: bytes, timeout: float):
@@ -49,7 +48,7 @@ class ModelCheck:
 
     def ask(self, role: str, service: ModelService) -> str:
         """Return what is wrong with the service of this role, or nothing."""
-        words = ("exec", "-i", self.name, "--", "python", "-c", _ASK)
+        words = ("exec", "-i", self.name, "--", *_ASK)
         reply = _pipe(
             ("kubectl", *self.scope, *words),
             compact_json([role, asdict(service)]),

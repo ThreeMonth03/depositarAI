@@ -26,13 +26,13 @@ import pytest
 import yaml
 
 from depositarai import eligibility, model_policy, private_io
+from depositarai.api import check_model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
 from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.install import (
-    ask_in_pod,
     catalog,
     inputs,
     network,
@@ -322,9 +322,11 @@ class Machine:
         data = json.loads(options["input"])
         if action == "exec":
             assert rest[0] == "-i" and rest[1] in self.probe_objects
+            program = "python", "-m", check_model_service.__name__
+            assert tuple(rest[2:]) == ("--", *program)
             role, settings = data
             service = ModelService(**settings)
-            return compact_json(ask_in_pod.fault(role, service, self))
+            return compact_json(check_model_service.fault(role, service, self))
         name = data["metadata"]["name"]
         if action == "create":
             assert name not in self.probe_objects
@@ -2039,7 +2041,7 @@ def test_only_the_api_restarts_with_the_tested_key(
     if role == "answer":
         assert "kind" in str(body["response_format"])
     else:
-        assert body["messages"] == ask_in_pod.QUESTION["messages"]
+        assert body["messages"] == check_model_service.QUESTION["messages"]
     after = templates(machine, tmp_path, file)
     assert {n for n in before if before[n] != after[n]} == {"conversation-api"}
     volumes = after["conversation-api"]["spec"]["volumes"]

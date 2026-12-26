@@ -1,8 +1,9 @@
 """Ask a model service one question, from inside the cluster.
 
-``network.py`` runs this text in a Pod with the image of the search API. The
+The installer runs this module in a Pod with the image of the search API. The
 planner's request needs the packages of that image. The machine that installs
-the site has none of them.
+the site has none of them. Standard input is a JSON list with the role and the
+settings of the service, and standard output is one JSON string.
 
 The question is invented. A good reply shows that the service takes the key,
 knows the model and keeps to a JSON schema.
