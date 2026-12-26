@@ -62,9 +62,9 @@ addEventListener(
   ({ target }) => {
     const style =
       target instanceof HTMLLinkElement && target.rel === "stylesheet";
-    // The first style sheet is that of the page. Later ones belong to one part.
-    if (style && target === document.querySelector("link[rel=stylesheet]"))
-      unstyled = true;
+    // The style sheet of the page stands in the body. Those of a part that
+    // loads later go into the head.
+    if (style && document.body.contains(target)) unstyled = true;
     if (style || target instanceof HTMLScriptElement) handleMissingFile();
   },
   true,
