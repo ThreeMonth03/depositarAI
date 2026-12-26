@@ -633,29 +633,37 @@
       "additionalProperties": false,
       "properties": {
         "group": {
-          "enum": [
-            "time",
-            "place",
-            "formats_include",
-            "formats_exclude",
-            "extensions_include",
-            "extensions_exclude",
-            "publisher_include",
-            "publisher_exclude",
-            "data_type_include",
-            "data_type_exclude",
-            "language_include",
-            "language_exclude",
-            "licence_include",
-            "licence_exclude",
-            "file_access_include",
-            "file_access_exclude"
+          "anyOf": [
+            {
+              "enum": [
+                "time",
+                "place",
+                "formats_include",
+                "formats_exclude",
+                "extensions_include",
+                "extensions_exclude",
+                "publisher_include",
+                "publisher_exclude",
+                "data_type_include",
+                "data_type_exclude",
+                "language_include",
+                "language_exclude",
+                "licence_include",
+                "licence_exclude",
+                "file_access_include",
+                "file_access_exclude"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "all",
+              "type": "string"
+            }
           ],
-          "title": "Group",
-          "type": "string"
+          "title": "Group"
         },
         "count": {
-          "maximum": 20,
+          "maximum": 10000,
           "minimum": 1,
           "title": "Count",
           "type": "integer"
@@ -2559,7 +2567,7 @@
           "items": {
             "$ref": "#/$defs/FilterSuggestion"
           },
-          "maxItems": 2,
+          "maxItems": 4,
           "title": "Filter Suggestions",
           "type": "array"
         },

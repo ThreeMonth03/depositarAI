@@ -36,7 +36,11 @@ from depositarai.transport.version import (
     TURN_LOCALE_VERSION,
 )
 from depositarai.website_backend import upstream as api
-from depositarai.website_backend.sessions import Session, Sessions
+from depositarai.website_backend.sessions import (
+    Session,
+    SessionError,
+    Sessions,
+)
 from depositarai.website_backend.upstream import Upstream, UpstreamError
 from depositarai.website_backend.user_turn import (
     UserTurn,
@@ -381,6 +385,27 @@ def test_replies_reach_the_frozen_reader(version):
         _validate(version, type(reply).__name__, _sent(reply, version))
 
 
+@pytest.mark.parametrize("group,count", [("formats_include", 21), ("all", 7)])
+def test_empty_search_offers_only_reach_contract_38(group, count):
+    reply = next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and not item.search.cards
+    )
+    offer = {"group": group, "count": count}
+    data = reply.model_dump()
+    data["search"]["filter_suggestions"] = [offer]
+    reply = TurnResponse.model_validate(data)
+    for version in SUPPORTED_CONTRACTS:
+        sent = _sent(reply, version)
+        _validate(version, "TurnResponse", sent)
+        assert sent["search"].get("filter_suggestions") == (
+            [offer] if version == 38 else None
+        )
+
+
 def test_a_website_without_the_header_gets_the_oldest_form():
     for reply in _replies():
         assert _sent(reply) == _sent(reply, OLDEST_VERSION)
@@ -410,6 +435,32 @@ def test_an_older_website_shows_a_count_as_a_message(version):
         assert data["message"] == reply.message
         known = "catalog_metadata" if reply.status == "ok" else "missing_topic"
         assert data["reason"] == (known if old else reply.reason)
+
+
+def test_topic_only_edit_keeps_the_saved_subject_and_translation():
+    session = Session(2)
+    session.state = SearchState(
+        topic="Rain",
+        formats={"include": ["CSV"]},
+        time={"start": "2020", "end": "2021"},
+        place="county:10002",
+    )
+    session.retrieval_text = RetrievalText(
+        query="Rain", query_zh="雨", search_words="water"
+    )
+    edit = {"op": "topic_only"}
+    request = upstream_turn(
+        user_turn({"version": 2, "edit": edit}),
+        session,
+        Sessions(),
+        {"reference_time": "2026-01-01T00:00:00Z", "timezone": "Asia/Taipei"},
+    )
+    assert request.plan().apply(session.state) == SearchState(topic="Rain")
+    assert request.retrieval_text == RetrievalText(query="Rain", query_zh="雨")
+    assert session.state.formats
+    _validate(38, "ConditionEditRequest", request.model_dump())
+    with pytest.raises(SessionError):
+        user_turn({"version": 2, "edit": {**edit, "topic": "Changed"}})
 
 
 def _requests():

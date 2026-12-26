@@ -16,6 +16,7 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     english_month_text,
 )
 from depositarai.catalog.formats import EXTENSION_FORMATS
+from depositarai.catalog.search_terms import literal_text
 from depositarai.conditions.query import CHINESE_REGIONS, FORMATS
 
 from .dates.calendar_eras import NUMBER_WORD, number
@@ -400,11 +401,6 @@ _TITLED_LOOKUP = re.compile(
 
 def _normalized(text: str):
     return unicodedata.normalize("NFKC", text)
-
-
-def literal_text(text: str):
-    """Compare the same written words across case, width and 台/臺."""
-    return _normalized(text).casefold().replace("臺", "台")
 
 
 def without_distance(text: str):

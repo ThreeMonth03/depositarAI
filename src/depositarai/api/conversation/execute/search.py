@@ -47,6 +47,7 @@ from depositarai.api.retrieval.schemas import (
     ConditionGroup,
     Conditions,
     FilterSuggestion,
+    RemovalCounts,
     RetrievalRequest,
     RetrievalResponse,
     RetrievalText,
@@ -198,16 +199,13 @@ async def _found(
     search = await link_resources(
         turn.settings, turn.request, search, planned.state
     )
-    blocked = None
     if text is not None and not planned.exact_ids:
-        blocked = await _blocked_datasets(turn, search, text.expanded())
+        await _suggest_removals(turn, search, planned.state.topic, text)
     if ranking_query == planned.state.topic:
         ranking_query = None
     withdrawn = withdrawals(turn.settings).ids
     if not withdrawn.isdisjoint(card.dataset_id for card in search.cards):
         return _refusal(turn, RetrievalFailure.ELIGIBILITY)
-    if blocked is not None:
-        _suggest_removals(search, blocked, withdrawn)
     notices = list(planned.notices)
     if "condition_filter_unavailable" in search.warnings:
         notices.insert(0, condition_notices.unchecked_area(search))
@@ -222,52 +220,70 @@ async def _found(
     )
 
 
-async def _blocked_datasets(
-    turn: TurnContext, search: RetrievalResponse, text: RetrievalText
-) -> BlockedDatasets | None:
+async def _suggest_removals(
+    turn: TurnContext,
+    search: RetrievalResponse,
+    topic: str,
+    text: RetrievalText,
+):
     if (
         len(search.cards) >= 3
         or search.applied_conditions is None
         or "filter_suggestions" not in getattr(turn.backend, "operations", ())
     ):
-        return None
+        return
     remaining = turn.deadline - time.monotonic() - 1
     if remaining <= 0:
-        return None
+        return
     conditions = executable_conditions(search.applied_conditions.model_dump())
+    if not conditions or not topic:
+        return
+    withdrawn = frozenset(withdrawals(turn.settings).ids)
+    if search.cards:
+        expanded = text.expanded()
+        subject = {
+            "query": normalize_query(expanded.query),
+            "alternates": alternate_queries(expanded),
+        }
+    else:
+        subject = {
+            "topic": topic,
+            "translation": text.query_zh or next(iter(text.query_en), None),
+        }
     try:
         result = await turn.call(
             "filter_suggestions",
             {
-                "query": normalize_query(text.query),
-                "alternates": alternate_queries(text),
+                **subject,
                 "conditions": conditions,
-                "withdrawn": sorted(withdrawals(turn.settings).ids),
+                "withdrawn": sorted(withdrawn),
             },
             min(0.5, remaining),
         )
-        blocked = BlockedDatasets.model_validate(result)
+        if result["manifest_sha256"] != search.catalog_manifest_sha256:
+            return
+        if search.cards:
+            blocked = BlockedDatasets.model_validate(result)
+            _short_list(search, blocked, withdrawals(turn.settings).ids)
+        elif withdrawn == withdrawals(turn.settings).ids:
+            search.filter_suggestions = RemovalCounts.model_validate(
+                result
+            ).suggestions
     except (RuntimeError, ValueError, TypeError, KeyError, TimeoutError):
-        return None
-    if blocked.manifest_sha256 != search.catalog_manifest_sha256:
-        return None
-    return blocked
+        return
 
 
-def _suggest_removals(
+def _short_list(
     search: RetrievalResponse, blocked: BlockedDatasets, withdrawn: Set[str]
 ):
     excluded = withdrawn | {card.dataset_id for card in search.cards}
     counts: Counter[ConditionGroup] = Counter()
-    examples = {}
     for key, group in blocked.groups.items():
         if key in excluded:
             continue
         counts[group] += 1
-        if not search.cards and key in blocked.examples:
-            examples.setdefault(group, blocked.examples[key])
     search.filter_suggestions = [
-        FilterSuggestion(group=group, count=count, example=examples.get(group))
+        FilterSuggestion(group=group, count=count)
         for group, count in counts.most_common(2)
     ]
 

@@ -12,7 +12,12 @@ from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.query import normalize_query
-from depositarai.catalog.search_terms import search_terms, subject_terms
+from depositarai.catalog.search_terms import (
+    mentions_topic,
+    search_terms,
+    subject_terms,
+    topic_patterns,
+)
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import validate_conditions
 
@@ -20,6 +25,7 @@ from . import index
 from .metadata import card_coverage, card_licence
 from .pipeline import _reciprocal_rank_fusion
 from .results import coverage_counties
+from .schemas import MAX_SUGGESTIONS
 
 
 class RetrievalBackend(LocalBackend):
@@ -39,6 +45,8 @@ class RetrievalBackend(LocalBackend):
         if operation == "condition_states":
             return _condition_states(payload, settings)
         if operation == "filter_suggestions":
+            if "topic" in payload:
+                return _removal_counts(payload, settings)
             return blocked_by_filter(payload, settings)
         return backend_operations.run(operation, payload, settings)
 
@@ -77,6 +85,117 @@ def _selection(settings: Settings, conditions: Mapping[str, Any]):
     return sealed_bundle(settings), area
 
 
+def _sides(name: str, group: Mapping[str, Any]):
+    """One edit drops just one side. The other must still admit the row."""
+    if name in {"time", "place"}:
+        yield name, {}
+        return
+    for side in ("include", "exclude"):
+        if not group[side]:
+            continue
+        other = "exclude" if side == "include" else "include"
+        rest = {}
+        if group[other]:
+            mode = group["mode"] if other == "include" else "any"
+            rest[name] = {**group, side: [], "mode": mode}
+        yield f"{name}_{side}", rest
+
+
+def _matching_ids(
+    bundle: CatalogBundle,
+    topic_ids: list[str],
+    conditions: Mapping[str, Any],
+    area: frozenset[str] | None,
+):
+    # Evaluate the full row once. If a group has two sides, only a
+    # failed group needs another check for the side that would remain.
+    sides = {
+        name: list(_sides(name, group)) for name, group in conditions.items()
+    }
+    matches: dict[str, list[str]] = {
+        group: [] for options in sides.values() for group, _ in options
+    }
+    for key in topic_ids:
+        metadata = bundle.condition_metadata[key]
+        parts = index.condition_parts(key, metadata, conditions, area)
+        missed = [name for name, state in parts.items() if state != "match"]
+        if not missed:
+            for ids in matches.values():
+                ids.append(key)
+        elif len(missed) == 1:
+            for group, rest in sides[missed[0]]:
+                if (
+                    not rest
+                    or combine(
+                        index.condition_parts(
+                            key, metadata, rest, None
+                        ).values()
+                    )
+                    == "match"
+                ):
+                    matches[group].append(key)
+    return matches
+
+
+def _removal_counts(payload: Mapping[str, Any], settings: Settings):
+    if set(payload) != {"topic", "translation", "conditions", "withdrawn"}:
+        raise ValueError("removal count request shape")
+    forms = [payload["topic"]]
+    if payload["translation"] is not None:
+        forms.append(payload["translation"])
+    queries = [normalize_query(form) for form in forms]
+    patterns = topic_patterns(forms)
+    conditions = payload["conditions"]
+    bundle, area = _selection(settings, conditions)
+    withdrawn = index.withdrawn_ids(payload["withdrawn"])
+    topic_ids = [
+        key
+        for key, row in bundle.by_id.items()
+        if key not in withdrawn and mentions_topic(row, patterns)
+    ]
+    result = {"manifest_sha256": bundle.manifest_sha256, "suggestions": []}
+    if not topic_ids or not conditions:
+        return result
+    matches = _matching_ids(bundle, topic_ids, conditions, area)
+    token = current_trace.set(None)
+    try:
+        counts, hits = index.IndexClient(bundle, withdrawn).removal_counts(
+            queries, topic_ids, matches
+        )
+    finally:
+        current_trace.reset(token)
+    examples = {}
+    for key, _ in hits:
+        row, metadata = bundle.by_id[key], bundle.condition_metadata[key]
+        blocked = _blocking_group(key, metadata, conditions, area)
+        if blocked is None:
+            continue
+        group, confirmed = blocked
+        if confirmed and (example := _example(group, row, metadata)):
+            examples.setdefault(group, example)
+    result["suggestions"] = _offers(counts, examples)
+    return result
+
+
+def _offers(counts: dict[str, int], examples: Mapping[str, Any]):
+    total = counts.pop("all")
+    groups = sorted(
+        (name for name, count in counts.items() if count),
+        key=counts.__getitem__,
+        reverse=True,
+    )
+    if not groups:
+        return [{"group": "all", "count": total}]
+    return [
+        {
+            "group": group,
+            "count": counts[group],
+            "example": examples.get(group),
+        }
+        for group in groups[:MAX_SUGGESTIONS]
+    ]
+
+
 def _blocking_group(
     key: str,
     metadata: Mapping[str, Any],
@@ -89,22 +208,16 @@ def _blocking_group(
         return None
     (name,) = outside
     confirmed = "unknown" not in parts.values()
-    if name in {"time", "place"}:
-        return name, confirmed
-    # One edit removes just one side. The other must still admit the row.
-    group = conditions[name]
-    if not (group["exclude"] and group["include"]):
-        side = "include" if group["include"] else "exclude"
-        return f"{name}_{side}", confirmed and side == "include"
-    for side in ("include", "exclude"):
-        remaining = {**group, side: []}
-        if side == "include":
-            remaining["mode"] = "any"
-        state = index.condition_parts(key, metadata, {name: remaining}, None)
-        if state[name] != "outside":
+    for group, rest in _sides(name, conditions[name]):
+        state = combine(
+            index.condition_parts(key, metadata, rest, None).values()
+        )
+        if state != "outside":
             return (
-                f"{name}_{side}",
-                confirmed and side == "include" and state[name] == "match",
+                group,
+                confirmed
+                and state == "match"
+                and not group.endswith("_exclude"),
             )
     return None
 
@@ -162,7 +275,7 @@ def blocked_by_filter(payload: Mapping[str, Any], settings: Settings):
     conditions = payload["conditions"]
     bundle, area = _selection(settings, conditions)
     withdrawn = index.withdrawn_ids(payload["withdrawn"])
-    groups, examples = {}, {}
+    groups = {}
     hits = (
         _topic_hits(bundle, withdrawn, forms)
         if subjects and conditions
@@ -170,7 +283,7 @@ def blocked_by_filter(payload: Mapping[str, Any], settings: Settings):
     )
     # The unfiltered topic lookup has one branch and no reranker.
     # Take its leading ranks before checking the conditions.
-    for rank, hit in enumerate(_reciprocal_rank_fusion([hits]), 1):
+    for hit in _reciprocal_rank_fusion([hits]):
         key = hit.id
         row, metadata = bundle.by_id[key], bundle.condition_metadata[key]
         labels = [row["title"], *row["tags"], *metadata["keywords"]]
@@ -180,16 +293,8 @@ def blocked_by_filter(payload: Mapping[str, Any], settings: Settings):
         blocked = _blocking_group(key, metadata, conditions, area)
         if blocked is None:
             continue
-        group, confirmed = blocked
-        groups[key] = group
-        if (
-            rank <= 3
-            and confirmed
-            and (example := _example(group, row, metadata))
-        ):
-            examples[key] = example
+        groups[key] = blocked[0]
     return {
         "manifest_sha256": bundle.manifest_sha256,
         "groups": groups,
-        "examples": examples,
     }

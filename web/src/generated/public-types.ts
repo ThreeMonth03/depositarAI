@@ -337,22 +337,25 @@ export type Language2 = PublicFacet[];
 export type Licence2 = PublicFacet[];
 export type FileAccess2 = PublicFacet[];
 export type Group =
-  | "time"
-  | "place"
-  | "formats_include"
-  | "formats_exclude"
-  | "extensions_include"
-  | "extensions_exclude"
-  | "publisher_include"
-  | "publisher_exclude"
-  | "data_type_include"
-  | "data_type_exclude"
-  | "language_include"
-  | "language_exclude"
-  | "licence_include"
-  | "licence_exclude"
-  | "file_access_include"
-  | "file_access_exclude";
+  | (
+      | "time"
+      | "place"
+      | "formats_include"
+      | "formats_exclude"
+      | "extensions_include"
+      | "extensions_exclude"
+      | "publisher_include"
+      | "publisher_exclude"
+      | "data_type_include"
+      | "data_type_exclude"
+      | "language_include"
+      | "language_exclude"
+      | "licence_include"
+      | "licence_exclude"
+      | "file_access_include"
+      | "file_access_exclude"
+    )
+  | "all";
 export type Count2 = number;
 export type Title2 = string;
 export type Url5 = string;
@@ -372,7 +375,7 @@ export type CoverageCounties1 = string[] | null;
 export type Language3 = string[] | null;
 export type InferredLanguage1 = ("zho" | "eng") | null;
 /**
- * @maxItems 2
+ * @maxItems 4
  */
 export type FilterSuggestions = FilterSuggestion[];
 export type Warnings = (

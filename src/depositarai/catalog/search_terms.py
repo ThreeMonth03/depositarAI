@@ -2,11 +2,48 @@
 
 import re
 import unicodedata
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from .query import HAN
 
 _WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 _HAN = re.compile(r"[\u3400-\u9fff]+")
 _DECIMAL = re.compile(r"\.\d")
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+
+
+def literal_text(text: str):
+    """Compare the same written words across case, width and 台/臺."""
+    return unicodedata.normalize("NFKC", text).casefold().replace("臺", "台")
+
+
+def _topic_pattern(text: str):
+    """Keep Han substrings but match whole Latin words at either edge."""
+    topic = literal_text(text)
+    pattern = re.escape(topic)
+    # A Han character can sit directly beside a Latin word.
+    word = rf"[^\W{HAN.pattern[1:-1]}]"
+    if re.match(word, topic):
+        pattern = f"(?<!{word})" + pattern
+    if re.search(f"{word}$", topic):
+        pattern += f"(?!{word})"
+    return re.compile(pattern)
+
+
+def topic_patterns(forms: Sequence[str]):
+    return tuple(_topic_pattern(form) for form in forms)
+
+
+def mentions_topic(
+    doc: Mapping[str, Any], patterns: tuple[re.Pattern[str], ...]
+):
+    """Count a dataset once across both fields and all supplied forms."""
+    for key in ("title", "notes"):
+        text = literal_text(doc[key])
+        if any(pattern.search(text) for pattern in patterns):
+            return True
+    return False
 
 
 def catalog_comparison_key(value: str) -> str:

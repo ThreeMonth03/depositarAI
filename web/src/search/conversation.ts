@@ -27,7 +27,12 @@ function removedBox(
   attempt: Pick<Attempt, "edit">,
   result: Reply["result"],
 ) {
-  if (!attempt.edit || attempt.edit.op === "restore" || result.state.place)
+  if (
+    !attempt.edit ||
+    attempt.edit.op === "restore" ||
+    attempt.edit.op === "topic_only" ||
+    result.state.place
+  )
     return undefined;
   const previous = messages.filter(({ result: turn }) => turn?.search).at(-1);
   if (previous?.result?.state.topic !== result.state.topic) return undefined;

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from heapq import nlargest
 from typing import Any
 
-from depositarai.api.conversation import catalog_answers, cues
+from depositarai.api.conversation import catalog_answers
 from depositarai.api.conversation.catalog_answers import Resource
 from depositarai.api.conversation.dates.calendar_eras import (
     series_title_period,
@@ -49,7 +49,7 @@ from depositarai.api.shared.dates import Interval
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.errors import BundleError, ProtocolError
-from depositarai.catalog.query import HAN
+from depositarai.catalog.search_terms import mentions_topic, topic_patterns
 from depositarai.conditions.predicates import (
     combine,
     date_bounds,
@@ -451,29 +451,6 @@ _PUBLISHER = next(choice for choice in CHOICES if choice.name == "publisher")
 _LIMIT = 10
 
 
-def _topic_pattern(text: str):
-    """Keep Han substrings but match whole Latin words at either edge."""
-    topic = cues.literal_text(text)
-    pattern = re.escape(topic)
-    # A Han character can sit directly beside a Latin word.
-    word = rf"[^\W{HAN.pattern[1:-1]}]"
-    if re.match(word, topic):
-        pattern = f"(?<!{word})" + pattern
-    if re.search(f"{word}$", topic):
-        pattern += f"(?!{word})"
-    return re.compile(pattern)
-
-
-def _mentions_topic(
-    doc: Mapping[str, Any], patterns: tuple[re.Pattern[str], ...]
-):
-    for key in ("title", "notes"):
-        text = cues.literal_text(doc[key])
-        if any(pattern.search(text) for pattern in patterns):
-            return True
-    return False
-
-
 def _publishers(rows: list[Mapping[str, Any]], lang: int):
     counts: Counter[str] = Counter()
     missing = 0
@@ -584,11 +561,11 @@ def count_catalog(
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, candidates = selection
-    patterns = tuple(_topic_pattern(form) for form in forms)
+    patterns = topic_patterns(forms)
     rows = []
     unknown = 0
     for match, doc in candidates:
-        if patterns and not _mentions_topic(doc, patterns):
+        if patterns and not mentions_topic(doc, patterns):
             continue
         if match:
             rows.append(bundle.condition_metadata[doc["dataset_id"]])

@@ -234,7 +234,8 @@ class SessionSchemaTests(unittest.TestCase):
             [{**suggestion, "count": 0}],
             [{**suggestion, "group": "formats_exclude"}],
             [suggestion, suggestion],
-            [{**suggestion, "count": 21}],
+            [{**suggestion, "count": 10001}],
+            [{**suggestion, "group": "all"}, suggestion],
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 TurnResponse.model_validate(

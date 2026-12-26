@@ -49,6 +49,7 @@ export type ConditionEdit =
       value:
         ConditionValue | { group: "place_choice"; name: string; code: string };
     }
+  | { op: "topic_only" }
   | { op: "repeat" }
   | { op: "restore"; version: number };
 

@@ -15,8 +15,10 @@ from depositarai.api.conversation.wire.condition_edits import (
 from depositarai.api.conversation.wire.types import (
     InterfaceLocale,
     MapArea,
+    SearchState,
     TurnRequest,
 )
+from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.query_text import checked_message
@@ -60,13 +62,18 @@ class RestoreByVersion(StrictModel):
     version: int = Field(ge=1, le=MAX_QUESTIONS)
 
 
+class TopicOnly(StrictModel):
+    op: Literal["topic_only"]
+
+
 class UserConditionTurn(TurnSettings):
     edit: Annotated[
         RemoveById
         | UpdateById
         | AddCondition
         | RepeatCondition
-        | RestoreByVersion,
+        | RestoreByVersion
+        | TopicOnly,
         Field(discriminator="op"),
     ]
 
@@ -128,6 +135,24 @@ def upstream_turn(
             judged=anyway and sessions.was_judged(session, payload),
             agent=payload.agent,
             **session.previous_turn(),
+            **fields,
+        )
+    if isinstance(payload.edit, TopicOnly):
+        topic = session.state.topic
+        if not topic:
+            raise SessionError(422, "invalid_condition_edit")
+        saved = session.retrieval_text
+        text = RetrievalText(
+            query=topic,
+            query_zh=saved.query_zh if saved else None,
+            query_en=saved.query_en if saved else [],
+        )
+        # The website resolves the new state just as for a saved search.
+        return ConditionEditRequest(
+            edit=RestoreCondition(
+                op="restore", state=SearchState(topic=topic)
+            ),
+            retrieval_text=text,
             **fields,
         )
     if isinstance(payload.edit, RestoreByVersion):

@@ -16,6 +16,7 @@ from depositarai.api.conversation.wire.public_replies import (
 from depositarai.api.conversation.wire.turn_replies import AgentAnswer
 from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
 from depositarai.api.retrieval.schemas import (
+    MAX_SUGGESTIONS,
     CatalogLabel,
     CitationDOI,
     CitationText,
@@ -332,7 +333,7 @@ class PublicSearch(PublicModel):
     cards: list[PublicCard] = Field(max_length=MAX_TOP_K)
     facets: PublicFacets | MISSING = MISSING
     filter_suggestions: list[FilterSuggestion] | MISSING = Field(
-        default=MISSING, max_length=2
+        default=MISSING, max_length=MAX_SUGGESTIONS
     )
     warnings: list[PublicWarning]
     parsed_conditions: PublicConditions | MISSING = MISSING

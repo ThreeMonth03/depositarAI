@@ -228,14 +228,17 @@ the others are weaker:
 | `0` | That nothing really fits, and then the weaker cards |
 | `null` | All cards in their order. There were no scores, as in the example. |
 
-If there are fewer than three cards, `filter_suggestions` can name up to two conditions that
-leave out many datasets. `[{"group": "formats_include", "count": 6}]` means that six more of
-the first 20 datasets for the topic fit without the condition on the formats. To remove
-it, send the usual edit of this group. The list is empty if no condition helps.
+With no cards, `filter_suggestions` can name up to four filters to remove.
+`[{"group": "formats_include", "count": 6}]` means that six datasets match
+the topic and all the other filters. The count uses titles, descriptions
+and the main translation, just like a catalog count. Send the usual edit to
+remove that filter. An `example` can show a dataset from the first three
+topic hits that missed just that filter.
 
-With no cards, a suggestion can also have an `example` with the dataset's `title`, `url`
-and catalog facts. It comes from the first three topic hits and must match every other
-condition. The page can link to it, but it has no card number.
+If no single removal helps, `all` counts the topic alone. To remove all
+filters, send a `restore` edit with just the topic in the restored state.
+An empty list means no removal helps. With one or two cards, up to two
+suggestions still count extra matches among the first 20 topic hits.
 
 ### Fields of a card
 

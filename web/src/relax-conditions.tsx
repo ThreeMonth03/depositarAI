@@ -38,19 +38,90 @@ function RemovalExample({
   );
 }
 
+type Choice = Pick<ConditionChip, "label" | "group"> & {
+  id: string;
+  count?: number;
+  example?: FilterExample | null;
+};
+
+function RemovalChoice({
+  choice,
+  topic,
+  empty,
+  disabled,
+  onEdit,
+}: {
+  choice: Choice;
+  topic: string | null;
+  empty: boolean;
+  disabled?: boolean;
+  onEdit?: SubmitEdit;
+}) {
+  const m = useMessages();
+  const { id, label, group, count, example } = choice;
+  const countedLabel = empty ? m.matchingWithout : m.withoutFilter;
+  return (
+    <div className="removal-choice">
+      <button
+        className="condition-action"
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          void onEdit?.({ op: "remove", id }, (messages) =>
+            messages.removeCondition(label()),
+          );
+        }}
+      >
+        {count && topic
+          ? countedLabel(label(), count, topic)
+          : group === "time"
+            ? m.anyYear
+            : m.removeRelaxedCondition(label())}
+      </button>
+      {example && <RemovalExample {...{ example, group }} label={label()} />}
+    </div>
+  );
+}
+
+function Rephrase({
+  onRelax,
+  disabled,
+  showHint,
+}: {
+  onRelax?: () => void;
+  disabled?: boolean;
+  showHint: boolean;
+}) {
+  const m = useMessages();
+  if (!onRelax) return null;
+  return (
+    <div className="relax-conditions" role="group" aria-label={m.editQuery}>
+      {showHint && <p>{m.rephraseHint}</p>}
+      <button
+        className="condition-action"
+        type="button"
+        disabled={disabled}
+        onClick={onRelax}
+      >
+        {m.editQuery}
+      </button>
+    </div>
+  );
+}
+
 export function RelaxConditions({
   choices,
+  topicOnlyCount,
+  empty,
   showHint,
   topic,
   disabled,
   onEdit,
   onRelax,
 }: {
-  choices: (Pick<ConditionChip, "label" | "group"> & {
-    id: string;
-    count?: number;
-    example?: FilterExample | null;
-  })[];
+  choices: Choice[];
+  topicOnlyCount?: number;
+  empty: boolean;
   showHint: boolean;
   topic: string | null;
   disabled?: boolean;
@@ -58,46 +129,32 @@ export function RelaxConditions({
   onRelax?: () => void;
 }) {
   const m = useMessages();
-  if (!choices.length && !onRelax) return null;
-  const [name, hint] = choices.length
-    ? [m.relaxFilters, m.relaxHint]
-    : [m.editQuery, m.rephraseHint];
+  const topicOnly = topic && topicOnlyCount && onEdit;
+  if (!choices.length && !topicOnly)
+    return <Rephrase {...{ onRelax, disabled, showHint }} />;
   return (
-    <div className="relax-conditions" role="group" aria-label={name}>
-      {showHint && <p>{hint}</p>}
-      {choices.map(({ id, label, group, count, example }) => (
-        <div key={id} className="removal-choice">
-          <button
-            className="condition-action"
-            type="button"
-            disabled={disabled}
-            onClick={() => {
-              void onEdit?.({ op: "remove", id }, (messages) =>
-                messages.removeCondition(label()),
-              );
-            }}
-          >
-            {count && topic
-              ? m.withoutFilter(label(), count, topic)
-              : group === "time"
-                ? m.anyYear
-                : m.removeRelaxedCondition(label())}
-          </button>
-          {example && (
-            <RemovalExample {...{ example, group }} label={label()} />
-          )}
-        </div>
-      ))}
-      {!choices.length && onRelax && (
+    <div className="relax-conditions" role="group" aria-label={m.relaxFilters}>
+      {showHint && <p>{m.relaxHint}</p>}
+      {topicOnly && (
         <button
           className="condition-action"
           type="button"
           disabled={disabled}
-          onClick={onRelax}
+          onClick={() => {
+            void onEdit({ op: "topic_only" }, (messages) =>
+              messages.topicOnly(topic),
+            );
+          }}
         >
-          {m.editQuery}
+          {m.topicOnly(topic)} · {m.matchingDatasets(topicOnlyCount)}
         </button>
       )}
+      {choices.map((choice) => (
+        <RemovalChoice
+          key={choice.id}
+          {...{ choice, topic, empty, disabled, onEdit }}
+        />
+      ))}
     </div>
   );
 }

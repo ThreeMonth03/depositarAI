@@ -423,8 +423,12 @@ const zhTW = (site: string, siteTitle: string) => ({
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
   removalExample: (label: string) => `除了「${label}」都符合：`,
+  topicOnly: (topic: string) => `移除所有條件，只搜尋「${topic}」`,
+  matchingDatasets: (count: number) => `${String(count)} 筆資料集`,
+  matchingWithout: (label: string, count: number, topic: string) =>
+    `移除「${label}」：有 ${String(count)} 筆「${topic}」資料集符合`,
   withoutFilter: (label: string, count: number, topic: string) =>
-    `移除「${label}」：另有 ${String(count)} 筆「${topic}」的資料集可能符合`,
+    `移除「${label}」：另有 ${String(count)} 筆「${topic}」資料集可能符合`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
   ...choices.zh,

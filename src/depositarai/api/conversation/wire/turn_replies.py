@@ -22,6 +22,7 @@ from depositarai.api.retrieval.metadata import (
 )
 from depositarai.api.retrieval.schemas import (
     Card,
+    Conditions,
     ResourceLink,
     RetrievalResponse,
     RetrievalText,
@@ -246,20 +247,32 @@ class TurnResponse(StrictModel):
             len(search.cards) >= 3
             or any(
                 item.example
-                and (search.cards or item.group.endswith("_exclude"))
+                and (
+                    search.cards
+                    or item.group == "all"
+                    or item.group.endswith("_exclude")
+                )
                 for item in search.filter_suggestions
             )
             or search.filter_scope != "index_prefilter"
             or (applied := search.applied_conditions) is None
             or len(counts) != len(groups)
-            or not groups.issubset(removable_conditions(self.state))
-            or not groups.issubset(removable_conditions(applied))
+            or not self._valid_removals(applied, groups)
+            or ("all" in groups and search.cards)
             or ("place" in groups and is_area_preference(applied.place))
-            or sum(counts) > MAX_TOP_K
+            or (search.cards and (len(counts) > 2 or sum(counts) > MAX_TOP_K))
             or counts != sorted(counts, reverse=True)
         ):
             raise ValueError("invalid filter suggestions")
         return self
+
+    def _valid_removals(self, applied: Conditions, groups: set[str]):
+        available = set(removable_conditions(applied)).intersection(
+            removable_conditions(self.state)
+        )
+        if "all" in groups:
+            return groups == {"all"} and bool(self.state.topic and available)
+        return groups <= available
 
     @model_validator(mode="after")
     def degraded_is_a_plain_search(self):

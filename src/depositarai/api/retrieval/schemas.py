@@ -22,6 +22,7 @@ from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.catalog.policy import (
     MAX_CATALOG_LABEL,
+    MAX_DOCUMENTS,
     MAX_FACET_OPTIONS,
     InferredLanguage,
     catalog_label,
@@ -634,13 +635,20 @@ class FilterExample(StrictModel):
 class BlockedDatasets(StrictModel):
     manifest_sha256: str
     groups: dict[DatasetId, ConditionGroup] = Field(max_length=MAX_TOP_K)
-    examples: dict[DatasetId, FilterExample] = Field(default_factory=dict)
+
+
+MAX_SUGGESTIONS = 4
 
 
 class FilterSuggestion(StrictModel):
-    group: ConditionGroup
-    count: int = Field(ge=1, le=MAX_TOP_K)
+    group: ConditionGroup | Literal["all"]
+    count: int = Field(ge=1, le=MAX_DOCUMENTS)
     example: FilterExample | None = OMITTED
+
+
+class RemovalCounts(StrictModel):
+    manifest_sha256: str
+    suggestions: list[FilterSuggestion] = Field(max_length=MAX_SUGGESTIONS)
 
 
 class RetrievalResponse(StrictModel):
@@ -667,7 +675,9 @@ class RetrievalResponse(StrictModel):
         Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
     ] = Field(default_factory=dict, exclude_if=lambda value: not value)
     filter_suggestions: list[FilterSuggestion] | None = Field(
-        default=None, max_length=2, exclude_if=lambda value: value is None
+        default=None,
+        max_length=MAX_SUGGESTIONS,
+        exclude_if=lambda value: value is None,
     )
     filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
     condition_counts: ConditionCounts

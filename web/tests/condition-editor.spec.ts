@@ -37,9 +37,7 @@ async function followUp(page: Page, text: string) {
   );
 }
 
-test("an empty suggestion list still offers filter removal", async ({
-  page,
-}) => {
+test("an empty suggestion list offers only rephrasing", async ({ page }) => {
   await firstSearch(page);
   await page.route("**/api/turn", async (route) => {
     const response = await route.fetch();
@@ -49,7 +47,38 @@ test("an empty suggestion list still offers filter removal", async ({
   });
   await pressEnter(byName(page, "時間"));
   await setYears(page, "2090");
-  await expect(relax(page).getByRole("button").first()).toBeVisible();
+  await expect(relax(page)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "調整搜尋文字" }),
+  ).toBeVisible();
+});
+
+test("the topic-only offer clears all filters in one edit", async ({
+  page,
+}) => {
+  const first = await firstSearch(page);
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    const search = reply.result.search;
+    if (search && !search.cards.length)
+      search.filter_suggestions = [{ group: "all", count: 27 }];
+    await route.fulfill({ response, json: reply });
+  });
+  await byName(page, "格式").click();
+  await toolbar(page)
+    .getByRole("checkbox", { name: "CSV", exact: true })
+    .check();
+  await apply(page);
+  await pressEnter(byName(page, "時間"));
+  await setYears(page, "2090");
+  const button = relax(page).getByRole("button");
+  await expect(button).toHaveText("移除所有條件，只搜尋「氣候」 · 27 筆資料集");
+  const restored = await turn(page, () => button.press("Enter"));
+  expect(restored.result.state.topic).toEqual(first.result.state.topic);
+  expect(restored.result.state.time).toBeNull();
+  expect(restored.result.state.formats).toBeNull();
+  expect(restored.result.search?.cards.length).toBeGreaterThan(0);
 });
 
 test("the suggested removal uses the current chip ID on Enter", async ({
@@ -118,11 +147,11 @@ test("the suggested removal uses the current chip ID on Enter", async ({
     ),
   ).toBe(true);
   await expect(buttons).toHaveText([
-    "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
-    "移除「2090 年」：另有 2 筆「颱風」的資料集可能符合",
+    "移除「CSV」：有 6 筆「颱風」資料集符合",
+    "移除「2090 年」：有 2 筆「颱風」資料集符合",
   ]);
   const remove = relax(page).getByRole("button", {
-    name: "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
+    name: "移除「CSV」：有 6 筆「颱風」資料集符合",
   });
   await expect(remove).toBeEnabled();
   const link = relax(page).getByRole("link", { name: "颱風觀測" });
@@ -185,7 +214,7 @@ test("area preference stays removable without becoming a filter", async ({
   await byName(page, "時間").click();
   const second = await setYears(page, "2090");
   expect(second.result.state.place).toBe(key);
-  await expect(relax(page).getByRole("button")).toHaveText(["不限年份"]);
+  await expect(relax(page)).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page.locator(".result-export > summary").last().click();
   await page.getByRole("button", { name: "下載清單 JSON" }).last().click();
@@ -687,14 +716,14 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
   const empty = await setYears(page, "2090");
   expectTime(empty, "2090");
   expect(empty.result.search?.cards).toHaveLength(0);
-  await expect(relax(page).getByRole("button")).toHaveText(["不限年份"]);
+  await expect(relax(page)).toHaveCount(0);
 
   let removal: ConditionEdit | undefined;
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/turn")
       removal = request.postDataJSON().edit;
   });
-  const unlimited = relax(page).getByRole("button", { name: "不限年份" });
+  const unlimited = byName(page, "移除條件：2090 年");
   await expect(unlimited).toBeEnabled();
   const relaxed = await turn(page, () => unlimited.press("Enter"));
   expect(removal).toEqual({
@@ -1006,10 +1035,7 @@ for (const [device, viewport] of Object.entries({
         "這組條件沒有找到資料。可以放寬條件再試。",
       );
       await expect(relax(page)).not.toContainText("放寬條件再試");
-      await expect(relax(page).getByRole("button")).toHaveText([
-        "不限年份",
-        "移除 CSV 條件",
-      ]);
+      await expect(relax(page)).toHaveCount(0);
       if (device === "mobile") {
         await expect(filterToggle(page)).toContainText("已套用 2 項");
         const metrics = await toolbar(page)
@@ -1132,9 +1158,7 @@ test("catalog filters show exact counts and combine with time and format", async
   expect(empty.result.search?.facets?.data_type).toEqual([
     { value: "影像", count: 0 },
   ]);
-  const remove = relax(page).getByRole("button", {
-    name: "移除 排除資料類型 影像 條件",
-  });
+  const remove = byName(page, "移除條件：排除資料類型 影像");
   const restored = await turn(page, () => remove.click());
   expect(restored.result.state.data_type).toBeUndefined();
   expect(restored.result.search?.cards).toHaveLength(1);

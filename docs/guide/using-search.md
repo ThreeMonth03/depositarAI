@@ -102,9 +102,10 @@ up, calculate or compare values, open the file yourself.
 
 ## If you find too little
 
-1. Remove a filter, first the format and then the years. With fewer than three results, a button may
-   offer this, such as "Remove ‘CSV’: 6 more datasets for ‘typhoons’ may fit". The number is an
-   estimate from the first 20 datasets about your topic.
+1. Remove a filter, first the format and then the years. If nothing fits all your filters, the page
+   offers what helps, such as "Remove “CSV”: 21 datasets match “rain”", or a search without any
+   filter. With one or two results, the number is an estimate from the first 20 datasets about your
+   topic, and the button says "may fit".
 2. Use a wider word. If there is nothing about "chlorophyll a", try "water quality".
 3. Look at the end of the list. If there is more, buttons there show weaker matches and load up
    to ten more results.

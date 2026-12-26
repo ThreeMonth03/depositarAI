@@ -231,6 +231,43 @@ def _ranked_query(
     return ranked
 
 
+def removal_query(
+    bundle_id: str,
+    forms: Sequence[str],
+    topic_ids: Sequence[str],
+    matches: Mapping[str, Sequence[str]],
+):
+    """Count each remaining selection over the same topic documents.
+
+    Only the examples need scores. The optional phrase query orders them
+    without changing which documents contribute to the buckets.
+    """
+    filters = {
+        name: one_of(ids) if ids else {"match_none": {}}
+        for name, ids in matches.items()
+    }
+    filters["all"] = {"match_all": {}}
+    return {
+        "size": 3,
+        "timeout": "10s",
+        "track_total_hits": False,
+        "query": {
+            "bool": {
+                "filter": [
+                    catalog_filter(bundle_id),
+                    condition_filter({}),
+                    one_of(topic_ids),
+                ],
+                "should": [
+                    _ranked_query("topic", forms[0], None, {}, (), forms[1:])
+                ],
+                "minimum_should_match": 0,
+            }
+        },
+        "aggs": {"removals": {"filters": {"filters": filters}}},
+    }
+
+
 def retrieval_query(
     query: str,
     conditions: Mapping[str, Any],

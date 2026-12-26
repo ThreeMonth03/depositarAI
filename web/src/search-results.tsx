@@ -553,11 +553,14 @@ function suggestedChoices(
   const available = chips.flatMap(({ group, label, id }) =>
     id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
   );
-  if (!search.filter_suggestions?.length) return available;
-  return search.filter_suggestions.flatMap(({ group, count, example }) => {
+  const offers = search.filter_suggestions;
+  const topicOnlyCount = offers?.find(({ group }) => group === "all")?.count;
+  if (!offers) return { choices: search.cards.length ? available : [] };
+  const choices = offers.flatMap(({ group, count, example }) => {
     const chip = available.find((item) => item.group === group);
     return chip ? [{ ...chip, count, example }] : [];
   });
+  return { choices, topicOnlyCount };
 }
 
 function resultFilters(
@@ -740,7 +743,8 @@ export function Results({
   const topic = result.status === "ok" ? result.state.topic : null;
   const relax = filters.canRelax && (
     <RelaxConditions
-      choices={filters.relaxChoices}
+      {...filters.relaxChoices}
+      empty={!cards.length}
       showHint={!sections.emptyMessage}
       topic={topic}
       disabled={conditionEditor?.disabled ?? disabled}

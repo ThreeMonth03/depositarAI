@@ -12214,29 +12214,34 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	var schema94 = {
 		"properties": {
 			"group": {
-				"enum": [
-					"time",
-					"place",
-					"formats_include",
-					"formats_exclude",
-					"extensions_include",
-					"extensions_exclude",
-					"publisher_include",
-					"publisher_exclude",
-					"data_type_include",
-					"data_type_exclude",
-					"language_include",
-					"language_exclude",
-					"licence_include",
-					"licence_exclude",
-					"file_access_include",
-					"file_access_exclude"
-				],
-				"title": "Group",
-				"type": "string"
+				"anyOf": [{
+					"enum": [
+						"time",
+						"place",
+						"formats_include",
+						"formats_exclude",
+						"extensions_include",
+						"extensions_exclude",
+						"publisher_include",
+						"publisher_exclude",
+						"data_type_include",
+						"data_type_exclude",
+						"language_include",
+						"language_exclude",
+						"licence_include",
+						"licence_exclude",
+						"file_access_include",
+						"file_access_exclude"
+					],
+					"type": "string"
+				}, {
+					"const": "all",
+					"type": "string"
+				}],
+				"title": "Group"
 			},
 			"count": {
-				"maximum": 20,
+				"maximum": 1e4,
 				"minimum": 1,
 				"title": "Count",
 				"type": "integer"
@@ -13408,32 +13413,88 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					if (data.group !== void 0) {
 						let data0 = data.group;
 						const _errs1 = errors;
+						const _errs2 = errors;
+						let valid1 = false;
+						const _errs3 = errors;
 						if (typeof data0 !== "string") {
-							validate221.errors = [{
+							const err0 = {
 								instancePath: instancePath + "/group",
-								schemaPath: "#/properties/group/type",
+								schemaPath: "#/properties/group/anyOf/0/type",
 								keyword: "type",
 								params: { type: "string" },
 								message: "must be string"
-							}];
-							return false;
+							};
+							if (vErrors === null) vErrors = [err0];
+							else vErrors.push(err0);
+							errors++;
 						}
 						if (!(data0 === "time" || data0 === "place" || data0 === "formats_include" || data0 === "formats_exclude" || data0 === "extensions_include" || data0 === "extensions_exclude" || data0 === "publisher_include" || data0 === "publisher_exclude" || data0 === "data_type_include" || data0 === "data_type_exclude" || data0 === "language_include" || data0 === "language_exclude" || data0 === "licence_include" || data0 === "licence_exclude" || data0 === "file_access_include" || data0 === "file_access_exclude")) {
-							validate221.errors = [{
+							const err1 = {
 								instancePath: instancePath + "/group",
-								schemaPath: "#/properties/group/enum",
+								schemaPath: "#/properties/group/anyOf/0/enum",
 								keyword: "enum",
-								params: { allowedValues: schema94.properties.group.enum },
+								params: { allowedValues: schema94.properties.group.anyOf[0].enum },
 								message: "must be equal to one of the allowed values"
-							}];
+							};
+							if (vErrors === null) vErrors = [err1];
+							else vErrors.push(err1);
+							errors++;
+						}
+						var _valid0 = _errs3 === errors;
+						valid1 = valid1 || _valid0;
+						const _errs5 = errors;
+						if (typeof data0 !== "string") {
+							const err2 = {
+								instancePath: instancePath + "/group",
+								schemaPath: "#/properties/group/anyOf/1/type",
+								keyword: "type",
+								params: { type: "string" },
+								message: "must be string"
+							};
+							if (vErrors === null) vErrors = [err2];
+							else vErrors.push(err2);
+							errors++;
+						}
+						if ("all" !== data0) {
+							const err3 = {
+								instancePath: instancePath + "/group",
+								schemaPath: "#/properties/group/anyOf/1/const",
+								keyword: "const",
+								params: { allowedValue: "all" },
+								message: "must be equal to constant"
+							};
+							if (vErrors === null) vErrors = [err3];
+							else vErrors.push(err3);
+							errors++;
+						}
+						var _valid0 = _errs5 === errors;
+						valid1 = valid1 || _valid0;
+						if (!valid1) {
+							const err4 = {
+								instancePath: instancePath + "/group",
+								schemaPath: "#/properties/group/anyOf",
+								keyword: "anyOf",
+								params: {},
+								message: "must match a schema in anyOf"
+							};
+							if (vErrors === null) vErrors = [err4];
+							else vErrors.push(err4);
+							errors++;
+							validate221.errors = vErrors;
 							return false;
+						} else {
+							errors = _errs2;
+							if (vErrors !== null) {
+								if (_errs2) vErrors.length = _errs2;
+								else vErrors = null;
+							}
 						}
 						var valid0 = _errs1 === errors;
 					} else var valid0 = true;
 					if (valid0) {
 						if (data.count !== void 0) {
 							let data1 = data.count;
-							const _errs3 = errors;
+							const _errs7 = errors;
 							if (!(typeof data1 == "number" && !(data1 % 1) && !isNaN(data1) && isFinite(data1))) {
 								validate221.errors = [{
 									instancePath: instancePath + "/count",
@@ -13444,18 +13505,18 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}];
 								return false;
 							}
-							if (errors === _errs3) {
+							if (errors === _errs7) {
 								if (typeof data1 == "number" && isFinite(data1)) {
-									if (data1 > 20 || isNaN(data1)) {
+									if (data1 > 1e4 || isNaN(data1)) {
 										validate221.errors = [{
 											instancePath: instancePath + "/count",
 											schemaPath: "#/properties/count/maximum",
 											keyword: "maximum",
 											params: {
 												comparison: "<=",
-												limit: 20
+												limit: 1e4
 											},
-											message: "must be <= 20"
+											message: "must be <= 10000"
 										}];
 										return false;
 									} else if (data1 < 1 || isNaN(data1)) {
@@ -13473,15 +13534,15 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									}
 								}
 							}
-							var valid0 = _errs3 === errors;
+							var valid0 = _errs7 === errors;
 						} else var valid0 = true;
 						if (valid0) {
 							if (data.example !== void 0) {
 								let data2 = data.example;
-								const _errs5 = errors;
-								const _errs6 = errors;
-								let valid1 = false;
-								const _errs7 = errors;
+								const _errs9 = errors;
+								const _errs10 = errors;
+								let valid2 = false;
+								const _errs11 = errors;
 								if (!validate222(data2, {
 									instancePath: instancePath + "/example",
 									parentData: data,
@@ -13492,9 +13553,9 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									vErrors = vErrors === null ? validate222.errors : vErrors.concat(validate222.errors);
 									errors = vErrors.length;
 								}
-								var _valid0 = _errs7 === errors;
-								valid1 = valid1 || _valid0;
-								if (_valid0) {
+								var _valid1 = _errs11 === errors;
+								valid2 = valid2 || _valid1;
+								if (_valid1) {
 									var props0 = {};
 									props0.title = true;
 									props0.url = true;
@@ -13506,42 +13567,42 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									props0.language = true;
 									props0.inferred_language = true;
 								}
-								const _errs8 = errors;
+								const _errs12 = errors;
 								if (data2 !== null) {
-									const err0 = {
+									const err5 = {
 										instancePath: instancePath + "/example",
 										schemaPath: "#/properties/example/anyOf/1/type",
 										keyword: "type",
 										params: { type: "null" },
 										message: "must be null"
 									};
-									if (vErrors === null) vErrors = [err0];
-									else vErrors.push(err0);
+									if (vErrors === null) vErrors = [err5];
+									else vErrors.push(err5);
 									errors++;
 								}
-								var _valid0 = _errs8 === errors;
-								valid1 = valid1 || _valid0;
-								if (!valid1) {
-									const err1 = {
+								var _valid1 = _errs12 === errors;
+								valid2 = valid2 || _valid1;
+								if (!valid2) {
+									const err6 = {
 										instancePath: instancePath + "/example",
 										schemaPath: "#/properties/example/anyOf",
 										keyword: "anyOf",
 										params: {},
 										message: "must match a schema in anyOf"
 									};
-									if (vErrors === null) vErrors = [err1];
-									else vErrors.push(err1);
+									if (vErrors === null) vErrors = [err6];
+									else vErrors.push(err6);
 									errors++;
 									validate221.errors = vErrors;
 									return false;
 								} else {
-									errors = _errs6;
+									errors = _errs10;
 									if (vErrors !== null) {
-										if (_errs6) vErrors.length = _errs6;
+										if (_errs10) vErrors.length = _errs10;
 										else vErrors = null;
 									}
 								}
-								var valid0 = _errs5 === errors;
+								var valid0 = _errs9 === errors;
 							} else var valid0 = true;
 						}
 					}
@@ -14686,13 +14747,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								const _errs5 = errors;
 								if (errors === _errs5) {
 									if (Array.isArray(data3)) {
-										if (data3.length > 2) {
+										if (data3.length > 4) {
 											validate184.errors = [{
 												instancePath: instancePath + "/filter_suggestions",
 												schemaPath: "#/properties/filter_suggestions/maxItems",
 												keyword: "maxItems",
-												params: { limit: 2 },
-												message: "must NOT have more than 2 items"
+												params: { limit: 4 },
+												message: "must NOT have more than 4 items"
 											}];
 											return false;
 										} else {

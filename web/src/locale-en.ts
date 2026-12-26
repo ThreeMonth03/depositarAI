@@ -443,9 +443,15 @@ const en = (site: string, siteTitle: string): Messages => ({
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
   removalExample: (label: string) => `Matches everything except “${label}”: `,
+  topicOnly: (topic: string) => `Remove all filters and search for “${topic}”`,
+  matchingDatasets: (count: number) =>
+    `${String(count)} ${count === 1 ? "dataset" : "datasets"}`,
+  matchingWithout: (label: string, count: number, topic: string) =>
+    `Remove “${label}”: ${String(count)} ` +
+    `${count === 1 ? "dataset matches" : "datasets match"} “${topic}”`,
   withoutFilter: (label: string, count: number, topic: string) =>
-    `Remove ‘${label}’: ${String(count)} more ` +
-    `${count === 1 ? "dataset" : "datasets"} for ‘${topic}’ may fit`,
+    `Remove “${label}”: ${String(count)} more ` +
+    `${count === 1 ? "dataset" : "datasets"} for “${topic}” may fit`,
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
   ...choices.en,
