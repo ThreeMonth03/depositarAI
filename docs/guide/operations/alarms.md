@@ -118,9 +118,7 @@ also says what to do.
 
 | `code` | What to do |
 | --- | --- |
-| `refresh_certificate_expiring` | Read `kubeconfig.days_left` and [renew the refresh account's certificate](k3s-update.md#4-see-that-it-worked) before it ends. |
-| `refresh_certificate_unavailable` | Check the kubeconfig in [the refresh settings](nightly-refresh.md#the-settings), then [run the check again](nightly-refresh.md#check-it-without-running-it). |
-| `refresh_space` | Read `next_step` for the missing bytes. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
+| `refresh_space` | The disk has no room for a new catalog. `next_step` in the result says how much is missing. [Make room](nightly-refresh.md#make-room-on-the-disk) before the next night. |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
@@ -362,8 +360,8 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **If that doesn't help,** look for one of these in the log:
 
-- `withdrawal_list_full`: [check the list](withdraw-a-dataset.md#if-it-cant-be-taken-out)
-  before the next check.
+- `withdrawal_list_full`: the list of withdrawn datasets takes no more. [Take one out of
+  it](withdraw-a-dataset.md#if-it-cant-be-taken-out).
 - `anomaly`: too many datasets were missing at once, and the check changed nothing. If they are
   really gone, [accept it](nightly-refresh.md#accept-a-large-change).
 - `k3s_visibility_blocked`: something stopped the check. `cause` says what, and [this
@@ -407,34 +405,33 @@ they are real visitors, compare their number with the
 
 ### Close or limit the entry
 
-On the host, [set the names](../operations.md#names-in-the-commands) and run these commands
-in the checkout of the version on the site. They change the ConfigMap in `inputs.entryMode`
-and ask each running entry to read it now. The command prints the confirmed state. If it cannot
-confirm a change, check the public address and repeat the command. If the site folder is locked,
-wait for the other operation to finish.
+Run these commands on the host, in a checkout of the version that the site runs, with the [names in
+the commands](../operations.md#names-in-the-commands). Each one changes a switch, waits until the
+entry has read it, and prints the new state, such as `Entry closed.` Nothing restarts.
 
-**Close the entry.** The home page and searches should answer with 503. You can do this
-without smaller quotas:
+**Close the entry.** The home page and all searches then answer with 503:
 
 ```sh
 python3 scripts/depositarai.py entry close
 ```
 
-**Open it again.** This restores the quotas that were in use when you closed it:
+**Open it again,** with the quotas from before:
 
 ```sh
 python3 scripts/depositarai.py entry open
 ```
 
-**Limit the entry.** This needs `entryPolicy.tightened_quotas`. To go back to the usual
-quotas, use `normal` in place of `limit`:
+**Limit the entry** to the smaller quotas in `entryPolicy.tightened_quotas`. If your settings don't
+have these, the command changes nothing. `normal` in place of `limit` brings back the usual quotas:
 
 ```sh
 python3 scripts/depositarai.py entry limit
 ```
 
-If the command can't confirm the change, check the public address and run it again.
-If visitors can still get in, [show the maintenance page](release.md#show-the-maintenance-page).
+If a command prints `Check the public address and run the command again`, it couldn't see whether the
+entry has read the change, so do that. With `The site folder is locked`, another program is at work,
+for example the hourly check, which can take 21 minutes. If visitors can still get in and you can't
+wait, [show the maintenance page](release.md#show-the-maintenance-page).
 
 For planned work, use the maintenance page instead, because it says that somebody works on the site.
 

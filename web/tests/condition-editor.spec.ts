@@ -98,8 +98,8 @@ test("the suggested removal uses the current chip ID on Enter", async ({
     ),
   ).toBe(true);
   await expect(buttons).toHaveText([
-    "不限 CSV：颱風前 20 筆中有 6 筆候選",
-    "不限 2090 年：颱風前 20 筆中有 2 筆候選",
+    "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
+    "移除「2090 年」：另有 2 筆「颱風」的資料集可能符合",
   ]);
   const sent = page.waitForRequest(
     (request) =>
@@ -107,7 +107,9 @@ test("the suggested removal uses the current chip ID on Enter", async ({
   );
   await turn(page, () =>
     relax(page)
-      .getByRole("button", { name: "不限 CSV：颱風前 20 筆中有 6 筆候選" })
+      .getByRole("button", {
+        name: "移除「CSV」：另有 6 筆「颱風」的資料集可能符合",
+      })
       .press("Enter"),
   );
   expect((await sent).postDataJSON().edit).toEqual({

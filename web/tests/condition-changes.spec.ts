@@ -114,7 +114,7 @@ for (const [locale, words] of Object.entries({
     more: "載入更多結果",
     remove: /^移除.*CSV/,
     kept: /^移除.*PDF/,
-    failed: "無法完成你的追問。這些是你先前的搜尋結果。",
+    failed: "無法更新這次搜尋，畫面上仍是先前的結果。",
     retry: "重試這次搜尋",
   },
   en: {
@@ -124,7 +124,8 @@ for (const [locale, words] of Object.entries({
     more: "Load more results",
     remove: /^Remove.*CSV/,
     kept: /^Remove.*PDF/,
-    failed: "Follow-up failed. These are your earlier results.",
+    failed:
+      "We couldn’t update your search. You still see your earlier results.",
     retry: "Try this search again",
   },
 })) {

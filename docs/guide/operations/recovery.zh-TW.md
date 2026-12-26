@@ -141,23 +141,26 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 - 如果是來源的資料有誤，下一次每晚更新會重新讀取。
 - 如果是新版程式造成的錯誤，則須發行修正後的版本，並等待下一次每晚更新。
 
-如果需要立即換回上一份資料集目錄，請先完成[修復之前的步驟](#before-you-repair-something)，釋放更新鎖，再用[更新設定檔](nightly-refresh.md#check-it-without-running-it)執行：
+如果整份資料集目錄都有誤，可以換回前一份。請先完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)：
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
 ```
 
-指令會檢查上一份資料集目錄、索引和搜尋 API，並確認兩個 API 使用同一份移除清單。必要時會啟動舊的 API。看到 `restored` 或 `already_restored` 後，請[完成修復](#when-you-are-done)。下次發行會依照紀錄更新 Helm。
+這個指令會檢查前一份資料集目錄和它的索引，必要時啟動它的搜尋 API，再將搜尋切換過去。你或每小時的檢查已經移除的資料集不會重新出現。**顯示 `restored` 或 `already_restored` 即代表成功。** 接著依照[修復完成後](#when-you-are-done)的步驟結束。
 
-如果失敗，請保留維護頁。紀錄中若有 `pending`，請[完成中斷的更新](#finish-an-interrupted-refresh)。如果舊的 slot 已不存在，或 API 版本不同，請[重建資料集目錄](#the-index-is-gone-or-damaged)。
+**如果失敗，** 請保留維護頁，並確認[是否有 `pending` 的 slot](#finish-an-interrupted-refresh)。如果有，就先完成那次每晚更新。如果沒有，代表前一份資料集目錄已經無法使用，必須[重新建立](#the-index-is-gone-or-damaged)。
 
-若有資料集正等候更新，換回上一份資料集目錄後仍會隱藏。下次排程會以 `catalog_rejected` 暫停。確認來源已修正後，你可以隨時解除暫停。指令會檢查目前提供搜尋服務的 slot，並繼續排除你拒絕的資料集目錄。
+**從現在起，每晚更新會等待你確認，** 以免有誤的資料集目錄再次出現。每晚的結果都會是 `paused` 和 `catalog_rejected`。來源的資料恢復正確後，請執行下列指令讓它繼續。除了每晚更新的時段，隨時都可以執行：
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --resume
 ```
 
-看到 `resumed` 後，下次排程就能執行。如果來源仍提供你拒絕的資料集目錄，更新會再次停止。看到 `refresh_disabled` 時，請檢查設定中的 `refresh.enabled`。看到 `no_previous_catalog` 時，請先確認更新資料夾和目前使用的 slot，再決定是否重建。
+顯示 `resumed` 之後，下一次每晚更新就會建立新的資料集目錄。如果來源仍提供同樣有誤的資料，每晚更新會再次暫停。這兩個指令也可能顯示下列結果：
+
+- `refresh_disabled`：設定中已停用每晚更新，因此無須處理。
+- `no_previous_catalog`：狀態檔中沒有可以換回的資料集目錄。重新建立之前，請先確認 `REFRESH_ROOT` 是正確的資料夾。
 
 <a id="full-storage"></a>
 
@@ -167,9 +170,9 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 ### 存放映像的磁碟
 
-如果節點缺少映像，發行前須預留 12 GB，加入這些映像後的使用量須低於 80%。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此請先清出空間，再發行或匯入映像。
+發行新版需要空間存放映像：再加入 12 GB 之後，磁碟的使用量仍須低於 80%。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此請先清出空間，再發行或匯入映像。
 
-1. 這個指令會把預留的 12 GB 算進去。如果節點已有所有映像，請將 `reserve` 改為 `check`。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
+1. 這個指令顯示磁碟的使用量，以及還差多少位元組。如果主機上已有該版本的所有映像，請將 `reserve` 改為 `check`，就不會計入這 12 GB。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果 k3s 的設定指定了其他資料夾，請改為該資料夾：
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s
@@ -279,4 +282,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 01fdf379deb9 -->
+<!-- English: e3e0df592bac -->

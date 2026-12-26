@@ -163,42 +163,49 @@ Often you don't need to go back:
 - A new version of the code made the mistake: release a corrected one, and wait for the next
   refresh.
 
-If you need the previous catalog now, do [the steps before a repair](#before-you-repair-something).
-Let go of the lock and use [the settings of the refresh](nightly-refresh.md#check-it-without-running-it):
+If the whole catalog is wrong, you can go back to the one before. Do [the steps before a
+repair](#before-you-repair-something), but don't hold the lock, because the next command takes it.
+`REFRESH_CONFIG` is the [settings file of the
+refresh](nightly-refresh.md#check-it-without-running-it):
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
 ```
 
-The command checks the old catalog, its index and its search API. Both APIs must use the same
-withdrawal list. It starts the API if needed. A dataset waiting for a later refresh stays hidden.
-With `restored` or `already_restored`, [finish the repair](#when-you-are-done). The next release
-reads the slot from the record and updates Helm.
+It checks the old catalog and its index, starts its search API if that is off, and moves the searches
+to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it prints
+`restored` or `already_restored`. Then [finish the repair](#when-you-are-done).
 
-**If it fails,** keep the maintenance page on. If the record still has `pending`, [finish the
-interrupted refresh](#finish-an-interrupted-refresh). If the old slot is gone or runs another
-version, [build the catalog again](#the-index-is-gone-or-damaged).
+**If it fails,** keep the maintenance page on, and [look whether a slot is
+`pending`](#finish-an-interrupted-refresh). If so, finish that refresh. If not, the old catalog can't
+be used any more, so [build a new one](#the-index-is-gone-or-damaged).
 
-**The next night pauses** with `catalog_rejected`. Once you have checked the correction, you can
-lift the pause at any hour. This checks the serving slot and leaves the rejected catalog out:
+**From now on, the refresh waits for you,** so that the wrong catalog doesn't come back. Each night
+ends with `paused` and `catalog_rejected`. When the source is right again, let it run. You can do this
+at any time outside of the refresh:
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --resume
 ```
 
-With `resumed`, the next night can run. If the source still gives the rejected catalog, the refresh
-stops again. With `refresh_disabled`, check `refresh.enabled` in the settings. With
-`no_previous_catalog`, check the refresh root and the serving slot before rebuilding.
+With `resumed`, the next night makes a new catalog. If the source still gives the same wrong one, the
+refresh pauses again. Both commands can also print one of these:
+
+- `refresh_disabled`: your settings turn the refresh off, so there is nothing to do.
+- `no_previous_catalog`: the record names no catalog to go back to. Look whether `REFRESH_ROOT` is the
+  right folder before you build a new one.
 
 ## Full storage
 
 ### The disk with the images
 
-If the node lacks an image, a release needs room for 12 GB below 80 percent usage. A little above that, k3s deletes images that no Pod
-uses, and you need those to go back. So don't release and don't import images until there is room.
+A release needs room for its images: with 12 GB more, the disk must still be less than 80% full. If
+it gets a little fuller than that, k3s deletes images that no Pod uses, and you need those to go
+back. So don't release and don't import images until there is room.
 
-1. Measure with the 12 GB reserve. For images already on the node, use `check` instead of `reserve`. If the settings of your k3s name
-   another folder for the images, write that one:
+1. This prints how full the disk is, and how many bytes are missing. If the node has all images of
+    the version already, write `check` in place of `reserve`, which leaves out the 12 GB. If the
+    settings of your k3s name another folder for the images, write that one:
 
     ```sh
     K3S_IMAGE_STORE=/var/lib/rancher/k3s

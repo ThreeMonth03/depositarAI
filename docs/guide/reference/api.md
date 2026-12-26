@@ -177,11 +177,13 @@ request has an `edit` in place of the `query`, always with a `state`:
 The answer model doesn't read anything then. The kinds of edits are in
 [condition_edits.py].
 
-If a place name has several meanings, the notice `ambiguous_place` can offer
-`params.codes`. To choose one, send back the same `state` and an edit such as
-`{"op":"add","value":{"group":"place_choice","name":"中正區","code":"63000050"}}`.
-Use `params.value` for the name. The state holds the choices and whether they
-mean “near”, a preference or a limit.
+If a place name in the message means several places, the reply has the notice
+`ambiguous_place`. Its `params.value` is the name, and `params.codes` has the codes of the
+places. To choose one, send the `state` of the reply back with this edit:
+
+```json
+{"op": "add", "value": {"group": "place_choice", "name": "中正區", "code": "63000050"}}
+```
 
 ## What comes back
 
@@ -214,18 +216,16 @@ the others are weaker:
 | `0` | That nothing really fits, and then the weaker cards |
 | `null` | All cards in their order. There were no scores, as in the example. |
 
-For fewer than three cards, `filter_suggestions` can list up to two removable
-groups, highest count first. For example, `[{"group":"formats_include","count":6}]`
-means six more datasets in the first 20 topic hits if you remove the included
-formats alone. An empty list means that none qualified. Use the group's usual
-remove edit.
+If there are fewer than three cards, `filter_suggestions` can name up to two conditions that
+leave out many datasets. `[{"group": "formats_include", "count": 6}]` means that six more of
+the first 20 datasets for the topic fit without the condition on the formats. To remove
+it, send the usual edit of this group. The list is empty if no condition helps.
 
 ### Fields of a card
 
-- Cite the `title` and the dataset page at `url`. The publisher is
-  `organization_title`. When supplied, `citation` has the author's name as
-  one text (`author`), the dataset's `version` or its unique `doi`. The
-  catalog's dates give no publication year.
+- To cite a dataset, use `title`, the publisher in `organization_title` and the page of the
+  dataset at `url`. `citation` can also have `author`, `version` and `doi`, if the catalog
+  names them. No field says in which year the dataset was published.
 - `condition_parts` says for each condition whether the dataset fits (`match`) or
   whether that can't be known (`unknown`). `condition_status` is the result of all.
 - `temporal_coverage` is the period of the data, not the date of the last change. Its

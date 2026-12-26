@@ -1,6 +1,6 @@
-# Copy this folder and edit site.yaml. Relative paths start here and stay here.
-# docs/guide/operations/install.md explains the steps, and chart/values.yaml in the parent
-# folder has all other settings with their comments.
+# Copy this folder and edit site.yaml in your copy. Files that it names lie beside it.
+# In the code, docs/guide/operations/install.md explains the steps, and
+# deploy/k3s/chart/values.yaml has all other settings with their comments.
 
 # The CKAN site whose datasets people search. The keys are explained in
 # docs/guide/operations/another-ckan-site.md. Left out: data.depositar.io.
@@ -11,27 +11,29 @@ site:
   types: []
   fields: {}
 
+# What visitors see. The same page explains the keys.
 page:
-  # The name of the search, up to 40 characters. Left out: the catalog name.
+  # The name of the search, up to 40 characters. Left out: the English name above.
   title: Open Data Search
-  # For the browser and links you share. One string also works for both.
+  # The sentence below the title in a shared link. One text also counts for both
+  # languages.
   description: {zh: 搜尋開放資料, en: Find open data}
-  # One square PNG beside this file, 192 to 1024 pixels and at most 300 kB.
+  # A square PNG beside this file, 192 to 1024 pixels wide and at most 300 kB.
   # logo: logo.png
-  # Language of the site’s one-language texts and initial HTML. Default: zh-TW.
-  # The browser gets Chinese for zh and English otherwise, unless you choose.
+  # zh-TW or en, for shared links and until the page has loaded. Then the browser of the
+  # visitor decides. Left out: zh-TW.
   language: en
-  # Up to three questions, in both languages or one each for both.
+  # Up to three searches on the home page. One text also counts for both languages.
   examples:
     - {zh: 近五年的借閱統計, en: Loans in the last five years}
-  # First view of the map, west, south, east and north. Default: the world.
+  # What the map shows first: west, south, east and north. Left out: the whole world.
   # map: [2.2, 48.8, 2.5, 48.9]
-  # Numbers for visitors in distress. Quote the numbers.
+  # Telephone numbers for people in distress. The quotation marks must stay.
   # help_lines:
   #   - {number: "112", name: {zh: 緊急電話, en: Emergency}}
 
-# The operator's email takes reports unless you give a web address.
-# operator: {security: https://example.org/report}
+# Who runs the site, and where people write to about their data. Give both or none.
+# operator: {name: Example Library, email: search@example.org}
 
 # A folder on a disk of this machine, for all data and passwords of the site.
 # The command install doesn't start without it.

@@ -64,7 +64,7 @@ time that it worked:
 | `paused` | The refresh waits for you. | Follow [the reason for the pause](operations/nightly-refresh.md#it-has-paused). |
 | `failed` | Something broke, or the refresh didn't start on time. The site keeps the old catalog. | Read the log to see where it stopped. |
 
-Follow `next_step` if present. The log gives more detail.
+If the file has a `next_step`, do what it says. The log says more about a failure:
 [`stage`](operations/nightly-refresh.md#see-whether-it-worked) is the step where it stopped, and
 `reason` or `exception` is the cause. This shows the log, whichever account runs the refresh:
 
@@ -259,16 +259,18 @@ You put that one on the site again. Don't begin with the steps above, because th
 
 ## A dataset must disappear now
 
-[Take it out of the search](operations/withdraw-a-dataset.md) by name with one command.
-It is gone about a minute later. If the hourly check is running, you have to wait for up to 21
-minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
+[Take it out of the search](operations/withdraw-a-dataset.md) with one command and its name. It is
+gone about a minute later. If the hourly check is running, you have to wait for up to 21 minutes,
+and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
 
 If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself. But
 the check skips an hour when another program has its lock, and it can fail. So if it matters, search
-for the dataset yourself, and use the command if it is still there.
+for the dataset yourself, and use the command if it is still there. The command also works on a site
+without the nightly refresh. Such a site has no hourly check, so there you take out every dataset
+yourself.
 
-**Without the nightly refresh,** you can still use this command. You need to take datasets
-out yourself because the hourly check is off.
+If a dataset is public again, it comes back after the next nightly refresh, so that visitors never
+see its old text. One that you took out yourself stays out until you bring it back.
 
 ## An alarm came
 

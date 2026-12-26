@@ -181,7 +181,8 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
     agents: {folder: agents}
     ```
 
-    Put `agents` beside `site.yaml`. You can also give an absolute path.
+    This is the folder `agents` beside `site.yaml`. For a folder in another place, write its whole
+    path.
 
 3. Start `install` again. It first does the same as `agents check`. If that finds a mistake, nothing
    changes:

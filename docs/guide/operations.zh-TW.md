@@ -54,7 +54,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 | `paused` | 每晚更新已暫停，等待你確認。 | 請依照[暫停原因](operations/nightly-refresh.md#it-has-paused)處理。 |
 | `failed` | 每晚更新發生錯誤，或沒有在預定的時間開始。網站繼續使用舊資料。 | 查看紀錄，找出停在哪個步驟。 |
 
-如果檔案中有 `next_step`，請先依照其中的指示處理。詳細原因記錄在每晚更新的紀錄中：[`stage`](operations/nightly-refresh.md#see-whether-it-worked) 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論每晚更新以哪個帳號執行，都可以用下列指令查看紀錄：
+如果檔案中有 `next_step`，請依照其中的指示處理。失敗的詳細原因在每晚更新的紀錄中：[`stage`](operations/nightly-refresh.md#see-whether-it-worked) 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論每晚更新以哪個帳號執行，都可以用下列指令查看紀錄：
 
 ```sh
 unit=depositarai-k3s-refresh.service
@@ -206,13 +206,11 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## 立即移除某個資料集
 
-你可以用一個指令，依名稱[將資料集移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
+只要執行一個指令並指定資料集的名稱，就能[將它移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
 
-如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述指令。
+如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述指令。未啟用每晚更新的網站也能使用這個指令。這類網站沒有每小時的檢查，因此所有不應出現的資料集都須由你自行移除。
 
-**即使未啟用每晚更新，** 你仍可使用這個指令。此時沒有每小時的檢查，你須自行移除資料集。
-
-資料集重新公開後，要等下一次每晚更新完成才會重回搜尋，這樣訪客不會看到舊的內容。你手動移除的資料集則不會自動恢復。
+資料集重新公開後，要等下一次每晚更新完成才會重回搜尋，這樣訪客不會看到舊的內容。你手動移除的資料集則不會自動恢復，須由你恢復。
 
 ## 處理告警
 
@@ -249,4 +247,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 2cd76e59395e -->
+<!-- English: 9e91302cd5fe -->

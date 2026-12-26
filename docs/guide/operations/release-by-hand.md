@@ -83,9 +83,8 @@ way back counts as one too. If [`install`](install.md) had to remove the program
 a certificate had ended, Helm knows only the revisions since then.
 
 1. **Prepare.** Do [all steps before a repair](recovery.md#before-you-repair-something). Keep the
-   lock until the record of the refresh is correct. Stop the hourly check too, with
-   `as_refresh systemctl --user disable --now depositarai-k3s-visibility.timer`. Wait until its
-   service ends.
+   lock until the record of the refresh is correct. Turn off the timer of the hourly check too, with
+   `as_refresh systemctl --user disable --now depositarai-k3s-visibility.timer`.
 2. **Choose the revision.** `helm history` lists them. Set `GOOD_REVISION` to its number, and look
     at what is in it and at what runs now:
 
@@ -171,9 +170,8 @@ a certificate had ended, Helm knows only the revisions since then.
    exactly one ready API, with this commit and the right catalog.
 8. Take the page off, and search at once. If there are no results, show it again. Then [read the
    check](alarms.md#read-both-checks) of the machine in front. It must say `ok`.
-9. Give back the lease. Leave both timers off until you have a corrected version, have verified the
-   source and have checked the serving slot against `refresh.json`. Then [finish the
-   release](release.md#finish) and enable the hourly check again.
+9. Give back the lease, and leave both timers off until there is a corrected version, as in the last
+   two steps of [Go back](release.md#go-back).
 
 **If a step fails, show the page again, and leave the timer off.**
 

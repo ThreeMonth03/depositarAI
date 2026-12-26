@@ -494,7 +494,7 @@ test("two tabs recover the current version without resending a turn", async ({
   await expect(action(other, 2)).toBeVisible();
   await expect(advance(other)).toHaveValue("Only CSV");
   await expect(other.locator(".state-notice")).toHaveText(
-    "Your search has been updated.",
+    "This is the latest version of your search.",
   );
   expect(turns).toEqual([2]);
   await advance(other).press("Enter");

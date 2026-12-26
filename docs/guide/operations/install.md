@@ -29,7 +29,7 @@ Some things don't work yet, so this site is for trying and not for visitors:
 | Part | Amount |
 | --- | --- |
 | Machine | Linux on x86-64, with 4 cores and 16 GB of memory. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
-| Disk | 60 GB free in the site folder at the first `install`. The programs take about 15 GB of it. |
+| Disk | 60 GB free on the disk of the site folder at the first `install`, which refuses less. The programs take about 15 GB of it. If the images of Kubernetes are on another disk, that one must be less than 80% full after 12 GB more. |
 | Rights | An ordinary account that may use `sudo` |
 | Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama). |
 | Catalog | A CKAN site with at most 10,000 public datasets, which this machine can reach over `https` |
@@ -111,9 +111,8 @@ sudo apt-get install --yes apache2-utils curl git jq openssl tmux
 
 ### Get the code and the tools
 
-The commands choose the newest release by version number, for example `v0.1.0`.
-Until the first release, they use `main`. The last command downloads Python,
-Helm and the GitHub program:
+These commands get the code and choose the newest release, for example `v0.1.0`. Until there is a
+first release, they take `main`. The last command downloads Python, Helm and the GitHub program:
 
 ```sh
 git clone https://github.com/ThreeMonth03/depositarAI.git ~/depositarAI
@@ -185,18 +184,18 @@ OBS_NAMESPACE= OBS_RELEASE=    # the monitoring, when you have installed it
 One file has all settings of your site:
 
 1. Copy the example, and open the copy in an editor. Each part of it says what it is for. It already
-    fits a machine without a graphics card, so you change only `site` and `answer`.
+    fits a machine without a graphics card, so you change only `site`, `page`, and `answer` under
+    `models`.
 
     ```sh
     cp -a ~/depositarAI/deploy/k3s/my-site ~/my-site
     nano ~/my-site/site.yaml
     ```
 
-    Relative paths start beside `site.yaml` and stay inside its folder. The folders for data
-    and agents can also have absolute paths.
+    If the file names another file, such as your logo, put that one into `~/my-site` too.
 
 2. Under `site`, write the address and the names of your catalog.
-   [Use another CKAN site](another-ckan-site.md) explains the keys.
+   [Use another CKAN site](another-ckan-site.md) explains the keys, also those of `page`.
    **[See which fields your site has](another-ckan-site.md#the-fields-of-your-site), too.** If the
    descriptions of your datasets aren't in `notes`, and you don't say where they are, the search
    knows almost only the titles.
@@ -245,11 +244,14 @@ cd ~/depositarAI
 python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
-A long silence can mean that the machine is downloading images or waiting for
-the index. During the build, `Computing` shows how far the vectors have come.
+**Read the lines after `Copying the metadata of all datasets.`** They say how many datasets have a
+description in `notes`, and a value in each field that you have named. `WARNING: 0 of 3,024
+datasets` means that a path is wrong. The installation goes on nevertheless. So stop it with Ctrl+C,
+correct `site.yaml`, and [make the catalog anew](update-the-site.md#make-the-catalog-anew). To start
+it again isn't enough, because it keeps the first copy.
 
-Check the counts after the copy. If `notes` or a field you expect has a value
-in **0 datasets**, check its path before the vectors are computed.
+After that, `Computing` shows how far the vectors have come. If nothing new appears for some
+minutes, the machine is downloading images, or it waits for the index.
 
 The first time, and after each change under `models`, the command says where the questions of
 visitors will go, and whether there will be an AI summary. Then it asks each service one invented
@@ -261,9 +263,6 @@ catalog, computes the vectors and starts the site. If it stops for any reason, s
 goes on where it was. If it was changing a site that ran, it first goes back to the last good state,
 and then makes the change anew. The list of images also names parts that your settings turn off. They
 don't start.
-
-The installation goes on without your answer. If you expected values, stop it
-with Ctrl+C, correct the path, and start it again.
 
 **It worked if** these are the last lines:
 
@@ -331,8 +330,8 @@ that page, [set the names](#set-the-names).
   next night has no refresh.
 - Nothing deletes the old catalogs in the folder `cache`. For 3,700 datasets, one has about 30 MB.
   [Make room](nightly-refresh.md#make-room-on-the-disk) before the disk is full.
-- With `refresh: {enabled: false}`, you can still [withdraw a dataset](withdraw-a-dataset.md).
-- The timers and the result file are shared, so `install` refuses a second site with a refresh.
+- Only one site on a machine can have the refresh, because the timers and the file with the result
+  are for the whole machine. `install` refuses a second one.
 
 ## If something goes wrong
 

@@ -91,9 +91,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | `code` | 處理方式 |
 | --- | --- |
-| `refresh_certificate_expiring` | 請查看 `kubeconfig.days_left`，並在到期前[更新執行每晚更新的帳號所用的憑證](k3s-update.md#4-see-that-it-worked)。 |
-| `refresh_certificate_unavailable` | 請確認[更新設定](nightly-refresh.md#the-settings)中的 kubeconfig，再[重新檢查](nightly-refresh.md#check-it-without-running-it)。 |
-| `refresh_space` | 請查看 `next_step`，確認還差多少位元組，並在下次更新前[清出空間](nightly-refresh.md#make-room-on-the-disk)。 |
+| `refresh_space` | 磁碟空間不足，無法建立新的資料集目錄。結果中的 `next_step` 說明還差多少。請在下一次每晚更新之前[清出空間](nightly-refresh.md#make-room-on-the-disk)。 |
 | `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
 | `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
@@ -285,7 +283,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 **如果仍未解決，** 請在紀錄中尋找下列文字：
 
-- `withdrawal_list_full`：請在下次檢查前[確認移除清單](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
+- `withdrawal_list_full`：移除清單已滿，無法再加入資料集。請[從清單中刪去一個](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
 - `anomaly`：一次有過多資料集消失，因此檢查沒有變更任何資料。如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)。
 - `k3s_visibility_blocked`：檢查無法完成。`cause` 說明原因，處理方式請參考[這張表](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
 
@@ -324,27 +322,27 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 ### 關閉或限制入口
 
-請在主機上[設定名稱](../operations.md#names-in-the-commands)，再到網站目前使用的版本所在的資料夾執行下列指令。指令會變更 `inputs.entryMode` 指定的 ConfigMap，並要求每個運作中的入口立即讀取變更。指令會顯示確認後的入口狀態。如果無法確認，請從公開網址檢查結果，再執行一次指令。如果網站資料夾已上鎖，請等其他作業結束。
+請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並在與網站版本相同的程式碼資料夾中執行下列指令。每個指令都會變更入口的開關，等到入口讀取變更，再顯示新的狀態，例如 `Entry closed.`。任何程式都不會重新啟動。
 
-**關閉入口。** 首頁和搜尋應回應 503。即使你沒有設定較小的額度，也可以關閉入口：
+**關閉入口。** 首頁和所有搜尋都會回應 503：
 
 ```sh
 python3 scripts/depositarai.py entry close
 ```
 
-**重新開放入口。** 這會恢復你關閉入口前使用的額度：
+**重新開放入口，** 並恢復關閉之前的額度：
 
 ```sh
 python3 scripts/depositarai.py entry open
 ```
 
-**限制入口。** 你需要先設定 `entryPolicy.tightened_quotas`。若要恢復一般額度，請將 `limit` 改成 `normal`：
+**限制入口，** 改用 `entryPolicy.tightened_quotas` 中較小的額度。如果設定中沒有這組額度，指令不會變更任何項目。若要恢復一般的額度，請將 `limit` 改為 `normal`：
 
 ```sh
 python3 scripts/depositarai.py entry limit
 ```
 
-如果指令無法確認變更，請從公開網址檢查網站，再執行一次。如果訪客仍能進入，請[顯示維護頁](release.md#show-the-maintenance-page)。
+如果指令顯示 `Check the public address and run the command again`，代表它無法確認入口是否已讀取變更。請從公開的網址查看網站，再執行一次。如果顯示 `The site folder is locked`，代表其他程式正在執行，例如每小時的檢查，最多需要 21 分鐘。如果訪客仍能進入而你無法等待，請[顯示維護頁](release.md#show-the-maintenance-page)。
 
 如果是計畫中的維護，應改用維護頁，因為它會告訴訪客網站正在維護。
 
@@ -405,4 +403,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 0f4206553ad3 -->
+<!-- English: 67d0985db777 -->

@@ -1,39 +1,43 @@
 # Withdraw a dataset
 
-You can take a dataset out of search even with the [nightly refresh](nightly-refresh.md) off.
-[Set the names](../operations.md#names-in-the-commands). If `install` made your site, set
-`REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json`. Otherwise use the [settings of the
-refresh](nightly-refresh.md#check-it-without-running-it).
+If a dataset is no longer public, the hourly check takes it out of the search by itself. This page is
+for one that must go now, or that you don't want to show. It also works when the [nightly
+refresh](nightly-refresh.md) is off, and it needs neither the site lease nor the maintenance page.
 
-Use the last part of the dataset's address at the source:
+1. [Set the names in the commands](../operations.md#names-in-the-commands). `REFRESH_CONFIG` is the
+   [settings file of the refresh](nightly-refresh.md#check-it-without-running-it). The command takes
+   the site and the cluster from this file.
+2. Give it the name of the dataset. This is the last part of its address at the source:
 
-```sh
-as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" add --dataset-name roadside-trees
-```
+    ```sh
+    as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" add --dataset-name roadside-trees
+    ```
 
-Look for `withdrawn` and search for it after a minute. With `skipped`, wait for the lock and try
-again. With `failed`, [find the cause](#if-it-cant-be-taken-out).
+3. It must print `"status": "withdrawn"`. Search for the dataset after a minute. With `skipped`,
+   another program has the lock of the refresh, so try again when it has ended. The hourly check
+   needs up to 21 minutes, and the nightly refresh ends by 20:48 UTC. If you hold this lock
+   yourself for a repair, let go of it. With `failed`, [find the cause](#if-it-cant-be-taken-out).
 
-A manual withdrawal stays until you use `remove --dataset-id` and its ID in place of `add` and its
-options. Check the source first, because this command doesn't. Record manual withdrawals in case
-you lose the disk.
+The dataset stays out until you bring it back, with `remove --dataset-id` and its ID in place of
+`add --dataset-name` and its name. That doesn't ask the source, so look there first. Write down what
+you take out by hand, because the list is gone if the disk is gone.
 
-When the timers run, the hourly check hides datasets that are no longer public. It lets a public
-dataset return only after a later refresh has read it.
+A dataset that the hourly check has taken out comes back by itself. If it is public again, this
+happens after the next nightly refresh, so that visitors never see its old text.
 
 ## If it can't be taken out
 
-With `withdrawal_already_manual`, an earlier command has taken the dataset out. Visitors don't find
-it any more, and there is nothing to repair.
+Expect that visitors can still find the dataset, except with `withdrawal_already_manual`. **If you
+can't repair the cause at once, [show the maintenance
+page](release.md#show-the-maintenance-page) until it is repaired.**
 
-With every other `reason`, expect that visitors can still find the dataset. **If you can't repair
-the cause at once, [show the maintenance page](release.md#show-the-maintenance-page) until it is
-repaired.**
-
-With `withdrawal_dataset_invalid` or `withdrawal_dataset_unknown`, check the name or ID.
-With `withdrawal_dataset_ambiguous`, get the ID from the source. Use `--dataset-id` and the ID
-in place of `--dataset-name` and the name. With `withdrawal_list_full`, the list already holds 10,000 datasets. Check the source before using `remove` for a dataset that can return, then try again. With `k3s_visibility_blocked`, `cause` says what stopped the command. Repair it, and run the
-command again:
+| `reason` | What to do |
+| --- | --- |
+| `withdrawal_already_manual` | Nothing. An earlier command has taken the dataset out. |
+| `withdrawal_dataset_unknown`, `withdrawal_dataset_invalid` | The catalog has no dataset with this name or ID. Compare it with the address at the source. |
+| `withdrawal_dataset_ambiguous` | Several datasets in the catalog have this name. Write `--dataset-id` and the ID in place of `--dataset-name` and the name. At the source, `/api/3/action/package_show?id=` with the name shows it as `id`. |
+| `withdrawal_list_full` | The list already holds 10,000 datasets. Use `remove` for one that the source shows again, and run the command again. |
+| `k3s_visibility_blocked` | Something stopped the command. Repair what `cause` says, and run the command again. |
 
 | `cause` | What it means | What to do |
 | --- | --- | --- |
@@ -49,11 +53,12 @@ command again:
 | `catalog_unreadable` | The folder of the current catalog is missing or damaged. | [Leave this catalog](recovery.md#leave-a-wrong-catalog). |
 | `list_not_changed` | Something else changed the list at the same moment, or the list is damaged. | Run the command again. If that doesn't help, [look at the list](#prepare-the-list). |
 
-The hourly check has the same causes. With `waiting_for_refresh` above zero, leave those datasets
-out until a later refresh has read them. If `k3s_refresh_catalog_file_failed` comes after this line,
-visitors can't download the catalog as a file until the next check that works. If that line also has
-`older_file_not_deleted`, the program couldn't delete the file from before, so they may still get
-that one.
+The hourly check has the same causes. Its line also counts in `waiting_for_refresh` the datasets
+that are public again and come back after the next refresh.
+
+If `k3s_refresh_catalog_file_failed` comes after the line of the command or of the check, visitors
+can't download the catalog as a file until the next check that works. With `older_file_not_deleted`,
+the program couldn't delete the file from before, so they may still get that one.
 
 ## Where it still is
 
@@ -76,11 +81,9 @@ search](../reference/logs.md#shared-searches) also has their titles, for seven d
 If the source gives the name of a deleted dataset to another public one, the hourly check doesn't
 notice that the first one is gone. Then it stays in the search until the next refresh.
 
-With the timers off, a withdrawal hides the dataset but leaves it on disk. To remove it, ask
-the publisher to delete it and [make the catalog anew](update-the-site.md#make-the-catalog-anew).
-
-**To remove it from the disk with the timers on,** first ask the publisher to delete it at the source, and wait for two
-nights with `refreshed`. This lists the old catalogs that still have it:
+**To remove it from the disk,** first ask the publisher to delete it at the source. If the nightly
+refresh is off, [make the catalog anew](update-the-site.md#make-the-catalog-anew) then. Otherwise
+wait for two nights with `refreshed`. This lists the old catalogs that still have it:
 
 ```sh
 sudo find "$REFRESH_ROOT/cache" -name '*.gz' -exec zgrep -l -- "${dataset_id:?}" {} +

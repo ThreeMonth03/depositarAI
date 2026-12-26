@@ -568,7 +568,7 @@ for (const locale of locales) {
             "1 minute at most",
             "24 hours at most",
             "Until you clear it",
-            "Until you close the tab",
+            "Until you close the tab. The key and its time are deleted earlier: when the search has loaded again, when you start a new one, or when it ends.",
             "Until you return to the search page or close the tab",
             "Valid for 2 minutes. Removed when it is used, or when the next one is made.",
           ]
@@ -578,7 +578,7 @@ for (const locale of locales) {
             "最長 1 分鐘",
             "最長 24 小時",
             "到你清除為止",
-            "到你關閉分頁為止",
+            "到你關閉分頁為止。搜尋重新載入、你開始新搜尋或搜尋到期時，會提前刪除憑證和到期時間。",
             "返回搜尋頁時清除，或到你關閉分頁為止",
             "有效 2 分鐘，在使用後或下次建立標記時移除",
           ];
@@ -588,8 +588,8 @@ for (const locale of locales) {
       page.locator('[data-promise="kept-in-the-browser"]'),
     ).toContainText(
       locale === "en"
-        ? "deletes both when you open this site again"
-        : "再次開啟本站或關閉分頁時",
+        ? "The search page deletes them when the search has loaded"
+        : "搜尋頁就會刪除這兩項資料",
     );
   });
 
@@ -599,16 +599,17 @@ for (const locale of locales) {
       locale === "en"
         ? {
             memory:
-              "The website keeps a shared search in memory until it expires or the website restarts.",
-            redis: "The website keeps your search in a private Redis database.",
+              "the website keeps it in memory until it expires or the website restarts.",
+            redis: "Your search is in a private database, called Redis.",
             cache:
-              "The search API also keeps translations and scores in memory until your search expires.",
+              "The program that searches also keeps translations and scores in memory until your search expires.",
           }
         : {
             memory:
-              "網站會將你自願提供的搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。",
-            redis: "網站會將你的搜尋暫存在私有的 Redis 資料庫中。",
-            cache: "搜尋 API 也會在記憶體中暫存譯文和評分，直到你的搜尋到期。",
+              "網站會將這次搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。",
+            redis: "你的搜尋暫存在不對外開放的 Redis 資料庫中。",
+            cache:
+              "負責搜尋的程式也會在記憶體中暫存譯文和評分，直到你的搜尋到期。",
           };
     await openPage(page, {}, locale);
     await expect(details).toContainText(words.memory);

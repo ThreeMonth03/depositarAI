@@ -2,7 +2,8 @@
 
 This page is for you if your site should search your own CKAN catalog. Without a setting, it
 searches data.depositar.io. For another catalog, write its address and the names of its fields into
-the part `site` of your [settings](install.md#write-the-settings). Set the name of the search under `page` instead.
+the part `site` of your [settings](install.md#write-the-settings). What the page itself shows, such as
+its title, has [a part of its own](#the-title-the-logo-and-the-examples).
 
 ```yaml
 site:
@@ -23,7 +24,12 @@ site:
 
 If a key is wrong, `install` stops before it changes anything. The message names the
 key and what it should be. After a change of these keys, [make the catalog
-anew](update-the-site.md#make-the-catalog-anew). Changes under `page` need only a release.
+anew](update-the-site.md#make-the-catalog-anew). The nightly refresh and the hourly check for
+withdrawn datasets use the same keys.
+
+## The title, the logo and the examples
+
+The part `page` says what visitors see, and `operator` who runs the site:
 
 ```yaml
 page:
@@ -36,26 +42,26 @@ page:
     - {number: "112", name: {zh: 緊急電話, en: Emergency}}
   description: {zh: 搜尋圖書館的研究資料, en: Find library research data}
 operator:
-  security: https://example.org/report
+  name: Example Library
+  email: search@example.org
 ```
 
-The title takes up to 40 characters. Without it, the search takes the English name of the catalog.
-The description takes up to 300 characters per language, or one string for both. For an office
-VM, render its listener again with `render-vm --site site.yaml` and the usual options.
-Until March 31, 2027, the old `site.title` still works.
+| Key | Meaning | If you leave it out |
+| --- | --- | --- |
+| `page.title` | The name of the search, up to 40 characters | The English name of the catalog |
+| `page.description` | The sentence below the title in a shared link, up to 300 characters. One text also counts for both languages. | A sentence of ours |
+| `page.logo` | A square PNG beside the settings file, with 192 to 1024 pixels on each side and at most 300 kB. It stands at the top, in the tab and in shared links. | Our pictures |
+| `page.language` | `zh-TW` or `en`, for the preview of a shared link and for the page before it has loaded. After that, a browser in Chinese gets Chinese and every other one English, until the visitor chooses. | `zh-TW` |
+| `page.examples` | Up to three searches on the home page | No examples |
+| `page.map` | What the map shows first, in degrees: west, south, east and north | The whole world |
+| `page.help_lines` | Up to six telephone numbers for people in distress. Put each number in quotation marks. | The page asks people in danger to call their local emergency number. |
+| `operator.name`, `operator.email` | Who runs the site, and where people write to about their data. Give both or none. | The page names nobody. A site that is [open to visitors](open-to-visitors.md) needs both. |
+| `operator.security` | A web address where people report security problems | They write to `operator.email`. |
 
-Put `logo.png` beside the settings file. The same square PNG appears at the top, in the tab,
-in bookmarks and in shared links. Use 192 to 1024 pixels on each side and at most 300 kB.
-Without a logo, the site uses the pictures that come with it.
-
-`language` sets the language of shared links and the fallback for browsers asking for neither
-`zh-TW` nor `en`. Give up to three `examples`, and a first view of the `map` in degrees from
-west, south, east and north. Without these, another catalog has no examples and starts with the
-world. The site shows up to six `help_lines` for people in distress. Quote each number. Without
-them, it asks visitors in danger to call their local emergency number. The security file gives
-`operator.security` for reports, or `operator.email` if you leave the address out.
-
-The nightly refresh and the hourly check for withdrawn datasets use the same keys.
+After a change here, start `install` again. A [machine in front of the
+site](machine-in-front.md#change-the-settings-of-the-machine-in-front) shows the title and the logo
+too, so make its settings anew with the option `--site ~/my-site/site.yaml`. The title used to be
+`site.title`, and this name still works until March 31, 2027.
 
 ## The size of your site
 
@@ -171,7 +177,8 @@ export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
 ## Known limits
 
 - The site recognizes place names only for Taiwan.
-- While the page loads, **Help** may show the AI summary and catalog file if the site has none.
+- Until the page has loaded completely, **Help** may mention the AI summary and the catalog file on a
+  site that doesn't have them.
 - Dataset IDs must be in lower case, as CKAN itself creates them. The product
   asks for a dataset by its ID in lower case, so other IDs aren't supported.
 - A named field takes the place of a field that the site itself calls the same, also in the file at

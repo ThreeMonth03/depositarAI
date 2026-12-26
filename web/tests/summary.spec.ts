@@ -149,11 +149,11 @@ test("a missing filter blocks overview and explains the browse", async () => {
   try {
     await setLocale("en");
     expect(resultSections(search).emptyMessage).toBe(
-      "We couldn’t apply your only filter. Please try again.",
+      "We can’t apply this filter right now, so there are no results. Please try again.",
     );
     await setLocale("zh-TW");
     expect(resultSections(search).emptyMessage).toBe(
-      "你唯一的篩選條件暫時無法套用，請再試一次。",
+      "目前無法套用這項條件，因此沒有顯示任何結果。請再試一次。",
     );
   } finally {
     await setLocale(previous);

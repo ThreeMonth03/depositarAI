@@ -177,7 +177,8 @@ const results = {
     <>
       <p>
         Select “Download” to save the list as CSV or JSON. It includes the
-        collapsed results.
+        collapsed results. “Cite” beside a dataset saves a file for programs
+        that manage references, such as Zotero.
       </p>
       <p>
         To send a search to somebody, select “Copy link” below your first

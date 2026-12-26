@@ -149,7 +149,7 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
     agents: {folder: agents}
     ```
 
-    請將 `agents` 資料夾放在 `site.yaml` 旁邊。你也可以指定絕對路徑。
+    這是 `site.yaml` 旁邊的 `agents` 資料夾。如果資料夾在其他位置，請寫出完整的路徑。
 
 3. 重新執行 `install`。它會先執行與 `agents check` 相同的檢查，發現錯誤時不會變更任何內容：
 
@@ -193,4 +193,4 @@ sudo install -D -m 0600 -o "$(id -un)" ~/my-key.txt /run/secrets/models_service_
 - **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由你的 `Agent` 子類別拒絕：若它的 `answer` 引發 `ValueError`，訊息會交給搜尋。
 - **請檢查網站的「資料與隱私」頁面。** 頁面會列出你的代理，以及除了你以外，還有誰會從代理的工具收到資料。頁面只知道 `extensions.yaml` 中的內容。若你自己的程式會將訪客輸入的文字再轉交給別人，請在 `provider` 中寫出對方的名稱。
 
-<!-- English: d73609a29ffd -->
+<!-- English: a42ec8baed4f -->

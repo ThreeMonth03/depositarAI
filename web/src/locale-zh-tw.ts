@@ -134,7 +134,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   unnamedFile: "未命名檔案",
   cite: "引用",
   citeDataset: (title: string) => `引用「${title}」`,
-  citationFailed: "無法下載引用檔，請再試一次。",
+  citationFailed: "無法下載引用資料，請再試一次。",
   download: "下載",
   copyLink: "複製連結",
   linkCopied: "已複製，連結裡有這個問題。",
@@ -169,7 +169,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   },
   locationExcluded: (label: string) => `排除${label}`,
   exclusionUnsupported: "目前無法排除地區，結果可能包含這些地區。",
-  onlyFilterUnavailable: "你唯一的篩選條件暫時無法套用，請再試一次。",
+  onlyFilterUnavailable:
+    "目前無法套用這項條件，因此沒有顯示任何結果。請再試一次。",
   filterNotice: (label: string, explanation: string) =>
     `${label}。${explanation}`,
   widerResults: "清單可能包含其他地區的資料。",
@@ -313,7 +314,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
   withoutFilter: (label: string, count: number, topic: string) =>
-    `不限 ${label}：${topic}前 20 筆中有 ${String(count)} 筆候選`,
+    `移除「${label}」：另有 ${String(count)} 筆「${topic}」的資料集可能符合`,
   rephraseHint: "換個說法再試：",
   editQuery: "調整搜尋文字",
   ...choices.zh,
@@ -379,11 +380,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchAnywayExpired: "「仍要搜尋」已失效，請重新輸入問題。",
   conditionExpired: "條件已變更或失效，請開始新搜尋。",
   invalidCondition: "無法套用這項條件。請檢查剛才修改的內容，再試一次。",
-  invalidTimezone: "網站無法辨識你瀏覽器的時區。",
+  invalidTimezone: "網站無法辨識瀏覽器的時區。請檢查裝置的時區設定，再試一次。",
   invalidQuery: "無法讀取這個問題，請修改後再試。",
   sessionStoreUnavailable:
     "搜尋對話暫時無法確認。請在服務恢復後開始新搜尋。原有對話暫時保留。",
-  followUpUnavailable: "無法完成你的追問。這些是你先前的搜尋結果。",
+  followUpUnavailable: "無法更新這次搜尋，畫面上仍是先前的結果。",
   searchUnavailable: "暫時無法完成搜尋。條件未修改，請稍後再試。",
   searchDisconnected:
     "連線中斷，無法確認這次搜尋是否完成。請開始新搜尋，以免沿用錯誤的條件。",
@@ -481,11 +482,11 @@ const zhTW = (site: string, siteTitle: string) => ({
   restoredSearch: (description: string) => `回到先前的搜尋：${description}`,
   earlierSearch: "先前的搜尋",
   resumedSearch: "頁面已重新整理。你可以接著提問，或回到先前的搜尋。",
-  reloadUnavailable: "暫時無法載入你的搜尋。",
+  reloadUnavailable: "目前無法載入你的搜尋。",
   retryReload: "再試一次",
   startNewSearch: "開始新搜尋",
-  searchChanged: "這次搜尋已變更。請再試一次，載入最新版本。",
-  searchUpdated: "你的搜尋已更新。",
+  searchChanged: "這次搜尋的內容已經變更。請按「再試一次」載入最新的內容。",
+  searchUpdated: "已載入這次搜尋的最新內容。",
   earlierSearchUnavailable: "這次搜尋已不再保留，請重新輸入。",
   unchangedWithHistory:
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",

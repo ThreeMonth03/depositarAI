@@ -16,8 +16,8 @@ it goes on where it was. If it stops with the same message, look here:
 | Message | What to do |
 | --- | --- |
 | `values don't meet the specifications of the schema` | The lines after it name the setting that is wrong. |
-| `site changed` | The catalog uses another source. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
-| `Check refresh-settings.json` | The journal exists but its settings are missing. Check the folder and restore the settings for the serving catalog. |
+| `site changed` | You have changed the part `site` of your settings, but the folder still has the catalog from before. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `Check refresh-settings.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
 | `site.fields.title removed the title of more than half the datasets` | Add the original title as the last path, for example `title: [title_translated.en, title]`. [Check the fields](another-ckan-site.md#the-fields-of-your-site) and start again. |
 | `storage.folder must name a folder of this machine` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
@@ -36,7 +36,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
 | `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
 | `Permission denied`, `private_io_…` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
-| `Need … bytes more for install` | [Make room](recovery.md#the-data-of-the-site) for 60 GB of free space in `storage.folder`, then start again. |
+| `Need … bytes more for install` | The first start needs 60 GB free on the disk of `storage.folder`. Make room there, or name a folder on another disk. |
 | `No space left on device` | [Make room](recovery.md#full-storage). |
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
 | `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC. Wait for it. |
@@ -85,16 +85,16 @@ Nothing has changed, and the site runs on.
 | `has not published …`, `didn't sign …` | `main` hasn't built all images of this commit, or not yet. | After a `git pull`, try again in an hour. Otherwise, take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
 | `Can't find the published images` with another reason | The machine doesn't reach `ghcr.io`. | Look at its network, and try again. |
 | `This checkout has local changes`, `Check out a commit of origin/main first` | The site runs only the published code of `main`. | `git status` shows what is different. |
-| `The site folder is locked` | Another operation holds the folder. | Wait for it to finish and try again. |
-| `site changed` | These settings name another catalog. | [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
-| `Check the index dictionary` | A file differs or the folder is missing. | [Check the dictionary](release.md#the-index-dictionary). |
-| `inputs.entryMode` | The ConfigMap is missing, immutable or has an invalid value. | Check its name and use `normal` or `tightened` for the switch. |
-| `Image filesystem usage` | The disk would reach 80% with another 12 GB of images, or has already reached it. | [Make room](recovery.md#the-disk-with-the-images). |
+| `The site folder is locked` | Another program works on the site, for example the hourly check, which can take 21 minutes. | Try again when it has ended. |
+| `site changed` | These settings name another CKAN site than the one whose catalog runs. | Put back the part `site`, or [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
+| `Check the index dictionary` | The files with the lists of words aren't those of this version. | [Copy them](release.md#the-index-dictionary). |
+| `inputs.entryMode` | The ConfigMap with the switch of the entry is missing, can't be changed, or has a word in it that the entry doesn't know. | Compare its name. Its key `open` must say `normal` or `tightened`. |
+| `Image filesystem usage` | The disk with the images is too full. With 12 GB more, it must still be below 80%. | [Make room](recovery.md#the-disk-with-the-images). |
 | `timed out waiting`, `context deadline exceeded` | A Pod wasn't ready in time. | `kubectl --namespace "$SITE_NAMESPACE" get pods` shows which one. If it is `Pending`, the machine has too little CPU or memory for `requests` in your settings. Otherwise, look at its log. |
 | `This host has a refresh timer` | The nightly refresh runs on this machine, so the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. |
 | `Helm can't read the installed values` | Helm doesn't reach the cluster. | The rest of the line says why. |
 | The timer, the service or the lock of the refresh | The refresh is on or still runs. Or the hourly check for withdrawn datasets has the lock: it starts at five past and can take 21 minutes. | Turn the timer off, wait until both have ended, and start again. |
-| `Cannot take the refresh folder lock through SITE_LOCK` | The release couldn't use the lock that `install` passed to it. | Wait for any other install or refresh to finish, then start `install` again. |
+| `Cannot take the refresh folder lock through SITE_LOCK` | Another program has the lock that `install` needs. | When no other `install` and no refresh works, start `install` again. |
 | `k3s_release_refresh_slot_mismatch` | The record of the refresh, the settings and the Service `conversation-api` name different [copies of the catalog](nightly-refresh.md) (slots). | If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). Otherwise, find out which of the three is wrong. |
 | `"capacity_preflight": "refused"` | The machine has no room for an old and a new Pod side by side. | Read `reasons`. With `cpu` or `memory`, compare `required_cpu_m` and `required_memory_mi` with what is free. With `pending_pods`, find out why a Pod of the site doesn't start. With `gpu_surge` or `gpu_capacity`, another Pod uses the GPU. |
 | `k3s_certificate_preflight_blocked` | A certificate ends within 14 days, or can't be read. | [Renew it](certificates.md#renew-a-certificate). The output names the Secret, the file and the date. |
@@ -106,7 +106,7 @@ Nothing has changed, and the site runs on.
 | `k3s_settings_failed`, and the name of a setting | This setting of the entry is missing or has the wrong form. The output says what it must look like. | Correct it in your settings file. [Let visitors in](open-to-visitors.md#let-visitors-in) has an example. This prints a fingerprint in the right form: `openssl x509 -in client.crt -outform DER \| sha256sum`. |
 | `k3s_settings_failed (values)` | Another value of the entry can't be read. The output doesn't repeat it, because it could be private. | Compare your settings with the [list of all settings](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md). |
 | A setting whose path isn't absolute | The refresh starts in another folder after each release, so a relative path would lead nowhere. | Write the full path into the settings of the refresh. |
-| `the refresh settings file is missing` | The service points to a file that isn't there. | Compare its path with `REFRESH_CONFIG`. The [installation](install.md#install) writes `refresh-settings.json`. |
+| `the refresh settings file is missing` | The service of the refresh names a settings file that isn't there. | Compare the path in the service with `REFRESH_CONFIG`. On a site from `install`, start `install` again, because it writes the file. |
 
 `refresh_unit_drift` isn't an error. The last step of the release replaces these files.
 
@@ -127,7 +127,7 @@ error page. A program gets JSON with `error.code`:
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the machine in front | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
 | 503 `service_unavailable`, or the page "We can’t verify your browser at the moment" | Browser check | The next part doesn't answer, or the browser check itself doesn't. See which [Pod isn't ready](../operations.md#is-the-site-well). |
-| 503 `public_entry_maintenance` | Browser check, or the machine in front | Check whether somebody [closed the entry](alarms.md#close-or-limit-the-entry) for maintenance. |
+| 503 `public_entry_maintenance` | Browser check, or the machine in front | Somebody [closed the entry](alarms.md#close-or-limit-the-entry) or shows the maintenance page. [Find out why](alarms.md#why-is-the-maintenance-page-on) before you open it. |
 
 To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). You
 need its ID for that. The page doesn't show it. In the developer tools of the browser, it is the
@@ -162,7 +162,7 @@ one.
 | `Can't handle RDB format version` | Both | An older Redis can't read the files of a newer one. Go back to the newer image. |
 | `trace_prune_skipped` | `depositarai-trace-expiry.service` | The folder with the shared searches has something in it that doesn't belong there. [Look at it today](visitor-data.md#let-visitors-share-a-search). |
 | `k3s_visibility_blocked` | `depositarai-k3s-visibility.service`, or the command that takes out a dataset | The dataset can still be found. `cause` says what stopped the program, and [this table](withdraw-a-dataset.md#if-it-cant-be-taken-out) says what to do. |
-| `withdrawal_dataset_ambiguous` | The command that takes out a dataset | [Use the ID](withdraw-a-dataset.md#if-it-cant-be-taken-out) for a shared name. |
+| `withdrawal_dataset_ambiguous` | The command that takes out a dataset | Several datasets have this name, so [use the ID](withdraw-a-dataset.md#if-it-cant-be-taken-out). |
 | `withdrawal_already_manual` | The command that takes out a dataset | An earlier command has taken the dataset out, and visitors don't find it any more. You have nothing to do. |
 | `product_operation_recovery_required` | Command `stage-catalog` | An earlier `stage-catalog` was cut off. Keep its folder as it is, and run `stage-catalog` again with a new `--state-root`. |
 | `site_notice_k3s_target_invalid` | Command `notice` | The site runs with another ConfigMap than `inputs.notice` names, or with none. [Release](release.md#the-steps) again. |

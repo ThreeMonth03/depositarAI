@@ -7,8 +7,10 @@ The dictionary files are resources from Fess 15.8.0
 `src/main/resources/fess_indices/fess/`. The release and its Apache License
 2.0 are available in the [pinned source tree](https://github.com/codelibs/fess/tree/219f3b5071697bd98e8efa3d174d21c78d883dff)
 and [license](https://github.com/codelibs/fess/blob/219f3b5071697bd98e8efa3d174d21c78d883dff/LICENSE).
-Copyright CodeLibs Project. Recipe 5 removes only `as`, `in` and `no`
-from the English stop list to retain As, In and NO. The root and English
-files serve the scored analyzers. The Japanese mapping serves the unscored MinHash analyzer reached
-by the original `content.copy_to` setting. `SHA256SUMS` lists the
-checksum of each file.
+Copyright CodeLibs Project. We have changed one file: `en/stopwords.txt` lists the
+words that the search leaves out, and we took `as`, `in` and `no` off this list,
+because As, In and NO are also symbols in chemistry.
+
+The root and English files serve the scored analyzers. The Japanese mapping serves the
+unscored MinHash analyzer reached by the original `content.copy_to` setting.
+`SHA256SUMS` lists the checksum of each file.

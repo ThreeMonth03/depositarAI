@@ -132,7 +132,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   overviewExpand: "Show full summary",
   overviewCollapse: "Show less",
   overviewRetry: "Try again",
-  overviewRetrying: "Trying again to generate the AI summary.",
+  overviewRetrying: "Writing the AI summary again.",
   weakerLabel: "Possible match",
   possibleMatches: "Possible matches",
   missingFileLinks: "The catalog has no links for these files",
@@ -179,7 +179,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   exclusionUnsupported:
     "Areas can’t be excluded yet. Results may include them.",
   onlyFilterUnavailable:
-    "We couldn’t apply your only filter. Please try again.",
+    "We can’t apply this filter right now, so there are no results. Please try again.",
   filterNotice: (label: string, explanation: string) =>
     `${label}. ${explanation}`,
   widerResults: "The list may include other places.",
@@ -340,11 +340,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   formatFilter: "Format",
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
-  withoutFilter: (label: string, count: number, topic: string) => {
-    const unit = count === 1 ? "candidate" : "candidates";
-    const matches = `${String(count)} ${unit}`;
-    return `Without ‘${label}’: ${matches} in the top 20 for ${topic}`;
-  },
+  withoutFilter: (label: string, count: number, topic: string) =>
+    `Remove ‘${label}’: ${String(count)} more ` +
+    `${count === 1 ? "dataset" : "datasets"} for ‘${topic}’ may fit`,
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
   ...choices.en,
@@ -400,7 +398,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "The search finished, but its original results are unavailable. You can ask a follow-up, or send your question again for current results.",
   overviewBusy: "AI summaries are busy.",
   overviewUnavailable: "No AI summary for this search.",
-  overviewFailed: "We couldn’t generate an AI summary.",
+  overviewFailed: "We couldn’t write the AI summary.",
   retryTrackingExhausted:
     "Automatic retries have ended. You can try this search again.",
   verificationRetryLater:
@@ -424,11 +422,13 @@ const en = (site: string, siteTitle: string): Messages => ({
   conditionExpired: "Your filters changed or expired. Start a new search.",
   invalidCondition:
     "This filter couldn’t be applied. Check what you changed, and try again.",
-  invalidTimezone: "The site doesn’t recognize your browser’s time zone.",
+  invalidTimezone:
+    "The site doesn’t know the time zone of your browser. Check the time zone of your device, and try again.",
   invalidQuery: "We couldn’t read that query. Edit it and try again.",
   sessionStoreUnavailable:
     "We couldn’t verify your search conversation. Start a new search when service returns. You can still see this conversation for now.",
-  followUpUnavailable: "Follow-up failed. These are your earlier results.",
+  followUpUnavailable:
+    "We couldn’t update your search. You still see your earlier results.",
   searchUnavailable:
     "We couldn’t complete your search. Your filters are still in place. Try again later.",
   searchDisconnected:
@@ -508,7 +508,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     north: "North latitude",
   },
   applyCoordinates: "Preview coordinates",
-  choosePlace: (place) => `Search with ${place}`,
+  choosePlace: (place) => `Choose ${place} and search again`,
   pickPlace: (name) => `Which place do you mean by “${name}”?`,
   chooseCounty: "Choose a city or county",
   chooseOption: "Select one",
@@ -545,8 +545,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   retryReload: "Try again",
   startNewSearch: "Start a new search",
   searchChanged:
-    "This search has changed. Try again to load the latest version.",
-  searchUpdated: "Your search has been updated.",
+    "This search has changed since you opened it here. Try again to load the latest version.",
+  searchUpdated: "This is the latest version of your search.",
   earlierSearchUnavailable:
     "This search is no longer kept. Please enter it again.",
   unchangedWithHistory:
