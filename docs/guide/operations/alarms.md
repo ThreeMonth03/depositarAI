@@ -144,21 +144,22 @@ files, even if there is space. If several folders are on one disk, the code name
 
 **Is it urgent?** Today. A full disk can stop searches or the next refresh.
 
-**First,** read the last result on the host with the [commands above](#depositar-office-vm) and
-`check=disk`. The code names the folder:
+**First,** run `depositarai site` on the host. The line `Disk` gives the same codes as the
+[check above](#depositar-office-vm) with `check=disk`. The code names the folder:
 
 - `site` is the folder in `HEARTBEAT_STORAGE`. `index`, `sessions`, `quota` and `cache` are in it.
 - `k3s` is the folder with the database of k3s.
 - `images` is the folder with the images. [Make room for images](recovery.md#the-disk-with-the-images).
+- `status` is the folder with the result of the nightly refresh.
 
-**If the code ends in `timeout` or `unavailable`,** the host couldn't look at the disk. Check that
-it is mounted and that the account may open the folder. A folder on another machine always gives
-`unavailable`, because the check never waits for a network. `disk_config` means that
-`HEARTBEAT_STORAGE` isn't an absolute path.
+**If the code ends in `readonly`,** check why the disk or mount is read-only. For `timeout` or
+`unavailable`, check the mount and the account's access to the folder. For `disk_config`, check the
+settings and the site folder. Use absolute paths to real folders without symbolic links.
 
-**If the disk with k3s fills up again and again,** compare the line `k3s database (bytes)` of
-`depositarai site` over several days. If the numbers only grow, k3s no longer clears its old
-records. The line is missing if your account can't read the database. Then ask the administrator.
+If the index has its own disk, set `DISK_MOUNTS` to its mount point in `heartbeat-disk.env` and
+export it before `depositarai site`. Separate several paths with `:`. Otherwise a folder left
+behind after unmounting can look like part of the parent disk. Check network folders separately.
+The check skips them and automatic mounts, so they can't keep the shared alarm down.
 
 <a id="read-both-checks"></a>
 

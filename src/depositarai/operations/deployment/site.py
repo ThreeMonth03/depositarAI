@@ -314,6 +314,34 @@ def _optional_read(report: dict[str, Any]) -> Iterator[None]:
         pass
 
 
+def _disk(
+    namespace: str, values: Mapping[str, Any], folder: str | None, method: str
+):
+    if folder or method == "install":
+        return storage.check(folder)
+    # A hand-made release can use independent local volumes.
+    inputs = values.get("inputs", {})
+    claims = {
+        "models": inputs.get("modelCache"),
+        "catalog": inputs.get("catalogBundle"),
+        "dictionary": inputs.get("catalogDictionary"),
+        "cache": inputs.get("catalogDownload"),
+        "index": "data-index-opensearch-search-0",
+        "sessions": "data-sessions-session-redis-0",
+    }
+    if values.get("publicEntry", {}).get("enabled"):
+        claims["quota"] = "data-quota-quota-redis-0"
+    try:
+        volumes = {
+            name: settings.volume_folder(namespace, claim)
+            for name, claim in claims.items()
+            if claim
+        }
+    except ERRORS:
+        return "disk_config"
+    return storage.check(None, volumes=volumes)
+
+
 def _report(namespace: str, release: str, method: str, config: Path | None):
     report: dict[str, Any] = dict.fromkeys(
         (
@@ -336,12 +364,11 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
         )
     )
     report.update(namespace=namespace, release=release, method=method)
-    if sizes := storage.database_sizes():
-        report["k3s_database_bytes"] = sizes
     report["health"] = _health()
     scope = ("--namespace", namespace)
     values = _read("helm", scope, "get", "values", release, "--all")
     folder = values.get("storage", {}).get("folder")
+    report["disk"] = _disk(namespace, values, folder, method)
     root = (
         Path(folder)
         if folder and Path(folder).is_absolute() and folder.isprintable()
@@ -420,9 +447,7 @@ def _show(report: Mapping[str, Any]):
     )
     print(f"Refresh settings {field('refresh_config')}")
     print(f"Site lease {field('site_lease')}")
-    if sizes := report.get("k3s_database_bytes"):
-        files = "  ".join(f"{name} {size}" for name, size in sizes.items())
-        print(f"k3s database (bytes)  {files}")
+    print(f"Disk  {field('disk')}")
     if report.get("lease_candidate"):
         print(f"Confirm the lock file {report['lease_candidate']}")
     print(f"Commit {field('commit')}  Released {field('since')}")

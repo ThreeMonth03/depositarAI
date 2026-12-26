@@ -115,15 +115,16 @@ uptime --since                          # 在主機上：何時啟動
 
 **是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。
 
-**首先，** 在主機上使用[上方的指令](#depositar-office-vm)，將第一行改為 `check=disk`，查看最新結果。代碼會指出是哪個資料夾：
+**首先，** 在主機上執行 `depositarai site`。`Disk` 這一行的代碼和[上方的檢查](#depositar-office-vm)使用 `check=disk` 時相同。代碼會指出是哪個資料夾：
 
 - `site`：`HEARTBEAT_STORAGE` 指定的資料夾，`index`、`sessions`、`quota` 和 `cache` 都在其中。
 - `k3s`：k3s 資料庫所在的資料夾。
 - `images`：存放映像的資料夾。請[清出空間](recovery.zh-TW.md#the-disk-with-the-images)。
+- `status`：存放每晚更新結果的資料夾。
 
-**如果代碼以 `timeout` 或 `unavailable` 結尾，** 代表主機無法查看該磁碟。請確認磁碟已掛載，而且帳號可以開啟資料夾。位於其他機器上的資料夾一律顯示 `unavailable`，因為這項檢查不會等待網路。`disk_config` 代表 `HEARTBEAT_STORAGE` 不是絕對路徑。
+**如果代碼以 `readonly` 結尾，** 請確認磁碟或掛載點為何只能讀取。如果是 `timeout` 或 `unavailable`，請確認磁碟已掛載，而且你的帳號可以開啟資料夾。如果是 `disk_config`，請檢查設定和網站資料夾。請使用絕對路徑，路徑中不能有符號連結。
 
-**如果 k3s 所在的磁碟一再變滿，** 請連續幾天比較 `depositarai site` 顯示的 `k3s database (bytes)`。如果數字只增不減，代表 k3s 沒有清除舊紀錄。如果你的帳號無法讀取資料庫，就不會看到這一行，請管理員協助查看。
+如果索引有自己的磁碟，請在 `heartbeat-disk.env` 的 `DISK_MOUNTS` 填入掛載點，並在執行 `depositarai site` 前匯出同一個設定。多個路徑用 `:` 分隔。否則磁碟卸載後，留下的資料夾可能會被當成上層磁碟的一部分。請另外檢查網路資料夾。這項檢查會略過網路資料夾和自動掛載點，避免共用告警一直處於異常狀態。
 
 <a id="read-both-checks"></a>
 
@@ -432,4 +433,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: fe7e78e50a65 -->
+<!-- English: d8cbb11590fb -->

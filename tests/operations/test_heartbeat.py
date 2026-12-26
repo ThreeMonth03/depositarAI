@@ -263,6 +263,8 @@ def disk(monkeypatch, tmp_path):
     root = tmp_path / "private folder"
     root.mkdir()
     monkeypatch.setenv("HEARTBEAT_STORAGE", str(root))
+    monkeypatch.delenv("DISK_MOUNTS", raising=False)
+    monkeypatch.delenv("K3S_IMAGE_STORE", raising=False)
     monkeypatch.setattr(storage, "K3S", root / "k3s")
     monkeypatch.setattr(storage, "REFRESH_STATUS", root / "status")
     mounts = tmp_path / "mountinfo"
@@ -287,7 +289,6 @@ def test_second_disk_and_bind_mounts_reach_healthchecks_once(
         + mount(5, root / "cache", "8:4", "nfs4")
     )
     readings = {
-        Path("/"): (21, 21),
         root / "index": (0, 21),
         root / "quota": (21, 20),
     }
@@ -295,8 +296,8 @@ def test_second_disk_and_bind_mounts_reach_healthchecks_once(
 
     def read(point):
         calls.append(point.path)
-        blocks, files = readings[point.path]
-        return [100, blocks, 100, files]
+        blocks, files = readings.get(point.path, (21, 21))
+        return (100, blocks, 100, files, False)
 
     monkeypatch.setattr(
         storage, "bounded_io", lambda action, timeout: action()
@@ -311,7 +312,7 @@ def test_second_disk_and_bind_mounts_reach_healthchecks_once(
 
     monkeypatch.setattr(heartbeat, "fetch", fetch)
     result = run("disk")
-    code = "disk_cache_unavailable,disk_index_blocks,disk_quota_inodes"
+    code = "disk_index_blocks,disk_quota_inodes"
     assert (result.status, result.code, result.delivery) == (
         1,
         code,
@@ -320,7 +321,8 @@ def test_second_disk_and_bind_mounts_reach_healthchecks_once(
     assert pings == [
         (PING_URL + "/fail", {"code": code, "help": heartbeat.HELP})
     ]
-    assert calls == list(readings)
+    assert root / "cache" not in calls
+    assert root / "sessions" in calls
 
 
 def test_hanging_disk_does_not_hide_the_next_one(disk, monkeypatch):
@@ -335,7 +337,7 @@ def test_hanging_disk_does_not_hide_the_next_one(disk, monkeypatch):
     def read(point):
         if point.path == root / "cache":
             signal.pause()
-        return [100, 0 if point.path == root / "index" else 90, 0, 0]
+        return (100, 0 if point.path == root / "index" else 90, 0, 0, False)
 
     monkeypatch.setattr(storage, "read_capacity", read)
     assert heartbeat.CHECKS["disk"]() == "disk_cache_timeout,disk_index_blocks"
@@ -351,32 +353,149 @@ def test_network_parent_is_never_probed(disk, monkeypatch):
     )
 
     def measure(point):
-        assert point.path == Path("/")
+        assert point.path != root / "cache"
+        assert point.path != root / "k3s/server/db"
         return []
 
     monkeypatch.setattr(storage, "measure", measure)
-    assert heartbeat.CHECKS["disk"]() == (
-        "disk_k3s_unavailable,disk_cache_unavailable"
+    assert heartbeat.CHECKS["disk"]() == "ok"
+
+
+def test_missing_or_linked_site_is_not_healthy(disk, monkeypatch):
+    root, mounts = disk
+    mounts.write_text(mount(mount_id(root), "/", "8:1"))
+    monkeypatch.setattr(
+        os,
+        "fstatvfs",
+        lambda fd: SimpleNamespace(
+            f_blocks=100,
+            f_bavail=90,
+            f_files=100,
+            f_favail=90,
+            f_flag=0,
+        ),
+    )
+    assert storage.check(str(root / "missing")) == "disk_config"
+    alias = root.with_name("alias")
+    alias.symlink_to(root)
+    assert storage.check(str(alias)) == "disk_config"
+
+
+def test_declared_mount_must_still_exist(disk, monkeypatch):
+    root, mounts = disk
+    monkeypatch.setenv("DISK_MOUNTS", str(root / "index"))
+    monkeypatch.setattr(storage, "measure", lambda point: [])
+    parent = mount(1, "/", "8:1")
+    mounts.write_text(parent + mount(2, root / "index", "8:2"))
+    assert storage.check(str(root)) == "ok"
+    mounts.write_text(parent)
+    assert storage.check(str(root)) == "disk_index_unavailable"
+
+
+def test_a_missing_volume_is_checked_even_on_the_same_disk(disk, monkeypatch):
+    root, mounts = disk
+    mounts.write_text(mount(mount_id(root), "/", "8:1"))
+    for path in storage._paths(root, {}).values():
+        if path != root / "index":
+            path.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        os,
+        "fstatvfs",
+        lambda fd: SimpleNamespace(
+            f_blocks=100, f_bavail=90, f_files=0, f_favail=0, f_flag=0
+        ),
+    )
+    assert storage.check(str(root)) == "disk_index_unavailable"
+    (root / "index").mkdir()
+    assert storage.check(str(root)) == "ok"
+
+
+def test_read_only_bind_and_stacked_mounts_are_not_hidden(disk, monkeypatch):
+    root, mounts = disk
+    monkeypatch.setattr(
+        storage, "read_capacity", lambda point: (100, 90, 0, 0, False)
+    )
+    monkeypatch.setattr(
+        storage, "bounded_io", lambda action, timeout: action()
+    )
+    readonly = mount(2, root / "index", "8:1").replace(" rw -", " ro -")
+    mounts.write_text(
+        mount(1, "/", "8:1")
+        + readonly
+        + mount(3, root / "cache", "8:2")
+        + mount(4, root / "cache", "8:3")
+    )
+    assert storage.check(str(root)) == (
+        "disk_cache_unavailable,disk_index_readonly"
     )
 
 
-def test_capacity_uses_a_pinned_directory(disk, monkeypatch):
-    root, _ = disk
+def test_image_store_and_status_have_their_own_disks(disk, monkeypatch):
+    root, mounts = disk
+    images = root / "other"
+    monkeypatch.setenv("K3S_IMAGE_STORE", str(images))
+    mounts.write_text(
+        mount(1, "/", "8:1")
+        + mount(2, images, "8:2")
+        + mount(3, root / "status", "8:3")
+    )
+    monkeypatch.setattr(
+        storage,
+        "measure",
+        lambda point: ["blocks"] if point.device != "8:1" else [],
+    )
+    assert storage.check(str(root)) == "disk_images_blocks,disk_status_blocks"
+
+
+@pytest.mark.parametrize(
+    "values", [[0, 0, 0, 0], [1, 2, 0, 0], [1, -1, 0, 0], [1, 1, 1, 2]]
+)
+def test_impossible_capacity_is_unavailable(monkeypatch, values):
+    monkeypatch.setattr(
+        storage, "read_capacity", lambda point: (*values, False)
+    )
+    monkeypatch.setattr(
+        storage, "bounded_io", lambda action, timeout: action()
+    )
+    with pytest.raises(ValueError):
+        storage.measure(storage.Mount(Path("/"), "1", "8:1", "ext4"))
+
+
+def mount_id(root):
     fd = os.open(root, os.O_PATH)
     try:
         info = Path(f"/proc/self/fdinfo/{fd}").read_text()
     finally:
         os.close(fd)
-    number = re.search(r"mnt_id:\s*(\d+)", info)[1]
+    return re.search(r"mnt_id:\s*(\d+)", info)[1]
+
+
+def test_capacity_uses_a_pinned_directory(disk, monkeypatch):
+    root, _ = disk
+    number = mount_id(root)
     point = storage.Mount(root, number, "8:1", "ext4")
     monkeypatch.setattr(
         os,
         "fstatvfs",
         lambda fd: SimpleNamespace(
-            f_blocks=100, f_bavail=20, f_files=100, f_favail=0
+            f_blocks=100, f_bavail=20, f_files=100, f_favail=0, f_flag=0
         ),
     )
     assert storage.measure(point) == ["blocks", "inodes"]
+    with pytest.raises(OSError):
+        storage.measure(storage.Mount(root, number + "0", "8:1", "ext4"))
+    monkeypatch.setattr(
+        os,
+        "fstatvfs",
+        lambda fd: SimpleNamespace(
+            f_blocks=100,
+            f_bavail=90,
+            f_files=100,
+            f_favail=90,
+            f_flag=os.ST_RDONLY,
+        ),
+    )
+    assert storage.measure(point) == ["readonly"]
     alias = root.with_name("alias")
     alias.symlink_to(root)
     with pytest.raises(OSError):

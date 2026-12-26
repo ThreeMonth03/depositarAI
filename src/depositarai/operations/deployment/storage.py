@@ -2,10 +2,9 @@
 
 import os
 import re
-import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from depositarai.operations.shared.bounded_io import bounded_io
@@ -29,6 +28,7 @@ class Mount:
     number: str
     device: str
     kind: str
+    readonly: bool = False
 
 
 def _mounts() -> dict[Path, Mount]:
@@ -36,18 +36,24 @@ def _mounts() -> dict[Path, Mount]:
     mounts = {}
     for row in MOUNTS.read_bytes().splitlines():
         fields, _, tail = row.partition(b" - ")
-        number, _, device, _, name, *_ = fields.split()
+        number, _, device, _, name, options, *_ = fields.split()
         raw = re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m[1], 8)]), name)
         path = Path(os.fsdecode(raw))
         kind = os.fsdecode(tail.split()[0])
         if path in mounts:
             # A stacked mount can hide the earlier one.
             kind = ""
-        mounts[path] = Mount(path, number.decode(), device.decode(), kind)
+        mounts[path] = Mount(
+            path,
+            number.decode(),
+            device.decode(),
+            kind,
+            readonly=b"ro" in options.split(b","),
+        )
     return mounts
 
 
-def _local(path: Path, mounts: dict[Path, Mount]) -> Mount:
+def _local(path: Path, mounts: dict[Path, Mount]) -> Mount | None:
     """Refuse a non-local ancestor before touching a nested mount."""
     if not path.is_absolute() or ".." in path.parts:
         raise ValueError
@@ -55,9 +61,18 @@ def _local(path: Path, mounts: dict[Path, Mount]) -> Mount:
     for parent in (*reversed(path.parents), path):
         if parent in mounts:
             owner = mounts[parent]
+            if owner.kind in {
+                "nfs",
+                "nfs4",
+                "cifs",
+                "smb3",
+                "autofs",
+                "fuse.sshfs",
+            }:
+                return None
             if owner.kind not in LOCAL:
                 raise ValueError
-    return owner
+    return replace(owner, path=path)
 
 
 @contextmanager
@@ -79,20 +94,27 @@ def _directory(path: Path, point: Mount) -> Iterator[int]:
         os.close(fd)
 
 
-def read_capacity(point: Mount) -> list[int]:
-    # Stop at the mount point, even if the actual site folder is private.
+def read_capacity(point: Mount) -> tuple[int, int, int, int, bool]:
     with _directory(point.path, point) as fd:
         fs = os.fstatvfs(fd)
-    return [fs.f_blocks, fs.f_bavail, fs.f_files, fs.f_favail]
+    return (
+        fs.f_blocks,
+        fs.f_bavail,
+        fs.f_files,
+        fs.f_favail,
+        bool(fs.f_flag & os.ST_RDONLY),
+    )
 
 
 def measure(point: Mount) -> list[str]:
     """Count reserved blocks as used, as in the image filesystem alarm."""
-    blocks, free, files, slots = bounded_io(
+    blocks, free, files, slots, readonly = bounded_io(
         lambda: read_capacity(point), timeout=TIMEOUT
     )
     if blocks <= 0 or not 0 <= free <= blocks or not 0 <= slots <= files:
         raise ValueError
+    if readonly or point.readonly:
+        return ["readonly"]
     short = []
     if free * 5 <= blocks:
         short.append("blocks")
@@ -101,61 +123,85 @@ def measure(point: Mount) -> list[str]:
     return short
 
 
-def _paths(root: Path) -> dict[str, Path]:
-    return {
-        "site": root,
-        "k3s": K3S / "server/db",
-        "images": K3S / "agent/containerd",
-        "status": REFRESH_STATUS,
-        **{name: root / name for name in (*VOLUMES, "build", "private")},
-    }
+def _paths(root: Path | None, volumes: dict[str, Path]) -> dict[str, Path]:
+    paths = {}
+    if root is not None:
+        paths["site"] = root
+    paths.update(
+        k3s=K3S / "server/db",
+        images=Path(
+            os.environ.get("K3S_IMAGE_STORE", str(K3S / "agent/containerd"))
+        ),
+        status=REFRESH_STATUS,
+    )
+    if root is not None:
+        paths.update(
+            {name: root / name for name in (*VOLUMES, "build", "private")}
+        )
+    paths.update(volumes)
+    return paths
 
 
-def check(folder: str) -> str:
-    """Return only fixed labels and reasons, never paths or mount sources."""
-    root = Path(folder)
-    if not root.is_absolute() or ".." in root.parts:
-        return "disk_config"
-    mounts = _mounts()
-    seen = set()
-    problems = []
-    for name, path in _paths(root).items():
+def _required_mounts(paths: dict[str, Path]) -> set[Path]:
+    # A directory left behind after unmounting looks like any other folder.
+    setting = os.environ.get("DISK_MOUNTS", "")
+    required = set()
+    if setting:
+        for number, item in enumerate(setting.split(":"), 1):
+            path = Path(item)
+            if not path.is_absolute() or ".." in path.parts:
+                raise ValueError
+            required.add(path)
+            if path not in paths.values():
+                paths[f"mount{number}"] = path
+    return required
+
+
+def _inspect(
+    path: Path, mounts: dict[Path, Mount], required: set[Path], seen: set[str]
+):
+    if path in required and path not in mounts:
+        raise ValueError
+    point = _local(path, mounts)
+    if point is None:
+        return []
+    reasons = measure(point)
+    # Every folder needs a pinned read. Only space is shared.
+    if point.device in seen:
+        return [reason for reason in reasons if reason == "readonly"]
+    seen.add(point.device)
+    return reasons
+
+
+def _problems(
+    paths: dict[str, Path], mounts: dict[Path, Mount], required: set[Path]
+):
+    seen: set[str] = set()
+    for name, path in paths.items():
         try:
-            point = _local(path, mounts)
-            if point.device in seen:
-                continue
-            seen.add(point.device)
-            reasons = measure(point)
+            reasons = _inspect(path, mounts, required, seen)
         except TimeoutError:
             reasons = ["timeout"]
-        except (OSError, ValueError):
+        except (KeyError, OSError, ValueError):
+            if name == "site":
+                yield "disk_config"
+                return
             reasons = ["unavailable"]
-        problems.extend(f"disk_{name}_{reason}" for reason in reasons)
-    return ",".join(problems) or "ok"
+        for reason in reasons:
+            yield f"disk_{name}_{reason}"
 
 
-def _database_sizes() -> dict[str, int]:
-    folder = K3S / "server/db"
-    mounts = _mounts()
-    sizes = {}
-    with _directory(folder, _local(folder, mounts)) as fd:
-        for name in ("state.db", "state.db-wal", "state.db-journal"):
-            if folder / name in mounts:
-                continue
-            try:
-                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                if stat.S_ISREG(info.st_mode) and os.access(
-                    name, os.R_OK, dir_fd=fd, follow_symlinks=False
-                ):
-                    sizes[name] = info.st_size
-            except OSError:
-                continue
-    return sizes if "state.db" in sizes else {}
-
-
-def database_sizes() -> dict[str, int]:
-    """Return sizes in bytes only when the account can read the database."""
+def check(
+    folder: str | None, *, volumes: dict[str, Path] | None = None
+) -> str:
+    """Return only fixed labels and reasons, never paths or mount sources."""
+    if folder is None and not volumes:
+        return "disk_config"
+    root = Path(folder) if folder is not None else None
+    paths = _paths(root, volumes or {})
     try:
-        return bounded_io(_database_sizes, timeout=TIMEOUT)
-    except (OSError, ValueError):
-        return {}
+        required = _required_mounts(paths)
+        mounts = _mounts()
+    except (IndexError, OSError, ValueError):
+        return "disk_config"
+    return ",".join(_problems(paths, mounts, required)) or "ok"

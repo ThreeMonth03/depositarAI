@@ -157,6 +157,16 @@ class Site:
                     }
                 },
             }
+        if "pvc" in words:
+            return {"spec": {"volumeName": words[words.index("pvc") + 1]}}
+        if "pv" in words:
+            claim = words[words.index("pv") + 1]
+            return {
+                "spec": {
+                    "claimRef": {"namespace": "library", "name": claim},
+                    "local": {"path": str(self.root / claim)},
+                }
+            }
         if "configmap" in words:
             return {"data": {"previous": "normal", "extra": SECRET}}
         assert "pods" in words and "app.kubernetes.io/name=site" in words
@@ -213,8 +223,7 @@ class Site:
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    monkeypatch.setattr(storage, "K3S", tmp_path / "k3s")
-    monkeypatch.setattr(storage, "LOCAL", storage.LOCAL | {"overlay"})
+    monkeypatch.setattr(storage, "check", lambda folder, **kw: "ok")
     monkeypatch.setattr(status, "STATUS_FILE", tmp_path / "last-run.json")
     monkeypatch.setenv("KUBECONFIG", "/example/config")
     monkeypatch.setenv("SITE_LEASE", "/example/lease")
@@ -233,41 +242,33 @@ def report(capsys, *args: str, code: int = 0):
     return json.loads(out)
 
 
-def test_site_shows_only_readable_database_sizes(site, capsys, monkeypatch):
-    folder = storage.K3S / "server/db"
-    folder.mkdir(parents=True)
-    db = folder / "state.db"
-    db.write_text(SECRET)
-    (folder / "state.db-wal").write_bytes(b"123")
-    (folder / "state.db-journal").write_bytes(b"12")
-    (folder / "state.db-shm").write_bytes(b"1")
-    expected = {
-        "state.db": len(SECRET),
-        "state.db-wal": 3,
-        "state.db-journal": 2,
-    }
-    assert report(capsys)["k3s_database_bytes"] == expected
+def test_site_shows_the_disk_check_without_healthchecks(
+    site, capsys, monkeypatch
+):
+    def check(folder):
+        assert folder == str(site.root)
+        return "disk_index_blocks"
+
+    monkeypatch.setattr(storage, "check", check)
+    assert report(capsys)["disk"] == "disk_index_blocks"
     assert cli.main(["site"]) == 0
-    output = capsys.readouterr().out
-    assert "k3s database (bytes)" in output
-    assert "state.db-wal 3" in output
-    assert SECRET not in output
-
-    monkeypatch.setattr(
-        os, "access", lambda path, mode, **kwargs: path == "state.db"
-    )
-    assert report(capsys)["k3s_database_bytes"] == {"state.db": len(SECRET)}
-    monkeypatch.setattr(os, "access", lambda path, mode, **kwargs: False)
-    assert "k3s_database_bytes" not in report(capsys)
-    assert cli.main(["site"]) == 0
-    assert "k3s database" not in capsys.readouterr().out
+    assert "Disk  disk_index_blocks" in capsys.readouterr().out
 
 
-def test_site_does_not_follow_a_database_link(site, capsys):
-    folder = storage.K3S / "server/db"
-    folder.mkdir(parents=True)
-    (folder / "state.db").symlink_to(site.config)
-    assert "k3s_database_bytes" not in report(capsys)
+def test_a_release_checks_its_own_volume_folders(site, capsys, monkeypatch):
+    site.install = False
+
+    def check(folder, *, volumes):
+        assert folder is None
+        assert volumes["index"] == site.root / "data-index-opensearch-search-0"
+        assert (
+            volumes["sessions"] == site.root / "data-sessions-session-redis-0"
+        )
+        assert volumes["quota"] == site.root / "data-quota-quota-redis-0"
+        return "disk_index_unavailable"
+
+    monkeypatch.setattr(storage, "check", check)
+    assert report(capsys)["disk"] == "disk_index_unavailable"
 
 
 def test_settings_without_environment_keep_the_old_namespace(
