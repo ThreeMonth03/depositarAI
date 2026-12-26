@@ -14,8 +14,6 @@ from pathlib import Path
 from typing import Any
 
 from depositarai import private_io
-from depositarai.catalog.build.identity import RECIPE_VERSION
-from depositarai.catalog.policy import bundle_recipe_version
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh.record import (
@@ -23,13 +21,12 @@ from depositarai.operations.deployment.refresh.record import (
     FIRST_SLOTS,
     MAX_BYTES,
     SLOT,
-    STATE,
     as_owner,
     candidate_spec,
-    initial_catalog,
     read_record,
     served_catalog,
 )
+from depositarai.operations.deployment.release import refresh_binding
 from depositarai.operations.deployment.release import units as release_units
 from depositarai.operations.deployment.release.capacity import (
     evaluate_capacity,
@@ -68,7 +65,6 @@ from depositarai.operations.deployment.release.verify import (
     VersionPlan,
     _check_version,
 )
-from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
@@ -797,112 +793,6 @@ def _annotation_patch(row: Mapping[str, Any], desired: Mapping[str, str]):
     )
 
 
-def _active_record(record: Mapping[str, Any]):
-    slot = record["active"]["slot"]
-    _require(
-        "pending" not in record
-        and (slot in FIRST_SLOTS or re.fullmatch(r"[0-9a-f]{16}", slot)),
-        "refresh journal active slot",
-    )
-    return record["active"]
-
-
-def _refresh_active(
-    root: Path | str, *, seed: Mapping[str, Any] | None = None
-):
-    fd = private_io.open_directory(Path(root))
-    try:
-        record = read_record(fd)
-    except FileNotFoundError:
-        if seed is None:
-            raise
-        record = {"active": initial_catalog(seed)}
-    finally:
-        os.close(fd)
-    return _active_record(record)
-
-
-def _warn_before_refresh(active: Mapping[str, Any]):
-    """Read only the serving manifest, even when the seed is older."""
-    if "bundle_path" not in active:
-        return
-    manifest = storage.bundle_manifest(
-        active["bundle_path"],
-        active["manifest"],
-        ReleaseError("active catalog manifest changed"),
-    )
-    recipe = bundle_recipe_version(manifest["builder"]["source_sha256"])
-    if recipe != RECIPE_VERSION:
-        if active.get("slot") in FIRST_SLOTS:
-            warning = (
-                "The first catalog stays. After the second changed night, "
-                "--use-previous can no longer reach it."
-            )
-        else:
-            warning = (
-                "After the switch, the refresh needs your approval to "
-                "delete the previous catalog with the older recipe."
-            )
-        print(
-            "The catalog recipe changed. The first refresh reads all "
-            f"metadata and may need new vectors. {warning} See "
-            "docs/guide/operations/update-the-site.md#after-the-first-refresh",
-            flush=True,
-        )
-
-
-def _binding_target(active: Mapping[str, Any]):
-    incumbent = os.environ.get("K3S_INCUMBENT_REVISION", "")
-    target = source_identity.require_clean_revision(Path.cwd())
-    _require(
-        target == os.environ.get("K3S_RELEASE_REVISION"),
-        "release checkout revision",
-    )
-    _require(
-        re.fullmatch(r"[0-9a-f]{40}", incumbent),
-        "missing incumbent refresh revision",
-    )
-    # If only the journal write failed, Helm already names the target.
-    _require(
-        incumbent == target or active.get("revision") in (incumbent, target),
-        "incumbent refresh binding revision",
-    )
-    return target
-
-
-def _move_refresh_binding(
-    root: Path, fd: int, active: Mapping[str, Any], target: str
-):
-    # Helm and the routed API are already verified. On any error keep the
-    # timer paused so a retry can finish publishing the binding. The account
-    # owns the record, so a damaged one must not hide that the site changed.
-    try:
-        with as_owner(root):
-            private_io.verify_directory(fd, root)
-            record = read_record(fd)
-            current = _active_record(record)
-            _require(
-                current == active,
-                "refresh binding changed during Helm upgrade",
-            )
-            if current["revision"] != target:
-                current["revision"] = target
-                private_io.write_json(
-                    fd, STATE, record, replace=True, max_bytes=MAX_BYTES
-                )
-    except (
-        OSError,
-        ValueError,
-        AttributeError,
-        LookupError,
-        TypeError,
-        RuntimeError,
-    ) as error:
-        raise ReleaseError(
-            "Helm upgraded but refresh binding update failed"
-        ) from error
-
-
 def _apply_release(
     name: str,
     namespace: str,
@@ -919,17 +809,17 @@ def _apply_release(
             fd = private_io.open_directory(root)
         try:
             with as_owner(root):
-                active = _active_record(read_record(fd))
-                _warn_before_refresh(active)
+                active = refresh_binding.active_record(read_record(fd))
+                refresh_binding.warn_before_refresh(active)
                 # The website can't start without the folder that it mounts.
                 download = refresh_export.offered(root).parent
                 download.mkdir(mode=0o700, exist_ok=True)
-            target = _binding_target(active)
+            target = refresh_binding.target_revision(active)
             transaction = Release(
                 name, namespace, active["slot"], active["manifest"], root
             )
             revision = transaction.apply(workloads, options)
-            _move_refresh_binding(root, fd, active, target)
+            refresh_binding.move_to(root, fd, active, target)
         finally:
             os.close(fd)
         fields["refresh_source_revision"] = target
@@ -987,7 +877,9 @@ def _release_refresh_units(*paths: str | Path):
     release_units.require_absolute_paths(binding)
     directory = release_units.user_unit_directory()
     revision = source_identity.require_clean_revision(checkout)
-    active = _refresh_active(binding["root"], seed=binding["seed"])
+    active = refresh_binding.served_by_refresh(
+        binding["root"], seed=binding["seed"]
+    )
     _require(active["revision"] == revision, "refresh binding revision")
     release_units.confirm_and_record_embedding_digest(binding, *comparison)
     status, next_elapse = release_units.install_units(directory, rendered)

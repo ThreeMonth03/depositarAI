@@ -27,7 +27,12 @@ from depositarai.operations.deployment.refresh.record import (
     candidate_spec,
     start_on,
 )
-from depositarai.operations.deployment.release import commands, units, verify
+from depositarai.operations.deployment.release import (
+    commands,
+    refresh_binding,
+    units,
+    verify,
+)
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.metadata_sync import storage
@@ -928,7 +933,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
     def test_bootstrap_installs_missing_units_from_seed_binding(self):
         self.journal.unlink()
         with self.assertRaises(FileNotFoundError):
-            release._refresh_active(self.root)
+            refresh_binding.served_by_refresh(self.root)
         code, out, err, ctl = self.run_units()
         self.assertEqual(0, code, err)
         self.assert_systemctl(ctl)
@@ -1280,7 +1285,7 @@ class ReleaseTests(unittest.TestCase):
                 ),
                 redirect_stdout(StringIO()) as output,
             ):
-                release._warn_before_refresh(active)
+                refresh_binding.warn_before_refresh(active)
             self.assertIn("second changed night", output.getvalue())
             self.assertIn("--use-previous", output.getvalue())
             self.assertNotIn("approval", output.getvalue())
@@ -1538,7 +1543,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_a_lost_refresh_account_doesn_t_hide_the_release(self):
         for error in (KeyError("no such user ID"), PermissionError("root")):
-            lost = patch.object(release, "as_owner", side_effect=error)
+            lost = patch.object(refresh_binding, "as_owner", side_effect=error)
             with self.subTest(error=error):
                 try:
                     self.assert_reports_a_changed_site(
