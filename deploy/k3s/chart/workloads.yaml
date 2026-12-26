@@ -258,10 +258,10 @@ public-entry:
     - -ec
     - >-
       exec 3<>/dev/tcp/127.0.0.1/8080;
-      printf 'GET /healthz HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$SHADOW_AUTHORITY" >&3;
+      printf 'GET /healthz HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$ENTRY_HEALTHCHECK_HOST" >&3;
       read -r protocol status message <&3; test "$status" = 200
   env:
-    SHADOW_AUTHORITY: '{{ get (urlParse .Values.entry.origin) "host" }}'
+    ENTRY_HEALTHCHECK_HOST: '{{ get (urlParse .Values.entry.origin) "host" }}'
   scratch:
     apisix-conf: [16Mi, /usr/local/apisix/conf]
     apisix-logs: [16Mi, /usr/local/apisix/logs]

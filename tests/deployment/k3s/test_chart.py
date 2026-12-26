@@ -1721,6 +1721,23 @@ def take_back(entries, changed):
             entries.remove(entry)
 
 
+def test_entry_healthcheck_sends_the_public_host_and_port():
+    result = helm("--set", "entry.origin=https://example.org:8443")
+    assert result.returncode == 0, result.stderr
+    (entry,) = (
+        container
+        for row in yaml.safe_load_all(result.stdout)
+        if row["kind"] == "Deployment"
+        for container in row["spec"]["template"]["spec"]["containers"]
+        if container["name"] == "public-entry"
+    )
+    env = {field["name"]: field["value"] for field in entry["env"]}
+    assert env["ENTRY_HEALTHCHECK_HOST"] == "example.org:8443"
+    for probe in ("startupProbe", "readinessProbe"):
+        command = entry[probe]["exec"]["command"][-1]
+        assert '"$ENTRY_HEALTHCHECK_HOST"' in command
+
+
 class SiteChartTests(unittest.TestCase):
     def render_office(self, *settings):
         result = helm(*LISTENER, *settings)
