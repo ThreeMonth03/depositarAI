@@ -97,6 +97,11 @@ case $command in
     printf 'echo "install tools in %s" >>"%s"\n' "${LAUNCHED_IN:?}" "$COMMAND_LOG" \
       > "$checkout/scripts/operations/k3s-release-tools.sh"
     ;;
+  'systemd-run '*' journalctl '*)
+    if [[ -n ${JOURNAL_LINE-} ]]; then
+      printf '%s\n' "$JOURNAL_LINE"
+    fi
+    ;;
   'systemd-run '*' --uid='*)
     while [[ $1 != /bin/bash ]]; do
       [[ $1 != --setenv=KUBECONFIG=* ]] || export "${1#--setenv=}"

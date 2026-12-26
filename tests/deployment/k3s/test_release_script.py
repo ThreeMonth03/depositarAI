@@ -165,6 +165,18 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
     # The command ends with the status of the unit.
     result, commands = launch(PENDING="1")
     assert result.returncode == 1
+    assert result.stderr.splitlines()[-1].startswith(
+        "depositarAI step=release.refresh outcome=failed"
+    )
+    assert "step=release.launch" not in result.stderr
+
+
+def test_launcher_keeps_the_line_from_the_journal(launch):
+    line = "depositarAI step=release.refresh outcome=failed commit=?"
+    result, _ = launch(NOT_ON_MAIN="1", JOURNAL_LINE=line)
+    assert result.returncode == 1
+    assert line in result.stderr
+    assert "step=release.launch" not in result.stderr
 
 
 def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):

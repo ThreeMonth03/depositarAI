@@ -9,7 +9,8 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 
 from depositarai.operations.shared.paths import repository_root
 
@@ -47,15 +48,30 @@ def unit_command(arguments: Sequence[str]):
     ]
 
 
+def _relay(lines: Iterable[bytes]):
+    """Keep the journal visible and remember a report from this release."""
+    reported = False
+    for line in lines:
+        sys.stderr.buffer.write(line)
+        sys.stderr.buffer.flush()
+        if (
+            line.startswith(b"depositarAI step=release.")
+            and b" outcome=" in line
+        ):
+            reported = True
+    return reported
+
+
 def main(*arguments: str):
+    reported = False
     try:
-        status = _launch(arguments)
+        status, reported = _launch(arguments)
     except (OSError, subprocess.SubprocessError) as error:
         print(error, file=sys.stderr)
         status = 1
     except KeyboardInterrupt:
         status = 130
-    if status:
+    if status and not reported:
         Support("release.launch").report(status)
     return status
 
@@ -67,14 +83,23 @@ def _launch(arguments: Sequence[str]):
     follow = (*follow, f"--unit={UNIT}-log", "journalctl", "--quiet")
     follow = (*follow, "--follow", "--no-tail", "--output=cat")
     follow = (*follow, f"--unit={UNIT}", f"--since=@{int(time.time())}")
-    with subprocess.Popen(follow, stdin=subprocess.DEVNULL):
+    # Drain the journal while the unit runs, even for a long release.
+    with (
+        subprocess.Popen(
+            follow, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
+        ) as journal,
+        ThreadPoolExecutor(max_workers=1) as reader,
+    ):
+        assert journal.stdout is not None
+        report = reader.submit(_relay, journal.stdout)
         try:
-            status = subprocess.run(unit, check=False).returncode
+            result = subprocess.run(unit, check=False, stderr=subprocess.PIPE)
             time.sleep(1)  # The journal can still hold the last lines.
         finally:
             stop = ("sudo", "systemctl", "stop", f"{UNIT}-log")
             subprocess.run(stop, check=False)
-    return status
+        direct = _relay(result.stderr.splitlines(keepends=True))
+        return result.returncode, report.result() or direct
 
 
 if __name__ == "__main__":
