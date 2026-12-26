@@ -176,6 +176,16 @@ class PlanSearch(Piece):
         records = await asyncio.to_thread(
             catalog_answers.shown_records, turn.settings, request
         )
+        return await self.decide(turn, value, records)
+
+    async def decide(
+        self,
+        turn: TurnContext[TurnRequest],
+        value: Judged,
+        records: list[ShownRecord],
+    ):
+        """Plan with the records already on the page."""
+        request = turn.request
         try:
             reply = await self._reply(turn, value, records)
         except PlanUnavailableError as error:

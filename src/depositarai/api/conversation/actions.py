@@ -1,8 +1,8 @@
 """Plan a search from a message or a change of conditions."""
 
 import asyncio
-from collections.abc import Sequence
-from typing import ClassVar
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar
 
 from depositarai.api.shared.backend import (
     BackendFailure,
@@ -59,40 +59,53 @@ class ApplyPlan(Piece):
     }
 
     async def run(self, turn: TurnContext[TurnRequest], value: Planned):
-        state, mentions = value.judged.read.state, value.judged.read.mentions
-        reply = value.plan
         turn.stage = "state_application"
-        request, previous = turn.request, turn.request.state
         with observe_stage("Commit"):
-            labels = turn.retrieval.facets.metadata or {}
-            mentions = narrowed(mentions, reply.roles, labels)
-            applied = apply_roles(
-                state, mentions, reply.roles, reply.topic, reply.kind
+            result = apply_plan(
+                turn.request, value, turn.retrieval.facets.metadata or {}
             )
-            if applied.needs_topic or reply.kind not in SEARCH_KINDS:
-                return "needs_topic", _missing_topic(turn, applied)
-            plan = executed_plan(previous, applied.state, reply.kind)
-            omitted = [
-                mention.field
-                if mention.field not in {"all", "other"}
-                else "unsupported"
-                for mention in applied.named
-            ]
+            if isinstance(result, Applied):
+                return "needs_topic", _missing_topic(turn, result)
+            plan = result.plan
             record_planning(
                 "Check",
                 {"action": plan.action, "fields": _edited_fields(plan)},
             )
+        return "committed", result
 
-        return "committed", PlannedSearch(
-            plan,
-            previous,
-            turn_notices(
-                request.query, previous, mentions, applied, kind=reply.kind
-            ),
-            omitted,
-            latest_first="order" in applied.placed.values(),
-            exact_ids=value.judged.exact_ids,
-        )
+
+def apply_plan(
+    request: TurnRequest,
+    value: Planned,
+    labels: Mapping[str, Mapping[str, Any]],
+) -> Applied | PlannedSearch:
+    """Apply the decision or return pending conditions for clarification."""
+    state, mentions = value.judged.read.state, value.judged.read.mentions
+    reply = value.plan
+    previous = request.state
+    mentions = narrowed(mentions, reply.roles, labels)
+    applied = apply_roles(
+        state, mentions, reply.roles, reply.topic, reply.kind
+    )
+    if applied.needs_topic or reply.kind not in SEARCH_KINDS:
+        return applied
+    plan = executed_plan(previous, applied.state, reply.kind)
+    omitted = [
+        mention.field
+        if mention.field not in {"all", "other"}
+        else "unsupported"
+        for mention in applied.named
+    ]
+    return PlannedSearch(
+        plan,
+        previous,
+        turn_notices(
+            request.query, previous, mentions, applied, kind=reply.kind
+        ),
+        omitted,
+        latest_first="order" in applied.placed.values(),
+        exact_ids=value.judged.exact_ids,
+    )
 
 
 class EditConditions(Piece):
