@@ -281,7 +281,11 @@ export async function reply(
   const applied = result.search?.applied_conditions;
   const body: Reply = {
     version: version + 1,
-    context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
+    context_used: {
+      reference_date: "2026-10-14",
+      reference_time: "2026-10-14T08:00:00+08:00",
+      timezone: "Asia/Taipei",
+    },
     result,
     condition_editor: {
       ...tools,

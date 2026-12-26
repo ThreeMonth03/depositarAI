@@ -20,7 +20,7 @@ export function useTrace(isOpen: (session: Session) => boolean) {
   >("");
   const [isWithdrawing, setWithdrawing] = useState(false);
   // No search starts while a record may exist that the visitor doesn't want.
-  const [isBlocked, setBlocked] = useState(false);
+  const isBlocked = isWithdrawing || !!error;
   const busy = useRef(false);
   // A newer turn or choice makes the earlier answers about the record too old.
   const generation = useRef(0);
@@ -35,7 +35,8 @@ export function useTrace(isOpen: (session: Session) => boolean) {
     setChosen(false);
     setStatus(last);
     setError("");
-    setBlocked(false);
+    busy.current = false;
+    setWithdrawing(false);
   }
 
   function poll(current: Session, turn: number) {
@@ -105,7 +106,6 @@ export function useTrace(isOpen: (session: Session) => boolean) {
     begin();
     busy.current = true;
     setWithdrawing(true);
-    setBlocked(true);
     setError("");
     try {
       const response = decodeTraceReply(
@@ -122,15 +122,16 @@ export function useTrace(isOpen: (session: Session) => boolean) {
       current.trace = response;
       setStatus(response);
       setChosen(false);
-      setBlocked(false);
       if (response.deletion_status === "pending")
         poll(current, generation.current);
     } catch {
       if (!isOpen(current)) return;
       setError("traceWithdrawalUnconfirmed");
     } finally {
-      busy.current = false;
-      setWithdrawing(false);
+      if (isOpen(current)) {
+        busy.current = false;
+        setWithdrawing(false);
+      }
     }
   }
 
@@ -140,6 +141,7 @@ export function useTrace(isOpen: (session: Session) => boolean) {
     // What a search and a reset do to the record.
     recording: {
       begin,
+      generation: () => generation.current,
       clear,
       update,
       confirm,
@@ -152,7 +154,6 @@ export function useTrace(isOpen: (session: Session) => boolean) {
       // The website didn't confirm that it deleted the record.
       blockAfterReset: () => {
         setError("traceResetUnconfirmed");
-        setBlocked(true);
       },
     },
   };

@@ -53,6 +53,10 @@ separate periods, or write only "recent". To exclude a licence, use the **Licenc
 the results. If you name two places, such as "soil data in Hualien or Taitung", the site
 searches for both names as ordinary words instead.
 
+The site looks for words from your topic in the title and the beginning of
+the description. It underlines up to one word or phrase in each. Some results
+use other words or another language, so they may have no underlining.
+
 ## Why a result is "unconfirmed"
 
 Suppose that you ask for data from 2024, and the publisher of a dataset hasn't said which years

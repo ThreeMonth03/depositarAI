@@ -7,7 +7,15 @@ import { english as browser } from "./browser";
 import { consent as consents } from "./consent";
 import { english as countries } from "./countries";
 import type { Facts, Service } from "./facts";
-import { atEntry, counted, ifShared, onlyForAgents, providers } from "./facts";
+import {
+  atEntry,
+  counted,
+  ifShared,
+  ifSummarized,
+  onlyForAgents,
+  providers,
+} from "./facts";
+import { english as searchLinks } from "./links";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
 import {
@@ -58,10 +66,7 @@ const records = (facts: Facts) => ({
 });
 
 function account({ keepsAddresses, features }: Facts) {
-  const summary = features.ai_summary
-    ? " what happened to the AI summary,"
-    : "";
-  const recorded = `We record your questions, the filters that you change,${summary} the datasets that you open and your feedback, in order to improve the search.`;
+  const recorded = `We record your questions, the filters that you change, ${features.ai_summary ? "what happened to the AI summary, " : ""}the datasets that you open and your feedback, in order to improve the search.`;
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -519,9 +524,10 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
     <>
       <p>
         The site adds a record each time you ask a question, change a filter,
-        open a result or give feedback.
+        open a result or give feedback
         {features.ai_summary &&
-          " It also adds one when the page asks for an AI summary."}
+          ", and each time the page asks for an AI summary"}
+        . We use the records to study how good the search is.
       </p>
       {masked(keepsOriginals)}
       <Details label="What is recorded, and where">
@@ -532,7 +538,10 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
               "You ask a question or change a filter",
               "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
             ],
-            ...(features.ai_summary ? [summaryRecord] : []),
+            ...ifSummarized({ features }, [
+              "The page asks for an AI summary",
+              "The time; the IDs of the request, the search and the turn; whether a summary was shown, and if not, why; how many of its sentences were kept, replaced with facts from the catalog or left out, and for which reasons",
+            ]),
             [
               "You open a result or give feedback",
               "The time; whether you opened a result, rated the answer as helpful or not, or marked a result as irrelevant; the IDs of the request, the search and the turn; the dataset and its rank; your earlier choice, if you changed your feedback",
@@ -554,15 +563,6 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
     </>
   ),
 });
-
-const summaryRecord: ReactNode[] = [
-  "The page asks for an AI summary",
-  <span data-promise="summary-record">
-    The IDs of the request, the search and the turn, which link the summary to
-    your search; the outcome; how many sentences were kept, replaced with facts
-    about the dataset or dropped, and why
-  </span>,
-];
 
 function masked(keepsOriginals: Facts["keepsOriginals"]) {
   const formats =
@@ -656,28 +656,6 @@ const services = ({ services: known, ...facts }: Facts) => ({
     <p data-promise="outside-service-unknown">{unknownService(facts)}</p>
   ),
 });
-
-const searchLinks = {
-  id: "search-links",
-  heading: "Links to a search",
-  content: (
-    <>
-      <p>
-        When you select “Copy link”, your browser puts the original words of
-        your first question into the link, but no later questions, filters or
-        results. Whoever has the link can read the question, and so may the
-        service that you send it with.
-      </p>
-      <p data-promise="link-leaves-no-record">
-        The question stands behind the “#” in the address. Browsers don’t send
-        this part to the site, so neither making nor opening a link leaves a
-        record here. There is a record, as of any other search, once somebody
-        sends the question. After the link is opened, the question disappears
-        from the address bar, but it may stay in the history of the browser.
-      </p>
-    </>
-  ),
-};
 
 const cookies = {
   id: "cookies",
@@ -924,9 +902,9 @@ const metrics = ({ days, features }: Facts) => ({
           There are also counts of outcomes, refusals, requests for
           clarification, later questions, filters by place and records that
           could not be written, and the share of searches with no results or
-          only weak ones. The site also counts why it planned a search again.
-          {features.ai_summary &&
-            " Requests for an AI summary are counted by their outcome."}
+          only weak ones
+          {features.ai_summary && ", of AI summaries by outcome"}, and of second
+          requests to the language model by reason.
           {features.public_entry &&
             " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
         </p>

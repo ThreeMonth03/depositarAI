@@ -208,7 +208,6 @@ test("derived summary prefixes separate each source from its text in both langua
 }) => {
   const sources = [
     ["remarks", "摘自資料集備註：", "From dataset notes:"],
-    ["process_step", "摘自處理步驟：", "From processing steps:"],
     [
       "resource_description",
       "摘自資源說明：",

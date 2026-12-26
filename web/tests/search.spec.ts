@@ -332,8 +332,21 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
 test("waiting shows actual elapsed time, not fabricated stream stages", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto("/");
-  const progress = page.locator(".search-progress").getByRole("status");
+  const progress = page.locator(".progress");
+  const live = page.locator(".turn-announcement");
+  const updates = await live.evaluateHandle((region) => {
+    const spoken: string[] = [];
+    new MutationObserver(() => {
+      if (region.textContent) spoken.push(region.textContent);
+    }).observe(region, {
+      subtree: true,
+      characterData: true,
+      childList: true,
+    });
+    return spoken;
+  });
   let release = () => {};
   const hold = new Promise<void>((resolve) => {
     release = resolve;
@@ -346,9 +359,18 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
     await page.getByRole("textbox", { name: "搜尋或追問" }).fill("氣候");
     await page.getByRole("button", { name: "送出搜尋" }).click();
     await expect(progress).toContainText("正在處理你的搜尋");
-    await expect(progress.locator(".elapsed")).toHaveText(
-      /已等候 [1-9][0-9]* 秒/,
+    await expect(live).toHaveText("正在處理你的搜尋");
+    await expect(progress.getByRole("timer")).toHaveAttribute(
+      "aria-live",
+      "off",
     );
+    await page.clock.fastForward(15_000);
+    const timer = progress.getByRole("timer");
+    await expect
+      .poll(async () => Number((await timer.innerText()).match(/\d+/)?.[0]))
+      .toBeGreaterThanOrEqual(15);
+    await expect(live).toHaveText("正在處理你的搜尋");
+    expect(await updates.jsonValue()).toEqual(["正在處理你的搜尋"]);
     await expect(page.locator(".results")).toHaveCount(0);
     await expect(progress).not.toContainText(/完成|排序中/);
     await page.screenshot({ path: "test-results/waiting.png", fullPage: true });
@@ -601,7 +623,7 @@ test("waived time and a dismissible place exclusion explain the search", async (
   await expect(remove).toBeVisible();
   await expect(latest(page).getByText("未套用：排除台北市")).toBeVisible();
   await expect(page.locator(".calendar-note").last()).toContainText(
-    "結果可能包含這些地點",
+    "結果可能包含這些地區",
   );
   const toolbar = latest(page).getByRole("group", { name: "調整搜尋條件" });
   await expect(toolbar.locator(".conditions > :first-child")).toHaveClass(
@@ -621,7 +643,7 @@ test("waived time and a dismissible place exclusion explain the search", async (
   await remove.press("Enter");
   await expect(remove).toHaveCount(0);
   await expect(latest(page).getByText("未套用：排除台北市")).toHaveCount(0);
-  await expect(latest(page).getByText(/結果可能包含這些地點/)).toHaveCount(0);
+  await expect(latest(page).getByText(/結果可能包含這些地區/)).toHaveCount(0);
   await expect(latest(page).locator(".result-card")).toHaveCount(cards);
   await expect(
     latest(page).getByRole("group", { name: "調整搜尋條件" }),
@@ -638,7 +660,7 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
   await expect(caption(page)).toContainText("未套用：");
   await expect(caption(page)).toContainText("農曆日期");
   await about(page).click();
-  await expect(conditions(page).getByText(/未套用農曆日期篩選/)).toBeVisible();
+  await expect(conditions(page).getByText(/沒有依農曆日期篩選/)).toBeVisible();
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
   // The lunar date is only text search: no date in the applied conditions.
@@ -674,7 +696,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
   await expect(caption(page)).toContainText("未套用：");
   await expect(caption(page)).toContainText("農曆日期");
   await about(page).click();
-  await expect(conditions(page).getByText(/未套用農曆日期篩選/)).toBeVisible();
+  await expect(conditions(page).getByText(/沒有依農曆日期篩選/)).toBeVisible();
   await expect(page.locator(".results")).toHaveCount(count + 1);
   // The old 2024 filter is gone; only the CSV filter remains applied.
   await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
@@ -696,7 +718,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
     applied(page).filter({ hasText: listsFormat("CSV") }),
   ).toHaveCount(1);
   await expect(page.locator(".results").last()).not.toContainText(
-    "未套用農曆日期篩選",
+    "沒有依農曆日期篩選",
   );
   await page.getByRole("button", { name: "新搜尋" }).click();
   await ask(page, "農曆新年資料集");
@@ -705,7 +727,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
     "不支援農曆",
   );
   await expect(page.locator(".results").last()).not.toContainText(
-    "未套用農曆日期篩選",
+    "沒有依農曆日期篩選",
   );
 });
 

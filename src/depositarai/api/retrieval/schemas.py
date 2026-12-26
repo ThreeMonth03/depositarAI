@@ -323,6 +323,23 @@ class ResourceContext(StrictModel):
     url: str = Field(max_length=MAX_URL_CHARS)
     columns: list[str] = Field(max_length=MAX_COLUMNS)
     excerpt: str = Field(max_length=MAX_EXCERPT_CHARS)
+    matching_columns: list[Annotated[int, Field(ge=0)]] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=3,
+        exclude_if=lambda value: value is None,
+    )
+
+    @model_validator(mode="after")
+    def valid_matches(self):
+        indices = self.matching_columns
+        if indices and (
+            self.format != "CSV"
+            or indices != sorted(set(indices))
+            or indices[-1] >= len(self.columns)
+        ):
+            raise ValueError("invalid matching columns")
+        return self
 
 
 # Applied conditions a card is labelled for.
@@ -414,9 +431,15 @@ class Card(StrictModel):
     )
     licence: NamedLicence | OwnLicence | None
     file_count: int = Field(ge=0, le=100_000)
+    file_access: Literal["available", "on_request", "none"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     resource_formats: list[str]
     metadata_modified: str
     temporal_coverage: TemporalCoverage
+    time_relation: Literal["covers", "inside", "partial"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # Empty means a mapped extent with no Taiwanese county names.
     coverage_counties: (
         list[Annotated[str, Field(pattern=r"^[0-9]{5}$")]] | None
@@ -468,13 +491,23 @@ class Card(StrictModel):
     def valid_published_languages(cls, value: list[str]):
         return validate_published_languages(value)
 
-    @field_validator("resource_context", mode="before")
+    @field_validator("resource_context")
     @classmethod
-    def valid_resource_context(cls, value: object):
-        return validate_resource_context(value)
+    def valid_resource_context(cls, value: list[ResourceContext]):
+        # Only the card may add indices to the sealed catalog context.
+        validate_resource_context(
+            [item.model_dump(exclude={"matching_columns"}) for item in value]
+        )
+        return value
 
     @model_validator(mode="after")
     def parts_agree_with_status(self):
+        if self.time_relation and (
+            self.condition_parts.get("time") != "match"
+            or self.temporal_coverage.status != "complete"
+            or self.temporal_coverage.source == "title"
+        ):
+            raise ValueError("invalid time relation")
         if self.condition_parts and (
             self.condition_status == "not_checked"
             or combine(self.condition_parts.values()) != self.condition_status

@@ -3,6 +3,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from depositarai.api.shared.search_terms import search_terms
+from depositarai.conditions.predicates import time_relation
 from depositarai.conditions.query import is_map_area
 
 from .candidates import SearchHints
@@ -80,18 +82,26 @@ def render_cards(
         )
 
     _label_cards(
-        result, ValidatedSearch(tuple(rows), found.query_sha256), facets
+        result,
+        ValidatedSearch(tuple(rows), found.query_sha256),
+        facets,
+        search_terms(hints.literal_query or request.query),
     )
 
 
 def _label_cards(
-    result: dict[str, Any], found: ValidatedSearch, facets: FacetLabels
+    result: dict[str, Any],
+    found: ValidatedSearch,
+    facets: FacetLabels,
+    terms: set[str],
 ):
     """Attach condition labels, scores and facets in final card order."""
     states = result.get("_condition_states", {})
     parts = result.get("_condition_parts", {})
     result["cards"] = found.cards()
     metadata = facets.metadata or {}
+    time = (result["applied_conditions"] or {}).get("time")
+    asked = {side: time[side] for side in ("start", "end")} if time else None
     for card, row in zip(result["cards"], found.rows, strict=True):
         identifier = card["dataset_id"]
         if organization := row["organization_id"]:
@@ -99,9 +109,31 @@ def _label_cards(
         card["condition_status"] = states.get(identifier, "not_checked")
         card["condition_parts"] = parts.get(identifier, {})
         add_card_facts(card, row, metadata.get(identifier, {}))
+        for resource in card["resource_context"]:
+            _match_columns(resource, terms)
+        if (
+            asked
+            and card["condition_parts"].get("time") == "match"
+            and (relation := time_relation(card["temporal_coverage"], asked))
+        ):
+            card["time_relation"] = relation
     scores = result.get("_scores")
     if scores is not None:
         result["rerank_scores"] = [
             scores[card["dataset_id"]] for card in result["cards"]
         ]
     facets.add_facets(result)
+
+
+def _match_columns(resource: dict[str, Any], terms: set[str]):
+    """Keep the best matching headers in their original order in this CSV."""
+    if resource["format"] != "CSV":
+        return
+    hits = [
+        (index, len(terms & search_terms(column)))
+        for index, column in enumerate(resource["columns"])
+    ]
+    matches = [index for index, score in hits if score]
+    if matches:
+        matches.sort(key=lambda index: hits[index][1], reverse=True)
+        resource["matching_columns"] = sorted(matches[:3])

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import type { SearchState } from "./api/endpoints";
 import type { SubmitEdit } from "./condition-editor";
@@ -26,19 +27,32 @@ export function RestoreSearch({
   onEdit: SubmitEdit;
 }) {
   const m = useMessages();
+  const trigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    return () => {
+      // Withdrawing a shared record can drop a saved search mid-navigation.
+      if (button && document.activeElement === button)
+        button
+          .closest(".message")
+          ?.querySelector<HTMLElement>(".turn-heading")
+          ?.focus();
+    };
+  }, []);
   const state = source.savedSearch?.state ?? source.result?.state;
   const version = source.searchVersion;
   if (!state || !version) return null;
   const description = describe(state);
   return (
     <button
-      className="show-more-results"
+      ref={trigger}
+      className="show-more-results restore-search"
       type="button"
-      disabled={disabled}
+      aria-disabled={disabled}
       aria-label={m.restoreSearchLabel(version, description)}
       onClick={(event) => {
-        // The new heading takes focus unless the visitor moved elsewhere.
-        event.currentTarget.blur();
+        if (disabled) return;
+        event.currentTarget.focus({ preventScroll: true });
         void onEdit({ op: "restore", version }, (messages) =>
           messages.restoredSearch(describe(state)),
         );

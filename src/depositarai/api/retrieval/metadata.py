@@ -140,14 +140,17 @@ def bounded_text(value: Any, maximum: int) -> bool:
     )
 
 
+def _valid_excerpt(value: object):
+    return bool(value) and bounded_text(value, MAX_SUMMARY_CHARS)
+
+
 def _valid_summary(value: object):
     return (
         type(value) is dict
         and set(value) == {"source", "text"}
         and type(value["source"]) is str
         and value["source"] in SUMMARY_LABELS
-        and bool(value["text"])
-        and bounded_text(value["text"], MAX_SUMMARY_CHARS)
+        and _valid_excerpt(value["text"])
     )
 
 
@@ -175,6 +178,7 @@ def _valid_duplicate_key(value: object):
 
 _PRESENTATION_FIELDS = {
     "summary": (_valid_summary, dict),
+    "process_step": (_valid_excerpt, str),
     "filename_years": (_valid_years, list),
     "missing_links": (_valid_missing_links, list),
     "duplicate_key": (_valid_duplicate_key, str),
@@ -236,16 +240,16 @@ def _ellipsize(text: str, limit: int):
 
 
 def _summary_candidates(
-    document: Mapping[str, Any], metadata: Mapping[str, Any]
+    document: Mapping[str, Any], metadata: Mapping[str, Any], process: str
 ):
     title = document["title"]
-    for field in ("remarks", "process_step"):
-        yield (
-            field,
-            _independent_text(
-                metadata.get(field), DISPLAY_STRING_LIMITS[field], title
-            ),
-        )
+    yield (
+        "remarks",
+        _independent_text(
+            metadata.get("remarks"), DISPLAY_STRING_LIMITS["remarks"], title
+        ),
+    )
+    yield "process_step", process
     for resource in metadata.get("resources", ()):
         yield (
             "resource_description",
@@ -273,16 +277,32 @@ def _summary_candidates(
         )
 
 
-def derived_summary(document: Mapping[str, Any], metadata: Mapping[str, Any]):
+def _process_step(document: Mapping[str, Any], metadata: Mapping[str, Any]):
+    return _independent_text(
+        metadata.get("process_step"),
+        DISPLAY_STRING_LIMITS["process_step"],
+        document["title"],
+    )
+
+
+def derived_summary(
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    process: str | None = None,
+):
     """Use the first independent text in the catalog fallback order."""
     if _independent_text(
         document["notes"], DISPLAY_STRING_LIMITS["notes"], document["title"]
     ):
         return None
+    if process is None:
+        process = _process_step(document, metadata)
     return next(
         (
             {"source": source, "text": _ellipsize(text, MAX_SUMMARY_CHARS)}
-            for source, text in _summary_candidates(document, metadata)
+            for source, text in _summary_candidates(
+                document, metadata, process
+            )
             if text
         ),
         None,
@@ -400,8 +420,16 @@ def card_presentation(
         )
         for row in missing
     ]
+    process = _process_step(document, metadata)
+    summary = derived_summary(document, metadata, process)
+    if process:
+        process = _ellipsize(process, MAX_SUMMARY_CHARS)
+        shown = summary["text"] if summary else document["notes"]
+        if catalog_comparison_key(process) == catalog_comparison_key(shown):
+            process = ""
     fields = {
-        "summary": derived_summary(document, metadata),
+        "summary": summary,
+        "process_step": process,
         "filename_years": years if coverage["status"] == "absent" else [],
         "missing_links": missing_links,
         "duplicate_key": _duplicate_key(

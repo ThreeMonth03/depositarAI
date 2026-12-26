@@ -317,6 +317,8 @@ def add_card_facts(
     card: dict[str, Any], row: Mapping[str, Any], metadata: Mapping[str, Any]
 ):
     """Add what the catalog has found out about the dataset of this row."""
+    if access := metadata.get("inferred_file_access"):
+        card["file_access"] = access
     _add_area(card, metadata)
     if notes := _notes(metadata, row["organization_name"]):
         card["notes"] = notes

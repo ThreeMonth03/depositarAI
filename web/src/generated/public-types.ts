@@ -240,6 +240,7 @@ export type FilenameYears = number[];
  */
 export type MissingLinks = string[];
 export type DuplicateKey = string;
+export type ProcessStep = string;
 /**
  * @maxItems 32
  */
@@ -262,6 +263,11 @@ export type ResourceId = string;
  */
 export type Columns = string[];
 export type Excerpt = "";
+/**
+ * @minItems 1
+ * @maxItems 3
+ */
+export type MatchingColumns = number[];
 export type Name4 = string;
 export type Format2 = "PDF";
 export type Url4 = string;
@@ -285,6 +291,8 @@ export type DataType = "match" | "unknown";
 export type Language1 = "match" | "unknown";
 export type Licence1 = "match" | "unknown";
 export type FileAccess = "match" | "unknown";
+export type FileAccess1 = "available" | "on_request" | "none";
+export type TimeRelation = "covers" | "inside" | "partial";
 /**
  * @maxItems 20
  */
@@ -295,7 +303,7 @@ export type Publisher1 = PublicFacet[];
 export type DataType1 = PublicFacet[];
 export type Language2 = PublicFacet[];
 export type Licence2 = PublicFacet[];
-export type FileAccess1 = PublicFacet[];
+export type FileAccess2 = PublicFacet[];
 export type Warnings = (
   | "condition_filter_unavailable"
   | "unknown_condition_results_retained"
@@ -720,6 +728,8 @@ export interface PublicCard {
   resource_context: ResourceContext;
   condition_status: ConditionStatus;
   condition_parts: PublicConditionParts;
+  file_access?: FileAccess1;
+  time_relation?: TimeRelation;
 }
 export interface PublicNamedLicence {
   id: Id1;
@@ -743,6 +753,7 @@ export interface PublicCardPresentation {
   filename_years?: FilenameYears;
   missing_links?: MissingLinks;
   duplicate_key?: DuplicateKey;
+  process_step?: ProcessStep;
 }
 export interface PublicCardSummary {
   source: Source1;
@@ -760,6 +771,7 @@ export interface CsvResourceContext {
   resource_id: ResourceId;
   columns: Columns;
   excerpt: Excerpt;
+  matching_columns?: MatchingColumns;
 }
 export interface PdfResourceContext {
   name: Name4;
@@ -785,7 +797,7 @@ export interface PublicFacets {
   data_type?: DataType1;
   language?: Language2;
   licence?: Licence2;
-  file_access?: FileAccess1;
+  file_access?: FileAccess2;
 }
 export interface PublicFacet {
   value: Value5;

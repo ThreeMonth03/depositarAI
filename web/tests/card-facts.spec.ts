@@ -209,13 +209,13 @@ test("a note links to a publisher of this site only", async ({ page }) => {
 const sources = {
   "zh-TW": {
     city: "高雄市",
-    files: "地點取自資料檔案中的座標。",
-    text: "地點取自標題、說明或標籤。",
+    files: "地區取自檔案中的座標。",
+    text: "地區取自標題、說明或標籤。",
   },
   en: {
     city: "Kaohsiung City",
-    files: "The location comes from coordinates in the files.",
-    text: "The location comes from the title, the description or the tags.",
+    files: "The area comes from coordinates in the files.",
+    text: "The area comes from the title, the description or the tags.",
   },
 };
 
@@ -288,3 +288,72 @@ for (const language of ["zh-TW", "en"] as const)
           style: ".composer { visibility: hidden }",
         });
       });
+
+for (const language of ["zh-TW", "en"] as const)
+  test(`period verdicts on a phone in ${language}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const periods = [
+      ["covers", "1990", "2026"],
+      ["inside", "2021", "2022"],
+      ["partial", "2018", "2021"],
+    ] as const;
+    const cards = periods.map(([time_relation, start, end]) => ({
+      time_relation,
+      temporal_coverage: { start, end, status: "complete" as const },
+    }));
+    await show(page, language, [...cards, {}]);
+    const verdicts = page.locator(".time-relation");
+    await expect(verdicts).toHaveText(
+      language === "en"
+        ? ["Covers your period", "Within your period", "Partial overlap"]
+        : ["涵蓋你選的期間", "在你選的期間內", "部分重疊"],
+    );
+  });
+
+test("matching headers stay beside each CSV on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const files = ["a.csv", "b.csv", "c.csv"].map((name, index) => {
+    const resource_id = `11111111-1111-4111-8111-11111111111${index}`;
+    return {
+      name,
+      resource_id,
+      url: `https://example.test/dataset/water-0/resource/${resource_id}`,
+      format: "CSV" as const,
+      excerpt: "" as const,
+      columns: ["Station_ID", "水質", "Depth", "Date"],
+      matching_columns: [[0, 2], [1], undefined][index],
+    };
+  });
+  await show(page, "en", [{ resource_context: files }, {}]);
+  const resources = page.locator(".result-card").first();
+  const previews = resources.locator(".matching-columns");
+  await expect(previews).toHaveText(["Station_ID, Depth", "水質"]);
+  const columns = resources.locator(".resource-columns").first();
+  await expect(columns).toBeHidden();
+  await resources.locator(".resource-context summary").first().click();
+  await expect(columns.locator("code")).toHaveText(files[0].columns);
+  await resources.locator(".resource-context summary").first().click();
+});
+
+for (const language of ["zh-TW", "en"] as const)
+  test(`processing steps fold once in ${language}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const text = "逐月彙整。 <b>原文</b>";
+    await show(page, language, [
+      { presentation: { process_step: text } },
+      { presentation: { summary: { source: "process_step", text } } },
+      { presentation: undefined },
+    ]);
+    const rows = page.locator(".process-step");
+    await expect(rows).toHaveCount(2);
+    const label = language === "en" ? "How it was made" : "資料如何製作";
+    await expect(rows.locator("summary")).toHaveText([label, label]);
+    await expect(page.locator(".summary-source")).toHaveCount(0);
+    await expect(rows.locator("p")).toHaveText([text, text]);
+    const first = rows.first();
+    await expect(first.locator("p")).toBeHidden();
+    await first.locator("summary").click();
+    await expect(first.locator("p")).toHaveText(text);
+    await expect(first.locator("b")).toHaveCount(0);
+    await first.locator("summary").click();
+  });

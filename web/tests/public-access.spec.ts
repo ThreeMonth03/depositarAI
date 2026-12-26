@@ -160,7 +160,7 @@ test("a lost search session requires reset without offering a login route in pri
 
 for (const [code, message] of [
   ["quota_exceeded", "新搜尋的次數已達上限"],
-  ["session_capacity", "搜尋連線已滿"],
+  ["session_capacity", "使用人數已滿"],
   ["session_busy", "先前的搜尋還在進行"],
   ["rate_limited", "頻率較高"],
 ] as const)
@@ -259,7 +259,7 @@ test("a guest can retry invalid input and unavailable service with the same sess
   });
   await page.goto("/");
   await submit(page);
-  await expect(page.getByRole("alert")).toContainText("輸入格式無法處理");
+  await expect(page.getByRole("alert")).toContainText("無法讀取這個問題");
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   expect(turns).toHaveLength(1);
   await submit(page);
@@ -446,7 +446,9 @@ test("an interrupted turn requires a new search before another model request", a
   });
   await page.goto("/");
   await submit(page);
-  await expect(page.getByRole("alert")).toContainText("無法確認本輪狀態");
+  await expect(page.getByRole("alert")).toContainText(
+    "無法確認這次搜尋是否完成",
+  );
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
@@ -594,7 +596,7 @@ for (const [code, message] of [
     await expect(page.locator(".result-card:visible")).toHaveCount(1);
     const results = page.locator(".results").last();
     await expect(results.getByText("主題：河川水質")).toBeVisible();
-    const conditions = results.getByRole("group", { name: "本輪搜尋條件" });
+    const conditions = results.getByRole("group", { name: "這次的搜尋條件" });
     await expect(conditions.getByText("至少列有 CSV")).toBeVisible();
     expect(turns).toHaveLength(2);
     await alert.getByRole("button", { name: "重試這次搜尋" }).click();
@@ -649,7 +651,7 @@ test("identity changes discard the old conversation and use a fresh session", as
   await submit(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
   await submit(page);
-  await expect(page.getByRole("alert")).toContainText("使用身分已變更");
+  await expect(page.getByRole("alert")).toContainText("使用資格已更新");
   await expect(page.locator(".message")).toHaveCount(0);
   await expect(page.locator(".result-card")).toHaveCount(0);
   await submit(page);

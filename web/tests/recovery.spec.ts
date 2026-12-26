@@ -6,6 +6,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
+import { observeLateReply } from "./late-reply";
 
 const session = {
   token: "recovery-test-session",
@@ -299,7 +300,7 @@ test("malformed successful turns keep prior results and require an explicit new 
       { version: 0, token: "Bearer session-2" },
     ]);
     expect(errors).toEqual([]);
-    await page.getByRole("button", { name: "新搜尋" }).click();
+    await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   }
 });
 
@@ -500,5 +501,79 @@ test("a long new field doesn't use up the budget of the filters", async ({
     await expect(
       filters.getByRole("button", { name: /^移除條件：/ }),
     ).toHaveCount(index + 1);
+  }
+});
+
+test("a failed reset replaces the retry offer for the previous turn", async ({
+  page,
+}) => {
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 502 })
+      : route.fulfill({ json: session }),
+  );
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      status: 429,
+      json: { error: { code: "rate_limited" } },
+    }),
+  );
+  await page.goto("/");
+  const input = page.getByRole("textbox", { name: "搜尋或追問" });
+  await input.fill("河川水質");
+  await input.press("Enter");
+  const retry = page.getByRole("button", { name: "重試這次搜尋" });
+  await expect(retry).toBeVisible();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
+  await expect(page.getByRole("alert")).toContainText("無法確認新搜尋");
+  await expect(retry).toHaveCount(0);
+  await expect(input).toBeEnabled();
+});
+
+test("a restored page can search before the old turn finishes", async ({
+  page,
+}) => {
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const processed = await observeLateReply(page, "POST", "/api/turn");
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    route.fulfill({ json: session }),
+  );
+  await page.route("**/api/turn", async (route) => {
+    if (route.request().postDataJSON().query === "舊問題") await hold;
+    await route.fulfill({ json: reply });
+  });
+  try {
+    await page.goto("/");
+    const input = page.getByRole("textbox");
+    const old = page.waitForRequest("**/api/turn");
+    await input.fill("舊問題");
+    await input.press("Enter");
+    await old;
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await expect(input).toBeEnabled();
+    const next = page.waitForRequest("**/api/turn");
+    await input.fill("新問題");
+    await input.press("Enter");
+    expect((await next).postDataJSON().version).toBe(0);
+    await expect(page.locator(".result-card")).toBeVisible();
+    release();
+    await processed();
+    await expect(page.locator(".message")).toHaveCount(2);
+    await expect(page.locator(".transcript")).not.toContainText("舊問題");
+  } finally {
+    release();
   }
 });

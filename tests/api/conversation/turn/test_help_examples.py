@@ -21,7 +21,7 @@ ROWS = {
     "zh-tw.tsx": (
         {
             "時間": "time",
-            "地點": "place",
+            "地區": "place",
             "格式": "formats",
         },
         "、",

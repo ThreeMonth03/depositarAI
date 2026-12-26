@@ -2,6 +2,43 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
+import { fixture, reply, results } from "./english-fixture";
+
+for (const width of [360, 1280]) {
+  for (const method of ["mouse", "keyboard"]) {
+    test(`the next search stays in view at ${width}px by ${method}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await fixture(page, (route) => reply(route, results()));
+      await page.goto("/?lang=en");
+      const input = page.getByRole("textbox", {
+        name: "Search or ask a follow-up",
+      });
+      const send = page.getByRole("button", { name: "Search", exact: true });
+      await expect(input).toBeEnabled();
+      for (const turn of [1, 2, 3]) {
+        if (method === "mouse") {
+          await input.click();
+          await page.keyboard.insertText("River stations");
+          await send.click();
+        } else {
+          await input.focus();
+          await page.keyboard.insertText("River stations");
+          await page.keyboard.press("Enter");
+        }
+        await expect(page.locator(".turn-heading")).toHaveCount(turn);
+        await expect(page.locator(".turn-heading").last()).toBeFocused();
+        await expect(input).toBeEnabled();
+        await expect(input).toBeInViewport({ ratio: 1 });
+        await expect(send).toBeInViewport({ ratio: 1 });
+        await expect(page.locator(".overview-text:visible")).toHaveCount(1);
+        await expect(input).toBeInViewport({ ratio: 1 });
+        await expect(send).toBeInViewport({ ratio: 1 });
+      }
+    });
+  }
+}
 
 interface ShiftEntry extends PerformanceEntry {
   hadRecentInput: boolean;
@@ -123,17 +160,17 @@ for (const [viewport, size] of Object.entries({
         name: "Search or ask a follow-up",
       });
       const toolbar = page.getByRole("group", { name: "Edit search filters" });
-      const results = page.locator(".results:visible").last();
-      const summary = results.getByRole("region", { name: "AI summary" });
+      const panel = page.locator(".results:visible").last();
+      const summary = panel.getByRole("region", { name: "AI summary" });
       const submit = page.getByRole("button", { name: "Search", exact: true });
       await expect(composer).toBeEnabled();
       await page.evaluate(() => document.fonts.ready);
 
       const positions = () =>
-        results.evaluate((panel) =>
+        panel.evaluate((element) =>
           [".condition-tools", ".result-card"].map(
             (selector) =>
-              panel.querySelector(selector)!.getBoundingClientRect().top +
+              element.querySelector(selector)!.getBoundingClientRect().top +
               scrollY,
           ),
         );
@@ -156,7 +193,7 @@ for (const [viewport, size] of Object.entries({
           await expect(
             summary.getByText("Summarizing relevant datasets…"),
           ).toBeVisible();
-          await expect(results.locator(".result-card").first()).toBeVisible();
+          await expect(panel.locator(".result-card").first()).toBeVisible();
           // Deliver the real fixture overview after the recent-input window.
           await pause(650);
           before = await positions();
@@ -248,12 +285,12 @@ for (const [viewport, size] of Object.entries({
               pause(followUpDelay),
             ]);
             if (outcome === "without_overview") {
-              const reply: Reply = await response.json();
-              const search = reply.result.search!;
+              const body: Reply = await response.json();
+              const search = body.result.search!;
               // Keep the fixture cards visible with no sources for a summary.
-              reply.result.comparison_visible_count = search.relevant_count!;
+              body.result.comparison_visible_count = search.relevant_count!;
               search.relevant_count = 0;
-              await route.fulfill({ response, json: reply });
+              await route.fulfill({ response, json: body });
             } else {
               await route.fulfill({ response });
             }

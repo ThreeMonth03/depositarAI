@@ -63,7 +63,6 @@ const promises = [
   "test-records delete-by-mail",
   "all-data deleted-early",
   "search-events only-masked-kept",
-  "search-events summary-record",
   "sessions search-expires",
   "search-links link-leaves-no-record",
   "cookies check-only-in-memory",
@@ -213,10 +212,7 @@ const sites: Record<string, Site> = {
     instead: outsideService,
   },
   "that has all features": { answer: { features } },
-  "without a summary": {
-    answer: withoutSummary,
-    instead: { "search-events summary-record": "" },
-  },
+  "without a summary": { answer: withoutSummary },
   "without a public entry": {
     answer: withoutEntry,
     instead: {

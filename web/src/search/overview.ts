@@ -17,6 +17,11 @@ import { getLocale } from "../locale";
 import type { OverviewView } from "./messages";
 
 type OverviewTarget = { session: Session; version: number; cited: number };
+const unavailable = {
+  state: "failed",
+  message: (m) => m.overviewUnavailable,
+  retry: false,
+} satisfies OverviewView;
 
 /** Only a request the website did not accept can be sent again. */
 function failureOf(err: unknown) {
@@ -35,14 +40,13 @@ export function useOverviews(
   isOpen: (session: Session) => boolean,
   show: (id: string, overview: OverviewView) => void,
 ) {
-  // The replies whose summary the visitor can still get.
-  const targets = useRef(new Map<string, OverviewTarget>());
+  // Only the current version can offer a retry. Earlier requests can still
+  // finish and attach a summary to their own cards.
+  const offer = useRef<{ id: string; target: OverviewTarget } | null>(null);
 
   // The website allows one overview per turn. It runs beside the next turn,
   // so it never sets the turn's busy flag; a reset or expiry discards it.
-  async function load(id: string) {
-    const target = targets.current.get(id);
-    if (!target) return;
+  async function load(id: string, target: OverviewTarget) {
     const locale = getLocale();
     const isCurrent = () => isOpen(target.session);
     show(id, { state: "loading" });
@@ -65,33 +69,41 @@ export function useOverviews(
       );
       if (sent === null || !isCurrent()) return;
       const overview = decodeOverview(sent, target.version, target.cited);
-      targets.current.delete(id);
       show(
         id,
         overview.status === "ok"
           ? { state: "ready", sentences: overview.sentences }
-          : {
-              state: "failed",
-              message: (m) => m.overviewUnavailable,
-              retry: false,
-            },
+          : unavailable,
       );
     } catch (err) {
       if (!isCurrent()) return;
-      const failure = failureOf(err);
-      if (!failure.retry) targets.current.delete(id);
+      const failure =
+        target.session.version === target.version
+          ? failureOf(err)
+          : unavailable;
+      if (failure.retry) offer.current = { id, target };
       show(id, failure);
     }
   }
 
   return {
     request(id: string, target: OverviewTarget) {
-      targets.current.set(id, target);
-      void load(id);
+      void load(id, target);
     },
-    retry: (id: string) => void load(id),
+    retry: (id: string) => {
+      const pending = offer.current;
+      if (pending?.id !== id) return;
+      offer.current = null;
+      void load(id, pending.target);
+    },
+    advance(version: number) {
+      const pending = offer.current;
+      if (!pending || pending.target.version === version) return;
+      offer.current = null;
+      show(pending.id, unavailable);
+    },
     forget: () => {
-      targets.current.clear();
+      offer.current = null;
     },
   };
 }

@@ -77,7 +77,8 @@ test("a full queue retries a follow-up with its filters", async ({
     const refusal = await busy;
     expect(refusal.status()).toBe(429);
     expect((await refusal.json()).error.code).toBe("busy");
-    await expect(page.locator('.progress[role="status"]')).toContainText(
+    await expect(page.locator(".progress")).toContainText("搜尋服務忙碌");
+    await expect(page.locator(".turn-announcement")).toContainText(
       "搜尋服務忙碌",
     );
     await expect(page.locator(".progress-hint")).toContainText("自動重試");

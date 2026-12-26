@@ -118,6 +118,8 @@ for (const [language, copy] of Object.entries(languages)) {
       await expect(button).toHaveAttribute("aria-pressed", "false");
       await button.click();
       await expect(button).toHaveAttribute("aria-pressed", "true");
+      await expect(button.locator('[aria-hidden="true"]')).toHaveText("✓");
+      await expect(button).toHaveAccessibleName(copy.name);
       await expect(page.getByRole("textbox")).toHaveAttribute(
         "placeholder",
         new RegExp(copy.name),
@@ -206,7 +208,7 @@ test("an invalid question comes back for editing without a retry", async ({
   const button = page.getByRole("button", { name: title.zh, exact: true });
   await button.click();
   await ask(page, question);
-  await expect(page.getByRole("alert")).toContainText("請調整問題後再試");
+  await expect(page.getByRole("alert")).toContainText("請修改後再試");
   await expect(page.getByRole("textbox")).toHaveValue(question);
   await expect(page.getByRole("button", { name: "重試這次搜尋" })).toHaveCount(
     0,

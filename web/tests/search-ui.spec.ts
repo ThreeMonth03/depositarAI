@@ -115,12 +115,11 @@ async function previewFixture(
 }
 
 async function citationFixture(page: Page) {
+  // The server's line is shared with the other tests and can be full.
   await page.route("**/api/overview", async (route) => {
-    const response = await route.fetch();
-    const reply: { version: number; overview: Overview } =
-      await response.json();
-    reply.overview.sentences = citationSentences;
-    await route.fulfill({ response, json: reply });
+    const { version } = route.request().postDataJSON();
+    const summary: Overview = { status: "ok", sentences: citationSentences };
+    await route.fulfill({ json: { version, overview: summary } });
   });
 }
 
@@ -750,7 +749,7 @@ test("transient search failure can be retried into keyword results", async ({
   await alert.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(page.locator(".results")).toBeVisible();
   await expect(
-    page.getByText("本輪使用關鍵字搜尋，結果可能較不完整。"),
+    page.getByText("這次只比對了你輸入的詞，結果可能不完整。"),
   ).toBeVisible();
   expect(attempts).toBe(2);
 });
@@ -806,7 +805,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.goto("/");
       await search(page, "颱風路徑");
       try {
-        await expect(page.getByRole("status")).toContainText(
+        await expect(page.locator(".turn-announcement")).toContainText(
           "連線中斷，正在重新連線…",
         );
         await expect(textbox(page)).toBeDisabled();
@@ -858,7 +857,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       try {
         expect((await request).postDataJSON().top_k).toBe(10);
         await expect(page.locator(".skeleton")).toBeVisible();
-        await expect(page.getByRole("status")).toContainText(
+        await expect(page.locator(".turn-announcement")).toContainText(
           "正在處理你的搜尋",
         );
       } finally {
@@ -871,7 +870,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await verifyHeader(page, true);
       const results = page.locator(".results").last();
       await expect(
-        results.getByRole("group", { name: "本輪搜尋條件" }),
+        results.getByRole("group", { name: "這次的搜尋條件" }),
       ).toHaveCount(0);
       await expect(
         results.getByText("關於這次結果", { exact: true }),
@@ -1139,7 +1138,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         results.getByRole("button", { name: "查看其他 3 筆可能相關的結果" }),
       ).toBeVisible();
       await expect(results.locator(".conditions")).toHaveCount(1);
-      const applied = results.getByRole("group", { name: "本輪搜尋條件" });
+      const applied = results.getByRole("group", { name: "這次的搜尋條件" });
       await expect(applied.locator(".applied-item")).toHaveText([
         "資料涵蓋與 2020～2025 年重疊",
         "至少列有 CSV",
@@ -1153,7 +1152,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(results.locator(".condition-caption")).toHaveText(
         "未套用：語言",
       );
-      const note = results.getByText(/偏好未作為篩選條件/);
+      const note = results.getByText(/偏好沒有當成篩選條件/);
       await expect(note).toBeHidden();
       const about = results.getByText("關於這次結果", { exact: true });
       await about.press("Enter");
@@ -1206,9 +1205,13 @@ async function expectGeneralOrder(page: Page) {
   await expect(summary).toBeVisible();
   await summary.click();
   await expect(
-    page.getByText("本輪使用一般搜尋順序。", { exact: true }).filter({
-      visible: true,
-    }),
+    page
+      .getByText("這次沒有使用模型排序，較相符的資料集可能排在後面。", {
+        exact: true,
+      })
+      .filter({
+        visible: true,
+      }),
   ).toBeVisible();
 }
 

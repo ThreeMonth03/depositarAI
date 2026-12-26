@@ -1,8 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 import type { TurnResult } from "../src/api/endpoints";
-import { getLocale, setLocale } from "../src/locale";
-import { resultSummary, withShownChanges } from "../src/search/summary";
+import { getLocale, getMessages, setLocale } from "../src/locale";
+import {
+  resultSections,
+  selectTurns,
+  withShownChanges,
+} from "../src/search/summary";
+import { results, sampleCards } from "./english-fixture";
 
 test("only loading more keeps the changes from the last search", () => {
   const empty = { time: null, formats: null };
@@ -40,6 +45,8 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
       formats: { mode: "any", include: ["PDF"], exclude: [] },
     },
   };
+  const resultSummary = (value: typeof search) =>
+    resultSections(value).emptyMessage;
   const previous = getLocale();
   try {
     await setLocale("en");
@@ -79,4 +86,49 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
   } finally {
     await setLocale(previous);
   }
+});
+
+test("views share one grouping and keep distinct newest turns", () => {
+  const cards = sampleCards(3);
+  let visits = 0;
+  const presentation = cards[0].presentation;
+  Object.defineProperty(cards[0], "presentation", {
+    get() {
+      visits++;
+      return presentation;
+    },
+  });
+  const result = results({ cards, relevant_count: 1 });
+  result.comparison_visible_count = 2;
+  const first = {
+    id: "1",
+    text: "",
+    role: "assistant" as const,
+    result,
+    overview: { state: "ready" as const, sentences: [] },
+  };
+  const second = {
+    ...first,
+    id: "2",
+    result: results({ cards, relevant_count: 1 }),
+    overview: { state: "loading" as const },
+  };
+  const reply = { id: "3", text: "Reply", role: "assistant" as const };
+  const latest = { id: "4", text: "Next", role: "user" as const };
+  const messages = [first, second, reply, latest];
+  const view = selectTurns(messages);
+  expect(visits).toBe(2);
+  expect(view.latest).toBe(latest);
+  expect(view.conditionTurn).toBe(reply);
+  expect(view.latestResult).toBe(second);
+  expect(view.visibleOverview(new Set(["1"]))).toBe(first);
+  const sections = view.sections.get("1")!;
+  expect(sections.primary).toEqual([0, 1]);
+  expect(sections.countLabel).toBe("2 " + getMessages().resultCountGeneral(2));
+  expect(view.sections.get("2")!.primary).toEqual([0]);
+  const expanded = { ...second, expandedResults: true };
+  expect(
+    selectTurns([first, expanded]).visibleOverview(new Set(["1"])),
+  ).toBeUndefined();
+  expect(view.visibleOverview(new Set())).toBeUndefined();
 });

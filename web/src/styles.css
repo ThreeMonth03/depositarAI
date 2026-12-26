@@ -133,6 +133,7 @@ summary {
 
 .pointer-navigation-focus:focus,
 h1[tabindex="-1"]:focus,
+.turn-heading:focus,
 .page-card h2:focus {
   outline: none;
 }
@@ -272,7 +273,7 @@ h1[tabindex="-1"]:focus,
 .locale-toggle:hover,
 .trace-close:hover,
 .examples button:hover:not(:disabled),
-.show-more-results:hover:not(:disabled),
+.show-more-results:hover:not(:disabled, [aria-disabled="true"]),
 .search-anyway:hover:not(:disabled),
 .state-notice:is(.error, .info) button:not(.reset):hover:not(:disabled) {
   background: var(--tint);
@@ -465,6 +466,7 @@ h1[tabindex="-1"]:focus,
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
+  overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 
@@ -560,6 +562,8 @@ h1[tabindex="-1"]:focus,
 
 .page-table th {
   font-weight: 650;
+  /* Let the table reserve a word's width before breaking long text. */
+  overflow-wrap: break-word;
 }
 
 @media (max-width: 42rem) {
@@ -570,7 +574,11 @@ h1[tabindex="-1"]:focus,
   }
 
   .page-table thead {
-    display: none;
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .page-table tr {
@@ -708,6 +716,28 @@ h1[tabindex="-1"]:focus,
   inset-block-end: var(--conversation-inset);
   z-index: 2;
   overflow-anchor: none;
+}
+
+/* A sticky input can cover what the keyboard reaches, even when the browser
+   considers it in view. A click or the page itself, which focuses the heading
+   of a new answer, must not take the input away. A short viewport also needs
+   the full height. */
+.has-conversation
+  .viewport:has(:focus-visible:not([tabindex="-1"]))
+  .composer-area:not(:focus-within) {
+  position: static;
+}
+
+/* A press moves the focus and so brings the input back at once. It must not
+   catch the release, or the click on what is below it would be lost. */
+.has-conversation .viewport:active .composer-area:not(:active) {
+  pointer-events: none;
+}
+
+@media (max-height: 30rem) {
+  .has-conversation .composer-area {
+    position: static;
+  }
 }
 
 .composer {
@@ -1002,9 +1032,10 @@ h1[tabindex="-1"]:focus,
 
 .result-total {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1);
-  white-space: nowrap;
+  max-width: 100%;
 }
 
 .result-count {
@@ -1058,6 +1089,22 @@ h1[tabindex="-1"]:focus,
   overflow-wrap: anywhere;
 }
 
+.result-card mark {
+  color: inherit;
+  background: var(--tint);
+  text-decoration: underline var(--accent) 2px;
+  text-underline-offset: 0.15em;
+}
+
+@media (forced-colors: active) {
+  .result-card mark {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+    text-decoration-color: HighlightText;
+  }
+}
+
 .card-title a {
   display: inline-block;
   min-width: var(--space-6);
@@ -1073,7 +1120,7 @@ h1[tabindex="-1"]:focus,
   text-decoration-thickness: 1px;
 }
 
-.card-title a [aria-hidden="true"] {
+:is(.card-title, .comparison th) a [aria-hidden="true"] {
   margin-inline-start: var(--space-2);
   color: var(--accent);
   font-size: var(--text-sm);
@@ -1117,6 +1164,164 @@ h1[tabindex="-1"]:focus,
 
 .card-rank {
   font-variant-numeric: tabular-nums;
+}
+
+.compare-choice,
+.comparison-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* Reserve the action's height even before the first choice. Its text can take
+   two lines on a phone. */
+.compare-choice {
+  margin-block-start: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.compare-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+.compare-choice input {
+  margin: 0;
+  width: var(--space-5);
+  height: var(--space-5);
+  accent-color: var(--accent);
+}
+
+.compare-choice :is(input, button) {
+  scroll-margin-block-end: 9rem;
+}
+
+.compare-choice label:has(:checked) {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.compare-choice label:has(:disabled) {
+  cursor: not-allowed;
+}
+
+.compare-choice button,
+.comparison-heading button {
+  min-height: var(--target);
+  padding-inline: var(--space-2);
+  line-height: 1.25;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--accent);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.compare-choice button:hover,
+.comparison-heading button:hover {
+  background: var(--tint);
+}
+
+.comparison {
+  width: min(64rem, 100% - var(--space-4));
+  max-width: none;
+  max-height: calc(100dvh - var(--space-4));
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.comparison[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.comparison::backdrop {
+  background: var(--canvas);
+}
+
+.comparison-heading h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.comparison p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.comparison-scroll {
+  --field-width: clamp(6.5rem, 22vw, 10rem);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-inline-start: var(--field-width);
+}
+
+.comparison table {
+  width: 100%;
+  min-width: 19rem;
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: var(--text-sm);
+}
+
+.comparison table:has(th:nth-child(4)) {
+  min-width: 28rem;
+}
+
+.comparison :is(th, td) {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-line;
+}
+
+.comparison th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  width: var(--field-width);
+  overflow-wrap: normal;
+  border-inline-end: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.comparison th a {
+  display: block;
+  min-height: var(--target);
+}
+
+.comparison th > span {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.comparison .same {
+  color: var(--muted);
+}
+
+.comparison tr:not(.same) + .same > * {
+  border-top: 1px solid var(--line-strong);
+}
+
+@media (min-width: 32rem) {
+  .comparison p {
+    display: none;
+  }
 }
 
 .weak-label,
@@ -1405,6 +1610,20 @@ figure.resource-context,
   white-space: pre-wrap;
 }
 
+.process-step {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.process-step > summary {
+  width: fit-content;
+}
+
+.resource-context summary:has(.matching-columns) {
+  overflow-x: auto;
+  white-space: pre;
+}
+
 .format-tags {
   margin-block-start: var(--space-4);
 }
@@ -1519,6 +1738,8 @@ figure.resource-context,
 }
 
 .overview-preview[data-absent="false"] {
+  display: flex;
+  flex-direction: column;
   min-block-size: calc(
     var(--overview-lines) * 1.85rem + var(--overview-footer)
   );
@@ -1551,7 +1772,8 @@ figure.resource-context,
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1) var(--space-4);
-  margin-block-start: var(--space-2);
+  margin-block-start: auto;
+  padding-block-start: var(--space-2);
 }
 
 .overview-footer > * {
@@ -1761,7 +1983,7 @@ figure.resource-context,
   height: var(--space-2);
   border-radius: 50%;
   background: var(--accent);
-  animation: pulse 1.6s infinite;
+  animation: pulse 1.6s 3;
 }
 
 .skeleton {
@@ -2135,7 +2357,7 @@ figure.resource-context,
   overflow-wrap: anywhere;
 }
 
-.facet-options label > span:not(.facet-count) {
+.facet-options label:not(:focus-within) > span:not(.facet-count) {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -2162,6 +2384,8 @@ figure.resource-context,
    colors of the single buttons. A pressed or open button keeps its mark. */
 :is(
   button:disabled,
+  .restore-search[aria-disabled="true"],
+  .trace-withdraw[aria-disabled="true"],
   .answer-feedback button[aria-disabled="true"]:not([aria-pressed="true"])
 ) {
   cursor: not-allowed;

@@ -15,11 +15,8 @@ const njsModules = ["deploy/**/*.js"];
 // Old functions above the limit of 10 may not grow. The number is the highest
 // one in the file. Lower it when you split that function.
 const complexityCeilings = {
-  "src/result-cards.tsx": 24,
   "src/result-conditions.ts": 23,
   "src/result-notices.tsx": 21,
-  "src/result-overview.tsx": 14,
-  "src/search-results.tsx": 40,
 };
 
 export default defineConfig(

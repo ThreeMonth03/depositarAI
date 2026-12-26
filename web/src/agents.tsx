@@ -35,6 +35,7 @@ export function AgentChoice({
             onChoose(name === chosen ? undefined : name);
           }}
         >
+          {name === chosen && <span aria-hidden="true">✓ </span>}
           {titleOf(title)}
         </button>
       ))}

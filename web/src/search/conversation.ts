@@ -1,0 +1,245 @@
+import { useEffect, useRef, useState } from "react";
+
+import type { ReportInteraction, Session, TraceStatus } from "../api/endpoints";
+import { reportInteraction } from "../api/endpoints";
+import { overviewSources } from "../api/turn";
+import type { PublicTurnReply as Reply } from "../generated/public-types";
+import type { LocalizedText } from "../locale";
+import type { Attempt, NewAttempt } from "./attempt";
+import type { ResultExportSnapshot } from "./export";
+import { createResultExport } from "./export";
+import type { SearchMessage } from "./messages";
+import { useOverviews } from "./overview";
+import type { resumeSearch } from "./reload";
+import { withShownChanges } from "./summary";
+import { useTrace } from "./trace";
+
+type OpenSession = { session: Session; expiresAt: number };
+
+type Conversation = {
+  messages: SearchMessage[];
+  versions: number[];
+  clock: string;
+  opened: OpenSession | null;
+  epoch: number;
+};
+
+function expired(opened: OpenSession) {
+  return Date.now() >= opened.expiresAt;
+}
+
+function emptyConversation(epoch: number): Conversation {
+  return { messages: [], versions: [], clock: "", opened: null, epoch };
+}
+
+/** Keep a reply, its available searches and the clock on the same turn. */
+export function useConversation() {
+  const [conversation, setConversation] = useState(() => emptyConversation(0));
+  // Requests check the handle immediately, including between React renders.
+  const open = useRef<OpenSession | null>(null);
+  const activeExport = useRef<ResultExportSnapshot | null>(null);
+  const nextMessageId = useRef(0);
+
+  useEffect(
+    () => () => {
+      activeExport.current = null;
+      open.current = null;
+    },
+    [],
+  );
+
+  function changeMessages(change: (prev: SearchMessage[]) => SearchMessage[]) {
+    setConversation((prev) => ({ ...prev, messages: change(prev.messages) }));
+  }
+
+  const { trace, recording } = useTrace(isOpen);
+  const overviews = useOverviews(isOpen, (id, overview) => {
+    changeMessages((prev) =>
+      prev.map((message) =>
+        message.id === id ? { ...message, overview } : message,
+      ),
+    );
+  });
+
+  /** A session that ended never comes back, and the next one is a new object. */
+  function isOpen(opened: Session) {
+    return open.current?.session === opened;
+  }
+
+  function clear(traceStatus: TraceStatus | null) {
+    open.current = null;
+    activeExport.current = null;
+    recording.clear(traceStatus);
+    overviews.forget();
+    setConversation((prev) => emptyConversation(prev.epoch + 1));
+  }
+
+  function restore(saved: Awaited<ReturnType<typeof resumeSearch>>) {
+    const { session, searches, started } = saved;
+    const expiresAt = started + session.expires_in * 1000;
+    const opened = { session, expiresAt };
+    if (expired(opened)) throw new Error("expired_session");
+    open.current = opened;
+    recording.restore(session.trace);
+    const messages = searches.map((savedSearch) => ({
+      id: String(++nextMessageId.current),
+      role: "assistant" as const,
+      text: "",
+      savedSearch,
+      searchVersion: savedSearch.version,
+    }));
+    setConversation((prev) => ({
+      ...prev,
+      opened,
+      versions: searches.map(({ version }) => version),
+      messages,
+    }));
+  }
+
+  function start(session: Session) {
+    const expiresAt = Date.now() + session.expires_in * 1000;
+    const opened = { session, expiresAt };
+    open.current = opened;
+    setConversation((prev) => ({ ...prev, opened }));
+    return recording.confirm(session.trace);
+  }
+
+  function ask(query: LocalizedText, attempt: NewAttempt) {
+    const { edit, retry, text } = attempt;
+    if (edit?.op === "repeat" || (retry && !retry.freshSession)) return null;
+    const id = String(++nextMessageId.current);
+    changeMessages((prev) => [
+      ...prev,
+      {
+        id,
+        role: "user",
+        text,
+        localizedText: typeof query === "function" ? query : undefined,
+      },
+    ]);
+    return id;
+  }
+
+  function advance(current: Session, version: number) {
+    if (version > current.max_turns)
+      throw new Error("invalid_committed_version");
+    current.version = version;
+    overviews.advance(version);
+  }
+
+  function missing(current: Session, version: number) {
+    advance(current, version);
+    activeExport.current = null;
+    const id = String(++nextMessageId.current);
+    setConversation((prev) => ({
+      ...prev,
+      versions: [],
+      messages: [
+        ...prev.messages,
+        {
+          id,
+          role: "assistant",
+          text: "",
+          localizedText: (m) => m.turnResultMissing,
+        },
+      ],
+    }));
+  }
+
+  function replyMessage(
+    id: string,
+    attempt: Attempt,
+    current: Session,
+    reply: Reply,
+    cited: number,
+  ): SearchMessage {
+    const { result } = reply;
+    return {
+      id,
+      role: "assistant",
+      text: result.search ? "" : (result.message.text ?? ""),
+      result: withShownChanges(result, conversation.messages, attempt.edit),
+      reportInteraction: interactionReport(current, reply),
+      searchVersion: result.search ? reply.version : undefined,
+      expandedResults: attempt.edit?.op === "repeat" && result.status === "ok",
+      requestedTopK: attempt.topK,
+      conditionEditor: reply.condition_editor,
+      exportSnapshot: createResultExport(
+        reply,
+        attempt.topK,
+        new Date().toISOString(),
+      ),
+      overview: cited ? { state: "loading" } : undefined,
+    };
+  }
+
+  function applyReply(attempt: Attempt, current: Session, reply: Reply) {
+    advance(current, reply.version);
+    recording.update(current, reply.trace, attempt.traceGeneration);
+    const id = String(++nextMessageId.current);
+    const cited =
+      reply.result.status === "ok" ? overviewSources(reply.result.search) : 0;
+    const message = replyMessage(id, attempt, current, reply, cited);
+    activeExport.current = message.exportSnapshot ?? null;
+    const versions =
+      attempt.traceGeneration === recording.generation()
+        ? (reply.search_versions ?? [])
+        : [];
+    setConversation((prev) => ({
+      ...prev,
+      messages: [...prev.messages, message],
+      clock: reply.context_used.reference_date,
+      versions,
+    }));
+    if (cited) {
+      overviews.request(id, {
+        session: current,
+        version: reply.version,
+        cited,
+      });
+    }
+  }
+
+  function interactionReport(
+    current: Session,
+    { version, interaction }: Reply,
+  ): ReportInteraction | undefined {
+    if (!interaction) return undefined;
+    return (action) =>
+      isOpen(current)
+        ? reportInteraction(action, current.token, version, interaction)
+        : Promise.reject(new Error("interaction_session_ended"));
+  }
+
+  function forgetVersion(removed: number) {
+    setConversation((prev) => ({
+      ...prev,
+      versions: prev.versions.filter((version) => version !== removed),
+    }));
+  }
+
+  function withdraw(current: Session) {
+    setConversation((prev) => ({ ...prev, versions: [] }));
+    void recording.withdraw(current);
+  }
+
+  return {
+    conversation,
+    current: () => open.current,
+    expired: () => open.current !== null && expired(open.current),
+    clear,
+    restore,
+    start,
+    ask,
+    changeMessages,
+    applyReply,
+    missing,
+    forgetVersion,
+    withdraw,
+    trace,
+    recording,
+    retryOverview: overviews.retry,
+    canExportSnapshot: (snapshot: ResultExportSnapshot) =>
+      open.current !== null && activeExport.current === snapshot,
+  };
+}

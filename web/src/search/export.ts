@@ -32,9 +32,10 @@ type ExportItem = {
   metadata_modified: string;
   // By the reranker's relevance floor; not_judged when it gave no scores.
   relevance: "relevant" | "weak" | "not_judged";
-  // Null if none is given. A reply stored by an older site has neither field.
+  // A stored reply can predate each of these fields. Null means no licence.
   licence?: Card["licence"];
-  file_count?: number;
+  resource_count?: number;
+  file_access?: Card["file_access"];
 };
 
 export type ResultExportSnapshot = {
@@ -45,7 +46,8 @@ export type ResultExportSnapshot = {
     // 5: coverage source, metadata or the period the title names.
     // 6: optional opaque catalog identifier in browser exports.
     // 7: each item's licence and number of files.
-    schema_version: 7;
+    // 8: listed resources and file access, independent of the count.
+    schema_version: 8;
     scope: "displayed_top_k";
     turn_version: number;
     requested_top_k: number;
@@ -283,12 +285,13 @@ export function createResultExport(
               ? "relevant"
               : "weak",
         licence: licence(card.licence),
-        file_count: card.file_count,
+        resource_count: card.file_count,
+        file_access: card.file_access,
       };
     });
     return {
       metadata: {
-        schema_version: 7,
+        schema_version: 8,
         scope: "displayed_top_k",
         turn_version: reply.version,
         requested_top_k: requestedTopK,
@@ -338,7 +341,8 @@ const CSV_FIELDS = [
   "coverage_source",
   "licence_id",
   "licence_text",
-  "file_count",
+  "resource_count",
+  "file_access",
 ] as const;
 
 function csvCell(value: string | number | null): string {
@@ -401,7 +405,8 @@ export function serializeResultExport(
     metadata_modified: item.metadata_modified,
     relevance: item.relevance,
     licence: item.licence,
-    file_count: item.file_count,
+    resource_count: item.resource_count,
+    file_access: item.file_access,
   }));
   let content: string;
   if (format === "json") {
@@ -433,7 +438,8 @@ export function serializeResultExport(
         item.temporal_coverage.source,
         item.licence && "id" in item.licence ? item.licence.id : null,
         item.licence && "text" in item.licence ? item.licence.text : null,
-        item.file_count ?? null,
+        item.resource_count ?? null,
+        item.file_access ?? null,
       ]),
     ];
     content =

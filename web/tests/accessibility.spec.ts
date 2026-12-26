@@ -101,7 +101,7 @@ async function visitStates(
   await overview.install();
   try {
     await ask(page, "颱風路徑");
-    await expect(page.getByText("正在處理你的搜尋")).toBeVisible();
+    await expect(page.locator(".progress")).toContainText("正在處理你的搜尋");
     await inspect("loading");
     turn.release();
     await turn.remove();
@@ -280,6 +280,39 @@ async function tabTo(page: Page, target: Locator, reverse = false) {
   await expect(target).toBeFocused();
 }
 
+test("a focused result is clear of the composer at high zoom", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  const link = page.locator(".card-title a").first();
+  const composer = page.locator(".composer-area");
+  await expect(link).toBeVisible();
+  await expect(composer).toHaveCSS("position", "static");
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expect(page.locator(".turn-heading")).toBeFocused();
+  await expect(composer).toBeInViewport({ ratio: 1 });
+  await link.evaluate((element) => {
+    element.scrollIntoView({ block: "end" });
+    element.focus();
+  });
+  await expect(link).toBeFocused();
+  await expect(composer).toHaveCSS("position", "static");
+  await expect(composer).not.toBeInViewport();
+  await query(page).focus();
+  await expect(composer).toHaveCSS("position", "sticky");
+
+  // A press brings the input back to where the button is.
+  const button = page.locator(".card-feedback button").first();
+  await link.focus();
+  await button.evaluate((element) => element.scrollIntoView({ block: "end" }));
+  await expect(composer).toHaveCSS("position", "static");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await expect(composer).toBeInViewport({ ratio: 1 });
+});
+
 async function expectFocusMark(element: Locator) {
   await expect(element).toBeFocused();
   await expect(element).toHaveCSS("outline-style", "solid");
@@ -318,7 +351,9 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Enter");
 
   const turn = page.getByRole("heading", { name: "搜尋結果", exact: true });
-  await expectFocusMark(turn);
+  await expect(turn).toBeFocused();
+  await expect(turn).toHaveCSS("outline-style", "none");
+  await expect(turn).toBeInViewport();
   await expect(summary(page).getByRole("link")).toHaveCount(2);
   const citation = summary(page).getByRole("link").first();
   await expect(citation).toHaveAccessibleName(/^來源：第 1 筆「.+」$/);
@@ -395,7 +430,7 @@ test("new results, condition omissions and errors update live semantics once per
     const region = document.querySelector(".turn-announcement")!;
     const remember = () => {
       const turn = region.textContent?.trim();
-      if (turn) updates.turns.push(turn);
+      if (turn && turn !== "正在處理你的搜尋") updates.turns.push(turn);
     };
     new MutationObserver(remember).observe(region, {
       subtree: true,
@@ -518,6 +553,31 @@ for (const colorScheme of ["light", "dark"] as const) {
     const zoom = findMap(page).getByRole("button", { name: "放大地圖" });
     await zoom.focus();
     await textContrast(zoom);
+    await findMap(page)
+      .getByLabel("選擇縣市")
+      .selectOption({ label: "臺北市" });
+    const selection = findMap(page).locator(".map-selection").first();
+    const { fill, opacity, water, zoomBorder } = await selection.evaluate(
+      (shape) => {
+        const paint = getComputedStyle(shape);
+        const viewport = shape.closest(".map-viewport")!;
+        const zoomBar = viewport.querySelector(".leaflet-bar")!;
+        return {
+          fill: paint.fill,
+          opacity: Number(paint.fillOpacity),
+          water: getComputedStyle(viewport).backgroundColor,
+          zoomBorder: getComputedStyle(zoomBar).borderTopColor,
+        };
+      },
+    );
+    const channels = fill.match(/\d+/g)!.map(Number);
+    const mixed = water
+      .match(/\d+/g)!
+      .map((value, index) =>
+        Math.round(Number(value) * (1 - opacity) + channels[index] * opacity),
+      );
+    const background = `rgb(${mixed.join(", ")})`;
+    expect(contrast(zoomBorder, background)).toBeGreaterThanOrEqual(3);
   });
 }
 
@@ -534,6 +594,7 @@ test("reduced motion stops the loading pulse and map animation", async ({
     await expect(pulse).toHaveCSS("animation-name", "none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await expect(pulse).not.toHaveCSS("animation-name", "none");
+    await expect(pulse).toHaveCSS("animation-iteration-count", "3");
     await page.emulateMedia({ reducedMotion: "reduce" });
   } finally {
     turn.release();

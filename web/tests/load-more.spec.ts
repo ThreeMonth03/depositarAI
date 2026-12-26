@@ -227,8 +227,11 @@ test("a title carries its language only if the card and its letters agree", asyn
   const input = page.getByRole("textbox", { name: labels.en.input });
   await input.fill(labels.en.query);
   await input.press("Enter");
-  for (const { title, lang } of expected) {
-    const text = page.locator(".card-title").getByText(title, { exact: true });
+  await expect(page.locator(".card-title")).toHaveCount(expected.length);
+  for (const [index, { title, lang }] of expected.entries()) {
+    // The words of the topic are marked within the title.
+    const text = page.locator(".card-title").nth(index).locator("span").first();
+    await expect(text).toHaveText(title);
     if (lang) await expect(text).toHaveAttribute("lang", lang);
     else await expect(text).not.toHaveAttribute("lang");
   }

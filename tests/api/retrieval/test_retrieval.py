@@ -48,6 +48,7 @@ from depositarai.reranker.contract import (
 )
 from depositarai.reranker.model import INFERENCE_BATCH_SIZE
 from depositarai.transport.http import HTTPRequest
+from depositarai.website_backend.public_models import PublicCard
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -280,6 +281,99 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 self.assertRaises(ValueError),
             ):
                 RetrievalResponse.model_validate(malformed)
+
+    async def test_period_verdict_describes_only_verified_overlap(self):
+        conditions = {"time": {"start": "2015", "end": "2020"}}
+        self.backend.retrieval = report("氣候", count=5, conditions=conditions)
+        rows = self.backend.retrieval["results"]
+        for row, (start, end) in zip(
+            rows,
+            [
+                ("2015", "2020"),
+                ("2018-03-01", "2018-03-01"),
+                ("1990", "2024"),
+                ("2020-12-31", "2024"),
+                ("2018", None),
+            ],
+            strict=True,
+        ):
+            row["temporal_coverage"] = {
+                "start": start,
+                "end": end,
+                "status": "complete" if end else "partial",
+            }
+        result = await self.search(conditions=conditions)
+        self.assertEqual(
+            [None, "partial", "covers", "inside", None],
+            [card.get("time_relation") for card in result["cards"]],
+        )
+        for card in result["cards"]:
+            public = PublicCard.model_validate(card).model_dump(
+                exclude_unset=True
+            )
+            self.assertEqual(
+                card.get("time_relation"), public.get("time_relation")
+            )
+        rows[2]["temporal_coverage"]["source"] = "title"
+        rows[3]["temporal_coverage"] = {
+            "start": None,
+            "end": "2018",
+            "status": "partial",
+        }
+        result = await self.search(conditions=conditions)
+        self.assertEqual(
+            [None, None, None, "inside", None],
+            [card.get("time_relation") for card in result["cards"]],
+        )
+
+    async def test_matching_columns_stay_with_their_csv(self):
+        query = "河川水質 Station Temperature depth"
+        self.backend.retrieval = report(query, count=5)
+        row = self.backend.retrieval["results"][4]
+        columns = [
+            ["Station_ID", "depth (m)", "Temperature", "Water", "水質指標"],
+            ["河川編號", "station", "stationary"],
+            ["日期", "stationary"],
+        ]
+        row["resource_context"] = [
+            {
+                "resource_id": identifier,
+                "name": name,
+                "format": "CSV",
+                "url": row["url"] + "/resource/" + identifier,
+                "columns": headers,
+                "excerpt": "",
+            }
+            for identifier, name, headers in zip(
+                IDS[4:7],
+                ["a.csv", "b.csv", "c.csv"],
+                columns,
+                strict=True,
+            )
+        ]
+        result = await self.engine.search(
+            RetrievalRequest(query=query, top_k=1), "test"
+        )
+        card = RetrievalResponse.model_validate(result).cards[0]
+        self.assertEqual(
+            [[0, 1, 2], [0, 1], None],
+            [entry.matching_columns for entry in card.resource_context],
+        )
+        self.assertEqual(
+            columns, [entry.columns for entry in card.resource_context]
+        )
+        public = PublicCard.model_validate(card.model_dump()).model_dump(
+            exclude_unset=True
+        )
+        self.assertEqual(
+            result["cards"][0]["resource_context"], public["resource_context"]
+        )
+        self.assertNotIn("matching_columns", row["resource_context"][0])
+        for bad in ([], [0, 1, 2, 3], [0, 0], [1, 0], [-1], [5]):
+            item = copy.deepcopy(result)
+            item["cards"][0]["resource_context"][0]["matching_columns"] = bad
+            with self.assertRaises(ValidationError):
+                RetrievalResponse.model_validate(item)
 
     async def test_resource_context_survives_rerank_and_fallback(self):
         self.backend.retrieval = report("氣候", count=5)

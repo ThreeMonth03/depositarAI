@@ -369,13 +369,13 @@ for (const locale of ["zh-TW", "en"] as const)
           en
             ? [
                 "Coverage dates are missing.",
-                "No confirmed location is listed.",
+                "No area is listed that could be confirmed.",
                 "These datasets are a looser match for your search.",
               ]
             : [
                 "資料沒有標示涵蓋時間。",
-                "資料缺少可確認的地理範圍。",
-                "這些資料集與你的搜尋主題較不相符。",
+                "資料沒有標示可確認的地區。",
+                "這些資料集和你的主題關聯較低。",
               ],
         );
         await expect(sections.nth(0).locator(".card-rank")).toHaveText(["02"]);
@@ -390,7 +390,7 @@ for (const locale of ["zh-TW", "en"] as const)
           en ? "Unconfirmed: time" : "時間待確認",
         );
         await expect(weak.locator(".chip-details > summary")).toHaveText(
-          en ? "Location unconfirmed" : "地點待確認",
+          en ? "Area not confirmed" : "地區待確認",
         );
         await expect(ranks).toHaveText(["01", "02", "03", "04", "05", "06"]);
         await toggle.blur();
@@ -523,9 +523,9 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await page.keyboard.press("Enter");
   await expect(notice(page).locator(".calendar-note")).toHaveText([
     "未套用的條件：英文。",
-    /結果可能包含這些地點/,
+    /結果可能包含這些地區/,
     "未套用的條件：PDF、偏好測站資料、JSON。",
-    /偏好未作為篩選條件/,
+    /偏好沒有當成篩選條件/,
   ]);
   await expect(latest(page).getByText("至少列有 CSV")).toBeVisible();
   await latest(page)
@@ -534,7 +534,7 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await expect(notice(page).locator(".calendar-note")).toHaveText([
     "未套用的條件：英文。",
     "未套用的條件：PDF、偏好測站資料、JSON。",
-    /偏好未作為篩選條件/,
+    /偏好沒有當成篩選條件/,
   ]);
 
   for (const locale of ["zh-TW", "en"]) {
@@ -647,7 +647,7 @@ test("mixed results are grouped, and the summary separates the filters", async (
   );
   await expect(
     format.getByLabel("資料集資訊").locator(".dataset-chip"),
-  ).toHaveText(["2020～2025 年", "地點待確認", "PDF"]);
+  ).toHaveText(["2020～2025 年", "地區待確認", "PDF"]);
   await time.getByText("時間待確認", { exact: true }).click();
   await expect(time.locator(".unknown p")).toHaveText(
     "資料沒有標示涵蓋時間，不能確定是否涵蓋 2022 年。",
@@ -931,8 +931,8 @@ test("shows the applied area and the location gap on unconfirmed results", async
   await expect(unknown).toBeHidden();
   await latest(page).locator(".more-results-toggle").click();
   await expect(unknown).toBeVisible();
-  await unknown.getByLabel("資料涵蓋地區：地點待確認").click();
-  await expect(unknown.getByText("資料缺少可確認的地理範圍。")).toBeVisible();
+  await unknown.getByLabel("資料涵蓋地區：地區待確認").click();
+  await expect(unknown.getByText("資料沒有標示可確認的地區。")).toBeVisible();
 });
 
 function omitted(values: string[]): TurnResult["message"] {

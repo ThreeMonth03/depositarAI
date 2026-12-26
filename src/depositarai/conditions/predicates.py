@@ -594,6 +594,29 @@ def combine(states: Iterable[str]):
     return "unknown" if "unknown" in states else "match"
 
 
+def time_relation(coverage: Mapping[str, Any], asked: Mapping[str, Any]):
+    """Describe a confirmed overlap using the bounds of each endpoint."""
+    if (
+        coverage["status"] != "complete"
+        or coverage.get("source") == "title"
+        or not asked["start"]
+        or not asked["end"]
+    ):
+        return None
+    low, high = _checked_time(dict(asked))
+    bounds = _coverage_fields(coverage["start"], coverage["end"])
+    if bounds["start_hi"] <= low and bounds["end_lo"] >= high:
+        return "covers"
+    if bounds["start_lo"] >= low and bounds["end_hi"] <= high:
+        return "inside"
+    # A coarse endpoint on the boundary can leave containment uncertain.
+    if (bounds["start_hi"] < low and bounds["end_hi"] < high) or (
+        bounds["start_lo"] > low and bounds["end_lo"] > high
+    ):
+        return "partial"
+    return None
+
+
 def _time_state(meta: Mapping[str, Any], low: int, high: int):
     if meta["time_status"] not in ("complete", "partial"):
         return "unknown"

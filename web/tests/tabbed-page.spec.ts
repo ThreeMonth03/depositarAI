@@ -365,6 +365,57 @@ test("the address of a section that this site lacks opens its group", async ({
   }
 });
 
+test("the privacy table keeps English words whole at 1280px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/privacy?lang=en#all-data");
+  const headers = page.locator(".page-table:visible th[scope=row]");
+  await expect(headers.first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const broken = await headers.evaluateAll((cells) => {
+    const range = document.createRange();
+    return cells.flatMap((cell) => {
+      const text = cell.querySelector("a")?.firstChild ?? cell.firstChild!;
+      return Array.from(text.textContent!.matchAll(/[a-z]+/gi))
+        .filter((match) => {
+          range.setStart(text, match.index);
+          range.setEnd(text, match.index + match[0].length);
+          return range.getClientRects().length > 1;
+        })
+        .map(([word]) => word);
+    });
+  });
+  expect(broken).toEqual([]);
+});
+
+test("a long contact link wraps inside the privacy page at 320px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.goto("/privacy?lang=en#deletion");
+  const link = page.locator('.page-card a[href^="mailto:"]').first();
+  await expect(link).toBeVisible();
+  await link.evaluate((node) => {
+    node.textContent = "contact".repeat(16);
+  });
+  expect(
+    await link.evaluate((node) => node.getClientRects().length),
+  ).toBeGreaterThan(1);
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(0);
+  expect(
+    await page
+      .locator(".page-card")
+      .evaluate((card) => card.scrollWidth <= card.clientWidth),
+  ).toBe(true);
+});
+
 test("a late answer that removes the open section moves the focus to the title", async ({
   page,
 }) => {

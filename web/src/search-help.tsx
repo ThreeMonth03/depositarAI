@@ -24,12 +24,48 @@ export function followMovedChapter() {
   return true;
 }
 
+type SearchPosition = {
+  footer: boolean;
+  scroll: number;
+  card?: { id: string; top: number };
+};
+
+function positionOf(opener: HTMLAnchorElement): SearchPosition {
+  const position: SearchPosition = {
+    footer: !!opener.closest("footer"),
+    scroll: window.scrollY,
+  };
+  // The preceding card can still show a few pixels above the one in view.
+  let visible = 0;
+  for (const card of document.querySelectorAll(".result-card[id]")) {
+    const { top, bottom } = card.getBoundingClientRect();
+    const height = Math.min(bottom, window.innerHeight) - Math.max(top, 0);
+    if (height > visible) {
+      position.card = { id: card.id, top };
+      visible = height;
+    }
+  }
+  return position;
+}
+
+function searchPosition() {
+  const state = history.state as { position?: SearchPosition } | null;
+  return state?.position;
+}
+
+function restorePosition(position: SearchPosition) {
+  const card = position.card && document.getElementById(position.card.id);
+  if (card?.getClientRects().length && position.card) {
+    window.scrollBy(0, card.getBoundingClientRect().top - position.card.top);
+  } else {
+    window.scrollTo(0, position.scroll);
+  }
+}
+
 export function useHelpNavigation() {
   const m = useMessages();
   const [showHelp, setShowHelp] = useState(location.pathname === helpPath);
-  const searchScroll = useRef(0);
   const helpLink = useRef<HTMLAnchorElement>(null);
-  const helpOpener = useRef<HTMLAnchorElement>(null);
   const previousView = useRef(showHelp);
   const pointerNavigation = useRef(false);
 
@@ -52,18 +88,28 @@ export function useHelpNavigation() {
   }, []);
 
   useLayoutEffect(() => {
+    let frame = 0;
     const syncView = () => {
+      cancelAnimationFrame(frame);
       if (followMovedChapter()) return;
       const nextView = location.pathname === helpPath;
-      if (nextView === previousView.current) return;
-      if (nextView) searchScroll.current = window.scrollY;
-      // Render at once: the browser restores the scroll position after this.
-      flushSync(() => {
-        setShowHelp(nextView);
-      });
+      if (nextView !== previousView.current) {
+        // Render at once: the browser restores the scroll position after this.
+        flushSync(() => {
+          setShowHelp(nextView);
+        });
+      }
+      // An answer can move the card while Help is open. Correct the browser's
+      // restored scroll position after it has finished the history traversal.
+      const position = nextView ? undefined : searchPosition();
+      if (position)
+        frame = requestAnimationFrame(() => {
+          restorePosition(position);
+        });
     };
     window.addEventListener("popstate", syncView);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener("popstate", syncView);
     };
   }, []);
@@ -71,16 +117,20 @@ export function useHelpNavigation() {
   useLayoutEffect(() => {
     document.title = showHelp ? `${m.help} | ${m.siteTitle}` : m.siteTitle;
     if (previousView.current && !showHelp) {
-      focusLink(helpOpener.current ?? helpLink.current);
-      window.scrollTo(0, searchScroll.current);
+      const footer = searchPosition()?.footer
+        ? document.querySelector<HTMLAnchorElement>(
+            ".site-footer a[href^='/help']",
+          )
+        : null;
+      focusLink(footer ?? helpLink.current);
     }
     previousView.current = showHelp;
   }, [showHelp, focusLink, m.help, m.siteTitle]);
 
   function openHelp(event: MouseEvent<HTMLAnchorElement>) {
     if (!followHere(event)) return;
-    searchScroll.current = window.scrollY;
-    helpOpener.current = event.currentTarget;
+    const position = positionOf(event.currentTarget);
+    history.replaceState({ ...history.state, position }, "");
     history.pushState({ fromSearch: true }, "", event.currentTarget.href);
     setShowHelp(true);
   }

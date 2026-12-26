@@ -4,7 +4,6 @@ import re
 from collections.abc import Awaitable, Callable, Container, Iterable, Sequence
 from itertools import groupby
 
-from depositarai.api.conversation.catalog_answers import _HAN, search_terms
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.retrieval.ranking import score_bands
@@ -14,6 +13,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from depositarai.api.shared.search_terms import _HAN, search_terms
 from depositarai.conditions.predicates import date_bounds
 
 # Words that any catalog card may hold. They are no subject evidence.

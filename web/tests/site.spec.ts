@@ -6,6 +6,7 @@ import english from "../src/locale-en";
 import chinese from "../src/locale-zh-tw";
 import { privateAccess } from "./access-fixture";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
+import { observeLateReply } from "./late-reply";
 
 const site: PublicSite = {
   address: "https://open.example.org/data",
@@ -108,6 +109,40 @@ test("the page takes over another site that the website names", async ({
     "content",
     /^City Search：/,
   );
+});
+
+test("a late access response cannot rename a restored page", async ({
+  page,
+}) => {
+  const processed = await observeLateReply(page, "GET", "/api/access");
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first = true;
+  await page.route("**/api/access", async (route) => {
+    if (!first) return route.fulfill({ json: { ...privateAccess, site } });
+    first = false;
+    await hold;
+    return route.fulfill({ json: privateAccess });
+  });
+  try {
+    const request = page.waitForRequest("**/api/access");
+    await page.goto("/?lang=en");
+    await request;
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await expect(page).toHaveTitle("City Search");
+    release();
+    await processed();
+    await expect(page).toHaveTitle("City Search");
+    await expect(catalogLink(page)).toHaveText("Explore Open Data ↗");
+  } finally {
+    release();
+  }
 });
 
 test("another site without a title keeps the one of the page", async ({

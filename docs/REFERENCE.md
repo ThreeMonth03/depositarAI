@@ -141,7 +141,8 @@ A visitor can save the results as CSV or JSON. These fields need an explanation:
 | `temporal_coverage.source`, in CSV `coverage_source` | `metadata`, or `title` if the period comes from the title |
 | `licence.id`, in CSV `licence_id` | A licence that this site knows, such as `cc-by` |
 | `licence.text`, in CSV `licence_text` | Any other licence, in the publisher's own words. If no licence is listed, `licence` is `null` and both columns are empty. |
-| `file_count` | How many files and links the dataset lists |
+| `resource_count` | How many resources the record lists, including entries without a link |
+| `file_access` | `available`, `on_request` or `none`. Empty if the site has no value. |
 | `metadata.data_version` | The version of the catalog |
 
 In CSV, the first row has the filters and versions (`record_type` is `metadata`), and each dataset

@@ -203,7 +203,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 value = reply.json()
                 self.assertEqual("unavailable", value["status"])
                 self.assertEqual(state.model_dump(), value["state"])
-                self.assertIn("本輪條件未變更", value["message"])
+                self.assertIn("搜尋條件沒有改變", value["message"])
                 self.assertNotIn(
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )

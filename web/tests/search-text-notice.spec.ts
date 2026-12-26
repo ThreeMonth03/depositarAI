@@ -27,7 +27,7 @@ const copy = {
     alone: "2021 年 2 月 29 日，不要臺北市",
     waiting: [
       "未套用的條件：2021 年 2 月 29 日。",
-      "未套用的條件：排除臺北市。目前不支援排除地點，結果可能包含這些地點。",
+      "未套用的條件：排除臺北市。目前無法排除地區，結果可能包含這些地區。",
     ],
   },
   en: {
@@ -46,7 +46,7 @@ const copy = {
     alone: "2021-02-29, not in Taipei City",
     waiting: [
       "Filters not applied: 2021-02-29.",
-      "Filters not applied: exclude Taipei City. Location exclusions aren’t supported. Results may include these places.",
+      "Filters not applied: exclude Taipei City. Areas can’t be excluded yet. Results may include them.",
     ],
   },
 };

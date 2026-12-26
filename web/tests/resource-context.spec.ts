@@ -2,12 +2,14 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { ResourceContext, ResourceLink } from "../src/api/endpoints";
+import { decodeReply } from "../src/api/turn";
 import type {
   PublicFileQuote,
   PublicSession,
   PublicVersionResource,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
+import { results, sampleCards } from "./english-fixture";
 
 const csv: ResourceContext = {
   resource_id: "11111111-1111-4111-8111-111111111111",
@@ -25,6 +27,46 @@ const pdf: ResourceContext = {
   columns: [],
   excerpt: "河川水質採樣摘要。<script>alert(1)</script>",
 };
+
+test("card facts survive public validation with or without the new fields", () => {
+  const session = {
+    token: "fixture",
+    version: 0,
+    expires_in: 60,
+    max_turns: 5,
+  };
+  const card = sampleCards(1)[0];
+  const read = (fields: object) =>
+    decodeReply(
+      {
+        version: 1,
+        context_used: { reference_date: "2026-10-14", timezone: "UTC" },
+        result: results({ cards: [{ ...card, ...fields }], relevant_count: 1 }),
+      },
+      session,
+    ).result.search!.cards[0];
+
+  expect(read({})).toEqual(card);
+  const facts = {
+    file_access: "available",
+    time_relation: "inside",
+    presentation: { process_step: "逐月彙整。" },
+    resource_context: [{ ...csv, matching_columns: [0, 2] }],
+  };
+  expect(read(facts)).toMatchObject(facts);
+  for (const fields of [
+    { file_access: "unknown" },
+    { time_relation: "unknown" },
+    { presentation: { process_step: "" } },
+    { presentation: { process_step: "字".repeat(321) } },
+    ...[[], [-1], [1, 1], [2, 1], [3], [0, 1, 2, 3], [0.5]].map(
+      (matching_columns) => ({
+        resource_context: [{ ...csv, matching_columns }],
+      }),
+    ),
+  ])
+    expect(() => read(fields)).toThrow("invalid_turn_response");
+});
 
 async function mockSearch(
   page: Page,
@@ -311,6 +353,8 @@ const invalidContexts: { name: string; context: unknown }[] = [
   },
   { name: "long excerpt", context: [{ ...pdf, excerpt: "字".repeat(321) }] },
   { name: "CSV with prose", context: [{ ...csv, excerpt: "不是欄位" }] },
+  { name: "out of range match", context: [{ ...csv, matching_columns: [3] }] },
+  { name: "duplicate match", context: [{ ...csv, matching_columns: [1, 1] }] },
   { name: "CSV without columns", context: [{ ...csv, columns: [] }] },
   { name: "blank column", context: [{ ...csv, columns: [" "] }] },
   { name: "PDF without excerpt", context: [{ ...pdf, excerpt: " " }] },

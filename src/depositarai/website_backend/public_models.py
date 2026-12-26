@@ -173,6 +173,13 @@ class CsvResourceContext(PublicResourceContext):
         Field(min_length=1, max_length=32)
     )
     excerpt: Literal[""]
+    matching_columns: (
+        Annotated[
+            list[Annotated[int, Field(ge=0, le=31)]],
+            Field(min_length=1, max_length=3),
+        ]
+        | MISSING
+    ) = MISSING
 
 
 class PdfResourceContext(PublicResourceContext):
@@ -205,6 +212,9 @@ class PublicCardPresentation(PublicModel):
         | MISSING
     ) = MISSING
     duplicate_key: Hex64 | MISSING = MISSING
+    process_step: (
+        Annotated[str, Field(min_length=1, max_length=320)] | MISSING
+    ) = MISSING
 
 
 ConditionPart = Literal["match", "unknown"]
@@ -267,6 +277,8 @@ class PublicCard(PublicModel):
     )
     condition_status: Literal["match", "unknown", "not_checked"]
     condition_parts: PublicConditionParts
+    file_access: Literal["available", "on_request", "none"] | MISSING = MISSING
+    time_relation: Literal["covers", "inside", "partial"] | MISSING = MISSING
 
 
 class PublicFacet(PublicModel):

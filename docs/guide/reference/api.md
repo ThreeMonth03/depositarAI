@@ -217,10 +217,18 @@ the others are weaker:
   period comes from the catalog (`metadata`) or from the `title`.
 - `licence` is `{"id": "cc-by"}` for a licence that [choices.py] names, `{"text": "…"}` with
   the words of the publisher for another one, and `null` if the catalog has none.
-- `file_count` is the number of files and links of the dataset.
+- `time_relation` describes a confirmed overlap when the dates allow it.
+  The listed period `covers` the requested one, lies `inside` it, or overlaps
+  only part of it (`partial`).
+- `file_count` counts the listed resources, including those without a link.
+  `file_access` gives the catalog's access value when known.
 - `notes` says what a visitor should know before opening the dataset. Each note has a
   `condition` and one of its values, such as `file_access` and `on_request`, and [choices.py]
   has the text for both. Some have a `url`, which is the page of the publisher.
+- `presentation.process_step` gives the publisher's processing steps when
+  they are separate from the fallback summary.
+- In each CSV, `matching_columns` lists up to three zero-based indices in
+  that file's `columns` that match the question.
 - `resource_context` has up to three files with their column names or the beginning of
   their text, if the catalog [has them](catalog.md#contents-of-csv-and-pdf-files).
 

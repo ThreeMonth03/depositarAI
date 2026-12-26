@@ -1,20 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { TurnWait } from "./api/turn";
 import { useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
+
+export function progressPhase(waiting: TurnWait | null, m: Messages): string {
+  if (waiting?.kind === "reconnect") return m.progressReconnect;
+  if (waiting?.kind === "busy") return m.progressBusy;
+  return m.progressSearching;
+}
 
 export function SearchProgress({
   visible,
+  phase,
   waiting,
   onStop,
 }: {
   visible: boolean;
+  phase: string;
   waiting: TurnWait | null;
   onStop: () => void;
 }) {
   const messages = useMessages();
   const [seconds, setSeconds] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
+  const stop = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    // Keep a keyboard target until the new heading replaces the progress.
+    if (visible && document.activeElement?.matches(".restore-search"))
+      stop.current?.focus();
+  }, [visible]);
   useEffect(() => {
     if (!visible) return undefined;
     const frame = requestAnimationFrame(() => {
@@ -32,16 +47,10 @@ export function SearchProgress({
   }, []);
   return (
     <div className="search-progress" ref={panel}>
-      <div className="progress" role="status">
+      <div className="progress">
         <span className="pulse" aria-hidden="true" />
-        <span>
-          {waiting?.kind === "reconnect"
-            ? messages.progressReconnect
-            : waiting?.kind === "busy"
-              ? messages.progressBusy
-              : messages.progressSearching}
-        </span>
-        <span className="elapsed" aria-hidden="true">
+        <span aria-hidden="true">{phase}</span>
+        <span className="elapsed" role="timer" aria-live="off">
           {messages.progressElapsed(seconds)}
         </span>
       </div>
@@ -56,7 +65,12 @@ export function SearchProgress({
               )}
         </p>
       )}
-      <button type="button" className="show-more-results" onClick={onStop}>
+      <button
+        ref={stop}
+        type="button"
+        className="show-more-results"
+        onClick={onStop}
+      >
         {messages.progressStop}
       </button>
       <div className="skeleton" aria-hidden="true">
