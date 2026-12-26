@@ -16,7 +16,7 @@ import {
 import { countyNames } from "../card-facts";
 import limits from "../generated/limits";
 import { PUBLIC_WARNINGS } from "../generated/public-types";
-import { getMessages, usesTaiwan } from "../locale";
+import { getMessages } from "../locale";
 import { isAreaPreference } from "../map-area";
 
 export const MAX_EXPORT_BYTES = 1024 * 1024;
@@ -235,9 +235,7 @@ function areaCoverage(card: Card) {
   const names = countyNames(counties);
   // An unrecognized county on an older page is not an empty extent.
   if (names?.length !== counties.length) return {};
-  const area =
-    names.join(m.listSeparator) ||
-    (usesTaiwan() ? m.outsideTaiwan : m.mappedArea);
+  const area = names.join(m.listSeparator) || m.mappedArea;
   const source = card.coverage_source;
   const area_source =
     source === "files" || source === "text" ? source : ("metadata" as const);

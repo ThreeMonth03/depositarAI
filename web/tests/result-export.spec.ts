@@ -259,7 +259,7 @@ test("downloads keep full county names and distinguish missing areas", async () 
     const csv = csvRows(serializeResultExport(saved, "csv").content);
     const expected = [
       ["Taipei City, New Taipei City, Taoyuan City", "metadata"],
-      ["Outside Taiwan", "metadata"],
+      ["Mapped area", "metadata"],
       ["Kaohsiung City", "text"],
       ["Taipei City", "files"],
       ["", ""],
@@ -274,7 +274,7 @@ test("downloads keep full county names and distinguish missing areas", async () 
         expect(json.items[i]).not.toHaveProperty("area_source");
       }
     }
-    expect(snapshot(input, 6).items[1]).toMatchObject({ area: "臺灣以外" });
+    expect(snapshot(input, 6).items[1]).toMatchObject({ area: "有地理範圍" });
   } finally {
     await setLocale(previous);
   }
