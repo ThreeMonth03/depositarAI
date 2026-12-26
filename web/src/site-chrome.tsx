@@ -102,7 +102,7 @@ function LocaleToggle() {
         </span>
       </button>
       {failed && (
-        <span className="sr-only" role="alert">
+        <span className="locale-error" role="alert">
           {messages.languageLoadFailed}
         </span>
       )}

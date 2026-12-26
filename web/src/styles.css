@@ -218,6 +218,13 @@ h1[tabindex="-1"]:focus,
   gap: var(--space-2);
 }
 
+.locale-error {
+  color: var(--error-ink);
+  font-size: var(--text-sm);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
 .reset,
 .help-link,
 .locale-toggle,
@@ -2162,6 +2169,14 @@ figure.resource-context,
 
   .header-actions {
     flex-wrap: nowrap;
+  }
+
+  .header-actions:has(.locale-error) {
+    flex-wrap: wrap;
+  }
+
+  .locale-error {
+    width: 100%;
   }
 
   .header-disclosure > summary {

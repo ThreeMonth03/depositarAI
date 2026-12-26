@@ -62,6 +62,23 @@ test("the possible-match disclosure uses the singular for one result", () => {
   expect(zhTW.showPossibleMatches(1)).toBe("查看其他 1 筆可能相關的結果");
 });
 
+test("a failed switch shows the alert beside the language button", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.route(/\/locale-en[.-]/, (route) => route.abort());
+  await page.goto("/?lang=zh-TW");
+  const banner = page.getByRole("banner");
+  const toggle = banner.getByRole("button", { name: "English", exact: true });
+  await toggle.press("Enter");
+  const alert = banner.getByRole("alert");
+  await expect(alert).toHaveText(zhTW.languageLoadFailed);
+  await expect(toggle).toBeFocused();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(alert).toHaveCSS("clip-path", "none");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+});
+
 test.describe("a Chinese browser", () => {
   test.use({ locale: "zh-HK" });
 
