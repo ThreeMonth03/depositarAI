@@ -62,8 +62,7 @@
 {{- fail "entry.proxy: precheck and enabled can't both be true" -}}
 {{- end -}}
 {{- if $.Values.entry.proxy.enabled -}}
-{{- $ipv4 := "([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5]|0)" -}}
-{{- $ipv4 = printf "%s(\\.%s){3}" $ipv4 $ipv4 -}}
+{{- $ipv4 := include "shadow.ipv4" . -}}
 {{- $bind := $.Values.entry.proxy.bindAddress -}}
 {{- $valid := regexMatch (printf "^%s$" $ipv4) $bind -}}
 {{- if or (eq $bind "0.0.0.0") (not $valid) -}}
@@ -183,7 +182,7 @@ timeoutSeconds: 5
 {{- end -}}
 {{- end -}}
 
-{{- define "shadow.container" -}}
+{{- define "shadow.resources" -}}
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract }}
@@ -200,6 +199,13 @@ timeoutSeconds: 5
 {{- fail (printf "requests.%s.%s is %s, but the limit is %s" $name $resource $quantity $limit) }}
 {{- end }}
 {{- end }}
+{{- $_ := set $c "requests" $request -}}
+{{- end -}}
+
+{{- define "shadow.container" -}}
+{{- $root := .root -}}
+{{- $name := .name -}}
+{{- $c := .contract }}
 - name: {{ $name }}
   image: {{ include "shadow.image" . | quote }}
   imagePullPolicy: IfNotPresent
@@ -239,8 +245,8 @@ timeoutSeconds: 5
     {{- end }}
   resources:
     requests:
-      cpu: {{ $request.cpu | quote }}
-      memory: {{ $request.memory }}
+      cpu: {{ $c.requests.cpu | quote }}
+      memory: {{ $c.requests.memory }}
       {{- if $c.gpu }}
       nvidia.com/gpu: {{ $c.gpu }}
       {{- end }}

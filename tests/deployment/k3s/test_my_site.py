@@ -258,6 +258,32 @@ class MySiteTests(unittest.TestCase):
                     f"requests.{setting}",
                 )
 
+    def test_the_index_checks_the_reservations_of_the_finished_site(self):
+        for profile, setting, limit in (
+            (START, "web.memory=1Gi", "512Mi"),
+            (START, "web-nginx.cpu=501m", "500m"),
+            ((), "antibot.cpu=1", "500m"),
+            ((), "answer-model.memory=17Gi", "16Gi"),
+        ):
+            name, _, quantity = setting.partition("=")
+            with self.subTest(setting=setting):
+                self.assert_refused(
+                    f"requests.{name} is {quantity}, but the limit is {limit}",
+                    *profile,
+                    "--set",
+                    "onlyIndex=true",
+                    "--set-string",
+                    f"requests.{setting}",
+                )
+
+    def test_only_containers_of_the_site_need_room(self):
+        for step in (START, BUILD):
+            render(
+                *step,
+                "--set-string",
+                "requests.reranker.memory=21Gi,requests.antibot.cpu=1",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

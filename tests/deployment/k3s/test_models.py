@@ -359,6 +359,10 @@ class SubjectCheckTests(ModelsCase):
                 "models.scope uses the answer model, so leave out device",
                 (*self.ALONE, *setting("scope", device="0")),
             ),
+            (
+                "models.scope uses the answer model, so leave out device",
+                (*self.ALONE, "--set", "models.scope.device=0"),
+            ),
         ):
             with self.subTest(options=options):
                 self.assert_refused(reason, *options)
@@ -431,6 +435,11 @@ class AddressTests(ModelsCase):
     def test_the_search_may_reach_the_address_and_no_other(self):
         for address, peer, ports in (
             (
+                "http://10.253.0.255:80",
+                {"ipBlock": {"cidr": "10.253.0.255/32"}},
+                [{"port": 80}],
+            ),
+            (
                 "http://172.20.0.4:11434",
                 {"ipBlock": {"cidr": "172.20.0.4/32"}},
                 [{"port": 11434}],
@@ -447,6 +456,7 @@ class AddressTests(ModelsCase):
                 None,
             ),
             ("https://models.example/v1", None, [{"port": 443}]),
+            ("https://123.example/v1", None, [{"port": 443}]),
             ("https://models.example:8443/v1", None, [{"port": 8443}]),
             ("https://models.example:00443/v1", None, [{"port": 443}]),
             ("https://models.example:08080/v1", None, [{"port": 8080}]),
@@ -474,6 +484,18 @@ class AddressTests(ModelsCase):
     def test_building_the_catalog_needs_no_address(self):
         text = render("--set", "onlyIndex=true", *MODELS)
         self.assertNotIn("-address", text)
+
+    def test_a_numeric_host_must_be_an_ipv4_address(self):
+        for options in (
+            setting("answer", address="http://192.0.2.256:80"),
+            outside("answer", address="https://192.0.02.2/v1"),
+            outside("answer", address="https://192.0.2/v1"),
+            setting("reranker", address="http://192.0.2.999:80"),
+            ("--set-string", "agents.services.maps.address=https://1.2.3.4.5"),
+        ):
+            for phase in ((), ("--set", "onlyIndex=true")):
+                with self.subTest(options=options, phase=phase):
+                    self.assert_refused("valid IPv4 address", *options, *phase)
 
     def test_ports_outside_the_tcp_range_are_refused(self):
         for port in ("00000", "65536"):

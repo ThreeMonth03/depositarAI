@@ -22,9 +22,6 @@
 {{- end }}
 {{- $storage := dict "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
-{{- if .Values.onlyIndex }}
-{{- $groups = pick $groups "opensearch-search" "filtered-embedding" }}
-{{- end }}
 {{- if not .Values.publicEntry.enabled }}
 {{- $groups = omit $groups "public-edge" "quota-redis" }}
 {{- $web := get $contracts "web" }}
@@ -37,6 +34,16 @@
 {{- if not (hasKey $contracts $name) }}
 {{- fail (printf "requests names the unknown container %s" $name) }}
 {{- end }}
+{{- end }}
+{{- /* Check the finished site before the first step builds the index. */}}
+{{- range $containers := $groups }}
+{{- range $name := $containers }}
+{{- $args := dict "root" $ "name" $name "contract" (get $contracts $name) }}
+{{- include "shadow.resources" $args }}
+{{- end }}
+{{- end }}
+{{- if .Values.onlyIndex }}
+{{- $groups = pick $groups "opensearch-search" "filtered-embedding" }}
 {{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
 {{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}

@@ -100,9 +100,10 @@ spec:
 {{- $_ := set $outside (printf "%s-service" ($name | replace "_" "-")) $service.address }}
 {{- end }}
 {{- range $name, $address := $outside }}
-{{- if and $address (hasKey $peers "conversation-api") }}
-{{- $url := urlParse $address }}
+{{- if $address }}
 {{- $near := include "shadow.nearAddress" $address }}
+{{- if hasKey $peers "conversation-api" }}
+{{- $url := urlParse $address }}
 {{- $port := ternary 443 80 (eq $url.scheme "https") }}
 {{- with regexFind ":[0-9]+$" $url.host }}
 {{- $port = regexReplaceAll "^:0*" . "" | int }}
@@ -140,6 +141,7 @@ spec:
       ports:
         - port: {{ $port }}
         {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if .Values.entry.proxy.enabled }}
