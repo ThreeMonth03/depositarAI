@@ -434,9 +434,7 @@ def _numbers(text: str):
 
 def _supports_numbers(text: str, record: Mapping[str, set[str]]):
     for value, units in _numbers(text).items():
-        if value not in record or (
-            record[value] and not units <= record[value]
-        ):
+        if value not in record or not units <= record[value]:
             return False
     return True
 

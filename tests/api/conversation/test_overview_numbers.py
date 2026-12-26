@@ -56,6 +56,7 @@ def _kept(source: str, claim: str):
         ("5°C", "5 km", False),
         ("5 km", "5 m", False),
         ("5公里", "5 公里", True),
+        ("5", "5", True),
         ("二十五", "25", True),
         ("二〇一五", "2015", True),
         ("一百零二", "102", True),
@@ -103,6 +104,16 @@ def test_each_number_must_come_from_the_cited_record():
 def test_file_years_are_evidence_but_the_source_rank_is_not():
     assert "收錄" in text("收錄2023年的資料", file_years=[2023])
     assert "收錄" not in text("收錄1號測站的資料", file_years=[2023])
+
+
+def test_a_bare_number_cannot_supply_a_measurement():
+    assert not _kept("5", "5公里")
+    assert not _kept("2019", "2019%")
+
+
+def test_a_column_with_a_unit_is_still_supported():
+    assert "收錄" in text("收錄距離（公里）的資料", description="距離（公里）")
+    assert "收錄" in text("收錄5的資料", description="距離5公里")
 
 
 def test_a_measurement_must_use_the_number_it_was_given_with():
