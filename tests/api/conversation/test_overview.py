@@ -1623,7 +1623,9 @@ class GenerateTests(unittest.TestCase):
         model = OurModel(json.dumps({"datasets": [draft(1, "收錄水溫")]}))
         with (
             patch.dict(os.environ, SEARCH_API_ANSWER_ADDRESS=ADDRESS),
-            patch.object(model_transport, "UrllibTransport", return_value=model),
+            patch.object(
+                model_transport, "UrllibTransport", return_value=model
+            ),
         ):
             overview.generate(self.payload(), settings=self.settings)
         [(_, body)] = model.requests
