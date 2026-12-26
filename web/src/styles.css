@@ -706,6 +706,27 @@ h1[tabindex="-1"]:focus,
   margin-block-start: var(--space-4);
 }
 
+.switch-question {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: var(--target);
+  margin-block-end: var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.switch-question span {
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .home .composer-area {
   margin-block-start: 0;
 }
@@ -1993,10 +2014,15 @@ figure.resource-context,
   font-variant-numeric: tabular-nums;
 }
 
-.progress-hint {
+.progress-hint,
+.progress-reminder {
   margin: var(--space-1) 0 var(--space-4);
   color: var(--ink);
   font-size: var(--text-sm);
+}
+
+.progress-reminder:empty {
+  margin: 0;
 }
 
 .search-progress > button {

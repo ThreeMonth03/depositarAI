@@ -655,6 +655,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnClarification: "Refine your search",
   turnReply: "Reply",
   followUpPlaceholder: "Ask a follow-up…",
+  draftWhileWaiting: "Draft your next question…",
+  editPreviousQuestion: "Edit previous question",
+  editDraft: "Edit draft",
   searchPlaceholder: "What are you looking for?",
   composerRegion: "Dataset search",
   composerInput: "Search or ask a follow-up",
@@ -693,6 +696,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   progressSearching: "Searching…",
   progressElapsed: (seconds) => `Elapsed time: ${seconds} s`,
   progressStop: "Stop waiting",
+  progressKeepQuestion: "You can stop waiting and keep your question.",
   retryLater: (delay) =>
     `Choose “${retrySearch}” in about ${secondFormat.format(delay)}.`,
   retryNow: `You can now choose “${retrySearch}”.`,

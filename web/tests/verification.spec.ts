@@ -123,6 +123,33 @@ test("first access verifies in the same tab and accepts the first search", async
   expect(context.pages()).toEqual([page]);
 });
 
+test("verification replays only the question and restores the draft", async ({
+  page,
+}) => {
+  const visits = await stubVerification(page);
+  const gate = Promise.withResolvers<void>();
+  const turns: string[] = [];
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", async (route) => {
+    if (visits.length) return session(route, "verification-test");
+    await gate.promise;
+    return requireVerification(route);
+  });
+  await page.route("**/api/turn", (route) => {
+    turns.push(route.request().postDataJSON().query);
+    return reply(route, 1);
+  });
+  await page.goto("/");
+  await search(page, "河川水質");
+  await input(page).fill("只要 CSV");
+  gate.resolve();
+  await expect(page.locator(".assistant")).toContainText(replyMessage);
+  await expect(input(page)).toHaveValue("只要 CSV");
+  expect(turns).toEqual(["河川水質"]);
+});
+
 test("an explicit English URL survives first-visit verification", async ({
   page,
 }) => {

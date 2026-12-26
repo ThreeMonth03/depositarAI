@@ -51,17 +51,20 @@ type Composer = {
 function SearchComposer({
   control,
   disabled,
+  drafting,
   placeholder,
   onSubmit,
 }: {
   control: RefObject<Composer | null>;
   disabled: boolean;
+  drafting: boolean;
   placeholder: string;
   onSubmit: (text: string) => void;
 }) {
   const m = useMessages();
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
+  const [composing, setComposing] = useState(false);
   useImperativeHandle(control, () => ({
     focus: () => input.current?.focus(),
     setText,
@@ -69,7 +72,7 @@ function SearchComposer({
   }));
   const tooLong = queryTooLong(text);
   const query = text.trim();
-  const canSubmit = !disabled && !tooLong && !!query;
+  const canSubmit = !disabled && !composing && !tooLong && !!query;
   return (
     <>
       {tooLong && (
@@ -94,6 +97,8 @@ function SearchComposer({
         onSubmit={(event) => {
           event.preventDefault();
           if (!canSubmit) return;
+          // Let the answer take focus unless the visitor returns to type.
+          input.current?.blur();
           setText("");
           onSubmit(query);
         }}
@@ -102,6 +107,12 @@ function SearchComposer({
           ref={input}
           name="input"
           value={text}
+          onCompositionStart={() => {
+            setComposing(true);
+          }}
+          onCompositionEnd={() => {
+            setComposing(false);
+          }}
           onChange={(event) => {
             setText(event.currentTarget.value);
           }}
@@ -113,14 +124,14 @@ function SearchComposer({
               event.keyCode !== 229
             ) {
               event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
+              if (canSubmit) event.currentTarget.form?.requestSubmit();
             }
           }}
           aria-label={m.composerInput}
           aria-invalid={tooLong || undefined}
           aria-describedby={tooLong ? "query-length-error" : undefined}
-          placeholder={placeholder}
-          disabled={disabled}
+          placeholder={drafting ? m.draftWhileWaiting : placeholder}
+          disabled={disabled && !drafting}
         />
         <button
           type="submit"
@@ -151,7 +162,6 @@ function useSearchFocus(
   const afterReset = useRef(false);
   const stopped = useRef(false);
   const editing = useRef(false);
-  const clickedBox = useRef(false);
 
   useLayoutEffect(() => {
     if (draft && !composer.current?.getText())
@@ -172,20 +182,10 @@ function useSearchFocus(
     (button ?? restart.current ?? fallback)?.focus();
   }
 
-  const focusFallback = useEffectEvent(
-    (wasEditing: boolean, clicked: boolean) => {
-      // The reply heading can take focus before the disabled box is enabled.
-      const focused = document.activeElement;
-      if (
-        clicked &&
-        (focused === document.body || focused?.matches(".turn-heading"))
-      ) {
-        composer.current?.focus();
-        return;
-      }
-      if (!replied && focused === document.body) focusAfterFailure(wasEditing);
-    },
-  );
+  const focusFallback = useEffectEvent((wasEditing: boolean) => {
+    if (!replied && document.activeElement === document.body)
+      focusAfterFailure(wasEditing);
+  });
 
   useLayoutEffect(() => {
     if (running) {
@@ -196,14 +196,12 @@ function useSearchFocus(
     pending.current = false;
     const wasEditing = editing.current;
     editing.current = false;
-    const clicked = clickedBox.current;
-    clickedBox.current = false;
     if (stopped.current) {
       stopped.current = false;
       (restart.current ?? composer.current)?.focus();
       return;
     }
-    focusFallback(wasEditing, clicked);
+    focusFallback(wasEditing);
   }, [composer, running, showHelp, replied]);
 
   useEffect(() => {
@@ -221,14 +219,6 @@ function useSearchFocus(
   return {
     retry,
     restart,
-    rememberClick: (event: React.PointerEvent) => {
-      if (
-        running &&
-        event.button === 0 &&
-        event.target instanceof HTMLTextAreaElement
-      )
-        clickedBox.current = true;
-    },
     expectReset() {
       afterReset.current = true;
     },
@@ -243,7 +233,9 @@ function useSearchFocus(
 
 function SearchBox({
   composer,
-  rememberClick,
+  drafting,
+  alternate,
+  switchText,
   agents,
   agent,
   setAgent,
@@ -253,7 +245,9 @@ function SearchBox({
   fillQuery,
 }: {
   composer: Control;
-  rememberClick: React.PointerEventHandler;
+  drafting: boolean;
+  alternate: Search["alternate"];
+  switchText: () => void;
   agents: Access["agents"];
   agent?: string;
   setAgent: Search["setAgent"];
@@ -267,10 +261,21 @@ function SearchBox({
   const asked = agents?.find(({ name }) => name === agent);
   return (
     <>
-      <div className="composer-area" onPointerDownCapture={rememberClick}>
+      <div className="composer-area">
+        {alternate && !drafting && (
+          <button
+            type="button"
+            className="switch-question"
+            onClick={switchText}
+          >
+            {alternate.isDraft ? m.editDraft : m.editPreviousQuestion}
+            <span>{alternate.text}</span>
+          </button>
+        )}
         <SearchComposer
           control={composer}
           disabled={disabled}
+          drafting={drafting}
           placeholder={
             asked
               ? m.agentPlaceholder(titleOf(asked.title))
@@ -389,6 +394,9 @@ function SearchApp() {
     epoch,
     access,
     draft,
+    drafting,
+    alternate,
+    swap,
     disabled: composerDisabled,
     retry,
     reset,
@@ -608,7 +616,11 @@ function SearchApp() {
               {notices()}
               <SearchBox
                 composer={composer}
-                rememberClick={focus.rememberClick}
+                drafting={drafting}
+                alternate={alternate}
+                switchText={() => {
+                  fillQuery(swap());
+                }}
                 agents={accessInfo?.agents}
                 agent={agent}
                 setAgent={setAgent}

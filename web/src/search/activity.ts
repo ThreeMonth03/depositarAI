@@ -74,6 +74,7 @@ export function useActivity() {
 
   return {
     activity,
+    drafting: activity?.operation.kind === "turn" && !activity.expired,
     current: () => owner.current?.operation,
     begin,
     owns,

@@ -11,7 +11,10 @@ import httpx
 
 from depositarai import eligibility
 from depositarai.api.conversation import app as conversation_app
-from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.engine import (
+    ConversationEngine,
+    PlainSearch,
+)
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
@@ -212,10 +215,14 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_wait_that_times_out_keeps_the_current_search(self):
         engine = self.engine(wait_seconds=0)
-        request = TurnRequest(query="CSV only", state=STATE)
-        async with engine.slots.claim("a" * 64):
-            with self.assertRaisesRegex(Busy, "waited too long"):
-                await engine.turn(request, "late", "b" * 64)
+        request = TurnRequest(query="PDF instead", state=STATE)
+        before = request.state.model_dump()
+        with patch.object(PlainSearch, "run") as plain:
+            async with engine.slots.claim("a" * 64):
+                with self.assertRaisesRegex(Busy, "waited too long"):
+                    await engine.turn(request, "late", "b" * 64)
+        plain.assert_not_called()
+        self.assertEqual(request.state.model_dump(), before)
         self.assertEqual(self.backend.calls, [])
         self.assertEqual(engine.plain_keys, set())
 

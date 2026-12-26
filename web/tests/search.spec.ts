@@ -5,7 +5,7 @@ import { privateAccess } from "./access-fixture";
 async function ask(page: import("@playwright/test").Page, query: string) {
   await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
   await page.getByRole("button", { name: "送出搜尋" }).click();
-  await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+  await expect(page.locator(".search-progress")).toHaveCount(0);
 }
 
 const latest = (page: import("@playwright/test").Page) =>
@@ -370,6 +370,26 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
       .poll(async () => Number((await timer.innerText()).match(/\d+/)?.[0]))
       .toBeGreaterThanOrEqual(15);
     await expect(live).toHaveText("正在處理你的搜尋");
+    expect(await updates.jsonValue()).toEqual(["正在處理你的搜尋"]);
+    const hint = page.locator(".search-progress [aria-live='polite']");
+    const hints = await hint.evaluateHandle((region) => {
+      const spoken: string[] = [];
+      new MutationObserver(() => {
+        if (region.textContent) spoken.push(region.textContent);
+      }).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      return spoken;
+    });
+    await page.clock.fastForward(4_000);
+    await expect(hint).toBeEmpty();
+    await page.clock.fastForward(1_000);
+    const message = "你可以停止等待，問題會保留下來。";
+    await expect(hint).toHaveText(message);
+    await page.clock.fastForward(5_000);
+    expect(await hints.jsonValue()).toEqual([message]);
     expect(await updates.jsonValue()).toEqual(["正在處理你的搜尋"]);
     await expect(page.locator(".results")).toHaveCount(0);
     await expect(progress).not.toContainText(/完成|排序中/);

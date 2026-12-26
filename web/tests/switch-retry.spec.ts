@@ -293,7 +293,8 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
     await new Promise((resolve) =>
       setTimeout(resolve, Math.max(0, 10_400 - (performance.now() - lostAt))),
     );
-    await expect(input(page)).toBeDisabled({ timeout: 1_000 });
+    await expect(input(page)).toBeEditable();
+    await expect(page.locator(".composer button")).toBeDisabled();
     await expect(page.getByRole("alert")).toHaveCount(0);
   } finally {
     release();
@@ -381,18 +382,20 @@ test("a confirmed upstream failure preserves the current search and manual retry
   await expect(page.locator(".results")).toHaveCount(1);
 
   const attempts: { token?: string; body: unknown }[] = [];
+  const gate = Promise.withResolvers<void>();
   let lookups = 0;
   await page.route("**/api/session", (route) => {
     if (route.request().method() !== "GET") return route.continue();
     lookups++;
     return route.fulfill({ status: 502 });
   });
-  await page.route("**/api/turn", (route) => {
+  await page.route("**/api/turn", async (route) => {
     const request = route.request();
     attempts.push({
       token: identity(request).token,
       body: request.postDataJSON(),
     });
+    await gate.promise;
     return attempts.length === 1
       ? route.fulfill({
           status: 503,
@@ -403,6 +406,8 @@ test("a confirmed upstream failure preserves the current search and manual retry
 
   await input(page).fill("只要 CSV");
   await page.getByRole("button", { name: "送出搜尋" }).click();
+  await input(page).fill("限 2024 年");
+  gate.resolve();
   const retry = page.getByRole("button", { name: "重試這次搜尋" });
   await expect(page.getByRole("alert")).toContainText(
     "畫面上仍是先前的結果。",
@@ -419,6 +424,11 @@ test("a confirmed upstream failure preserves the current search and manual retry
   const committed = await (await reply).json();
   expect(committed.version).toBe(2);
   expect(committed.result.state.formats.include).toEqual(["CSV"]);
+  await expect(page.locator(".search-progress")).toHaveCount(0);
+  await expect(input(page)).toHaveValue("限 2024 年");
+  await expect(
+    page.getByRole("button", { name: /編輯上一個問題/ }),
+  ).toHaveCount(0);
   expect(attempts).toEqual([attempts[0], attempts[0]]);
   expect(lookups).toBe(0);
 });

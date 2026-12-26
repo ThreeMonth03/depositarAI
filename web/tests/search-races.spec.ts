@@ -231,6 +231,96 @@ test("load more rebinds every source and download to the new order", async ({
   );
 });
 
+test("only a fresh Enter sends the draft after the answer", async ({
+  page,
+}) => {
+  const gate = hold();
+  const queries: string[] = [];
+  await fixture(page, async (route) => {
+    queries.push(route.request().postDataJSON().query);
+    if (queries.length === 1) await gate.wait;
+    return reply(route);
+  });
+  await page.goto("/?lang=en");
+  await search(page, "Rivers");
+  const box = advance(page);
+  const send = page.locator(".composer button");
+  await expect(page.locator(".search-progress")).toBeVisible();
+  await expect(box).toBeEditable();
+  await box.fill("CSV only");
+  await expect(send).toBeDisabled();
+  await box.press("Enter");
+  await box.evaluate((input) => input.closest("form")?.requestSubmit());
+  await expect(box).toHaveValue("CSV only");
+  await box.dispatchEvent("compositionstart");
+  gate.release();
+  await expect(page.locator(".results")).toBeVisible();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("CSV only");
+  await expect(send).toBeDisabled();
+  await box.press("Enter");
+  await box.dispatchEvent("compositionend");
+  await box.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(box).toHaveValue("CSV only");
+  expect(queries).toEqual(["Rivers"]);
+  await box.press("Enter");
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  expect(queries).toEqual(["Rivers", "CSV only"]);
+});
+
+for (const outcome of ["stop", "failure", "missing reply"]) {
+  test(`editing either question after ${outcome} keeps both`, async ({
+    page,
+  }) => {
+    const gate = hold();
+    const original = "Find river data";
+    const draft = "Only in 2024";
+    await fixture(page, async (route) => {
+      await gate.wait;
+      if (outcome === "missing reply") return route.abort();
+      return route.fulfill({
+        status: 429,
+        json: { error: { code: "rate_limited" } },
+      });
+    });
+    if (outcome === "missing reply") {
+      await page.route("**/api/session", (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({ json: { status: "committed", version: 1 } })
+          : route.fallback(),
+      );
+    }
+    await page.goto("/?lang=en");
+    const posted = page.waitForRequest("**/api/turn");
+    await search(page, original);
+    await posted;
+    const box = advance(page);
+    await box.fill(draft);
+    if (outcome === "stop") {
+      await page.getByRole("button", { name: "Stop waiting" }).click();
+      await page
+        .getByRole("button", { name: /Start a new search and/ })
+        .click();
+    }
+    gate.release();
+    await expect(page.locator(".search-progress")).toHaveCount(0);
+    await expect(box).toHaveValue(draft);
+    const question = page.getByRole("button", {
+      name: /Edit previous question/,
+    });
+    await expect(question).toContainText(original);
+    await question.press("Enter");
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue(original);
+    await box.fill("Find lake data");
+    const next = page.getByRole("button", { name: /Edit draft/ });
+    await expect(next).toContainText(draft);
+    await next.click();
+    await expect(box).toHaveValue(draft);
+    await expect(question).toContainText("Find lake data");
+  });
+}
+
 for (const sent of [false, true]) {
   test(
     "stop waiting " + (sent ? "after" : "before") + " the turn POST",
@@ -379,7 +469,7 @@ test("a click in the box as a filter closes gets the next key", async ({
   await tools.getByRole("button", { name: "Cancel" }).click();
   await expect(tools.locator(".condition-editor")).toHaveCount(0);
   const box = advance(page);
-  await expect(box).toBeDisabled();
+  await expect(box).toBeEditable();
   const { x, y, width, height } = (await box.boundingBox())!;
   await page.mouse.click(x + width / 2, y + height / 2);
   gate.release();

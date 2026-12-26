@@ -122,6 +122,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [reload, setReload] = useState(() => readReload());
   const hidden = useRef(false);
   const [draft, setDraft] = useState<{ text: string } | null>(null);
+  const [alternate, setAlternate] = useState<
+    (Draft & { isDraft: boolean }) | null
+  >(null);
   const [agent, setAgent] = useState<string>();
   const work = useActivity();
   const { activity } = work;
@@ -143,12 +146,17 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     endSearch(error, returning) {
       const saved = returning && hidden.current ? readReload(true) : undefined;
       hidden.current = false;
+      const sent = pendingQuestion() ?? restart;
       work.cancel();
       clearSession(null, saved);
+      keepText(sent);
       if (error) setError(error);
     },
-    fillBox(query, toAgent) {
-      keepText({ text: query, agent: toAgent });
+    fillBox(query, toAgent, followUp) {
+      if (followUp && !boxText()) {
+        setAlternate({ text: query, agent: toAgent, isDraft: false });
+        setDraft({ text: followUp });
+      } else keepText({ text: query, agent: toAgent });
     },
     resend(replay) {
       void submit(replay.query, { replay });
@@ -265,7 +273,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
 
   function finishReset(clearedTrace: TraceStatus | null) {
     clearSession(clearedTrace);
-    if (restart || reload) keepText(restart);
+    if (restart || reload || alternate) keepText(restart);
     if (access.status === "verify") access.recheck();
   }
 
@@ -327,10 +335,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       return;
     }
     const { attempt } = pending;
-    const retained = {
-      text: attempt.edit ? boxText() : attempt.text,
-      agent: attempt.edit ? agent : attempt.agent,
-    };
+    const retained = attempt.edit
+      ? { text: boxText(), agent }
+      : { text: attempt.text, agent: attempt.agent };
     keepText(retained);
     if (attempt.id)
       changeMessages((prev) =>
@@ -420,8 +427,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   /** Show the message, and note what makes this attempt the newest one. */
   function beginAttempt(query: LocalizedText, message: NewAttempt): Turn {
     setNotice(null);
-    setDraft(null);
-    if (!boxText()) setAgent(agentOf(message.agent));
+    prepareBox(message);
     check.dismiss();
     const attempt: Attempt = {
       ...message,
@@ -443,6 +449,22 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return work.owns(turn) && !endIfDue();
   }
 
+  function prepareBox(message: NewAttempt) {
+    setDraft(null);
+    // A retry sends the stored question even when the draft is in the box.
+    if (message.retry && alternate?.text === message.text) setAlternate(null);
+    if (boxText()) return;
+    if (alternate && alternate.text !== message.text) {
+      setDraft({ text: alternate.text });
+      setAgent(agentOf(alternate.agent));
+      setAlternate(null);
+      return;
+    }
+    const followUp = message.replay?.followUp;
+    if (followUp) setDraft({ text: followUp });
+    setAgent(agentOf(message.agent));
+  }
+
   /** A background tab or a sleeping computer can hold the timer back. */
   function endIfDue(question?: Draft) {
     if (!history.expired()) return false;
@@ -450,15 +472,26 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     return true;
   }
 
-  /** The new page has an empty box. What was typed goes before what was sent. */
+  /** A session change remounts the box. Keep both texts if they differ. */
   function keepText(sent?: Draft) {
     const typed = boxText();
-    if (typed) setDraft({ text: typed });
-    else if (sent) {
+    if (typed) {
+      setDraft({ text: typed });
+      if (sent && sent.text !== typed && !alternate?.isDraft)
+        setAlternate({ text: sent.text, agent: sent.agent, isDraft: false });
+    } else if (sent) {
       setDraft({ text: sent.text });
       setAgent(agentOf(sent.agent));
     }
     return typed || sent?.text;
+  }
+
+  function swap() {
+    if (!alternate) return boxText();
+    const text = boxText();
+    setAlternate(text ? { text, agent, isDraft: !alternate.isDraft } : null);
+    setAgent(agentOf(alternate.agent));
+    return alternate.text;
   }
 
   function pendingQuestion() {
@@ -531,7 +564,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     sent: TurnReconciliation,
   ) {
     // Without a reply, the visitor gets the question back.
-    if (!("reply" in sent) && !attempt.edit) setDraft({ text: attempt.text });
+    if (!("reply" in sent) && !attempt.edit) keepText(attempt);
     if ("uncommitted" in sent) {
       recording.update(current, sent.trace, attempt.traceGeneration);
       setNotice({
@@ -613,7 +646,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const { text, agent: toAgent, edit } = attempt;
     if (
       !edit &&
-      (recovery === "reset" ||
+      (boxText() ||
+        recovery === "reset" ||
         isPublicEntryMaintenance(err) ||
         isRefusedAsWritten(err))
     )
@@ -635,8 +669,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
           retry ? message.role !== "user" : message.id !== id,
         ),
       );
-      if (!edit) setDraft({ text });
     }
+    if (!edit && (!interrupted || boxText())) keepText(attempt);
     check.require({
       interrupted,
       condition: !!edit,
@@ -653,6 +687,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     canExportSnapshot: history.canExportSnapshot,
     disabled,
     isRunning,
+    drafting: work.drafting,
+    alternate,
+    swap,
     stopWaiting,
     waiting: activity?.waiting ?? null,
     isResetting,

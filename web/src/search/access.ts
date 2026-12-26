@@ -56,7 +56,7 @@ export function useAccess({
   hasConversation: boolean;
   endSearch: (error?: LocalizedText, returning?: boolean) => void;
   onReady: () => void;
-  fillBox: (query: string, agent?: string) => void;
+  fillBox: (query: string, agent?: string, followUp?: string) => void;
   resend: (pending: PendingQuery) => void;
 }) {
   const [status, setStatus] = useState<AccessStatus>("checking");
@@ -164,8 +164,12 @@ export function useAccess({
     const pending = takeVerificationText();
     if (!pending || mode === "private") return;
     const redirected = returnedFromVerification();
-    const restoreDraft = (query: string, toAgent?: string) => {
-      restoreText(query, toAgent);
+    const restoreDraft = (
+      query: string,
+      toAgent?: string,
+      followUp?: string,
+    ) => {
+      restoreText(query, toAgent, followUp);
       if (status === "verify" || !redirected)
         setVerification({
           phase: "required",
@@ -183,7 +187,7 @@ export function useAccess({
       !redirected ||
       !canReplay(pending)
     ) {
-      restoreDraft(pending.query, pending.agent);
+      restoreDraft(pending.query, pending.agent, pending.followUp);
       return;
     }
     const searches = newerSearches.current;
@@ -192,7 +196,7 @@ export function useAccess({
       if (newerSearches.current !== searches) return;
       if (claimed && location.pathname === "/" && canReplay(pending)) {
         resendQuery(pending);
-      } else restoreDraft(pending.query, pending.agent);
+      } else restoreDraft(pending.query, pending.agent, pending.followUp);
     });
   }, [status, mode, canRestore, requests]);
 
@@ -202,7 +206,11 @@ export function useAccess({
     typed = boxText(),
   ) {
     const text = attempt.query
-      ? { query: attempt.query, agent: attempt.agent }
+      ? {
+          query: attempt.query,
+          agent: attempt.agent,
+          followUp: typed !== attempt.query ? typed : undefined,
+        }
       : typed
         ? { draft: typed, agent }
         : undefined;

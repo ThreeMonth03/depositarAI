@@ -98,9 +98,13 @@ test("private mode: a busy search waits and retries with a fresh attempt", async
   await expect(page.locator(".progress-hint")).toContainText(
     "約 2 秒後自動重試（第 1／3 次），不需要重新送出。",
   );
-  await expect(
-    page.getByRole("textbox", { name: "搜尋或追問" }),
-  ).toBeDisabled();
+  const box = page.getByRole("textbox", { name: "搜尋或追問" });
+  await box.fill("只要 CSV");
+  await expect(page.locator(".composer button")).toBeDisabled();
+  await box.press("Enter");
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "約 2 秒後自動重試",
+  );
   await page.screenshot({
     path: "test-results/busy-waiting.png",
     fullPage: true,
@@ -108,8 +112,10 @@ test("private mode: a busy search waits and retries with a fresh attempt", async
   await expect(page.locator(".turn-announcement")).toContainText(
     "正在處理你的搜尋",
   );
+  await expect(box).toHaveValue("只要 CSV");
   release();
   await expect(page.locator(".results")).toHaveCount(1);
+  await expect(box).toHaveValue("只要 CSV");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.locator(".message.user")).toHaveCount(1);
   expect(bodies).toHaveLength(2);

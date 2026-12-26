@@ -357,7 +357,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         } finally {
           hold.resolve();
         }
-        await expect(advance(page)).toBeEnabled();
+        await expect(page.locator(".message.assistant")).toHaveCount(2);
         try {
           await search(page, "Simulate connection loss");
           await expect(page.locator(".turn-announcement")).toHaveText(
@@ -367,7 +367,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         } finally {
           lookup.resolve();
         }
-        await expect(advance(page)).toBeEnabled();
+        await expect(page.locator(".message.assistant")).toHaveCount(3);
         await search(page, "Simulate maintenance");
         await expect(
           page

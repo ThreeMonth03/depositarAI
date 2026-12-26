@@ -808,13 +808,15 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(page.locator(".turn-announcement")).toContainText(
           "連線中斷，正在重新連線…",
         );
-        await expect(textbox(page)).toBeDisabled();
+        await textbox(page).fill("只要 CSV");
+        await expect(page.locator(".composer button")).toBeDisabled();
         await verifyLayout(page, viewport.width);
         await capture(page, `${device}-${scheme}`, "reconnecting");
       } finally {
         resume();
       }
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(textbox(page)).toHaveValue("只要 CSV");
     });
 
     test(`search UI preview and contrast: ${device} ${scheme}`, async ({
