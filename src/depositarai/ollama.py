@@ -99,9 +99,8 @@ class AnswerModelClient:
             "keep_alive": "10m",
         }
         if constrain_final:
-            # A whitespace-only assistant prefill opens GPT-OSS's final
-            # channel without consuming any of the JSON grammar. The model
-            # then answers at once: faster, but without any reasoning.
+            # One space opens GPT-OSS's final channel and starts the JSON
+            # grammar at the first token. An empty string allows reasoning.
             body["messages"].append({"role": "assistant", "content": " "})
         tick = time.perf_counter()
         response = self.transport.send(

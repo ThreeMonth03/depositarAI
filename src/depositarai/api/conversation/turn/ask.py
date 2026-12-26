@@ -350,7 +350,7 @@ def reply_schema(
         return {"type": kind, "enum": list(order(values))}
 
     def reply(kinds: Sequence[str], topic: Mapping[str, Any]):
-        # The words of the message come first, so that they settle the kind.
+        # Ollama writes properties in order. The topic settles the kind.
         fields = {"topic": topic, "kind": choice(kinds)}
         if shown and not stated_rank(query):
             number = choice(tuple(shown)[:MAX_SHOWN_RECORDS], "integer")

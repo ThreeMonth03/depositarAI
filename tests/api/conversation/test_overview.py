@@ -23,6 +23,7 @@ from depositarai.api.shared.stages import (
 )
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.api.conversation.test_conversation_backend import (
+    ADDRESS,
     OurModel,
     request_body,
 )
@@ -1617,6 +1618,19 @@ class GenerateTests(unittest.TestCase):
                 self.assertEqual(
                     [(address + "/api/chat", body)], model.requests
                 )
+
+    def test_wire_order_makes_the_writer_describe_before_judging_match(self):
+        model = OurModel(json.dumps({"datasets": [draft(1, "收錄水溫")]}))
+        with (
+            patch.dict(os.environ, SEARCH_API_ANSWER_ADDRESS=ADDRESS),
+            patch.object(model_transport, "UrllibTransport", return_value=model),
+        ):
+            overview.generate(self.payload(), settings=self.settings)
+        [(_, body)] = model.requests
+        fields = json.loads(body)["format"]["properties"]["datasets"]["items"]
+        self.assertEqual(
+            ["source", "contains", "match"], list(fields["properties"])
+        )
 
     def test_incomplete_generation_is_unavailable(self):
         planner = FakePlanner(status="incomplete")

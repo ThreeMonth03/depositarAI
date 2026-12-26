@@ -124,6 +124,7 @@ def generate(payload: Mapping[str, Any]):
         PROMPT,
         Message.model_validate(payload).model_dump(),
         Opinion.model_json_schema(),
+        # Reasoning can use all 32 tokens before the verdict starts.
         constrain_final=True,
         max_tokens=MAX_TOKENS,
     )

@@ -14,6 +14,8 @@ from depositarai.api.conversation import (
     second_opinion,
     translation,
 )
+from depositarai.api.conversation.turn.ask import planner_request
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared import model_transport
 from depositarai.api.shared.stages import ModelStage, capture_stages
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
@@ -141,6 +143,26 @@ TASKS = {
 
 def test_a_measurement_knows_every_task():
     assert conversation_backend.MODEL_TASKS.keys() == set(get_args(ModelStage))
+
+
+def test_one_space_opens_final_before_reasoning_spends_the_32_tokens():
+    model = OurModel('{"asks_for":"data"}')
+    dispatch(second_opinion.OPERATION, OPINION, model)
+    [(_, body)] = model.requests
+    sent = json.loads(body)
+    assert sent["messages"][-1] == {"role": "assistant", "content": " "}
+    assert sent["options"]["num_predict"] == 32
+
+
+def test_wire_order_lets_the_planner_write_topic_before_deciding_kind():
+    for state in (SearchState(), SearchState(topic="birds")):
+        request = planner_request("birds", state, (), {})
+        model = OurModel("{}")
+        dispatch("conversation_plan", request.model_dump(), model)
+        [(_, body)] = model.requests
+        schema = json.loads(body)["format"]
+        for form in schema.get("anyOf", [schema]):
+            assert list(form["properties"]) == ["topic", "kind", "roles"]
 
 
 @pytest.mark.parametrize("task", TASKS.values(), ids=TASKS)
