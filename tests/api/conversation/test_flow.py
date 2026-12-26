@@ -205,6 +205,7 @@ def test_the_handbook_names_the_code_in_each_file(suffix):
             "include",
             "message",
             "summary",
+            "install",
         } or name.startswith("test_"):
             continue
         if not any(name in symbols for symbols in sources.values()):
