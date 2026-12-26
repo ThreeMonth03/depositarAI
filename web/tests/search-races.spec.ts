@@ -883,7 +883,7 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
     await box.press("Enter");
     await searchEnded(page);
     const warning = page.locator(".results .result-expiry").filter({
-      hasText: "你的搜尋結果和條件將在兩分鐘內消失。",
+      hasText: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
     });
     await page.clock.fastForward(27 * 60_000);
     await box.fill("再搜尋");

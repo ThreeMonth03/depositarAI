@@ -898,7 +898,7 @@ for (const outcome of ["ready", "failed", "reset"] as const) {
           0,
         );
       } else {
-        await expect(activeAlert(page)).toContainText("中斷連線");
+        await expect(activeAlert(page)).toContainText("這次搜尋已中斷");
       }
       await expect(input(page)).toHaveValue("只看去年");
       await expect(page.locator(".switch-question")).toContainText("氣候資料");

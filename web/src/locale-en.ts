@@ -186,7 +186,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   citationFailed: "Couldn’t download the citation. Try again.",
   download: "Download",
   resultsExpiring:
-    "Your results and filters will disappear within two minutes.",
+    "This search expires within two minutes. Its results and filters will then disappear.",
   copyLink: "Copy link",
   copyCurrent: "Copy current search",
   copyDraft: "Copy this link",
@@ -463,7 +463,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   stoppedSent: "Stopped waiting. Your question may have reached the server.",
   checkReply: "Check for results",
   stoppedFailed:
-    "The search didn’t finish. The server stops the search if you close the connection.",
+    "This search was stopped before it had results. You can send your question again.",
   stoppedUnsent: "Stopped waiting.",
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
