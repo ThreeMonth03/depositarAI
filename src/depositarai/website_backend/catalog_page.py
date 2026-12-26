@@ -1,9 +1,12 @@
 """Describe the current download without opening the database."""
 
 import base64
+import gzip
 import hashlib
 import json
+import os
 import stat
+import zlib
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
@@ -107,12 +110,19 @@ You can download 1 at a time per IP and 4 at a time per pod.</p>
 def catalog_page(origin: str):
     """Return the HTML and its CSP, or None while the file is missing."""
     try:
-        info = FILE.stat(follow_symlinks=False)
-    except OSError:
+        fd = os.open(FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                return None
+            with gzip.GzipFile(fileobj=source) as archive:
+                archive.read(1)
+                timestamp = archive.mtime
+    except (OSError, EOFError, zlib.error):
         return None
-    if not stat.S_ISREG(info.st_mode):
+    if not timestamp:
         return None
-    date = datetime.fromtimestamp(info.st_mtime, UTC).date().isoformat()
+    date = datetime.fromtimestamp(timestamp, UTC).date().isoformat()
     metadata = _metadata(origin, info.st_size, date)
     digest = base64.b64encode(hashlib.sha256(metadata.encode()).digest())
     policy = (

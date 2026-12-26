@@ -4,11 +4,12 @@ import gzip
 import hashlib
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
 from collections.abc import Mapping
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -165,12 +166,18 @@ def _check_reader(plain: Path, count: int):
 
 
 def _compress(plain: Path, target: Path):
+    # Carry the SQLite build time in the gzip header for the catalog page.
+    with closing(sqlite3.connect(plain)) as db:
+        (built,) = db.execute(
+            "SELECT value FROM site WHERE key = 'built'"
+        ).fetchone()
+    timestamp = int(datetime.fromisoformat(built).timestamp())
     target.parent.mkdir(mode=0o700, exist_ok=True)
     part = target.with_suffix(".part")
     with (
         plain.open("rb") as source,
         part.open("wb") as output,
-        gzip.GzipFile(plain.name, "wb", 6, output) as packed,
+        gzip.GzipFile(plain.name, "wb", 6, output, mtime=timestamp) as packed,
     ):
         shutil.copyfileobj(source, packed, 1 << 20)
     return part
