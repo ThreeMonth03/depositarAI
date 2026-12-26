@@ -1,60 +1,71 @@
 # Settings
 
-This page lists what you can set on a site. How to install one is in
-[Install the site](guide/operations/install.md), and what the parts do is in the
-[handbook](guide/index.md).
-
-You set up a site with the values of its [Helm chart](../deploy/k3s/chart/values.yaml).
-The comments there explain each switch. The chart turns the values into the
-variables of the two programs, so you rarely set a variable yourself.
+Start with [Install the site](guide/operations/install.md). The [handbook](guide/index.md)
+explains what each part does. The [chart defaults](../deploy/k3s/chart/values.yaml) show
+what happens when you leave a setting out.
 
 ## The settings of a new site
 
-[my-site/site.yaml](../deploy/k3s/my-site/site.yaml) has the settings that a new site needs, and the
-command `install` reads your copy of it. The table explains them. Your copy can also have other
-values from [values.yaml](../deploy/k3s/chart/values.yaml). Some of those are for the commands to
-fill in. If you set one of them, `install` stops, names it, and says that you should delete it.
+Copy [my-site/site.yaml](../deploy/k3s/my-site/site.yaml) and edit your copy. The example
+uses a model service, keeps the site private and turns on the nightly refresh.
+
+### What you choose
 
 | Value | What to give it |
 |---|---|
-| `site` | [Your CKAN site](guide/operations/another-ckan-site.md), as a list of keys or as a text in JSON. Without it, the site searches data.depositar.io. |
-| `page`, `operator` | [The title, the logo and the examples](guide/operations/another-ckan-site.md#the-title-the-logo-and-the-examples), and who runs the site |
-| `storage.folder` | A folder of this machine for all data and passwords. At the first start, it is empty or has only the folder `models` with [the files of our models](../deploy/models/README.md). |
-| `models` | [Where the models run](guide/operations/models.md) |
-| `agents.folder` | The folder with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site) |
-| `publicEntry.enabled` | `false` until you [open the site to visitors](guide/operations/open-to-visitors.md) |
-| `monitoringKeepsLogs` | `false` as long as no monitoring collects the logs. The privacy page says so. |
-| `requests` | The CPU and memory that stay free for each part. A smaller machine needs smaller numbers. |
-| `refresh.enabled` | `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night), and `false` if the site keeps the catalog of its first day |
-| `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read) of the files. Without it, the defaults. |
+| `operator` | For visitors, give your name and an email address for questions about their data. Add an HTTPS address in `security` for security reports or use the same email address. |
+| `site` | [The CKAN catalog](guide/operations/another-ckan-site.md) to search. Give its settings here or as JSON. Without them the site searches depositar. |
+| `page` | [The title, logo, language and examples](guide/operations/another-ckan-site.md#the-title-the-logo-and-the-examples) that visitors see. |
+| `storage.folder` | A folder on this machine for data and passwords. For a first install it must be empty or contain only the `models` folder with [your model files](../deploy/models/README.md). |
+| `placement` | If you use Kubernetes labels, give their values in `dataNodeLabel` and `gpuNodeLabel`. For named cards, change `gpuRuntimeClass` only if your machine uses a name other than `nvidia`. |
+| `models` | [Where each model runs](guide/operations/models.md). The example uses the answer model for the subject check and skips the reranker and AI summary. |
+| `identity.embeddingManifest` | For your own embedding model, give the SHA-256 of its manifest, the file that lists its parts. Otherwise `install` uses the model we chose. |
+| `agents.folder` | The folder with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site), if you have any. |
+| `publicEntry.enabled` | Keep `false` until you [open the site to visitors](guide/operations/open-to-visitors.md). The chart defaults to `true`. |
+| `entry.origin`, `entry.proxy` | The HTTPS address visitors open and the settings of the [listener](guide/operations/machine-in-front.md#set-up-the-listener), the program that accepts requests from the machine in front. |
+| `entryPolicy` | [Limits on searches and new conversations](guide/reference/limits.md#quotas). Give at least one limit for a site with a listener. |
+| `images.frontMachineListener` | For a listener, give the full name and digest of the `public-edge` image. The release keeps this version until you change it. |
+| `inputs.catalogDownload` | Set to `cache` with `install` to [offer the catalog as a file](guide/operations/nightly-refresh.md#offer-the-catalog-as-a-file). Leave it empty to hide the download. |
+| `refresh.enabled` | Set to `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night) and hourly check for withdrawn datasets. Without it the site keeps the first day's catalog. |
+| `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read). Set `per_night` to 0 to skip files. |
+| `refresh.user` | Only for a separate account, give the Kubernetes user that needs rights to refresh the catalog. |
+| `withdrawals` | For the [alarm](guide/operations/withdraw-a-dataset.md), name the namespace and Helm release of the monitoring that checks for missed withdrawals. |
+| `monitoringKeepsLogs` | Set to `false` if no monitoring collects logs. This changes only what the privacy page says. |
+| `logCleanupConfirmed` | Set to `true` once you have tested [daily deletion of old logs](guide/operations/visitor-data.md#set-up-the-deletion). A public entry or full questions in logs require it. |
+| `rawQuestionEvents` | Set to `true` only if you need to keep the original question beside the masked one. |
+| `countryCollector` | To count visits by country, name the namespace and Helm release of the monitoring with the country collector. |
+| `sharedSearches` | To [let visitors share searches](guide/operations/visitor-data.md#let-visitors-share-a-search), prepare the folder and check the deletion timer first. |
+| `requests`, `limits` | The CPU and memory that Kubernetes reserves for each part and the most a model may use. The example fits a machine with 16 GB and no cards. |
+| `aiConcurrency` | How many searches and model calls can run at once. Each limit starts at one. |
+| `restartNonce` | To [restart a program by hand](guide/operations/release-by-hand.md), give its Deployment name a new string. |
 
 `install` calls the namespace and the Helm release `depositarai`. For other names, set the variables
 `SITE_NAMESPACE` and `HELM_RELEASE` before you start it, and never change them later. Any namespace
 works, except for `default`.
 
-## Chart values without a default
+### What the commands fill in
 
-The chart refuses to render without the ones that the site needs, and names the
-missing one. All objects are in the namespace of the site. **On a site from `install`,** leave out
-the inputs that the commands fill in, `identity.bundle`, `identity.manifest`,
-`placement.nodeName`, `refresh.slot` and `refresh.firstSlot`. The comments in
-`values.yaml` name the command for each value.
+Leave out each line marked “Set by” in [values.yaml](../deploy/k3s/chart/values.yaml).
+If you include one in your settings, `install` stops and names it. Some groups also have
+choices of your own, such as `inputs.catalogDownload` and `images.frontMachineListener`.
 
-| Value | What to give it |
+If you install by hand, the chart names any missing values. All objects belong to the
+site's namespace. Here is what each generated value is for.
+
+| Value | What the commands supply |
 |---|---|
-| `placement.dataNodeLabel`, `placement.gpuNodeLabel` | The values of the node labels `depositarai-data` and `depositarai-gpu` |
-| `identity.bundle`, `identity.manifest`, `identity.embeddingManifest` | SHA-256 of the *bundle*, which is the folder with [the finished catalog](guide/reference/catalog.md), of its manifest and of the embedding model |
-| `inputs.modelCache`, `catalogBundle`, `catalogDictionary`, `catalogDownload` | Names of PersistentVolumeClaims. Without `catalogDownload`, visitors can't download the catalog file, and **Help** doesn't offer it. |
-| `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. The file names in them are in [workloads.yaml](../deploy/k3s/chart/workloads.yaml). |
-| `inputs.catalogSettings`, `queryBinding`, `withdrawals`, `notice`, `entryMode` | Names of ConfigMaps. `withdrawals` is the list of [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
-| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `entry.proxy.settings` | Nothing on a site with a [machine in front](guide/operations/machine-in-front.md): [the release](guide/operations/release.md#the-steps) writes them. |
-| `entryPolicy` | The [quotas of the public entry](guide/reference/limits.md#quotas) |
-| `refresh.user` | Name the Kubernetes user who needs refresh rights. The chart grants them to that user. Leave it empty if your kubeconfig already has those rights. |
-| `entry.origin`, `placement.nodeName` | The HTTPS address of the site and the name of its node |
-| `refresh.slot` | The release writes which copy of the catalog answers the searches. Such a copy is called a [slot](guide/operations/nightly-refresh.md). |
-| `entry.proxy.*` | The [listener for the machine in front of the site](guide/operations/machine-in-front.md#set-up-the-listener) |
-| `sharedSearches.hostPath`, `sharedSearches.nodeHostname` | Only if visitors may [share their searches](guide/reference/logs.md#shared-searches) |
-| `logCleanupConfirmed` | `true` once [the timer that deletes old logs](guide/operations/visitor-data.md#set-up-the-deletion) works. A public entry needs it, and so do questions that are stored in full. |
+| `placement.nodeName`, `identity.uid`, `identity.gid` | The Kubernetes node and the numbers of the account and group that run the programs. |
+| `identity.bundle`, `identity.manifest`, `storage.bundle` | The SHA-256 of the [finished catalog](guide/reference/catalog.md) and its manifest, and the folder within the catalog storage. |
+| `agents.services`, `inputs.agents`, `inputs.serviceKeys` | The services from `extensions.yaml`, the Secret with the agent files and the names of the copies of service keys. |
+| `entry.proxy.settings`, `countryCollector.entrySettings` | The settings of the listener and the entry settings for the country collector. |
+| `images` | The release supplies the images of the site except for `frontMachineListener`. |
+| `inputs.modelCache`, `catalogBundle`, `catalogDictionary` | Names of the storage claims for models, the catalog and the dictionary. |
+| `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. [workloads.yaml](../deploy/k3s/chart/workloads.yaml) lists the files in them. |
+| `inputs.catalogSettings`, `queryBinding`, `withdrawals`, `notice`, `entryMode` | Names of ConfigMaps, the settings that Kubernetes supplies as files. `queryBinding` tells the API which index to search. `withdrawals` lists [withdrawn datasets](guide/operations/withdraw-a-dataset.md#prepare-the-list). |
+| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings` | Names of the settings for the entry, website and conversations. With a listener, the release writes them. |
+| `refresh.slot`, `refresh.firstSlot` | The names of the copy that answers searches and the first copy of the catalog. |
+| `onlyIndex`, `prepared`, `nameOverride` | Whether to start only the index and embedding model, whether the files are ready and which name to keep for an existing site. |
+| `sourceRevision`, `inputChecksums` | The commit of the release and file hashes that restart programs when their files change. |
 
 ## Variables of the search API
 

@@ -736,7 +736,7 @@ def selects(selector, labels):
 
 def yaml_children(node):
     if isinstance(node, yaml.MappingNode):
-        return {key.value: value for key, value in node.value}
+        return {key.value: (key, value) for key, value in node.value}
     return {}
 
 
@@ -771,38 +771,77 @@ def test_site_labels_follow_the_chart_or_its_override():
 
 
 class _OwnerCheck:
-    """Each default that a command fills has a remark that names it."""
+    """The schema assigns each choice to the operator or a command."""
 
-    def __init__(self, case, lines, owners):
+    choices = "# What you choose"
+    commands = "# What the commands fill in"
+
+    def __init__(self, case, lines, owners, schema):
         self.case, self.lines, self.owners = case, lines, owners
+        self.schema = schema
 
-    def comment(self, node):
-        index = node.start_mark.line
+    def has_choice(self, field):
+        if not isinstance(field, dict) or "x-owner" in field:
+            return False
+        children = field.get("properties", {})
+        return not children or any(map(self.has_choice, children.values()))
+
+    def sections(self, root):
+        for heading in (self.choices, self.commands):
+            self.case.assertEqual(self.lines.count(heading), 1, heading)
+        start = self.lines.index(self.choices)
+        split = self.lines.index(self.commands)
+        self.case.assertLess(start, split, self.choices)
+        for key, _ in root.value:
+            name = key.value
+            line = key.start_mark.line
+            if self.has_choice(self.schema["properties"][name]):
+                self.case.assertTrue(
+                    start < line < split,
+                    f"{name} belongs under {self.choices}",
+                )
+            else:
+                self.case.assertGreater(
+                    line, split, f"{name} belongs under {self.commands}"
+                )
+
+    def comment(self, key):
+        index = key.start_mark.line
         remark = self.lines[index].partition("#")[2]
-        while index and self.lines[index - 1].startswith("# Set by "):
+        prefix = " " * key.start_mark.column + "#"
+        while index and self.lines[index - 1].startswith(prefix):
             index -= 1
-            remark += self.lines[index]
-        return remark
+            if self.lines[index] in (self.choices, self.commands):
+                break
+            remark += " " + self.lines[index][len(prefix) :]
+        return remark.strip()
 
     def field(self, field, node, path, remarks=""):
-        remarks = remarks or self.comment(node)
         if (owner := field.get("x-owner")) in self.owners:
             words = f"Set by {self.owners[owner]}."
             self.case.assertIn(words, remarks, path)
-        for name, child in field.get("properties", {}).items():
-            if child:
+        children = schema_properties(field, self.schema["definitions"])
+        for name, child in children.items():
+            if child is not False:
                 self.child(child, node, name, path, remarks)
         for child in field.get("patternProperties", {}).values():
             self.field(child, node, path, remarks)
 
     def child(self, child, node, name, path, remarks):
+        path = f"{path}.{name}" if path else name
         defaults = yaml_children(node)
         if name in defaults:
-            self.field(child, defaults[name], f"{path}.{name}")
+            key, value = defaults[name]
+            comment = self.comment(key)
+            if self.has_choice(child):
+                self.case.assertTrue(comment, f"{path} needs a comment")
+                if not child.get("properties"):
+                    self.case.assertNotIn("Set by ", comment, path)
+            self.field(child, value, path, comment)
             return
         if child.get("x-owner") in self.owners:
             self.case.assertIn(name, remarks, path)
-        self.field(child, node, f"{path}.{name}", remarks)
+        self.field(child, node, path, remarks)
 
 
 class HelmTests(unittest.TestCase):
@@ -1020,8 +1059,10 @@ class HelmTests(unittest.TestCase):
             "command": "install",
         }
 
-        check = _OwnerCheck(self, text.splitlines(), owners)
-        check.field(schema, yaml.compose(text), "")
+        check = _OwnerCheck(self, text.splitlines(), owners, schema)
+        root = yaml.compose(text)
+        check.sections(root)
+        check.field(schema, root, "")
 
     def test_images_name_only_what_the_chart_reads(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
