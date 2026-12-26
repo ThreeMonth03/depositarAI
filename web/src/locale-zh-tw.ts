@@ -646,7 +646,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   siteDescription: `${siteTitle}：從一句話開始，透過搜尋與追問探索資料集。`,
   cancel: "取消",
   accessChecking: "正在確認使用狀態…",
-  accessWillSend: "確認使用狀態後，會送出你的問題。",
+  accessWillSend: "確認完成後，會自動送出你的問題。",
   accessNotSent: "你的問題還沒送出。",
   accessUnavailable: "暫時無法確認使用狀態，請稍後再試。",
   accessRecheck: "重新確認",

@@ -72,7 +72,7 @@ for (const edited of [false, true]) {
     await input.press("Enter");
     await input.press("Enter");
     await expect(page.locator(".access-status")).toHaveText(
-      "確認使用狀態後，會送出你的問題。",
+      "確認完成後，會自動送出你的問題。",
     );
     await expect(input).toHaveValue("河川");
     if (edited) await input.fill("河川水質");
