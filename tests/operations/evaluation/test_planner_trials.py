@@ -1,6 +1,7 @@
 """Exercise the bilingual planner trials without a service."""
 
 import json
+from datetime import date
 
 import pytest
 
@@ -84,6 +85,8 @@ def test_all_groups_and_resume(tmp_path, capsys):
     assert rows[-1]["median_ms"] == rows[-1]["p95_ms"] == 3
     assert rows[-1]["correct_within_8s"] == 60
     assert len(path.read_text().splitlines()) == 60
+    for line in path.read_text().splitlines():
+        assert date.fromisoformat(json.loads(line)["capture_date"])
     planner_trials.main([str(path)], Planner([]))
     assert report(capsys) == rows
     with pytest.raises(ValueError):
@@ -224,9 +227,11 @@ def test_replacement_at_same_address_requires_fresh_requests(
         planner_trials.main(args)
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         assert rows[0]["start_id"] == str(start)
+        assert date.fromisoformat(rows[0]["capture_date"])
         assert rows[0]["image_digest"] == image * 64
         assert rows[0]["model_digest"] == PLANNER_MODEL_DIGEST
         assert rows[0]["request_count"] == 60
+        assert date.fromisoformat(rows[1]["capture_date"])
         assert rows[1]["requests"] == [sent[-60]]
         assert json.loads(sent[-60])["keep_alive"] == -1
         assert rows[1]["decision"]["kind"] == "refine"

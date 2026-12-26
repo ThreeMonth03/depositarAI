@@ -5,6 +5,7 @@ PYTHONPATH=src python -m depositarai.operations.evaluation.model_swap \
 
 Use invented cases only. Each file has a Start line followed by Case lines
 in execution order. Requests are the exact UTF-8 bodies sent to the model.
+Dates are UTC capture days, not dates read from the model.
 Cache hits are separate. Keep replies, prompts and decisions private.
 """
 
@@ -12,12 +13,13 @@ import argparse
 import math
 import sys
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from itertools import zip_longest
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import Field, ValidationError
+from pydantic import AfterValidator, Field, ValidationError
 
 from depositarai.api.retrieval.schemas import relevance_cutoff
 from depositarai.api.shared.schemas import StrictModel
@@ -28,11 +30,21 @@ Identifier = Annotated[str, Field(pattern="^[a-zA-Z0-9_-]{1,96}$")]
 SCORE_LIMIT = Decimal("0.001")
 
 
+def _calendar_day(value: str):
+    if len(value) != 10 or date.fromisoformat(value).isoformat() != value:
+        raise ValueError("invalid capture date")
+    return value
+
+
+CaptureDate = Annotated[str, AfterValidator(_calendar_day)]
+
+
 class Start(StrictModel):
     image_digest: Digest
     model_digest: Digest
     start_id: Identifier
     request_count: int = Field(ge=0)
+    capture_date: CaptureDate | None = None
 
 
 class Reply(StrictModel):
@@ -74,6 +86,7 @@ class Ranking(StrictModel):
 
 
 class Case(StrictModel):
+    capture_date: CaptureDate | None = None
     case_id: Identifier
     case_digest: Digest
     requests: list[str]
@@ -244,7 +257,17 @@ def compare(paths: Sequence[Path]):
     rows: list[dict[str, Any]] = []
     for index, cases in enumerate(zip(*runs, strict=True), 1):
         _check_inputs(cases, index)
-        rows.append(_compare_case(cases, index))
+        row = _compare_case(cases, index)
+        dates = [
+            case.capture_date or start.capture_date
+            for case, start in zip(cases, starts, strict=True)
+        ]
+        different = len(set(dates) - {None}) > 1
+        row["capture_dates"] = dates
+        row["different_dates"] = (
+            different if different or None not in dates else None
+        )
+        rows.append(row)
     return rows
 
 

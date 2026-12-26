@@ -2,6 +2,7 @@
 
 import copy
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from depositarai.catalog.bundle import CatalogBundle
@@ -170,6 +171,12 @@ def capture(
         previous = event
     value = {
         "schema_version": 1,
+        "capture_dates": sorted(
+            {
+                datetime.fromisoformat(event["timestamp"]).date().isoformat()
+                for event in events[: len(turns)]
+            }
+        ),
         "cases": [{"id": identifier, "turns": turns}],
     }
     return validate_cases(value, captured=True)

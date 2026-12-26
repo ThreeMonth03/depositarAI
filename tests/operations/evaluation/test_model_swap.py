@@ -46,6 +46,26 @@ def files(tmp_path, cases):
     return paths
 
 
+def test_dates_explain_a_possible_change_even_with_equal_requests(tmp_path):
+    paths = files(tmp_path, [[chat("same")] * 4])
+    days = ["2026-12-01", "2026-12-01", "2026-12-02", "2026-12-03"]
+    for path, day in zip(paths, days, strict=True):
+        header, case = map(json.loads, path.read_text().splitlines())
+        header["capture_date"] = day
+        path.write_bytes(canonical_json(header) + canonical_json(case))
+    [row] = model_swap.compare(paths)
+    assert row["mark"] == "same"
+    assert row["capture_dates"] == days
+    assert row["different_dates"] is True
+
+    # A recording may span midnight. Each case takes its own day.
+    header, case = map(json.loads, paths[0].read_text().splitlines())
+    case["capture_date"] = "2026-12-02"
+    paths[0].write_bytes(canonical_json(header) + canonical_json(case))
+    [row] = model_swap.compare(paths)
+    assert row["capture_dates"][0] == "2026-12-02"
+
+
 def test_four_marks_and_private_first_token(tmp_path, capsys):
     old = chat("old")
     new = chat("new")

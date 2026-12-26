@@ -1,6 +1,7 @@
 """Replay recorded turns with a fake planner."""
 
 import json
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -66,6 +67,8 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     raw = [json.dumps(reply, ensure_ascii=False) for reply in REPLIES]
     planner = FakePlanner(*(("ok", text) for text in raw))
     first, second = run(tmp_path, TURNS, planner)
+    assert date.fromisoformat(first["capture_date"])
+    assert date.fromisoformat(second["capture_date"])
 
     assert first["id"] == "new" and first["error"] is None
     assert first["state"]["topic"] == "水獺"

@@ -34,7 +34,7 @@ from depositarai.serialization import canonical_json, strict_json
 
 from .model_swap import Case, Reply, Start
 from .planner_cases import Expected, Group, Trial, groups
-from .turn_roles import replay
+from .turn_roles import capture_date, replay
 
 CHECKS = ("request", "paraphrase", "change")
 
@@ -237,12 +237,18 @@ def _run(
         raise ValueError("too many completed turns")
     for index in range(len(results), len(trials)):
         trial = trials[index]
+        day = capture_date()
         outcome = replay(planner, trial.turn, production=True, hints=hints)
         result = score(outcome, trial.expected)
         if recording:
             recording.record(index, trial, outcome)
         else:
-            row = {"run": identity, "index": index, "score": asdict(result)}
+            row = {
+                "run": identity,
+                "index": index,
+                "capture_date": day,
+                "score": asdict(result),
+            }
             stream.write(canonical_json(row))
             stream.flush()
         results.append(result)
@@ -262,6 +268,7 @@ def _recording(args: argparse.Namespace, parser: argparse.ArgumentParser):
             model_digest=PLANNER_MODEL_DIGEST,
             start_id=args.start_id,
             request_count=0,
+            capture_date=capture_date(),
         )
     except ValueError:
         parser.error("expected --image-digest and --start-id")

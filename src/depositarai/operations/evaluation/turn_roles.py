@@ -15,6 +15,7 @@ import sys
 import time
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -70,6 +71,11 @@ from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
 from depositarai.query_text import checked_message
 from depositarai.serialization import strict_json
+
+
+def capture_date():
+    """Record the UTC day on the capture host before the model call."""
+    return datetime.now(UTC).date().isoformat()
 
 
 class RecordedTurn(StrictModel):
@@ -340,7 +346,9 @@ def main(
     clockless = [turn.context for turn in turns].count(None)
     with args.output.open("x", encoding="utf-8") as output:
         for turn in turns:
+            day = capture_date()
             row = replay(planner, turn, order)
+            row["capture_date"] = day
             failed += row["error"] is not None
             fields += row.get("field_mismatch", False)
             roles += row.get("role_mismatch", False)
