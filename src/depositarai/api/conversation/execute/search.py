@@ -82,7 +82,7 @@ class Search(MessagePiece[PlannedSearch]):
         turn.plan = value.plan
         turn.latest_first = value.latest_first
         turn.stage = "retrieval_pipeline"
-        reply = await _search(turn, value)
+        reply = await self._search(turn, value)
         if reply.status == "ok":
             record_commit(
                 value.plan.action,
@@ -95,12 +95,20 @@ class Search(MessagePiece[PlannedSearch]):
             )
         return "reply", reply
 
+    async def _search(self, turn: TurnContext, planned: PlannedSearch):
+        if planned.state.browse:
+            return await _browse(turn, planned)
+        if turn.settings.literal_search:
+            text = RetrievalText(query=planned.state.topic)
+            return await _rank(turn, planned, text, None)
+        text = await _subject_text(turn, planned.state)
+        return await _rank(turn, planned, text, turn.request.message)
 
-async def _search(turn: TurnContext, planned: PlannedSearch) -> TurnResponse:
-    """List the newest matches without a subject, or rank by the subject."""
-    if planned.state.browse:
-        return await _browse(turn, planned)
-    return await _rank(turn, planned)
+
+class LiteralSearch(Search):
+    """The literal flow uses only the embedding model."""
+
+    possible_models = ("embedding",)
 
 
 async def _browse(turn: TurnContext, planned: PlannedSearch):
@@ -117,10 +125,13 @@ async def _browse(turn: TurnContext, planned: PlannedSearch):
     return await _found(turn, planned, search)
 
 
-async def _rank(turn: TurnContext, planned: PlannedSearch):
+async def _rank(
+    turn: TurnContext,
+    planned: PlannedSearch,
+    text: RetrievalText,
+    message: str | None,
+):
     request, state = turn.request, planned.state
-    message = request.message
-    text = await _subject_text(turn, state)
     if planned.search_words:
         text = RetrievalText.model_validate(
             {**text.model_dump(), "search_words": planned.search_words}

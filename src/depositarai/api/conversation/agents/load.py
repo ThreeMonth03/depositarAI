@@ -87,8 +87,13 @@ class Extensions:
                 yield f"Missing from {name}: {', '.join(ids)}"
 
 
-def extensions_from_environment() -> Extensions:
+def extensions_from_environment(*, literal: bool = False) -> Extensions:
     """:raises SettingsError: naming what is wrong in the file."""
+    if literal:
+        steps = _prepare(
+            DEFAULT, "literal", read_yaml(DEFAULT, dict)["literal"]
+        )
+        return Extensions("", {}, {}, steps, {}, {})
     path = os.environ.get(VARIABLE)
     return load(read_settings(path), Path(path).parent if path else None)
 
@@ -159,6 +164,7 @@ def _load_flow(folder: Path | None):
         if candidate.exists() or candidate.is_symlink():
             path = candidate
     ours = read_yaml(DEFAULT, None)
+    ours.pop("literal", None)
     plan = ours if path == DEFAULT else read_yaml(path, None)
     if not isinstance(plan, dict) or not plan or plan.keys() - ours.keys():
         raise SettingsError(f"{path.name}: use the lists message and summary")

@@ -7,6 +7,10 @@
   "conversation-api" (list "scope-model" "answer-model" "reranker"
                            "filtered-embedding" "opensearch-search") }}
 {{- range $role, $name := dict "answer" "answer-model" "scope" "scope-model" "reranker" "reranker" }}
+{{- if not $.Values.models.answer }}
+{{- $_ := set $peers "conversation-api" (without (get $peers "conversation-api") $name) }}
+{{- continue }}
+{{- end }}
 {{- $model := get $.Values.models $role }}
 {{- if or $model.address (get $model "use") (and (eq $role "reranker") (not $model.enabled)) }}
 {{- $_ := set $peers "conversation-api" (without (get $peers "conversation-api") $name) }}
@@ -94,6 +98,9 @@ spec:
 {{- end }}
 {{- $outside := dict }}
 {{- range $role, $model := .Values.models }}
+{{- if and (not $.Values.models.answer) (ne $role "embedding") }}
+{{- continue }}
+{{- end }}
 {{- if and (eq $role "reranker") (not $model.enabled) }}
 {{- continue }}
 {{- end }}

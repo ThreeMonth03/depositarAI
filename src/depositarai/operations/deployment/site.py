@@ -155,7 +155,11 @@ def _api(
     health["words"] = _component(pods, "opensearch-search")
     if not env.get("SEARCH_API_EMBEDDING_ADDRESS"):
         health["meaning"] = _component(pods, "filtered-embedding")
-    enabled = env.get("SEARCH_API_RERANK_ENABLED")
+    literal = env.get("SEARCH_API_LITERAL_SEARCH", "0")
+    if literal not in ("0", "1"):
+        return commit, manifest
+    health["literal_search"] = literal == "1"
+    enabled = "0" if literal == "1" else env.get("SEARCH_API_RERANK_ENABLED")
     if enabled in ("0", "1"):
         health["enabled"] = enabled == "1"
         if enabled == "0":
@@ -167,7 +171,15 @@ def _api(
 
 def _health():
     return dict.fromkeys(
-        ("website", "api", "words", "meaning", "enabled", "reranker")
+        (
+            "website",
+            "api",
+            "words",
+            "meaning",
+            "enabled",
+            "reranker",
+            "literal_search",
+        )
     )
 
 
@@ -187,12 +199,16 @@ def _search(health: Mapping[str, Any]):
     ):
         return "Unknown"
     line = ", ".join(parts)
+    if health.get("literal_search"):
+        line += " (literal search)"
     if health.get("meaning") is False:
         line += ". Check filtered-embedding."
     return line
 
 
 def _summary(health: Mapping[str, Any]):
+    if health.get("literal_search"):
+        return "off (models.answer: null)"
     setting = "models.reranker.enabled"
     if health.get("enabled") is False:
         return f"off ({setting}=false)"
@@ -286,7 +302,8 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
     with _optional_read(report):
         enabled = values["models"]["reranker"]["enabled"]
         if isinstance(enabled, bool):
-            report["summaries"] = enabled
+            answer = values["models"].get("answer")
+            report["summaries"] = enabled and bool(answer)
     with _optional_read(report):
         service = _read("kubectl", scope, "get", "service", record.API)
         _serving(report, scope, service, values, config, root)

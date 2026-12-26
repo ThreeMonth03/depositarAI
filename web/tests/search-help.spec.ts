@@ -206,6 +206,7 @@ test("help leaves out the summary and the file of a site without them", async ({
 }) => {
   const features = {
     ai_summary: true,
+    literal_search: undefined as true | undefined,
     catalog_file: true,
     public_entry: true,
     sharing: true,
@@ -243,6 +244,19 @@ test("help leaves out the summary and the file of a site without them", async ({
   await expect(tabs).toBeHidden();
   await expect(summary).toBeVisible();
   await expect(page.locator("h2#usage")).toBeVisible();
+
+  await open({ literal_search: true, ai_summary: false, sharing: false });
+  await expect(page.locator("h2#contents, h2#conditions")).toHaveCount(0);
+  await expect(page.locator(".page-example")).toContainText("水質");
+  await page.goto("/?lang=en");
+  await expect(
+    page.getByRole("textbox", {
+      name: "Search dataset titles and descriptions",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Water quality/ }),
+  ).toBeVisible();
 });
 
 test("the example opens a search in a new tab, ready to send", async ({

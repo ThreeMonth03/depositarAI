@@ -54,23 +54,30 @@ const records = (facts: Facts) => ({
   content: (
     <>
       {account(facts)}
-      {maskedInShort(facts.keepsOriginals)}
+      {!facts.features.literal_search && maskedInShort(facts.keepsOriginals)}
       <p>
         While a search is active, the server also holds the original words of
-        your question. They expire after <Limit name="searchMinutes" />.
+        your {facts.features.literal_search ? "search" : "question"}. They
+        expire after <Limit name="searchMinutes" />.
       </p>
       {ofAgents.answers(facts)}
-      <p data-promise="distress-left-out">
-        When the site recognizes that you write about hurting yourself, it keeps
-        no search record of that message. It can miss this. If it can’t tell, it
-        still keeps a record, but without the words of your message.
-      </p>
+      {facts.features.literal_search ? (
+        <p>
+          The search log omits your search words. It can include your filters.
+        </p>
+      ) : (
+        <p data-promise="distress-left-out">
+          When the site recognizes that you write about hurting yourself, it
+          keeps no search record of that message. It can miss this. If it can’t
+          tell, it still keeps a record, but without the words of your message.
+        </p>
+      )}
     </>
   ),
 });
 
 function account({ keepsAddresses, features }: Facts) {
-  const recorded = `We record your questions, the filters that you change, ${features.ai_summary ? "what happened to the AI summary, " : ""}the datasets that you open and your feedback, in order to improve the search.`;
+  const recorded = `We record your ${features.literal_search ? "searches" : "questions"}, the filters that you change, ${features.ai_summary ? "what happened to the AI summary, " : ""}the datasets that you open and your feedback, in order to improve the search.`;
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -527,20 +534,25 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
   content: (
     <>
       <p>
-        The site adds a record each time you ask a question, change a filter,
-        open a result or give feedback
+        The site adds a record each time you{" "}
+        {features.literal_search ? "search" : "ask a question"}, change a
+        filter, open a result or give feedback
         {features.ai_summary &&
           ", and each time the page asks for an AI summary"}
         . We use the records to study how good the search is.
       </p>
-      {masked(keepsOriginals)}
+      {!features.literal_search && masked(keepsOriginals)}
       <Details label="What is recorded, and where">
         <Table
           head={["When", "What is recorded"]}
           rows={[
             [
-              "You ask a question or change a filter",
-              "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
+              features.literal_search
+                ? "You search or change a filter"
+                : "You ask a question or change a filter",
+              features.literal_search
+                ? "Time, filters, results, processing time, status and identifiers"
+                : "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
             ],
             ...ifSummarized({ features }, [
               "The page asks for an AI summary",
@@ -597,14 +609,16 @@ const activeSearch = ({ features }: Facts) => ({
     <>
       <p>
         The server holds your current filters, the results, its latest reply and
-        the original words of your latest search, so that you can go on asking
-        and get your results back after a lost connection. If you ask about one
-        dataset, it may hold that question too.
+        the original words of your latest search, so that you can
+        {features.literal_search ? " " : " go on asking and "}get your results
+        back after a lost connection.{" "}
+        {!features.literal_search &&
+          "If you ask about one dataset, it may hold that question too."}
       </p>
       <p>
         So that you can return to earlier results, it also holds the topics,
-        filters and translations of your last searches, at most five. “New
-        search” clears them
+        filters{!features.literal_search && " and translations"} of your last
+        searches, at most five. “New search” clears them
         {features.sharing && ", and so does deleting a shared record"}.
       </p>
       <p data-promise="search-expires">
@@ -622,8 +636,8 @@ const activeSearch = ({ features }: Facts) => ({
           {features.sharing
             ? "If you share a search, the website keeps it in memory until it expires or the website restarts. Other searches are in a private database, called Redis."
             : "Your search is in a private database, called Redis."}{" "}
-          The program that searches also keeps translations and scores in memory
-          until your search expires.
+          {!features.literal_search &&
+            "The program that searches also keeps translations and scores in memory until your search expires."}
         </p>
         <p>
           Redis has a second copy in a file on disk. When it works normally, it
@@ -910,12 +924,16 @@ const metrics = ({ days, features }: Facts) => ({
       </p>
       <Details label="What is counted, and for how long it is kept">
         <p>
-          There are also counts of outcomes, refusals, requests for
-          clarification, later questions, filters by place and records that
-          could not be written, and the share of searches with no results or
-          only weak ones
-          {features.ai_summary && ", of AI summaries by outcome"}, and of second
-          requests to the language model by reason.
+          There are also counts of outcomes,{" "}
+          {features.literal_search
+            ? ""
+            : "refusals, requests for clarification, later questions, "}
+          filters by place and records that could not be written, and the share
+          of searches with no results or only weak ones
+          {features.ai_summary && ", of AI summaries by outcome"}
+          {!features.literal_search &&
+            ", and of second requests to the language model by reason"}
+          .
           {features.public_entry &&
             " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
         </p>

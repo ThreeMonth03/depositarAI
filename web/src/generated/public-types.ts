@@ -38,6 +38,7 @@ export type Answer = string | null;
 export type Scope = string | null;
 export type Summary = string | null;
 export type AiSummary = boolean;
+export type LiteralSearch = true;
 export type CatalogFile = boolean;
 export type PublicEntry = boolean;
 export type Sharing = boolean;
@@ -546,6 +547,7 @@ export interface PublicServices {
  */
 export interface PublicFeatures {
   ai_summary: AiSummary;
+  literal_search?: LiteralSearch;
   catalog_file: CatalogFile;
   public_entry: PublicEntry;
   sharing: Sharing;

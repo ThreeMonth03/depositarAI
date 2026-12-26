@@ -620,6 +620,10 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This message didn’t change the search. To return to earlier results, select “Go back to this search” beside them.",
   previousResults: (label: string) => `View these results (${label})`,
   fillExample: (label: string) => `${label}: use this example`,
+  literal: {
+    label: "Search dataset titles and descriptions",
+    examples: [{ label: "Water quality", query: "water quality" }],
+  },
   searchExamples: [
     {
       label: "Northern Taiwan soil temperature (CSV)",

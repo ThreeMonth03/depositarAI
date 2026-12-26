@@ -87,6 +87,23 @@ class ModelsCase(unittest.TestCase):
 
 
 class PlaceTests(ModelsCase):
+    def test_literal_search_uses_only_the_embedding(self):
+        literal = ("--set", "models.answer=null")
+        text = render(*SITE, *literal)
+        found = containers(text)
+        env = environment(found["conversation-api"])
+        self.assertEqual("1", env["SEARCH_API_LITERAL_SEARCH"])
+        self.assertEqual("0", env["SEARCH_API_RERANK_ENABLED"])
+        self.assertIn("filtered-embedding", found)
+        self.assertFalse(
+            {"answer-model", "scope-model", "reranker"} & found.keys()
+        )
+        self.assertNotIn("nvidia.com/gpu", text)
+        self.assertNotIn("conversation-api-to-reranker", text)
+        self.assert_refused(
+            "With models.answer: null", *SITE, *literal, *outside("scope")
+        )
+
     def test_without_a_setting_no_model_moves(self):
         for profile in PROFILES:
             text = render(*profile)

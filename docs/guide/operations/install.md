@@ -28,10 +28,10 @@ Some things don't work yet, so this site is for trying and not for visitors:
 
 | Part | Amount |
 | --- | --- |
-| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough only if the language models run on another machine. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
+| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough if the language models run elsewhere or you leave them out. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
 | Disk | 60 GB free on the disk of the site folder at the first `install`, which refuses less. The programs take about 15 GB of it. If the images of Kubernetes are on another disk, that one must be less than 80% full after 12 GB more. |
 | Rights | An ordinary account that may use `sudo` |
-| Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama). |
+| Language models | The address, the model name and the key of a service in the format of the OpenAI API. You can also [search without a language model](models.md#search-without-a-language-model). The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama). |
 | Catalog | A CKAN site with at most 10,000 public datasets, which this machine can reach over `https` |
 
 For local models, see [the memory and disk space for two cards](models.md#use-two-cards-in-one-machine).

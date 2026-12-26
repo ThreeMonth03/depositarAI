@@ -13,6 +13,23 @@ site, you say where each of them runs. This is what you can use today:
 The chart starts our own models by default. We haven't published the file for the subject check,
 so set `scope: {use: answer}` or give it a service of its own.
 
+## Search without a language model
+
+Replace the whole `models` section in `site.yaml` with this:
+
+```yaml
+models: {answer: null}
+```
+
+Leave out agents, a separate subject service and a summary service. The site
+uses the CPU embedding and the index. Each search starts with the words you
+type and clears the filters. Choose a year or format in the filter bar.
+
+The site skips language checks, including the check for distress. It offers no
+translation, answers, summaries or shared search records. The search log omits
+the words you type. It can include filters. The installer asks no language
+model. Readiness still checks the index and the embedding.
+
 ## Use two cards in one machine
 
 Start with [Install the site](install.md). At **Write the settings**, follow steps 1 and 2 there.

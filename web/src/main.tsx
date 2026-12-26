@@ -16,6 +16,7 @@ import { AgentChoice, useAgentTitle } from "./agents";
 import type { Access } from "./api/endpoints";
 import { followVisualViewport } from "./composer-viewport";
 import { HelpNote, helpPlace } from "./crisis-lines";
+import { featuresOf } from "./features";
 import { localize, useMessages } from "./locale";
 import { takeLinkedQuestion } from "./search/link";
 import {
@@ -51,12 +52,14 @@ type Composer = {
 
 function SearchComposer({
   control,
+  label,
   disabled,
   drafting,
   placeholder,
   onSubmit,
 }: {
   control: RefObject<Composer | null>;
+  label?: string;
   disabled: boolean;
   drafting: boolean;
   placeholder: string;
@@ -130,10 +133,10 @@ function SearchComposer({
                 event.currentTarget.form?.requestSubmit();
             }
           }}
-          aria-label={m.composerInput}
+          aria-label={label ?? m.composerInput}
           aria-invalid={tooLong || undefined}
           aria-describedby={tooLong ? "query-length-error" : undefined}
-          placeholder={drafting ? m.draftWhileWaiting : placeholder}
+          placeholder={label ?? (drafting ? m.draftWhileWaiting : placeholder)}
           disabled={disabled && !drafting}
         />
         <button
@@ -234,8 +237,19 @@ function useSearchFocus(
   };
 }
 
+function searchWords(m: ReturnType<typeof useMessages>, access: Access | null) {
+  const literal = featuresOf(access?.trace_policy).literal_search;
+  return {
+    literal,
+    subtitle: literal ? m.literal.label : m.homeSubtitle,
+    label: literal ? m.literal.label : undefined,
+    examples: literal ? m.literal.examples : m.searchExamples,
+  };
+}
+
 function SearchBox({
   composer,
+  words,
   drafting,
   alternate,
   switchText,
@@ -248,6 +262,7 @@ function SearchBox({
   fillQuery,
 }: {
   composer: Control;
+  words: ReturnType<typeof searchWords>;
   drafting: boolean;
   alternate: Search["alternate"];
   switchText: () => void;
@@ -262,6 +277,7 @@ function SearchBox({
   const m = useMessages();
   const titleOf = useAgentTitle();
   const asked = agents?.find(({ name }) => name === agent);
+  const { examples, label } = words;
   const area = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (hasConversation && area.current)
@@ -284,6 +300,7 @@ function SearchBox({
         )}
         <SearchComposer
           control={composer}
+          label={label}
           disabled={disabled}
           drafting={drafting}
           placeholder={
@@ -307,9 +324,9 @@ function SearchBox({
           />
         )}
       </div>
-      {!hasConversation && m.searchExamples.length > 0 && (
+      {!hasConversation && examples.length > 0 && (
         <section className="examples" aria-label={m.searchExamplesRegion}>
-          {m.searchExamples.map((example) => (
+          {examples.map((example) => (
             <button
               key={example.query}
               type="button"
@@ -444,6 +461,7 @@ function SearchApp() {
   } = useSearchSession(showHelp, () => composer.current?.getText() ?? "");
 
   const { info: accessInfo, verification } = access;
+  const words = searchWords(m, accessInfo);
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const turns = selectTurns(messages, openResults);
   const focus = useSearchFocus(
@@ -600,6 +618,7 @@ function SearchApp() {
   function transcript() {
     return (
       <Transcript
+        literal={words.literal}
         operatorEmail={accessInfo?.trace_policy?.operator?.email}
         turns={turns}
         setOpenResults={setOpenResults}
@@ -641,12 +660,13 @@ function SearchApp() {
                   <h1 className="home-title" aria-labelledby="home-name">
                     <BrandMark size="large" nameId="home-name" />
                   </h1>
-                  <p className="home-subtitle">{m.homeSubtitle}</p>
+                  <p className="home-subtitle">{words.subtitle}</p>
                 </div>
               )}
               {transcript()}
               {notices()}
               <SearchBox
+                words={words}
                 composer={composer}
                 drafting={drafting}
                 alternate={alternate}

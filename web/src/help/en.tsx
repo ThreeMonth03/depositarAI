@@ -7,16 +7,20 @@ import { address, choiceTexts, wholeUnits } from "./facts";
 export const labels = { find: "Find data", catalog: "Full catalog" };
 
 // Only a browser knows the address that the link needs.
-export const usage = (example?: string) => ({
+export const usage = (example?: string, literal?: boolean) => ({
   id: "usage",
   heading: "Find data",
   content: (
     <>
-      <p>
-        Type what you are looking for. The topic, the period, the place and the
-        file format can all go into one sentence
-        {example ? ", for example:" : "."}
-      </p>
+      {literal ? (
+        <p>Enter a topic, such as</p>
+      ) : (
+        <p>
+          Type what you are looking for. The topic, the period, the place and
+          the file format can all go into one sentence
+          {example ? ", for example:" : "."}
+        </p>
+      )}
       {example && (
         <p className="page-example">
           <strong>{example}</strong>
@@ -25,13 +29,21 @@ export const usage = (example?: string) => ({
           </a>
         </p>
       )}
-      <p>
-        The site recognizes the conditions in your sentence. It also translates
-        the topic, so an English question finds datasets that are described in
-        Chinese. When you see the results, you can add a condition, such as
-        “Only show 2022”, or use the filter bar above them. To change the topic,
-        select “New search”.
-      </p>
+      {literal ? (
+        <p>
+          Each search replaces the topic and clears the filters. Use the filter
+          bar to choose a year or format. This site does not translate your
+          words or answer questions.
+        </p>
+      ) : (
+        <p>
+          The site recognizes the conditions in your sentence. It also
+          translates the topic, so an English question finds datasets that are
+          described in Chinese. When you see the results, you can add a
+          condition, such as “Only show 2022”, or use the filter bar above them.
+          To change the topic, select “New search”.
+        </p>
+      )}
       <p>
         Select the title of a dataset to open its source page. If it has files,
         you can download them there.
@@ -87,7 +99,7 @@ export const conditions = (usesTaiwan: boolean, clock?: string) => ({
   ),
 });
 
-export const noResults = (site: string) => ({
+export const noResults = (site: string, literal?: boolean) => ({
   id: "no-results",
   heading: "If nothing fits",
   content: (
@@ -104,8 +116,9 @@ export const noResults = (site: string) => ({
       <p data-promise="searches-only-this-catalog">
         The site searches only the public datasets on {site}. It reads their
         titles and descriptions, and the column names or the beginning of some
-        files. So you can ask “Where is there data on water temperature?”, but
-        not “How warm was the water yesterday?”
+        files.
+        {!literal &&
+          " So you can ask “Where is there data on water temperature?”, but not “How warm was the water yesterday?”"}
       </p>
     </>
   ),
@@ -154,7 +167,7 @@ export const summary = {
   ),
 };
 
-export const results = {
+export const results = (literal?: boolean) => ({
   id: "results",
   heading: "Download and share",
   content: (
@@ -164,15 +177,17 @@ export const results = {
         collapsed results. “Cite” beside a dataset saves a file for programs
         that manage references, such as Zotero.
       </p>
-      <p>
-        “Copy link” shares your first question. “Copy current search” turns your
-        topic and filters into a new question. Check it before copying. The page
-        names any filters it leaves out. Whoever opens the link can edit the
-        question before sending it. Their results may differ.
-      </p>
+      {!literal && (
+        <p>
+          “Copy link” shares your first question. “Copy current search” turns
+          your topic and filters into a new question. Check it before copying.
+          The page names any filters it leaves out. Whoever opens the link can
+          edit the question before sending it. Their results may differ.
+        </p>
+      )}
     </>
   ),
-};
+});
 
 export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
   id: "limits",

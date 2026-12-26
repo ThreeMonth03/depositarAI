@@ -227,10 +227,11 @@ def _ready(settings: Settings):
             raise setup_errors.SetupError(
                 "required vector recall unavailable, check the embedding"
             )
-    if not checked_by_answer_model():
-        scope = OllamaScopeClassifier
-        _check_model("scope", scope.model, scope.model_digest)
-    _check_model("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST)
+    if not settings.literal_search:
+        if not checked_by_answer_model():
+            scope = OllamaScopeClassifier
+            _check_model("scope", scope.model, scope.model_digest)
+        _check_model("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST)
     result = {"ready": True, "documents": len(bundle.documents)}
     if settings.rerank_enabled:
         result["reranker_ready"] = False

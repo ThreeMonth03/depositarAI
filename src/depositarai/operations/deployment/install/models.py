@@ -43,6 +43,8 @@ QUESTION = {
 
 def local_answer(models: Mapping[str, Mapping[str, Any]]):
     """The chart starts the pinned answer on GPUs without a private scope."""
+    if not models.get("answer"):
+        return False
     answer = models["answer"]
     return (
         not answer["address"]

@@ -233,6 +233,10 @@ def _render_phases(values: dict[str, Any], made: dict[str, Any]):
 def _render(values: dict[str, Any], made: dict[str, Any]):
     import yaml
 
+    # Helm has removed the key. Preserve the explicit null across the
+    # second merge, which would otherwise restore the chart's answer model.
+    if "answer" not in values["models"]:
+        values = {**values, "models": {**values["models"], "answer": None}}
     with NamedTemporaryFile() as site, NamedTemporaryFile() as generated:
         site.write(compact_json(values))
         site.flush()
@@ -439,6 +443,8 @@ def _check_models(
         if name not in versions
         or versions[name]["metadata"]["name"] != previous.get(name)
     }
+    if not roles.get("answer"):
+        return
     old = installed.get("models", {})
     selected = {
         role: model

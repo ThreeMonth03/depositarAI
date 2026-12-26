@@ -140,7 +140,8 @@ const agentsOf = (policy: TracePolicy | null) => policy?.agents ?? [];
 function readServices(
   policy: TracePolicy | null,
 ): Pick<Facts, "services" | "modelsKnown"> {
-  const modelsKnown = !!policy?.ai_services;
+  const modelsKnown =
+    !!policy?.ai_services || !!featuresOf(policy).literal_search;
   const services = ofModels(policy);
   const users = agentsOf(policy);
   for (const provider of new Set(users.flatMap((user) => user.providers)))

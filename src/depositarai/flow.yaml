@@ -47,7 +47,8 @@ message:
     next:
       needs_topic: end
       committed: search
-  - id: edit
+  - &edit
+    id: edit
     class: depositarai.api.conversation.actions.EditConditions
     next:
       edited: search
@@ -57,6 +58,23 @@ message:
       reply: end
   - id: plain
     class: depositarai.api.conversation.engine.PlainSearch
+    next:
+      reply: end
+
+# With models.answer: null, only the filter bar can set conditions.
+literal:
+  - id: dispatch
+    class: depositarai.api.conversation.message.Dispatch
+    next:
+      message: topic
+      edit: edit
+  - id: topic
+    class: depositarai.api.conversation.actions.LiteralTopic
+    next:
+      committed: search
+  - *edit
+  - id: search
+    class: depositarai.api.conversation.execute.search.LiteralSearch
     next:
       reply: end
 

@@ -17,7 +17,7 @@ export type Texts = {
   searchEvents: Text;
   activeSearch: Text;
   services: Text;
-  searchLinks: Section;
+  searchLinks: Text;
   cookies: Section;
   browser: Section;
   quotas: () => Section;
@@ -63,7 +63,7 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
         texts.searchEvents(facts),
         texts.activeSearch(facts),
         ...(facts.services === null ? [] : [texts.services(facts)]),
-        texts.searchLinks,
+        texts.searchLinks(facts),
         facts.features.public_entry ? texts.cookies : texts.browser,
         ...atEntry(facts, texts.quotas()),
         texts.accessLogs(facts),

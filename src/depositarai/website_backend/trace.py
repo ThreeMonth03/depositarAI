@@ -139,6 +139,8 @@ class SearchTrace:
         self.settings, self.sink = settings, sink
 
     def unavailable_reason(self, store: Sessions, *, public: bool):
+        if self.settings.literal_search:
+            return "unavailable"
         if public and self.settings.operator is None:
             return "deletion_contact_missing"
         if self.settings.trace_root is None or (

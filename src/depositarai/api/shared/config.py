@@ -35,6 +35,7 @@ class Settings:
     turn_slots: int = 1
     scope_slots: int = 1
     answer_slots: int = 1
+    literal_search: bool = False
 
     def __post_init__(self):
         for name, high in NUMBERS.items():
@@ -42,6 +43,12 @@ class Settings:
                 raise ValueError(f"SEARCH_API_{name.upper()}: {fault}")
         if type(self.rerank_enabled) is not bool:
             raise ValueError("SEARCH_API_RERANK_ENABLED: expected 0 or 1")
+        if type(self.literal_search) is not bool:
+            raise ValueError("SEARCH_API_LITERAL_SEARCH: expected 0 or 1")
+        if self.literal_search and self.rerank_enabled:
+            raise ValueError(
+                "SEARCH_API_LITERAL_SEARCH requires reranking off"
+            )
 
     @classmethod
     def from_environment(cls):
@@ -65,12 +72,16 @@ class Settings:
         enabled = os.environ.get("SEARCH_API_RERANK_ENABLED", "0")
         if enabled not in {"0", "1"}:
             raise ValueError("SEARCH_API_RERANK_ENABLED: expected 0 or 1")
+        literal = os.environ.get("SEARCH_API_LITERAL_SEARCH", "0")
+        if literal not in {"0", "1"}:
+            raise ValueError("SEARCH_API_LITERAL_SEARCH: expected 0 or 1")
         return cls(
             revision,
             digest,
             bundle,
             Path("/run/secrets/api_key"),
             enabled == "1",
+            literal_search=literal == "1",
             eligibility_root=CONTAINER_ROOT,
             **{
                 name: number(os.environ[variable])

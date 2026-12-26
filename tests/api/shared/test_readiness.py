@@ -6,6 +6,7 @@ import json
 import os
 import unittest
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
@@ -272,6 +273,18 @@ class WorkerReadinessTests(unittest.TestCase):
         self.models.assert_not_called()
         self.peer.assert_not_called()
 
+    def test_literal_readiness_still_checks_the_index_and_embedding(self):
+        settings = replace(
+            self.settings, literal_search=True, rerank_enabled=False
+        )
+        self.assertEqual(
+            backend_operations.run("ready", {}, settings),
+            {"ready": True, "documents": 5},
+        )
+        self.assertEqual(self.query.call_count, 2)
+        self.models.assert_not_called()
+        self.peer.assert_not_called()
+
     def test_ready_checks_condition_shapes_and_pinned_models(
         self,
     ):
@@ -407,6 +420,8 @@ class WorkerReadinessTests(unittest.TestCase):
         original = self.settings
 
         class ObservedSettings:
+            literal_search = False
+
             @property
             def bundle_path(self):
                 events.setting("bundle_path")
@@ -498,6 +513,7 @@ class WorkerReadinessTests(unittest.TestCase):
     ):
         original = self.settings
         disabled = SimpleNamespace(
+            literal_search=False,
             bundle_path=original.bundle_path,
             manifest_sha256=original.manifest_sha256,
             rerank_enabled=False,
@@ -509,6 +525,7 @@ class WorkerReadinessTests(unittest.TestCase):
         error = RuntimeError("flag unavailable")
 
         class InvalidFlag:
+            literal_search = False
             bundle_path = original.bundle_path
             manifest_sha256 = original.manifest_sha256
 

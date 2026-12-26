@@ -278,6 +278,9 @@ class Machine:
             "SEARCH_API_MANIFEST_SHA256": RECORD["manifest"],
             "SEARCH_API_RERANK_ENABLED": str(int(enabled)),
         }
+        if not config.get("answer", True):
+            env["SEARCH_API_LITERAL_SEARCH"] = "1"
+            env["SEARCH_API_RERANK_ENABLED"] = "0"
         pods = []
         for name in (
             "conversation-api",
@@ -1041,6 +1044,46 @@ def test_interruption_after_own_uninstall_keeps_the_old_list(machine, file):
         installed(file)
     assert machine.values["inputs"]["withdrawals"] == "eligibility"
     assert ("configmap", "withdrawals") not in machine.objects
+
+
+def test_install_without_an_answer_then_add_one(
+    machine, refresh_config, tmp_path
+):
+    file = refresh_config
+    original = file.read_text()
+    site = yaml.safe_load(original)
+    key = machine.objects.pop(("secret", "model-key"))
+    site["models"] = {"answer": None}
+    file.write_text(yaml.safe_dump(site))
+    status, preview, _ = invoke(file, "--check")
+    assert status == 0
+    assert "filtered-embedding" in preview
+    assert "answer-model" not in preview
+    assert "scope-model" not in preview
+    assert "reranker" not in preview
+    out = installed(file)
+    assert "Search: words, meaning (literal search)" in out
+    assert "Summary: off (models.answer: null)" in out
+    text = render(tmp_path, machine.releases[-1][1], file)
+    deployed = pods(text)
+    assert "filtered-embedding" in deployed
+    for name in ("answer-model", "scope-model", "reranker", "nvidia.com/gpu"):
+        assert name not in text
+    for name, flag in (
+        ("web", "WEB_LITERAL_SEARCH"),
+        ("conversation-api", "SEARCH_API_LITERAL_SEARCH"),
+    ):
+        env = deployed[name]["containers"][0]["env"]
+        assert {"name": flag, "value": "1"} in env
+    assert not machine.asked
+    machine.copy.reset_mock()
+    machine.fill.reset_mock()
+    machine.objects["secret", "model-key"] = key
+    file.write_text(original)
+    installed(file)
+    assert machine.asked
+    machine.copy.assert_not_called()
+    machine.fill.assert_not_called()
 
 
 def test_a_second_run_makes_nothing_again(machine, folder, file):

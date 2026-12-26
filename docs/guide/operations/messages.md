@@ -65,6 +65,8 @@ Summary: off (models.reranker.enabled=false)
 - **Summary** needs the reranker. To turn it on, [set up the
   reranker](models.md#use-your-own-card-for-the-reranker). If the setting is already
   true, check its Pod or service.
+- **Literal search** means the site uses words, meaning and the filter bar
+  without a language model. `Summary: off (models.answer: null)` is expected.
 
 `Unknown` means the command couldn't tell, for example during a rollout or with a model
 outside the cluster. [Check the Pods](../operations.md#is-the-site-well) and try a search.

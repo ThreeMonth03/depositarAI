@@ -46,7 +46,21 @@ from .wire.condition_edits import (
 from .wire.public_replies import MESSAGES
 from .wire.turn_plan import TurnPlan, executed_plan
 from .wire.turn_replies import TurnResponse
-from .wire.types import TurnRequest
+from .wire.types import SearchState, TurnRequest
+
+
+class LiteralTopic(MessagePiece[TurnRequest, TurnRequest]):
+    """Start a new search with the submitted words and no old filters."""
+
+    Input = TurnRequest
+    Output: ClassVar[dict[str, type]] = {"committed": PlannedSearch}
+
+    async def run(self, turn: TurnContext[TurnRequest], value: TurnRequest):
+        state = SearchState(topic=value.query)
+        if value.map_area:
+            state = state.with_place(value.map_area, source="map")
+        plan = executed_plan(value.state, state, "new_search")
+        return "committed", PlannedSearch(plan, value.state)
 
 
 class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):
@@ -143,7 +157,10 @@ class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
         choosing = isinstance(value.edit, SetCondition) and isinstance(
             value.edit.value, ChoosePlace
         )
-        if choosing:
+        if turn.settings.literal_search:
+            # A place chosen on the map is independent of the typed words.
+            state = state.updated({"topic": previous.topic})
+        elif choosing:
             state = without_open_names(state)
         elif state.place != previous.place:
             topic = without_area(previous.topic, previous.place)

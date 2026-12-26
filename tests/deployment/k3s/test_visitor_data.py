@@ -234,6 +234,15 @@ def test_the_website_learns_what_the_site_lacks(options, lacks):
     assert lacking(*SITE, *options) == lacks
 
 
+def test_a_literal_site_reports_its_search_without_providers():
+    _, _, variables = website(*SITE, "--set", "models.answer=null")
+    assert read_services(variables) == {}
+    features = read_features(variables)["features"]
+    assert features["literal_search"]
+    assert not features["ai_summary"]
+    assert not features["sharing"]
+
+
 def test_a_site_starts_with_few_features():
     # The fixture names a volume with the file.
     assert lacking(*START) == {"ai_summary", "public_entry", "sharing"}

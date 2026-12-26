@@ -38,6 +38,7 @@ class Site:
         self.denied = False
         self.deny_pods = False
         self.health = {}
+        self.literal = False
         self.extra = False
         self.chart = yaml.safe_load(
             (settings.CHART / "Chart.yaml").read_bytes()
@@ -120,7 +121,10 @@ class Site:
         return {
             "sourceRevision": COMMIT,
             "storage": {"folder": str(self.root) if self.install else ""},
-            "models": {"reranker": {"enabled": not self.install}},
+            "models": {
+                "answer": {"api": "ollama"},
+                "reranker": {"enabled": not self.install},
+            },
             "publicEntry": {"enabled": not self.install},
             "inputs": {"entryMode": "switch"},
             "operator": {"email": SECRET},
@@ -162,6 +166,9 @@ class Site:
             "OTHER": SECRET,
             "SEARCH_API_RERANK_ENABLED": str(int(not self.install)),
         }
+        if self.literal:
+            env["SEARCH_API_LITERAL_SEARCH"] = "1"
+            env["SEARCH_API_RERANK_ENABLED"] = "0"
         pod = {
             "metadata": {
                 "labels": {
@@ -249,6 +256,36 @@ def test_install_without_unit(site, capsys):
     assert result["summaries"] is False
     assert result["timer"] == "off" and result["next_refresh"] is None
     assert "settings enable the refresh" in result["hint"]
+
+
+def test_literal_search_has_no_summary_even_with_reranker_defaults(
+    site, capsys, monkeypatch
+):
+    site.install = False
+    original = site.helm
+
+    def values(words):
+        result = original(words)
+        if "values" in words:
+            del result["models"]["answer"]
+        return result
+
+    monkeypatch.setattr(site, "helm", values)
+    site.literal = True
+    site.health = {
+        "web-nginx": True,
+        "opensearch-search": True,
+        "filtered-embedding": True,
+        "reranker": True,
+    }
+    data = report(capsys)
+    assert data["summaries"] is False
+    assert data["health"]["literal_search"] is True
+    assert data["health"]["reranker"] is False
+    assert cli.main(["site"]) == 0
+    out = capsys.readouterr().out
+    assert "Search: words, meaning (literal search)" in out
+    assert "Summary: off (models.answer: null)" in out
 
 
 def test_releases_from_service(site, capsys):

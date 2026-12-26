@@ -113,6 +113,37 @@ def test_step_for_the_wrong_list_fails_at_start():
         prepare(plan, MessagePiece)
 
 
+def test_literal_search_has_no_summary_or_overflow_to_the_judge():
+    from depositarai.api.shared.admission import Busy, FairQueue
+
+    settings = replace(SETTINGS, literal_search=True, rerank_enabled=False)
+    backend = ConversationFixture()
+    slots = FairQueue(waiting=0)
+    engine = ConversationEngine(settings, backend, slots=slots)
+    assert list(engine.extensions.steps) == [
+        "dispatch",
+        "topic",
+        "edit",
+        "search",
+    ]
+    assert not engine.extensions.summary
+
+    async def ask():
+        async with slots.claim("holder"):
+            with pytest.raises(Busy):
+                await engine.turn(TurnRequest(query="water"), "test", "guest")
+        overview = OverviewEngine(settings, backend)
+        request = OverviewRequest(
+            query="water",
+            dataset_ids=[IDS[0]],
+            catalog_manifest_sha256="b" * 64,
+        )
+        assert (await overview.overview(request, "test")).status == "none"
+
+    asyncio.run(ask())
+    assert not backend.calls and not backend.opinion_calls
+
+
 def test_without_count_the_original_planner_browses_by_format(monkeypatch):
     from .test_catalog_counts import in_memory
 
@@ -899,7 +930,7 @@ def test_summary_errors_name_the_row_and_repair(
     file = tmp_path / "extensions.json"
     file.write_text("{}")
     monkeypatch.setenv(VARIABLE, str(file))
-    plan = yaml.safe_load(DEFAULT.read_bytes())
+    plan = {"summary": yaml.safe_load(DEFAULT.read_bytes())["summary"]}
     row = plan["summary"][index]
     row.update(change)
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan))
@@ -930,7 +961,7 @@ def test_the_api_uses_the_sites_writer_and_translator(tmp_path, monkeypatch):
     file.write_text("{}")
     monkeypatch.setenv(VARIABLE, str(file))
     shutil.copy(SITE_FLOW / "site_summary.py", tmp_path)
-    plan = yaml.safe_load(DEFAULT.read_bytes())
+    plan = {"summary": yaml.safe_load(DEFAULT.read_bytes())["summary"]}
     plan["summary"][1:2] = [
         {
             "id": "write",

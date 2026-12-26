@@ -555,6 +555,10 @@ const zhTW = (site: string, siteTitle: string) => ({
     "這則訊息沒有改變搜尋。如果要回到先前的結果，請按該次結果旁的「回到這次搜尋」。",
   previousResults: (label: string) => `查看這次的結果（${label}）`,
   fillExample: (label: string) => `${label}：填入搜尋範例`,
+  literal: {
+    label: "搜尋資料集的標題和說明",
+    examples: [{ label: "水質", query: "水質" }],
+  },
   searchExamples: [
     {
       label: "北部土壤溫度（CSV）",

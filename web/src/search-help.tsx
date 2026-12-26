@@ -143,17 +143,21 @@ export function SearchHelp({
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const m = useMessages();
+  const features = featuresOf(access?.trace_policy);
   return (
     <TabbedPage
       title={m.help}
       hasSearch={hasSearch}
       returnToSearch={returnToSearch}
       groups={helpFor(
-        featuresOf(access?.trace_policy),
+        features,
         m.helpPage({
+          literal: features.literal_search,
           clock: clock && m.calendarDate(clock),
           allowance: allowance(access),
-          example: m.searchExamples[1]?.query ?? m.searchExamples[0]?.query,
+          example: features.literal_search
+            ? m.literal.examples[0].query
+            : (m.searchExamples[1]?.query ?? m.searchExamples[0]?.query),
           usesTaiwan: usesTaiwan(),
         }),
       )}

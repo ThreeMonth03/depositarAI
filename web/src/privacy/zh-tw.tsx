@@ -56,22 +56,27 @@ const records = (facts: Facts) => ({
   content: (
     <>
       {account(facts)}
-      {maskedInShort(facts.keepsOriginals)}
+      {!facts.features.literal_search && maskedInShort(facts.keepsOriginals)}
       <p>
-        搜尋進行時，伺服器會另外暫存提問的原文，
+        搜尋進行時，伺服器會另外暫存
+        {facts.features.literal_search ? "搜尋" : "提問"}的原文，
         <Limit name="searchMinutes" />
         後到期。
       </p>
       {ofAgents.answers(facts)}
-      <p data-promise="distress-left-out">
-        網站判斷你提到想傷害自己時，不會留下這次提問的搜尋紀錄。判斷可能有誤。無法判斷時，仍會留下紀錄，但不包含提問的內容。
-      </p>
+      {facts.features.literal_search ? (
+        <p>搜尋紀錄不會保存你輸入的搜尋詞，但可能包含你設定的條件。</p>
+      ) : (
+        <p data-promise="distress-left-out">
+          網站判斷你提到想傷害自己時，不會留下這次提問的搜尋紀錄。判斷可能有誤。無法判斷時，仍會留下紀錄，但不包含提問的內容。
+        </p>
+      )}
     </>
   ),
 });
 
 function account({ keepsAddresses, features }: Facts) {
-  const recorded = `我們會記錄你的提問、調整的條件、${features.ai_summary ? "AI 摘要的處理情形、" : ""}點選的資料集和回饋，用來改善搜尋品質。`;
+  const recorded = `我們會記錄你的${features.literal_search ? "搜尋" : "提問"}、調整的條件、${features.ai_summary ? "AI 摘要的處理情形、" : ""}點選的資料集和回饋，用來改善搜尋品質。`;
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -472,14 +477,16 @@ const searchEvents = ({ keepsOriginals, days, features }: Facts) => ({
         {features.ai_summary && "，以及頁面要求產生 AI 摘要"}
         時，網站會各新增一筆紀錄，用來分析搜尋品質。
       </p>
-      {masked(keepsOriginals)}
+      {!features.literal_search && masked(keepsOriginals)}
       <Details label="記錄的欄位和存放方式">
         <Table
           head={["時機", "記錄的欄位"]}
           rows={[
             [
-              "提問或調整條件",
-              "時間；輸入的是文字還是條件；遮蔽後的提問和套用的條件；提問是否在服務範圍內，以及你是否選擇仍要搜尋；網站的處理方式和原因；列出的資料集、順序和相關結果的筆數；各步驟和整次處理的時間；呼叫各模型的次數、等待時間，以及再次請模型規劃搜尋的原因；結果狀態、原因和 HTTP 狀態碼；請求、搜尋和回合的編號",
+              features.literal_search ? "搜尋或調整條件" : "提問或調整條件",
+              features.literal_search
+                ? "時間、條件、結果、處理時間、狀態和編號"
+                : "時間；輸入的是文字還是條件；遮蔽後的提問和套用的條件；提問是否在服務範圍內，以及你是否選擇仍要搜尋；網站的處理方式和原因；列出的資料集、順序和相關結果的筆數；各步驟和整次處理的時間；呼叫各模型的次數、等待時間，以及再次請模型規劃搜尋的原因；結果狀態、原因和 HTTP 狀態碼；請求、搜尋和回合的編號",
             ],
             ...ifSummarized({ features }, [
               "頁面要求產生 AI 摘要",
@@ -531,10 +538,14 @@ const activeSearch = ({ features }: Facts) => ({
   content: (
     <>
       <p>
-        為了讓你繼續提問，並在連線中斷後取回結果，伺服器會暫存目前的條件、結果和最近一次的回覆，以及最近一次搜尋的提問原文。詢問個別資料集時，也可能包括該次提問。
+        為了讓你{!features.literal_search && "繼續提問，並"}
+        在連線中斷後取回結果，伺服器會暫存目前的條件、結果和最近一次的回覆，以及最近一次搜尋的
+        {!features.literal_search && "提問"}原文。
+        {!features.literal_search && "詢問個別資料集時，也可能包括該次提問。"}
       </p>
       <p>
-        為了讓你回到先前的結果，伺服器也會暫存最近幾次搜尋的主題、條件和譯文，最多五次。按「新搜尋」
+        為了讓你回到先前的結果，伺服器也會暫存最近幾次搜尋的主題、條件
+        {!features.literal_search && "和譯文"}，最多五次。按「新搜尋」
         {features.sharing && "或刪除自願提供的紀錄"}時，這些內容會一併清除。
       </p>
       <p data-promise="search-expires">
@@ -552,7 +563,8 @@ const activeSearch = ({ features }: Facts) => ({
           {features.sharing
             ? "如果你自願提供搜尋紀錄，網站會將這次搜尋暫存在記憶體中，直到搜尋到期或網站重新啟動。其他搜尋則暫存在不對外開放的 Redis 資料庫中。"
             : "你的搜尋暫存在不對外開放的 Redis 資料庫中。"}
-          負責搜尋的程式也會在記憶體中暫存譯文和評分，直到你的搜尋到期。
+          {!features.literal_search &&
+            "負責搜尋的程式也會在記憶體中暫存譯文和評分，直到你的搜尋到期。"}
         </p>
         <p>
           Redis
@@ -800,9 +812,12 @@ const metrics = ({ days, features }: Facts) => ({
       </p>
       <Details label="統計項目和保存期限">
         <p>
-          統計項目還有結果狀態、各類拒絕、請你補充說明的次數、沒有結果或只有較不相關結果的比例、後續提問、套用的地理條件，以及未能寫入的紀錄。
+          統計項目還有結果狀態、
+          {!features.literal_search &&
+            "各類拒絕、請你補充說明的次數、後續提問、"}
+          沒有結果或只有較不相關結果的比例、套用的地理條件，以及未能寫入的紀錄。
           {features.ai_summary && "AI 摘要的次數會依結果統計。"}
-          再次詢問語言模型的次數會依原因統計。
+          {!features.literal_search && "再次詢問語言模型的次數會依原因統計。"}
           {features.public_entry &&
             "人機驗證、入口拒絕、暫時封鎖、錯誤和異常流量，也各有請求和事件的總數。"}
         </p>
