@@ -2,14 +2,17 @@
 
 import json
 import re
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from itertools import islice, pairwise
 from os.path import commonprefix
 from typing import Any, Literal
 
-from depositarai.api.conversation.cues import announces_search, stated_rank
+from depositarai.api.conversation.cues import (
+    announces_search,
+    literal_text,
+    stated_rank,
+)
 from depositarai.api.conversation.notices import area_label, period_label
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import (
@@ -550,8 +553,7 @@ def _matches(value: Any, schema: Mapping[str, Any]):
 
 def _words(*texts: str):
     """Split text into words; each Han character counts as one word."""
-    text = unicodedata.normalize("NFKC", " ".join(texts)).casefold()
-    return _WORD.findall(text.replace("臺", "台"))
+    return _WORD.findall(literal_text(" ".join(texts)))
 
 
 def _taken_from(

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from heapq import nlargest
 from typing import Any
 
-from depositarai.api.conversation import catalog_answers
+from depositarai.api.conversation import catalog_answers, cues
 from depositarai.api.conversation.catalog_answers import Resource
 from depositarai.api.conversation.dates.calendar_eras import (
     series_title_period,
@@ -442,8 +442,15 @@ _PUBLISHER = next(choice for choice in CHOICES if choice.name == "publisher")
 _LIMIT = 10
 
 
-def literal_text(text: str):
-    return unicodedata.normalize("NFKC", text).casefold()
+def _topic_pattern(text: str):
+    """Keep Han substrings but match whole Latin words at either edge."""
+    topic = cues.literal_text(text)
+    pattern = re.escape(topic)
+    if re.match("[a-z0-9]", topic):
+        pattern = r"(?<![a-z0-9_])" + pattern
+    if re.search("[a-z0-9]$", topic):
+        pattern += r"(?![a-z0-9_])"
+    return re.compile(pattern)
 
 
 def _publishers(rows: list[Mapping[str, Any]], lang: int):
@@ -508,12 +515,13 @@ def count_catalog(
     if selection is None or selection[1].missing:
         raise EligibilityError("count conditions unavailable")
     bundle, _, excluded, candidates = selection
-    topic = literal_text(state.topic)
+    topic = _topic_pattern(state.topic) if state.topic else None
     rows = []
     unknown = 0
     for match, doc in candidates:
         if topic and not any(
-            topic in literal_text(doc[key]) for key in ("title", "notes")
+            topic.search(cues.literal_text(doc[key]))
+            for key in ("title", "notes")
         ):
             continue
         if match:

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -22,7 +23,7 @@ from depositarai.http_server.request_audit import log_diagnostic
 
 from . import catalog_answers, cues
 from .context import TurnContext
-from .execute.periods import count_catalog, literal_text
+from .execute.periods import count_catalog
 from .execute.shown_record import (
     ANSWER_TIMEOUT_S,
     answer_record_question,
@@ -339,11 +340,10 @@ def _count_topic(topic: str, kind: str):
         label = next(
             choice.label for choice in CHOICES if choice.name == "publisher"
         )
-        if literal_text(topic) in map(literal_text, label):
+        if cues.literal_text(topic) in map(cues.literal_text, label):
             return ""
-    if topic.endswith("資料") and topic != "資料":
-        return topic.removesuffix("資料").rstrip()
-    return topic
+    subject = re.sub(r"(?:資料集?|\s+data(?:sets?)?)$", "", topic, flags=re.I)
+    return subject.rstrip() or topic
 
 
 def independent_search(state: SearchState, previous: Sequence[object]):
@@ -360,7 +360,7 @@ def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
     topic = reply.topic or ""
     if topic and (
         not catalog_label(topic)
-        or literal_text(topic) not in literal_text(request.query)
+        or cues.literal_text(topic) not in cues.literal_text(request.query)
     ):
         return None
     topic = _count_topic(topic, reply.kind)
@@ -372,10 +372,9 @@ def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
     )
     if applied.needs_topic or "notice" in applied.placed.values():
         return None
-    if (
-        set(reply.roles.values()) - {"include", "only"}
-        or len({m.field for m in mentions}) != len(mentions)
-    ):
+    if set(reply.roles.values()) - {"include", "only"} or len(
+        {m.field for m in mentions}
+    ) != len(mentions):
         return replace(reply, kind="new_search", topic=topic or None)
     if applied.state.topic != topic or applied.state.unapplied_time:
         return None

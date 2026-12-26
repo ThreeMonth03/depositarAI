@@ -152,6 +152,25 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIn("整份資料集目錄", reply.message)
         self.assertIn("最多的是 A", reply.message)
 
+    def test_count_matches_whole_latin_words_and_both_scripts(self):
+        for doc in self.bundle.documents:
+            doc.update(title="Housing prices", notes="Business register")
+        self.bundle.documents[0]["title"] = "Rice, bus, 臺灣鐵路、水質"
+        for topic in (
+            "rice",
+            "bus",
+            "台灣鐵路",
+            "水質資料集",
+            "rice data",
+            "bus dataset",
+            "rice datasets",
+        ):
+            with self.subTest(topic=topic):
+                reply = self.ask(
+                    f"How many {topic}?", topic=topic, locale="en"
+                )
+                self.assertIn("Confirmed datasets: 1.", reply.message)
+
     def test_count_uses_the_subject_without_the_dataset_noun(self):
         for doc in self.bundle.documents:
             doc.update(title="河川水質", notes="")
