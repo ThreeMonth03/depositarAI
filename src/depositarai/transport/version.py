@@ -81,15 +81,16 @@ CHANGES = (
     "The serving API can explain a dataset in a fresh search.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
-# Keep the three older readers through 2027-03-31 for upgrades and rollback.
-# The first reader of 35 accepts the common fields of both versions of 35.
-LIVE_CONTRACT = 32  # 11085166, publisher header only
-FIRST_CARD_READER = 35  # 75dbfd16
-PLACE_CHOICES_VERSION = 36  # 1dbb3a89
+# Remove after 2027-03-31: a site can go back to these versions, or update
+# from them. Two different contracts had the number 35. What we send to it
+# suits both.
+OLDEST_VERSION = 32
+CITATION_VERSION = 35
+PLACE_CHOICES_VERSION = 36
 TURN_LOCALE_VERSION = 37
 SUPPORTED_CONTRACTS = (
-    LIVE_CONTRACT,
-    FIRST_CARD_READER,
+    OLDEST_VERSION,
+    CITATION_VERSION,
     PLACE_CHOICES_VERSION,
     CONVERSATION_CONTRACT_VERSION,
 )

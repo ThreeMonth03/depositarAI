@@ -58,7 +58,7 @@ from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
-    LIVE_CONTRACT,
+    OLDEST_VERSION,
     PLACE_CHOICES_VERSION,
     TURN_LOCALE_VERSION,
 )
@@ -211,13 +211,13 @@ def retry_hint(value: str | None):
 
 def _downgrade_edit(payload: dict[str, Any], version: int, group: str):
     edit = payload.get("edit") or {}
-    if version <= LIVE_CONTRACT:
+    if version <= OLDEST_VERSION:
         payload.pop("earlier_topics", None)
         if group.startswith("file_access_"):
             raise UpstreamError(422)
     # Repeat on the resolved state to keep the saved translations and
     # avoid reinterpreting a saved search as a new question.
-    if edit.get("op") == "restore" and version <= LIVE_CONTRACT:
+    if edit.get("op") == "restore" and version <= OLDEST_VERSION:
         payload["state"] = edit["state"]
         payload["edit"] = {"op": "repeat"}
     elif group == "place_choice":
@@ -235,7 +235,7 @@ def _downgrade_edit(payload: dict[str, Any], version: int, group: str):
 
 def _older_state(state: Mapping[str, Any], version: int):
     # Dropping an active filter would silently broaden the search.
-    if version <= LIVE_CONTRACT and state.get("file_access"):
+    if version <= OLDEST_VERSION and state.get("file_access"):
         raise UpstreamError(422)
     return {
         key: value for key, value in state.items() if key != "place_choices"
@@ -362,7 +362,7 @@ class Upstream:
             return payload
         version = (await self._version()).get("conversation_contract_version")
         if type(version) is not int:
-            version = LIVE_CONTRACT
+            version = OLDEST_VERSION
         if version >= TURN_LOCALE_VERSION:
             return payload
         old = dict(payload)

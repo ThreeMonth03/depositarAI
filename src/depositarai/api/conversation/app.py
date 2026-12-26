@@ -81,8 +81,8 @@ from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
 from depositarai.transport.version import (
-    FIRST_CARD_READER,
-    LIVE_CONTRACT,
+    CITATION_VERSION,
+    OLDEST_VERSION,
     PLACE_CHOICES_VERSION,
     TURN_LOCALE_VERSION,
 )
@@ -145,8 +145,8 @@ def _downgrade_turn(data: dict[str, Any], version: int):
     if version < PLACE_CHOICES_VERSION:
         _downgrade_search(search, version)
         _downgrade_places(data)
-    if version <= LIVE_CONTRACT:
-        _downgrade_live_turn(data, search)
+    if version <= OLDEST_VERSION:
+        _downgrade_oldest_turn(data, search)
 
 
 def _downgrade_places(data: dict[str, Any]):
@@ -164,7 +164,7 @@ def _downgrade_places(data: dict[str, Any]):
             notice["params"].pop("codes", None)
 
 
-def _downgrade_live_turn(data: dict[str, Any], search: dict[str, Any]):
+def _downgrade_oldest_turn(data: dict[str, Any], search: dict[str, Any]):
     if "log_without_question" in data:
         data["private"] = data.pop("log_without_question")
     if data["reason"] == "earlier_search":
@@ -193,11 +193,11 @@ def _downgrade_search(search: dict[str, Any], version: int):
         for resource in card["resource_context"]:
             resource.pop("csv_layout", None)
             resource.pop("one_row", None)
-        if version <= LIVE_CONTRACT:
-            _downgrade_live_card(card, presentation)
+        if version <= OLDEST_VERSION:
+            _downgrade_oldest_card(card, presentation)
 
 
-def _downgrade_live_card(card: dict[str, Any], presentation: dict[str, Any]):
+def _downgrade_oldest_card(card: dict[str, Any], presentation: dict[str, Any]):
     for field in ("file_access", "time_relation", "coverage_source", "notes"):
         card.pop(field, None)
     presentation.pop("process_step", None)
@@ -603,8 +603,8 @@ class Turn(PrivateView):
 def _reader_version(headers: Mapping[str, str]):
     version = headers.get(TURN_CONTRACT_HEADER)
     if version is None and headers.get(OVERVIEW_PUBLISHER_HEADER) == "1":
-        # The live website sends only the publisher header.
-        return LIVE_CONTRACT
+        # The oldest website sends only the publisher header.
+        return OLDEST_VERSION
     if (
         version
         and version.isascii()
@@ -612,7 +612,7 @@ def _reader_version(headers: Mapping[str, str]):
         and len(version) <= 3
     ):
         return int(version)
-    return FIRST_CARD_READER
+    return CITATION_VERSION
 
 
 def _turn_response_data(

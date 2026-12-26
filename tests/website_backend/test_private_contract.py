@@ -28,7 +28,7 @@ from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.http_server.views import JSONRenderer
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION,
-    LIVE_CONTRACT,
+    OLDEST_VERSION,
     SUPPORTED_CONTRACTS,
     TURN_LOCALE_VERSION,
 )
@@ -279,7 +279,7 @@ def test_replies_reach_the_frozen_reader(version):
     for reply in _replies():
         data = json.loads(JSONRenderer().render(_respond(reply, headers).data))
         _validate(version, type(reply).__name__, data)
-        if version == LIVE_CONTRACT:
+        if version == OLDEST_VERSION:
             # The released website has no contract header.
             live = _respond(reply, {OVERVIEW_PUBLISHER_HEADER: "1"})
             assert json.loads(JSONRenderer().render(live.data)) == data
@@ -395,7 +395,7 @@ def test_requests_reach_the_frozen_reader(version):
             if version == CONVERSATION_CONTRACT_VERSION:
                 assert data == original
             if (
-                version == LIVE_CONTRACT
+                version == OLDEST_VERSION
                 and original.get("edit", {}).get("op") == "restore"
             ):
                 assert data["state"]["topic"] == "Rain"
@@ -404,7 +404,7 @@ def test_requests_reach_the_frozen_reader(version):
 
 def test_an_old_api_cannot_silently_drop_a_file_access_filter():
     upstream = Upstream(SETTINGS)
-    info = {"conversation_contract_version": LIVE_CONTRACT}
+    info = {"conversation_contract_version": OLDEST_VERSION}
     with patch.object(upstream, "_version", AsyncMock(return_value=info)):
         for payload in (
             {
