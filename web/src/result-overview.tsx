@@ -9,18 +9,6 @@ import { overviewAnchor } from "./search/turn-views";
 import { AnswerFeedback } from "./search-feedback";
 import { useRetryCountdown } from "./search-progress";
 
-/** Open what hides a card, so that the browser can scroll to it. */
-function unfold(id: string) {
-  let parent = document.getElementById(id)?.parentElement;
-  for (; parent; parent = parent.parentElement) {
-    if (parent instanceof HTMLDetailsElement) parent.open = true;
-    else if (parent.hidden)
-      document
-        .querySelector<HTMLElement>(`[aria-controls="${parent.id}"]`)
-        ?.click();
-  }
-}
-
 function statusText(overview: OverviewView, m: ReturnType<typeof useMessages>) {
   if (overview.state === "loading" && overview.manual)
     return overview.manual === "retry" ? m.overviewRetrying : m.overviewLoading;
@@ -110,6 +98,7 @@ export function OverviewPanel({
   cards,
   anchor,
   onRetry,
+  onRevealCard,
   announce,
   showNote,
 }: {
@@ -117,6 +106,7 @@ export function OverviewPanel({
   cards: Card[];
   anchor: string;
   onRetry?: () => void;
+  onRevealCard: (id: string) => void;
   announce: boolean;
   showNote: boolean;
 }) {
@@ -196,8 +186,8 @@ export function OverviewPanel({
                               rank,
                               cards[rank - 1]?.title ?? "",
                             )}
-                            onClick={() => {
-                              unfold(cardAnchor(anchor, rank));
+                            onClick={({ currentTarget }) => {
+                              onRevealCard(currentTarget.hash.slice(1));
                             }}
                           >
                             {rank}

@@ -417,6 +417,7 @@ function ResultHeader({
   anchor,
   overview,
   onRetryOverview,
+  onRevealCard,
   view,
   primary,
   countLabel,
@@ -430,6 +431,7 @@ function ResultHeader({
   anchor?: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
+  onRevealCard: (id: string) => void;
   view: ResultView;
   primary: number;
   countLabel: string;
@@ -447,6 +449,7 @@ function ResultHeader({
           overview={overview}
           cards={cards}
           anchor={anchor}
+          onRevealCard={onRevealCard}
           onRetry={view.canRetry ? onRetryOverview : undefined}
           announce={view.announce}
           showNote={view.showNote}
@@ -668,6 +671,20 @@ export function Results({
   const panel = useRef<HTMLDivElement>(null);
   const { cards } = result.search;
   const { label: countLabel, primary } = sections;
+
+  // Reveal the group before native fragment navigation so Back still works.
+  function revealCard(id: string) {
+    const card = document.getElementById(id);
+    if (!card || !panel.current?.contains(card)) return;
+    const group = card.closest<HTMLDetailsElement>(".result-card details");
+    if (group) group.open = true;
+    if (!moreOpen && card.closest(".more-results")) {
+      flushSync(() => {
+        setMoreOpen(true);
+      });
+    }
+  }
+
   function jumpToFirstCard() {
     // Commit the closed editor before scrolling to the card. If every
     // result is folded, reveal the first section in the same update.
@@ -703,6 +720,7 @@ export function Results({
           anchor={anchor}
           overview={overview}
           onRetryOverview={onRetryOverview}
+          onRevealCard={revealCard}
           view={view}
           primary={primary.length}
           countLabel={countLabel}
