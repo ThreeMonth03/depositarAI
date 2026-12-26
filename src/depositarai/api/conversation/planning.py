@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
@@ -184,7 +185,11 @@ class PlanSearch(MessagePiece[Judged, TurnRequest]):
                 reason="file_contents_unavailable",
                 followup_notice=MESSAGES["file_contents_unavailable"],
             )
-        if value.allowed_kinds == KINDS and turn.extensions:
+        if (
+            value.allowed_kinds == KINDS
+            and turn.extensions
+            and independent_search(state, request.previous_dataset_ids)
+        ):
             steps = turn.extensions.steps
             target = steps[turn.step].targets["planned"]
             if isinstance(steps[target].piece, CountCatalog):
@@ -341,12 +346,15 @@ def _count_topic(topic: str, kind: str):
     return topic
 
 
+def independent_search(state: SearchState, previous: Sequence[object]):
+    """A catalog question can only start a search of its own."""
+    return state == SearchState() and not previous
+
+
 def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
     """Require an independent question with every filter accounted for."""
-    if (
-        read.state != SearchState()
-        or request.previous_dataset_ids
-        or reply.record
+    if reply.record or not independent_search(
+        read.state, request.previous_dataset_ids
     ):
         return None
     topic = reply.topic or ""

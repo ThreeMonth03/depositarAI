@@ -176,11 +176,11 @@ class CatalogQuestions(unittest.TestCase):
         )
         self.assertIn("Missing publisher: 5", reply.message)
 
-    def test_invented_topic_and_ambiguous_scope_do_not_count(self):
+    def test_count_menu_is_only_for_an_independent_question(self):
         key = self.bundle.documents[0]["dataset_id"]
+        self.backend.plan = {"kind": "new_search", "topic": "water"}
         for fields in (
-            {"topic": "water quality"},
-            {"query": "How many datasets have CSV or PDF?"},
+            {},
             {"state": SearchState(topic="water")},
             {"state": SearchState(browse=True)},
             {"state": SearchState(formats={"include": ["CSV"]})},
@@ -188,12 +188,25 @@ class CatalogQuestions(unittest.TestCase):
             {"map_area": "county:67000"},
         ):
             with self.subTest(fields=fields):
-                query = fields.pop("query", "How many datasets mention water?")
-                reply = self.ask(query, **fields)
-                self.assertEqual("clarification_required", reply.status)
-                self.assertEqual(
-                    fields.get("state", SearchState()), reply.state
-                )
+                self.backend.calls.clear()
+                self.run_turn(query="Find water", **fields)
+                payload = self.backend.calls[1][1]
+                self.assertEqual(payload["counts"], not fields)
+                schema = payload["reply_schema"]
+                first = schema.get("anyOf", [schema])[0]
+                kinds = first["properties"]["kind"]["enum"]
+                self.assertEqual("count" in kinds, not fields)
+
+    def test_invented_topic_does_not_count(self):
+        reply = self.ask(
+            "How many datasets mention water?", topic="water quality"
+        )
+        self.assertEqual("clarification_required", reply.status)
+        self.assertEqual(SearchState(), reply.state)
+
+    def test_ambiguous_scope_does_not_count(self):
+        reply = self.ask("How many datasets have CSV or PDF?")
+        self.assertEqual("clarification_required", reply.status)
 
     def test_unsettled_format_does_not_become_a_catalog_total(self):
         self.backend.plan = {"kind": "count", "roles": {"CSV": "unsure"}}
