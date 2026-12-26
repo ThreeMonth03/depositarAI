@@ -199,8 +199,12 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(query=query):
                     self.backend.calls.clear()
                     request = self.request(query)
-                    reply = await engine.turn(request, "test", "guest")
-                    self.assert_plain(reply, request)
+                    if query == "台南 CSV":
+                        with self.assertRaises(Busy):
+                            await engine.turn(request, "test", "guest")
+                    else:
+                        reply = await engine.turn(request, "test", "guest")
+                        self.assert_plain(reply, request)
 
     async def test_crowded_refusal_never_retrieves_or_logs_the_question(self):
         for judgment, reason in (

@@ -195,6 +195,8 @@ class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
             return rejected(turn, opinion)
         verdict = scope.Verdict(decision=scope.DECISIONS[opinion])
         decision = scope.corrected(turn.request, verdict).decision
+        if decision == "out_of_scope" and read.edits_only:
+            raise Busy()
         turn.verdicts["scope_verdict"] = decision
         if decision != "search":
             return rejected(turn, decision)
