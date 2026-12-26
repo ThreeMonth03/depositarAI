@@ -169,6 +169,8 @@ Without a setting, both stay as they are.
 {{- if ne $device "cpu" -}}
 {{- $_ := set $contract "cards" $device -}}
 {{- $_ := unset $contract.env "CUDA_VISIBLE_DEVICES" -}}
+{{- else if has $role (list "answer" "scope") -}}
+{{- $_ := set $api.env (printf "SEARCH_API_%s_CPU" (upper $role)) "1" -}}
 {{- end -}}
 {{- end -}}
 {{- /* models.scope.use: answer → SEARCH_API_SCOPE_USE → checked_by_answer_model → _ask_answer_model */ -}}

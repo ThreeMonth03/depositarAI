@@ -187,6 +187,9 @@ class PlaceTests(ModelsCase):
                 "placement.dataNodeLabel=fixture",
             )
             deployments = objects(text, "Deployment")
+            api = environment(containers(text)["conversation-api"])
+            self.assertEqual(api["SEARCH_API_ANSWER_CPU"], "1")
+            self.assertEqual(api["SEARCH_API_SCOPE_CPU"], "1")
             for name in ("answer-model", "scope-model"):
                 spec = deployments[name]["spec"]
                 pod = spec["template"]["spec"]

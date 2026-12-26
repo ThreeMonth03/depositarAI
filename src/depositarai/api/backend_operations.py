@@ -16,7 +16,11 @@ from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
+    SCOPE_MODEL,
+    SCOPE_MODEL_DIGEST,
+    SCOPE_NUM_CTX,
 )
+from depositarai.ollama import OPTIONS, resident_model
 from depositarai.reranker.contract import (
     DEADLINE_HEADER,
     MAX_BATCH_METRICS,
@@ -185,6 +189,43 @@ def _valid_batch_metrics(row: object):
         and len(row) == 2
         and all(type(value) is int and 0 <= value < 2**63 for value in row)
     )
+
+
+def _on_gpu(role: str, name: str, digest: str, context: int):
+    url = service_address(role + "-model", 11434) + "/api/ps"
+    reply = UrllibTransport().send(
+        HTTPRequest("GET", url, ()), timeout=2, max_bytes=128 * 1024
+    )
+    if reply.status != 200 or reply.url != url or not reply.length_matches():
+        return False
+    row = resident_model(strict_json(reply.body), name, digest)
+    return (
+        row is not None
+        and row["context_length"] == context
+        and row["size_vram"] == row["size"]
+    )
+
+
+def model_residency():
+    """Read only the Ollama servers that the chart puts on a card."""
+    models = {
+        "answer": (PLANNER_MODEL, PLANNER_MODEL_DIGEST, OPTIONS["num_ctx"])
+    }
+    if not checked_by_answer_model():
+        models["scope"] = (SCOPE_MODEL, SCOPE_MODEL_DIGEST, SCOPE_NUM_CTX)
+    samples = []
+    for role, expected in models.items():
+        prefix = f"SEARCH_API_{role.upper()}_"
+        if os.getenv(prefix + "ADDRESS") or os.getenv(prefix + "CPU"):
+            continue
+        try:
+            loaded = _on_gpu(role, *expected)
+        except (OSError, ValueError, RecursionError):
+            loaded = False
+        samples.append(
+            f'depositar_model_off_gpu{{role="{role}"}} {int(not loaded)}\n'
+        )
+    return "".join(samples)
 
 
 def _check_model(role: str, name: str, digest: str):

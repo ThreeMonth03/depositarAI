@@ -678,6 +678,55 @@ class ChartTests(unittest.TestCase):
             "eligibility-alert.yaml",
             {item.get("subPath") for item in grafana["volumeMounts"]},
         )
+        name = "model-alerts.yaml"
+        self.assertIn(
+            name, [m.get("subPath") for m in grafana["volumeMounts"]]
+        )
+        group = yaml.safe_load(data[name])["groups"][0]
+        rules = {r["uid"]: r for r in group["rules"]}
+        self.assertEqual(rules["depositar-model-off-gpu"]["noDataState"], "OK")
+
+    @unittest.skipUnless(shutil.which("promtool"), "local promtool required")
+    def test_model_alarms(self):
+        result = render("--set", "scrapeWithdrawals=true")
+        data = chart_files(list(yaml.safe_load_all(result.stdout)))
+        group = yaml.safe_load(data["model-alerts.yaml"])["groups"][0]
+        series = {
+            "age_seconds": "0 20 21 0x23",
+            "limit_seconds": "0 5 5 0x23",
+            "unconfirmed_total": "0 0 0 1 2 2x20",
+            "off_gpu": "0 1 0 1 1 0x20",
+        }
+        checks = []
+        labels = '{role="answer"}'
+        for rule in group["rules"]:
+            firing = {
+                "depositar-model-stalled": [2, *range(4, 22)],
+                "depositar-model-off-gpu": [4],
+            }[rule["uid"]]
+            checks.extend(
+                {
+                    "expr": rule["data"][0]["model"]["expr"],
+                    "eval_time": f"{15 * i}s",
+                    "exp_samples": [
+                        {"labels": labels, "value": int(i in firing)}
+                    ],
+                }
+                for i in range(25)
+            )
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        path = Path(folder) / "rules.yaml"
+        fixture = {
+            "interval": "15s",
+            "input_series": [
+                {"series": f"depositar_model_{key}{labels}", "values": values}
+                for key, values in series.items()
+            ],
+            "promql_expr_test": checks,
+        }
+        path.write_text(yaml.safe_dump({"tests": [fixture]}))
+        test = command("promtool", "test", "rules", str(path))
+        self.assertEqual(test.returncode, 0, test.stdout + test.stderr)
 
     def test_image_filesystem_mount_and_scrape_stay_inside_metrics_pod(self):
         baseline = render()

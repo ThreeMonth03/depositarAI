@@ -2,14 +2,14 @@
 
 import logging
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from heapq import heappop, heappush
 from socket import SHUT_RDWR, SHUT_WR, socket
-from threading import Condition
+from threading import Condition, Lock
 
 from depositarai.http_server.request_audit import log_diagnostic
 from depositarai.serialization import strict_json
@@ -68,9 +68,10 @@ class Waiter:
     priority: bool
 
 
-@dataclass
+@dataclass(eq=False)
 class ModelLease:
     hold_seconds: float = 0
+    unconfirmed: bool = False
 
 
 class ModelSlot:
@@ -198,6 +199,33 @@ class ModelSlots:
         self._slots = _one_per_server(
             answer=answer, summary=answer, scope=scope, rerank=1, embedding=1
         )
+        self._lock = Lock()
+        self._running: dict[ModelLease, tuple[str, float, float]] = {}
+        self._unconfirmed: Counter[str] = Counter()
+
+    def metrics(self):
+        """Report the call nearest its deadline, or furthest past it."""
+        with self._lock:
+            now = time.monotonic()
+            active = {}
+            for role, started, expires in self._running.values():
+                if role not in active or expires < active[role][1]:
+                    active[role] = started, expires
+            samples = []
+            for role in self._slots:
+                started, expires = active.get(role, (now, now))
+                label = f'{{role="{role}"}}'
+                samples.extend(
+                    (
+                        f"depositar_model_age_seconds{label} "
+                        f"{now - started}\n",
+                        f"depositar_model_limit_seconds{label} "
+                        f"{expires - started}\n",
+                        f"depositar_model_unconfirmed_total{label} "
+                        f"{self._unconfirmed[role]}\n",
+                    )
+                )
+        return "".join(samples)
 
     def separate_scope(self):
         """A shared service would let overflow compete with the answer."""
@@ -236,6 +264,8 @@ class ModelSlots:
             with slot.claim(deadline, wait_until) as lease:
                 token = held_model.set(role)
                 started = time.monotonic()
+                with self._lock:
+                    self._running[lease] = role, started, expires
                 try:
                     if before:
                         before()
@@ -252,6 +282,10 @@ class ModelSlots:
                         after(response)
                     return response
                 finally:
+                    with self._lock:
+                        del self._running[lease]
+                        if lease.unconfirmed:
+                            self._unconfirmed[role] += 1
                     held_model.reset(token)
         finally:
             if calls is not None:
@@ -362,6 +396,7 @@ def _exchange(
         raise BackendTimeout("model exchange deadline exceeded") from None
     finally:
         if committed and not confirmed:
+            lease.unconfirmed = True
             if drain_seconds:
                 lease.hold_seconds = _unconfirmed_hold_seconds(
                     role, request.body

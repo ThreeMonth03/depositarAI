@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import (
     asynccontextmanager,
     nullcontext,
+    suppress,
 )
 from pathlib import Path
 from typing import Any, ClassVar, TypeVar
@@ -19,6 +20,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from depositarai.api.backend_operations import model_residency
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import bounded_facets
 from depositarai.api.shared.admission import (
@@ -49,7 +51,7 @@ from depositarai.api.shared.middleware import (
     internal_error,
 )
 from depositarai.api.shared.model_calls import ModelCalls
-from depositarai.api.shared.model_slots import model_caller
+from depositarai.api.shared.model_slots import ModelSlots, model_caller
 from depositarai.api.shared.readiness import BackendReadiness
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
@@ -333,7 +335,9 @@ def checked_timestamp(root: Path | None):
     return 0
 
 
-async def eligibility_metrics(request: HttpRequest, settings: Settings):
+async def eligibility_metrics(
+    request: HttpRequest, settings: Settings, slots: ModelSlots | None
+):
     if request.method != "GET":
         return HttpResponse(status=405, headers={"Allow": "GET"})
     try:
@@ -347,6 +351,14 @@ async def eligibility_metrics(request: HttpRequest, settings: Settings):
         "# TYPE depositar_eligibility_entries gauge\n"
         f"depositar_eligibility_entries {count}\n"
     )
+    if slots is not None:
+        if not settings.literal_search:
+            # A stuck status read must not hide a stuck exchange.
+            with suppress(TimeoutError):
+                metrics += await asyncio.wait_for(
+                    asyncio.to_thread(model_residency), timeout=5
+                )
+        metrics += slots.metrics()
     return HttpResponse(
         metrics.encode("ascii"),
         content_type="text/plain; version=0.0.4; charset=utf-8",
@@ -721,7 +733,14 @@ def create_app(
 
     routes = {
         path("healthz", Health.as_view()): "health",
-        path("metrics", eligibility_metrics, {"settings": settings}): "health",
+        path(
+            "metrics",
+            eligibility_metrics,
+            {
+                "settings": settings,
+                "slots": getattr(backend, "model_slots", None),
+            },
+        ): "health",
         path(
             "v1/version", Version.as_view(service_settings=settings)
         ): "health",

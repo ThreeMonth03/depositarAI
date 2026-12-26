@@ -328,6 +328,31 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 page of the service whether it works, whether your key is still valid, and whether your quota there
 is used up.
 
+### Model call overdue or completion uncertain
+
+**What it means.** A call is over 15 seconds past its limit, or the API
+couldn't confirm that two calls for the same role ended in five minutes.
+Both model alarms use the [visibility check's metrics](withdraw-a-dataset.md#prepare-the-list).
+
+**First,** look at `role` in Grafana. Compare `depositar_model_age_seconds`
+with `depositar_model_limit_seconds` and check whether
+`depositar_model_unconfirmed_total` rose. Read the server's log for that role.
+
+**If it persists,** check an outside service's status and quota. For a local
+model, [check its Pod](#search-workload-has-unready-or-missing-pods) and
+restart it only if it has stopped answering.
+
+### Model missing from GPU
+
+**What it means.** Twice in a row, Ollama couldn't confirm that the local
+answer or scope model was entirely on the card with the expected context.
+
+**First,** compare `size_vram` with `size` in `/api/ps` for that role.
+Check `context_length` too. It should be 16384 for answer and 4096 for scope.
+
+**If it persists,** [check the card and its memory](models.md#choose-the-card-or-the-cpu).
+Free space on the card or correct the placement, then check again.
+
 ## Alarms that leave you time
 
 The alarm for the certificates of k3s itself is in [Update k3s](k3s-update.md#the-alarm).

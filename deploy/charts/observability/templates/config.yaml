@@ -25,6 +25,8 @@ data:
   {{- if include "observability.scrapeWithdrawals" . }}
   eligibility-alert.yaml: |
     {{- .Files.Get "files/eligibility-alert.yaml" | nindent 4 }}
+  model-alerts.yaml: |
+    {{- .Files.Get "files/model-alerts.yaml" | nindent 4 }}
   {{- end }}
   {{- if .Values.imageFilesystem.claimName }}
   image-filesystem.py: |
