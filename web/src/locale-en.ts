@@ -109,8 +109,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   csvInstructions:
     "Save the file as data.csv to preview its first five rows as text.",
   csvRows: (count: string) => `First ${count} rows`,
-  csvHeaderChanged:
-    "This file’s column names differ from the ones in the catalog. Check the file.",
+  csvReadError: "Check the file, encoding and CSV format.",
+  csvWidthError: "Unexpected column count.",
+  csvShortError: "Expected at least two data rows.",
   copyCode: (language: string) => `Copy ${language}`,
   codeCopied: "Copied",
   copyCodeByHand: "Copying failed. Select the code and copy it yourself.",

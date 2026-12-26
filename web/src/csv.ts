@@ -52,11 +52,7 @@ const rEncoding = {
   "utf-16-be": "UTF-16BE",
 };
 
-export function importExamples(
-  layout: CsvLayout,
-  columns: string[],
-  m: Messages,
-) {
+export function importExamples(layout: CsvLayout, m: Messages) {
   const { encoding, separator, header_line, column_count } = layout;
   if (
     !layout.certain ||
@@ -68,42 +64,39 @@ export function importExamples(
   const skip = String(header_line - 1);
   const width = String(column_count);
   const sep = JSON.stringify(separator);
-  const positions = layout.positions.join(", ");
-  const names = columns.map((name) => JSON.stringify(name)).join(", ");
-  const changed = JSON.stringify(m.csvHeaderChanged);
+  const read = JSON.stringify(m.csvReadError);
+  const mismatch = JSON.stringify(m.csvWidthError);
+  const short = JSON.stringify(m.csvShortError);
   const limit = "5";
   const python = [
     "import csv",
     "from itertools import islice",
     "",
-    `with open("data.csv", encoding="${encoding}", newline="") as f:`,
-    `    for _ in range(${skip}):`,
-    "        next(f)",
-    `    reader = csv.reader(f, delimiter=${sep}, strict=True)`,
-    "    header = next(reader, [])",
-    `    if len(header) != ${width} or any(`,
-    // The catalog joins lines in a quoted field, including adjacent Han.
-    '        name not in (h, " ".join(h.splitlines()), ' +
-      '"".join(h.splitlines()))',
-    `        for h, name in zip((header[i - 1] for i in [${positions}]), ` +
-      `[${names}])):`,
-    `        raise ValueError(${changed})`,
-    `    rows = list(islice(reader, ${limit}))`,
-    `if len(rows) < 2 or any(len(row) != ${width} for row in rows):`,
-    "    raise ValueError()",
+    "try:",
+    `    with open("data.csv", encoding="${encoding}", newline="") as f:`,
+    `        for _ in range(${skip}):`,
+    "            next(f)",
+    `        reader = csv.reader(f, delimiter=${sep}, strict=True)`,
+    "        header = next(reader, [])",
+    `        rows = list(islice(reader, ${limit}))`,
+    "except (OSError, UnicodeError, csv.Error, StopIteration):",
+    `    raise ValueError(${read}) from None`,
+    `if any(len(row) != ${width} for row in [header, *rows]):`,
+    `    raise ValueError(${mismatch})`,
+    "if len(rows) < 2:",
+    `    raise ValueError(${short})`,
     `print(f"${m.csvRows("{len(rows)}")}", header, rows)`,
   ].join("\n");
   const r = [
-    'rows <- read.table("data.csv",',
+    'rows <- tryCatch(read.table("data.csv",',
     `    fileEncoding="${rEncoding[encoding]}",`,
     `    sep=${sep}, skip=${skip}, header=TRUE, quote='"', nrows=${limit},`,
     '    comment.char="", colClasses="character", na.strings=NULL,',
     "    fill=FALSE, check.names=FALSE, row.names=NULL,",
-    "    blank.lines.skip=FALSE)",
-    `if (ncol(rows) != ${width} ||` +
-      ` !identical(names(rows)[c(${positions})], c(${names})))`,
-    `    stop(${changed})`,
-    "stopifnot(nrow(rows) >= 2)",
+    "    blank.lines.skip=FALSE),",
+    `    error=function(e) stop(${read}))`,
+    `if (ncol(rows) != ${width}) stop(${mismatch})`,
+    `if (nrow(rows) < 2) stop(${short})`,
     `cat(sprintf("${m.csvRows("%d")}\\n", nrow(rows)))`,
     "print(rows)",
   ].join("\n");

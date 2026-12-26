@@ -154,7 +154,7 @@ const checked: CsvLayout = {
   positions: [1, 2, 3],
   certain: true,
 };
-const columns = ["縣市代碼", "日期", "水溫"];
+
 const english = en("", "");
 const chinese = zhTW("", "");
 
@@ -174,13 +174,12 @@ function runPython(code: string, file: string | Buffer) {
 test("local examples skip physical lines and preserve codes as text", () => {
   const examples = importExamples(
     { ...checked, encoding: "utf-8-sig", separator: "\t", header_line: 4 },
-    columns,
     english,
   );
   expect(examples?.r).toContain("skip=3");
   expect(examples?.r).toContain('colClasses="character", na.strings=NULL');
   expect(
-    importExamples({ ...checked, certain: false }, columns, english),
+    importExamples({ ...checked, certain: false }, english),
   ).toBeUndefined();
 });
 
@@ -201,8 +200,10 @@ test("Python reads the first five CSV records as text", () => {
     "['004', '113/01/06', 'a\\nb']]",
   ].join(" ");
   for (const separator of [",", ";", "\t"] as const) {
-    const file = [columns, ...data].map((row) => row.join(separator));
-    const code = importExamples({ ...checked, separator }, columns, english);
+    const file = [["縣市代碼", "日期", "水溫"], ...data].map((row) =>
+      row.join(separator),
+    );
+    const code = importExamples({ ...checked, separator }, english);
     const result = runPython(code!.python, file.join("\r\n"));
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe("First 5 rows " + expected);
@@ -221,7 +222,7 @@ test("Python counts two rows after notes and a quoted header", () => {
       separator: ";",
       header_line: line,
     };
-    const code = importExamples(settings, columns, chinese)!.python;
+    const code = importExamples(settings, chinese)!.python;
     const file = [
       "\uFEFF" + notes,
       '縣市代碼;日期;"水\n溫"',
@@ -237,31 +238,31 @@ test("Python counts two rows after notes and a quoted header", () => {
   }
 });
 
-test("Python stops when a displayed name changes after a gap", () => {
-  const settings = { ...checked, column_count: 4, positions: [1, 2, 4] };
-  const code = importExamples(settings, columns, english)!.python;
-  const file =
-    "縣市代碼,日期,未顯示,水溫\n09007,113/01/01,1,18\n001,113/01/02,2,19";
-  expect(runPython(code, file).status).toBe(0);
-  for (const header of ["水深", "水溫,另一欄", ""]) {
-    const result = runPython(code, file.replace("水溫", header));
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("The CSV header has changed.");
-    expect(result.stdout).toBe("");
-  }
-  const empty = runPython(code, "");
-  expect(empty.stderr).toContain("The CSV header has changed.");
-  expect(empty.stdout).toBe("");
+test("Python reads unchanged CSV headings cleaned by the catalog", () => {
+  const code = importExamples(checked, english)!.python;
+  const file = "縣市代碼,日期, 水溫   \n001,1,18\n002,2,19";
+  const result = runPython(code, file);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("First 2 rows");
 });
 
-test("Python treats quotes and backslashes in a header as data", () => {
-  const name = '水溫 "A" \\n';
-  const code = importExamples(checked, ["代碼", "日期", name], chinese)!;
-  const file =
-    '代碼,日期,"水溫 ""A"" \\n"\n09007,113/01/01,18\n001,113/01/02,19';
-  expect(runPython(code.python, file).status).toBe(0);
-  const changed = runPython(code.python, file.replace("水溫", "水深"));
-  expect(changed.stderr).toContain("CSV 欄名已變更");
+test("Both recipes explain invalid widths and short files", () => {
+  for (const m of [english, chinese]) {
+    const code = importExamples(checked, m)!;
+    expect(code.r).not.toContain("names(rows)");
+    for (const [file, error] of [
+      ["a,b", m.csvWidthError],
+      ["a,b,c\n1,2,3\n4,5", m.csvWidthError],
+      ["a,b,c\n1,2,3", m.csvShortError],
+      ['a,b,c\n"unfinished', m.csvReadError],
+    ]) {
+      const result = runPython(code.python, file);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(error);
+      expect(result.stdout).toBe("");
+      expect(code.r).toContain(error);
+    }
+  }
 });
 
 test("Big5 and single-column files have no confirmed import recipe", () => {
@@ -271,19 +272,13 @@ test("Big5 and single-column files have no confirmed import recipe", () => {
     Buffer.from("\n09007,113/01/01,18\n001,113/01/02,19"),
   ]);
   const single = "代碼\n09007\n001\n";
-  const code = importExamples(checked, columns, english)!.python;
+  const code = importExamples(checked, english)!.python;
   const wrongEncoding = runPython(code, big5);
-  expect(wrongEncoding.stderr).toContain("UnicodeDecodeError");
+  expect(wrongEncoding.stderr).toContain(english.csvReadError);
   expect(wrongEncoding.stdout).toBe("");
-  expect(runPython(code, single).stderr).toContain(
-    "The CSV header has changed.",
-  );
+  expect(runPython(code, single).stderr).toContain(english.csvWidthError);
   expect(
-    importExamples(
-      { ...checked, encoding: "cp950", certain: false },
-      columns,
-      english,
-    ),
+    importExamples({ ...checked, encoding: "cp950", certain: false }, english),
   ).toBeUndefined();
   expect(
     importExamples(
@@ -294,7 +289,6 @@ test("Big5 and single-column files have no confirmed import recipe", () => {
         column_count: 1,
         positions: [1],
       },
-      ["代碼"],
       english,
     ),
   ).toBeUndefined();
