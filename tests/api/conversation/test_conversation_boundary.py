@@ -816,7 +816,8 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             # It starts together with "scope".
             if operation != "conversation_second_opinion":
                 self.started.append(operation)
-            if operation == self.hold and "message" not in payload:
+            second_opinion = operation == "scope" and "message" in payload
+            if operation == self.hold and not second_opinion:
                 self.entered.set()
                 try:
                     await self.release.wait()
