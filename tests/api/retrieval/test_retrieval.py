@@ -197,6 +197,19 @@ class ConditionTieTests(unittest.TestCase):
         _, ids = _page([2.0] * 20 + [-12], states=states, place="county:63000")
         self.assertEqual(result(21, 1.0)["dataset_id"], ids[-1])
 
+    def test_map_exchange_keeps_relevant_cards_before_reserved_weak_ids(self):
+        exact = [result(i, 1.0)["dataset_id"] for i in (4, 5)]
+        page, ids = _page(
+            [2.0, 1.8, 1.6, -12, -15],
+            states=["match", "match", "unknown", "match", "match"],
+            size=4,
+            place="county:63000",
+            exact=exact,
+        )
+        self.assertEqual(2, page["relevant_count"])
+        self.assertEqual(result(3, 1.0)["dataset_id"], ids[1])
+        self.assertEqual(exact, ids[2:])
+
     def test_a_map_keeps_both_groups_when_the_page_has_room(self):
         rows = [{"dataset_id": key} for key in "abc"]
         parts = {

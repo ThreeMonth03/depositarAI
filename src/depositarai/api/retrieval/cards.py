@@ -35,7 +35,10 @@ def _keep_map_candidates(
     if other is not None and other not in selected:
         for index in reversed(range(len(selected))):
             if selected[index]["dataset_id"] not in reserved:
-                return (*selected[:index], *selected[index + 1 :], other)
+                kept = {row["dataset_id"] for row in selected}
+                kept.remove(selected[index]["dataset_id"])
+                kept.add(other["dataset_id"])
+                return [row for row in rows if row["dataset_id"] in kept]
     return selected
 
 
