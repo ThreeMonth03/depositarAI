@@ -14,6 +14,7 @@ case $command in
   'nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits')
     printf '%s\n' "${CARDS-}"; exit
     ;;
+  *) ;; # The log has the other commands.
 esac
 printf '%s\n' "$command" >> "${COMMAND_LOG:?}"
 case $command in
