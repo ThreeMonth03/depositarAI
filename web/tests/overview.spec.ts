@@ -496,6 +496,7 @@ test("a public overview that stays busy can be retried by hand", async ({
       });
     }
   }
+  await expect(retry).toBeEnabled();
   await retry.press("Enter");
   await expect(panel).toContainText(
     "Both datasets contain observations of typhoon tracks.",
