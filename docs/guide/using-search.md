@@ -155,6 +155,10 @@ To count or compare many datasets, use the whole catalog as one file. If the ope
 site offers it, you find it under **Help**. It has the descriptions and the lists of files, is
 about 17 MB, and is new every day. Its format is SQLite, a common format for databases.
 
+When you export the catalog to a spreadsheet, treat cells starting with
+`=`, `+`, `-`, `@` or a control character as text to prevent formulas from
+running.
+
 An AI tool such as Claude Code or Codex can answer questions about it, for example "Who
 publishes the most data about water quality?" Give the tool the file and
 [our instructions for it](https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md).
