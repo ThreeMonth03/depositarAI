@@ -25,7 +25,7 @@
       }
     },
     "en": "雨量, Taipei City, 2020–2022, both CSV and PDF, excluding ZIP or JSON",
-    "zh-TW": "雨量，臺北市，2020～2022 年，同時列有 CSV 和 PDF，不含 ZIP 或 JSON"
+    "zh-TW": "雨量，臺北市，2020～2022 年，同時有 CSV 和 PDF，不含 ZIP 或 JSON"
   },
   {
     "state": {
@@ -51,5 +51,41 @@
     },
     "en": "only in Northern Taiwan, through 2022, excluding PDF",
     "zh-TW": "只限北部，截至 2022 年，不含 PDF"
+  },
+  {
+    "state": {
+      "topic": "rain",
+      "extensions": {
+        "mode": "all",
+        "include": ["csv", "xls"],
+        "exclude": ["json"]
+      }
+    },
+    "en": "rain, both .csv and .xls, excluding .json",
+    "zh-TW": "rain，同時有 副檔名 .csv 和 .xls，不含副檔名 .json"
+  },
+  {
+    "state": {
+      "topic": "rain",
+      "extensions": {
+        "mode": "all",
+        "include": ["csv", "xls", "pdf"],
+        "exclude": ["json"]
+      }
+    },
+    "en": "rain, both .csv and .xls and .pdf, excluding .json",
+    "zh-TW": "rain，同時有 副檔名 .csv 和 .xls 和 .pdf，不含副檔名 .json"
+  },
+  {
+    "state": {
+      "topic": "rain",
+      "extensions": {
+        "mode": "all",
+        "include": ["csv", "xls", "pdf", "zip"],
+        "exclude": ["json"]
+      }
+    },
+    "en": "rain, both .csv and .xls and .pdf and .zip, excluding .json",
+    "zh-TW": "rain，同時有 副檔名 .csv 和 .xls 和 .pdf 和 .zip，不含副檔名 .json"
   }
 ]

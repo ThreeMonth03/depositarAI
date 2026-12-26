@@ -167,7 +167,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     through: (date: string) => `截至 ${date}`,
     date: civilDate,
     range: (start: string, end: string) => `${start}至${end}`,
-    all: (names: string) => `同時列有 ${names}`,
+    all: (names: string) => `同時有 ${names}`,
     exclude: (names: string) => `不含 ${names}`,
     extensions: (names: string) => `副檔名 ${names}`,
     excludeExtensions: (names: string) => `不含副檔名 ${names}`,
