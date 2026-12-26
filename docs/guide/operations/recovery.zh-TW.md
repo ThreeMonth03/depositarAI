@@ -4,7 +4,7 @@
 
 | 發生的情形 | 做法 |
 | --- | --- |
-| 新版本有問題 | 如果網站是以 `install` 安裝的，[以 `install` 退回舊版](update-the-site.zh-TW.md#go-back-to-the-version-before)。其他網站[重新發行舊版](release.zh-TW.md#go-back)。 |
+| 新版本有問題 | 如果網站是以 `install` 安裝的，[以 `install` 退回舊版](update-the-site.md#go-back-to-the-version-before)。其他網站[重新發行舊版](release.md#go-back)。 |
 | 主機曾經關機 | [主機重新啟動之後](#after-a-restart-of-the-machine) |
 | 每晚更新中斷，而且它的狀態檔 `refresh.json` 將新的資料集目錄標示為 `pending` | [完成中斷的每晚更新](#finish-an-interrupted-refresh) |
 | 每晚更新成功，但新的資料集目錄有誤 | [停用有誤的資料集目錄](#leave-a-wrong-catalog) |
@@ -282,4 +282,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 9b03f0346efd -->
+<!-- English: 87c290eb7ee9 -->
