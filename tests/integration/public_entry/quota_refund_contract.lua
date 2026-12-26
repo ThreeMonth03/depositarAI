@@ -207,10 +207,10 @@ local function denied(scope, key, outcome)
 end
 
 local individual = expected[1]:sub(#namespace - #prefix + 1)
-local network = expected[2]:sub(#namespace - #prefix + 1)
+local network_key = expected[2]:sub(#namespace - #prefix + 1)
 for _, case in ipairs({
-    {"network", individual, 1}, {"network", network, 1},
-    {"global", network, 2}, {"global", prefix .. global, 2},
+    {"network", individual, 1}, {"network", network_key, 1},
+    {"global", network_key, 2}, {"global", prefix .. global, 2},
 }) do
     assert(denied(case[1], case[2]) == 1, case[1])
     timer = timers[1]
@@ -222,8 +222,8 @@ for _, case in ipairs({
     end
 end
 assert(denied("individual", individual) == 0)
-assert(denied(nil, network) == 0)
-assert(denied("network", network, "rate_limit") == 0)
+assert(denied(nil, network_key) == 0)
+assert(denied("network", network_key, "rate_limit") == 0)
 assert(denied("global", individual) == 0)
 assert(denied("network", prefix .. "1:" .. individual:sub(#prefix + 1)) == 0)
 
