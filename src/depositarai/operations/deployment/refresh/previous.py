@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from depositarai.catalog.index_name import GENERATION
+from depositarai.operations.catalog import reuse
 from depositarai.operations.metadata_sync.storage import (
     Baseline,
 )
@@ -49,6 +50,9 @@ def previous_target(
     check(bundle.catalog.bundle_id == previous["bundle_id"])
     client, _ = preflight.check_refresh_tls(cluster, cfg)
     verify_index(client, previous)
+    reuse.verify_stored_inventory(
+        client, bundle.catalog, preflight.catalog_index_name(previous)
+    )
     row = cluster.get("deployment", name(slot))
     spec = row["spec"]
     check(spec["selector"]["matchLabels"][SLOT] == slot)

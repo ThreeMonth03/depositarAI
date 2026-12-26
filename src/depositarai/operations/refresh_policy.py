@@ -97,6 +97,10 @@ _NEXT_STEPS = {
     "refresh_unconfirmed_missing": (
         "Check whether the source works. The refresh tries again next night."
     ),
+    "refresh_index_mismatch": (
+        "Check the active index against the catalog. If it is damaged, "
+        "see docs/guide/operations/recovery.md#the-index-is-gone-or-damaged."
+    ),
     **_JOURNAL,
     "k3s_refresh_slot_pending": (
         "Finish the interrupted refresh before trying again "

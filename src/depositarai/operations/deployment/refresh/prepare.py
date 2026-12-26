@@ -11,6 +11,7 @@ from uuid import uuid4
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.operations.catalog import (
     chunks,
+    reuse,
 )
 from depositarai.operations.catalog.transport import (
     OpenSearchClient,
@@ -168,6 +169,13 @@ def prepare_catalog(
     if rejected(state, report.get("bundle_id", active["bundle_id"])):
         return {"status": "paused", "reason": "catalog_rejected"}
     if result["status"] == "unchanged":
+        progress.stage = "verify_inventory"
+        try:
+            reuse.verify_stored_inventory(
+                client, bundle, catalog_index_name(active)
+            )
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return {"status": "failed", "reason": "refresh_index_mismatch"}
         return {**result, "fetched_at": report["fetched_at"]}
     if result["status"] != "changed":
         return result

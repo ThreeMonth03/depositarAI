@@ -49,6 +49,22 @@ def _direct_profile(compose: Mapping[str, Any]):
     }
 
 
+def _require_write_block(client: OpenSearchClient, index: str):
+    verify_projection.require_index(index)
+    settings = verify_projection.request_object(client, "GET", "/" + index)[
+        index
+    ]["settings"]
+    _require(schema._settings(settings["index"]).get("blocks.write") == "true")
+
+
+def verify_stored_inventory(
+    client: OpenSearchClient, bundle: CatalogBundle, index: str
+):
+    """Read the identities of a sealed index without loading its vectors."""
+    _require_write_block(client, index)
+    verify_projection.verify_inventory(client, bundle, index)
+
+
 def routed_lookup(
     client: OpenSearchClient,
     candidate: CatalogBundle,
@@ -66,10 +82,7 @@ def routed_lookup(
     if bundle.embedding_identity not in (None, current_identity):
         return (lambda *_: None), 0
     index = catalog_index(bundle.bundle_id, active.get("generation"))
-    settings = verify_projection.request_object(client, "GET", "/" + index)[
-        index
-    ]["settings"]
-    _require(schema._settings(settings["index"]).get("blocks.write") == "true")
+    _require_write_block(client, index)
     targets = {row["dataset_id"]: row for row in candidate.documents}
     titles = {row["dataset_id"]: row["title"] for row in bundle.documents}
     cache, stored_bytes, over_limit = {}, 0, 0

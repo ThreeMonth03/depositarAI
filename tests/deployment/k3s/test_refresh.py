@@ -259,7 +259,11 @@ class RefreshFixture(unittest.TestCase):
             refresh_cluster, "read_routed_version", self.routed_version
         )
 
-    def index_read(self, method, path):
+    def index_read(self, method, path, payload=None):
+        if not path.endswith(("/_mapping", "/_stats/store")):
+            return self.indexes[path.split("/")[1]].request(
+                method, path, payload
+            )
         if path.endswith("/_mapping"):
             return 200, {}
         index = refresh_preflight.catalog_index_name(self.cfg["seed"])
@@ -1036,6 +1040,12 @@ class PreviousCatalogTests(RefreshFixture):
         self.assertIn((SEED_POD_IP, "seed", "/readyz"), self.probes)
         self.assertIn((SERVICE_IP, "seed", "/readyz"), self.probes)
 
+    def test_a_hole_in_the_previous_index_prevents_return(self):
+        self.seed.documents.pop(self.rows[-1]["id"])
+        self.assertEqual(1, self.leave()[0])
+        self.assert_unchanged()
+        self.assertEqual([], self.patches)
+
     def test_missing_index_or_deployment_refuses_before_switching(self):
         self.preflight_client.request.side_effect = None
         self.preflight_client.request.return_value = (404, {})
@@ -1093,6 +1103,29 @@ class PreviousCatalogTests(RefreshFixture):
 
 
 class RefreshTests(RefreshFixture):
+    def test_a_quiet_night_rejects_a_hole_or_wrong_digest(self):
+        self.extent(EXTENT_A)
+        self.set_window()
+        code, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual((0, "unchanged"), (code, result["status"]))
+        active = self.state()["active"]
+        last = json.loads((self.root / "last-run.json").read_bytes())
+        key = self.rows[-1]["id"]
+        self.seed.documents[key]["depositar_document_sha256"] = "0" * 64
+        for day in (16, 17):
+            self.set_window(day)
+            code, result = self.run_cli("--record-scheduled-result")
+            self.assertEqual((1, "failed"), (code, result["status"]))
+            self.assertEqual("refresh_index_mismatch", result["reason"])
+            self.assertIn("next_step", result)
+            self.assertEqual(active, self.state()["active"])
+            status = json.loads((self.root / "last-run.json").read_bytes())
+            self.assertEqual(
+                last["last_success_at"], status["last_success_at"]
+            )
+            self.assertFalse(self.patches)
+            self.seed.documents.pop(key, None)
+
     def test_disk_shortage_stops_before_the_journal_and_sync(self):
         self.set_window()
         bundle = Path(self.cfg["seed"]["bundle_path"])
