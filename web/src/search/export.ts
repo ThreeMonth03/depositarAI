@@ -13,8 +13,10 @@ import {
   isPlaceKey,
   safeDatasetUrl,
 } from "../api/endpoints";
+import { countyNames } from "../card-facts";
 import limits from "../generated/limits";
 import { PUBLIC_WARNINGS } from "../generated/public-types";
+import { getMessages, usesTaiwan } from "../locale";
 import { isAreaPreference } from "../map-area";
 
 export const MAX_EXPORT_BYTES = 1024 * 1024;
@@ -36,6 +38,8 @@ type ExportItem = {
   licence?: Card["licence"];
   resource_count?: number;
   file_access?: Card["file_access"];
+  area?: string;
+  area_source?: "metadata" | "text" | "files";
 };
 
 export type ResultExportSnapshot = {
@@ -47,7 +51,8 @@ export type ResultExportSnapshot = {
     // 6: optional opaque catalog identifier in browser exports.
     // 7: each item's licence and number of files.
     // 8: listed resources and file access, independent of the count.
-    schema_version: 8;
+    // 9: the full area shown on the card and its source.
+    schema_version: 9;
     scope: "displayed_top_k";
     turn_version: number;
     requested_top_k: number;
@@ -223,6 +228,22 @@ function state(value: SearchState): SearchState {
   };
 }
 
+function areaCoverage(card: Card) {
+  const counties = card.coverage_counties;
+  if (!counties) return {};
+  const m = getMessages();
+  const names = countyNames(counties);
+  // An unrecognized county on an older page is not an empty extent.
+  if (names?.length !== counties.length) return {};
+  const area =
+    names.join(m.listSeparator) ||
+    (usesTaiwan() ? m.outsideTaiwan : m.mappedArea);
+  const source = card.coverage_source;
+  const area_source =
+    source === "files" || source === "text" ? source : ("metadata" as const);
+  return { area, area_source };
+}
+
 /** Project only an accepted turn's displayed public fields, never its extras. */
 export function createResultExport(
   reply: Reply,
@@ -287,11 +308,12 @@ export function createResultExport(
         licence: licence(card.licence),
         resource_count: card.file_count,
         file_access: card.file_access,
+        ...areaCoverage(card),
       };
     });
     return {
       metadata: {
-        schema_version: 8,
+        schema_version: 9,
         scope: "displayed_top_k",
         turn_version: reply.version,
         requested_top_k: requestedTopK,
@@ -343,6 +365,8 @@ const CSV_FIELDS = [
   "licence_text",
   "resource_count",
   "file_access",
+  "area",
+  "area_source",
 ] as const;
 
 function csvCell(value: string | number | null): string {
@@ -451,6 +475,8 @@ export function serializeResultExport(
     licence: item.licence,
     resource_count: item.resource_count,
     file_access: item.file_access,
+    area: item.area,
+    area_source: item.area_source,
   }));
   let content: string;
   if (format === "json") {
@@ -484,6 +510,8 @@ export function serializeResultExport(
         item.licence && "text" in item.licence ? item.licence.text : null,
         item.resource_count ?? null,
         item.file_access ?? null,
+        item.area ?? null,
+        item.area_source ?? null,
       ]),
     ];
     content =

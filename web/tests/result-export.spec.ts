@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import type { Access, Reply } from "../src/api/endpoints";
 import limits from "../src/generated/limits";
 import type { PublicSession } from "../src/generated/public-types";
+import { getLocale, setLocale } from "../src/locale";
 import {
   createResultExport,
   MAX_EXPORT_BYTES,
@@ -13,82 +14,14 @@ import {
 } from "../src/search/export";
 import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
 import { ask, searchEnded } from "./ask";
-
-const DATA_A = "data-" + "a".repeat(24);
-const DATA_B = "data-" + "b".repeat(24);
-
-const RECEIVED = "2026-11-12T08:00:01.000Z";
-const EXPORTED = "2026-11-12T08:01:02.000Z";
-
-function reply(count = 2, version = 1): Reply {
-  const conditions = {
-    time: {
-      start: "2024",
-      end: "2024",
-      field: "data_coverage" as const,
-      relation: "overlaps" as const,
-      endpoints: "inclusive" as const,
-    },
-    place: null,
-    formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
-  };
-  return {
-    version,
-    context_used: {
-      reference_time: "2026-11-12T08:00:00+00:00",
-      reference_date: "2026-11-12",
-      timezone: "Asia/Taipei",
-    },
-    result: {
-      status: "ok",
-      message: { text: "搜尋完成" },
-      timing_ms: { total: 10 },
-      state: {
-        topic: "氣候",
-        time: { start: "2024", end: "2024" },
-        formats: { mode: "any" as const, include: ["CSV"], exclude: [] },
-        unapplied_time: null,
-      },
-      search: {
-        cards: Array.from({ length: count }, (_, index) => {
-          const id = `${String(index + 1).padStart(8, "0")}-1111-4111-8111-111111111111`;
-          return {
-            rank: index + 1,
-            dataset_id: id,
-            title: `氣候資料 ${index + 1}，"引號"\n第二行`,
-            url: `https://data.depositar.io/dataset/${id}`,
-            snippet: "not exported: snippet sentinel",
-            organization_title: index === 0 ? "研究團隊" : "",
-            resource_formats: ["CSV", "PDF"],
-            resource_context: [],
-            temporal_coverage:
-              index === 0
-                ? { start: "2020", end: "2025", status: "complete" as const }
-                : { start: null, end: null, status: "absent" as const },
-            metadata_modified: "2025-01-01T00:00:00Z",
-            condition_status:
-              index === 0 ? ("match" as const) : ("unknown" as const),
-            condition_parts:
-              index === 0
-                ? { time: "match" as const, formats: "match" as const }
-                : { time: "unknown" as const, formats: "match" as const },
-          };
-        }),
-        relevant_count: null,
-        warnings: ["unknown_condition_results_retained"],
-        data_version: DATA_A,
-        parsed_conditions: conditions,
-        applied_conditions: structuredClone(conditions),
-      },
-    },
-  };
-}
-
-function snapshot(input = reply(), topK = 5) {
-  const result = createResultExport(input, topK, RECEIVED);
-  expect(result).not.toBeNull();
-  return result!;
-}
+import {
+  DATA_A,
+  DATA_B,
+  EXPORTED,
+  RECEIVED,
+  reply,
+  snapshot,
+} from "./result-export-fixture";
 
 /** Read ordinary quoted/unquoted CSV, independently of the export writer. */
 function csvRows(content: string): string[][] {
@@ -287,8 +220,8 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
   expect(json.items).toEqual([]);
   expect(json.metadata.result_count).toBe(0);
   expect(csv).toHaveLength(2);
-  expect(csv[0]).toHaveLength(20);
-  expect(csv[1]).toHaveLength(20);
+  expect(csv[0]).toHaveLength(22);
+  expect(csv[1]).toHaveLength(22);
   expect(csv[0][12]).toBe("condition_parts_json");
   expect(csv[0][14]).toBe("relevance");
   expect(csv[0].slice(15)).toEqual([
@@ -297,10 +230,54 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
     "licence_text",
     "resource_count",
     "file_access",
+    "area",
+    "area_source",
   ]);
-  expect(json.metadata.schema_version).toBe(8);
+  expect(json.metadata.schema_version).toBe(9);
   expect(csv[1][0]).toBe("metadata");
   expect(JSON.parse(csv[1][1])).toEqual(json.metadata);
+});
+
+test("downloads keep full county names and distinguish missing areas", async () => {
+  const input = reply(6);
+  const cards = input.result.search!.cards;
+  cards[0].coverage_counties = ["63000", "65000", "68000"];
+  cards[1].coverage_counties = [];
+  cards[2].coverage_counties = ["64000"];
+  cards[2].coverage_source = "text";
+  cards[3].coverage_counties = ["63000"];
+  cards[3].coverage_source = "files";
+  cards[4].coverage_source = "text";
+  cards[5].coverage_counties = ["99999"];
+  const previous = getLocale();
+  try {
+    await setLocale("en");
+    const saved = snapshot(input, 6);
+    cards[0].coverage_counties.length = 0;
+    await setLocale("zh-TW");
+    const json = JSON.parse(serializeResultExport(saved, "json").content);
+    const csv = csvRows(serializeResultExport(saved, "csv").content);
+    const expected = [
+      ["Taipei City, New Taipei City, Taoyuan City", "metadata"],
+      ["Outside Taiwan", "metadata"],
+      ["Kaohsiung City", "text"],
+      ["Taipei City", "files"],
+      ["", ""],
+      ["", ""],
+    ];
+    expect(csv[1].slice(20)).toEqual(["", ""]);
+    expect(csv.slice(2).map((row) => row.slice(20))).toEqual(expected);
+    for (const [i, [area, area_source]] of expected.entries()) {
+      if (area) expect(json.items[i]).toMatchObject({ area, area_source });
+      else {
+        expect(json.items[i]).not.toHaveProperty("area");
+        expect(json.items[i]).not.toHaveProperty("area_source");
+      }
+    }
+    expect(snapshot(input, 6).items[1]).toMatchObject({ area: "臺灣以外" });
+  } finally {
+    await setLocale(previous);
+  }
 });
 
 test("each item keeps the relevance the page shows, weak ones included", () => {
@@ -382,7 +359,7 @@ test("both formats keep the licence, resource count and access", () => {
   for (const [index, card] of facts.entries())
     if (Object.keys(card).length) expect(json.items[index]).toMatchObject(card);
     else expect(json.items[index]).not.toHaveProperty("licence");
-  expect(csv.slice(2).map((row) => row.slice(16))).toEqual([
+  expect(csv.slice(2).map((row) => row.slice(16, 20))).toEqual([
     ["cc-by", "", "3", "on_request"],
     ["", "", "0", "none"],
     ["", "'=Terms of the station", "1", ""],
@@ -499,6 +476,7 @@ for (const value of [
     item.organization_title = value;
     item.dataset_id = value;
     item.metadata_modified = value;
+    item.area = value;
     item.temporal_coverage = {
       start: value,
       end: value,
@@ -507,12 +485,13 @@ for (const value of [
     };
     const csv = csvRows(serializeResultExport(saved, "csv", EXPORTED).content);
     const expected = value.startsWith("中文") ? value : "'" + value;
-    for (const index of [3, 4, 5, 9, 10, 13])
+    for (const index of [3, 4, 5, 9, 10, 13, 20])
       expect(csv[2][index]).toBe(expected);
     const json = JSON.parse(
       serializeResultExport(saved, "json", EXPORTED).content,
     );
     expect(json.items[0].title).toBe(value);
+    expect(json.items[0].area).toBe(value);
     expect(json.items[0].temporal_coverage.start).toBe(value);
     expect(JSON.parse(csv[2][7])).toEqual(["CSV", "PDF"]);
     expect(JSON.parse(csv[2][12])).toEqual({ time: "match", formats: "match" });

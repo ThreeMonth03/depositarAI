@@ -315,6 +315,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   cardFormat: (label: string) => `Format: ${label}`,
   areaMore: (label: string, count: number) => `${label} +${count} more`,
   mappedArea: "Mapped area",
+  outsideTaiwan: "Outside Taiwan",
   showCoverage: "Show coverage",
   countiesTouched: "Counties touched",
   coverageUnavailable: "The map couldn’t load.",
