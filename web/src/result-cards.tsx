@@ -540,7 +540,7 @@ function Cite({ card }: { card: Card }) {
       >
         {m.cite}
       </button>
-      <span role="status">{failed && m.citationFailed}</span>
+      {failed && <span role="alert">{m.citationFailed}</span>}
     </>
   );
 }

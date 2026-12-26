@@ -1,7 +1,28 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { privateAccess } from "./access-fixture";
-import { fixture, reply, results, sampleCards } from "./english-fixture";
+import {
+  fixture,
+  reply,
+  results,
+  sampleCards,
+  search,
+} from "./english-fixture";
+
+// Only a dataset of the site's own catalog can be cited.
+const useSite = (page: Page) =>
+  page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...privateAccess,
+        site: {
+          address: "https://example.test",
+          name: { zh: "開放資料", en: "Open Data" },
+        },
+      },
+    }),
+  );
 
 for (const [locale, name] of [
   ["en", "Cite 河川水質監測紀錄"],
@@ -19,13 +40,7 @@ for (const [locale, name] of [
     await fixture(page, (route) =>
       reply(route, results({ cards, relevant_count: 4 })),
     );
-    const site = {
-      address: "https://example.test",
-      name: { zh: "開放資料", en: "Open Data" },
-    };
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: { ...privateAccess, site } }),
-    );
+    await useSite(page);
     await page.clock.setFixedTime(new Date(2026, 11, 24, 12));
     await page.goto(`/?lang=${locale}`);
     const input = page.getByRole("textbox");
@@ -65,3 +80,20 @@ for (const [locale, name] of [
     }
   });
 }
+
+test("a citation that can't be saved says so", async ({ page }) => {
+  await page.addInitScript(() => {
+    URL.createObjectURL = () => {
+      throw new Error("refused");
+    };
+  });
+  await fixture(page, (route) => reply(route, results()));
+  await useSite(page);
+  await page.goto("/?lang=en");
+  await search(page);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.locator(".cite").first().press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(
+    "Couldn’t download the citation. Try again.",
+  );
+});
