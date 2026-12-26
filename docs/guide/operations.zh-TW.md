@@ -65,7 +65,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 | `unchanged` | 來源沒有影響搜尋的變更。 | 與上一列相同。 |
 | `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時，或這個欄位是空的，就須查明原因。 |
 | `skipped` | 當晚的第一次執行在初期中斷。每晚更新每天只會開始一次。 | 與 `deferred` 相同。 |
-| `paused` | 每晚更新已暫停，等待你確認。 | 請依照[暫停原因](operations/nightly-refresh.md#it-has-paused)處理。 |
+| `paused` | 每晚更新已暫停，等待你確認。 | 請依照[暫停原因](operations/nightly-refresh.md#it-has-paused)處理。若顯示 `refresh_unconfirmed_missing`，表示網站無法確認所有缺少的資料集，例如來源仍將其中一筆列為公開。你確認來源無誤後，請用 `k3s-difference --accept` [接受這次差異](operations/nightly-refresh.md#accept-a-large-change)，讓更新繼續。 |
 | `failed` | 每晚更新發生錯誤，或沒有在預定的時間開始。網站通常會繼續使用舊資料。 | 查看紀錄，找出停在哪個步驟。 |
 
 如果檔案中有 `next_step`，請依照其中的指示處理。失敗的詳細原因在每晚更新的紀錄中：[`stage`](operations/nightly-refresh.md#see-whether-it-worked) 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論每晚更新以哪個帳號執行，都可以用下列指令查看紀錄：

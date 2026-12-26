@@ -28,6 +28,7 @@ def file_limit_message(name: str):
 ACCEPTABLE = {
     "refresh_missing_limit",
     "refresh_changed_limit",
+    "refresh_unconfirmed_missing",
     "withdrawal_missing_limit",
 }
 _ACCEPT = (
@@ -50,7 +51,6 @@ PAUSE_REASONS = (
     | {
         "catalog_rejected",
         "refresh_recipe_changed",
-        "refresh_unconfirmed_missing",
     }
 )
 _LOOK_UP = (
@@ -95,9 +95,6 @@ _NEXT_STEPS = {
     "blocked": "Check the certificates.",
     "k3s_refresh_file_limit_invalid": "Check the file limits and run install.",
     **dict.fromkeys(FILE_REASONS, _FILES),
-    "refresh_unconfirmed_missing": (
-        "Check whether the source works. The refresh tries again next night."
-    ),
     "refresh_index_mismatch": (
         "Check the active index against the catalog. If it is damaged, "
         "see docs/guide/operations/recovery.md#the-index-is-gone-or-damaged."

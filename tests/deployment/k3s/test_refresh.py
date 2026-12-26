@@ -1231,11 +1231,6 @@ class RefreshTests(RefreshFixture):
                     "evidence": "manual",
                     "observed_at": "2026-12-15T18:05:00Z",
                 }
-                self.use_patch(
-                    difference,
-                    "accepted",
-                    return_value={(missing, None)},
-                )
             lookup.return_value = answer
             self.set_window(day)
             code, result = self.run_cli()
