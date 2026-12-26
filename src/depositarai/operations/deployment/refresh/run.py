@@ -14,6 +14,9 @@ from depositarai.operations import refresh_policy
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.release import capacity
+from depositarai.operations.documents.pending_extraction import (
+    InvalidFileLimitError,
+)
 from depositarai.operations.metadata_sync import (
     failures,
 )
@@ -25,7 +28,6 @@ from . import status as refresh_status
 from .cluster import (
     APIStatusError,
     Cluster,
-    check,
     inspect_kubeconfig,
 )
 from .preflight import (
@@ -39,7 +41,7 @@ from .promotion import promote
 from .record import (
     MAX_BYTES,
     STATE,
-    SlotPendingError,
+    RefreshStateError,
     require_clear_journal,
 )
 from .recovery import (
@@ -50,6 +52,7 @@ from .timing import (
     VERIFY_RESERVE,
     RefreshDeferredError,
     RefreshWindow,
+    StartWindowMissedError,
     promotion_deadline,
     wait_for_promotion,
     window,
@@ -161,7 +164,8 @@ def run(
             raise ValueError("k3s_refresh_verification_failed")
         if state.get("day") == now.date().isoformat():
             return {"status": "skipped", "reason": "already_started"}
-        check(window(datetime.now(timezone.utc)) == schedule)
+        if window(datetime.now(timezone.utc)) != schedule:
+            raise StartWindowMissedError("start_window_missed_after_lock")
         deadline = started + (schedule.promote_end - now).total_seconds()
         result = refresh_once(
             cluster, cfg, state, save, schedule, deadline, progress
@@ -197,7 +201,15 @@ def _failed(error: Exception, stage: str):
         "exception": type(error).__name__,
         **failures.known_failure_diagnostic(error),
     }
-    if isinstance(error, (CatalogBuildError, SlotPendingError)):
+    if isinstance(error, StartWindowMissedError):
+        result["reason"] = str(error)
+    if isinstance(error, InvalidFileLimitError):
+        result["error_code"] = "k3s_refresh_file_limit_invalid"
+        result["next_step"] = (
+            f"{error}. Correct the limit in the site settings "
+            "and run install again."
+        )
+    if isinstance(error, (CatalogBuildError, RefreshStateError)):
         result["error_code"] = str(error)
     if isinstance(error, APIStatusError):
         result["http_status"] = error.http_status

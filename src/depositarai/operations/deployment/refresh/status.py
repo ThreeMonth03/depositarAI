@@ -120,8 +120,11 @@ def _publish(result: Mapping[str, Any]):
         "ended_at": now,
         "last_success_at": success,
     }
+    if reason := result.get("reason"):
+        status["reason"] = reason
     if "next_step" in result:
-        status["reason"] = result.get("error_code", result["reason"])
+        if "error_code" in result:
+            status["reason"] = result["error_code"]
         status["next_step"] = result["next_step"]
     if "kubeconfig" in result:
         status["kubeconfig"] = _credential(result)

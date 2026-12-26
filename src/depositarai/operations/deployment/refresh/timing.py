@@ -14,6 +14,10 @@ VERIFY_RESERVE = 120
 ROLLBACK_RESERVE = 60
 
 
+class StartWindowMissedError(ValueError):
+    """The refresh was on time before it took the lock."""
+
+
 class RefreshDeferredError(Exception):
     """A phase ran out of time before the Service could be switched."""
 

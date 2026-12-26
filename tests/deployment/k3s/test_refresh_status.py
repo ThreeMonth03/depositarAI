@@ -105,6 +105,14 @@ def test_the_alert_says_when_the_index_needs_rebuilding(site, code):
     assert site.check() == "refresh_failed"
 
 
+@pytest.mark.parametrize("reason", ["prepare_deadline", "scheduler_capacity"])
+def test_scheduled_reason_survives_without_advice(site, reason):
+    site.refresh({"status": "deferred", "reason": reason})
+    public = json.loads(site.status_file.read_bytes())
+    assert public["reason"] == reason
+    assert "next_step" not in public
+
+
 def test_previous_timer_still_records_a_result(site):
     site.refresh(ValueError("blocked"), options=("--scheduled",))
     assert site.check() == "refresh_failed"
@@ -171,7 +179,9 @@ def test_unknown_status_counts_as_a_failure(site):
 
 
 def test_record_is_readable_by_other_accounts_and_holds_no_details(site):
-    site.refresh({"status": "refreshed", "bundle_id": "private"})
+    site.refresh(
+        {"status": "refreshed", "bundle_id": "private", "reason": None}
+    )
     assert site.status_file.stat().st_mode & 0o777 == 0o644
     assert json.loads(site.status_file.read_bytes()) == {
         "status": "refreshed",

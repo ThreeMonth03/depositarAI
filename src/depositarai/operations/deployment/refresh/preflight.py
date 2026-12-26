@@ -23,6 +23,7 @@ from .cluster import (
 )
 from .record import (
     API,
+    RefreshStateError,
     read_record,
     require_clear_journal,
 )
@@ -59,7 +60,8 @@ def read_state(
     try:
         return read_record(fd)
     except FileNotFoundError:
-        check(not rollback)
+        if rollback:
+            raise RefreshStateError("k3s_refresh_journal_missing") from None
         return {
             "active": {**cfg["seed"], "slot": "seed"},
             "service_uid": cluster.get("service", API)["metadata"]["uid"],

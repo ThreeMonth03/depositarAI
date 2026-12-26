@@ -1947,7 +1947,7 @@ def test_only_the_file_count_can_be_zero(machine, refresh_config, name):
         REFRESH, f"refresh: {{enabled: true, files: {{{name}: 0}}}}"
     )
     refresh_config.write_text(text)
-    assert f"files.{name}: expected 1 or more" in refused(
+    assert f"files.{name}: expected an integer of 1 or more" in refused(
         refresh_config, machine
     )
 

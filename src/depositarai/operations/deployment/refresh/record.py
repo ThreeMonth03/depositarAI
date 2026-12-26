@@ -56,7 +56,11 @@ def as_owner(root: Path | str):
         os.setgroups(groups)
 
 
-class SlotPendingError(ValueError):
+class RefreshStateError(ValueError):
+    """A fixed error code for a problem with the active catalog or journal."""
+
+
+class SlotPendingError(RefreshStateError):
     """The previous refresh must be resolved before another starts."""
 
 

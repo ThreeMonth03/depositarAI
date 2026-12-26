@@ -1242,16 +1242,70 @@ class RefreshTests(RefreshFixture):
     def test_stale_checkout_or_late_lock_cannot_start_a_refresh(self):
         self.set_window()
         self.cfg["seed"]["revision"] = "2" * 40
-        with self.assertRaisesRegex(ValueError, "verification_failed"):
+        with self.assertRaisesRegex(ValueError, "revision_mismatch"):
             refresh.run(self.cfg)
         self.cfg["seed"]["revision"] = REVISION
         self.clock.now.side_effect = [
             self.wall,
             self.wall + timedelta(minutes=2),
         ]
-        with self.assertRaisesRegex(ValueError, "verification_failed"):
+        with self.assertRaisesRegex(
+            ValueError, "start_window_missed_after_lock"
+        ):
             refresh.run(self.cfg)
         self.assertFalse((self.root / record.STATE).exists())
+
+    def test_bad_file_limit_names_the_setting_in_the_public_report(self):
+        self.set_window()
+        self.cfg["files"]["per_night"] = "private-value"
+        code, report = self.run_cli("--record-scheduled-result")
+        self.assertEqual(1, code)
+        self.assertEqual(
+            "k3s_refresh_file_limit_invalid", report["error_code"]
+        )
+        self.assertIn("files.per_night", report["next_step"])
+        self.assertIn("0 or more", report["next_step"])
+        public = (self.root / "last-run.json").read_text()
+        self.assertEqual(report["next_step"], json.loads(public)["next_step"])
+        self.assertNotIn("private-value", public + json.dumps(report))
+        self.assertFalse(self.patches)
+
+    def test_rollback_needs_the_journal_even_with_a_seed(self):
+        self.set_window()
+        code, report = self.run_cli("--rollback")
+        self.assertEqual(1, code)
+        self.assertEqual("k3s_refresh_journal_missing", report["error_code"])
+        self.assertIn("refresh.json", report["next_step"])
+        self.assertIn("rollback", report["next_step"].lower())
+        self.assertFalse((self.root / record.STATE).exists())
+        self.assertFalse(self.patches)
+
+    def test_wrong_checkout_identifies_both_revisions_before_sync(self):
+        self.set_window()
+        self.cfg["seed"]["revision"] = "private-value"
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual("k3s_refresh_revision_mismatch", report["error_code"])
+        self.assertIn("checkout", report["next_step"])
+        self.assertIn("active catalog", report["next_step"])
+        self.assertNotIn("private-value", json.dumps(report))
+        self.assertFalse((self.root / record.STATE).exists())
+        self.assertFalse(self.patches)
+
+    def test_window_closed_after_lock_has_its_own_scheduled_reason(self):
+        self.set_window()
+        self.clock.now.side_effect = [
+            self.wall,
+            self.wall + timedelta(minutes=2),
+            self.wall + timedelta(minutes=2),
+        ]
+        code, report = self.run_cli("--record-scheduled-result")
+        self.assertEqual((1, "failed"), (code, report["status"]))
+        self.assertEqual("start_window_missed_after_lock", report["reason"])
+        public = json.loads((self.root / "last-run.json").read_bytes())
+        self.assertEqual(report["reason"], public["reason"])
+        self.assertFalse((self.root / record.STATE).exists())
+        self.assertFalse(self.patches)
 
     def test_read_only_preflight_does_not_start_a_refresh(self):
         code, report = self.run_cli("--preflight")

@@ -38,6 +38,7 @@ from .cluster import (
 from .preflight import catalog_index_name
 from .record import (
     NAMESPACE,
+    RefreshStateError,
     name,
 )
 from .recovery import retired_slot
@@ -109,7 +110,8 @@ def prepare_catalog(
     progress.stage = "verify_active"
     active = state["active"]
     revision = source_identity.require_clean_revision(Path.cwd())
-    check(active["revision"] == revision)
+    if active["revision"] != revision:
+        raise RefreshStateError("k3s_refresh_revision_mismatch")
     cluster.verify_route(active, state["service_uid"])
     baseline = Baseline(Path(active["bundle_path"]), active["manifest"])
     bundle = baseline.catalog

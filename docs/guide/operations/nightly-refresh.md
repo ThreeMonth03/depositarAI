@@ -50,6 +50,10 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | --- | --- |
 | `refresh_space` | Read `next_step` and [make room](#make-room-on-the-disk) before the next night. The refresh stopped before changing the journal or copying the catalog. |
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
+| `start_window_missed_after_lock` | The refresh started on time, but the window closed before it could proceed with the lock. Check the timer and other work on the site. |
+| `k3s_refresh_file_limit_invalid` | Read the name and minimum in `next_step`. Correct that limit under `refresh.files` in the site settings and run `install` again. |
+| `k3s_refresh_journal_missing` | Rollback needs `refresh.json`. Check the refresh root and [what is running](recovery.md#see-what-is-running) before you restore a copy. |
+| `k3s_refresh_revision_mismatch` | The checkout differs from the revision recorded for the active catalog. Compare it with the running release before you [set up the timers](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
 | `catalog_datasets_to_embed_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
 

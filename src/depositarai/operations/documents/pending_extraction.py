@@ -54,6 +54,10 @@ _ERRORS = (OSError, ValueError, HTTPException, CatalogError)
 _DAMAGED = (*_ERRORS, TypeError, LookupError, AttributeError, RecursionError)
 
 
+class InvalidFileLimitError(ValueError):
+    """A limit failed validation. Only the field name and bound are public."""
+
+
 @dataclass(frozen=True)
 class Limits:
     """What one night may do. The refresh settings can change each of them."""
@@ -72,7 +76,9 @@ class Limits:
         for name, value in vars(self).items():
             least = 0 if name in {"per_night", "reread_per_night"} else 1
             if type(value) is not int or value < least:
-                raise ValueError(f"files.{name}: expected {least} or more")
+                raise InvalidFileLimitError(
+                    f"files.{name}: expected an integer of {least} or more"
+                )
 
 
 class _Reader(Protocol):
