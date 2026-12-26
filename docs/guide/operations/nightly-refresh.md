@@ -44,7 +44,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless `reason` starts with `files_`. Then it couldn't read [the files of new datasets](#files-of-new-datasets). |
 | `skipped` | It had started already that day, and was cut off early. It starts only once a day. | [See whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). If not, there is nothing to do, as long as `last_success_at` is less than 50 hours old. |
 | `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. If a new site has no room in its second night, start `install` again. It stops the first search API, which nothing uses any more. |
-| `paused` | The source looks wrong, and the refresh waits for you. | Look up `reason` [below](#it-has-paused). |
+| `paused` | The refresh waits for you. | Look up `reason` [below](#it-has-paused). |
 | `failed` | Something broke. | First [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). Then read `stage`, `exception` and `error_code` in the log. The next table has the usual reasons. |
 
 | If it has failed with | What to do |
@@ -80,11 +80,18 @@ says:
 | `reason` | What it means | What to do |
 | --- | --- | --- |
 | `catalog_rejected` | Somebody went back to the catalog of the night before. | When the source is right again, [let the refresh run](recovery.md#leave-a-wrong-catalog). |
+| `refresh_recipe_changed` | The two slots use different recipes. | Check both dates before you let the refresh delete the previous slot. |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. That check has [a limit of its own](../reference/catalog.md#if-the-hourly-check-fails). | [Look at them, and accept it](#accept-a-large-change). |
 | `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read first [what a new version does](#after-a-version-that-fills-a-new-field). |
 | `refresh_unconfirmed_missing` | Twice, the source sent fewer datasets than it counted, and it doesn't confirm that all the missing ones are gone. | See whether the source works. The refresh tries again the next night. |
 | `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
 | `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
+
+With `refresh_recipe_changed`, the alarm says `refresh_failed` each night, but the hourly check
+still hides withdrawn datasets in both slots. Use steps 1 and 3 below to see both dates and
+approve deletion only when you can give up the way back to the earlier program. Approval lasts
+30 hours for these two catalogs and this release, and the next refresh can delete the previous
+slot even if its new index fails. The pause has no time limit.
 
 ### Accept a large change
 
@@ -116,8 +123,8 @@ This holds for 30 hours, and only for the datasets as they were found. The hourl
 the source about each missing dataset before it takes it out. A new version of the program can
 compare more than the one before, such as the size of a file. Then the refresh asks once more.
 
-If the log says `differences_unreadable`, delete `differences.json`. The next run that stops at a
-limit writes it again.
+If the log says `differences_unreadable`, delete `differences.json`. The next run that needs
+approval writes it again.
 
 ### After a version that fills a new field
 
@@ -134,8 +141,7 @@ is higher than before. Then the change isn't at the source, but it counts toward
 
 With 200 datasets or fewer, the first night already does what the second one does here.
 
-From then on, [the way back](release.md#go-back) is longer, because the older version can't read the
-new catalog.
+Before the next refresh can delete the old slot, it [asks you](#it-has-paused).
 
 ## Files of new datasets
 

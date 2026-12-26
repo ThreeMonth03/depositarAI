@@ -81,6 +81,14 @@ def next_step(result: Mapping[str, Any]):
                 "#finish-an-interrupted-refresh)"
             )
         }
+    if code == "refresh_recipe_changed":
+        return {
+            "next_step": (
+                "The previous catalog is the way back to the older "
+                "program. Check both dates with k3s-difference before "
+                f"you let the refresh delete it (see {_PAGE}#it-has-paused)."
+            )
+        }
     if code in ACCEPTABLE:
         return {"next_step": _ACCEPT}
     if code == "k3s_visibility_blocked":

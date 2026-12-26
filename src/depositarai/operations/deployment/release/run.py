@@ -63,6 +63,7 @@ from depositarai.operations.deployment.release.verify import (
     ENDPOINT_MARGIN,
     VERSION_SECONDS,
     RoutedVerification,
+    VersionPlan,
     _check_version,
 )
 from depositarai.operations.metadata_sync import storage
@@ -76,7 +77,7 @@ Deployments = Mapping[str, Mapping[str, Any]]
 CHART = "deploy/k3s/chart"
 # Reserve command overhead and time for Helm to settle.
 ROUTED_ROLLOUT_MARGIN = 35
-ROLLBACK_READBACK_SECONDS = 60
+ROLLBACK_READBACK_SECONDS = 60 + VERSION_SECONDS
 ROLLBACK_RESTORE_SECONDS = 30
 # Helm's wait, kill grace and two reads, then the annotation and API reserves.
 RESERVES = ROLLBACK_RESTORE_SECONDS + ROLLBACK_READBACK_SECONDS
@@ -408,13 +409,23 @@ class Release(SlotSync, RoutedVerification):
         self,
         baseline: Mapping[str, Any],
         candidate: Mapping[str, Any],
-        version_plan: tuple[str, Mapping[str, Any], str | None],
+        version_plan: VersionPlan,
     ):
         row = self.inventory()[self.routed]
         self.check_routed_deployment(row)
         _check_spec(row, candidate)
-        peer = self.wait_endpoint(row, max(_grace(baseline), _grace(row)))
-        _check_version(peer, *version_plan)
+        grace = max(_grace(baseline), _grace(row))
+        peer = self.wait_endpoint(
+            row, time.monotonic() + grace + ENDPOINT_MARGIN
+        )
+        stale = (version_plan.incumbent or {}).get("revision")
+        _check_version(
+            peer,
+            version_plan.key,
+            version_plan.expected,
+            stale,
+            deadline=time.monotonic() + VERSION_SECONDS,
+        )
 
     def rollback_plan(
         self,
@@ -490,8 +501,9 @@ class Release(SlotSync, RoutedVerification):
     def verify_routed_rollback(
         self, before: Mapping[str, Any], deadline: float
     ):
-        self.rollout(self.routed, deadline - COMMAND_TIMEOUT_GRACE)
-        row = self.inventory(timeout=min(20, _remaining(deadline)))[
+        readback = deadline - VERSION_SECONDS
+        self.rollout(self.routed, readback - COMMAND_TIMEOUT_GRACE)
+        row = self.inventory(timeout=min(20, _remaining(readback)))[
             self.routed
         ]
         self.check_routed_deployment(row)
@@ -501,6 +513,21 @@ class Release(SlotSync, RoutedVerification):
             0 < wanted <= row["status"].get("readyReplicas", 0),
             "routed API rollback read-back",
         )
+        peer = self.wait_endpoint(row, readback)
+        plan = self.version_plan
+        try:
+            _check_version(
+                peer,
+                plan.key,
+                plan.incumbent,
+                plan.expected["revision"],
+                deadline=min(deadline, time.monotonic() + VERSION_SECONDS),
+                prefix="rollback_",
+            )
+        except ReleaseError as error:
+            raise ReleaseError(
+                f"rollback version check failed ({error})"
+            ) from error
 
     def restore_helm(self, previous: Mapping[str, Any], deadline: float):
         # The caller reserves annotation time after this deadline, so a Helm
@@ -577,14 +604,21 @@ class Release(SlotSync, RoutedVerification):
         except (KeyError, TypeError, ValueError):
             failures.append("Deployment annotations read-back")
         if self.routed:
-            try:
-                self.verify_routed_rollback(live[self.routed], deadline)
-            except (KeyError, TypeError, ValueError):
-                failures.append("routed API rollout or read-back")
+            self.check_restored_api(live[self.routed], deadline, failures)
         self.wait_annotation_rollouts(changed, deadline, failures)
         result = "failed (" + ", ".join(failures) + ")" if failures else "ok"
         print(f"release_rollback={result}", file=sys.stderr)
         return "failed" if failures else "succeeded"
+
+    def check_restored_api(
+        self, before: Mapping[str, Any], deadline: float, failures: list[str]
+    ):
+        try:
+            self.verify_routed_rollback(before, deadline)
+        except ReleaseError as error:
+            failures.append(str(error))
+        except (KeyError, TypeError, ValueError):
+            failures.append("routed API rollout or read-back")
 
     def preview(
         self, command: Sequence[str], workloads: Sequence[Mapping[str, Any]]
@@ -798,7 +832,9 @@ def _warn_before_refresh(active: Mapping[str, Any]):
     if recipe != RECIPE_VERSION:
         print(
             "The catalog recipe changed. The first refresh reads all "
-            "metadata and may need new vectors. See "
+            "metadata and may need new vectors. After the switch, the "
+            "refresh needs your approval to delete the previous catalog. "
+            "See "
             "docs/guide/operations/update-the-site.md#after-the-first-refresh",
             flush=True,
         )

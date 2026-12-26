@@ -158,7 +158,7 @@ GitHub](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/O
 | --- | --- | --- |
 | `release_receipt` | the version that you have just released | Go on with [Compare the models](#compare-the-models). |
 | An error, and none of the lines below | the version from before this release | Nothing has changed. [Messages and codes](messages.md#a-release-refuses-to-start) explains the error. Go on [below the table](#the-version-from-before-still-runs). |
-| `release_rollback=ok` | the version from before this release | The other one didn't work. Go on [below the table](#the-version-from-before-still-runs). |
+| `release_rollback=ok` | the version from before this release | For a refreshed slot, the search API confirmed the previous revision, catalog digest and conversation contract. Go on [below the table](#the-version-from-before-still-runs). |
 | `release_slot_sync=failed` | the version from before this release, but Helm is in the middle of it | Leave the page, the timer and the lease as they are, and don't run `helm rollback`. Do [Release](#release) again. It goes on where it stopped. |
 | `refresh binding update failed` | the version that you have just released | Leave page, timer and lease. Do [Release](#release) again until it prints `release_receipt`. The version stays, even if this stops with another error. |
 | Any other `release_rollback`, or `timeout` after 80 minutes | unknown | Leave page, timer and lease, and [go back by hand](release-by-hand.md#go-back-by-hand). |
@@ -227,11 +227,11 @@ needs other steps, so read these first.
   catalog](recovery.md#leave-a-wrong-catalog). The refresh moves the searches to it at about 20:40
   UTC, which is 4:40 in Taiwan. Before that, it can't be tonight's catalog.
 
-**Is the catalog newer than the version before?** This is so if the bad version has a higher
-`RECIPE_VERSION` in `src/depositarai/catalog/build/identity.py`, and the nightly refresh has [built a
-new catalog](nightly-refresh.md#after-a-version-that-fills-a-new-field) since. The older version can't
-read it. So first [go back to the old catalog](recovery.md#leave-a-wrong-catalog), which exists only
-until the next refresh. After that, only a corrected version helps.
+**Did the release change the catalog recipe?** The release warns you when
+`RECIPE_VERSION` changes, because the earlier program may be unable to read the new catalog.
+Once searches move to it, the refresh [waits for your approval](nightly-refresh.md#it-has-paused)
+before deleting the previous slot. If you need the earlier program, first
+[go back to the old catalog](recovery.md#leave-a-wrong-catalog) while you still have it.
 
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at

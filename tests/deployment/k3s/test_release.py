@@ -213,7 +213,8 @@ class FakeCommands:
         self.after_helm = MagicMock()
 
     def respond(self):
-        answer = self.answers.pop(0) if self.answers else VERSION
+        current = BASELINE if "api-restored" in self.order else VERSION
+        answer = self.answers.pop(0) if self.answers else current
         if isinstance(answer, Exception):
             raise answer
         response = MagicMock(status=answer if isinstance(answer, int) else 200)
@@ -1980,7 +1981,55 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("routed HTTP 503", err)
         self.assertIn("routed_version_attempts=1", out)
         self.assertIn("routed_version_first_error=routed HTTP 503", out)
-        fake.responses[-1].read.assert_not_called()
+        fake.responses[1].read.assert_not_called()
+        self.assertEqual(3, len(fake.responses))
+
+    def test_rollback_checks_the_incumbent_contract_through_the_service(self):
+        old = {
+            **BASELINE,
+            "conversation_contract_version": (
+                verify.CONVERSATION_CONTRACT_VERSION - 1
+            ),
+        }
+        self.change = lambda fake: fake.answers.__setitem__(0, old)
+        fake, code, _, err = self.run_release("helm-first", answers=(503, old))
+        self.assertEqual(1, code)
+        self.assertEqual([], fake.answers)
+        self.assertIn("release_rollback=ok", err)
+
+    def test_rollback_cannot_confirm_a_missing_or_different_reply(self):
+        for answer in (503, {}, *({**BASELINE, k: None} for k in VERSION)):
+            with self.subTest(answer=answer):
+                fake, code, _, err = self.run_release(
+                    "helm-first", answers=(503, answer)
+                )
+                self.assertEqual(1, code)
+                self.assertIn("release_rollback=failed", err)
+                self.assertIn("rollback version check", err)
+                self.assertEqual([], fake.answers)
+
+    def test_rollback_without_a_baseline_is_unverified(self):
+        for baseline in (503, {"revision": BASELINE["revision"]}):
+            with self.subTest(baseline=baseline):
+                self.change = lambda fake: fake.answers.__setitem__(
+                    0, baseline
+                )
+                fake, code, _, err = self.run_release(
+                    "helm-first", answers=(503, BASELINE)
+                )
+                self.assertEqual(1, code)
+                self.assertEqual(8, fake.current["version"])
+                self.assertIn("release_rollback=failed", err)
+                self.assertIn("routed version baseline unavailable", err)
+
+    def test_rollback_stops_if_only_the_new_revision_answers(self):
+        fake, code, _, err = self.run_release(
+            "helm-first", answers=(503, *([VERSION] * 100))
+        )
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=failed", err)
+        self.assertIn("routed version budget", err)
+        self.assertEqual(8, fake.current["version"])
 
     def test_version_mismatch_rolls_back(self):
         for key in VERSION:

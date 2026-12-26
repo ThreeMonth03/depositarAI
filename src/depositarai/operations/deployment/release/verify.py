@@ -10,7 +10,7 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from socket import SHUT_RDWR, socket
 from threading import Timer
-from typing import Any
+from typing import Any, NamedTuple
 
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh.record import (
@@ -35,6 +35,12 @@ from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 VERSION_SECONDS = 30
 ENDPOINT_MARGIN = 30
 RS_REVISION = "deployment.kubernetes.io/revision"
+
+
+class VersionPlan(NamedTuple):
+    key: str
+    expected: Mapping[str, Any]
+    incumbent: Mapping[str, Any] | None
 
 
 class RoutedVerification(ReleaseCommands):
@@ -65,9 +71,7 @@ class RoutedVerification(ReleaseCommands):
         ]
         return current
 
-    def wait_endpoint(self, row: Mapping[str, Any], grace: int):
-        deadline = time.monotonic() + grace + ENDPOINT_MARGIN
-
+    def wait_endpoint(self, row: Mapping[str, Any], deadline: float):
         def remaining():
             seconds = deadline - time.monotonic()
             _require(seconds > 0, "routed endpoint budget")
@@ -95,14 +99,21 @@ class RoutedVerification(ReleaseCommands):
             raise ReleaseError("missing refresh root")
         key, expected = _version_plan(row, self.manifest, self.refresh_root)
         peer = str(IPv4Address(self.routed_service()["spec"]["clusterIP"]))
-        # The incumbent's revision identifies answers from a draining Pod.
+        incumbent = None
         try:
-            stale = read_routed_version(peer, key, 5)["revision"]
+            reply = read_routed_version(peer, key, 5)
+            if (
+                re.fullmatch("[0-9a-f]{40}", reply["revision"])
+                and reply["catalog_manifest_sha256"]
+                == expected["catalog_manifest_sha256"]
+                and type(reply["conversation_contract_version"]) is int
+            ):
+                incumbent = {field: reply[field] for field in expected}
         except (ReleaseError, HTTPException, OSError, KeyError, TypeError):
-            stale = None
-        state = "ok" if stale else "unavailable"
+            pass
+        state = "ok" if incumbent else "unavailable"
         print(f"routed_version_baseline={state}", flush=True)
-        return key, expected, stale
+        return VersionPlan(key, expected, incumbent)
 
 
 def _new(pod: Mapping[str, Any], template_hash: str):
@@ -210,14 +221,35 @@ def _read_version(connection: HTTPConnection, key: str):
 def version_matches(version: object, expected: Mapping[str, Any]):
     """Check the version fields required by the caller."""
     return isinstance(version, dict) and all(
-        version.get(key) == value for key, value in expected.items()
+        type(version.get(key)) is type(value) and version.get(key) == value
+        for key, value in expected.items()
     )
 
 
-def _check_version(
-    peer: str, key: str, expected: Mapping[str, Any], stale: str | None
+def _check_reply(
+    version: object, expected: Mapping[str, Any] | None, stale: str | None
 ):
-    deadline = time.monotonic() + VERSION_SECONDS
+    if expected is None:
+        raise ReleaseError("routed version baseline unavailable")
+    if (
+        isinstance(version, dict)
+        and stale not in (None, expected["revision"])
+        and version.get("revision") == stale
+    ):
+        return False
+    _require(version_matches(version, expected), "routed version mismatch")
+    return True
+
+
+def _check_version(
+    peer: str,
+    key: str,
+    expected: Mapping[str, Any] | None,
+    stale: str | None,
+    *,
+    deadline: float,
+    prefix: str = "",
+):
     attempts, stale_answers, first_error = 0, 0, None
     try:
         while (remaining := deadline - time.monotonic()) > 0:
@@ -236,19 +268,11 @@ def _check_version(
                 continue
             except (HTTPException, OSError):
                 raise ReleaseError("routed version transport") from None
-            if (
-                isinstance(version, dict)
-                and stale not in (None, expected["revision"])
-                and version.get("revision") == stale
-            ):
-                # A node may route to the draining incumbent Pod for a moment.
+            if not _check_reply(version, expected, stale):
+                # A node may still route to the draining Pod.
                 stale_answers += 1
                 time.sleep(min(0.5, max(0, deadline - time.monotonic())))
                 continue
-            _require(
-                version_matches(version, expected),
-                "routed version mismatch",
-            )
             _require(time.monotonic() < deadline, "routed version budget")
             return
         raise ReleaseError("routed version budget")
@@ -257,6 +281,8 @@ def _check_version(
         raise
     finally:
         first_error = "none" if first_error is None else first_error
-        print(f"routed_version_attempts={attempts}", flush=True)
-        print(f"routed_version_stale_answers={stale_answers}", flush=True)
-        print(f"routed_version_first_error={first_error}", flush=True)
+        print(f"{prefix}routed_version_attempts={attempts}", flush=True)
+        print(
+            f"{prefix}routed_version_stale_answers={stale_answers}", flush=True
+        )
+        print(f"{prefix}routed_version_first_error={first_error}", flush=True)
