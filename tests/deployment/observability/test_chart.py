@@ -685,6 +685,9 @@ class ChartTests(unittest.TestCase):
         group = yaml.safe_load(data[name])["groups"][0]
         rules = {r["uid"]: r for r in group["rules"]}
         self.assertEqual(rules["depositar-model-off-gpu"]["noDataState"], "OK")
+        self.assertEqual(rules["depositar-model-stalled"]["noDataState"], "OK")
+        expr = rules["depositar-model-off-gpu"]["data"][0]["model"]["expr"]
+        self.assertIn("unless depositar_model_off_gpu", expr)
 
     @unittest.skipUnless(shutil.which("promtool"), "local promtool required")
     def test_model_alarms(self):

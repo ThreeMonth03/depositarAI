@@ -146,7 +146,8 @@ take few more files. For each shortage on a shared disk, the code names the firs
 
 **Is it urgent?** Act today. A full disk can stop searches or the next refresh. If all codes
 end in `_warning`, act in the next few days. On the image disk, the check warns at 75% used
-with `disk_images_blocks_warning` or `disk_images_inodes_warning`.
+with `disk_images_blocks_warning` or `disk_images_inodes_warning`. If a fault follows a warning,
+you get a recovery message and then a new alarm for the fault.
 
 **First,** run `depositarai site` on the host. The line `Disk` gives the same codes as the
 [check above](#depositar-office-vm) with `check=disk`. The code names the folder:
@@ -337,6 +338,7 @@ is used up.
 
 **What it means.** A call is over 15 seconds past its limit, or the API
 couldn't confirm that two calls for the same role ended in five minutes.
+A visitor who leaves counts only if the call still holds a slot.
 Both model alarms use the [visibility check's metrics](withdraw-a-dataset.md#prepare-the-list).
 
 **First,** look at `role` in Grafana. Compare `depositar_model_age_seconds`
@@ -349,8 +351,9 @@ restart it only if it has stopped answering.
 
 ### Model missing from GPU
 
-**What it means.** Twice in a row, Ollama couldn't confirm that the local
-answer or scope model was entirely on the card with the expected context.
+**What it means.** Two checks in a row failed to confirm that the local answer or scope model
+was entirely on the card with the expected context. A timeout counts as a failed check. A missing
+sample when the API expects one also raises the alarm. An empty inventory is normal before use.
 
 **First,** compare `size_vram` with `size` in `/api/ps` for that role.
 Check `context_length` too. It should be 16384 for answer and 4096 for scope.

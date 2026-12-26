@@ -7,7 +7,6 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import (
     asynccontextmanager,
     nullcontext,
-    suppress,
 )
 from pathlib import Path
 from typing import Any, ClassVar, TypeVar
@@ -358,10 +357,12 @@ async def eligibility_metrics(
     if slots is not None:
         if not settings.literal_search:
             # A stuck status read must not hide a stuck exchange.
-            with suppress(TimeoutError):
+            try:
                 metrics += await asyncio.wait_for(
                     asyncio.to_thread(model_residency), timeout=5
                 )
+            except TimeoutError:
+                metrics += model_residency(failed=True)
         metrics += slots.metrics()
     return HttpResponse(
         metrics.encode("ascii"),

@@ -298,6 +298,22 @@ class WorkerReadinessTests(unittest.TestCase):
             send = self.health.return_value.send
             address.return_value = "http://example.test"
             url = "http://example.test/api/ps"
+            send.return_value = HTTPResponse(200, (), b'{"models":[]}', url)
+            self.assertNotIn("off_gpu", scrape())
+            send.reset_mock()
+            address.reset_mock()
+            with patch.object(asyncio, "to_thread", side_effect=TimeoutError):
+                failed = scrape()
+                self.assertIn('off_gpu{role="answer"} 1', failed)
+                self.assertIn("depositar_model_age_seconds", failed)
+                self.assertNotIn('off_gpu{role="scope"}', failed)
+            with (
+                patch.dict("os.environ", SEARCH_API_SCOPE_USE=""),
+                patch.object(asyncio, "to_thread", side_effect=TimeoutError),
+            ):
+                failed = scrape()
+                for role in ("scope", "answer"):
+                    self.assertIn(f'off_gpu{{role="{role}"}} 1', failed)
             for changes, off in [
                 ({}, 1),
                 ({"size_vram": 10}, 0),

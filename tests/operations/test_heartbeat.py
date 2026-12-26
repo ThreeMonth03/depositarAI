@@ -263,6 +263,7 @@ def disk(monkeypatch, tmp_path):
     root = tmp_path / "private folder"
     root.mkdir()
     monkeypatch.setenv("HEARTBEAT_STORAGE", str(root))
+    monkeypatch.setenv("HEARTBEAT_URL_FILE", str(tmp_path / "disk.url"))
     monkeypatch.delenv("K3S_IMAGE_STORE", raising=False)
     monkeypatch.setattr(storage, "K3S", root / "k3s")
     monkeypatch.setattr(storage, "REFRESH_STATUS", root / "status")
@@ -274,6 +275,26 @@ def disk(monkeypatch, tmp_path):
 def mount(number, path, device, kind="ext4"):
     point = str(path).replace(" ", r"\040")
     return f"{number} 1 {device} / {point} rw - {kind} fixture rw\n"
+
+
+def test_the_first_fault_after_a_warning_gets_a_new_alarm(
+    tmp_path, monkeypatch, run
+):
+    monkeypatch.setenv("HEARTBEAT_URL_FILE", str(tmp_path / "disk.url"))
+    monkeypatch.setattr(heartbeat, "ping_url", lambda: PING_URL)
+    pings = []
+
+    def fetch(url, method, body):
+        pings.append(json.loads(body)["code"])
+        return 200, "text/plain", b"OK"
+
+    monkeypatch.setattr(heartbeat, "fetch", fetch)
+    warning = "disk_images_blocks_warning"
+    fault = warning + ",disk_index_blocks"
+    for code in (warning, fault, fault, warning, "ok"):
+        monkeypatch.setitem(heartbeat.CHECKS, "disk", lambda: code)
+        assert run("disk").delivery == "delivered"
+    assert pings == [warning, "ok", fault, fault, warning, "ok"]
 
 
 def test_second_disk_and_bind_mounts_reach_healthchecks_once(

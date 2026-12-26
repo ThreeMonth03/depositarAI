@@ -20,7 +20,7 @@ from depositarai.model_policy import (
     SCOPE_MODEL_DIGEST,
     SCOPE_NUM_CTX,
 )
-from depositarai.ollama import OPTIONS, resident_model
+from depositarai.ollama import OPTIONS, model_rows, resident_model
 from depositarai.reranker.contract import (
     DEADLINE_HEADER,
     MAX_BATCH_METRICS,
@@ -198,7 +198,10 @@ def _on_gpu(role: str, name: str, digest: str, context: int):
     )
     if reply.status != 200 or reply.url != url or not reply.length_matches():
         return False
-    row = resident_model(strict_json(reply.body), name, digest)
+    inventory = strict_json(reply.body)
+    if not model_rows(inventory):
+        return None
+    row = resident_model(inventory, name, digest)
     return (
         row is not None
         and row["context_length"] == context
@@ -206,7 +209,7 @@ def _on_gpu(role: str, name: str, digest: str, context: int):
     )
 
 
-def model_residency():
+def model_residency(*, failed: bool = False):
     """Read only the Ollama servers that the chart puts on a card."""
     models = {
         "answer": (PLANNER_MODEL, PLANNER_MODEL_DIGEST, OPTIONS["num_ctx"])
@@ -219,12 +222,17 @@ def model_residency():
         if os.getenv(prefix + "ADDRESS") or os.getenv(prefix + "CPU"):
             continue
         try:
-            loaded = _on_gpu(role, *expected)
+            loaded = False if failed else _on_gpu(role, *expected)
         except (OSError, ValueError, RecursionError):
             loaded = False
+        label = f'{{role="{role}"}}'
         samples.append(
-            f'depositar_model_off_gpu{{role="{role}"}} {int(not loaded)}\n'
+            f"depositar_model_gpu_expected{label} {int(loaded is not None)}\n"
         )
+        if loaded is not None:
+            samples.append(
+                f"depositar_model_off_gpu{label} {int(not loaded)}\n"
+            )
     return "".join(samples)
 
 

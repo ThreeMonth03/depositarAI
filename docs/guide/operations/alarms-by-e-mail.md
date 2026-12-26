@@ -16,12 +16,16 @@ checks. The 14 alarms, Grafana's sign of life and the test take 16. The checks f
 Set the [names in the commands](../operations.md#names-in-the-commands), and `OBS_SITE_VALUES` to
 the file with your settings of the monitoring.
 
-If you used `imageFilesystem`, first [set up the disk timer](open-to-visitors.md#set-up-the-checks-from-outside)
-and check that `depositar-disk` reports from the host. Remove `imageFilesystem` from your settings.
-Before you create the model checks, delete the two old image disk checks in Healthchecks.
+**Already getting e-mails?** Keep the Secret and its name in your settings. Use the existing
+ping key. After step 2, go straight to step 5.
+
+Before you create the model checks, check that `depositar-disk` reports from the host. If needed,
+[set up the disk timer](open-to-visitors.md#set-up-the-checks-from-outside). Delete the two old
+checks `depositar-image-filesystem-warning` and `depositar-image-filesystem-critical` in Healthchecks
+if they exist. Remove `imageFilesystem` from your settings if present.
 
 1. In Healthchecks, open the project with the four checks, and then **Settings**. Under **API
-   Access**, create the **API key** and the **ping key**. The API key can change every check, and
+   Access**, create the **API key** and, for a new site, the **ping key**. The API key can change every check, and
    you need it only for the next step. With the ping key, Grafana can only report.
 2. Create the checks. First type this line alone, paste the API key, which doesn't show, and press
     Enter:

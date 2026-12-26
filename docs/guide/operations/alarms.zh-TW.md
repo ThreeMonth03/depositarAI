@@ -115,7 +115,7 @@ uptime --since                          # 在主機上：何時啟動
 
 **意思。** 磁碟快滿了，或主機無法檢查磁碟。使用量達 80% 時，`disk_index_blocks` 表示索引所在的磁碟空間不足，`disk_index_inodes` 表示能再建立的檔案數量不多。如果多個資料夾共用一個磁碟，每種不足的情況只會列出第一個資料夾。
 
-**是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。如果所有代碼都以 `_warning` 結尾，你可以在幾天內處理。存放映像的磁碟使用量達 75% 時，檢查會回報 `disk_images_blocks_warning` 或 `disk_images_inodes_warning`。
+**是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。如果所有代碼都以 `_warning` 結尾，你可以在幾天內處理。存放映像的磁碟使用量達 75% 時，檢查會回報 `disk_images_blocks_warning` 或 `disk_images_inodes_warning`。如果警告後又發生故障，你會先收到恢復通知，再收到故障告警。
 
 **首先，** 在主機上執行 `depositarai site`。`Disk` 這一行的代碼和[上方的檢查](#depositar-office-vm)使用 `check=disk` 時相同。代碼會指出是哪個資料夾：
 
@@ -258,7 +258,7 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 ### Model call overdue or completion uncertain
 
-**意思。** 一次模型呼叫已超過時限 15 秒以上，或 API 在五分鐘內有兩次無法確認同一用途的模型呼叫是否已結束。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
+**意思。** 一次模型呼叫已超過時限 15 秒以上，或 API 在五分鐘內有兩次無法確認同一用途的模型呼叫是否已結束。訪客離開後，只有仍占用模型名額的呼叫才會計入。兩個模型告警都使用[資料集公開狀態檢查的指標](withdraw-a-dataset.md#prepare-the-list)（英文）。
 
 **首先，** 在 Grafana 查看 `role`，比較 `depositar_model_age_seconds` 和 `depositar_model_limit_seconds`，並查看 `depositar_model_unconfirmed_total` 是否增加。接著查看這個用途的模型伺服器紀錄。
 
@@ -266,7 +266,7 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 ### Model missing from GPU
 
-**意思。** Ollama 連續兩次無法確認本機的回答模型或主題模型已完整載入 GPU，且使用預期的上下文長度。
+**意思。** 連續兩次檢查都無法確認本機的回答模型或主題模型已完整載入 GPU，且使用預期的上下文長度。檢查逾時也算失敗。API 應該回報卻缺少資料時，也會觸發告警。首次使用前，清單是空的很正常。
 
 **首先，** 在 `/api/ps` 中比較該模型的 `size_vram` 和 `size`，並檢查 `context_length`。回答模型應為 16384，主題模型應為 4096。
 

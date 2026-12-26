@@ -357,6 +357,27 @@ def _unconfirmed_hold_seconds(role: str, body: bytes | None):
     )
 
 
+def _unconfirmed(
+    lease: ModelLease,
+    role: str,
+    body: bytes | None,
+    deadline: CallDeadline,
+    drain_seconds: float,
+):
+    if drain_seconds:
+        lease.hold_seconds = _unconfirmed_hold_seconds(role, body)
+    elif deadline.stopped.is_set():
+        # The visitor left and the slot is free.
+        return
+    lease.unconfirmed = True
+    log_diagnostic(
+        LOGGER,
+        "model_completion_unconfirmed",
+        role=role,
+        hold_seconds=lease.hold_seconds,
+    )
+
+
 def _exchange(
     role: str,
     lease: ModelLease,
@@ -396,17 +417,7 @@ def _exchange(
         raise BackendTimeout("model exchange deadline exceeded") from None
     finally:
         if committed and not confirmed:
-            lease.unconfirmed = True
-            if drain_seconds:
-                lease.hold_seconds = _unconfirmed_hold_seconds(
-                    role, request.body
-                )
-            log_diagnostic(
-                LOGGER,
-                "model_completion_unconfirmed",
-                role=role,
-                hold_seconds=lease.hold_seconds,
-            )
+            _unconfirmed(lease, role, request.body, deadline, drain_seconds)
     return response
 
 

@@ -165,12 +165,32 @@ def report(code):
     return "delivered" if (status, reply) == (200, b"OK") else "rejected"
 
 
+def report_disk(code):
+    """Give the first fault its own mail after a warning-only failure."""
+    path = Path(os.environ["HEARTBEAT_URL_FILE"]).with_suffix(".warning")
+    warning = code != "ok" and all(
+        reason.endswith("_warning") for reason in code.split(",")
+    )
+    if not warning and code != "ok" and path.exists():
+        # Try the fault even if Healthchecks didn't accept the reset.
+        attempt(lambda: report("ok"), TIMEOUT)
+        signal.alarm(REPORT_SECONDS - TIMEOUT)
+    delivery = report(code)
+    if delivery == "delivered":
+        if warning:
+            path.touch(mode=0o600)
+        else:
+            path.unlink(missing_ok=True)
+    return delivery
+
+
 def main():
     """Exit with 0 only if the check passed and its report arrived."""
     (name,) = sys.argv[1:]
     signal.signal(signal.SIGALRM, stop)
     code = attempt(CHECKS[name], CHECK_SECONDS)
-    delivery = attempt(lambda: report(code), REPORT_SECONDS)
+    send = report_disk if name == "disk" else report
+    delivery = attempt(lambda: send(code), REPORT_SECONDS)
     print(json.dumps({"check": name, "code": code, "delivery": delivery}))
     return int((code, delivery) != ("ok", "delivered"))
 

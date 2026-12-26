@@ -12,9 +12,11 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 請先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並將 `OBS_SITE_VALUES` 設為監控設定檔的路徑。
 
-如果你用過 `imageFilesystem`，請先[設定磁碟檢查的排程](open-to-visitors.md#set-up-the-checks-from-outside)（英文），並確認主機上的 `depositar-disk` 已經回報。從監控設定檔中移除 `imageFilesystem`，並在 Healthchecks 刪除原本監看映像磁碟的兩個項目，再建立模型告警的項目。
+**你已經會收到告警信了嗎？** 請保留原本的 Secret 和設定檔中的名稱，繼續使用現有的 ping key。完成步驟 2 後，直接跳到步驟 5。
 
-1. 在 Healthchecks 開啟包含上述四項檢查的專案，再開啟 **Settings**，並在 **API Access** 建立 **API key** 和 **ping key**。API key 可以變更所有檢查項目，只有下一步需要使用。ping key 只能用來回報狀態。
+建立模型告警的項目之前，請確認主機上的 `depositar-disk` 已經回報。必要時請先[設定磁碟檢查的排程](open-to-visitors.md#set-up-the-checks-from-outside)（英文）。如果 Healthchecks 中還有 `depositar-image-filesystem-warning` 和 `depositar-image-filesystem-critical`，請刪除這兩個項目。設定檔中若有 `imageFilesystem`，也請移除。
+
+1. 在 Healthchecks 開啟包含上述四項檢查的專案，再開啟 **Settings**，並在 **API Access** 建立 **API key**。如果是新網站，也請建立 **ping key**。API key 可以變更所有檢查項目，只有下一步需要使用。ping key 只能用來回報狀態。
 2. 建立檢查項目。先單獨輸入下列一行，貼上 API key，再按 Enter。貼上的內容不會顯示：
 
     ```bash

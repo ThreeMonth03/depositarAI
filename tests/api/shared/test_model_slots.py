@@ -79,6 +79,42 @@ def test_only_a_confirmed_rejection_frees_a_model(
     check_release(monkeypatch, caplog, role, reply, hold)
 
 
+@pytest.mark.parametrize(
+    "url,turns,expected",
+    [
+        ("https://example.test/chat/completions", 1, 0),
+        ("https://example.test/chat/completions", 2, 0),
+        ("https://example.test/api/chat", 1, 0),
+        ("https://example.test/api/chat", 2, 1),
+    ],
+)
+def test_cancellation_counts_only_when_the_slot_stays_held(
+    monkeypatch, url, turns, expected
+):
+    slots = ModelSlots(turns=turns)
+    deadline = CallDeadline(5)
+
+    def transport(*, on_connect):
+        on_connect(Mock())
+        deadline.cancel()
+        raise BackendTimeout("cancelled")
+
+    monkeypatch.setattr(
+        "depositarai.api.shared.model_slots.UrllibTransport", transport
+    )
+    with pytest.raises(BackendTimeout):
+        slots.exchange(
+            "answer",
+            HTTPRequest("POST", url, ()),
+            timeout=5,
+            max_bytes=32,
+            deadline=deadline,
+        )
+    assert (
+        f'unconfirmed_total{{role="answer"}} {expected}\n' in slots.metrics()
+    )
+
+
 def test_a_reply_from_another_address_cannot_free_the_slot(
     monkeypatch, caplog
 ):
