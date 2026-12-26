@@ -208,7 +208,9 @@ class WorkerReadinessTests(unittest.TestCase):
         self.bundle = self.patch(
             "depositarai.api.shared.catalog.CatalogBundle.load"
         )
-        self.bundle.return_value = SimpleNamespace(documents=[{}] * 5)
+        self.bundle.return_value = SimpleNamespace(
+            documents=[{"dataset_id": str(i), "title": ""} for i in range(5)]
+        )
         self.query = self.patch("depositarai.api.retrieval.index.retrieve")
         self.query.side_effect = lambda payload, _settings: report(
             payload["query"], count=1, conditions=payload["conditions"]
@@ -328,6 +330,65 @@ class WorkerReadinessTests(unittest.TestCase):
         )
         self.peer.assert_called_once_with("reranker", 8001)
 
+    def test_readiness_requires_each_distinct_title_in_the_first_ten(self):
+        titles = {
+            "hidden": "臺灣海岸年度水質觀測資料",
+            "zh": "海岸水質觀測",
+            "en": "Wetland census",
+        }
+        self.bundle.return_value.documents = [
+            {"dataset_id": key, "title": title}
+            for key, title in titles.items()
+        ]
+        self.patch(
+            "depositarai.api.backend_operations.withdrawals"
+        ).return_value = SimpleNamespace(ids={"hidden"})
+        client = self.patch("depositarai.api.retrieval.index.IndexClient")
+        recall = client.return_value.retrieve
+        other = [("other", 1.0)] * 9
+        recall.side_effect = [
+            [*other, ("zh", 1.0)],
+            [*other, ("other", 1.0), ("en", 1.0)],
+        ]
+        with self.assertRaisesRegex(SetupError, "English"):
+            backend_operations.run("ready", {}, self.settings)
+        self.assertEqual(
+            [c.args[0] for c in recall.call_args_list],
+            [titles["zh"], titles["en"]],
+        )
+        self.assertEqual(self.query.call_count, 2)
+        self.models.assert_not_called()
+
+    def test_readiness_skips_ambiguous_titles_and_absent_languages(self):
+        self.bundle.return_value.documents = [
+            {"dataset_id": "a", "title": "Map collection"},
+            {"dataset_id": "b", "title": "MAP COLLECTION"},
+            {"dataset_id": "c", "title": "海岸水質觀測"},
+            {"dataset_id": "d", "title": "海" * 512},
+        ]
+        client = self.patch("depositarai.api.retrieval.index.IndexClient")
+        recall = client.return_value.retrieve
+        recall.return_value = [("c", 1.0)]
+        backend_operations.run("ready", {}, self.settings)
+        recall.assert_called_once_with("海岸水質觀測", {}, "topic", None)
+        self.assertEqual(self.query.call_count, 2)
+
+    def test_three_datasets_need_only_the_available_languages(self):
+        self.bundle.return_value.documents = [
+            {"dataset_id": "1", "title": "River water observations"},
+            {"dataset_id": "2", "title": "Wetland census"},
+            {"dataset_id": "3", "title": "Map"},
+        ]
+        client = self.patch("depositarai.api.retrieval.index.IndexClient")
+        recall = client.return_value.retrieve
+        recall.return_value = [("2", 1.0), ("1", 0.5)]
+        result = backend_operations.run("ready", {}, self.settings)
+        self.assertEqual(result["documents"], 3)
+        recall.assert_called_once_with(
+            "River water observations", {}, "topic", None
+        )
+        self.assertEqual(self.query.call_count, 2)
+
     def test_a_model_elsewhere_is_not_asked_so_no_quota_is_used(self):
         self.models.return_value.pinned = False
         self.assertTrue(
@@ -421,6 +482,7 @@ class WorkerReadinessTests(unittest.TestCase):
 
         class ObservedSettings:
             literal_search = False
+            eligibility_root = None
 
             @property
             def bundle_path(self):
@@ -438,6 +500,9 @@ class WorkerReadinessTests(unittest.TestCase):
                 return original.rerank_enabled
 
         class Documents:
+            def __iter__(self):
+                return iter(())
+
             def __len__(self):
                 events.documents()
                 return 5
@@ -514,6 +579,7 @@ class WorkerReadinessTests(unittest.TestCase):
         original = self.settings
         disabled = SimpleNamespace(
             literal_search=False,
+            eligibility_root=None,
             bundle_path=original.bundle_path,
             manifest_sha256=original.manifest_sha256,
             rerank_enabled=False,
@@ -526,6 +592,7 @@ class WorkerReadinessTests(unittest.TestCase):
 
         class InvalidFlag:
             literal_search = False
+            eligibility_root = None
             bundle_path = original.bundle_path
             manifest_sha256 = original.manifest_sha256
 

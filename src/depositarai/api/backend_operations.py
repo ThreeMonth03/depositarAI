@@ -3,11 +3,15 @@
 import json
 import os
 import time
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.errors import UnsafeQueryError
+from depositarai.catalog.query import HAN, normalize_query
 from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
@@ -207,6 +211,59 @@ def _check_model(role: str, name: str, digest: str):
         )
 
 
+def _probe_title(title: str):
+    """Use short, single-script phrases that survive query normalization."""
+    if not 4 <= len(title) <= 80:
+        return None
+    try:
+        query = normalize_query(title)
+    except UnsafeQueryError:
+        return None
+    if len(query) > 80:
+        return None
+    if len(query) >= 4 and all(HAN.fullmatch(c) for c in query):
+        return "Chinese", query
+    if (
+        query.isascii()
+        and query.replace(" ", "").isalpha()
+        and len(query.split()) >= 2
+        and len(query) >= 8
+    ):
+        return "English", query
+    return None
+
+
+def _check_titles(bundle: CatalogBundle, settings: Settings):
+    from .retrieval.index import IndexClient
+
+    withdrawn = withdrawals(settings).ids
+    titles = [
+        (doc["dataset_id"], probe)
+        for doc in bundle.documents
+        if doc["dataset_id"] not in withdrawn
+        and (probe := _probe_title(doc["title"]))
+    ]
+    counts = Counter(title.casefold() for _, (_, title) in titles)
+    chosen: dict[str, tuple[str, str]] = {}
+    for key, (language, title) in titles:
+        if counts[title.casefold()] != 1:
+            continue
+        previous = chosen.get(language, ("", ""))[1]
+        if len(title) > len(previous):
+            chosen[language] = key, title
+    if not chosen:
+        return
+    # The existing topic phrase search uses the index, without an embedding.
+    client = IndexClient(bundle, withdrawn)
+    for language, (key, title) in chosen.items():
+        hits = client.retrieve(title, {}, "topic", None)
+        if not any(identifier == key for identifier, _ in hits[:10]):
+            raise setup_errors.SetupError(
+                f"{language} title missing from the first ten results. "
+                "Check the index and its analyzers."
+            )
+
+
 def _ready(settings: Settings):
     """Check required catalog and models before optional reranker health."""
     from .retrieval.index import retrieve
@@ -227,6 +284,7 @@ def _ready(settings: Settings):
             raise setup_errors.SetupError(
                 "required vector recall unavailable, check the embedding"
             )
+    _check_titles(bundle, settings)
     if not settings.literal_search:
         if not checked_by_answer_model():
             scope = OllamaScopeClassifier
