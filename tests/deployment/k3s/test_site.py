@@ -146,7 +146,7 @@ class Site:
         env = {
             "SOURCE_REVISION": COMMIT,
             "SEARCH_API_MANIFEST_SHA256": "c" * 64
-            if self.slot == "seed"
+            if self.slot in ("first", "seed")
             else "e" * 64,
             "OTHER": SECRET,
         }
@@ -210,6 +210,7 @@ def test_install_without_unit(site, capsys):
 
 def test_releases_from_service(site, capsys):
     site.install = False
+    site.chart = "depositarai-shadow"
     site.unit.write_text(
         "[Service]\nExecStart=/python -I -B /scripts/depositarai.py "
         f'k3s-refresh "{site.config}" --record-scheduled-result\n'
@@ -339,3 +340,26 @@ def test_config_cannot_select_a_different_site(site, capsys):
     site.extra = True
     result = report(capsys, "--namespace", "archive", str(site.config), code=1)
     assert "commit" not in result
+
+
+@pytest.mark.parametrize("slot", ["first", "seed"])
+def test_paused_retirement_reports_the_serving_copy(site, capsys, slot):
+    site.slot = slot
+    data = json.loads(site.config.read_bytes())
+    data["seed"]["slot"] = slot
+    site.write(site.config, data)
+    site.write(
+        status.STATUS_FILE,
+        {
+            "status": "paused",
+            "reason": "refresh_recipe_changed",
+            "ended_at": "2026-01-03T20:00:00Z",
+        },
+    )
+    result = report(capsys)
+    assert result["slot"] == slot
+    assert result["catalog_day"] == "2026-01-02"
+    assert result["pending"] is False
+    assert result["last_refresh"]["reason"] == "refresh_recipe_changed"
+    assert cli.main(["site"]) == 0
+    assert "k3s-difference" in capsys.readouterr().out

@@ -658,12 +658,17 @@ def _builders(manifest: str):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="check both steps without installing",
+    )
     parser.add_argument("settings", type=Path, help="the settings of the site")
     support = Support("install.settings")
     try:
         _run_install(parser, support)
     except SystemExit as stopped:
-        if stopped.code:
+        if stopped.code and "--check" not in sys.argv:
             support.report(int(stopped.code))
         raise
 

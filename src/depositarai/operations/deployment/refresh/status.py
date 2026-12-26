@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from depositarai.operations import refresh_policy
 from depositarai.serialization import canonical_json, strict_json
 
 STATUS_FILE = Path("/var/lib/depositarai-refresh-status/last-run.json")
@@ -166,6 +167,13 @@ def last_refresh():
             "ended_at": ended.isoformat(),
             "last_success_at": _last_success(record),
         }
+        if outcome == "paused" and record.get("reason") in (
+            *refresh_policy.ACCEPTABLE,
+            "catalog_rejected",
+            "refresh_recipe_changed",
+            "refresh_unconfirmed_missing",
+        ):
+            result["reason"] = record["reason"]
         if "kubeconfig" in record:
             result["kubeconfig"] = _credential(record)
     except _INVALID:

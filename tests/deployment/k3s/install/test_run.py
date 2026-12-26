@@ -1569,47 +1569,6 @@ def test_check_needs_helm_even_without_a_cluster(machine, file, monkeypatch):
     assert not machine.programs
 
 
-@pytest.mark.parametrize("directory", [False, True])
-def test_check_renders_both_phases_without_touching_the_site(
-    machine, file, directory
-):
-    before = file.read_bytes()
-    status, out, err = invoke(file.parent if directory else file, "--check")
-    assert (status, err) == (0, "")
-    assert len(out.splitlines()) == 1
-    first, last = out.split(", then ")
-    assert "filtered-embedding" in first and "web" not in first
-    assert "web" in last and "conversation-api" in last
-    assert file.read_bytes() == before
-    assert not machine.asked and not machine.changes
-    assert not machine.copy.called
-    assert all("template" in words for words in machine.programs)
-    renders = [words for words in machine.programs if str(CHART) in words]
-    assert len(renders) == 2
-
-
-@pytest.mark.parametrize("flags", [(), ("--check",)])
-@pytest.mark.parametrize("contact", ["name: Reader", "email: a@example.org"])
-def test_contact_and_resources_fail_before_writes(
-    machine, file, folder, flags, contact
-):
-    text = file.read_text().replace("cpu: 250m", "cpu: 999000m")
-    file.write_text(text + f"\noperator: {{{contact}}}\n")
-    status, _, err = invoke(file, *flags)
-    assert status == 1
-    assert "operator.name" in err and "operator.email" in err
-    assert err.count("requests.web.cpu") == 1
-    assert not machine.changes and not machine.asked
-    assert not machine.copy.called and not list(folder.iterdir())
-
-
-def test_check_needs_helm_even_without_a_cluster(machine, file, monkeypatch):
-    monkeypatch.setattr(shutil, "which", lambda _: None)
-    status, _, err = invoke(file, "--check")
-    assert status == 1 and "k3s-release-tools.sh" in err
-    assert not machine.programs
-
-
 def test_wrong_settings_stop_first(machine, folder, file):
     file.write_text(
         file.read_text().replace("monitoringKeepsLogs:", "monitorring:")
@@ -2351,3 +2310,29 @@ def test_it_never_moves_the_visitors_of_a_refreshed_site(
     assert status == 1 and not machine.releases
     assert "rollback" not in machine.changes
     assert "the nightly refresh has lost its refresh.json" in err
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_old_setting_names_are_checked_before_writes(machine, file, flags):
+    legacy = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
+    file.write_text(legacy)
+    code, out, err = invoke(file, *flags)
+    assert code == 0, err
+    notice = "monitoring: use monitoringKeepsLogs by 2027-03-31."
+    assert (out + err).count(notice) == 1
+    assert file.read_text() == legacy
+    if flags:
+        assert not machine.changes and not machine.asked
+        assert out.startswith("Would install ")
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_old_name_errors_use_the_current_setting(machine, file, flags):
+    legacy = file.read_text().replace(
+        "monitoringKeepsLogs: false", "monitoring: [invalid]"
+    )
+    file.write_text(legacy)
+    code, _, err = invoke(file, *flags)
+    assert code == 1 and "monitoringKeepsLogs" in err
+    assert not machine.changes and not machine.asked
+    assert file.read_text() == legacy

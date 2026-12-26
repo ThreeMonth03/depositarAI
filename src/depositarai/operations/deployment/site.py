@@ -15,6 +15,7 @@ import yaml
 
 from depositarai.serialization import strict_json
 
+from .. import refresh_policy
 from .install import LABEL
 from .refresh import inspection, record
 from .release import commands, settings, start, verify
@@ -53,7 +54,8 @@ def _sites():
     sites = {}
     for row in releases:
         namespace = _name(row["namespace"])
-        if row["chart"].startswith(chart + "-"):
+        # Remove after 2027-03-31: releases of the previous chart.
+        if row["chart"].startswith((chart + "-", "depositarai-shadow-")):
             sites[namespace, _name(row["name"])] = (
                 "install" if namespace in installed else "releases"
             )
@@ -188,7 +190,7 @@ def _serving(
 ):
     selector = service["spec"]["selector"]
     slot = selector.get(record.SLOT, "seed")
-    if re.fullmatch("seed|[0-9a-f]{16}", slot):
+    if slot in record.FIRST_SLOTS or re.fullmatch("[0-9a-f]{16}", slot):
         report["slot"] = slot
     manifest = None
     with _optional_read(report):
@@ -223,6 +225,10 @@ def _show(report: Mapping[str, Any]):
     last = report["last_refresh"]
     if last:
         print(f"Last refresh {last['status']}  Ended {last['ended_at']}")
+        if reason := last.get("reason"):
+            print(f"Reason {reason}")
+            if action := refresh_policy.next_step(last).get("next_step"):
+                print(action)
     else:
         print("Last refresh unknown")
     if report["timer"] == "off":

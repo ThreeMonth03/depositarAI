@@ -85,10 +85,13 @@ def _outcome():
     if not last:
         return None
     ended = datetime.fromisoformat(last["ended_at"])
-    return {
+    result = {
         "status": last["status"],
         "ended_at": ended.astimezone(timezone.utc).isoformat(),
     }
+    if "reason" in last:
+        result["reason"] = last["reason"]
+    return result
 
 
 def _timer(account: pwd.struct_passwd, config: Mapping[str, Any]):
@@ -164,7 +167,7 @@ def _local(
     try:
         state = _journal(root)
     except FileNotFoundError:
-        state = {"active": {**data["seed"], "slot": "seed"}}
+        state = {"active": record.initial_catalog(data["seed"])}
     report["pending"] = "pending" in state
     report["catalog_day"] = _day(state, uid, report["slot"], manifest)
     try:
