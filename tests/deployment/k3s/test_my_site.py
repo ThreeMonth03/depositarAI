@@ -11,6 +11,7 @@ from depositarai.operations.shared import kubernetes_yaml
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_chart import (
     DEPLOY,
+    LISTENER,
     cpu_millicores,
     helm,
 )
@@ -267,6 +268,19 @@ class MySiteTests(unittest.TestCase):
             "--set-string",
             "requests.rerankre.cpu=1",
         )
+
+    def test_listener_reservation_uses_the_public_name(self):
+        self.assert_refused(
+            "Use requests.frontMachineListener for the listener.",
+            *LISTENER,
+            "--set-string",
+            "requests.office-origin.cpu=100m",
+        )
+        text = render(
+            *LISTENER, "--set-string", "requests.frontMachineListener.cpu=100m"
+        )
+        listener = containers(text)["office-origin"]
+        self.assertEqual("100m", listener["resources"]["requests"]["cpu"])
 
     def test_a_reservation_is_an_amount(self):
         for setting in ("cpu=", "cpu=0", "cpu=half", "memory=", "memory=1G"):

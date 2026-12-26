@@ -3,13 +3,13 @@
 # deploy/k3s/chart/values.yaml explains other choices and marks the
 # lines that install or the release fills in.
 
-# A site open to visitors needs both the name of the operator and an
-# email address for questions about visitor data. Leave both out for
+# A site open to visitors needs the operator's name (up to 120 characters)
+# and an email address for questions about visitor data. Leave both out for
 # a private site if you want the privacy page to name nobody.
 # operator:
 #   name: Example Library
 #   email: search@example.org
-#   # For security reports, give an HTTPS address or use email.
+#   # Give an HTTPS page for security reports. Otherwise use email.
 #   security: https://example.org/security
 
 # The CKAN catalog to search. Without site, the search uses depositar.
@@ -17,30 +17,33 @@
 # under page.
 site:
   address: https://ckan.example.org
+  # Give the catalog name in both languages, 1 to 60 characters each.
   name: {zh: 開放資料, en: Open Data}
-  filter: ""  # Search the whole catalog or give one CKAN filter.
-  types: []  # List any other types that count as datasets.
-  fields: {}  # Map fields if the catalog uses other names.
+  filter: ""  # Take everything or give one filter such as organization:parks.
+  types: []  # List other CKAN types to include besides dataset.
+  fields: {}  # Map names to paths of up to five parts, e.g. {notes: extras.x}.
 
 # What visitors see.
 page:
   # The name of the search, up to 40 characters. Left out: the English name.
   title: Open Data Search
-  # The sentence below the title in a shared link. One text works for both
-  # languages.
+  # The sentence below the title in a shared link. Use up to 300 characters
+  # in each language. One text works for both.
   description: {zh: 搜尋開放資料, en: Find open data}
   # A square PNG beside this file, 192 to 1024 pixels wide and at most 300 kB.
   # logo: logo.png
   # zh-TW or en for shared links and the first view. Then the browser
   # decides until the visitor chooses. Left out: zh-TW.
   language: en
-  # Up to three searches on the home page. One text works for both languages.
+  # Up to three searches on the home page, each up to 512 characters.
+  # One text works for both languages.
   examples:
     - {zh: 近五年的借閱統計, en: Loans in the last five years}
   # First view of the map in degrees, west, south, east and north.
   # Left out: the whole world.
   # map: [2.2, 48.8, 2.5, 48.9]
-  # Telephone numbers for people in distress. The quotation marks must stay.
+  # List up to six local numbers for people in distress. Quote each number.
+  # Use 2 to 15 digits with an optional +. Give names up to 80 characters.
   # help_lines:
   #   - {number: "112", name: {zh: 緊急電話, en: Emergency}}
 
@@ -58,8 +61,14 @@ models:
   answer:
     api: openai
     address: https://models.example/v1
+    # Give the model name the service accepts, up to 200 characters.
+    # It must answer in the JSON format the search asks for.
     model: name-of-the-model
+    # Name the Kubernetes Secret with your key in its key entry.
+    # Leave this out if the service needs no key.
     keySecret: model-key
+    # Name who gets each question. Visitors see this on Data and privacy.
+    # Use up to 120 characters. Use own only for your own private service.
     provider: Example Ltd.
   # Use the answer model to check whether a message asks for data.
   # Without this choice the chart starts our separate model, which
@@ -68,8 +77,8 @@ models:
   # The reranker sorts the results again and chooses datasets for the
   # AI summary. With false, the site skips both steps and needs no card.
   reranker: {enabled: false}
-  # The answer model writes the AI summary unless you add summary
-  # for a separate service.
+  # With the reranker on, the answer model writes the AI summary.
+  # Add summary only to use a separate service for it.
   # The embedding model compares meanings and runs on the CPU by default.
 
 # agents: {folder: agents} adds your own agents and tools, as in
@@ -88,7 +97,9 @@ refresh: {enabled: true}
 monitoringKeepsLogs: false  # Changes only the privacy page.
 
 # Kubernetes reserves this CPU and memory for each part. These amounts
-# fit the example without cards on a machine with 16 GB.
+# fit the example without cards on a machine with 16 GB. Here 250m means
+# a quarter of a CPU core. Mi and Gi mean mebibytes and gibibytes.
+# Keep each request at or below the limit in chart/workloads.yaml.
 requests:
   web: {cpu: 250m, memory: 256Mi}
   web-nginx: {cpu: 50m, memory: 64Mi}
