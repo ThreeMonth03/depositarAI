@@ -112,8 +112,10 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
     return Response(data, status=status, headers=headers)
 
 
-def _fit_turn_facets(data: dict[str, Any]):
+def _fit_turn_facets(data: dict[str, Any], headers: Mapping[str, str]):
     search = data.get("search") or {}
+    if headers.get(TURN_CONTRACT_HEADER) != str(CONVERSATION_CONTRACT_VERSION):
+        search.pop("filter_suggestions", None)
     if not (facets := search.get("facets")):
         return
     renderer = JSONRenderer()
@@ -524,7 +526,7 @@ class Turn(SlotSearch[TurnRequest | ConditionEditRequest, TurnResponse]):
                 data["private"] = data.pop("log_without_question")
             if data["search"]:
                 data["search"]["api_version"] = "1-draft"
-        _fit_turn_facets(data)
+        _fit_turn_facets(data, headers)
         replay = value.search._rerank_replay if value.search else None
         if (
             replay is not None

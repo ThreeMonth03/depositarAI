@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import time
+from collections import Counter
 from typing import ClassVar
 
 from depositarai.api.conversation import cues
@@ -34,9 +36,16 @@ from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.candidates import SearchHints
-from depositarai.api.retrieval.conditions import public_conditions
+from depositarai.api.retrieval.conditions import (
+    executable_conditions,
+    public_conditions,
+)
+from depositarai.api.retrieval.languages import alternate_queries
 from depositarai.api.retrieval.schemas import (
+    BlockedDatasets,
+    ConditionGroup,
     Conditions,
+    FilterSuggestion,
     RetrievalRequest,
     RetrievalResponse,
     RetrievalText,
@@ -45,6 +54,7 @@ from depositarai.api.retrieval.search_run import RetrievalFailure
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
+from depositarai.catalog.query import normalize_query
 from depositarai.conditions.clock import normalize_context
 
 from .periods import browse_search
@@ -176,6 +186,8 @@ async def _found(
     search = await link_resources(
         turn.settings, turn.request, search, planned.state
     )
+    if text is not None and not planned.exact_ids:
+        await suggest_removals(turn, search, text)
     if ranking_query == planned.state.topic:
         ranking_query = None
     if not withdrawals(turn.settings).ids.isdisjoint(
@@ -194,6 +206,47 @@ async def _found(
         retrieval_text=text,
         ranking_query=ranking_query,
     )
+
+
+async def suggest_removals(
+    turn: TurnContext, search: RetrievalResponse, text: RetrievalText
+):
+    if (
+        len(search.cards) >= 3
+        or search.applied_conditions is None
+        or "filter_suggestions" not in getattr(turn.backend, "operations", ())
+    ):
+        return
+    remaining = turn.deadline - time.monotonic() - 1
+    if remaining <= 0:
+        return
+    conditions = executable_conditions(search.applied_conditions.model_dump())
+    try:
+        result = await turn.call(
+            "filter_suggestions",
+            {
+                "query": normalize_query(text.query),
+                "alternates": alternate_queries(text),
+                "conditions": conditions,
+                "withdrawn": sorted(withdrawals(turn.settings).ids),
+            },
+            min(0.5, remaining),
+        )
+        blocked = BlockedDatasets.model_validate(result)
+        if blocked.manifest_sha256 != search.catalog_manifest_sha256:
+            return
+        excluded = withdrawals(turn.settings).ids.union(
+            card.dataset_id for card in search.cards
+        )
+    except (RuntimeError, ValueError, TypeError, KeyError, TimeoutError):
+        return
+    counts: Counter[ConditionGroup] = Counter(
+        group for key, group in blocked.groups.items() if key not in excluded
+    )
+    search.filter_suggestions = [
+        FilterSuggestion(group=group, count=count)
+        for group, count in counts.most_common(2)
+    ]
 
 
 async def _subject_text(

@@ -1,6 +1,5 @@
 """Order cards for display within the limits of their retrieval scores."""
 
-import re
 from collections.abc import Awaitable, Callable, Container, Iterable, Sequence
 from itertools import groupby
 
@@ -13,16 +12,8 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from depositarai.api.shared.search_terms import _HAN, search_terms
+from depositarai.api.shared.search_terms import search_terms, subject_terms
 from depositarai.conditions.predicates import date_bounds
-
-# Words that any catalog card may hold. They are no subject evidence.
-_GENERIC_TERMS = re.compile(
-    r"[資资]料集?|[數数][據据]|清[單单]|名[單单]|[統统][計计]|[紀記记][錄录]|"
-    r"[的之和與与及]|\b(?:a|an|and|or|the|of|for|in|on|to|by|with|from|"
-    r"data(?:sets?)?|lists?|records?|statistics|information|files?)\b",
-    re.I,
-)
 
 
 def _date_rank(card: Card):
@@ -149,19 +140,11 @@ def _with_subject(
     without generic words, appear in its title or snippet.
     """
     forms = (text.query, text.query_zh or "", *text.query_en) if text else ()
-    subjects = [terms for form in forms if (terms := _subject_terms(form))]
+    subjects = [terms for form in forms if (terms := subject_terms(form))]
     return {
         card.dataset_id
         for card in cards
         if card.dataset_id in matched
         and (found := search_terms(f"{card.title} {card.snippet}"))
         and any(2 * len(terms & found) >= len(terms) for terms in subjects)
-    }
-
-
-def _subject_terms(text: str):
-    return {
-        term
-        for term in search_terms(_GENERIC_TERMS.sub(" ", text))
-        if not _HAN.fullmatch(term) or len(term) == 2
     }

@@ -10,7 +10,7 @@ from depositarai.api.retrieval.schemas import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel, with_choices
-from depositarai.catalog.choices import CATALOG_FIELDS, CatalogGroup
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.query_text import checked_query
@@ -39,15 +39,6 @@ from .types import (
 )
 
 SearchAction = Literal["new_search", "refine"]
-ConditionGroup = Literal[
-    "time",
-    "place",
-    "formats_include",
-    "formats_exclude",
-    "extensions_include",
-    "extensions_exclude",
-    CatalogGroup,
-]
 
 
 class CatalogTurnPlan(StrictModel):

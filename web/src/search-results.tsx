@@ -218,7 +218,6 @@ function ResultList({
   report,
   anchor,
   canCompare,
-  relax,
   feedback,
   children,
 }: {
@@ -229,7 +228,6 @@ function ResultList({
   report?: ReportInteraction;
   anchor?: string;
   canCompare?: boolean;
-  relax: ReactNode;
   feedback: ReactNode;
   children: ReactNode;
 }) {
@@ -295,11 +293,9 @@ function ResultList({
     });
   const { primary, weaker, pending, noLocation } = sections;
   const moreCount = pending.length + noLocation.length + weaker.length;
-  const zeroStrong = primary.length === 0;
   return (
     <>
       {renderSection(primary, "h3")}
-      {zeroStrong && relax}
       {moreCount > 0 && (
         <MoreResults count={moreCount}>
           {pending.length > 0 && (
@@ -456,32 +452,47 @@ function FilterSummary({
 
 type Search = NonNullable<TurnResult["search"]>;
 
+function suggestedChoices(
+  chips: ConditionChip[],
+  search: Search,
+  editor?: ConditionEditor,
+) {
+  const preference = isAreaPreference(editor?.state.place);
+  const available = chips.flatMap(({ group, label, id }) =>
+    id && (group !== "place" || !preference) ? [{ group, label, id }] : [],
+  );
+  if (!search.filter_suggestions) return available;
+  return search.filter_suggestions.flatMap(({ group, count }) => {
+    const chip = available.find((item) => item.group === group);
+    return chip ? [{ ...chip, count }] : [];
+  });
+}
+
 function resultFilters(
   result: TurnResult,
+  search: Search,
   sections: ResultSections,
   conditionEditor?: ConditionEditor,
 ) {
-  const { cards, applied_conditions: applied } = result.search!;
-  const hasConfirmed = cards.some((item) => item.condition_status === "match");
+  const hasConfirmed = search.cards.some(
+    (item) => item.condition_status === "match",
+  );
   const zeroConfirmed = sections.conditioned && !hasConfirmed;
   const { chips, appliedCount } = resultChips(
     result,
     conditionEditor?.tools.ids,
     conditionEditor?.state,
   );
-  const areaPreference = isAreaPreference(
-    applied?.place ?? conditionEditor?.state.place,
-  );
-  const relaxChoices = chips.flatMap(({ group, label, id }) =>
-    id && (group !== "place" || !areaPreference) ? [{ group, label, id }] : [],
-  );
   return {
     chips,
     appliedCount,
-    relaxChoices,
+    relaxChoices: suggestedChoices(chips, search, conditionEditor),
     showTopic: !conditionEditor && chips.length === 0,
-    canRelax: zeroConfirmed || sections.primary.length === 0,
-    unconfirmed: zeroConfirmed && cards.length > 0,
+    canRelax:
+      Boolean(search.filter_suggestions?.length) ||
+      zeroConfirmed ||
+      sections.primary.length === 0,
+    unconfirmed: zeroConfirmed && search.cards.length > 0,
   };
 }
 
@@ -585,12 +596,17 @@ export function Results({
   const keywordOnly = result.search.warnings.includes(
     "vector_recall_unavailable",
   );
-  const zeroStrong = primary.length === 0;
-  const filters = resultFilters(result, sections, conditionEditor);
+  const filters = resultFilters(
+    result,
+    result.search,
+    sections,
+    conditionEditor,
+  );
   const topic = result.status === "ok" ? result.state.topic : null;
   const relax = filters.canRelax && (
     <RelaxConditions
       choices={filters.relaxChoices}
+      topic={topic}
       disabled={conditionEditor?.disabled ?? disabled}
       onEdit={conditionEditor?.onEdit}
       onRelax={onRelax}
@@ -598,7 +614,6 @@ export function Results({
   );
   return (
     <div className="results">
-      {!zeroStrong && relax}
       <ResultHeader
         cards={cards}
         anchor={anchor}
@@ -628,6 +643,7 @@ export function Results({
         conditionEditor={conditionEditor}
         keywordOnly={keywordOnly}
       />
+      {relax}
       <ResultList
         key={anchor}
         cards={cards}
@@ -637,7 +653,6 @@ export function Results({
         report={report}
         anchor={anchor}
         canCompare={canCompare}
-        relax={relax}
         feedback={<ResultFeedback overview={overview} />}
       >
         <ListEnd

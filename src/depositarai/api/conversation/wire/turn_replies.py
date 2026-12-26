@@ -34,9 +34,11 @@ from depositarai.catalog.resources import (
     MAX_RESOURCE_NAME_CHARS,
     MAX_URL_CHARS,
 )
+from depositarai.conditions.query import is_area_preference
 from depositarai.extension import List, Table, Text
 
 from .agent_settings import AgentTitle, Name
+from .condition_edits import removable_conditions
 from .notice_codes import NoticeDetails, NoticeString
 from .turn_plan import CatalogTurnPlan, CommittedPlan
 from .types import ConditionChanges, DatasetId, SearchState
@@ -220,6 +222,25 @@ class TurnResponse(StrictModel):
             or self.plan.action not in {"new_search", "refine"}
         ):
             raise ValueError("search result needs its executed plan")
+        return self.suggestions_name_removable_groups()
+
+    def suggestions_name_removable_groups(self):
+        if not (search := self.search) or search.filter_suggestions is None:
+            return self
+        groups = {item.group for item in search.filter_suggestions}
+        counts = [item.count for item in search.filter_suggestions]
+        if (
+            len(search.cards) >= 3
+            or search.filter_scope != "index_prefilter"
+            or (applied := search.applied_conditions) is None
+            or len(counts) != len(groups)
+            or not groups.issubset(removable_conditions(self.state))
+            or not groups.issubset(removable_conditions(applied))
+            or ("place" in groups and is_area_preference(applied.place))
+            or sum(counts) > MAX_TOP_K
+            or counts != sorted(counts, reverse=True)
+        ):
+            raise ValueError("invalid filter suggestions")
         return self
 
     @model_validator(mode="after")

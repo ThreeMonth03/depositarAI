@@ -2006,7 +2006,8 @@ class RetrievalBoundaryTests(unittest.TestCase):
         )
         self.assertEqual(
             RetrievalBackend.operations,
-            LocalBackend.operations | {"condition_states"},
+            LocalBackend.operations
+            | {"condition_states", "filter_suggestions"},
         )
         for operation, payload in (
             ("plan", {}),
@@ -2035,7 +2036,7 @@ def test_the_worker_checks_an_area_by_its_members():
     module = "depositarai.api.retrieval.retrieval_backend."
     with (
         patch(module + "sealed_bundle", return_value=browse_bundle()),
-        patch(module + "area_members", return_value={IDS[1]}),
+        patch(module + "index.area_members", return_value={IDS[1]}),
     ):
         reply = worker_run(
             "condition_states",

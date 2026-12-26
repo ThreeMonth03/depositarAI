@@ -18,6 +18,7 @@ from depositarai.api.retrieval.schemas import (
     CatalogLabel,
     CitationDOI,
     CitationText,
+    FilterSuggestion,
 )
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.choices import CatalogField
@@ -312,6 +313,9 @@ class PublicConditionCounts(PublicModel):
 class PublicSearch(PublicModel):
     cards: list[PublicCard] = Field(max_length=MAX_TOP_K)
     facets: PublicFacets | MISSING = MISSING
+    filter_suggestions: list[FilterSuggestion] | MISSING = Field(
+        default=MISSING, max_length=2
+    )
     warnings: list[PublicWarning]
     parsed_conditions: PublicConditions | MISSING = MISSING
     applied_conditions: PublicConditions | None = None

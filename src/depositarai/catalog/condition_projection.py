@@ -72,6 +72,7 @@ def condition_entry(row: VerifiedRow) -> Mapping[str, Any]:
         {
             "temporal": MappingProxyType(dict(corpus["temporal"])),
             "title": corpus["title"],
+            "keywords": tuple(corpus.get("keywords", ())),
             "bbox": MappingProxyType(dict(corpus["bbox"])),
             **(
                 {"extent": spatial.freeze_extent(corpus["extent"])}

@@ -317,6 +317,7 @@ class IndexClient:
         vector: list[float] | None,
         *,
         in_area_only: bool = False,
+        topic_forms: Sequence[str] = (),
     ):
         body = retrieval_query(
             query,
@@ -331,6 +332,7 @@ class IndexClient:
                 self.map_area and not in_area_only and branch != "exact"
             ),
             exact_urls=self.exact_urls,
+            topic_forms=topic_forms,
             dataset_filter=self.dataset_filter,
         )
         body["_source"] = [

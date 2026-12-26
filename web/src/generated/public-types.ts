@@ -308,6 +308,28 @@ export type DataType1 = PublicFacet[];
 export type Language2 = PublicFacet[];
 export type Licence2 = PublicFacet[];
 export type FileAccess2 = PublicFacet[];
+export type Group =
+  | "time"
+  | "place"
+  | "formats_include"
+  | "formats_exclude"
+  | "extensions_include"
+  | "extensions_exclude"
+  | "publisher_include"
+  | "publisher_exclude"
+  | "data_type_include"
+  | "data_type_exclude"
+  | "language_include"
+  | "language_exclude"
+  | "licence_include"
+  | "licence_exclude"
+  | "file_access_include"
+  | "file_access_exclude";
+export type Count2 = number;
+/**
+ * @maxItems 2
+ */
+export type FilterSuggestions = FilterSuggestion[];
 export type Warnings = (
   | "condition_filter_unavailable"
   | "unknown_condition_results_retained"
@@ -704,6 +726,7 @@ export interface PublicConditionSet {
 export interface PublicSearch {
   cards: Cards1;
   facets?: PublicFacets;
+  filter_suggestions?: FilterSuggestions;
   warnings: Warnings;
   parsed_conditions?: PublicConditions;
   applied_conditions?: PublicConditions | null;
@@ -813,6 +836,10 @@ export interface PublicFacets {
 export interface PublicFacet {
   value: Value5;
   count: Count1;
+}
+export interface FilterSuggestion {
+  group: Group;
+  count: Count2;
 }
 export interface PublicConditions {
   publisher?: CatalogGroup | null;

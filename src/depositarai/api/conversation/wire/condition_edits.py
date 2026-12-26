@@ -4,7 +4,12 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from depositarai.api.retrieval.schemas import QueryContext, RetrievalText
+from depositarai.api.retrieval.schemas import (
+    ConditionGroup,
+    Conditions,
+    QueryContext,
+    RetrievalText,
+)
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CatalogGroup
@@ -13,7 +18,7 @@ from depositarai.query_text import checked_query
 
 from .catalog_edits import GROUP_EDITS, CatalogInclude, CatalogValues
 from .file_edits import FormatValues, IncludeEdit
-from .turn_plan import ConditionGroup, PlaceEdit, TurnPlan, executed_plan
+from .turn_plan import PlaceEdit, TurnPlan, executed_plan
 from .types import DatasetId, MapArea, SearchState
 
 
@@ -21,10 +26,12 @@ class InvalidCatalogConditionError(ValueError):
     """A submitted value does not exist in the catalog."""
 
 
-def removable_conditions(state: SearchState) -> list[ConditionGroup]:
+def removable_conditions(
+    state: SearchState | Conditions,
+) -> list[ConditionGroup]:
     """List whole applied groups. Clearing an OR group broadens the search."""
     groups = []
-    if not state.has_search:
+    if isinstance(state, SearchState) and not state.has_search:
         return groups
     if state.time and (state.time.start or state.time.end):
         groups.append("time")

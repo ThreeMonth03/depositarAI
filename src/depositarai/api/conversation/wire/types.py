@@ -12,10 +12,10 @@ from depositarai.api.retrieval.schemas import (
     QueryContext,
     RetrievalText,
 )
+from depositarai.api.retrieval.schemas import DatasetId as DatasetId
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
-from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
@@ -146,9 +146,6 @@ class ConditionChanges(StrictModel):
     added: SearchState
     removed: SearchState
     kept: SearchState
-
-
-DatasetId = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 
 
 class EligibilityCheck(StrictModel):

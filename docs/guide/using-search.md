@@ -49,6 +49,9 @@ The search keeps “near” and your other filters.
 | Files | "that I can download" | Some datasets have a description, but no file. Their results say so, and this filter leaves them out. |
 
 The page shows the filters above the results, so you can check whether it understood you.
+With fewer than three results, you may see “Without ‘CSV’: 6 datasets about typhoons”.
+The site checks the first 20 results for the topic alone. It counts titles or keywords
+that match and would come back if you removed just that filter. Select the button to try it.
 
 For example, the winter of 2023 is December 2023 to February 2024. You can change the dates under
 **Time**.

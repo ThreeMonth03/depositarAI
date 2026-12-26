@@ -724,11 +724,16 @@ export function ConditionToolbar({
 
 export function RelaxConditions({
   choices,
+  topic,
   disabled,
   onEdit,
   onRelax,
 }: {
-  choices: (Pick<ConditionChip, "label" | "group"> & { id: string })[];
+  choices: (Pick<ConditionChip, "label" | "group"> & {
+    id: string;
+    count?: number;
+  })[];
+  topic: string | null;
   disabled?: boolean;
   onEdit?: SubmitEdit;
   onRelax?: () => void;
@@ -741,7 +746,7 @@ export function RelaxConditions({
   return (
     <div className="relax-conditions" role="group" aria-label={name}>
       <p>{hint}</p>
-      {choices.map(({ id, label, group }) => (
+      {choices.map(({ id, label, group, count }) => (
         <button
           className="condition-action"
           type="button"
@@ -753,7 +758,11 @@ export function RelaxConditions({
             )
           }
         >
-          {group === "time" ? m.anyYear : m.removeRelaxedCondition(label())}
+          {count && topic
+            ? m.withoutFilter(label(), count, topic)
+            : group === "time"
+              ? m.anyYear
+              : m.removeRelaxedCondition(label())}
         </button>
       ))}
       {!choices.length && onRelax && (

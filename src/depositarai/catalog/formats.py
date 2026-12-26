@@ -317,9 +317,10 @@ def _is_web_page(parts: SplitResult) -> bool:
     name = path.rsplit("/", 1)[-1]
     if name.endswith((".htm", ".html", ".xhtml")):
         return True
-    return re.fullmatch(
-        r"(?:log|sign)[_-]?in(?:\.(?:php|asp|aspx|jsp))?", name
-    ) is not None
+    return (
+        re.fullmatch(r"(?:log|sign)[_-]?in(?:\.(?:php|asp|aspx|jsp))?", name)
+        is not None
+    )
 
 
 def file_url(url: Any):

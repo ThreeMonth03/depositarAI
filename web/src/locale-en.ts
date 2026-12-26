@@ -335,6 +335,10 @@ const en = (site: string, siteTitle: string): Messages => ({
   formatFilter: "Format",
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
+  withoutFilter: (label: string, count: number, topic: string) => {
+    const unit = count === 1 ? "dataset" : "datasets";
+    return `Without ‘${label}’: ${String(count)} ${unit} about ${topic}`;
+  },
   rephraseHint: "Try other words:",
   editQuery: "Edit search",
   ...choices.en,

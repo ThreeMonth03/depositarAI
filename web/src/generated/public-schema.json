@@ -432,6 +432,45 @@
       "title": "FileVersion",
       "type": "object"
     },
+    "FilterSuggestion": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "enum": [
+            "time",
+            "place",
+            "formats_include",
+            "formats_exclude",
+            "extensions_include",
+            "extensions_exclude",
+            "publisher_include",
+            "publisher_exclude",
+            "data_type_include",
+            "data_type_exclude",
+            "language_include",
+            "language_exclude",
+            "licence_include",
+            "licence_exclude",
+            "file_access_include",
+            "file_access_exclude"
+          ],
+          "title": "Group",
+          "type": "string"
+        },
+        "count": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "group",
+        "count"
+      ],
+      "title": "FilterSuggestion",
+      "type": "object"
+    },
     "Item": {
       "additionalProperties": false,
       "description": "One entry of a :class:`List`.",
@@ -2216,6 +2255,14 @@
         },
         "facets": {
           "$ref": "#/$defs/PublicFacets"
+        },
+        "filter_suggestions": {
+          "items": {
+            "$ref": "#/$defs/FilterSuggestion"
+          },
+          "maxItems": 2,
+          "title": "Filter Suggestions",
+          "type": "array"
         },
         "warnings": {
           "items": {

@@ -214,6 +214,12 @@ the others are weaker:
 | `0` | That nothing really fits, and then the weaker cards |
 | `null` | All cards in their order. There were no scores, as in the example. |
 
+For fewer than three cards, `filter_suggestions` can list up to two removable
+groups, highest count first. For example, `[{"group":"formats_include","count":6}]`
+means six more datasets in the first 20 topic hits if you remove the included
+formats alone. An empty list means that none qualified. Use the group's usual
+remove edit.
+
 ### Fields of a card
 
 - Cite the `title` and the dataset page at `url`. The publisher is
