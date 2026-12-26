@@ -752,14 +752,14 @@ def _result_rows(
         yield row
 
 
-def retrieve(
+def retrieve_from_index(
     payload: Mapping[str, Any], settings: Settings, *, probe: bool = False
 ):
     """Retrieve fused candidates for one bounded request.
 
     ``alternates`` is optional: other forms of the query, such as its
     translation, that both branches also search with (see
-    candidates.retrieve).
+    candidates.request_candidates).
     """
     if type(payload) is not dict or set(payload) - {
         "alternates",

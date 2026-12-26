@@ -12,7 +12,7 @@ from typing import Any, ClassVar, NamedTuple
 from unittest.mock import create_autospec
 
 from depositarai.api.conversation.translation import needs_translation
-from depositarai.api.retrieval.index import retrieve
+from depositarai.api.retrieval.index import retrieve_from_index
 from depositarai.api.retrieval.results import RANKING, TOP_K
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
@@ -311,9 +311,11 @@ class ConversationFixture:
         self.retrieval_settings = Settings(
             "a" * 40, "b" * 64, Path("/catalog"), Path("/unused")
         )
-        # The worker dispatches "retrieve" to index.retrieve. Keep its call
+        # The worker dispatches "retrieve" to retrieve_from_index. Keep its
         # signature even when a test supplies a different catalog.
-        self.retrieve = create_autospec(retrieve, side_effect=self._retrieve)
+        self.retrieve = create_autospec(
+            retrieve_from_index, side_effect=self._retrieve
+        )
         self.calls = []
         self.plan = copy.deepcopy(PLAN)
         self.planner_choices: list[list[RoleChoice]] = []

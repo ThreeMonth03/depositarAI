@@ -215,10 +215,12 @@ class WorkerReadinessTests(unittest.TestCase):
         self.bundle.return_value = SimpleNamespace(
             documents=[{"dataset_id": str(i), "title": ""} for i in range(5)]
         )
-        from depositarai.api.retrieval.index import retrieve
+        from depositarai.api.retrieval.index import retrieve_from_index
 
-        self.retrieve = retrieve
-        self.query = self.patch("depositarai.api.retrieval.index.retrieve")
+        self.retrieve = retrieve_from_index
+        self.query = self.patch(
+            "depositarai.api.retrieval.index.retrieve_from_index"
+        )
         self.query.side_effect = lambda payload, _settings, **kwargs: report(
             payload["query"], count=1, conditions=payload["conditions"]
         )

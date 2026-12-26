@@ -252,7 +252,7 @@ class BackendDispatchTests(unittest.TestCase):
         with (
             patch.dict(module.MODEL_TASKS, tasks),
             patch(
-                "depositarai.api.retrieval.index.retrieve",
+                "depositarai.api.retrieval.index.retrieve_from_index",
                 return_value={"ok": True},
             ) as retrieval,
             patch.object(Settings, "from_environment") as settings,

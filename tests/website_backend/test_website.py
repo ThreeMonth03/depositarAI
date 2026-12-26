@@ -4812,7 +4812,9 @@ class TransportTests(unittest.TestCase):
 
         class Worker(LocalBackend):
             def dispatch(self, operation: str, payload: dict[str, Any]):
-                return retrieval_index.retrieve(payload, fixture.settings)
+                return retrieval_index.retrieve_from_index(
+                    payload, fixture.settings
+                )
 
         class Backend(ConversationFixture):
             async def call(
@@ -4899,7 +4901,9 @@ class TransportTests(unittest.TestCase):
 
         class Worker(LocalBackend):
             def dispatch(self, operation: str, payload: dict[str, Any]):
-                envelope = retrieval_index.retrieve(payload, fixture.settings)
+                envelope = retrieval_index.retrieve_from_index(
+                    payload, fixture.settings
+                )
                 envelopes.append(envelope)
                 return envelope
 

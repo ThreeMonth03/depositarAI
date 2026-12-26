@@ -96,7 +96,10 @@ def _recall(
     queries: Sequence[str],
     conditions: Mapping[str, Any],
     top_k: int,
+    *,
+    probe: bool = False,
 ):
+    assert not probe
     # A competing dataset wins both branches. Only the exact branch can
     # retrieve every cited dataset.
     hits = [(next(iter(client.by_id)), 1.0)]
@@ -150,7 +153,7 @@ def test_downloaded_citations_find_their_dataset_first(monkeypatch, locale):
         assert len(files) == len(records)
         backend = ConversationFixture()
         backend.retrieval_settings = settings
-        backend.retrieve.side_effect = index.retrieve
+        backend.retrieve.side_effect = index.retrieve_from_index
 
         def client(bundle, excluded):
             source = SimpleNamespace(

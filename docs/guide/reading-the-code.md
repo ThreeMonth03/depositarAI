@@ -214,6 +214,7 @@ say "only Tainan". Datasets that name it come first, and others can follow.
 | --- | --- | --- |
 | The topic is translated, because some datasets are described only in English | `topic_forms` | [search.py] |
 | The search starts | `Search.run`, `RetrievalEngine.search` | [search.py], [retrieval engine.py] |
+| The search asks the worker for candidates with `retrieve` | `request_candidates` | [candidates.py] |
 | Both searches run in OpenSearch, with the conditions as filters | `retrieve_with_embedding` | [pipeline.py] |
 | The two lists become one | `_reciprocal_rank_fusion` | [pipeline.py] |
 | The reranker scores each dataset | `rerank_candidates` | [rerank.py] |
@@ -254,13 +255,17 @@ is out of date (409). If the site is busy (429), the page asks again.
 ### Calls to the models
 
 All calls to a model or to OpenSearch go through `backend.call(name, …)`. Look for
-the name to find the other side:
+the name to find the other side. For `retrieve`, `SearchRun.call` in [search_run.py]
+calls `LocalBackend.call` in [backend.py], which runs the work in a thread.
+`ConversationBackend.dispatch` in [conversation_backend.py] passes it to
+`RetrievalBackend.dispatch` in [retrieval_backend.py], then to `run` in
+[backend_operations.py].
 
 | Name | Goes to | Function |
 | --- | --- | --- |
 | `scope` | The [subject check](reference/questions.md#when-a-message-is-refused). When the line is full, the same model reads the four choices of the second opinion once. | `run` in [backend_operations.py], `subject` in [second_opinion.py] |
 | `conversation_…` | Answer model. `MODEL_TASKS` lists the names. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
-| `retrieve` | OpenSearch and the embedding model | `retrieve` in [index.py] |
+| `retrieve` | OpenSearch and the embedding model | `retrieve_from_index` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |
 
 ### A new dataset overnight
@@ -427,6 +432,10 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
 [cards.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/cards.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
+[candidates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/candidates.py
+[search_run.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/search_run.py
+[backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/backend.py
+[retrieval_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/retrieval_backend.py
 [index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
 [timer]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.timer
 [service]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/systemd/depositarai-k3s-refresh.service.example

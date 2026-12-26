@@ -1844,7 +1844,7 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
         ):
             value = await original(operation, payload, timeout)
             if operation == "retrieve":
-                return index.retrieve(payload, settings)
+                return index.retrieve_from_index(payload, settings)
             if operation == "rerank":
                 return rank_scores([1.0] * len(payload["passages"]))
             if operation == "conversation_translate" and error is not None:
