@@ -282,6 +282,27 @@ class CatalogBundleTests(unittest.TestCase):
             {"provenance": "inferred_region", "codes": ("10004120",)}, inferred
         )
 
+    def test_an_invalid_publisher_box_clears_every_coordinate(self):
+        for change in (
+            {"x_min": "bad", "x_max": None},
+            {"y_min": "nan"},
+            {"x_min": 123},
+            {"y_max": 20},
+        ):
+            with self.subTest(change=change):
+                package = {**_dataset(), **change}
+                _, _, clean = catalog_metadata.clean_package(package, {})
+                self.assertEqual(
+                    clean["bbox"],
+                    {
+                        "status": "invalid",
+                        "x_min": None,
+                        "y_min": None,
+                        "x_max": None,
+                        "y_max": None,
+                    },
+                )
+
     def test_publisher_box_fallback_and_spatial_quality_flags(self):
         package = _dataset()
         package.update(x_min=121.28, x_max=121.31, y_min=24.55, y_max=24.59)
