@@ -297,7 +297,9 @@ async def topic_forms(turn: TurnContext, topic: str):
     topic. Later turns can try again.
     """
     session = turn.session
-    key = (session.key if session else None, topic.casefold())
+    # Case can change the direction, e.g. GIS圖 and gis圖.
+    direction = "zh" if needs_translation(topic) else "en"
+    key = (session.key if session else None, f"{direction}:{topic.casefold()}")
     cache = turn.retrieval.session_cache
     if (
         has_time_left(session)
@@ -319,5 +321,6 @@ async def topic_forms(turn: TurnContext, topic: str):
             kind=type(error).__name__,
         )
         return ()
-    cache.put("translation", session, {key: value})
+    if value:
+        cache.put("translation", session, {key: value})
     return value

@@ -22,9 +22,10 @@ from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     Busy,
+    ScoreSession,
 )
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
-from depositarai.api.shared.session_cache import SIZES
+from depositarai.api.shared.session_cache import SIZES, SessionCache
 from depositarai.api.shared.stages import capture_stages
 from depositarai.reranker.contract import rank_scores
 from tests.support.answer_model import answering
@@ -527,6 +528,36 @@ class TranslationWorkerTests(unittest.TestCase):
         with answering(output, **counts) as generate:
             value = translation.generate(payload)
         return value, generate.call_args
+
+    def test_acronym_changes_the_translation_direction(self):
+        async def check():
+            turn = Mock(
+                session=ScoreSession("a", int(wall_time() * 1000) + 60_000),
+                call=AsyncMock(
+                    side_effect=[{"topic_en": ["map"]}, {"topic_zh": "地圖"}]
+                ),
+            )
+            turn.retrieval.session_cache = SessionCache()
+            self.assertEqual(("map",), await topic_forms(turn, "GIS圖"))
+            self.assertEqual(("地圖",), await topic_forms(turn, "gis圖"))
+            self.assertEqual(("地圖",), await topic_forms(turn, "Gis圖"))
+            self.assertEqual(2, turn.call.await_count)
+
+        asyncio.run(check())
+
+    def test_rejected_translation_is_tried_again(self):
+        async def check():
+            turn = Mock(
+                session=ScoreSession("a", int(wall_time() * 1000) + 60_000),
+                call=AsyncMock(
+                    side_effect=[{"topic_zh": None}, {"topic_zh": "地圖"}]
+                ),
+            )
+            turn.retrieval.session_cache = SessionCache()
+            self.assertEqual((), await topic_forms(turn, "map"))
+            self.assertEqual(("地圖",), await topic_forms(turn, "map"))
+
+        asyncio.run(check())
 
     def test_one_short_generation_reads_the_topic_as_data(self):
         with capture_stages(True, metrics=True) as trace:
