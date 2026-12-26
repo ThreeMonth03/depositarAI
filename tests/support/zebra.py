@@ -43,7 +43,9 @@ def pages():
         for old, new in rules.items():
             text = text.replace(old, new)
         html[path] = text
-    edge = render_challenge_assets(ORIGIN, (), title=first["title"])
+    edge = render_challenge_assets(
+        ORIGIN, (), mode_enabled=False, title=first["title"]
+    )
     office = office_proxy_config.render_vm(
         ORIGIN,
         "origin.example.org",
