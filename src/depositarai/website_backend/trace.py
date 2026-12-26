@@ -267,6 +267,11 @@ class SearchTrace:
     def begin(self, session: Session, data: Mapping[str, Any]):
         if not session.capture_enabled or session.trace_paused:
             return None
+        if self.settings.literal_search:
+            # Keep withdrawal available for a record from before the switch.
+            session.trace_paused = True
+            session.capture_status = "unavailable"
+            return None
         session.trace_attempt += 1
         return {
             "trace_version": TRACE_VERSION,

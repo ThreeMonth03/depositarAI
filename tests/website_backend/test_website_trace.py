@@ -66,12 +66,13 @@ from depositarai.reranker.contract import (
 from depositarai.serialization import canonical_json
 from depositarai.trace.contract import (
     TRACE_VERSION,
+    CaptureChoice,
     validate_event,
 )
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.store import TraceStore
 from depositarai.trace.worker import TraceSink
-from depositarai.website_backend.app import create_app
+from depositarai.website_backend.app import _capture_problem, create_app
 from depositarai.website_backend.boundary import problem
 from depositarai.website_backend.sessions import (
     TRACE_VISITOR_WINDOW,
@@ -522,6 +523,24 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(fields["input_kind"], "text")
         self.assertIsNone(fields["question_raw"])
         self.assertIsNone(fields["question_analysis"])
+
+    def test_literal_site_rejects_consent_and_old_capture(self):
+        settings = replace(
+            self.settings, features={"features": {"literal_search": True}}
+        )
+        choice = CaptureChoice(capture=True, consent_version=NOTICE_VERSION)
+        for public in (False, True):
+            error = _capture_problem(choice, settings, public=public)
+            self.assertIsNotNone(error)
+            self.assertEqual(
+                error.data["error"]["code"], "capture_unavailable"
+            )
+
+        trace = SearchTrace(settings, self.sink)
+        session = Session(expires=1, capture_enabled=True)
+        data = {"context": {}, "query": "rain", "top_k": 5}
+        self.assertIsNone(trace.begin(session, data))
+        self.assertEqual(session.trace_attempt, 0)
 
     def test_notice_policy_precedes_choice_and_requires_new_session(self):
         client = self.start()

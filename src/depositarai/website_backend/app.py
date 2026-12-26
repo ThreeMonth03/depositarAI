@@ -422,7 +422,7 @@ def _capture_problem(
 ):
     if not choice.capture:
         return None
-    if not public and settings.trace_root is None:
+    if settings.literal_search or (not public and settings.trace_root is None):
         return problem(503, "capture_unavailable")
     if choice.consent_version is None:
         return problem(422, "invalid_request")
