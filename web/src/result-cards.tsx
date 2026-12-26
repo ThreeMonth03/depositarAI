@@ -17,6 +17,7 @@ import {
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
 import { useMessages } from "./locale";
+import { CoverageMap } from "./map-search";
 import type { AppliedConditions } from "./result-conditions";
 import {
   coverageLabel,
@@ -562,6 +563,8 @@ export function ResultCard({
 }) {
   const m = useMessages();
   const target = { dataset_id: card.dataset_id, rank };
+  const counties = card.coverage_counties;
+  const names = countyNames(counties);
   const reportClick = () => {
     reportDatasetOpen(report, card, rank);
   };
@@ -584,6 +587,13 @@ export function ResultCard({
         applied={applied}
         reportClick={reportClick}
       />
+      {counties && names?.length ? (
+        <CoverageMap
+          area={applied?.place ?? undefined}
+          coverage={counties}
+          label={names.join(m.listSeparator)}
+        />
+      ) : null}
       {selection}
       <CardFeedback {...target} />
       {duplicates}

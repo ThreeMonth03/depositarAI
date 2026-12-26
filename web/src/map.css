@@ -51,7 +51,17 @@
   fill: var(--map-selection);
 }
 
+.map-canvas .map-coverage {
+  stroke: var(--map-line);
+  fill: var(--map-selection);
+}
+
 @media (forced-colors: active) {
+  .map-canvas .map-coverage {
+    stroke: CanvasText;
+    fill: Highlight;
+  }
+
   .map-canvas .map-land {
     fill: Canvas;
   }

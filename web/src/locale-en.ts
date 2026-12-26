@@ -260,6 +260,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   cardFormat: (label: string) => `Format: ${label}`,
   areaMore: (label: string, count: number) => `${label} +${count} more`,
   mappedArea: "Mapped area",
+  showCoverage: "Show coverage",
+  countiesTouched: "Counties touched",
+  coverageUnavailable: "The map couldn’t load.",
   unknownArea: "Area not confirmed",
   areaSource: {
     files: "The area comes from coordinates in the files.",

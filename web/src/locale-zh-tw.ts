@@ -244,6 +244,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   cardFormat: (label: string) => `格式：${label}`,
   areaMore: (label: string, count: number) => `${label}等 ${count} 處`,
   mappedArea: "有地理範圍",
+  showCoverage: "顯示涵蓋範圍",
+  countiesTouched: "涵蓋的縣市",
+  coverageUnavailable: "地圖無法載入。",
   unknownArea: "地區待確認",
   areaSource: {
     files: "地區取自檔案中的座標。",

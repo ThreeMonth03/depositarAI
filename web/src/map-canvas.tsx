@@ -6,13 +6,14 @@ import { useEffect, useImperativeHandle, useRef } from "react";
 import basemapURL from "./assets/basemap.json.gz?url";
 import { initialMap, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
+import { areas, regions } from "./map-area";
 
 import "leaflet/dist/leaflet.css";
 
 const world = L.latLngBounds([-90, -180], [90, 180]);
 const taiwan = L.latLngBounds([21.8, 117.9], [26.4, 122.1]);
 const reducedMotion = "(prefers-reduced-motion: reduce)";
-const panOffsets: Record<string, [number, number]> = {
+const panOffsets: Partial<Record<string, [number, number]>> = {
   ArrowLeft: [-80, 0],
   ArrowRight: [80, 0],
   ArrowUp: [0, -80],
@@ -56,7 +57,15 @@ function mapBounds(bounds: Bounds): L.LatLngBounds {
   return L.latLngBounds([south, west], [north, east]);
 }
 
-function areaLayer(key: string, data: GeometryGroup, codes: Set<string>) {
+function areaCodes(area: string): Set<string> {
+  const [kind, name] = area.split(":");
+  if (kind === "region") return new Set(regions[name]);
+  if (kind === "near" && Object.hasOwn(areas, name))
+    return new Set([name, ...areas[name].neighbors]);
+  return new Set(kind === "prefer" || kind === "county" ? [name] : []);
+}
+
+function areaLayer(key: string, data: GeometryGroup) {
   if (key.startsWith("bbox:")) {
     return L.rectangle(
       mapBounds(key.slice(5).split(",").map(Number) as Bounds),
@@ -74,6 +83,7 @@ function areaLayer(key: string, data: GeometryGroup, codes: Set<string>) {
       interactive: false,
     });
   }
+  const codes = areaCodes(key);
   return L.geoJSON(data, {
     filter: (feature) => codes.has(String(feature.id)),
     style: { ...highlight, weight: 1 },
@@ -81,23 +91,32 @@ function areaLayer(key: string, data: GeometryGroup, codes: Set<string>) {
   });
 }
 
+function coverageLayer(data: GeometryGroup, counties: string[]) {
+  const codes = new Set(counties);
+  return L.geoJSON(data, {
+    filter: (feature) => codes.has(String(feature.id)),
+    style: { className: "map-coverage", weight: 1, fillOpacity: 0.45 },
+    interactive: false,
+  });
+}
+
 export default function MapCanvas({
   ref,
   area,
-  codes,
-  drawing,
+  coverage,
+  drawing = false,
   view,
   onDraw,
   onBounds,
   onReady,
 }: {
-  ref: Ref<() => Bounds | undefined>;
+  ref?: Ref<() => Bounds | undefined>;
   area?: string;
-  codes: Set<string>;
-  drawing: boolean;
+  coverage?: string[];
+  drawing?: boolean;
   view?: { area: "world" | "taiwan" };
-  onDraw: (bounds: Bounds) => void;
-  onBounds: (bounds: Bounds) => void;
+  onDraw?: (bounds: Bounds) => void;
+  onBounds?: (bounds: Bounds) => void;
   onReady: (status: "ready" | "error") => void;
 }) {
   const m = useMessages();
@@ -210,22 +229,24 @@ export default function MapCanvas({
 
   useEffect(() => {
     const instance = map.current;
-    if (!area || !instance) return undefined;
+    if (!instance || (!area && !coverage)) return undefined;
     let active = true;
+    let shading: L.GeoJSON | undefined;
     let selection: ReturnType<typeof areaLayer> | undefined;
     void loadBasemap().then(
       (data) => {
         if (!active) return;
-        selection = areaLayer(area, data, codes).addTo(instance);
-        selection.bringToFront();
-        const bounds = selection.getBounds();
-        if (bounds.isValid()) {
+        if (coverage) shading = coverageLayer(data, coverage).addTo(instance);
+        if (area) selection = areaLayer(area, data).addTo(instance);
+        selection?.bringToFront();
+        const bounds = (selection ?? shading)?.getBounds();
+        if (bounds?.isValid()) {
           instance.fitBounds(bounds, {
             padding: [24, 24],
             maxZoom: 11,
             animate: false,
           });
-          onBounds(fromLeaflet(bounds));
+          onBounds?.(fromLeaflet(bounds));
         }
       },
       () => {},
@@ -233,8 +254,9 @@ export default function MapCanvas({
     return () => {
       active = false;
       selection?.remove();
+      shading?.remove();
     };
-  }, [area, codes, onBounds]);
+  }, [area, coverage, onBounds]);
 
   function position(event: PointerEvent<HTMLDivElement>) {
     return map.current!.mouseEventToLatLng(event.nativeEvent);
@@ -253,7 +275,7 @@ export default function MapCanvas({
       data-drawing={drawing}
       ref={surface}
       role="region"
-      aria-label={m.mapRegion}
+      aria-label={coverage ? m.countiesTouched : m.mapRegion}
       onKeyDown={(event) => {
         const target = event.target as HTMLElement;
         if (event.key === " " && target.matches(".leaflet-control-zoom a")) {
@@ -304,7 +326,7 @@ export default function MapCanvas({
         start.current = null;
         preview.current?.remove();
         preview.current = null;
-        onDraw(fromLeaflet(bounds));
+        onDraw?.(fromLeaflet(bounds));
       }}
       onLostPointerCapture={() => {
         start.current = null;

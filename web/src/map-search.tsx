@@ -1,13 +1,6 @@
 import leafletLicense from "leaflet/LICENSE?url&no-inline";
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import type { ComponentProps } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 
 import { localize, useMessages, usesTaiwan } from "./locale";
 import type { Bounds } from "./map-area";
@@ -18,7 +11,6 @@ import {
   boxKey,
   isMapArea,
   MAX_BOX_DEGREES,
-  regions,
 } from "./map-area";
 import { loadMap } from "./preload";
 
@@ -37,12 +29,84 @@ function MissingMap({ onReady }: { onReady: (status: "error") => void }) {
 const counties = Object.entries(areas).filter(([code]) => code.length === 5);
 const coordinates = ["west", "south", "east", "north"] as const;
 
-function areaCodes(area?: string): Set<string> {
-  const [kind, name] = area?.split(":") ?? [];
-  if (kind === "region") return new Set(regions[name]);
-  if (kind === "near" && areas[name])
-    return new Set([name, ...areas[name].neighbors]);
-  return new Set(kind === "prefer" || kind === "county" ? [name] : []);
+function MapViewport({
+  message,
+  ...props
+}: ComponentProps<typeof MapCanvas> & { message: string }) {
+  const m = useMessages();
+  return (
+    <>
+      <div className="map-viewport">
+        <Suspense>
+          <MapCanvas {...props} />
+        </Suspense>
+        {message && (
+          <div className="map-load-status" aria-hidden="true">
+            {message}
+          </div>
+        )}
+      </div>
+      <div className="map-attribution">
+        <span>
+          <a
+            href={leafletLicense}
+            download="Leaflet-LICENSE.txt"
+            aria-label={m.mapLeafletLicense}
+          >
+            Leaflet
+          </a>
+          {m.mapAttribution}
+        </span>
+      </div>
+    </>
+  );
+}
+
+export function CoverageMap({
+  area,
+  coverage,
+  label,
+}: {
+  area?: string;
+  coverage: string[];
+  label: string;
+}) {
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<"ready" | "error">();
+  const message =
+    status === "error"
+      ? m.coverageUnavailable
+      : status === "ready"
+        ? ""
+        : m.mapLoading;
+  return (
+    <details
+      name="dataset-coverage"
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+        setStatus(undefined);
+      }}
+    >
+      <summary>{m.showCoverage}</summary>
+      {open && (
+        <>
+          <p>
+            {m.countiesTouched} · {label}
+          </p>
+          <span className="sr-only" role="status">
+            {message}
+          </span>
+          <MapViewport
+            area={area}
+            coverage={coverage}
+            onReady={setStatus}
+            message={message}
+          />
+        </>
+      )}
+    </details>
+  );
 }
 
 function CoordinateForm({
@@ -174,7 +238,6 @@ export default function MapSearch({
   const township =
     isMapArea(current) && current.startsWith("county:") ? current.slice(7) : "";
   const [view, setView] = useState<{ area: "world" | "taiwan" }>();
-  const codes = useMemo(() => areaCodes(area), [area]);
   const [mode, setMode] = useState<"pan" | "draw">("pan");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -332,37 +395,16 @@ export default function MapSearch({
         )}
       </div>
       {error && <p role="alert">{m.mapInvalidArea(MAX_BOX_DEGREES)}</p>}
-      <div className="map-viewport">
-        <Suspense>
-          <MapCanvas
-            ref={visibleBounds}
-            area={area}
-            codes={codes}
-            drawing={!disabled && mode === "draw"}
-            view={view}
-            onDraw={draw}
-            onBounds={setFittedBounds}
-            onReady={setStatus}
-          />
-        </Suspense>
-        {loadMessage && (
-          <div className="map-load-status" aria-hidden="true">
-            {loadMessage}
-          </div>
-        )}
-      </div>
-      <div className="map-attribution">
-        <span>
-          <a
-            href={leafletLicense}
-            download="Leaflet-LICENSE.txt"
-            aria-label={m.mapLeafletLicense}
-          >
-            Leaflet
-          </a>
-          {m.mapAttribution}
-        </span>
-      </div>
+      <MapViewport
+        ref={visibleBounds}
+        area={area}
+        drawing={!disabled && mode === "draw"}
+        view={view}
+        onDraw={draw}
+        onBounds={setFittedBounds}
+        onReady={setStatus}
+        message={loadMessage}
+      />
     </div>
   );
 }

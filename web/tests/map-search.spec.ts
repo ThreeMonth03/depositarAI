@@ -254,6 +254,31 @@ test("preview removing and restoring the same box before each search", async ({
   });
 });
 
+test("one card shades its counties beneath the search outline locally", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  await query(page, "北部的地圖土壤樣本");
+  const card = latest(page)
+    .getByRole("article")
+    .filter({ hasText: "臺北土壤樣本" });
+  const show = card.getByText("顯示涵蓋範圍", { exact: true });
+  await expect(show).toBeVisible();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/turn")
+      requests.push(request.url());
+  });
+  await show.press("Enter");
+  await expect(card.getByText("涵蓋的縣市 · 臺北市")).toBeVisible();
+  await expect(card.locator(".map-coverage")).toHaveCount(1);
+  await expect(card.locator(".map-selection").first()).toBeVisible();
+  await show.press("Enter");
+  await expect(card.locator(".map-canvas")).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
 test("drawing applies to the current result and keeps the two result groups", async ({
   page,
 }) => {
