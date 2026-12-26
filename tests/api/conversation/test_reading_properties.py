@@ -2,19 +2,24 @@
 
 from datetime import date
 
-from hypothesis import given, settings
+import pytest
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.conversation.dates.calendar import calendar_text
+from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval import index
 from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
 )
-from depositarai.conditions.predicates import project
+from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import classify_parts
 from tests.support.dataset_fixtures import condition_document
 
+KINDS = st.sampled_from(("CSV", "PDF", "GPKG"))
 DAYS = st.dates(date(1912, 1, 1), date(2100, 12, 31))
 
 
@@ -125,3 +130,272 @@ def test_lowercase_government_does_not_exclude_the_city():
     assert _roles("Taipei, not taipei government reports") == [
         ("place", ("county:63000",), "", 0, False, False)
     ]
+
+
+def _read(question, topic, role="include", *, labels=(), field="formats"):
+    mentions = read_mentions(question, publisher_labels=labels)
+    roles = {
+        str(i): role if m.field == field else "include"
+        for i, m in enumerate(mentions, 1)
+    }
+    state = apply_roles(
+        SearchState(), mentions, roles, topic, "new_search"
+    ).state
+    return executable_conditions(public_conditions(state.model_dump()))
+
+
+def _eligible(conditions, kind):
+    # One station in Tainan. The place restriction should rule it out even
+    # when its file matches. Use a different format for the exclusion case.
+    meta = condition_document(formats=[kind])
+    meta["inferred_county"] = "67000"
+    members = None
+    if "place" in conditions:
+        members = index.code_area_members(
+            {"station": meta}, conditions["place"]
+        )
+    parts = index.condition_parts("station", meta, conditions, members)
+    return combine(parts.values()) != "outside"
+
+
+@settings(max_examples=24)
+@example(
+    city=("Taipei", "臺北"),
+    year=None,
+    kind="CSV",
+    words=("only", "只要", "include"),
+)
+@given(
+    city=st.sampled_from(
+        [
+            ("Taipei", "臺北"),
+            ("New Taipei City", "新北市"),
+            ("Taichung", "臺中"),
+        ]
+    ),
+    year=st.one_of(st.none(), st.integers(2000, 2025)),
+    kind=KINDS,
+    words=st.sampled_from(
+        [("only", "只要", "include"), ("excluding", "排除", "exclude")]
+    ),
+)
+def test_two_languages_commit_the_same_explicit_conditions(
+    city, year, kind, words
+):
+    en, zh = city
+    english, chinese, role = words
+    subject = f"rainfall in {year}" if year else "rainfall"
+    topic = f"{year}年雨量" if year else "雨量"
+    files = f"{english} {kind}"
+    expected = _read(f"{topic}，只看{zh}，{chinese}{kind}", "雨量", role)
+    assert expected["place"].startswith("county:")
+    assert expected["formats"][role] == [kind]
+    assert ("time" in expected) == (year is not None)
+    assert (
+        _read(f"{subject}, only {en}, {files}", "rainfall", role) == expected
+    )
+    actual = _read(f"{subject}, {en} only, {files}", "rainfall", role)
+    other = "PDF" if kind == "CSV" else "CSV"
+    declared = kind if role == "include" else other
+    assert not _eligible(expected, declared)
+    assert not _eligible(actual, declared), actual
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    ("question", "cue"),
+    [
+        ("Taipei only, not Tainan", "only"),
+        ("Taipei only，CSV", "only"),
+        ("Taipei only . CSV", "only"),
+        ("Taipei only and CSV", "only"),
+        ("not (rain, snow) Taipei only and CSV", ""),
+        ("Taipei only for rain and CSV", ""),
+        ("(Taipei only), CSV", "only"),
+        ("not only Taipei, CSV", ""),
+        ("not (rain, snow) Taipei only, CSV", ""),
+        ("not (e.g. rain) Taipei only, CSV", ""),
+        ("not (e.g. rain) only Taipei, CSV", ""),
+        ("not rain. Taipei only, CSV", "only"),
+        ("not (rain, snow) only Taipei, CSV", ""),
+        ("not 2.5 km, Taipei only, CSV", ""),
+        ("Taipei only for rainfall, CSV", ""),
+    ],
+)
+def test_place_restriction_keeps_its_negation_scope(question, cue):
+    taipei = read_mentions(question)[0]
+    assert taipei.text == "Taipei"
+    assert taipei.cue == cue
+    if question == "Taipei only, not Tainan":
+        assert read_mentions(question)[1].cue == "exclude"
+
+
+@settings(max_examples=12)
+@given(year=st.integers(2000, 2025), kind=KINDS)
+def test_not_just_a_year_does_not_reject_it(year, kind):
+    def read(word):
+        return _read(f"rainfall, not {word} {year}, only {kind}", "rainfall")
+
+    expected = read("only")
+    assert expected["time"]["start"] == f"{year}-01-01"
+    assert read("just") == expected
+
+
+@settings(max_examples=12)
+@given(
+    label=st.sampled_from(("River Lab", "Bay Lab", "North Station")),
+    kind=KINDS,
+    comma=st.sampled_from((", ", "，")),
+)
+def test_publisher_only_keeps_the_complete_catalog_label(label, kind, comma):
+    phrase = f"published by {label}"
+    expected = _read(
+        f"rainfall, only {phrase}{comma}{kind}", "rainfall", labels=[label]
+    )
+    assert expected["publisher"]["include"] == [label]
+    actual = _read(
+        f"rainfall, {phrase} only{comma}{kind}", "rainfall", labels=[label]
+    )
+    assert actual == expected
+
+
+def test_only_can_be_part_of_the_publishers_name():
+    labels = ["River Lab", "River Lab Only"]
+    (item,) = read_mentions(
+        "published by River Lab Only", publisher_labels=labels
+    )
+    assert item.values == ("River Lab Only",)
+
+
+@settings(max_examples=16)
+@given(
+    year=st.integers(2000, 2025),
+    kind=KINDS,
+    words=st.sampled_from(
+        [
+            ("since {}", "{} onwards", "{}年之後", "start"),
+            ("until {}", "{} or earlier", "{}年以前", "end"),
+        ]
+    ),
+)
+def test_open_year_bounds_survive_a_second_condition(year, kind, words):
+    before, after, chinese, endpoint = words
+    expected = _read(f"雨量，{chinese.format(year)}，只要{kind}", "雨量")
+    assert expected["time"][endpoint].startswith(str(year))
+    for order in (before, after):
+        query = f"rainfall, {order.format(year)}, only {kind}"
+        assert _read(query, "rainfall") == expected
+
+
+@settings(max_examples=24)
+@example(field="publisher", words=("exclude {}", "{} excluded"))
+@example(field="publisher", words=("not {}", "{} not wanted"))
+@example(field="licence", words=("不要{}", "{}不要"))
+@example(field="place", words=("不要{}", "{}不要"))
+@example(field="time", words=("不要{}", "{}不要"))
+@example(field="formats", words=("不要{}", "{}不要"))
+@given(
+    field=st.sampled_from(
+        ("place", "time", "formats", "licence", "publisher")
+    ),
+    words=st.sampled_from(
+        [
+            ("exclude {}", "{} excluded"),
+            ("without {}", "{} not wanted"),
+            ("no {}", "{} not wanted"),
+            ("not {}", "{} not wanted"),
+            ("except {}", "{} excluded"),
+            ("不要{}", "{}不要"),
+            ("排除{}", "{}排除"),
+        ]
+    ),
+)
+def test_refusals_belong_to_their_value_in_both_orders(field, words):
+    before, after = words
+    chinese = not before.isascii()
+    value = {
+        "place": "臺北" if chinese else "Taipei",
+        "time": "2020年" if chinese else "2020",
+        "formats": "PDF",
+        "licence": "CC BY",
+        "publisher": "水利署發布" if chinese else "published by River Lab",
+    }[field]
+    topic, sep = ("雨量", "，") if chinese else ("rainfall", ", ")
+    tail = "CSV"
+    if field == "formats":
+        tail = "2024年" if chinese else "in 2024"
+    conditions = []
+    for order in (before, after):
+        question = sep.join((topic, order.format(value), tail))
+        conditions.append(
+            _read(
+                question,
+                topic,
+                "exclude",
+                labels=["River Lab", "水利署"],
+                field=field,
+            )
+        )
+    assert conditions[0] == conditions[1]
+    if field == "publisher":
+        label = "水利署" if chinese else "River Lab"
+        assert conditions[0]["publisher"]["exclude"] == [label]
+    if field == "formats":
+        assert conditions[0]["formats"]["exclude"] == ["PDF"]
+        assert conditions[0]["time"]["start"] == "2024-01-01"
+    else:
+        assert conditions[0]["formats"]["include"] == ["CSV"]
+
+
+@settings(max_examples=18)
+@given(
+    value=st.sampled_from(("2020", "CC BY", "PDF")),
+    words=st.sampled_from(
+        [
+            ("only {}", "{} only"),
+            ("just {}", "{} only"),
+            ("prefer {}", "{} preferred"),
+            ("ideally {}", "{} ideally"),
+            ("只要{}", "{}就好"),
+            ("只看{}", "{}就好"),
+            ("最好{}", "{}為主"),
+        ]
+    ),
+)
+def test_moving_a_cue_keeps_the_next_condition(value, words):
+    chinese = not words[0].isascii()
+    topic, sep = ("雨量", "，") if chinese else ("rainfall", ", ")
+    if chinese and value == "2020":
+        value += "年"
+    tail = "2024" if value == "PDF" else "CSV"
+    before, after = (
+        _read(sep.join((topic, order.format(value), tail)), topic)
+        for order in words
+    )
+    assert before == after
+    assert before["formats"]["include"] == ["PDF" if value == "PDF" else "CSV"]
+    if value == "PDF":
+        assert before["time"]["start"] == "2024-01-01"
+
+
+@settings(max_examples=12)
+@given(
+    kind=KINDS,
+    words=st.sampled_from(
+        [
+            ("prefer Taipei", "Taipei preferred"),
+            ("ideally Taipei", "Taipei ideally"),
+            ("最好臺北", "臺北為主"),
+            ("除了臺北以外", "臺北以外"),
+        ]
+    ),
+)
+def test_place_preferences_and_exceptions_keep_the_file(kind, words):
+    role = "exclude" if words[0].startswith("除了") else "include"
+    results = [
+        _read(f"rainfall, {order}, {kind}", "rainfall", role, field="place")
+        for order in words
+    ]
+    assert results[0] == results[1]
+    assert "place" not in results[0]
+    assert results[0]["formats"]["include"] == [kind]

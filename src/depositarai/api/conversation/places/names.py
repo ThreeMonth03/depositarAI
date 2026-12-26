@@ -4,6 +4,11 @@ import re
 from collections.abc import Iterable
 from functools import lru_cache
 
+from depositarai.api.conversation.dates.calendar_masking import (
+    FULL_STOP,
+    mask_parenthetical_breaks,
+)
+
 from .territory_names import TERRITORY_NAMES
 
 EXPLICIT_UNKNOWN_PLACE = re.compile(
@@ -231,7 +236,8 @@ _NEGATED_RESTRICTION = re.compile(
 )
 # Commas can enclose parentheticals inside the same negated clause.
 _RESTRICTION_CLAUSE = re.compile(
-    r"[.。！？?!;；:]|\b(?:but|however|instead)\b|但是|但|而是", re.I
+    rf"{FULL_STOP}|[。！？?!;；:]|\b(?:but|however|instead)\b|但是|但|而是",
+    re.I,
 )
 _WAIVE_AREA = re.compile(
     r"不限(?:地[區区點点]|範圍|范围)|\bany\s+(?:county|area|region)\b",
@@ -250,7 +256,10 @@ def restricts_place(text: str, names: Iterable[str]) -> bool:
     )
     if not operand or _WAIVE_AREA.search(text):
         return False
-    pattern = rf"(?:{_RESTRICT})(?:{operand})|(?:{operand})\s+only\s*$"
+    # A comma can end the restriction without ending the scope of "not".
+    suffix = r"\s+only(?=\s*(?:[)）]\s*)?(?:$|[,，]|\band\b))"
+    pattern = rf"(?:{_RESTRICT})(?:{operand})|(?:{operand}){suffix}"
+    text = mask_parenthetical_breaks(text, _RESTRICTION_CLAUSE)
     return any(
         not _NEGATED_RESTRICTION.search(clause, 0, match.end())
         for clause in _RESTRICTION_CLAUSE.split(text)

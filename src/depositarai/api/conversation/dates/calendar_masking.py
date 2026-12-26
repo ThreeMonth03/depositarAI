@@ -17,7 +17,14 @@ _CATALOG_DATE_ROLE = re.compile(
     r"\b(?:published|released|updated|modified|created|publication)\b",
     re.IGNORECASE,
 )
-DATE_CLAUSE = re.compile(r"[,;、。!?！？；，]|\.(?=\s|$)")
+FULL_STOP = r"\.(?=\s|$)"
+DATE_CLAUSE = re.compile(rf"[,;、。!?！？；，]|{FULL_STOP}")
+_PARENTHETICAL = re.compile(r"\([^()]*\)|（[^（）]*）")
+
+
+def mask_parenthetical_breaks(text: str, breaks: re.Pattern[str]):
+    """Keep clause breaks in parentheses from ending an outer negation."""
+    return _PARENTHETICAL.sub(lambda m: breaks.sub(" ", m[0]), text)
 
 
 _DATED_TITLE = re.compile(

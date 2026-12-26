@@ -8,6 +8,7 @@ from depositarai.conditions.predicates import date_bounds
 from .calendar_cache import _memoize_for_turn
 from .calendar_masking import (
     DATE_CLAUSE,
+    mask_parenthetical_breaks,
     without_quoted_titles,
     without_titles,
 )
@@ -46,7 +47,6 @@ def excluded_range_label(bounds: tuple[None, str] | tuple[str, str | None]):
 
 
 _RANGE_CLAUSE_BREAK = re.compile(rf"{DATE_CLAUSE.pattern}|\bbut\b|但是?", re.I)
-_PARENTHETICAL = re.compile(r"\([^()]*\)|（[^（）]*）")
 _RANGE_TAIL_JOIN = re.compile(
     r"[且並并和跟與与]|以及|同時|同时|\b(?:and|or|plus|also)\b", re.I
 )
@@ -55,7 +55,7 @@ _RANGE_EXCLUSION_PREFIX = re.compile(
     r"ignor(?:e|ing)|never|nothing(?!\s+(?:but|before|after)\b)|"
     r"(?:leave|leaving|filter|filtering|rule)\s+out|remove|drop|avoid|outside|"
     r"(?:do not|don['’]t|not(?!\s+(?:before|after|later|earlier)\b))"
-    r"(?!\s+only\b))\b"
+    r"(?!\s+(?:only|just)\b))\b"
     r"|排除|剔除|略[過过]|跳[過过]|排掉|避[開开]|不要(?!只)|不[計计]|"
     r"不(?:含|包括|包含|納入|收錄|列入|需要|用|必)|[無无毋][需須须]"
     r"|扣[掉除]|忽略|[沒没]有?要(?!求)"
@@ -80,9 +80,8 @@ _RANGE_EXCLUSION_SUFFIX = re.compile(
 
 
 def _range_clause_text(text: str):
-    return _PARENTHETICAL.sub(
-        lambda match: _RANGE_CLAUSE_BREAK.sub(" ", match[0]),
-        without_quoted_titles(without_titles(text)),
+    return mask_parenthetical_breaks(
+        without_quoted_titles(without_titles(text)), _RANGE_CLAUSE_BREAK
     )
 
 

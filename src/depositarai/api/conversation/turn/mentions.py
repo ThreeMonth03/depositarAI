@@ -103,6 +103,7 @@ from .wording import (
     lifted_fields,
     lifts_value,
     plain_forms,
+    publisher_tail,
     publishers,
     refusal,
     replaces_others,
@@ -371,19 +372,31 @@ def _english_publisher(
     name = text[begin:end].rstrip("?!？！ ")
     if end < match.end():
         name = re.sub(r"\s+(?:and|or)$", "", name, flags=re.I)
-    # A comma may end the phrase or belong to the name. Try whole labels
-    # from the same start, longest first, before accepting the shorter one.
-    for stop in range(len(text), begin + len(name), -1):
-        if stop < len(text) and text[stop] not in " ,;.!?":
-            continue
-        if values := labels.get(_publisher_key(text[begin:stop])):
-            item = Found((start, stop), "other")
-            if len(values) == 1:
-                return item._replace(field="publisher", values=tuple(values))
-            return item
+    limit = begin + len(name)
+    if label := _longest_label(text, begin, limit, labels):
+        stop, values = label
+        item = Found((start, stop), "other")
+        if len(values) == 1:
+            return item._replace(field="publisher", values=tuple(values))
+        return item
     if not name:
         return Found((start, begin), "other")
-    return _publisher(name, Found((start, begin + len(name)), "other"), labels)
+    return _publisher(name, Found((start, limit), "other"), labels)
+
+
+def _longest_label(
+    text: str, begin: int, limit: int, labels: Mapping[str, set[str]]
+):
+    # A comma or a trailing cue can belong to a longer catalog label.
+    # Try whole labels from the same start, longest first.
+    for stop in range(len(text), begin, -1):
+        if stop < len(text) and text[stop] not in " ,;.!?":
+            continue
+        if stop < limit and not publisher_tail(text[stop:limit]):
+            continue
+        if values := labels.get(_publisher_key(text[begin:stop])):
+            return stop, values
+    return None
 
 
 def _publisher_key(name: str):

@@ -741,6 +741,14 @@ def replaces_others(before: str):
     return bool(_REPLACES.search(before))
 
 
+def publisher_tail(text: str):
+    """A complete label can be followed by a restriction or a refusal."""
+    return bool(
+        re.fullmatch(r"\s+only\s*", text, re.I)
+        or _RANGE_EXCLUSION_SUFFIX.fullmatch(text.strip())
+    )
+
+
 def publishers(query: str):
     """Keep the name offsets so a catalog label can extend past a comma."""
     for match in _PUBLISHER.finditer(query):
