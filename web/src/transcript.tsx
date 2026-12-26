@@ -5,7 +5,11 @@ import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
 import { CopyLink } from "./copy-link";
 import { bringsHelp, HelpLines, HelpNote, helpText } from "./crisis-lines";
-import { EarlierResults, RestoreSearch } from "./earlier-results";
+import {
+  describeSearch,
+  EarlierResults,
+  RestoreSearch,
+} from "./earlier-results";
 import { localize, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { loadLaterParts } from "./preload";
@@ -45,7 +49,16 @@ function turnText(
   return localize(source.localizedText ?? source.text, m);
 }
 
-function TurnHeading({ label, current }: { label: string; current: boolean }) {
+function TurnHeading({
+  source,
+  current,
+}: {
+  source: SearchMessage;
+  current: boolean;
+}) {
+  const m = useMessages();
+  const state = (source.savedSearch ?? source.result)?.state;
+  const detail = state ? describeSearch(state, m.listSeparator) : "";
   const heading = useRef<HTMLHeadingElement>(null);
   // Scroll to the answer before the browser paints it, so that nothing jumps.
   useLayoutEffect(() => {
@@ -54,7 +67,8 @@ function TurnHeading({ label, current }: { label: string; current: boolean }) {
   }, [current]);
   return (
     <h2 className="message-label turn-heading" tabIndex={-1} ref={heading}>
-      {label}
+      {headingLabel(source, m)}
+      {detail && <span className="sr-only">{m.headingDetail(detail)}</span>}
     </h2>
   );
 }
@@ -181,7 +195,7 @@ function TurnLabel({
 }) {
   const m = useMessages();
   if (source.role === "assistant")
-    return <TurnHeading current={current} label={headingLabel(source, m)} />;
+    return <TurnHeading current={current} source={source} />;
   return source.text ? (
     <div className="message-label">{m.yourSearch}</div>
   ) : null;

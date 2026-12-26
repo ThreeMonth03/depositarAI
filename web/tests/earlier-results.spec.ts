@@ -28,6 +28,7 @@ const trace = {
 async function earlier(
   page: Page,
   beforeResume?: () => Promise<number | void>,
+  beforeOverview?: Promise<void>,
 ) {
   const first = results();
   const fresh = results({ cards: sampleCards(5).slice(1) });
@@ -65,6 +66,11 @@ async function earlier(
       },
     });
   });
+  if (beforeOverview)
+    await page.route("**/api/overview", async (route) => {
+      await beforeOverview;
+      await route.fallback();
+    });
   await page.route("**/api/session", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const version = (await beforeResume?.()) ?? 2;
@@ -87,6 +93,22 @@ async function earlier(
   await search(page, "Birds");
   await expect(page.locator(".previous-results")).toHaveCount(1);
 }
+
+test("headings keep their own topic and filters after a late summary", async ({
+  page,
+}) => {
+  const hold = Promise.withResolvers<void>();
+  await earlier(page, undefined, hold.promise);
+  const headings = page.locator(".turn-heading");
+  const first = "Search results: River water quality, 2020–2025, CSV";
+  await expect(headings.first()).toHaveAccessibleName(first);
+  await expect(headings.last()).toHaveAccessibleName("Search results: Birds");
+  await expect(headings.first().locator(".sr-only")).toHaveCount(1);
+  hold.resolve();
+  await expect(page.locator(".overview-text:visible")).toHaveCount(1);
+  await expect(headings.first()).toHaveAccessibleName(first);
+  await expect(headings.last()).toHaveAccessibleName("Search results: Birds");
+});
 
 test("the earlier list runs once by keyboard and moves focus to the new results", async ({
   page,

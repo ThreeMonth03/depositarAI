@@ -350,7 +350,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await expectFocusMark(page.getByRole("button", { name: "送出搜尋" }));
   await page.keyboard.press("Enter");
 
-  const turn = page.getByRole("heading", { name: "搜尋結果", exact: true });
+  const turn = page.getByRole("heading", { name: /^搜尋結果/ });
   await expect(turn).toBeFocused();
   await expect(turn).toHaveCSS("outline-style", "none");
   await expect(turn).toBeInViewport();
@@ -455,9 +455,7 @@ test("new results, condition omissions and errors update live semantics once per
   );
 
   await ask(page, "颱風路徑");
-  await expect(
-    page.getByRole("heading", { name: "搜尋結果", exact: true }),
-  ).toBeFocused();
+  await expect(page.getByRole("heading", { name: /^搜尋結果/ })).toBeFocused();
   await expect(summary(page).getByRole("link")).toHaveCount(2);
   await expect(summary(page)).not.toHaveAttribute("aria-live");
   await summary(page)
@@ -466,7 +464,7 @@ test("new results, condition omissions and errors update live semantics once per
   await expect(summary(page).getByRole("status")).toHaveText("謝謝回饋");
   await ask(page, omittedAreaQuery);
   await expect(
-    page.getByRole("heading", { name: "搜尋結果", exact: true }).last(),
+    page.getByRole("heading", { name: /^搜尋結果/ }).last(),
   ).toBeFocused();
   await ask(page, offTopicQuery);
   await expect(page.getByRole("heading", { name: "回覆" })).toBeFocused();

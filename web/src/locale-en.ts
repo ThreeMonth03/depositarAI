@@ -585,6 +585,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchInstead: "Search for datasets instead",
   turnQuotes: (count: number) =>
     `A new reply quotes ${String(count)} ${count === 1 ? "passage" : "passages"} from the files.`,
+  headingDetail: (detail: string) => `: ${detail}`,
   turnResults: "Search results",
   turnClarification: "Refine your search",
   turnReply: "Reply",

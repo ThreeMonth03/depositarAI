@@ -528,6 +528,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchInstead: "改為搜尋資料集",
   turnQuotes: (count: number) =>
     `新的回覆引用了檔案裡的 ${String(count)} 段文字。`,
+  headingDetail: (detail: string) => `：${detail}`,
   turnResults: "搜尋結果",
   turnClarification: "補充搜尋條件",
   turnReply: "回覆",
