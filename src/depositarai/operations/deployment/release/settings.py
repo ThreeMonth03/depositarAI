@@ -111,24 +111,19 @@ def merged_values(
     namespace: str,
     options: Sequence[str | Path],
     *files: Path,
-    check: str = "",
 ):
     """Let Helm merge the options, with a chart that prints its values.
 
-    :param files: the values, the schema and templates of a chart, to use them
-    :param check: the name of a template that refuses wrong values
+    :param files: the values and schema of a chart, to use them
     """
     with TemporaryDirectory() as folder:
         template = Path(folder, "templates/values.yaml")
         template.parent.mkdir()
         for file in files:
-            shutil.copy(
-                file, template.parent if file.suffix == ".tpl" else folder
-            )
+            shutil.copy(file, folder)
         chart = {"apiVersion": "v2", "name": "options", "version": "0.0.0"}
         Path(folder, "Chart.yaml").write_text(json.dumps(chart))
-        refuse = f'{{{{ include "{check}" . }}}}\n' if check else ""
-        template.write_text(refuse + "{{ toJson .Values }}")
+        template.write_text("{{ toJson .Values }}")
         scope, arguments = ("--namespace", namespace), ("options", folder)
         text = _run(
             "helm", scope, "template", (*arguments, *options), timeout=60
@@ -194,8 +189,19 @@ def site_overrides(
         raise ReleaseError("\n".join(lines))
     _folders(given, options)
     _logo_path(given, options)
-    _page(given)
-    return given
+    # The release may supply only a few overrides. Use chart defaults for
+    # schema validation, without writing them into the installed values.
+    with NamedTemporaryFile() as normalized:
+        normalized.write(canonical_json(given))
+        normalized.flush()
+        values = merged_values(
+            namespace,
+            ["-f", normalized.name],
+            CHART / "values.yaml",
+            CHART / "values.schema.json",
+        )
+    _page(values)
+    return values
 
 
 def _folders(values: dict[str, Any], options: Sequence[str | Path]):

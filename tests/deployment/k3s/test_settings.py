@@ -941,6 +941,15 @@ def test_helm_merges_the_options(tmp_path):
     assert not (tmp_path / "objects.json").exists()
 
 
+def test_release_refuses_unknown_names_before_merging(tmp_path, capsys):
+    given = tmp_path / "site.yaml"
+    given.write_text("moddels: {}\npage: {tittle: Wrong}\n")
+    with pytest.raises(ValueError):
+        settings.main("--check-site", "site", "-f", str(given))
+    err = capsys.readouterr().err
+    assert "moddels" in err and "tittle" in err
+
+
 def test_release_checks_only_the_site_before_merging(tmp_path):
     given = tmp_path / "site.yaml"
     options = ("--check-site", "site", "-f", str(given))

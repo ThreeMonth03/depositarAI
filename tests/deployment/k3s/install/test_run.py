@@ -443,12 +443,12 @@ def refresh_config(file):
     return file
 
 
-def invoke(file):
+def invoke(file, *flags):
     """Return the status, the output and the errors of the command."""
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
         try:
-            status = cli.main(["install", str(file)]) or 0
+            status = cli.main(["install", *flags, str(file)]) or 0
         except SystemExit as stopped:
             status = stopped.code
     return status, out.getvalue(), err.getvalue()
@@ -1498,6 +1498,88 @@ def test_install_ends_with_only_public_fields(machine, file):
         "depositarAI step=install.settings outcome=failed commit=? "
         "k3s=? helm=? cards=? MiB=?"
     )
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_check_renders_both_phases_without_touching_the_site(
+    machine, file, directory
+):
+    before = file.read_bytes()
+    status, out, err = invoke(file.parent if directory else file, "--check")
+    assert (status, err) == (0, "")
+    assert len(out.splitlines()) == 1
+    first, last = out.split(", then ")
+    assert "filtered-embedding" in first and "web" not in first
+    assert "web" in last and "conversation-api" in last
+    assert file.read_bytes() == before
+    assert not machine.asked and not machine.changes
+    assert not machine.copy.called
+    assert all("template" in words for words in machine.programs)
+    renders = [words for words in machine.programs if str(CHART) in words]
+    assert len(renders) == 2
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize("contact", ["name: Reader", "email: a@example.org"])
+def test_contact_and_resources_fail_before_writes(
+    machine, file, folder, flags, contact
+):
+    text = file.read_text().replace("cpu: 250m", "cpu: 999000m")
+    file.write_text(text + f"\noperator: {{{contact}}}\n")
+    status, _, err = invoke(file, *flags)
+    assert status == 1
+    assert "operator.name" in err and "operator.email" in err
+    assert err.count("requests.web.cpu") == 1
+    assert not machine.changes and not machine.asked
+    assert not machine.copy.called and not list(folder.iterdir())
+
+
+def test_check_needs_helm_even_without_a_cluster(machine, file, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    status, _, err = invoke(file, "--check")
+    assert status == 1 and "k3s-release-tools.sh" in err
+    assert not machine.programs
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_check_renders_both_phases_without_touching_the_site(
+    machine, file, directory
+):
+    before = file.read_bytes()
+    status, out, err = invoke(file.parent if directory else file, "--check")
+    assert (status, err) == (0, "")
+    assert len(out.splitlines()) == 1
+    first, last = out.split(", then ")
+    assert "filtered-embedding" in first and "web" not in first
+    assert "web" in last and "conversation-api" in last
+    assert file.read_bytes() == before
+    assert not machine.asked and not machine.changes
+    assert not machine.copy.called
+    assert all("template" in words for words in machine.programs)
+    renders = [words for words in machine.programs if str(CHART) in words]
+    assert len(renders) == 2
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize("contact", ["name: Reader", "email: a@example.org"])
+def test_contact_and_resources_fail_before_writes(
+    machine, file, folder, flags, contact
+):
+    text = file.read_text().replace("cpu: 250m", "cpu: 999000m")
+    file.write_text(text + f"\noperator: {{{contact}}}\n")
+    status, _, err = invoke(file, *flags)
+    assert status == 1
+    assert "operator.name" in err and "operator.email" in err
+    assert err.count("requests.web.cpu") == 1
+    assert not machine.changes and not machine.asked
+    assert not machine.copy.called and not list(folder.iterdir())
+
+
+def test_check_needs_helm_even_without_a_cluster(machine, file, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    status, _, err = invoke(file, "--check")
+    assert status == 1 and "k3s-release-tools.sh" in err
+    assert not machine.programs
 
 
 def test_wrong_settings_stop_first(machine, folder, file):

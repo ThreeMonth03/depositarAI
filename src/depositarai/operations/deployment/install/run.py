@@ -13,8 +13,9 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -72,30 +73,25 @@ WAY_IN = " ".join(
 )
 
 
+def check_site(file: Path, *, preview: bool):
+    """Validate both phases before taking a lock or contacting a service."""
+    values = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
+    folder = values["storage"]["folder"]
+    if values["refresh"]["enabled"]:
+        reader.limits(values["refresh"])
+    files, services = agents.read(values["agents"]["folder"], quiet=preview)
+    made = _example(values, files, services)
+    phases = _render_phases(values, made)
+    return values, files, services, phases
+
+
 def install(file: Path, support: Support):
-    own = "the site needs a namespace of its own, and not default"
-    _require(NAMESPACE != "default", own)
-    overrides = settings.site_overrides(NAMESPACE, ["-f", file], install=True)
-    with NamedTemporaryFile() as normalized:
-        normalized.write(compact_json(overrides))
-        normalized.flush()
-        values = settings.merged_values(
-            NAMESPACE,
-            ["-f", normalized.name],
-            CHART / "values.yaml",
-            CHART / "values.schema.json",
-            CHART / "templates/_models.tpl",
-            check="shadow.checkModels",
-        )
+    values, files, services, _ = check_site(file, preview=False)
     support.step = "install.prepare"
-    _use_site(values["site"] or "")
-    folder, refresh = values["storage"]["folder"], values["refresh"]
-    _require(folder, "storage.folder must name a folder of this machine")
-    folder = Path(folder)
-    own = agents.read(values["agents"]["folder"])
+    _use_site(values.get("site") or "")
+    folder = Path(values["storage"]["folder"])
+    refresh = values["refresh"]
     enabled = refresh["enabled"]
-    if enabled:
-        reader.limits(refresh)
     timers = nightly.reserve_timers(folder) if enabled else nullcontext()
     with timers, private_io.locked_directory(folder) as lock:
         revision = require_clean_revision(inputs.ROOT)
@@ -103,7 +99,9 @@ def install(file: Path, support: Support):
         # The site then has its catalog from the nightly refresh.
         has_refresh_journal = (folder / STATE).exists()
         _check_source(folder, has_refresh_journal)
-        made, restart = _prepare(folder, values, *own, has_refresh_journal)
+        made, restart = _prepare(
+            folder, values, files, services, has_refresh_journal
+        )
         manifest = made["identity"]["embeddingManifest"]
         support.step = "install.catalog"
         if has_refresh_journal:
@@ -154,6 +152,87 @@ def install(file: Path, support: Support):
             _warm_answer()
     print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
+
+
+def _example(
+    values: dict[str, Any],
+    files: Mapping[str, Any],
+    services: dict[str, Any],
+):
+    """Stand in for published images and objects that have no names yet."""
+    digest = "0" * 64
+    names: dict[str, Any] = dict.fromkeys(
+        (*inputs.SECRETS, "catalogSettings"), "example"
+    )
+    names.update(inputs.LISTS)
+    if files:
+        names["agents"] = "example"
+    names.update(gatewaySettings="gateway", sessionsSettings="sessions")
+    others = (*values["models"].values(), *services.values())
+    keys = {other.get("keySecret") for other in others}
+    if any(keys):
+        names["serviceKeys"] = dict.fromkeys(
+            filter(None, keys), f"servicekey-{digest}"
+        )
+    made = _made(values, names, services, "example")
+    schema = strict_json((CHART / "values.schema.json").read_bytes())
+    images = schema["properties"]["images"]["properties"]
+    made["images"] = {
+        name: f"{name}@sha256:{digest}"
+        for name, field in images.items()
+        if field.get("x-owner") == "release"
+    }
+    made["sourceRevision"] = "0" * 40
+    if settings._uses_listener(values["entry"]["proxy"]):
+        names = made["inputs"]
+        names["entrySettings"] = "entry-settings"
+        made["entry"] = {"proxy": {"settings": "office-settings"}}
+        if values["countryCollector"]["release"]:
+            made["countryCollector"] = {"entrySettings": "entry-settings"}
+        settings.require_listener(values | {"inputs": names})
+        settings.validate_entry_policy(values["entryPolicy"])
+    return made
+
+
+def _render_phases(values: dict[str, Any], made: dict[str, Any]):
+    """Use the installation's two sets of values, including the final index."""
+    digest = "0" * 64
+    names = {"queryBinding": "binding", "queryCredentials": "credentials"}
+    final = _whole(made, digest, digest, f"bundles/{digest}", names)
+    phases = []
+    errors = []
+    diagnostics = StringIO()
+    for phase in (made | {"onlyIndex": True}, final):
+        try:
+            with redirect_stderr(diagnostics):
+                phases.append(_render(values, phase))
+        except ReleaseError as error:
+            errors.append(str(error))
+    if errors:
+        for line in dict.fromkeys(diagnostics.getvalue().splitlines()):
+            print(line, file=sys.stderr)
+        raise ReleaseError("\n".join(dict.fromkeys(errors)))
+    return phases
+
+
+def _render(values: dict[str, Any], made: dict[str, Any]):
+    import yaml
+
+    with NamedTemporaryFile() as site, NamedTemporaryFile() as generated:
+        site.write(compact_json(values))
+        site.flush()
+        generated.write(compact_json(made))
+        generated.flush()
+        options = ("-f", site.name, "-f", generated.name)
+        manifest = _run(
+            "helm", SCOPE, "template", (RELEASE, CHART, *options), timeout=60
+        )
+    programs = sorted(
+        row["metadata"]["name"]
+        for row in yaml.safe_load_all(manifest)
+        if row and row["kind"] in {"Deployment", "StatefulSet"}
+    )
+    return ", ".join(programs)
 
 
 def _whole(
@@ -255,25 +334,34 @@ def _prepare(
     names = _store_inputs(
         folder, objects, versions or inputs.service_keys(folder, keys)
     )
+    made = _made(values, names, services, nodes[0]["metadata"]["name"])
+    restart = bool(last) and (
+        not deployed or _replace_programs(folder, has_refresh_journal)
+    )
+    return made, restart
+
+
+def _made(
+    values: Mapping[str, Any],
+    names: dict[str, Any],
+    services: dict[str, Any],
+    node: str,
+) -> dict[str, Any]:
     volumes = {"modelCache": "models", "catalogBundle": "catalog"}
     volumes["catalogDictionary"] = "dictionary"
     manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
-    made = {
+    return {
         "prepared": True,
         "identity": {
             "uid": os.getuid(),
             "gid": os.getgid(),
             "embeddingManifest": manifest,
         },
-        "placement": {"nodeName": nodes[0]["metadata"]["name"]},
+        "placement": {"nodeName": node},
         "refresh": {"slot": "seed"},
         "agents": {"services": services},
         "inputs": names | volumes,
     }
-    restart = bool(last) and (
-        not deployed or _replace_programs(folder, has_refresh_journal)
-    )
-    return made, restart
 
 
 def _preflight(
@@ -557,10 +645,25 @@ def main():
 
 
 def _run_install(parser: argparse.ArgumentParser, support: Support):
-    # The Pods run as this user, and nobody else needs the files.
-    os.umask(0o077)
+    options = parser.parse_args()
+    file = options.settings.resolve()
+    if options.check and file.is_dir():
+        file /= "site.yaml"
     try:
-        file = parser.parse_args().settings.resolve()
+        if not shutil.which("helm"):
+            print(
+                "Get Helm with bash scripts/operations/k3s-release-tools.sh "
+                "TOOLS_DIR.",
+                file=sys.stderr,
+            )
+            raise ReleaseError("helm template failed")
+        if options.check:
+            with redirect_stdout(sys.stderr):
+                _, _, _, phases = check_site(file, preview=True)
+            print(f"Would install {phases[0]}, then {phases[1]}.")
+            return
+        # The Pods run as this user, and nobody else needs the files.
+        os.umask(0o077)
         _require(os.getuid(), "start this as yourself, not as root")
         os.environ.setdefault("KUBECONFIG", str(Path.home() / ".kube/config"))
         install(file, support)
@@ -572,4 +675,7 @@ def _run_install(parser: argparse.ArgumentParser, support: Support):
     except KeyboardInterrupt:
         parser.exit(130, "\nThe same command goes on from here.\n")
     except ERRORS as e:
+        if options.check:
+            print(e, file=sys.stderr)
+            parser.exit(1)
         parser.exit(1, f"The installation stopped: {e}\n{EXPLAINED}\n")
