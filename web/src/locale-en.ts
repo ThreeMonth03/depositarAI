@@ -58,8 +58,12 @@ const notices: NoticeCatalog = {
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
   calendar_converted: ({ value, date }) =>
     `Converted “${value}” to the Gregorian date ${date}.`,
-  ambiguous_place: ({ value, options }) =>
-    `“${value || "This area"}” can mean ${options.join(", ")}.`,
+  ambiguous_place: ({ value, options, codes }) => {
+    const names = codes?.map(
+      (code, index) => areaLabel(`county:${code}`, texts()) ?? options[index],
+    );
+    return `“${value || "This area"}” can mean ${(names ?? options).join(", ")}.`;
+  },
   degraded: () =>
     "Search is busy. This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
   plan_unavailable: () =>
@@ -503,6 +507,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   },
   applyCoordinates: "Preview coordinates",
   choosePlace: (place) => `Search with ${place}`,
+  pickPlace: (name) => `Which place do you mean by “${name}”?`,
   chooseCounty: "Choose a city or county",
   chooseOption: "Select one",
   mapSelected: (area: string) => `Area selected: ${area}.`,

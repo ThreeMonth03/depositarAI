@@ -117,18 +117,27 @@ function NoticeLines({
   canRestore?: boolean;
 }) {
   const m = useMessages();
-  return notices.map((notice, index) => (
-    <p className={className} key={index}>
-      {canRestore && hasNoticeCode(notice, "search_unchanged")
-        ? m.unchangedWithHistory
-        : renderNotice(notice, m.notices)}
-      {editor?.canChoosePlace &&
-        hasNoticeCode(notice, "ambiguous_place") &&
-        notice.params.codes && (
+  return notices.map((notice, index) => {
+    if (
+      editor?.canChoosePlace &&
+      hasNoticeCode(notice, "ambiguous_place") &&
+      notice.params.codes?.length &&
+      notice.params.codes.every((code) => areaLabel(`county:${code}`, m))
+    )
+      return (
+        <p className={className} key={index}>
+          {m.pickPlace(notice.params.value)}
           <PlaceButtons choice={notice.params} editor={editor} />
-        )}
-    </p>
-  ));
+        </p>
+      );
+    return (
+      <p className={className} key={index}>
+        {canRestore && hasNoticeCode(notice, "search_unchanged")
+          ? m.unchangedWithHistory
+          : renderNotice(notice, m.notices)}
+      </p>
+    );
+  });
 }
 
 const CONDITION_NOTICE_CODES = new Set([

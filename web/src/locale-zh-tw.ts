@@ -332,6 +332,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     `要${exclude ? "排除" : "包含"}的${name}`,
   facetCount: (count: number) => `${count} 筆`,
   choosePlace: (place: string) => `選擇${place}並重新搜尋`,
+  pickPlace: (name: string) => `你指的是哪個「${name}」？`,
   modifyCondition: (label: string) => `修改條件：${label}`,
   removeCondition: (label: string) => `移除條件：${label}`,
   appliedCount: (count: number) => `已套用 ${count} 項`,

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
-import { fixture } from "./english-fixture";
+import { fixture, reply, results } from "./english-fixture";
 
 const EAST_ASIAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -45,6 +45,35 @@ function replyHasCode(result: PublicTurnResult, code: string) {
     result.followup_notice,
   ].some((value) => value && "code" in value && value.code === code);
 }
+
+test("the place buttons name the options once in the page language", async ({
+  page,
+}) => {
+  await fixture(page, async (route) => {
+    const result = results();
+    result.notices = [
+      {
+        code: "ambiguous_place",
+        params: {
+          value: "中正區",
+          options: ["基隆市中正區", "臺北市中正區"],
+          count: 2,
+          codes: ["10017010", "63000050"],
+        },
+      },
+    ];
+    await reply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await submit(page, "中正區");
+  const notice = page.locator(".turn-notice").filter({ hasText: "中正區" });
+  await expect(notice).not.toContainText("基隆市");
+  await expect(notice).not.toContainText("臺北市");
+  await expect(notice.getByRole("button")).toHaveCount(2);
+  await expect(notice.getByRole("button").last()).toHaveAccessibleName(
+    /Taipei/,
+  );
+});
 
 async function submit(page: Page, query: string): Promise<Response> {
   const pending = page.waitForResponse(
