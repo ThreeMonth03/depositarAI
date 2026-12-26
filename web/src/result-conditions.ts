@@ -4,7 +4,6 @@ import type {
   ConditionEditor,
   ConditionField,
   ConditionSet,
-  ExtensionCondition,
   FormatCondition,
   InferredLanguage,
   SearchConditions,
@@ -61,7 +60,7 @@ function timeBound(value: string | null, end: boolean): string | null {
 // This function is older than the limit. Its ceiling in web/eslint.config.js
 // keeps it from growing.
 // eslint-disable-next-line complexity
-function wholeUnits(
+export function wholeUnits(
   start: string | null,
   end: string | null,
 ): [string | null, string | null] {
@@ -155,69 +154,60 @@ function markInferredLanguages(
   });
 }
 
-// Dataset-level wording: "lists" means some resource of the dataset declares
-// the format; exclusion holds only when every resource declares a format.
-function formatParts({ mode, include, exclude }: FormatCondition): string[] {
+// A format is declared by a resource. Extensions are literal filename endings.
+function includedDescription(
+  names: string[],
+  all: boolean,
+  extension: boolean,
+) {
   const m = getMessages();
-  const parts: string[] = [];
-  if (include.length > 0)
-    parts.push(
-      mode === "all" && include.length > 1
-        ? m.formatAll(include)
-        : m.formatAny(include),
-    );
-  if (exclude.length > 0)
-    parts.push(m.formatNone(exclude.join(m.listSeparator)));
-  return parts;
+  if (!extension) return all ? m.formatAll(names) : m.formatAny(names);
+  if (all) return m.extensionAll(names.join(m.andLongJoin));
+  return m.extensionAny(names.join(m.orJoin));
 }
 
-function formatChip({ mode, include, exclude }: FormatCondition): string {
+// One chip per side. Keep the raw values for comparisons and add dots only
+// to the text. The short label follows the current language when read.
+function fileChips(
+  group: "formats" | "extensions",
+  { mode, include, exclude }: FormatCondition,
+): SearchConditionChip[] {
   const m = getMessages();
-  return [
-    ...(include.length > 0
-      ? [include.join(mode === "all" ? m.andJoin : m.orJoin)]
-      : []),
-    ...(exclude.length > 0 ? [m.formatNone(exclude.join(m.orJoin))] : []),
-  ].join(" · ");
+  const extension = group === "extensions";
+  const display = (values: string[]) =>
+    extension ? values.map((value) => `.${value}`) : values;
+  const chips: SearchConditionChip[] = [];
+  if (include.length) {
+    const names = display(include);
+    const all = mode === "all" && names.length > 1;
+    chips.push({
+      group: `${group}_include`,
+      label: () => {
+        const current = getMessages();
+        const text = names.join(
+          mode === "all" ? current.andJoin : current.orJoin,
+        );
+        return extension ? current.extensionLabel(text) : text;
+      },
+      descriptions: [includedDescription(names, all, extension)],
+      value: JSON.stringify([mode, ...byCodeUnit(include)]),
+    });
+  }
+  if (exclude.length) {
+    const names = display(exclude);
+    const text = names.join(m.listSeparator);
+    chips.push({
+      group: `${group}_exclude`,
+      label: () => {
+        const current = getMessages();
+        return current.formatNone(names.join(current.orJoin));
+      },
+      descriptions: [extension ? m.extensionNone(text) : m.formatNone(text)],
+      value: JSON.stringify([null, ...byCodeUnit(exclude)]),
+    });
+  }
+  return chips;
 }
-
-function dotted(values: string[], separator: string): string {
-  return values.map((value) => `.${value}`).join(separator);
-}
-
-// Literal file-name extensions, shown with their dot as the user wrote them.
-function extensionParts({
-  mode,
-  include,
-  exclude,
-}: ExtensionCondition): string[] {
-  const m = getMessages();
-  const parts: string[] = [];
-  if (include.length > 0)
-    parts.push(
-      mode === "all" && include.length > 1
-        ? m.extensionAll(dotted(include, m.andLongJoin))
-        : m.extensionAny(dotted(include, m.orJoin)),
-    );
-  if (exclude.length > 0)
-    parts.push(m.extensionNone(dotted(exclude, m.listSeparator)));
-  return parts;
-}
-
-function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
-  const m = getMessages();
-  return [
-    ...(include.length > 0
-      ? [
-          m.extensionLabel(
-            dotted(include, mode === "all" ? m.andJoin : m.orJoin),
-          ),
-        ]
-      : []),
-    ...(exclude.length > 0 ? [m.formatNone(dotted(exclude, m.orJoin))] : []),
-  ].join(" · ");
-}
-
 function placeConditionLabel(place?: string | null): string | undefined {
   if (!place) return undefined;
   const m = getMessages();
@@ -225,9 +215,6 @@ function placeConditionLabel(place?: string | null): string | undefined {
   return isAreaPreference(place) && label ? m.preferredPlace(label) : label;
 }
 
-// This function is older than the limit. Its ceiling in web/eslint.config.js
-// keeps it from growing.
-// eslint-disable-next-line complexity, sonarjs/cognitive-complexity
 export function conditionChips(
   conditions: Pick<
     SearchState,
@@ -267,27 +254,7 @@ export function conditionChips(
   }
   for (const group of ["formats", "extensions"] as const) {
     const filter = conditions[group];
-    if (!filter) continue;
-    const [parts, label] =
-      group === "formats"
-        ? [formatParts, formatChip]
-        : [extensionParts, extensionChip];
-    for (const side of ["include", "exclude"] as const) {
-      if (filter[side].length === 0) continue;
-      const each = {
-        ...filter,
-        [side === "include" ? "exclude" : "include"]: [],
-      };
-      chips.push({
-        group: `${group}_${side}`,
-        label: () => label(each),
-        descriptions: parts(each),
-        value: JSON.stringify([
-          side === "include" ? each.mode : null,
-          ...byCodeUnit(each[side]),
-        ]),
-      });
-    }
+    if (filter) chips.push(...fileChips(group, filter));
   }
   return [...chips, ...catalogChips(conditions)];
 }
@@ -423,10 +390,13 @@ export function goal(field: ConditionField, applied: SearchConditions): string {
     const open = applied.time.start === null || applied.time.end === null;
     return m.goalCoverage(label, open);
   }
-  if (field === "formats" && applied.formats)
-    return formatParts(applied.formats).join(m.listSeparator);
-  if (field === "extensions" && applied.extensions)
-    return extensionParts(applied.extensions).join(m.listSeparator);
+  if (field === "formats" || field === "extensions") {
+    const filter = applied[field];
+    if (filter)
+      return fileChips(field, filter)
+        .flatMap((chip) => chip.descriptions)
+        .join(m.listSeparator);
+  }
   return "";
 }
 
@@ -450,13 +420,17 @@ export function stateParts(
     "time" | "formats" | "extensions" | (typeof catalogFields)[number]
   >,
 ): string[] {
-  const { time, formats, extensions } = state;
-  return [
-    ...(time ? [timeLabel(time)] : []),
-    ...(formats ? [formatChip(formats)] : []),
-    ...(extensions ? [extensionChip(extensions)] : []),
-    ...catalogChips(state).map(({ label }) => label()),
-  ];
+  const parts = state.time ? [timeLabel(state.time)] : [];
+  for (const group of ["formats", "extensions"] as const) {
+    const filter = state[group];
+    if (filter)
+      parts.push(
+        fileChips(group, filter)
+          .map((chip) => chip.label())
+          .join(" · "),
+      );
+  }
+  return [...parts, ...catalogChips(state).map(({ label }) => label())];
 }
 
 const MAX_NAMED_CONDITIONS = 4;
