@@ -356,9 +356,9 @@ in [version.py] lists the numbers that work. To change a field:
    [results.py], which fills it.
 2. If the browser needs the field, add it in [public_models.py] too, for a card to
    `PublicCard`. The website server leaves out a field that isn't there, without an error.
-3. Add a line to `CHANGES` in [version.py]. The number follows from it. For example, when you
-   add 38, `SUPPORTED_CONTRACTS` keeps 37 automatically. Keep its frozen reader and make sure
-   both servers still understand it.
+3. Add a line to `CHANGES` in [version.py]. The number follows from it. The number
+   before it goes on working: `SUPPORTED_CONTRACTS` keeps it, and the tests read replies in its
+   form.
 4. Save the new form once: `PYTHONPATH=src:. python3 -B scripts/ci/source/freeze_contract.py`. It
    writes a file to `tests/website_backend/schemas`, which nobody changes afterwards.
    `make test TESTS=tests/website_backend/test_private_contract.py` compares the replies with

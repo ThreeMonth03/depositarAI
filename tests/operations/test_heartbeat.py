@@ -263,7 +263,6 @@ def disk(monkeypatch, tmp_path):
     root = tmp_path / "private folder"
     root.mkdir()
     monkeypatch.setenv("HEARTBEAT_STORAGE", str(root))
-    monkeypatch.delenv("DISK_MOUNTS", raising=False)
     monkeypatch.delenv("K3S_IMAGE_STORE", raising=False)
     monkeypatch.setattr(storage, "K3S", root / "k3s")
     monkeypatch.setattr(storage, "REFRESH_STATUS", root / "status")
@@ -379,17 +378,6 @@ def test_missing_or_linked_site_is_not_healthy(disk, monkeypatch):
     alias = root.with_name("alias")
     alias.symlink_to(root)
     assert storage.check(str(alias)) == "disk_config"
-
-
-def test_declared_mount_must_still_exist(disk, monkeypatch):
-    root, mounts = disk
-    monkeypatch.setenv("DISK_MOUNTS", str(root / "index"))
-    monkeypatch.setattr(storage, "measure", lambda point: [])
-    parent = mount(1, "/", "8:1")
-    mounts.write_text(parent + mount(2, root / "index", "8:2"))
-    assert storage.check(str(root)) == "ok"
-    mounts.write_text(parent)
-    assert storage.check(str(root)) == "disk_index_unavailable"
 
 
 def test_a_missing_volume_is_checked_even_on_the_same_disk(disk, monkeypatch):

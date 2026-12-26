@@ -50,8 +50,7 @@ There are two exceptions:
   If the question is fine, you get a plain search for your own words, without filters or a
   summary. A count question gets a list here, too. Otherwise you see the usual explanation or
   help. For a follow-up, the page keeps your results and filters, and tries again up to three
-  times. Without a separate subject model, you get a busy reply for the first question too.
-  Try again when the site is less busy.
+  times. A site without a separate subject model says that it is busy, for a first question too.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
   text with telephone numbers for help, which no model has written.
 

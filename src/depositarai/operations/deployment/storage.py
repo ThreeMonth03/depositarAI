@@ -142,26 +142,7 @@ def _paths(root: Path | None, volumes: dict[str, Path]) -> dict[str, Path]:
     return paths
 
 
-def _required_mounts(paths: dict[str, Path]) -> set[Path]:
-    # A directory left behind after unmounting looks like any other folder.
-    setting = os.environ.get("DISK_MOUNTS", "")
-    required = set()
-    if setting:
-        for number, item in enumerate(setting.split(":"), 1):
-            path = Path(item)
-            if not path.is_absolute() or ".." in path.parts:
-                raise ValueError
-            required.add(path)
-            if path not in paths.values():
-                paths[f"mount{number}"] = path
-    return required
-
-
-def _inspect(
-    path: Path, mounts: dict[Path, Mount], required: set[Path], seen: set[str]
-):
-    if path in required and path not in mounts:
-        raise ValueError
+def _inspect(path: Path, mounts: dict[Path, Mount], seen: set[str]):
     point = _local(path, mounts)
     if point is None:
         return []
@@ -173,13 +154,11 @@ def _inspect(
     return reasons
 
 
-def _problems(
-    paths: dict[str, Path], mounts: dict[Path, Mount], required: set[Path]
-):
+def _problems(paths: dict[str, Path], mounts: dict[Path, Mount]):
     seen: set[str] = set()
     for name, path in paths.items():
         try:
-            reasons = _inspect(path, mounts, required, seen)
+            reasons = _inspect(path, mounts, seen)
         except TimeoutError:
             reasons = ["timeout"]
         except (KeyError, OSError, ValueError):
@@ -200,8 +179,7 @@ def check(
     root = Path(folder) if folder is not None else None
     paths = _paths(root, volumes or {})
     try:
-        required = _required_mounts(paths)
         mounts = _mounts()
     except (IndexError, OSError, ValueError):
         return "disk_config"
-    return ",".join(_problems(paths, mounts, required)) or "ok"
+    return ",".join(_problems(paths, mounts)) or "ok"

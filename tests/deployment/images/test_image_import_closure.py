@@ -69,7 +69,6 @@ def _modules_of_the_flow() -> set[str]:
 def test_the_web_image_gets_every_source_of_the_page():
     # A missing source stops the build, which only runs in hosted CI.
     unused = {
-        "web/src/assets/search-logo.svg",
         "web/src/generated/public-schema.json",
     }
     sources = {

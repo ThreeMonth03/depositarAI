@@ -88,8 +88,9 @@ def _retrieve_with_embedding(
             if vector is not None:
                 vector.cancel()
     deadline.remaining()
-    # Visitors need a warning about missing hits. Readiness checks only
-    # whether the vector exchange succeeded, even for a sparse filter.
+    # Every eligible keyword hit has a vector. An empty branch is then a
+    # failed recall, even if the index reported success. Only a probe with
+    # a sparse filter accepts it.
     if (
         not probe
         and vector_hits is not None

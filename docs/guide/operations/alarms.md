@@ -152,14 +152,17 @@ files, even if there is space. If several folders are on one disk, the code name
 - `images` is the folder with the images. [Make room for images](recovery.md#the-disk-with-the-images).
 - `status` is the folder with the result of the nightly refresh.
 
-**If the code ends in `readonly`,** check why the disk or mount is read-only. For `timeout` or
-`unavailable`, check the mount and the account's access to the folder. For `disk_config`, check the
-settings and the site folder. Use absolute paths to real folders without symbolic links.
+**If the code ends in `readonly`,** find out why the disk became read-only. Often it is damaged.
 
-If the index has its own disk, set `DISK_MOUNTS` to its mount point in `heartbeat-disk.env` and
-export it before `depositarai site`. Separate several paths with `:`. Otherwise a folder left
-behind after unmounting can look like part of the parent disk. Check network folders separately.
-The check skips them and automatic mounts, so they can't keep the shared alarm down.
+**If it ends in `timeout` or `unavailable`,** look whether the disk is mounted and whether the
+account of the check may open the folder.
+
+**If it is `disk_config`,** the path in `HEARTBEAT_STORAGE` is wrong. It must be the full path of the
+real folder, without a symbolic link.
+
+The check can't see two things. It skips network folders, so watch those yourself. And if a disk
+wasn't mounted after a restart, its empty folder looks healthy. Without its index the site doesn't
+start, and `check=website` tells you.
 
 <a id="read-both-checks"></a>
 

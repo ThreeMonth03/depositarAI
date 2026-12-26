@@ -310,7 +310,7 @@ class WorkerReadinessTests(unittest.TestCase):
                         "withdrawn": [],
                     },
                     self.settings,
-                    probe=True,
+                    probe=False,
                 ),
                 call(
                     {
@@ -584,7 +584,7 @@ class WorkerReadinessTests(unittest.TestCase):
                         "withdrawn": [],
                     },
                     settings,
-                    probe=True,
+                    probe=False,
                 ),
                 call.search(
                     {

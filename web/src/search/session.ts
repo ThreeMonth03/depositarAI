@@ -614,8 +614,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     sent: TurnReconciliation,
   ) {
     if ("uncommitted" in sent) {
-      // A 204 can overtake the POST. Only a confirmed failure ends the lookup.
-      if (sent.recoveryAttempt) return;
       recording.update(current, sent.trace, attempt.traceGeneration);
       setNotice({
         message: (m) => (attempt.edit ? m.stoppedEditFailed : m.stoppedFailed),

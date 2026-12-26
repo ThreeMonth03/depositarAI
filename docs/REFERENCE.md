@@ -145,8 +145,8 @@ A visitor can save the results as CSV or JSON. These fields need an explanation:
 | `licence.text`, in CSV `licence_text` | Any other licence, in the publisher's own words. If no licence is listed, `licence` is `null` and both columns are empty. |
 | `resource_count` | How many resources the record lists, including entries without a link |
 | `file_access` | `available`, `on_request` or `none`. Empty if the site has no value. |
-| `area` | The full county names on the card, or “Mapped area” when the area touches no county. The words use the page language when the results arrived. Empty if the site can't show an area. |
-| `area_source` | `metadata` for the catalog record, `text` for the title, description or tags, or `files` for coordinates in the files. Empty when `area` is empty. |
+| `area` | The counties on the card, or “Mapped area” if the area lies in no county, for example at sea. In the language of the page. Empty if the card shows no area. |
+| `area_source` | Where the area comes from: `metadata` is the catalog record, `text` its title, description or tags, `files` the coordinates in the files. Empty if `area` is empty. |
 | `metadata.data_version` | The version of the catalog |
 
 In CSV, the first row has the filters and versions (`record_type` is `metadata`), and each dataset

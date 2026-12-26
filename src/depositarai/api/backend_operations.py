@@ -277,7 +277,8 @@ def _ready(settings: Settings):
                 "withdrawn": [],
             },
             settings,
-            probe=True,
+            # A filter can be too sparse for a vector hit.
+            probe=bool(conditions),
         )
         if report.get("vector_fallback"):
             raise setup_errors.SetupError(

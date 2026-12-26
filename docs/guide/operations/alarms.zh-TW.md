@@ -122,9 +122,13 @@ uptime --since                          # 在主機上：何時啟動
 - `images`：存放映像的資料夾。請[清出空間](recovery.zh-TW.md#the-disk-with-the-images)。
 - `status`：存放每晚更新結果的資料夾。
 
-**如果代碼以 `readonly` 結尾，** 請確認磁碟或掛載點為何只能讀取。如果是 `timeout` 或 `unavailable`，請確認磁碟已掛載，而且你的帳號可以開啟資料夾。如果是 `disk_config`，請檢查設定和網站資料夾。請使用絕對路徑，路徑中不能有符號連結。
+**如果代碼以 `readonly` 結尾，** 請找出磁碟變成只能讀取的原因。常見的原因是磁碟損壞。
 
-如果索引有自己的磁碟，請在 `heartbeat-disk.env` 的 `DISK_MOUNTS` 填入掛載點，並在執行 `depositarai site` 前匯出同一個設定。多個路徑用 `:` 分隔。否則磁碟卸載後，留下的資料夾可能會被當成上層磁碟的一部分。請另外檢查網路資料夾。這項檢查會略過網路資料夾和自動掛載點，避免共用告警一直處於異常狀態。
+**如果代碼以 `timeout` 或 `unavailable` 結尾，** 請確認磁碟已經掛載，而且執行檢查的帳號可以開啟這個資料夾。
+
+**如果代碼是 `disk_config`，** 表示 `HEARTBEAT_STORAGE` 的路徑不正確。請填寫資料夾的完整路徑，不要使用符號連結。
+
+有兩種情況檢查不出來。網路資料夾會略過，請自行留意。主機重新開機後，如果有磁碟沒有掛載，留下的空資料夾看起來仍然正常。網站找不到索引就無法啟動，這時由 `check=website` 通知你。
 
 <a id="read-both-checks"></a>
 
@@ -433,4 +437,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: d8cbb11590fb -->
+<!-- English: ecfb0f53e1d2 -->
