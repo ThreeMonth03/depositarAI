@@ -30,8 +30,7 @@ pull_images() {
 
 cleanup() { # A Pod that stays behind doesn't fail the release.
   rm -rf -- "$work"
-  [[ ! -v pod ]] || kubectl delete "${pod[@]}" --ignore-not-found \
-    --request-timeout=60s || true
+  [[ ! -v pod ]] || kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s || true
 }
 
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
@@ -49,7 +48,7 @@ if [[ -n $refresh_root && -z $only_given && -z ${STATE_DIRECTORY-} ]]; then
   [[ $user != 0 ]] || stop 'Start the release as yourself, not as root.'
   exec python3 -B -m depositarai.operations.deployment.release.start "${arguments[@]}"
 fi
-export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?}
+export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?} K3S_RELEASE_REVISION
 scope=(--namespace "$namespace")
 work=$(mktemp -d)
 trap cleanup EXIT
@@ -62,11 +61,8 @@ changes=$(git status --porcelain --untracked-files=normal)
 git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
   stop 'Check out a commit of origin/main first.'
 K3S_RELEASE_REVISION=$(git rev-parse HEAD)
-export K3S_RELEASE_REVISION
 # install holds the lock, has checked its file and passes its own values too.
-if [[ $# -gt 0 && ( -z $only_given || -z ${SITE_LOCK-} ) ]]; then
-  "${settings[@]}" --check-site "$namespace" "$@"
-fi
+[[ -n $only_given && -n ${SITE_LOCK-} ]] || "${settings[@]}" --check-site "$namespace" "$@"
 python3 -B -m depositarai.operations.image_registry > "$work/images.json"
 helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
   2> "$work/error" || grep -q 'release: not found' "$work/error" ||
