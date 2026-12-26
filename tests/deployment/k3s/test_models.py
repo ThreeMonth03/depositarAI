@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_errors import SetupError
@@ -268,6 +270,22 @@ class SummaryTests(ModelsCase):
         self.assertEqual(
             render(*off),
             render(*off, *outside("summary", keySecret="summary-key")),
+        )
+
+    def test_unused_summary_skips_only_its_own_model_and_address(self):
+        off = ("--set", "models.reranker.enabled=false")
+        address = "http://models.example/v1"
+        for options in (
+            outside("summary", model=""),
+            outside("summary", address=address),
+        ):
+            with self.subTest(options=options):
+                self.assertEqual(render(*off), render(*off, *options))
+        self.assert_refused(
+            "models.answer.address needs https://",
+            *off,
+            *outside("summary", address=address),
+            *outside("answer", address=address),
         )
 
     def test_only_the_search_and_the_website_learn_of_it(self):

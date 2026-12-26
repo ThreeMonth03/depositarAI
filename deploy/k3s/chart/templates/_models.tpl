@@ -9,6 +9,9 @@
 {{- end -}}
 {{- end -}}
 {{- range $role := list "answer" "scope" "summary" -}}
+{{- if include "depositarai.unusedModel" (dict "role" $role "models" $models) -}}
+{{- continue -}}
+{{- end -}}
 {{- with $model := get $models $role -}}
 {{- if eq $model.api "openai" -}}
 {{- range $name := list "address" "model" "provider" -}}
@@ -39,7 +42,7 @@
 {{- $named := "" -}}
 {{- $counted := "" -}}
 {{- range $role, $model := $models -}}
-{{- if and (not $models.answer) (ne $role "embedding") -}}
+{{- if include "depositarai.unusedModel" (dict "role" $role "models" $models) -}}
 {{- continue -}}
 {{- end -}}
 {{- $device := toString (get $model "device") -}}
