@@ -267,23 +267,26 @@ def read_page(values: Mapping[str, Any]) -> dict[str, Any]:
         raise SiteError("page: expected a table")
     title = page_title(page["title"]) if "title" in page else site.title
     result = {"title": title, "name": site.name, "address": site.address}
-    if "description" in page:
-        result["description"] = _text(page["description"], "description", 300)
     language = page.get("language")
     if "language" in page:
         if language not in ("en", "zh-TW"):
             raise SiteError("page.language: expected en or zh-TW")
         result["language"] = language
+    english = language == "en"
+    if "description" in page:
+        result["description"] = _text(
+            page["description"], "description", 300, english
+        )
     if "map" in page:
         result["map"] = _map(page["map"])
     if "examples" in page:
         result["examples"] = [
-            _text(item, "examples", LIMITS["questionCharacters"])
+            _text(item, "examples", LIMITS["questionCharacters"], english)
             for item in _list(page, "examples", 3)
         ]
     if "help_lines" in page:
         result["help_lines"] = [
-            _line(item) for item in _list(page, "help_lines", 6)
+            _line(item, english) for item in _list(page, "help_lines", 6)
         ]
     _contact(values, result)
     return result
@@ -317,7 +320,7 @@ def _check_contact(key: str, value: str, prefix: str):
         raise SiteError(f"operator.{key}: expected at most {limit} characters")
 
 
-def _text(text: Any, key: str, limit: int):
+def _text(text: Any, key: str, limit: int, english: bool):
     if isinstance(text, str):
         text = {"zh": text, "en": text}
     if not (
@@ -335,21 +338,21 @@ def _text(text: Any, key: str, limit: int):
             f"page.{key}: expected text of 1 to {limit} "
             "characters, or such text for zh and en"
         )
-    _check_escaped_text(key, text)
+    _check_escaped_text(key, text, english)
     return text
 
 
-def _check_escaped_text(key: str, text: dict[str, str]):
+def _check_escaped_text(key: str, text: dict[str, str], english: bool):
     for language, value in text.items():
         # A JSON string can grow when it contains quotes or backslashes.
-        encoded = html_value(json.dumps(value, ensure_ascii=False))
+        encoded = html_value(json.dumps(value, ensure_ascii=english))
         if len(encoded.encode()) > 4000:
             allowed = 0
             size = 0
             for char in value:
                 size += len(
                     html_value(
-                        json.dumps(char, ensure_ascii=False)[1:-1]
+                        json.dumps(char, ensure_ascii=english)[1:-1]
                     ).encode()
                 )
                 if size > 3988:
@@ -368,7 +371,7 @@ def _list(page: dict[str, Any], key: str, limit: int):
     return items
 
 
-def _line(item: Any):
+def _line(item: Any, english: bool):
     if not (
         isinstance(item, dict)
         and item.keys() == {"number", "name"}
@@ -378,7 +381,7 @@ def _line(item: Any):
         raise SiteError("page.help_lines: expected a quoted number and name")
     return {
         "number": item["number"],
-        "name": _text(item["name"], "help_lines", 80),
+        "name": _text(item["name"], "help_lines", 80, english),
     }
 
 

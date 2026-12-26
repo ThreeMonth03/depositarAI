@@ -109,6 +109,14 @@ test("Zebra Library names every page before access", async ({
     }),
   );
   const ours = /depositar/i;
+  for (const html of [pages["index.html"], pages["404.html"]]) {
+    expect(html).not.toMatch(/\p{Script=Han}/u);
+  }
+  expect(pages["index.html"]).toContain('property="og:locale" content="en_US"');
+  expect(pages["index.html"]).toContain(
+    'property="og:locale:alternate" content="zh_TW"',
+  );
+  expect(pages["index.html"]).toContain('content="Zebra Library logo"');
   for (const html of [...pages.entry, ...pages.office, pages["404.html"]]) {
     expect(html).toContain("Zebra Library");
     expect(html).not.toMatch(ours);

@@ -101,13 +101,32 @@ def _settings(page: Mapping[str, Any]):
         fields[f"help_lines.{index}.number"] = line["number"]
         for language, text in line["name"].items():
             fields[f"help_lines.{index}.name.{language}"] = text
+    english = page.get("language") == "en"
     return {
         f"<!-- site:{key} -->": (
             f'<meta name="site" data-key="{key}" '
-            f'content="{html_value(json.dumps(value, ensure_ascii=False))}">'
+            f'content="{html_value(json.dumps(value, ensure_ascii=english))}">'
         )
         for key, value in fields.items()
     }
+
+
+def _english(filters: dict[str, str], page: Mapping[str, Any]):
+    filters['<html lang="zh-TW">'] = '<html lang="en">'
+    filters['content="zh_TW"'] = 'content="en_US"'
+    filters['content="en_US"'] = 'content="zh_TW"'
+    filters["標誌"] = "logo"
+    filters["找不到頁面"] = "Page not found"
+    filters[
+        '<p>請確認網址，或<a href="/">返回 depositar AI 首頁</a>。</p>'
+    ] = ""
+    filters["<p>頁面沒有完整載入，可能是同時連線的人太多。</p>"] = ""
+    filters['<a href="">重新載入</a>'] = ""
+    filters["<p>這個網站需要 JavaScript，請在瀏覽器開啟後重新載入。</p>"] = ""
+    site = page["name"]["en"]
+    filters["從一句話開始，透過搜尋與追問探索資料集。"] = html_value(
+        f"Explore {site} datasets by asking a question and following up."
+    )
 
 
 def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
@@ -122,9 +141,7 @@ def add_page(gateway: dict[str, str], page: Mapping[str, Any]):
     filters[BUILT_IN.title] = html_value(page["title"])
     language = page.get("language", "zh-TW")
     if language == "en":
-        filters['<html lang="zh-TW">'] = '<html lang="en">'
-        filters['content="zh_TW"'] = 'content="en_US"'
-        filters['content="en_US"'] = 'content="zh_TW"'
+        _english(filters, page)
     if "contact" in page:
         security = repository_root() / "web/public/.well-known/security.txt"
         contact = security.read_text().splitlines()[0]

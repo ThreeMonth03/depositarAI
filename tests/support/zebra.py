@@ -43,9 +43,8 @@ def pages():
     html = {}
     for path in ("index.html", "404.html", ".well-known/security.txt"):
         text = (source / path).read_text()
-        for old, new in rules.items():
-            text = text.replace(old, new)
-        html[path] = text
+        pattern = re.compile("|".join(map(re.escape, rules)))
+        html[path] = pattern.sub(lambda match: rules[match[0]], text)
     edge = render_challenge_assets(
         ORIGIN, (), mode_enabled=False, title=first["title"]
     )
