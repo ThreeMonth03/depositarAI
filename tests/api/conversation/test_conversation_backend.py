@@ -17,6 +17,7 @@ from depositarai.api.conversation import (
 from depositarai.api.conversation.turn.ask import planner_request
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared import model_transport
+from depositarai.api.shared.stage_contract import TurnStages
 from depositarai.api.shared.stages import ModelStage, capture_stages
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS, AnswerModelClient
@@ -171,6 +172,44 @@ def test_the_answer_model_gets_exactly_this_request(task):
     model = OurModel(json.dumps(reply))
     assert dispatch(operation, payload, model) == reply
     assert model.requests == [(ADDRESS + "/api/chat", body)]
+
+
+@pytest.mark.parametrize(
+    ("stop", "text", "reason"),
+    [
+        ("stop", " \n", "empty_stop"),
+        ("length", "", "length_stop"),
+        ("length", '{"asks_for":"data"}', "length_stop"),
+        ("stop", '{"asks_for":"PRIVATE"}', "invalid_output"),
+        ("stop", "PRIVATE", "invalid_output"),
+    ],
+)
+def test_each_bad_reply_has_its_own_safe_metric_and_log(
+    stop, text, reason, caplog
+):
+    task = second_opinion.OPERATION
+    with (
+        capture_stages(True, metrics=True) as trace,
+        pytest.raises(ValueError),
+    ):
+        dispatch(task, OPINION, OurModel(text, done_reason=stop))
+    stages = TurnStages.model_validate(trace.turn_data())
+    [call] = stages.model_calls[task]
+    assert call[reason] == 1
+    assert "PRIVATE" not in caplog.text
+    [event] = [json.loads(r.getMessage()) for r in caplog.records]
+    assert event["stage"] == task
+    assert event["reason"] == reason
+
+
+def test_planner_logs_a_schema_error_even_without_a_trace(caplog):
+    request = planner_request("birds", SearchState(), (), {})
+    result = dispatch(
+        "conversation_plan", request.model_dump(), OurModel("{}")
+    )
+    assert result == {"reply": "{}"}
+    [event] = [json.loads(r.getMessage()) for r in caplog.records]
+    assert event["reason"] == "invalid_output"
 
 
 @pytest.mark.parametrize("task", TASKS.values(), ids=TASKS)

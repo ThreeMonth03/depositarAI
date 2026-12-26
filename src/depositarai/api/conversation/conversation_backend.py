@@ -17,11 +17,11 @@ from .turn.ask import PlannerRequest, generate
 
 def plan(payload: Mapping[str, Any]):
     """Return the planner's reply as text; the engine validates it."""
+    request = PlannerRequest.model_validate(payload)
     result = generate(
-        AnswerModelClient(ModelTransport("answer", keep_alive=-1)),
-        PlannerRequest.model_validate(payload),
+        AnswerModelClient(ModelTransport("answer", keep_alive=-1)), request
     )
-    record_model_call("conversation_plan", result)
+    record_model_call("conversation_plan", result, request.reply_schema)
     if result["status"] != "ok":
         return {"error": "planner_incomplete"}
     return {"reply": result["visible_output"]}

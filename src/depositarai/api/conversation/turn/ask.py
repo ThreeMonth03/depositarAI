@@ -21,7 +21,7 @@ from depositarai.api.retrieval.schemas import (
     FormatCondition,
 )
 from depositarai.api.shared.answer_model import closed_object
-from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.schemas import StrictModel, matches_schema
 from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
@@ -53,12 +53,6 @@ MAX_TOPIC_CHARS = 256
 MAX_SHOWN_RECORDS = 20
 MAX_TITLE_CHARS = 128
 _WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
-_JSON_TYPES = {
-    "object": dict,
-    "string": str,
-    "integer": int,
-    "null": type(None),
-}
 _FIELD_NAMES = {
     "time": "period",
     "formats": "file format",
@@ -530,23 +524,6 @@ def _related(words: Sequence[str], others: Sequence[str]):
         not _new(words, others)
         or not {*pairwise(words)}.isdisjoint(pairwise(others))
         or any(len(word) > 3 and not _new([word], others) for word in words)
-    )
-
-
-def matches_schema(value: Any, schema: Mapping[str, Any]):
-    """Check a value against the parts of JSON Schema that are used here."""
-    if "anyOf" in schema:
-        return any(matches_schema(value, option) for option in schema["anyOf"])
-    if type(value) is not _JSON_TYPES[schema["type"]]:
-        return False
-    if "enum" in schema:
-        return value in schema["enum"]
-    if schema["type"] == "string":
-        return schema["minLength"] <= len(value) <= schema["maxLength"]
-    fields = schema.get("properties", {})
-    return value is None or (
-        value.keys() == fields.keys()
-        and all(matches_schema(value[name], fields[name]) for name in fields)
     )
 
 
