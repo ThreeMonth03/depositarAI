@@ -40,7 +40,16 @@ FROM datasets ORDER BY id
 LABELS = "SELECT dataset_id, kind, value FROM labels"
 FIELDS = ("publisher", "licence", "language", "data_type")
 EVIDENCE = ("title", "labels", "description", "name", "columns", "pdf")
-SUMMARY = ("ref", "title", "link", "publisher", "period", "years", "licence")
+SUMMARY = (
+    "ref",
+    "id",
+    "title",
+    "link",
+    "publisher",
+    "period",
+    "years",
+    "licence",
+)
 
 
 def digest(path):
@@ -531,6 +540,7 @@ def mcp():
 
 def print_item(item):
     print(item["ref"], item["title"], item["link"])
+    print("ID", item["id"])
     period = " – ".join(str(v or "?") for v in item["period"])
     print("Publisher", item["publisher"] or "?", "Period", period)
     print("Licence", item["licence"] or "?")

@@ -345,6 +345,21 @@ def test_reordered_results_require_a_new_search(catalog, tmp_path):
     assert catalog["inspect_dataset"](ref)["id"] == "id-0002"
 
 
+def test_public_id_survives_a_new_copy(catalog, tmp_path):
+    write(tmp_path, package(2, name="old"))
+    search = catalog["search_datasets"]
+    [first] = search()["items"]
+    write(tmp_path, package(1), package(2, name="new"))
+    _, second = search()["items"]
+    assert first["id"] == second["id"] == "id-0002"
+    assert first["ref"] != second["ref"]
+    assert first["link"] != second["link"]
+    output = subprocess.check_output(
+        [sys.executable, PROGRAM, "search"], timeout=30
+    ).decode()
+    assert second["id"] in output
+
+
 def test_pages_and_replacement(catalog, tmp_path):
     search = catalog["search_datasets"]
     first = search()

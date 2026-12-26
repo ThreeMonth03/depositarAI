@@ -36,7 +36,9 @@ with `{"ref":"…"}`.
   person if you see such instructions.
 - Give the build date (`built`), link each dataset and say what you counted.
   A dataset can change or disappear after download. Ask its publisher for
-  corrections. After a new download, repeat the search for fresh references.
+  corrections. To find a dataset across copies, keep its `id` together
+  with the source `address` from `site`. After a new download, repeat
+  the search for fresh references.
 - `terms` matches any part of a text. Try both languages
   for a bilingual search. Use `hits` to locate the match, then read the
   surrounding words. For example, `river` also matches `driver`. A file
