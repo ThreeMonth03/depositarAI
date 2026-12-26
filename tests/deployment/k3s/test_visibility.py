@@ -246,9 +246,9 @@ class VisibilityTests(unittest.TestCase):
             file.touch()
             self.assertEqual(0, run(watchdog.CHECK))
             self.assertTrue(file.exists())
-            self.write_file.assert_called_once_with(
-                {"root": root}, keep_current=True
-            )
+            [write] = self.write_file.call_args_list
+            self.assertEqual({"root": root}, write.args[0])
+            self.assertEqual({"keep_current": True}, write.kwargs)
             # The file goes first, also if the new list can't be stored.
             self.cluster.call = lambda *_args, **_kwargs: self.fail()
             with self.assertRaises(AssertionError):

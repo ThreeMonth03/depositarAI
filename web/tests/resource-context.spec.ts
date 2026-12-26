@@ -336,7 +336,7 @@ test("opening a CSV offers local text imports only for a checked layout", async 
   await expect(files.getByText("開啟這個檔案")).toHaveCount(1);
   await files.getByText("開啟這個檔案").click();
   await expect(files).toContainText("第 4 行");
-  await expect(files).toContainText("最多五列");
+  await expect(files).toContainText("預覽前五列");
   await expect(files.locator("pre").first()).toContainText("csv.reader");
   await expect(files.locator("pre").last()).toContainText("colClasses");
   await files

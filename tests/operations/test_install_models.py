@@ -6,7 +6,7 @@ import re
 import pytest
 
 from depositarai.api.shared import model_service
-from depositarai.operations.deployment.install import models
+from depositarai.operations.deployment.install import ask_in_pod, models
 from depositarai.transport.http import (
     HTTPRequest,
     HTTPResponse,
@@ -23,6 +23,13 @@ from tests.api.shared.test_model_service import (
 GOOD = completion('{"reply":{"kind":"new_search","topic":"rain","roles":{}}}')
 COLOUR = completion('{"colour": "green"}')
 OFF = {"api": "ollama", "address": "", "model": "", "effort": ""}
+
+
+class Pod:
+    """Do here what the Pod of the installation does in the cluster."""
+
+    def ask(self, role, service):
+        return ask_in_pod.fault(role, service, UrllibTransport())
 
 
 class Service:
@@ -74,7 +81,7 @@ def role(service, **settings):
 def check(service, *answers, keys=None, **roles):
     service.answers.extend(answers)
     roles = roles or {"answer": role(service), "scope": OFF}
-    models.check(roles, keys or {"model-key": SECRET}, UrllibTransport())
+    models.check(roles, keys or {"model-key": SECRET}, Pod())
 
 
 def test_a_truncated_reply_with_valid_json_fails_preflight(monkeypatch):
@@ -89,7 +96,7 @@ def test_a_truncated_reply_with_valid_json_fails_preflight(monkeypatch):
         "model": MODEL,
     }
     with pytest.raises(ValueError, match="incomplete"):
-        models.check({"answer": answer}, {}, UrllibTransport())
+        models.check({"answer": answer}, {}, Pod())
 
 
 def test_a_good_service_gets_one_question(service, capsys):
@@ -157,11 +164,8 @@ def test_each_service_is_asked_once(monkeypatch):
         "model": MODEL,
     }
     small = {**answer, "model": "small"}
-    models.check(
-        {"answer": answer, "scope": small, "summary": answer},
-        {},
-        UrllibTransport(),
-    )
+    roles = {"answer": answer, "scope": small, "summary": answer}
+    models.check(roles, {}, Pod())
     assert asked == [MODEL, "small"]
 
 
@@ -176,7 +180,7 @@ def test_a_service_in_the_cluster_is_asked(monkeypatch, host):
     monkeypatch.setattr(UrllibTransport, "send", reply)
     address = f"http://{host}:8080/v1"
     inside = {"api": "openai", "address": address, "model": MODEL}
-    models.check({"answer": inside}, {}, UrllibTransport())
+    models.check({"answer": inside}, {}, Pod())
     [request] = requests
     assert request.url == address + "/chat/completions"
     assert "Authorization" not in dict(request.headers)
@@ -205,10 +209,8 @@ def test_the_answer_must_plan_a_search(monkeypatch, content, reason):
 
     monkeypatch.setattr(UrllibTransport, "send", answer)
     service = ModelService("https://models.example/v1", MODEL)
-    if reason:
-        assert reason in models._fault(service, "answer", UrllibTransport())
-    else:
-        assert not models._fault(service, "answer", UrllibTransport())
+    found = Pod().ask("answer", service)
+    assert reason in found if reason else not found
     [question] = questions
     query = json.loads(question["messages"][-1]["content"])["message"]
     expected = planner_request(query, SearchState(), (), {}).reply_schema
@@ -233,5 +235,5 @@ def test_the_hosted_installation_stand_in_can_plan(monkeypatch):
         "model": MODEL,
         "keySecret": "model-key",
     }
-    models.check({"answer": role}, {"model-key": KEY}, UrllibTransport())
+    models.check({"answer": role}, {"model-key": KEY}, Pod())
     assert len(stand_in.requests) == 1

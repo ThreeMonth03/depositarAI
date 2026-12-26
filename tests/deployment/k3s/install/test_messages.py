@@ -218,22 +218,8 @@ def test_hosted_images_work_for_the_installer_offline(tmp_path: Path):
         check=True,
         timeout=30,
     )
-    check = """
-import sys
-from unittest.mock import patch
-
-from depositarai.operations import recipe_hash
-from depositarai.operations.deployment.install import run
-from depositarai.operations.image_registry import RegistryError, release_images
-
-recipe_hash.published_recipes = lambda: {"conversation-api": "branch"}
-with patch("depositarai.operations.image_registry.urlopen",
-           side_effect=AssertionError):
-    assert run.network._image() == sys.argv[1]
-    assert release_images() == {"conversation-api": sys.argv[1]}
-"""
     subprocess.run(
-        [sys.executable, "-B", "-c", check, image],
+        [sys.executable, "-B", setup.with_name("check_base_image.py"), image],
         cwd=tmp_path,
         env=env,
         check=True,

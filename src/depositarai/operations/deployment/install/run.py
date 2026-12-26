@@ -458,8 +458,8 @@ def _check_models(
         if model != old.get(role) or model.get("keySecret") in changed
     }
     if any(model.get("api") == "openai" for model in selected.values()):
-        with network.probe(SCOPE, probe_rows()) as transport:
-            models.check(selected, keys, transport)
+        with network.probe(SCOPE, probe_rows()) as pod:
+            models.check(selected, keys, pod)
 
 
 def _store_inputs(

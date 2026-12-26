@@ -1,19 +1,20 @@
 """Ask from the API image with the chart's egress, outside the route."""
 
 import subprocess
-from base64 import b64decode, b64encode
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from depositarai.api.shared.model_service import ModelService
 from depositarai.operations import image_registry, recipe_hash
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _run,
 )
 from depositarai.serialization import compact_json, strict_json
-from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 from . import inputs
 
@@ -21,25 +22,12 @@ CHECK_LABEL = "depositarai-model-check"
 # Match the image pull in scripts/operations/k3s-pull-images.sh.
 PULL_MINUTES = 30
 
+# Longer than a model service gets, because the program loads first.
+ASK_SECONDS = 180
 
-# Only the private pipe carries the request or response. Neither goes in a
+# Only the private pipe carries the key or the result. Neither goes in a
 # Pod specification, a process argument, a log or a Kubernetes Secret.
-_SEND = """
-import json, sys
-from base64 import b64decode, b64encode
-from depositarai.transport.http import HTTPRequest, UrllibTransport
-
-url, headers, body, seconds, limit = json.load(sys.stdin)
-request = HTTPRequest("POST", url, tuple(map(tuple, headers)), b64decode(body))
-try:
-    reply = UrllibTransport().send(request, timeout=seconds, max_bytes=limit)
-    body = b64encode(reply.body).decode()
-    print(json.dumps([reply.status, reply.headers, body]))
-except TimeoutError:
-    print("timeout")
-except OSError:
-    print("connection")
-"""
+_ASK = Path(__file__).with_name("ask_in_pod.py").read_text()
 
 
 def _pipe(words: Sequence[str], data: bytes, timeout: float):
@@ -52,50 +40,28 @@ def _pipe(words: Sequence[str], data: bytes, timeout: float):
         raise ReleaseError("Check the model test Pod") from None
 
 
-class Transport:
+class ModelCheck:
+    """The Pod that asks the model services."""
+
     def __init__(self, scope: Sequence[str], name: str):
         self.scope = scope
         self.name = name
 
-    def send(self, request: HTTPRequest, *, timeout: float, max_bytes: int):
-        data = compact_json(
-            [
-                request.url,
-                request.headers,
-                b64encode(request.body or b"").decode(),
-                timeout,
-                max_bytes,
-            ]
-        )
+    def ask(self, role: str, service: ModelService) -> str:
+        """Return what is wrong with the service of this role, or nothing."""
+        words = ("exec", "-i", self.name, "--", "python", "-c", _ASK)
         reply = _pipe(
-            (
-                "kubectl",
-                *self.scope,
-                "exec",
-                "-i",
-                self.name,
-                "--",
-                "python",
-                "-c",
-                _SEND,
-            ),
-            data,
-            timeout + 15,
-        ).strip()
-        if reply == b"timeout":
-            raise TimeoutError
-        if reply == b"connection":
-            raise OSError
+            ("kubectl", *self.scope, *words),
+            compact_json([role, asdict(service)]),
+            ASK_SECONDS,
+        )
         try:
-            status, headers, body = strict_json(reply)
-            return HTTPResponse(
-                status,
-                tuple(map(tuple, headers)),
-                b64decode(body, validate=True),
-                request.url,
-            )
-        except (TypeError, ValueError, RecursionError):
-            raise ReleaseError("the API check returned no result") from None
+            found = strict_json(reply)
+        except (ValueError, RecursionError):
+            found = None
+        if type(found) is not str:
+            raise ReleaseError("the API check returned no result")
+        return found
 
 
 def _image():
@@ -196,7 +162,7 @@ def _remove_on_exit(delete: Sequence[str]):
 @contextmanager
 def probe(
     scope: Sequence[str], rows: Sequence[Mapping[str, Any]]
-) -> Iterator[Transport]:
+) -> Iterator[ModelCheck]:
     """Create only fresh objects and remove each one even on a failed call."""
     name = f"model-check-{uuid4().hex}"
     guard = (
@@ -242,4 +208,4 @@ def probe(
             ),
             timeout=PULL_MINUTES * 60 + 20,
         )
-        yield Transport(scope, name)
+        yield ModelCheck(scope, name)

@@ -26,14 +26,15 @@ import pytest
 import yaml
 
 from depositarai import eligibility, model_policy, private_io
+from depositarai.api.shared.model_service import ModelService
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.catalog.build_index import COMPLETION
 from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.install import (
+    ask_in_pod,
     catalog,
     inputs,
-    models,
     network,
     nightly,
     run,
@@ -48,7 +49,7 @@ from depositarai.operations.models import preparation
 from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
-from depositarai.transport.http import HTTPRequest, HTTPResponse
+from depositarai.transport.http import HTTPResponse
 from tests.api.shared.test_model_service import completion, refusal
 from tests.deployment.k3s.test_chart import (
     CHART,
@@ -317,38 +318,29 @@ class Machine:
             assert rest[1].removeprefix("pod/") in self.probe_objects
             return b""
         if action == "delete":
-            kind, name, flag = rest
-            assert flag == "--ignore-not-found"
-            if kind == "pod,networkpolicy":
-                key, value = name.removeprefix("--selector=").split("=")
-                for old, obj in list(self.probe_objects.items()):
-                    if obj["metadata"]["labels"].get(key) == value:
-                        del self.probe_objects[old]
-                return b""
-            obj = self.probe_objects.pop(name, None)
-            if obj:
-                assert kind == obj["kind"].lower()
-            return b""
+            return self.delete_probe(*rest)
         data = json.loads(options["input"])
         if action == "exec":
             assert rest[0] == "-i" and rest[1] in self.probe_objects
-            url, headers, body, _, _ = data
-            request = HTTPRequest(
-                "POST", url, tuple(map(tuple, headers)), base64.b64decode(body)
-            )
-            reply = self.send(request)
-            return compact_json(
-                [
-                    reply.status,
-                    reply.headers,
-                    base64.b64encode(reply.body).decode(),
-                ]
-            )
+            role, settings = data
+            service = ModelService(**settings)
+            return compact_json(ask_in_pod.fault(role, service, self))
         name = data["metadata"]["name"]
         if action == "create":
             assert name not in self.probe_objects
             self.probe_objects[name] = data
             self.probe_history.append(data)
+        return b""
+
+    def delete_probe(self, kind, name, flag):
+        assert flag == "--ignore-not-found"
+        if kind == "pod,networkpolicy":
+            key, value = name.removeprefix("--selector=").split("=")
+            for old, obj in list(self.probe_objects.items()):
+                if obj["metadata"]["labels"].get(key) == value:
+                    del self.probe_objects[old]
+        elif obj := self.probe_objects.pop(name, None):
+            assert kind == obj["kind"].lower()
         return b""
 
     def api_resources(self, _words):
@@ -2047,7 +2039,7 @@ def test_only_the_api_restarts_with_the_tested_key(
     if role == "answer":
         assert "kind" in str(body["response_format"])
     else:
-        assert body["messages"] == models.QUESTION["messages"]
+        assert body["messages"] == ask_in_pod.QUESTION["messages"]
     after = templates(machine, tmp_path, file)
     assert {n for n in before if before[n] != after[n]} == {"conversation-api"}
     volumes = after["conversation-api"]["spec"]["volumes"]

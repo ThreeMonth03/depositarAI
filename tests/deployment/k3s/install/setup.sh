@@ -4,27 +4,7 @@ set -euo pipefail
 # The hosted test sets these before calling the functions.
 declare checkout
 stand_in_registry() {
-  # Keep the module's imports, errors and command. Both the probe and the
-  # release need the base's reference, even if the branch changed the recipe.
-  python3 -B - << 'PY'
-from pathlib import Path
-
-path = Path("src/depositarai/operations/image_registry.py")
-source = path.read_text()
-start = source.index("def published(")
-end = source.index("def release_images(")
-stub = '''def published(name: str, recipe: str, *, login: str | None = None):
-    return reference(name, recipe, "").split("@")[1]
-
-
-def reference(name: str, recipe: str, digest: str):
-    images = json.loads((Path.home() / "images.json").read_bytes())
-    return images["images"][name]
-
-
-'''
-path.write_text(source[:start] + stub + source[end:])
-PY
+  python3 -B "${BASH_SOURCE[0]%/*}/stand_in_registry.py"
 }
 
 machine() { # As the page says, on a machine that has nothing of the site yet
