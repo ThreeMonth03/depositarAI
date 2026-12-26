@@ -280,16 +280,16 @@ function isEntryLost(error: unknown): boolean {
   );
 }
 
-/**
- * Most refusals of a lookup say nothing about the turn. After these, the page
- * can't go on with its search as it stands.
- */
-function isSearchLost(error: unknown): boolean {
-  return (
+// Preserve the reference on an invalid reply and the reason a search ended.
+function throwLookupFailure(error: unknown, cause: unknown): never {
+  if (error instanceof InvalidTurnResponse) throw error;
+  if (
     error instanceof ApiError &&
     ([401, 409, 410].includes(error.status) ||
       error.code === "session_store_unavailable")
-  );
+  )
+    throw error;
+  throw new Error("turn_reconciliation_failed", { cause });
 }
 
 const SWITCH_RETRY_BUDGET_MS = 10_000;
@@ -325,9 +325,7 @@ async function reconcileWhileBusy(
       signal,
     );
   } catch (error) {
-    if (error instanceof InvalidTurnResponse || isSearchLost(error))
-      throw error;
-    throw new Error("turn_reconciliation_failed", { cause: error });
+    return throwLookupFailure(error, error);
   }
 }
 
@@ -428,9 +426,7 @@ async function retryInterruptedTurn(
         signal,
       );
     }
-    if (failure instanceof InvalidTurnResponse || isSearchLost(failure))
-      throw failure;
-    throw new Error("turn_reconciliation_failed", { cause: turnFailure });
+    return throwLookupFailure(failure, turnFailure);
   }
 }
 
@@ -475,9 +471,7 @@ async function awaitReply(
       signal,
     );
   } catch (error) {
-    if (error instanceof InvalidTurnResponse || isSearchLost(error))
-      throw error;
-    throw new Error("turn_reconciliation_failed", { cause: error });
+    return throwLookupFailure(error, error);
   } finally {
     onWait(null);
   }

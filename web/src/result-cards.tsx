@@ -42,10 +42,11 @@ const Source = createContext<Pick<OverviewSentence, "field" | "resource_id">>(
   {},
 );
 
-function useSourceField(field: NonNullable<SourceField>, resourceId?: string) {
+function useSourceField(field: SourceField, resourceId?: string) {
   const selected = useContext(Source);
   const m = useMessages();
-  return selected.field === field &&
+  return field &&
+    selected.field === field &&
     (!selected.resource_id || selected.resource_id === resourceId)
     ? {
         "data-source-field": field,
@@ -254,13 +255,7 @@ function DatasetChip({
   name: string;
   explanation?: string;
 }) {
-  const selected = useContext(Source);
-  const m = useMessages();
-  const description = field && m.sourceField[field];
-  const mark =
-    field && selected.field === field
-      ? { "data-source-field": field, "aria-description": description }
-      : undefined;
+  const mark = useSourceField(field);
   if (explanation) {
     return (
       <details className="chip-details">
@@ -698,7 +693,7 @@ export function ResultCard({
   card: Card;
   matchTopic: TopicHighlighter;
   rank: number;
-  id?: string;
+  id: string;
   applied: AppliedConditions;
   weak: boolean;
   report?: ReportInteraction;

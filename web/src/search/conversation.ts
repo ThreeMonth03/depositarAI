@@ -146,11 +146,14 @@ export function useConversation() {
     }
   }
 
-  function start(session: Session & { expiresAt: number }, capture: boolean) {
-    const { expiresAt } = session;
-    const opened = { session, expiresAt, extensions: session.extensions };
+  function setOpened(opened: OpenSession) {
     open.current = opened;
     setConversation((prev) => ({ ...prev, opened }));
+  }
+
+  function start(session: Session & { expiresAt: number }, capture: boolean) {
+    const { expiresAt, extensions } = session;
+    setOpened({ session, expiresAt, extensions });
     return recording.confirm(session.trace, capture);
   }
 
@@ -160,13 +163,7 @@ export function useConversation() {
     extensions: number,
   ) {
     if (open.current !== previous) return;
-    const opened = {
-      ...previous,
-      expiresAt,
-      extensions,
-    };
-    open.current = opened;
-    setConversation((prev) => ({ ...prev, opened }));
+    setOpened({ ...previous, expiresAt, extensions });
   }
 
   function ask(query: LocalizedText, attempt: NewAttempt) {

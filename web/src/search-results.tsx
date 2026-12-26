@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { FocusEvent, ReactNode, RefObject } from "react";
 import { Component, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -22,6 +22,7 @@ import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
 import { gaps, resultChips } from "./result-conditions";
 import { ConditionChanges, ResultNotices } from "./result-notices";
+import type { RevealCard } from "./result-overview";
 import { OverviewPanel, WhereToLook } from "./result-overview";
 import type { ExpiryWarning } from "./search/expiry";
 import type { ResultExportSnapshot } from "./search/export";
@@ -126,6 +127,13 @@ export function ExpiryNotice({
   );
 }
 
+function closeOnFocusExit({
+  currentTarget,
+  relatedTarget,
+}: FocusEvent<HTMLDetailsElement>) {
+  if (!currentTarget.contains(relatedTarget)) currentTarget.open = false;
+}
+
 function ExportControls({
   cards,
   snapshot,
@@ -186,10 +194,7 @@ function ExportControls({
             event.currentTarget.open && !available ? "exportUnavailable" : "",
           );
         }}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget))
-            event.currentTarget.open = false;
-        }}
+        onBlur={closeOnFocusExit}
         onKeyDown={(event) => {
           if (event.key === "Escape" && event.currentTarget.open) {
             event.preventDefault();
@@ -305,7 +310,7 @@ type Source = Pick<OverviewSentence, "field" | "resource_id"> & {
 };
 
 function sourceForCard(
-  id: string | undefined,
+  id: string,
   rank: number,
   source: Source | undefined,
   link: ResultView["summaryLink"],
@@ -341,7 +346,7 @@ function ResultList({
   sections: ResultSections;
   applied: AppliedConditions;
   report?: ReportInteraction;
-  anchor?: string;
+  anchor: string;
   summaryLink: ResultView["summaryLink"];
   source?: Source;
   canCompare?: boolean;
@@ -376,7 +381,7 @@ function ResultList({
     heading: "h3" | "h4",
     duplicates?: ReactNode,
   ) => {
-    const id = anchor && cardAnchor(anchor, index + 1);
+    const id = cardAnchor(anchor, index + 1);
     return (
       <ResultCard
         key={cards[index].dataset_id}
@@ -504,45 +509,36 @@ class KeepCardInPlace extends Component<SummarySpace> {
 }
 
 function ResultHeader({
-  cards,
   anchor,
   overview,
   onRetryOverview,
   onRevealCard,
   view,
-  primary,
-  countLabel,
-  duration,
   topic,
   exportSnapshot,
   canExportSnapshot,
   expiring,
 }: {
-  cards: Card[];
-  anchor?: string;
+  anchor: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
-  onRevealCard: (
-    id: string,
-    sentence?: OverviewSentence,
-    cite?: string,
-  ) => void;
+  onRevealCard: RevealCard;
   view: ResultView;
-  primary: number;
-  countLabel: string;
-  duration?: number;
   topic: string | null;
   exportSnapshot?: ResultExportSnapshot | null;
   expiring?: ExpiryWarning;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
 }) {
   const m = useMessages();
+  const { cards } = view.result.search;
+  const { primary, label } = view.sections;
+  const duration = view.result.timing_ms.total;
   return (
     <>
       {isValueSearch(view.result) && (
         <WhereToLook cards={cards} sections={view.sections} />
       )}
-      {overview && anchor && (
+      {overview && (
         <OverviewPanel
           overview={overview}
           cards={cards}
@@ -559,7 +555,7 @@ function ResultHeader({
       <div className="result-note">
         <div className="result-overview">
           <span className="result-total">
-            <span className="result-count">{primary}</span> {countLabel}
+            <span className="result-count">{primary.length}</span> {label}
             {duration !== undefined && (
               <span className="result-duration">
                 {m.resultDuration(duration / 1000)}
@@ -693,13 +689,7 @@ function SearchWords({
   ] as const;
   return (
     <>
-      <details
-        className="search-words"
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget))
-            event.currentTarget.open = false;
-        }}
-      >
+      <details className="search-words" onBlur={closeOnFocusExit}>
         <summary
           onKeyDown={(event) => {
             if (event.key === "Escape") {
@@ -824,7 +814,7 @@ export function Results({
   exportSnapshot?: ResultExportSnapshot | null;
   expiring?: ExpiryWarning;
   canExportSnapshot?: (snapshot: ResultExportSnapshot) => boolean;
-  anchor?: string;
+  anchor: string;
   overview?: OverviewView;
   onRetryOverview?: () => void;
   view: ResultView;
@@ -838,7 +828,6 @@ export function Results({
   const [moreOpen, setMoreOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const { cards } = result.search;
-  const { label: countLabel, primary } = sections;
 
   const [source, setSource] = useState<Source>();
   useEffect(() => {
@@ -852,19 +841,14 @@ export function Results({
   }, [source]);
 
   // Reveal the group before native fragment navigation so Back still works.
-  function revealCard(
-    id: string,
-    sentence?: OverviewSentence,
-    citation?: string,
-  ) {
+  const revealCard: RevealCard = (id, { field, resource_id }, citation) => {
     const card = document.getElementById(id);
     if (!card || !panel.current?.contains(card)) return;
     const group = card.closest<HTMLDetailsElement>(".result-card details");
     if (group) group.open = true;
     flushSync(() => {
       if (!moreOpen && card.closest(".more-results")) setMoreOpen(true);
-      const { field, resource_id } = sentence ?? {};
-      setSource(citation ? { id, field, resource_id, citation } : undefined);
+      setSource({ id, field, resource_id, citation });
       if (field === "description")
         card
           .querySelector<HTMLButtonElement>(
@@ -873,20 +857,19 @@ export function Results({
           ?.click();
     });
     const preview =
-      sentence?.resource_id && sentence.field === "filename"
+      resource_id && field === "filename"
         ? ".resource-context:has([data-source-field=filename]) > details:first-of-type"
         : ".resource-context details:has([data-source-field])";
     for (const details of card.querySelectorAll<HTMLDetailsElement>(preview))
       details.open = true;
     card.focus({ preventScroll: true });
-    if (!citation) card.scrollIntoView({ block: "start" });
-  }
+  };
 
   function jumpToFirstCard() {
     // Commit the closed editor before scrolling to the card. If every
     // result is folded, reveal the first section in the same update.
     flushSync(() => {
-      if (primary.length === 0) setMoreOpen(true);
+      if (sections.primary.length === 0) setMoreOpen(true);
     });
     panel.current?.querySelector<HTMLElement>(".result-card")?.focus();
   }
@@ -914,15 +897,11 @@ export function Results({
     <div className="results" ref={panel}>
       <KeepCardInPlace overview={overview} panel={panel}>
         <ResultHeader
-          cards={cards}
           anchor={anchor}
           overview={overview}
           onRetryOverview={onRetryOverview}
           onRevealCard={revealCard}
           view={view}
-          primary={primary.length}
-          countLabel={countLabel}
-          duration={result.timing_ms.total}
           topic={filters.showTopic ? topic : null}
           exportSnapshot={exportSnapshot}
           canExportSnapshot={canExportSnapshot}
@@ -948,7 +927,7 @@ export function Results({
         topic={topic}
         conditionEditor={conditionEditor}
         keywordOnly={keywordOnly}
-        onJump={cards.length && anchor ? jumpToFirstCard : undefined}
+        onJump={cards.length ? jumpToFirstCard : undefined}
       />
       {relax}
       <ResultList

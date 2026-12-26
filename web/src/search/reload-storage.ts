@@ -23,21 +23,20 @@ export function useReloadStorage(
   const canSaveHistory =
     versions.length > 0 && !mustReset && !history.trace.isBlocked;
 
-  function clear(saved?: Handle) {
+  function saveHandle(saved?: Handle) {
     pending.current = saved;
     rememberForReload(saved);
   }
 
   function beforePost(handle: Handle, lookup: TurnLookup) {
-    pending.current = { ...handle, lookup };
-    rememberForReload(pending.current);
+    saveHandle({ ...handle, lookup });
   }
 
   function extending(count?: number) {
     const current = history.current();
     if (!current) return;
     const { session, expiresAt } = current;
-    clear({
+    saveHandle({
       ...pending.current,
       token: session.token,
       expiresAt,
@@ -117,5 +116,5 @@ export function useReloadStorage(
     };
   }, []);
 
-  return { clear, beforePost, returning, extending, restored };
+  return { clear: saveHandle, beforePost, returning, extending, restored };
 }

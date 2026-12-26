@@ -39,11 +39,9 @@ function copyControls(
   if (source !== latestResult || helpReply || inDistress(latest?.result))
     return null;
   if (searchHasHelp(source)) return null;
-  return currentLink(source.result);
-}
-
-function currentLink(result: SearchMessage["result"]) {
-  return result?.status === "ok" ? <CopyButton current={result} /> : null;
+  return source.result?.status === "ok" ? (
+    <CopyButton current={source.result} />
+  ) : null;
 }
 
 function topicOf(message?: SearchMessage) {

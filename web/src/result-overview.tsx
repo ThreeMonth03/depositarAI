@@ -149,6 +149,12 @@ function OverviewFooter({
   );
 }
 
+export type RevealCard = (
+  id: string,
+  sentence: OverviewSentence,
+  citation: string,
+) => void;
+
 // Model text is rendered as text; citations come only from checked sources.
 export function OverviewPanel({
   overview,
@@ -163,11 +169,7 @@ export function OverviewPanel({
   cards: Card[];
   anchor: string;
   onRetry?: () => void;
-  onRevealCard: (
-    id: string,
-    sentence?: OverviewSentence,
-    citation?: string,
-  ) => void;
+  onRevealCard: RevealCard;
   announce: boolean;
   showNote: boolean;
 }) {
