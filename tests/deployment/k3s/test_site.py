@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from depositarai.operations import cli
+from depositarai.operations.deployment import storage
 from depositarai.operations.deployment.refresh import (
     inspection,
     record,
@@ -212,6 +213,8 @@ class Site:
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "K3S", tmp_path / "k3s")
+    monkeypatch.setattr(storage, "LOCAL", storage.LOCAL | {"overlay"})
     monkeypatch.setattr(status, "STATUS_FILE", tmp_path / "last-run.json")
     monkeypatch.setenv("KUBECONFIG", "/example/config")
     monkeypatch.setenv("SITE_LEASE", "/example/lease")
@@ -228,6 +231,43 @@ def report(capsys, *args: str, code: int = 0):
     out, err = capsys.readouterr()
     assert SECRET not in out and not err
     return json.loads(out)
+
+
+def test_site_shows_only_readable_database_sizes(site, capsys, monkeypatch):
+    folder = storage.K3S / "server/db"
+    folder.mkdir(parents=True)
+    db = folder / "state.db"
+    db.write_text(SECRET)
+    (folder / "state.db-wal").write_bytes(b"123")
+    (folder / "state.db-journal").write_bytes(b"12")
+    (folder / "state.db-shm").write_bytes(b"1")
+    expected = {
+        "state.db": len(SECRET),
+        "state.db-wal": 3,
+        "state.db-journal": 2,
+    }
+    assert report(capsys)["k3s_database_bytes"] == expected
+    assert cli.main(["site"]) == 0
+    output = capsys.readouterr().out
+    assert "k3s database (bytes)" in output
+    assert "state.db-wal 3" in output
+    assert SECRET not in output
+
+    monkeypatch.setattr(
+        os, "access", lambda path, mode, **kwargs: path == "state.db"
+    )
+    assert report(capsys)["k3s_database_bytes"] == {"state.db": len(SECRET)}
+    monkeypatch.setattr(os, "access", lambda path, mode, **kwargs: False)
+    assert "k3s_database_bytes" not in report(capsys)
+    assert cli.main(["site"]) == 0
+    assert "k3s database" not in capsys.readouterr().out
+
+
+def test_site_does_not_follow_a_database_link(site, capsys):
+    folder = storage.K3S / "server/db"
+    folder.mkdir(parents=True)
+    (folder / "state.db").symlink_to(site.config)
+    assert "k3s_database_bytes" not in report(capsys)
 
 
 def test_settings_without_environment_keep_the_old_namespace(

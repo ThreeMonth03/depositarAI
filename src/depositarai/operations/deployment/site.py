@@ -14,6 +14,7 @@ from typing import Any, TextIO
 from depositarai.operations import refresh_policy
 from depositarai.serialization import strict_json
 
+from . import storage
 from .refresh import inspection, record
 from .release import commands, settings, start, verify
 
@@ -335,6 +336,8 @@ def _report(namespace: str, release: str, method: str, config: Path | None):
         )
     )
     report.update(namespace=namespace, release=release, method=method)
+    if sizes := storage.database_sizes():
+        report["k3s_database_bytes"] = sizes
     report["health"] = _health()
     scope = ("--namespace", namespace)
     values = _read("helm", scope, "get", "values", release, "--all")
@@ -417,6 +420,9 @@ def _show(report: Mapping[str, Any]):
     )
     print(f"Refresh settings {field('refresh_config')}")
     print(f"Site lease {field('site_lease')}")
+    if sizes := report.get("k3s_database_bytes"):
+        files = "  ".join(f"{name} {size}" for name, size in sizes.items())
+        print(f"k3s database (bytes)  {files}")
     if report.get("lease_candidate"):
         print(f"Confirm the lock file {report['lease_candidate']}")
     print(f"Commit {field('commit')}  Released {field('since')}")

@@ -119,6 +119,8 @@ uptime --since                          # 在主機上：何時啟動
 
 **如果代碼以 `timeout` 或 `unavailable` 結尾，** 請先確認掛載狀態和權限。檢查會略過網路檔案系統。若是 `disk_config`，請確認 `HEARTBEAT_STORAGE` 中的絕對路徑。
 
+**如果 k3s 所在的磁碟持續變滿，** 請連續幾天比較 `site` 顯示的 `k3s database (bytes)`。若 `state.db` 或日誌檔持續變大，k3s 可能沒有清除舊紀錄。如果你的帳號無法讀取資料庫，就不會看到這一行。監控只收集 k3s 憑證的到期時間，請管理員協助比較檔案大小。
+
 <a id="read-both-checks"></a>
 
 ### 查看四項檢查的結果
@@ -426,4 +428,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 951b2aea2632 -->
+<!-- English: eff4413d1072 -->

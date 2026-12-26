@@ -2,6 +2,7 @@
 
 import os
 import re
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -60,13 +61,13 @@ def _local(path: Path, mounts: dict[Path, Mount]) -> Mount:
 
 
 @contextmanager
-def _directory(point: Mount) -> Iterator[int]:
-    # Walk only to the mount point. The account needn't see the contents
-    # of the database or the volumes. Never follow a substituted symlink.
+def _directory(path: Path, point: Mount) -> Iterator[int]:
+    # Never follow a substituted symlink. Check the mount again through
+    # the open descriptor in case it changed since we read mountinfo.
     flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open("/", flags)
     try:
-        for part in point.path.parts[1:]:
+        for part in path.parts[1:]:
             child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child
@@ -79,13 +80,14 @@ def _directory(point: Mount) -> Iterator[int]:
 
 
 def read_capacity(point: Mount) -> list[int]:
-    with _directory(point) as fd:
+    # Stop at the mount point, even if the actual site folder is private.
+    with _directory(point.path, point) as fd:
         fs = os.fstatvfs(fd)
     return [fs.f_blocks, fs.f_bavail, fs.f_files, fs.f_favail]
 
 
 def measure(point: Mount) -> list[str]:
-    """Use the space available to a writer, including reserved blocks."""
+    """Count reserved blocks as used, as in the image filesystem alarm."""
     blocks, free, files, slots = bounded_io(
         lambda: read_capacity(point), timeout=TIMEOUT
     )
@@ -130,3 +132,30 @@ def check(folder: str) -> str:
             reasons = ["unavailable"]
         problems.extend(f"disk_{name}_{reason}" for reason in reasons)
     return ",".join(problems) or "ok"
+
+
+def _database_sizes() -> dict[str, int]:
+    folder = K3S / "server/db"
+    mounts = _mounts()
+    sizes = {}
+    with _directory(folder, _local(folder, mounts)) as fd:
+        for name in ("state.db", "state.db-wal", "state.db-journal"):
+            if folder / name in mounts:
+                continue
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISREG(info.st_mode) and os.access(
+                    name, os.R_OK, dir_fd=fd, follow_symlinks=False
+                ):
+                    sizes[name] = info.st_size
+            except OSError:
+                continue
+    return sizes if "state.db" in sizes else {}
+
+
+def database_sizes() -> dict[str, int]:
+    """Return sizes in bytes only when the account can read the database."""
+    try:
+        return bounded_io(_database_sizes, timeout=TIMEOUT)
+    except (OSError, ValueError):
+        return {}

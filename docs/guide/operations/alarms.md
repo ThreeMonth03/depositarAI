@@ -153,6 +153,11 @@ For `images`, [make room for images](recovery.md#the-disk-with-the-images).
 first. The check skips network filesystems. For `disk_config`, check the absolute path in
 `HEARTBEAT_STORAGE`.
 
+**If the disk of k3s keeps filling up,** compare the sizes under `k3s database (bytes)` in
+`site` over several days. A growing `state.db` or journal can mean that k3s hasn't cleared old
+records. If your account can't read the database, the line is absent. The monitoring has only
+the dates of the k3s certificates, so ask the administrator to compare the file sizes.
+
 <a id="read-both-checks"></a>
 
 ### Read the four checks
@@ -160,8 +165,7 @@ first. The check skips network filesystems. For `disk_config`, check the absolut
 Do this after a release, a repair or a restart. On the machine in front, use the commands of
 [depositar-office-vm](#depositar-office-vm). On the host, use the same ones three times, beginning
 with `check=refresh`, with `check=refresh-certificate` and with `check=disk`. Each time, wait for a
-line that is
-newer than your work. It should end like this:
+line that is newer than your work. It should end like this:
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}

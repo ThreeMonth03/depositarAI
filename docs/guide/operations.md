@@ -19,6 +19,10 @@ first line says which parts of this handbook are for you: those for `install`, o
 with `make release`. If the cluster has two sites, add `--namespace` and `--release`. All times are
 in UTC. The command doesn't look at the [machine in front](operations/machine-in-front.md).
 
+On the host, `site` also shows the size in bytes of the default k3s database and its journal
+when you can read them. [The disk alarm](operations/alarms.md#depositar-disk)
+says when to compare these numbers.
+
 If it says `unknown` for the settings of the refresh, give their path after `site`. If the refresh has
 paused, `Reason` leads you to [what to do](operations/nightly-refresh.md#it-has-paused).
 
