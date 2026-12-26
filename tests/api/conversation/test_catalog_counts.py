@@ -575,7 +575,12 @@ class CatalogQuestions(unittest.TestCase):
                     },
                 )
                 self.assertIn("CSV", reply.message)
-                self.assertIn("2020–…", reply.message)
+                self.assertIn(
+                    "period from 2020"
+                    if topic.isascii()
+                    else "時間從 2020 起",
+                    reply.message,
+                )
                 self.assertIn(
                     "No dataset" if topic.isascii() else "沒有資料集",
                     reply.message,
@@ -586,12 +591,16 @@ class CatalogQuestions(unittest.TestCase):
             doc.update(title="雨量 rainfall", notes="")
         self.rows[2]["temporal"] = {"start": "2015", "end": "2018"}
         for query, topic, period in (
-            ("How many rainfall datasets since 2019?", "rainfall", "period"),
-            ("2019 年後有幾筆雨量資料集？", "雨量", "時間"),
+            (
+                "How many rainfall datasets since 2019?",
+                "rainfall",
+                "period from 2019",
+            ),
+            ("2019 年後有幾筆雨量資料集？", "雨量", "時間從 2019 起"),
         ):
             with self.subTest(query=query):
                 reply = self.ask(query, topic=topic, roles={"1": "from"})
-                self.assertIn(f"{period} 2019–…", reply.message)
+                self.assertIn(period, reply.message)
                 self.assertIn(
                     ("4 datasets" if topic.isascii() else "4 筆"),
                     reply.message,
@@ -767,7 +776,7 @@ class CatalogQuestions(unittest.TestCase):
         self.assertIn("5 datasets match: format CSV / PDF.", reply.message)
         reply = self.ask("有幾筆不是 PDF 的資料集？", roles={"PDF": "exclude"})
         self.assertIn("1 筆", reply.message)
-        self.assertIn("PDF", reply.message)
+        self.assertIn("格式不含 PDF", reply.message)
         for query in (
             "台南和台北有幾筆資料集？",
             "How many datasets in Tainan and Taipei?",

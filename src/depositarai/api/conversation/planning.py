@@ -20,6 +20,7 @@ from depositarai.api.shared.backend import (
     BackendFailure,
     observe_stage,
 )
+from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.stages import Action, record_planning, stage_status
 from depositarai.catalog.choices import CHOICES, Choice
@@ -495,17 +496,24 @@ def _group_basis(
 
     joiner = (" 和 ", " and ")[lang] if group.mode == "all" else " / "
     included = joiner.join(map(display, group.include))
-    excluded = [
-        ("排除", "exclude")[lang] + " " + display(v) for v in group.exclude
-    ]
-    return [f"{label} {value}" for value in (included, *excluded) if value]
+    without = label + ("不含 ", " not ")[lang]
+    excluded = [without + display(value) for value in group.exclude]
+    return [*([f"{label} {included}"] if included else []), *excluded]
+
+
+def _period_basis(period: Interval, lang: int):
+    start, end = period.start, period.end
+    if start and end:
+        value = start if start == end else f"{start}–{end}"
+        return (f"時間 {value}", f"period {value}")[lang]
+    if start:
+        return (f"時間從 {start} 起", f"period from {start}")[lang]
+    return (f"時間到 {end} 為止", f"period until {end}")[lang]
 
 
 def _filters_basis(state: SearchState, lang: int):
     if state.time:
-        start, end = state.time.start or "…", state.time.end or "…"
-        label = ("時間", "period")[lang]
-        yield f"{label} {start}" + (f"–{end}" if end != start else "")
+        yield _period_basis(state.time, lang)
     if state.place:
         area = state.place.replace("prefer:", "county:")
         name = area_label(area)
