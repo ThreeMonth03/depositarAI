@@ -164,18 +164,43 @@ def add_dataset(
     )
     database.executemany(
         "INSERT INTO files VALUES (?,?,?,?,?,?,?,?,?)",
-        (plain(file_row(identity, item)) for item in files),
+        (plain(file_row(site, identity, name, item)) for item in files),
     )
 
 
-def file_row(dataset: str, item: Mapping[str, Any]):
+def file_link(site: str, dataset: str, name: str, item: Mapping[str, Any]):
+    """CKAN can serve a stored resource by ID without a download name."""
+    url, resource = item.get("url"), item.get("id")
+    if item.get("url_type") != "upload" or not isinstance(url, str):
+        return url
+    if not isinstance(resource, str) or not re.fullmatch(
+        r"[a-zA-Z0-9_-]+", resource
+    ):
+        return url
+    if item.get("package_id", dataset) != dataset:
+        return url
+    prefix, _, filename = url.rpartition("/")
+    if not filename or re.search(r"[?#\\\s]|%2[fF]|%5[cC]", url):
+        return url
+    route = (
+        re.escape(site)
+        + r"(?:/[A-Za-z]{2}(?:_[A-Za-z]{2})?)?"
+        + rf"/dataset/([a-zA-Z0-9_-]+)/resource/{resource}/download"
+    )
+    match = re.fullmatch(route, prefix)
+    if match and match[1] in (dataset, name):
+        return prefix
+    return url
+
+
+def file_row(site: str, dataset: str, name: str, item: Mapping[str, Any]):
     declared = item.get("format")
     return (
         item.get("id"),
         dataset,
         item.get("name"),
         item.get("description"),
-        item.get("url"),
+        file_link(site, dataset, name, item),
         declared,
         item.get("size"),
         json.dumps(item, ensure_ascii=False),

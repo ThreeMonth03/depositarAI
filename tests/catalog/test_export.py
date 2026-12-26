@@ -388,6 +388,26 @@ def test_fields_of_another_site_stay_beside_the_clean_columns(tmp_path):
     assert (use["river name"], use["title"]) == (1, 2)
 
 
+def test_only_local_uploads_use_the_short_download_route(tmp_path):
+    site = "https://ckan.example.test"
+    route = site + "/en/dataset/id-0001/resource/a/download"
+    url = route + "/%252525E6%252525B0%252525B4.pdf"
+    upload = {"id": "a", "url_type": "upload", "url": url}
+    others = [
+        {**upload, "url_type": None},
+        {**upload, "url": url.replace(site, "https://outside.example")},
+        {**upload, "url": url.replace("/resource/a/", "/resource/b/")},
+        {**upload, "url": url.replace("id-0001", "id-0002")},
+        {**upload, "url": url + "?token=demo"},
+        {**upload, "url": url + "/other"},
+    ]
+    output = write(tmp_path, package(1, resources=[upload, *others]))
+    saved = rows(output, "SELECT link, raw FROM files ORDER BY rowid")
+    assert saved[0][0] == route
+    assert json.loads(saved[0][1])["url"] == url
+    assert [link for link, _ in saved[1:]] == [r["url"] for r in others]
+
+
 def test_each_copy_identifies_itself_and_keeps_both_formats(tmp_path):
     formats = ["CSV", ".csv", "text/csv; charset=utf-8", "other", None]
     record = package(

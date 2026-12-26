@@ -36,6 +36,7 @@ FROM datasets ORDER BY id
 """
 LABELS = "SELECT dataset_id, kind, value FROM labels"
 FIELDS = ("publisher", "licence", "language", "data_type")
+EVIDENCE = ("title", "labels", "description", "name", "columns", "pdf")
 SUMMARY = ("ref", "title", "link", "publisher", "period", "years", "licence")
 
 
@@ -159,13 +160,34 @@ def read_catalog():
             item["years"] = [item.pop("start_year"), item.pop("end_year")]
             item["period"] = [item.pop("start"), item.pop("end")]
             item["files"] = files[key]
-            item["labels"] = labels[key]
             item["license_id"] = record.get("license_id")
             for name in ("language", "data_type"):
                 if not labels[key][name] and record.get(name):
                     labels[key][name].append(record[name])
+            item["labels"] = dict(labels[key])
             items.append(item)
         return site.get("built"), snapshot, items
+
+
+def server_reader():
+    previous = data = None
+
+    def read():
+        nonlocal previous, data
+        stat = DB.stat()
+        stamp = (
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        )
+        if stamp != previous:
+            data = read_catalog()
+            previous = stamp
+        return data
+
+    return read
 
 
 def unknown(file):
@@ -188,19 +210,23 @@ def check_handle(value, snapshot, message):
         raise ValueError(CHANGED)
 
 
-def inspect_dataset(ref):
-    built, snapshot, items = read_catalog()
+def inspect_dataset(ref, read=read_catalog):
+    built, snapshot, items = read()
     check_handle(ref, snapshot, REF)
     for item in items:
         if item["ref"] == ref:
-            item["built"] = built
+            item = dict(item, built=built)
             item["unknown"] = [
-                k for k in FIELDS if not item.get(k) and not item["labels"][k]
+                k
+                for k in FIELDS
+                if not item.get(k) and not item["labels"].get(k)
             ]
             if None in item["years"] or item["years"][0] > item["years"][1]:
                 item["unknown"].append("dates_missing")
-            for file in item["files"]:
-                del file["text"]
+            item["files"] = [
+                {k: v for k, v in file.items() if k != "text"}
+                for file in item["files"]
+            ]
             return item
     raise ValueError(REF)
 
@@ -224,7 +250,9 @@ def dataset_filters(item, query):
         if covered is None:
             missing.add("dates_missing")
     for key in query.keys() & set(FIELDS):
-        values = item["labels"][key] if key not in item else [item[key]]
+        values = (
+            item["labels"].get(key, []) if key not in item else [item[key]]
+        )
         if key == "licence":
             values.append(item["license_id"])
         known = {fold(v) for v in values} - {""}
@@ -272,12 +300,23 @@ def match(item, query):
         elif result:
             reasons.add(result)
     required = "format" in query or "columns_any" in query
-    if not matches and (required or terms and not parent):
+    if not matches and required:
         if not reasons:
             return None
         missing.update(reasons)
+    elif not matches and terms and not parent:
+        return None
     summary = {k: item[k] for k in SUMMARY}
     return dict(summary, hits=parent, files=matches, unknown=sorted(missing))
+
+
+def rank(item):
+    locations = [item["hits"], *(file["hits"] for file in item["files"])]
+    for level, field in enumerate(EVIDENCE):
+        words = {word for hits in locations for word in hits.get(field, ())}
+        if words:
+            return level, -len(words)
+    return len(EVIDENCE), 0
 
 
 def year_range(value):
@@ -335,25 +374,42 @@ def alternatives(rows, query):
 
 
 def search_datasets(limit=5, cursor=None, include_uncertain=False, **filters):
+    return search(read_catalog, limit, cursor, include_uncertain, **filters)
+
+
+def search(read, /, limit=5, cursor=None, include_uncertain=False, **filters):
     if type(limit) is not int or not 1 <= limit <= 10:
         raise ValueError("Use a limit from 1 to 10.")
     if type(include_uncertain) is not bool:
         raise ValueError("Use true or false for include_uncertain.")
     query = {name: normalize(name, value) for name, value in filters.items()}
-    built, snapshot, rows = read_catalog()
+    built, snapshot, rows = read()
     matches, uncertain = [], []
     reasons = Counter()
     for row in rows:
         if item := match(row, query):
             (uncertain if item["unknown"] else matches).append(item)
             reasons.update(item["unknown"])
+    counts = Counter()
+    if "terms" in query:
+        matches.sort(key=rank)
+        uncertain.sort(key=rank)
+        counts.update(EVIDENCE[rank(item)[0]] for item in matches)
     results = matches + uncertain if include_uncertain else matches
     scope = [query, include_uncertain]
     items, more = page(results, snapshot, cursor, limit, scope)
     without = alternatives(rows, query) if not matches else {}
-    result = {"matched": len(matches), "uncertain": len(uncertain)}
-    result.update(snapshot=snapshot, built=built, items=items, next=more)
-    return dict(result, uncertain_by_reason=dict(reasons), without=without)
+    return {
+        "matched": len(matches),
+        "by_evidence": dict(counts),
+        "uncertain": len(uncertain),
+        "uncertain_by_reason": dict(reasons),
+        "snapshot": snapshot,
+        "built": built,
+        "items": items,
+        "next": more,
+        "without": without,
+    }
 
 
 STRING = {"type": "string"}
@@ -387,18 +443,18 @@ TOOLS = [
 METHODS = {"initialize", "server/discover", "tools/list", "tools/call", "ping"}
 
 
-def call(params):
+def call(params, read=read_catalog):
     args = params.get("arguments", {})
     if not isinstance(args, dict):
         raise ValueError("Supply an object of tool arguments.")
     if params.get("name") == "search_datasets":
-        return search_datasets(**args)
+        return search(read, **args)
     if params.get("name") == "inspect_dataset" and args.keys() == {"ref"}:
-        return inspect_dataset(**args)
+        return inspect_dataset(read=read, **args)
     raise ValueError("Use search_datasets or inspect_dataset with a ref.")
 
 
-def respond(method, params):
+def respond(method, params, read=read_catalog):
     info = {"name": "ckan-catalog", "version": "2"}
     if method in ("initialize", "server/discover"):
         version = "2025-11-25" if method == "initialize" else "2026-07-28"
@@ -409,7 +465,7 @@ def respond(method, params):
     if method == "ping":
         return {}
     try:
-        data = call(params)
+        data = call(params, read)
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         result = {"structuredContent": data, "isError": False}
     except (ValueError, OSError, sqlite3.Error) as error:
@@ -419,6 +475,7 @@ def respond(method, params):
 
 
 def mcp():
+    read = server_reader()
     for line in sys.stdin.buffer:
         reply = {"jsonrpc": "2.0", "id": None}
         try:
@@ -429,9 +486,10 @@ def mcp():
             method = message["method"]
             if method in METHODS:
                 params = message.get("params", {})
-                reply["result"] = respond(method, params)
+                result = respond(method, params, read)
                 if "_meta" in params:
-                    reply["result"]["resultType"] = "complete"
+                    result = dict(result, resultType="complete")
+                reply["result"] = result
             else:
                 reply["error"] = {"code": -32601, "message": "Use tools/list."}
         except (ValueError, TypeError, KeyError, AttributeError):
@@ -463,6 +521,9 @@ def human(result):
     print("Catalog", result["built"])
     if "items" in result:
         print("Matches", result["matched"], "Uncertain", result["uncertain"])
+        if result["by_evidence"]:
+            counts = result["by_evidence"].items()
+            print("Best evidence", ", ".join(f"{k} {v}" for k, v in counts))
         for reason, count in result["uncertain_by_reason"].items():
             print(" ", reason, count)
         for name, count in result["without"].items():

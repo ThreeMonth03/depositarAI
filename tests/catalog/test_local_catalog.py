@@ -9,6 +9,7 @@ import sys
 from contextlib import closing
 from email.message import Message
 from io import BytesIO
+from typing import Optional
 from urllib.error import HTTPError
 
 import pytest
@@ -23,6 +24,10 @@ QUERY = {
     "format": "CSV",
     "columns_any": ["水溫"],
 }
+
+
+class Response(BytesIO):
+    headers: Message
 
 
 def file(name, fmt="CSV"):
@@ -59,7 +64,7 @@ def catalog(tmp_path, monkeypatch):
         package(10, **river, state="deleted", resources=[file("gone")]),
     ]
     long_header = [str(i) for i in range(32)] + ["水溫"]
-    contents = [
+    contents: list[tuple[str, Optional[str], Optional[str], str, str]] = [
         ("CSV", json.dumps(names), None, f"id-{number:04d}", name)
         for number, name, names in [
             (1, "daily", ["日期", "水溫"]),
@@ -130,6 +135,67 @@ def test_locations_and_empty_search(catalog):
     )
 
 
+def test_evidence_order_and_counts_across_pages(catalog, tmp_path):
+    write(
+        tmp_path,
+        package(1, resources=[file("paper", "PDF")]),
+        package(2, resources=[file("table")]),
+        package(3, resources=[file("river")]),
+        package(4, notes="river"),
+        package(5, tags=[{"name": "river"}]),
+        package(6, title="river"),
+        package(7, title="river water", notes="river"),
+        package(8, title="river"),
+        contents=[
+            ("PDF", None, "water river", "id-0001", "paper"),
+            ("CSV", '["river"]', None, "id-0002", "table"),
+            ("CSV", '["water"]', None, "id-0003", "river"),
+        ],
+    )
+    search = catalog["search_datasets"]
+    expected = {
+        "title": 3,
+        "labels": 1,
+        "description": 1,
+        "name": 1,
+        "columns": 1,
+        "pdf": 1,
+    }
+    refs, cursor = [], None
+    for _ in range(4):
+        result = search(
+            terms=["river", "water", "RIVER"], limit=2, cursor=cursor
+        )
+        assert result["by_evidence"] == expected
+        assert result["matched"] == 8
+        refs.extend(int(i["ref"].split(":")[-1]) for i in result["items"])
+        cursor = result["next"]
+    assert refs == [7, 6, 8, 5, 4, 3, 2, 1]
+    assert cursor is None
+    assert search()["by_evidence"] == {}
+
+
+def test_missing_files_matter_only_for_file_filters(catalog, tmp_path):
+    write(
+        tmp_path,
+        package(1, resources=[file("paper", "PDF")]),
+        package(2, resources=[file("table")]),
+        package(3, title="river", resources=[file("report", "PDF")]),
+    )
+    search = catalog["search_datasets"]
+    result = search(terms=["river"], include_uncertain=True)
+    assert result["uncertain"] == 0
+    assert result["matched"] == 1
+    assert result["by_evidence"] == {"title": 1}
+    detail = catalog["inspect_dataset"](result["items"][0]["ref"])
+    assert detail["files"][0]["unknown"] == "text_missing"
+    assert search(terms=["river"], year=2024)["uncertain_by_reason"] == {
+        "dates_missing": 1
+    }
+    assert search(terms=["river"], format="PDF")["uncertain"] == 1
+    assert search(terms=["river"], columns_any=["flow"])["uncertain"] == 1
+
+
 def test_pages_and_replacement(catalog, tmp_path):
     search = catalog["search_datasets"]
     first = search()
@@ -160,7 +226,7 @@ def test_download_is_atomic_and_conditional(catalog, monkeypatch, tmp_path):
 
     def receive(request, timeout):
         requests.append(request)
-        response = BytesIO(data)
+        response = Response(data)
         response.headers = headers
         return response
 
@@ -263,6 +329,40 @@ def test_mcp_pipes(catalog, legacy):
     assert empty["structuredContent"]["matched"] == 0
 
 
+def test_server_reuses_unchanged_data_and_reopens_replacements(
+    catalog, tmp_path, monkeypatch
+):
+    read = catalog["server_reader"]()
+    original = catalog["read_catalog"]
+    calls = []
+
+    def load():
+        calls.append(1)
+        return original()
+
+    monkeypatch.setitem(original.__globals__, "read_catalog", load)
+
+    def ask(name, **args):
+        params = {"name": name, "arguments": args}
+        return catalog["respond"]("tools/call", params, read)
+
+    first = ask("search_datasets", terms=["flow"], limit=1)
+    ref = first["structuredContent"]["items"][0]["ref"]
+    for _ in range(2):
+        detail = ask("inspect_dataset", ref=ref)["structuredContent"]
+        assert "text" not in detail["files"][0]
+        assert ask("search_datasets", terms=["flow"]) == first
+    assert len(calls) == 1
+
+    write(tmp_path, package(1, title="New catalog"))
+    assert ask("inspect_dataset", ref=ref)["isError"]
+    updated = ask("search_datasets")["structuredContent"]
+    assert updated["items"][0]["title"] == "New catalog"
+    assert len(calls) == 2
+    (tmp_path / "catalog.sqlite").unlink()
+    assert ask("search_datasets")["isError"]
+
+
 def test_old_file_and_cli(catalog, tmp_path):
     path = tmp_path / "catalog.sqlite"
     with closing(sqlite3.connect(path)) as db, db:
@@ -283,7 +383,8 @@ def test_old_file_and_cli(catalog, tmp_path):
     ref = result["items"][0]["ref"]
     assert "水溫" in cli("show", ref)
     assert json.loads(cli("show", ref, "--json"))["ref"] == ref
-    assert "title" in cli("search", "--terms", "河川")
+    assert "Best evidence" in cli("search", "--terms", "河川")
+    assert result["by_evidence"]["title"] == 5
     assert path.read_bytes() == original
     write(tmp_path, package(1))
     with pytest.raises(ValueError, match="changed"):
@@ -347,7 +448,7 @@ def test_download_invalidates_both_handles(catalog, monkeypatch, tmp_path):
     path = tmp_path / "catalog.sqlite"
     data = gzip.compress(path.read_bytes())
     write(tmp_path, package(2))
-    response = BytesIO(data)
+    response = Response(data)
     response.headers = Message()
     monkeypatch.setattr(
         catalog["urllib"].request, "urlopen", lambda *a, **kw: response
@@ -356,7 +457,7 @@ def test_download_invalidates_both_handles(catalog, monkeypatch, tmp_path):
     assert search()["snapshot"] == old["snapshot"]
     latest = write(tmp_path, package(3)).read_bytes()
     path.write_bytes(gzip.decompress(data))
-    response = BytesIO(gzip.compress(latest))
+    response = Response(gzip.compress(latest))
     response.headers = Message()
     catalog["download"](SITE)
     with pytest.raises(ValueError, match="changed"):

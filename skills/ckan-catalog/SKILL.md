@@ -37,23 +37,38 @@ with `{"ref":"…"}`.
 - Give the build date (`built`), link each dataset and say what you counted.
   A dataset can change or disappear after download. Ask its publisher for
   corrections. After a new download, repeat the search for fresh references.
-- `terms` matches any literal phrase, ignoring case. Check `hits` in the
-  dataset and its files. A file hit, format and any exact `columns_any`
-  name must agree on one file. Title, description and label hits apply
-  to the dataset. Prefer file evidence and report disagreements.
+- `terms` matches any literal substring, ignoring case. Try both languages
+  for a bilingual search. Use `hits` to locate the match, then read the
+  surrounding words. For example, `river` also matches `driver`. A file
+  hit, format and any exact `columns_any` name must agree on one file.
+  A title, label or description hit applies to the whole dataset.
+- We rank by the best place a phrase appears (title, label, description,
+  file name, column, PDF), then by how many distinct phrases match there
+  (most first), then by dataset ID.
+- For `terms`, report `by_evidence` (Best evidence on the command line).
+  It counts each confirmed dataset once at its best location across all
+  pages. For example, “20 titles mention 水質 and 1,089 datasets mention
+  it only in PDF text.” A shared form can mention water quality even when
+  the dataset covers something else. Check the title and description
+  before calling it the subject.
 - All filters are optional. Use a year or an overlapping range
   (`--year 2022 2024` or `"year":[2022,2024]`). Only declared dates count.
   Use exact `publisher`, `licence`, `language` or `data_type` values
   (`--data-type` on the command line). Use canonical formats such as CSV.
-- `matched` counts datasets once. Report `uncertain` separately. Reasons
-  can overlap. Use `--include-uncertain` or `include_uncertain: true` to
-  see these candidates after confirmed matches. If none match, `without`
-  counts matches for each single filter you could drop.
+- `matched` counts datasets once. Report `uncertain` separately. A missing
+  date can prevent a year check. Without `format` or `columns_any`, an unread
+  file alone adds no candidate. With either filter, a missing header or
+  format can leave even the topic unknown. Reasons can overlap. Use
+  `--include-uncertain` or `include_uncertain: true` to see these candidates
+  after confirmed matches. If none match, `without` counts matches for
+  each single filter you could drop.
 - Repeat the same search with `next` as `cursor` for more. The default
   `limit` is five and the maximum is ten.
 - Only up to three files per dataset were read, with up to 32 CSV column
   names or 8,192 characters from the start of a PDF. A missing name can
   be farther down the header. The catalog has no rows or values.
+  A declared period and a matching file do not prove that the file
+  contains observations for that year.
 
 ## SQL for other questions
 
@@ -62,6 +77,8 @@ Open the file read-only. `SELECT * FROM site` gives the source, date,
 `datasets` and `files` keep cleaned records in `raw` JSON. See
 `field_use` for fields and `labels` for lists. `files.format` is the
 publisher's spelling. Version 2 adds `canonical_format` where recognized.
+For CKAN uploads, `files.link` can use the short download route. The
+publisher's URL stays in `files.raw`.
 Join `file_contents` to `files` on both dataset and file ID.
 
 Inspect spellings and count datasets in an older file:
