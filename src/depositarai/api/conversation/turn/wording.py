@@ -742,18 +742,10 @@ def replaces_others(before: str):
 
 
 def publishers(query: str):
-    """Find the whole phrase, including the verb that gives it its role."""
+    """Keep the name offsets so a catalog label can extend past a comma."""
     for match in _PUBLISHER.finditer(query):
         named = _ASKING.sub("", match[0], count=1)
-        yield match.end() - len(named), match.end()
-
-
-def publisher_name(phrase: str):
-    """Read the name inside a surviving span, without its lead-in or verb."""
-    match = _PUBLISHER.fullmatch(phrase)
-    if match:
-        return match["zh"] or match["en"].rstrip("?!？！ ")
-    return ""
+        yield match.end() - len(named), match
 
 
 def unknown_limits(query: str):

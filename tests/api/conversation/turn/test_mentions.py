@@ -165,6 +165,16 @@ def test_publisher_beside_a_date_place_and_format():
         assert query[slice(*item.span)] == item.text
 
 
+def test_publisher_label_can_include_a_comma_and_a_place():
+    name = "Department of Health, Taipei City Government"
+    query = f"datasets published by {name}"
+    (item,) = read_mentions(
+        query, publisher_labels=["Department of Health", name]
+    )
+    assert item.values == (name,)
+    assert item.text == f"published by {name}"
+
+
 def test_each_publisher_phrase_uses_the_same_catalog():
     query = "published by Bay Lab, not issued by East Lab"
     found = read_mentions(

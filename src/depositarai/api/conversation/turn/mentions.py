@@ -103,7 +103,6 @@ from .wording import (
     lifted_fields,
     lifts_value,
     plain_forms,
-    publisher_name,
     publishers,
     refusal,
     replaces_others,
@@ -271,9 +270,12 @@ def _found(
     found = [*times, *_files(text, files, refused)]
     found = [item for item in found if item.values or _unread([item], kept)]
     conditions = [*found, *chosen, *places_named, *kept]
+    phrases = _publishers(unquoted, conditions, publisher_labels)
+    # A place or format inside the label belongs to the publisher.
+    found = _unread(found, phrases)
+    found += phrases
     found += _unread(
-        [*chosen, *_other_conditions(unquoted, conditions, publisher_labels)],
-        found,
+        [*chosen, *_other_conditions(unquoted, conditions)], found
     )
     named = _unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
@@ -318,9 +320,7 @@ def _without_owned_doubt(text: str, item: Found, found: Sequence[Found]):
     return item._replace(cue="") if owned else item
 
 
-def _other_conditions(
-    text: str, conditions: Sequence[Found], publisher_labels: Iterable[str]
-):
+def _other_conditions(text: str, conditions: Sequence[Found]):
     for span in latest_words(text):
         yield Found(span, "other", cue="latest")
     # "In English" can also look like a place with no catalog value.
@@ -331,13 +331,59 @@ def _other_conditions(
     )
     for span, codes in language_values(text, spans):
         yield Found(span, "language", codes)
-    phrases = _unread(
-        (Found(span, "other") for span in publishers(text)), conditions
-    )
-    if phrases:
-        labels = _publisher_names(publisher_labels)
-        for item in phrases:
-            yield _publisher(text[slice(*item.span)], item, labels)
+
+
+def _publishers(
+    text: str, conditions: Sequence[Found], publisher_labels: Iterable[str]
+):
+    phrases = list(publishers(text))
+    if not phrases:
+        return []
+    labels = _publisher_names(publisher_labels)
+    found = []
+    for start, match in phrases:
+        if match["en"]:
+            item = _english_publisher(text, start, match, conditions, labels)
+        else:
+            item = Found((start, match.end()), "other")
+            if not _unread([item], conditions):
+                continue
+            item = _publisher(match["zh"], item, labels)
+        found.append(item)
+    return _unread(found, [])
+
+
+def _english_publisher(
+    text: str,
+    start: int,
+    match: re.Match[str],
+    conditions: Sequence[Found],
+    labels: Mapping[str, set[str]],
+):
+    begin = match.start("en")
+    end = match.end()
+    for item in conditions:
+        if (
+            item.field in {"formats", "extensions"}
+            and begin < item.span[0] < end
+        ):
+            end = item.span[0]
+    name = text[begin:end].rstrip("?!？！ ")
+    if end < match.end():
+        name = re.sub(r"\s+(?:and|or)$", "", name, flags=re.I)
+    # A comma may end the phrase or belong to the name. Try whole labels
+    # from the same start, longest first, before accepting the shorter one.
+    for stop in range(len(text), begin + len(name), -1):
+        if stop < len(text) and text[stop] not in " ,;.!?":
+            continue
+        if values := labels.get(_publisher_key(text[begin:stop])):
+            item = Found((start, stop), "other")
+            if len(values) == 1:
+                return item._replace(field="publisher", values=tuple(values))
+            return item
+    if not name:
+        return Found((start, begin), "other")
+    return _publisher(name, Found((start, begin + len(name)), "other"), labels)
 
 
 def _publisher_key(name: str):
@@ -365,7 +411,7 @@ def _publisher_names(labels: Iterable[str]):
 
 def _publisher(phrase: str, item: Found, names: Mapping[str, set[str]]):
     """Keep the notice unless a whole name identifies one catalog value."""
-    name = _publisher_key(publisher_name(phrase))
+    name = _publisher_key(phrase)
     for start in range(len(name)):
         if values := names.get(name[start:]):
             prefix = name[:start]

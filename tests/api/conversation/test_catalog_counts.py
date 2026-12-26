@@ -246,6 +246,22 @@ class CatalogQuestions(unittest.TestCase):
                             getattr(reply.state.formats, key), values
                         )
 
+    def test_publisher_beside_a_format_is_never_dropped(self):
+        self.rows[2]["publisher"] = ["Bay Lab"]
+        for name, tail in (("Bay Lab", "CSV only"), ("East Lab", "and CSV")):
+            with self.subTest(name=name):
+                query = f"How many datasets published by {name} {tail}?"
+                self.backend.plan = {"kind": "count"}
+                reply = self.run_turn(query=query)
+                if name == "Bay Lab":
+                    self.assertIn("Bay Lab", reply.message)
+                    self.assertIn("Confirmed datasets: 1.", reply.message)
+                else:
+                    self.assertEqual("clarification_required", reply.status)
+                    self.backend.plan = {"kind": "new_search"}
+                    reply = self.run_turn(query=query)
+                    self.assertTrue(any(name in n for n in reply.notices))
+
     def test_unsettled_format_does_not_become_a_catalog_total(self):
         self.backend.plan = {"kind": "count", "roles": {"CSV": "unsure"}}
         reply = self.run_turn(query="How many datasets have a CSV file?")
