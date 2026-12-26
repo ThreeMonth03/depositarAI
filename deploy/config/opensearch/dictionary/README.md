@@ -2,12 +2,13 @@
 
 You need this page only if you change how the index splits a text into words.
 
-The dictionary files are unmodified resources from Fess 15.8.0
+The dictionary files are resources from Fess 15.8.0
 (commit `219f3b5071697bd98e8efa3d174d21c78d883dff`), under
 `src/main/resources/fess_indices/fess/`. The release and its Apache License
 2.0 are available in the [pinned source tree](https://github.com/codelibs/fess/tree/219f3b5071697bd98e8efa3d174d21c78d883dff)
 and [license](https://github.com/codelibs/fess/blob/219f3b5071697bd98e8efa3d174d21c78d883dff/LICENSE).
-Copyright CodeLibs Project. The root and English files serve the scored
-analyzers. The Japanese mapping serves the unscored MinHash analyzer reached
+Copyright CodeLibs Project. Recipe 5 removes only `as`, `in` and `no`
+from the English stop list to retain As, In and NO. The root and English
+files serve the scored analyzers. The Japanese mapping serves the unscored MinHash analyzer reached
 by the original `content.copy_to` setting. `SHA256SUMS` lists the
 checksum of each file.

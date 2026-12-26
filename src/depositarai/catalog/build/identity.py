@@ -8,7 +8,7 @@ from . import policy
 # looks different after a change. CI compares the digest of a small sample.
 RECIPE_VERSION = 5
 SAMPLE_SHA256 = (
-    "bdab5bf73ead721d128309510c33c9e978708f0696d4912525926b7e6597373d"
+    "3bbed8f416e2c64f40b603b40b2afeb048d89046ea7ce9615678c07e8a70fdd9"
 )
 
 

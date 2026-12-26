@@ -6,6 +6,7 @@ import copy
 import dataclasses
 import json
 import time
+import unicodedata
 import unittest
 from collections.abc import Mapping, Sequence
 from math import ceil
@@ -1097,6 +1098,35 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             for c in self.backend.calls
             if c[0] == "rerank"
         ]
+
+    async def test_acronym_and_one_han_choose_the_ranking_text(self):
+        for query, chinese in (
+            ("GIS圖", True),
+            ("ＧＩＳ圖", True),
+            ("GIS地圖", True),
+            ("GIS map", False),
+            ("Taiwan 河", False),
+            ("gis圖", False),
+            ("A河", False),
+            ("カ河", False),
+        ):
+            with self.subTest(query=query):
+                self.mixed_scripts(query=query)
+                request = RetrievalRequest(
+                    query=query, query_zh="地圖", query_en=["map"]
+                )
+                await self.engine.search(request, "test")
+                original = unicodedata.normalize("NFKC", query)
+                expected = (
+                    [("map", 2), (original, 2)]
+                    if chinese
+                    else [(original, 2), ("地圖", 2)]
+                )
+                self.assertEqual(expected, self.rerank_calls())
+                self.assertEqual(
+                    ["map" if chinese else "地圖"],
+                    self.backend.calls[0][1]["alternates"],
+                )
 
     async def test_chinese_rows_of_another_language_rank_in_chinese(self):
         # Each text scores its own rows: English rows under the query,

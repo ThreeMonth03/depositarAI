@@ -26,6 +26,22 @@ from tests.support.dataset_fixtures import IDS, formats, report, result
 
 
 class RetrievalResultTests(unittest.TestCase):
+    def test_only_runs_of_spaced_single_han_join(self):
+        for raw, expected in (
+            ("河 川 水 質", "河川水質"),
+            ("GIS 河　川  水 質 2024", "GIS 河川水質 2024"),
+            ("海 岸", "海岸"),
+            ("找 自 2022 年", "找 自 2022 年"),
+            ("河 川 水，年 月 日", "河川水 年月日"),
+            ("臺 北 市 資料", "臺北市 資料"),
+            ("河川 水質", "河川 水質"),
+            ("A B 1 2 か な 한 글", "A B 1 2 か な 한 글"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(expected, normalize_query(raw))
+                self.assertEqual(expected, normalize_query(expected))
+        self.assertEqual("河 川", normalize_query("河，川"))
+
     def test_marks_without_words_cannot_supply_a_literal_search(self):
         for text in ("☀️", "\u0301", "…️"):
             with (

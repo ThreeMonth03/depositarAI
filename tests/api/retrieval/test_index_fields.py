@@ -678,6 +678,39 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(query["_source"], ["dataset_id", "url", "title"])
         self.assertNotIn("script", str(query))
 
+    def test_short_names_only_boost_a_phrase_inside_the_required_hits(self):
+        for raw in ("新店溪流量", "新 店 溪 流 量"):
+            body = compiler.retrieval_query(
+                raw, {}, "a" * 64, branch="lexical"
+            )["query"]["bool"]
+            self.assertEqual(
+                body["must"],
+                [
+                    {
+                        "multi_match": {
+                            "query": "新店溪流量",
+                            "fields": [
+                                "title^2",
+                                "content",
+                                "important_content^2",
+                            ],
+                            "type": "best_fields",
+                            "operator": "or",
+                        }
+                    }
+                ],
+            )
+            self.assertEqual(body["minimum_should_match"], 0)
+            phrase = body["should"][0]["match_phrase"]["title"]
+            self.assertEqual(phrase["query"], "新店溪流量")
+            self.assertTrue(0 < phrase["boost"] < 1)
+        for raw in ("河川", "河川 水質", "river flow", "新店溪流量監測"):
+            body = compiler.retrieval_query(
+                raw, {}, "a" * 64, branch="lexical"
+            )["query"]["bool"]
+            self.assertNotIn("should", body)
+            self.assertEqual(body["must"][0]["multi_match"]["query"], raw)
+
     def test_a_role_with_the_deny_prefix_hides_a_document(self):
         self.assertEqual(
             compiler.catalog_filter("a" * 64)["bool"]["must_not"],

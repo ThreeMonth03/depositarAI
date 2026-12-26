@@ -37,7 +37,7 @@ def index_definition():
     ]
     standard = {
         "type": "custom",
-        "char_filter": ["mapping_filter"],
+        "char_filter": ["mapping_filter", "twd_number"],
         "tokenizer": "standard",
     }
     analysis = {
@@ -57,6 +57,12 @@ def index_definition():
             "mapping_filter": {
                 "type": "mapping",
                 "mappings_path": DICTIONARY + "mapping.txt",
+            },
+            # The literal query has already turned a hyphen into a space.
+            "twd_number": {
+                "type": "pattern_replace",
+                "pattern": r"(?<![A-Za-z0-9_])TWD[ -]97(?![A-Za-z0-9_])",
+                "replacement": "TWD97",
             },
             "mapping_ja_filter": {
                 "type": "mapping",
