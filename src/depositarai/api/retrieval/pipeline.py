@@ -229,10 +229,8 @@ class _RankedHit:
 
 
 def _reciprocal_rank_fusion(
-    rankings: list[list[tuple[str, float]]], top_k: int | None
+    rankings: list[list[tuple[str, float]]],
 ) -> list[_RankedHit]:
-    if top_k is not None and top_k <= 0:
-        raise ValueError("top_k must be greater than 0.")
     if not rankings:
         return []
 
@@ -249,7 +247,7 @@ def _reciprocal_rank_fusion(
 
     # Every occurrence contributes. Stable sorting keeps first-seen ties.
     hits = [_RankedHit(key, score / scale) for key, score in scores.items()]
-    return sorted(hits, key=lambda hit: hit.score, reverse=True)[:top_k]
+    return sorted(hits, key=lambda hit: hit.score, reverse=True)
 
 
 def _fuse(
@@ -260,7 +258,7 @@ def _fuse(
     reserve_unknown: bool = False,
     exact_ids: Sequence[str] = (),
 ):
-    ranked = _reciprocal_rank_fusion(rankings, None)
+    ranked = _reciprocal_rank_fusion(rankings)
     if len(ranked) <= top_k:
         return ranked
 

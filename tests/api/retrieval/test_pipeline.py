@@ -23,11 +23,10 @@ class PipelineTests(unittest.TestCase):
         path = repository_root() / "tests/support/fixture_data/rrf.json"
         for case in json.loads(path.read_text(encoding="utf-8")):
             with self.subTest(case=case["case"]):
-                rows = pipeline._reciprocal_rank_fusion(
-                    case["rankings"], case["top_k"]
-                )
+                rows = pipeline._reciprocal_rank_fusion(case["rankings"])
                 self.assertEqual(
-                    case["expected"], [[row.id, row.score] for row in rows]
+                    case["expected"],
+                    [[row.id, row.score] for row in rows[: case["top_k"]]],
                 )
 
     def test_translations_keep_each_leader_in_fused_order(self):
@@ -41,7 +40,7 @@ class PipelineTests(unittest.TestCase):
                 for n, leg in enumerate(legs[2:])
             ]
             lists = legs + alternate
-            full = pipeline._reciprocal_rank_fusion(lists, None)
+            full = pipeline._reciprocal_rank_fusion(lists)
             self.assertEqual(2 * shared, [h.id for h in full].index("0"))
             pool = pipeline._fuse(lists, 40, None)
             self.assertEqual(40, len(pool))
