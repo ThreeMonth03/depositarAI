@@ -75,7 +75,7 @@ def run(arguments):
 class QuotaRefundRuntimeTests(unittest.TestCase):
     def test_pinned_limiter_priorities(self):
         for plugin, priority in (
-            ("limit-count/init", 1002),
+            ("limit-count", 1002),
             ("limit-req", 1001),
         ):
             with self.subTest(plugin=plugin):
