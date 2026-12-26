@@ -19,9 +19,8 @@ first line says which parts of this handbook are for you: those for `install`, o
 with `make release`. If the cluster has two sites, add `--namespace` and `--release`. All times are
 in UTC. The command doesn't look at the [machine in front](operations/machine-in-front.md).
 
-On the host, `site` also shows the size in bytes of the default k3s database and its journal
-when you can read them. [The disk alarm](operations/alarms.md#depositar-disk)
-says when to compare these numbers.
+If your account may read the database of k3s, `site` also shows how large it is.
+[The disk alarm](operations/alarms.md#depositar-disk) says when that number matters.
 
 If it says `unknown` for the settings of the refresh, give their path after `site`. If the refresh has
 paused, `Reason` leads you to [what to do](operations/nightly-refresh.md#it-has-paused).
@@ -308,7 +307,7 @@ error code or a message that you don't know, look it up in
 | **Today** | [Grafana](operations/alarms.md#grafana) | Nothing was heard from Grafana for 15 minutes. Until it is repaired, none of its alarms reaches you, so look at the site yourself. |
 | **Today** | [Dataset visibility check stale](operations/alarms.md#dataset-visibility-check-stale) | For three hours, nobody has checked which datasets are no longer public. |
 | **Today** | [`depositar-k3s-refresh`](operations/alarms.md#depositar-k3s-refresh) | The last refresh failed, waits for you, came late or didn't run, or none has worked for 50 hours. Look at it before the next one starts at 19:30 UTC, which is 3:30 in Taiwan. |
-| **Today** | [`depositar-disk`](operations/alarms.md#depositar-disk) | A disk is running out of space or file slots, or the host couldn't check it. |
+| **Today** | [`depositar-disk`](operations/alarms.md#depositar-disk) | A disk of the site is nearly full, or the host couldn't check it. |
 | **Today** | [Product certificate source unreadable](operations/alarms.md#product-certificate-source-unreadable) | Check the Secret or entry named in the message. |
 | **Depends** | [Product certificate expires…](operations/alarms.md#product-certificate-expires-within-30-days) | A certificate of the site ends soon. With 30 days left, act within two weeks. With 7 days left, act today. From 14 days on, releases and the refresh stop. |
 | **Depends** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | A certificate of k3s itself ends soon. With 90 days left, find an hour in the next weeks. With 14 days left, act in the next days. After the end, releases and the refresh stop. An update or a restart of k3s renews it. |

@@ -138,25 +138,27 @@ The alarm ends after the next night, because only a scheduled refresh writes dow
 
 ### depositar-disk
 
-**What it means.** In `disk_index_blocks`, the disk of the index has at most 20% free.
-With `inodes`, at most 20% of the slots for files are free. The host checks each local
-filesystem once, so the name is the first folder it found on that disk.
+**What it means.** A disk of the site has 20% or less left. `disk_index_blocks` says that the
+disk with the index runs out of space. `disk_index_inodes` says that it can't take many more
+files, even if there is space. If several folders are on one disk, the code names only the first.
 
 **Is it urgent?** Today. A full disk can stop searches or the next refresh.
 
-**First,** read the last result with the [commands above](#depositar-office-vm), using
-`check=disk` on the host. `site` means the folder in `HEARTBEAT_STORAGE`, and `sessions`,
-`quota`, `index` and `cache` are folders in it. For `k3s`, check the disk of its database.
-For `images`, [make room for images](recovery.md#the-disk-with-the-images).
+**First,** read the last result on the host with the [commands above](#depositar-office-vm) and
+`check=disk`. The code names the folder:
 
-**If the code ends in `timeout` or `unavailable`,** check the mount and its permissions
-first. The check skips network filesystems. For `disk_config`, check the absolute path in
-`HEARTBEAT_STORAGE`.
+- `site` is the folder in `HEARTBEAT_STORAGE`. `index`, `sessions`, `quota` and `cache` are in it.
+- `k3s` is the folder with the database of k3s.
+- `images` is the folder with the images. [Make room for images](recovery.md#the-disk-with-the-images).
 
-**If the disk of k3s keeps filling up,** compare the sizes under `k3s database (bytes)` in
-`site` over several days. A growing `state.db` or journal can mean that k3s hasn't cleared old
-records. If your account can't read the database, the line is absent. The monitoring has only
-the dates of the k3s certificates, so ask the administrator to compare the file sizes.
+**If the code ends in `timeout` or `unavailable`,** the host couldn't look at the disk. Check that
+it is mounted and that the account may open the folder. A folder on another machine always gives
+`unavailable`, because the check never waits for a network. `disk_config` means that
+`HEARTBEAT_STORAGE` isn't an absolute path.
+
+**If the disk with k3s fills up again and again,** compare the line `k3s database (bytes)` of
+`depositarai site` over several days. If the numbers only grow, k3s no longer clears its old
+records. The line is missing if your account can't read the database. Then ask the administrator.
 
 <a id="read-both-checks"></a>
 
@@ -326,10 +328,10 @@ The alarm for the certificates of k3s itself is in [Update k3s](k3s-update.md#th
 
 ### Product certificate source unreadable
 
-**What it means.** For five minutes, the monitoring couldn't read a certificate from the Secret
-or entry named in the message. It can still report the dates of the other certificates.
+**What it means.** The monitoring hasn't been able to read one certificate for five minutes. The
+message names its Secret or its entry. The dates of the other certificates are still watched.
 
-**Is it urgent?** Today. You may get no warning before this certificate ends.
+**Is it urgent?** Today. Until this is repaired, nothing warns you before this certificate ends.
 
 **First,** check the name in `productHealth.secretNames` or `productHealth.edgeTargets`.
 For a Secret, check that it still holds a certificate. For an entry, check the address and port.

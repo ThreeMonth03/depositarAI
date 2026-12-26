@@ -111,15 +111,19 @@ uptime --since                          # 在主機上：何時啟動
 
 ### depositar-disk
 
-**意思。** `disk_index_blocks` 代表索引所在的磁碟剩下 20% 或更少的空間。若代碼以 `inodes` 結尾，代表可供新增檔案的 inode 剩下 20% 或更少。主機只檢查每個本機檔案系統一次，所以代碼只列出該磁碟上第一個檢查的資料夾。
+**意思。** 網站使用的某個磁碟只剩 20% 或更少。`disk_index_blocks` 代表索引所在的磁碟空間不足。`disk_index_inodes` 代表即使還有空間，也無法再建立太多檔案。如果多個資料夾位於同一個磁碟，代碼只列出第一個。
 
 **是否緊急？** 請在當天處理。磁碟滿了，搜尋或下一次更新可能會停止。
 
-**首先，** 在主機上使用[上方的指令](#depositar-office-vm)，將第一行改為 `check=disk`，查看最新結果。`site` 代表 `HEARTBEAT_STORAGE` 指定的資料夾，`sessions`、`quota`、`index` 和 `cache` 都在其中。若是 `k3s`，請檢查其資料庫所在的磁碟。若是 `images`，請[清出存放映像的空間](recovery.zh-TW.md#the-disk-with-the-images)。
+**首先，** 在主機上使用[上方的指令](#depositar-office-vm)，將第一行改為 `check=disk`，查看最新結果。代碼會指出是哪個資料夾：
 
-**如果代碼以 `timeout` 或 `unavailable` 結尾，** 請先確認掛載狀態和權限。檢查會略過網路檔案系統。若是 `disk_config`，請確認 `HEARTBEAT_STORAGE` 中的絕對路徑。
+- `site`：`HEARTBEAT_STORAGE` 指定的資料夾，`index`、`sessions`、`quota` 和 `cache` 都在其中。
+- `k3s`：k3s 資料庫所在的資料夾。
+- `images`：存放映像的資料夾。請[清出空間](recovery.zh-TW.md#the-disk-with-the-images)。
 
-**如果 k3s 所在的磁碟持續變滿，** 請連續幾天比較 `site` 顯示的 `k3s database (bytes)`。若 `state.db` 或日誌檔持續變大，k3s 可能沒有清除舊紀錄。如果你的帳號無法讀取資料庫，就不會看到這一行。監控只收集 k3s 憑證的到期時間，請管理員協助比較檔案大小。
+**如果代碼以 `timeout` 或 `unavailable` 結尾，** 代表主機無法查看該磁碟。請確認磁碟已掛載，而且帳號可以開啟資料夾。位於其他機器上的資料夾一律顯示 `unavailable`，因為這項檢查不會等待網路。`disk_config` 代表 `HEARTBEAT_STORAGE` 不是絕對路徑。
+
+**如果 k3s 所在的磁碟一再變滿，** 請連續幾天比較 `depositarai site` 顯示的 `k3s database (bytes)`。如果數字只增不減，代表 k3s 沒有清除舊紀錄。如果你的帳號無法讀取資料庫，就不會看到這一行，請管理員協助查看。
 
 <a id="read-both-checks"></a>
 
@@ -249,9 +253,9 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 
 ### Product certificate source unreadable
 
-**意思。** 監控連續五分鐘無法從信中所列的 Secret 或入口讀取憑證。其他憑證的到期日仍可查詢。
+**意思。** 監控已經連續五分鐘無法讀取某張憑證，信中會列出所屬的 Secret 或入口。其他憑證的到期日仍持續監看。
 
-**是否緊急？** 請在當天處理。這張憑證到期前，你可能收不到提醒。
+**是否緊急？** 請在當天處理。修復之前，這張憑證即將到期時不會有提醒。
 
 **首先，** 確認 `productHealth.secretNames` 或 `productHealth.edgeTargets` 中的名稱。若是 Secret，請確認其中仍有憑證。若是入口，請檢查位址和連接埠。接著[查看哪些憑證即將到期](certificates.md#see-what-expires)。
 
@@ -428,4 +432,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: eff4413d1072 -->
+<!-- English: fe7e78e50a65 -->

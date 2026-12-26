@@ -10,7 +10,7 @@ python3 scripts/depositarai.py site
 
 指令會列出網站目前的版本和資料集目錄、上次更新的結果、下次更新的時間、公開入口是否開放，以及其他指令需要的名稱。第一行會說明應閱讀手冊的哪些部分：以 `install` 安裝的網站，或以 `make release` 發行的網站。如果同一個叢集有兩個網站，請加上 `--namespace` 和 `--release`。所有時間都是 UTC。這個指令不會檢查[前置機器](operations/machine-in-front.md)（英文）。
 
-在主機上，如果你有權讀取 k3s 的預設資料庫和日誌檔，`site` 也會列出檔案大小，單位為位元組。何時需要比較這些數字，請見[磁碟空間告警](operations/alarms.zh-TW.md#depositar-disk)。
+如果你的帳號可以讀取 k3s 的資料庫，`site` 也會列出它的大小。什麼時候需要注意這個數字，請見[磁碟空間告警](operations/alarms.zh-TW.md#depositar-disk)。
 
 如果每晚更新的設定顯示為 `unknown`，請在 `site` 之後加上設定檔的路徑。如果更新已暫停，請依照 `Reason` 查看[處理方式](operations/nightly-refresh.md#it-has-paused)（英文）。
 
@@ -243,7 +243,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 | **當天處理** | [Grafana](operations/alarms.zh-TW.md#grafana) | 已有 15 分鐘沒有收到 Grafana 的回報。修復之前，Grafana 的告警都不會寄出，因此須自行查看網站是否正常。 |
 | **當天處理** | [Dataset visibility check stale](operations/alarms.zh-TW.md#dataset-visibility-check-stale) | 已有三小時沒有檢查哪些資料集不再公開。 |
 | **當天處理** | [`depositar-k3s-refresh`](operations/alarms.zh-TW.md#depositar-k3s-refresh) | 最近一次每晚更新失敗、暫停等待確認、延遲或沒有執行，或是已有 50 小時沒有成功。須在下一次每晚更新於臺灣時間凌晨 3:30 開始之前查看。 |
-| **當天處理** | [`depositar-disk`](operations/alarms.zh-TW.md#depositar-disk) | 磁碟空間或可用的 inode 即將用盡，或主機無法檢查磁碟。 |
+| **當天處理** | [`depositar-disk`](operations/alarms.zh-TW.md#depositar-disk) | 網站使用的磁碟快滿了，或主機無法檢查磁碟。 |
 | **當天處理** | [Product certificate source unreadable](operations/alarms.zh-TW.md#product-certificate-source-unreadable) | 請檢查信中所列的 Secret 或入口。 |
 | **視情況** | [Product certificate expires…](operations/alarms.zh-TW.md#product-certificate-expires-within-30-days) | 網站的憑證即將到期。剩 30 天時，在兩週內處理。剩 7 天時，當天處理。從剩 14 天開始，就無法發行，每晚更新也會停止。 |
 | **視情況** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | k3s 本身的憑證即將到期。剩 90 天時，在幾週內安排一小時處理。剩 14 天時，在幾天內處理。到期後無法發行，每晚更新也會停止。更新或重新啟動 k3s 時，憑證會自動換新。 |
@@ -264,4 +264,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: a03be3590e72 -->
+<!-- English: 0803ae9ba547 -->

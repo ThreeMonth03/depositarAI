@@ -198,7 +198,7 @@ Four checks at Healthchecks.io watch the site from outside the cluster. If one f
 | `depositar-office-vm` | Machine in front | Whether the website works through this machine: `/healthz`, the home page, and the scripts and styles on it |
 | `depositar-k3s-refresh` | Machine of the site | Whether the nightly refresh did its work |
 | `depositar-refresh-certificate` | Machine of the site | Whether the certificate of the refresh is valid for more than 30 days |
-| `depositar-disk` | Machine of the site | Whether the filesystems of the installation have room for more data and files |
+| `depositar-disk` | Machine of the site | Whether the disks of the site have space left |
 
 Both machines run the same script, `scripts/operations/heartbeat.py`, from a systemd timer of an
 ordinary account, every five minutes.
