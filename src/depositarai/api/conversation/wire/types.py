@@ -177,6 +177,7 @@ class PreviousAnswer(StrictModel):
 
 MAX_SAVED_SEARCHES = 5
 MAX_SAVED_TOPIC_CHARS = 128
+EVERY_DATASET = "all datasets"
 SavedTopic = Annotated[
     str, Field(min_length=1, max_length=MAX_SAVED_TOPIC_CHARS)
 ]

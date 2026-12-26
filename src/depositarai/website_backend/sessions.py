@@ -1,5 +1,6 @@
 """Search sessions and the in-memory backend for standalone websites."""
 
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,7 @@ from depositarai.api.conversation.wire.condition_edits import (
 )
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.conversation.wire.types import (
+    EVERY_DATASET,
     MAX_SAVED_SEARCHES,
     MAX_SAVED_TOPIC_CHARS,
     DatasetId,
@@ -185,14 +187,36 @@ class Session:
                 latest.setdefault(topic, saved)
         return list(latest.values())
 
+    def _earlier_topics(self):
+        """Keep the return-link order and change only ambiguous labels."""
+        saved = self.earlier_searches()
+        limit = MAX_SAVED_TOPIC_CHARS
+        labels = [item.state.topic[:limit] for item in saved]
+        page = self.state.topic or EVERY_DATASET
+        counts = Counter([page, *labels])
+        used = set(counts)
+        for index, item in enumerate(saved):
+            if counts[labels[index]] == 1:
+                continue
+            topic = item.state.topic
+            half = limit // 2
+            label = topic[: half - 3] + "..." + topic[-half:]
+            if label in used:
+                # Even the ends can agree, or match another saved label.
+                prefix = f"{item.version}. "
+                label = (prefix + topic)[:limit]
+                while label in used:
+                    prefix = "." + prefix
+                    label = (prefix + topic)[:limit]
+            labels[index] = label
+            used.add(label)
+        return labels
+
     def previous_turn(self):
         """Return what a new message can go on with."""
         found = self.has_previous_results
         return {
-            "earlier_topics": [
-                saved.state.topic[:MAX_SAVED_TOPIC_CHARS]
-                for saved in self.earlier_searches()
-            ],
+            "earlier_topics": self._earlier_topics(),
             "previous_answer": self.previous_answer,
             "previous_search": self.retrieval_text if found else None,
             "previous_dataset_ids": list(self.previous_dataset_ids),

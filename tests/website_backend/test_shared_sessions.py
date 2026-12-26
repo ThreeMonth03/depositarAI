@@ -348,6 +348,45 @@ class SessionSchemaTests(unittest.TestCase):
         )
         self.assertNotIn("earlier_topics", turn.model_dump())
 
+    def test_long_topics_with_the_same_prefix_stay_distinct(self):
+        from depositarai.api.conversation.turn.ask import read_list
+
+        session = Session(1)
+        prefix = "water " * 22
+        for topic in (prefix + "Taipei", prefix + "Tainan", "rain"):
+            session.advance_turn()
+            session.state = SearchState(topic=topic)
+            session.remember_search()
+        topics = session.previous_turn()["earlier_topics"]
+        reply = json.dumps({"list": topics[1], "words": "Taipei"})
+        number = read_list(reply, "Taipei", "rain", topics)
+        self.assertEqual(1, session.earlier_searches()[number - 1].version)
+        self.assertIn("Taipei", topics[1])
+
+    def test_tied_labels_cannot_replace_another_topic_or_the_page(self):
+        prefix = "水" * 128
+        suffix = "河" * 64
+        unique = "rain" * 40
+        session = Session(1)
+        for topic in (unique, prefix + "甲" + suffix, prefix + "乙" + suffix):
+            session.advance_turn()
+            session.state = SearchState(topic=topic)
+            session.remember_search()
+        for page in (prefix, "水" * 61 + "..." + suffix):
+            session.state = SearchState(topic=page)
+            labels = session.previous_turn()["earlier_topics"]
+            self.assertEqual(3, len(set(labels)))
+            self.assertNotIn(page, labels)
+            self.assertEqual(unique[:128], labels[-1])
+            self.assertTrue(all(len(label) <= 128 for label in labels))
+
+        session.advance_turn()
+        session.state = SearchState(topic="all datasets")
+        session.remember_search()
+        session.state = SearchState(browse=True)
+        labels = session.previous_turn()["earlier_topics"]
+        self.assertNotIn("all datasets", labels)
+
     def test_memory_and_redis_keep_their_own_owner_formats(self):
         session = Session(0, owner="guest:" + "a" * 64)
         session.state = SearchState(topic="water")
