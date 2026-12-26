@@ -671,9 +671,8 @@ test("upstream errors preserve capture degradation and require manual retry", as
   api.failTurn = true;
   await traceDisclosure(page).click();
   await submit(page, "改 2023");
-  await expect(page.getByRole("alert")).toContainText(
-    "這些是你先前的搜尋結果。",
-  );
+  // The reply before had no results, so the page can't point to any.
+  await expect(page.getByRole("alert")).toContainText("條件未修改");
   await openTrace(page);
   await expect(page.locator(".trace-state")).toContainText("有些紀錄沒能保存");
   expect(api.turns).toEqual([
