@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 import { shortQuery } from "../src/graphemes";
 import { questionStatus } from "../src/search/question-texts";
 import { activeAlert, privateAccess } from "./access-fixture";
-import { ask, searchEnded } from "./ask";
+import { ask, searchEnded, submitWithEnter } from "./ask";
+import { advance, fixture, reply, search } from "./english-fixture";
 import cases from "./question-texts.json" with { type: "json" };
 
 const latest = (page: import("@playwright/test").Page) =>
@@ -201,6 +202,43 @@ test("search anyway shows up to 24 whole characters", () => {
     expect(shortQuery(question)).toBe(question);
     expect(shortQuery(question + "質")).toBe(question + "…");
   }
+});
+
+test("correcting the newest question keeps the unfinished draft", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=en");
+  const box = advance(page);
+  await search(page, "Find lakes");
+  await searchEnded(page);
+  await expect(box).toHaveValue("");
+  const edit = page.getByRole("button", { name: "Edit this question" });
+  await expect(edit).toBeEnabled();
+  await edit.press("Enter");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("Find lakes");
+  await search(page, "Find rivrs");
+  await searchEnded(page);
+  await expect(edit).toHaveCount(1);
+  await expect(
+    page.locator(".message.user").last().getByRole("button", {
+      name: "Edit this question",
+    }),
+  ).toBeEnabled();
+  await box.fill("Only in 2024");
+  await edit.click();
+  await expect(box).toHaveValue("Find rivrs");
+  await box.fill("Find rivers");
+  await edit.click();
+  await expect(box).toHaveValue("Find rivers");
+  await expect(page.locator(".switch-question")).toContainText("Only in 2024");
+  const sent = page.waitForRequest("**/api/turn");
+  await submitWithEnter(page);
+  expect((await sent).postDataJSON().query).toBe("Find rivers");
+  await searchEnded(page);
+  await expect(box).toHaveValue("Only in 2024");
+  await expect(edit).toHaveCount(1);
 });
 
 test("offers a keyboard-accessible search after a first off-topic refusal", async ({

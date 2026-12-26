@@ -9,6 +9,31 @@ import {
 } from "../src/search/turn-views";
 import { results, sampleCards } from "./english-fixture";
 
+test("only the newest typed question can be edited", () => {
+  const first = { id: "1", role: "user" as const, text: "River" };
+  const next = { ...first, id: "2", text: "Lake" };
+  const filter = {
+    ...first,
+    id: "3",
+    text: "Remove CSV",
+    localizedText: () => "Remove CSV",
+  };
+  const answer = {
+    id: "4",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+  };
+  const messages = [first, next, filter, answer];
+  expect(selectTurns(messages).latestQuestion).toBe(next);
+  expect(selectTurns([filter, answer]).latestQuestion).toBeUndefined();
+  const refused = {
+    ...answer,
+    result: { ...answer.result, status: "rejected" as const },
+  };
+  expect(selectTurns([first, refused]).latestQuestion).toBeUndefined();
+});
+
 test("the question follows its search through edits and restores", () => {
   const first = "Could you find measurements of river pollution?";
   const second = "How warm was the river yesterday?";

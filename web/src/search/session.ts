@@ -522,8 +522,10 @@ export function useSearchSession(
   function swap(next = alternate) {
     const text = boxText();
     if (!next || next.text === text) return text;
+    // A second Edit press must not replace the draft behind the question.
+    if (alternate?.isDraft && next !== alternate) return text || next.text;
     if (text) setAlternate({ text, agent, isDraft: !next.isDraft });
-    else if (next === alternate || !alternate?.isDraft) setAlternate(null);
+    else setAlternate(null);
     setAgent(agentOf(next.agent));
     return next.text;
   }

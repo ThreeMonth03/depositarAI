@@ -80,6 +80,13 @@ function resultView(
   };
 }
 
+function editableQuestion(newestFirst: SearchMessage[]) {
+  if (newestFirst[0]?.result?.status === "rejected") return undefined;
+  return newestFirst.find(
+    (item) => item.role === "user" && item.text && !item.localizedText,
+  );
+}
+
 export function selectTurns(
   messages: SearchMessage[],
   openResults: ReadonlySet<string> = new Set(),
@@ -111,7 +118,15 @@ export function selectTurns(
     // Load more replaces the preceding list, even if it was open.
     replaced = Boolean(message.expandedResults);
   }
-  return { messages, latest, announcing, latestResult, conditionTurn, results };
+  return {
+    messages,
+    latest,
+    latestQuestion: editableQuestion(newestFirst),
+    announcing,
+    latestResult,
+    conditionTurn,
+    results,
+  };
 }
 
 function ordinaryList(result: TurnResult) {

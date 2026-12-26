@@ -636,6 +636,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   stoppedWaiting: "已停止等待",
   describePublicDataset: "請描述你想找的公開資料集。",
   editQuestion: "修改你的問題",
+  editThisQuestion: "修改這個問題",
   emergency: "如果你現在有危險，請撥打當地的緊急電話。",
   support: "聽起來你現在很難受。你不必一個人撐著。",
   distressMessage:

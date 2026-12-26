@@ -481,7 +481,7 @@ test("load more submits one structured search and exports the expanded list", as
   ]);
   await followUp(page, "顯示更多結果");
   await expect(page.locator(".message.user").last()).toHaveText(
-    "你的搜尋顯示更多結果",
+    "你的搜尋顯示更多結果修改這個問題",
   );
 });
 

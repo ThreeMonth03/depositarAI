@@ -158,6 +158,30 @@ type Actions = {
   searchAnyway: (text: string, token: string) => Promise<false | undefined>;
 };
 
+function EditQuestion({
+  question,
+  disabled,
+  fillQuery,
+  refused = false,
+}: Pick<Actions, "disabled" | "fillQuery"> & {
+  question: string;
+  refused?: boolean;
+}) {
+  const m = useMessages();
+  return (
+    <button
+      type="button"
+      className={refused ? "primary-action" : "edit-question"}
+      disabled={disabled}
+      onClick={() => {
+        fillQuery(question);
+      }}
+    >
+      {refused ? m.editQuestion : m.editThisQuestion}
+    </button>
+  );
+}
+
 function ReplyActions({
   source,
   previous,
@@ -189,16 +213,12 @@ function ReplyActions({
       {(offTopic || override) && (
         <div className="notice-actions">
           {offTopic && (
-            <button
-              type="button"
-              className="primary-action"
+            <EditQuestion
+              refused
+              question={previous.text}
               disabled={disabled}
-              onClick={() => {
-                fillQuery(previous.text);
-              }}
-            >
-              {m.editQuestion}
-            </button>
+              fillQuery={fillQuery}
+            />
           )}
           {override && (
             <button
@@ -247,7 +267,7 @@ function TurnBody({
   current,
   earlier,
   restore,
-  copyLink,
+  controls,
   showHelpNote,
   hasEarlierResults,
   disabled,
@@ -258,7 +278,7 @@ function TurnBody({
   current: boolean;
   earlier?: SearchMessage;
   restore: boolean;
-  copyLink: ReactNode;
+  controls: ReactNode;
   showHelpNote: boolean;
   hasEarlierResults: boolean;
   disabled: boolean;
@@ -281,7 +301,7 @@ function TurnBody({
           onEdit={editConditions}
         />
       )}
-      {copyLink}
+      {controls}
       {source.stopped && (
         <p className="transcript-action">{m.stoppedWaiting}</p>
       )}
@@ -444,6 +464,21 @@ export function Transcript({
     return messages.find((item) => item.searchVersion === version);
   }
 
+  function controls(source: SearchMessage) {
+    const copy = copyControls(source, turns, helpReply, literal);
+    if (source !== turns.latestQuestion) return copy;
+    return (
+      <div className="question-actions">
+        {copy}
+        <EditQuestion
+          question={source.text}
+          disabled={disabled}
+          fillQuery={fillQuery}
+        />
+      </div>
+    );
+  }
+
   function turn(source: SearchMessage, position: number) {
     const previous = position > 0 ? messages[position - 1] : undefined;
     const current = source === latest;
@@ -453,7 +488,6 @@ export function Transcript({
       .some(({ result }) => result?.search);
     const needsInput = source.result?.status === "clarification_required";
     const extra = needsInput ? " state-notice clarification" : "";
-    const copyLink = copyControls(source, turns, helpReply, literal);
     const view = results.get(source.id);
     return (
       <Fragment key={source.id}>
@@ -465,7 +499,7 @@ export function Transcript({
             source={source}
             view={view}
             current={current}
-            copyLink={copyLink}
+            controls={controls(source)}
             earlier={earlier}
             restore={!!earlier && goesBack(earlier)}
             showHelpNote={source === helpReply}

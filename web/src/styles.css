@@ -1508,6 +1508,7 @@ h1[tabindex="-1"]:focus,
   margin-block-start: var(--space-2);
 }
 
+.question-actions,
 .copy-link {
   display: flex;
   flex-wrap: wrap;
@@ -1530,6 +1531,11 @@ h1[tabindex="-1"]:focus,
   margin-block: var(--space-1);
 }
 
+.question-actions .copy-link {
+  margin-block: 0;
+}
+
+.edit-question,
 .copy-link button {
   min-height: var(--target);
   padding-inline: 0;
@@ -1538,6 +1544,7 @@ h1[tabindex="-1"]:focus,
   color: var(--accent);
 }
 
+.edit-question:hover:not(:disabled),
 .copy-link button:hover {
   text-decoration: underline;
   text-underline-offset: 0.18em;
