@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from depositarai.ckan_ids import CKAN_UUID
+from depositarai.ckan_ids import CKAN_UUID, DOI_TEXT
 from depositarai.serialization import canonical_json
 from depositarai.site import SITE
 
@@ -15,7 +15,6 @@ from .formats import alternate_urls, file_urls
 from .metadata import STRING_LIMITS, ordered_resources
 from .resources import edition_labels
 
-DOI_TEXT = r"10\.[0-9]{4,9}/[A-Za-z0-9._/%~+;()-]+"
 _DOI = re.compile(DOI_TEXT, re.I | re.ASCII)
 DOI_WRAPPER = r"(?:https?://(?:dx\.)?doi\.org/|doi:)"
 _DOI_PREFIX = re.compile("^" + DOI_WRAPPER, re.I)

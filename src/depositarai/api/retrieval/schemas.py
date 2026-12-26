@@ -26,7 +26,6 @@ from depositarai.catalog.policy import (
     InferredLanguage,
     catalog_label,
 )
-from depositarai.catalog.presentation import DOI_TEXT
 from depositarai.catalog.query import (
     MAX_ALTERNATES,
     MAX_QUERY_CHARS,
@@ -43,7 +42,7 @@ from depositarai.catalog.resources import (
     resource_url,
     validate_resource_context,
 )
-from depositarai.ckan_ids import UUID_PATTERN
+from depositarai.ckan_ids import DOI_TEXT, UUID_PATTERN
 from depositarai.conditions.clock import normalize_context
 from depositarai.conditions.predicates import (
     MAX_CATALOG_VALUES,
