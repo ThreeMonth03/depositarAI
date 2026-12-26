@@ -84,7 +84,9 @@ class _Picture:
     def door(self, node: str, text: str):
         self.lines.append(f'    {node}(["{self.say(text)}"]):::door')
 
-    def arrow(self, start: str, end: str, label: str = "", *, thick=False):
+    def arrow(
+        self, start: str, end: str, label: str = "", *, thick: bool = False
+    ):
         label = f"|{label}|" if label else ""
         arrow = "==>" if thick else "-->"
         self.lines.append(f"    {start} {arrow}{label} {end}")
