@@ -204,9 +204,28 @@ class CatalogQuestions(unittest.TestCase):
         self.assertEqual("clarification_required", reply.status)
         self.assertEqual(SearchState(), reply.state)
 
-    def test_ambiguous_scope_does_not_count(self):
-        reply = self.ask("How many datasets have CSV or PDF?")
-        self.assertEqual("clarification_required", reply.status)
+    def test_search_handles_conditions_outside_a_count(self):
+        for query, expected in (
+            (
+                "How many datasets have CSV or PDF?",
+                {"include": ["CSV", "PDF"]},
+            ),
+            ("有幾筆不是 PDF 的資料集？", {"exclude": ["PDF"]}),
+            ("台南和台北有幾筆資料集？", {"topic": "台南 台北"}),
+        ):
+            with self.subTest(query=query):
+                self.backend.plan = {"kind": "count"}
+                reply = self.run_turn(query=query)
+                self.assertEqual("ok", reply.status)
+                self.assertIsNotNone(reply.search)
+                self.assertEqual("new_search", reply.plan.action)
+                if "topic" in expected:
+                    self.assertEqual(reply.state.topic, expected["topic"])
+                else:
+                    for key, values in expected.items():
+                        self.assertEqual(
+                            getattr(reply.state.formats, key), values
+                        )
 
     def test_unsettled_format_does_not_become_a_catalog_total(self):
         self.backend.plan = {"kind": "count", "roles": {"CSV": "unsure"}}

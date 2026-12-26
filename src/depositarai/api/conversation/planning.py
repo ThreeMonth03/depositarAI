@@ -367,16 +367,19 @@ def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
     mentions = read.condition_mentions
     if not mentions:
         return SearchState(topic=topic)
-    if set(reply.roles.values()) - {"include", "only"}:
-        return None
-    if len({m.field for m in mentions}) != len(mentions):
-        return None
     applied = apply_roles(
         read.state, mentions, reply.roles, topic, "new_search"
     )
+    if applied.needs_topic or "notice" in applied.placed.values():
+        return None
+    if (
+        set(reply.roles.values()) - {"include", "only"}
+        or len({m.field for m in mentions}) != len(mentions)
+    ):
+        return replace(reply, kind="new_search", topic=topic or None)
     if applied.state.topic != topic or applied.state.unapplied_time:
         return None
-    if not applied.needs_topic and set(applied.placed.values()) == {"state"}:
+    if set(applied.placed.values()) == {"state"}:
         return applied.state
     return None
 
@@ -423,6 +426,8 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             else needs_translation(turn.request.query)
         )
         scope = _scope(turn.request, read, reply)
+        if isinstance(scope, Reply):
+            return "search", value._replace(plan=scope)
         if scope is None:
             record_planning("Check", {"action": Action.CLARIFY, "fields": []})
             return "answered", turn.response(
