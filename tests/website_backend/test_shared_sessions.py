@@ -223,7 +223,7 @@ class SessionSchemaTests(unittest.TestCase):
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
             (
-                36,
+                37,
                 "3fc9e68b00f61e2dc934909e2456fc63"
                 "409eb92efc25186521daa5e21d3b769a",
             ),
@@ -233,6 +233,40 @@ class SessionSchemaTests(unittest.TestCase):
             "that goes or changes its meaning stays for one more release, "
             "because open pages still read it.",
         )
+
+    def test_turn_fields_match_the_two_previous_contracts(self):
+        for version in ("35", "36"):
+            headers = {TURN_CONTRACT_HEADER: version}
+            reply = full_search_reply()
+            data = reply.model_dump()
+            data["retrieval_text"]["search_words"] = "rain"
+            result = _turn_response_data(reply, data, headers)
+            search = result["search"]
+            self.assertNotIn("search_words", result["retrieval_text"])
+            self.assertNotIn("more_relevant", search)
+            self.assertNotIn("snippet_truncated", search["cards"][0])
+            self.assertIn("citation", search["cards"][0])
+            self.assertIn("filter_suggestions", search)
+            self.assertEqual(
+                "csv_layout" in search["cards"][0]["resource_context"][0],
+                version == "36",
+            )
+            for status, reason in (
+                ("ok", "catalog_metadata"),
+                ("clarification_required", "missing_topic"),
+            ):
+                count = TurnResponse(
+                    status=status,
+                    reason="catalog_count",
+                    message="Text",
+                    state=SearchState(),
+                    revision="b" * 40,
+                )
+                adapted = _turn_response_data(
+                    count, count.model_dump(), headers
+                )
+                self.assertEqual(adapted["reason"], reason)
+                self.assertEqual(adapted["message"], count.message)
 
     def test_suggestions_cross_only_the_new_contract(self):
         group = {"formats": {"include": ["CSV"]}}

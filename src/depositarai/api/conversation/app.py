@@ -79,6 +79,7 @@ from depositarai.http_server.request_audit import mark_event, mark_refusal
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.query_text import message_refusal
 from depositarai.serialization import canonical_json
+from depositarai.transport.version import TURN_LOCALE_VERSION
 
 from .agents.load import extensions_from_environment
 from .conversation_backend import ConversationBackend
@@ -123,13 +124,30 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
     return Response(data, status=status, headers=headers)
 
 
-def _downgrade_search(search: dict[str, Any]):
-    # Remove after 2027-03-31: contract 35 validates cards strictly.
-    search.pop("filter_suggestions", None)
+def _downgrade_turn(data: dict[str, Any], version: str | None):
+    # Remove after 2027-03-31: older pages validate the private reply.
+    if data["reason"] == "catalog_count":
+        data["reason"] = (
+            "catalog_metadata" if data["status"] == "ok" else "missing_topic"
+        )
+    if text := data.get("retrieval_text"):
+        text.pop("search_words", None)
+    search = data.get("search") or {}
     search.pop("more_relevant", None)
     for card in search.get("cards", ()):
-        card.pop("citation", None)
         card.pop("snippet_truncated", None)
+    if version == "36":
+        return
+    _downgrade_search(search, version)
+
+
+def _downgrade_search(search: dict[str, Any], version: str | None):
+    # Remove after 2027-03-31: contract 35 validates cards strictly.
+    if version != "35":
+        search.pop("filter_suggestions", None)
+    for card in search.get("cards", ()):
+        if version != "35":
+            card.pop("citation", None)
         presentation = card.get("presentation") or {}
         if files := presentation.pop("file_descriptions", None):
             presentation.setdefault(
@@ -146,8 +164,9 @@ def _downgrade_search(search: dict[str, Any]):
 
 def _fit_turn_facets(data: dict[str, Any], headers: Mapping[str, str]):
     search = data.get("search") or {}
-    if headers.get(TURN_CONTRACT_HEADER) != str(CONVERSATION_CONTRACT_VERSION):
-        _downgrade_search(search)
+    version = headers.get(TURN_CONTRACT_HEADER)
+    if version != str(TURN_LOCALE_VERSION):
+        _downgrade_turn(data, version)
     if not (facets := search.get("facets")):
         return
     renderer = JSONRenderer()

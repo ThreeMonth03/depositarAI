@@ -53,7 +53,10 @@ from depositarai.http_server.request_audit import (
 from depositarai.reranker.contract import validate_replay
 from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
-from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
+from depositarai.transport.version import (
+    CONVERSATION_CONTRACT_VERSION,
+    TURN_LOCALE_VERSION,
+)
 
 from .settings import WebSettings
 
@@ -289,6 +292,46 @@ class Upstream:
             admission={k: v for k, v in keys.items() if v is not None},
         )
 
+    async def _turn_payload(
+        self,
+        client: httpx.AsyncClient,
+        payload: Mapping[str, Any],
+        key: str,
+        path: str,
+    ):
+        """Check the serving API before sending a turn it might reject."""
+        if path != "/v1/turn":
+            return payload
+        text = payload.get("retrieval_text") or {}
+        if not payload.get("locale") and not text.get("search_words"):
+            return payload
+        async with client.stream(
+            "GET",
+            self.settings.upstream + "/v1/version",
+            headers={"Authorization": key},
+        ) as response:
+            response.raise_for_status()
+            raw = bytearray()
+            async for block in response.aiter_bytes():
+                raw.extend(block)
+                if len(raw) > 65536:
+                    raise ValueError("version reply too large")
+        data = strict_json(bytes(raw))
+        version = (
+            data.get("conversation_contract_version")
+            if isinstance(data, dict)
+            else None
+        )
+        if type(version) is int and version >= TURN_LOCALE_VERSION:
+            return payload
+        old = dict(payload)
+        old.pop("locale", None)
+        if text.get("search_words"):
+            old["retrieval_text"] = {
+                k: v for k, v in text.items() if k != "search_words"
+            }
+        return old
+
     async def _post(
         self,
         path: str,
@@ -315,6 +358,9 @@ class Upstream:
                         "Authorization": "Bearer "
                         + read_secret(self.settings.key_file),
                     }
+                    payload = await self._turn_payload(
+                        client, payload, headers["Authorization"], path
+                    )
                     async with client.stream(
                         "POST",
                         self.settings.upstream + path,

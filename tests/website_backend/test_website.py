@@ -3781,7 +3781,9 @@ class TransportTests(unittest.TestCase):
         self.assertTrue(response.search.cards)
         return response.model_dump()
 
-    def invoke(self, handler: Callable[[httpx.Request], httpx.Response]):
+    def invoke(
+        self, handler: Callable[[httpx.Request], httpx.Response], payload=None
+    ):
         factory = httpx.AsyncClient
         with (
             patch(
@@ -3795,7 +3797,9 @@ class TransportTests(unittest.TestCase):
                 ),
             ) as constructor,
         ):
-            value = asyncio.run(Upstream(SETTINGS).turn({"query": "氣候"}))
+            value = asyncio.run(
+                Upstream(SETTINGS).turn(payload or {"query": "氣候"})
+            )
             self.assertFalse(constructor.call_args.kwargs["trust_env"])
             self.assertFalse(constructor.call_args.kwargs["follow_redirects"])
             context = constructor.call_args.kwargs["verify"]
@@ -3809,6 +3813,47 @@ class TransportTests(unittest.TestCase):
                 ),
             )
             return value
+
+    def test_turn_locale_requires_an_api_that_supports_it(self):
+        from tests.api.conversation.test_catalog_counts import in_memory
+
+        with patch("asyncio.to_thread", in_memory):
+            response = self.search_response()
+        for version in (35, 36, 37):
+            for payload in (
+                {"query": "氣候", "locale": "en"},
+                {
+                    "edit": {"op": "repeat"},
+                    "state": {"topic": "氣候"},
+                    "locale": "zh-TW",
+                    "retrieval_text": {
+                        "query": "氣候",
+                        "search_words": "rain",
+                    },
+                },
+            ):
+                with self.subTest(version=version, payload=payload):
+                    sent = []
+
+                    def handler(request: httpx.Request):
+                        if request.url.path == "/v1/version":
+                            return httpx.Response(
+                                200,
+                                json={
+                                    "conversation_contract_version": version
+                                },
+                            )
+                        sent.append(json.loads(request.content))
+                        return httpx.Response(200, json=response)
+
+                    self.invoke(handler, payload)
+                    self.assertEqual(len(sent), 1)
+                    self.assertEqual("locale" in sent[0], version >= 37)
+                    if "edit" in payload:
+                        self.assertEqual(
+                            "search_words" in sent[0]["retrieval_text"],
+                            version >= 37,
+                        )
 
     def test_fixed_endpoint_credential_and_schema(self):
         def handler(request: httpx.Request):
