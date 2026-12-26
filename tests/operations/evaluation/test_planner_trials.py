@@ -5,7 +5,7 @@ import json
 import pytest
 
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.operations.evaluation import planner_trials
+from depositarai.operations.evaluation import model_swap, planner_trials
 from depositarai.operations.evaluation.planner_cases import Expected, groups
 from depositarai.operations.evaluation.turn_roles import RecordedTurn, replay
 
@@ -177,3 +177,74 @@ def test_hints_distinguish_lifting_a_limit_and_exclusion():
         "effects" not in slot
         for slot in model.requests[0]["conditions"].values()
     )
+
+
+def test_replacement_at_same_address_requires_fresh_requests(
+    tmp_path, monkeypatch, capsys
+):
+    from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+    from depositarai.transport.http import HTTPResponse, UrllibTransport
+
+    sent = []
+    paths = []
+
+    def send(self, request, *, timeout, max_bytes):
+        if request.method == "GET":
+            body = {
+                "models": [
+                    {"name": PLANNER_MODEL, "digest": PLANNER_MODEL_DIGEST}
+                ]
+            }
+        else:
+            sent.append(request.body.decode())
+            raw = model_reply(next(replies), json.loads(request.body))
+            body = {
+                "done": True,
+                "done_reason": "stop",
+                "message": {"content": raw},
+            }
+        return HTTPResponse(200, (), json.dumps(body).encode(), request.url)
+
+    monkeypatch.setattr(UrllibTransport, "send", send)
+    monkeypatch.setenv("SEARCH_API_ANSWER_ADDRESS", "http://127.0.0.1:11434")
+    for start, image in enumerate("aabb", 1):
+        path = tmp_path / str(start)
+        paths.append(path)
+        args = [
+            str(path),
+            "--image-digest",
+            image * 64,
+            "--start-id",
+            str(start),
+        ]
+        fixture = list(answers())
+        if start == 4:
+            fixture[0] = fixture[2]
+        replies = iter(fixture)
+        planner_trials.main(args)
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        assert rows[0]["start_id"] == str(start)
+        assert rows[0]["image_digest"] == image * 64
+        assert rows[0]["model_digest"] == PLANNER_MODEL_DIGEST
+        assert rows[0]["request_count"] == 60
+        assert rows[1]["requests"] == [sent[-60]]
+        assert json.loads(sent[-60])["keep_alive"] == -1
+        assert rows[1]["decision"]["kind"] == "refine"
+        assert rows[1]["replies"][0]["text"]
+        with pytest.raises(FileExistsError):
+            planner_trials.main(args)
+    assert len(sent) == 240
+    assert report(capsys)[-1]["correct"] == 59
+    first, *rest = model_swap.compare(paths)
+    assert first["mark"] == "new_differs"
+    assert first["run"] == 4
+    assert all(row["mark"] == "same" for row in rest)
+
+
+def model_reply(reply, body):
+    answer = {"topic": None, "roles": {}, **reply}
+    if "record" in body["format"]["properties"]:
+        answer.setdefault("record", None)
+    else:
+        answer.pop("record", None)
+    return json.dumps(answer)

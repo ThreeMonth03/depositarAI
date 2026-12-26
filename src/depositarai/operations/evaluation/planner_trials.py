@@ -8,11 +8,13 @@ PYTHONPATH=src python -m depositarai.operations.evaluation.planner_trials \
 
 Repeat the command to continue. Use a separate file for --format-hints.
 Times include retries. The eight-second target is per turn, not a timeout.
+
+For model_swap, give --image-digest and --start-id and use a new file for
+each start. These private recordings include the prompts and replies.
 """
 
 import argparse
 import fcntl
-import hashlib
 import json
 import math
 import statistics
@@ -25,9 +27,12 @@ from typing import Any, BinaryIO, cast
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.conditions.query import is_area_preference
+from depositarai.model_policy import PLANNER_MODEL_DIGEST
 from depositarai.ollama import AnswerModelClient
+from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import canonical_json, strict_json
 
+from .model_swap import Case, Reply, Start
 from .planner_cases import Expected, Group, Trial, groups
 from .turn_roles import replay
 
@@ -169,25 +174,98 @@ def _report(suite: dict[str, tuple[Group, ...]], results: list[Score]):
     )
 
 
+def _trial_input(trial: Trial):
+    return [
+        trial.turn.model_dump(),
+        {
+            **asdict(trial.expected),
+            "state": trial.expected.state.model_dump(),
+        },
+    ]
+
+
+class Recording:
+    """Keep the actual sends separate from the planner's attempted calls."""
+
+    def __init__(self, start: Start):
+        self.start = start
+        self.requests: list[str] = []
+        self.cases: list[Case] = []
+
+    def sent(self, body: bytes):
+        self.requests.append(body.decode())
+        self.start.request_count += 1
+
+    def record(self, index: int, trial: Trial, outcome: dict[str, Any]):
+        calls: list[dict[str, Any]] = outcome["calls"]
+        replies = [Reply(text=c["raw"]) for c in calls if "raw" in c]
+        self.cases.append(
+            Case(
+                case_id=f"turn-{index + 1}",
+                case_digest=canonical_json_sha256(_trial_input(trial)),
+                requests=self.requests,
+                replies=replies,
+                decision={
+                    key: value
+                    for key, value in outcome.items()
+                    if key not in {"id", "query", "calls"}
+                },
+                failed=any(
+                    c["status"] != "ok" or c["second_try"] == "unusable"
+                    for c in calls
+                )
+                or outcome["kind"] == "unavailable",
+            )
+        )
+        self.requests = []
+
+    def write(self, stream: BinaryIO):
+        for row in (self.start, *self.cases):
+            stream.write(canonical_json(row.model_dump()))
+
+
 def _run(
     stream: BinaryIO,
     planner: AnswerModelClient,
     trials: list[Trial],
     identity: str,
     hints: bool,
+    recording: Recording | None,
 ):
-    results = _read(stream, identity)
+    results = [] if recording else _read(stream, identity)
     if len(results) > len(trials):
         raise ValueError("too many completed turns")
     for index in range(len(results), len(trials)):
         trial = trials[index]
         outcome = replay(planner, trial.turn, production=True, hints=hints)
         result = score(outcome, trial.expected)
-        row = {"run": identity, "index": index, "score": asdict(result)}
-        stream.write(canonical_json(row))
-        stream.flush()
+        if recording:
+            recording.record(index, trial, outcome)
+        else:
+            row = {"run": identity, "index": index, "score": asdict(result)}
+            stream.write(canonical_json(row))
+            stream.flush()
         results.append(result)
+    if recording:
+        recording.write(stream)
     return results
+
+
+def _recording(args: argparse.Namespace, parser: argparse.ArgumentParser):
+    if args.image_digest is None and args.start_id is None:
+        return None
+    if args.image_digest is None or args.start_id is None:
+        parser.error("expected --image-digest and --start-id")
+    try:
+        start = Start(
+            image_digest=args.image_digest,
+            model_digest=PLANNER_MODEL_DIGEST,
+            start_id=args.start_id,
+            request_count=0,
+        )
+    except ValueError:
+        parser.error("expected --image-digest and --start-id")
+    return Recording(start)
 
 
 def main(
@@ -196,34 +274,37 @@ def main(
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--format-hints", action="store_true")
+    parser.add_argument("--image-digest")
+    parser.add_argument("--start-id")
     args = parser.parse_args(argv)
+    recording = _recording(args, parser)
     suite = groups()
     trials = [
         t for cases in suite.values() for group in cases for t in group.trials
     ]
     service = "fixture"
     if planner is None:
-        transport = ModelTransport("answer", keep_alive=-1)
+        transport = ModelTransport(
+            "answer",
+            keep_alive=-1,
+            on_send=recording.sent if recording else None,
+        )
         if not transport.service.address:
             parser.error("set SEARCH_API_ANSWER_ADDRESS")
+        if recording and not transport.pinned:
+            parser.error("expected a pinned model")
         service = repr(transport.service)
         planner = AnswerModelClient(transport)
-    key = [
-        service,
-        args.format_hints,
-        [
-            [
-                t.turn.model_dump(),
-                {**asdict(t.expected), "state": t.expected.state.model_dump()},
-            ]
-            for t in trials
-        ],
-    ]
-    identity = hashlib.sha256(canonical_json(key)).hexdigest()
-    with args.output.open("a+b") as stream:
+    elif recording:
+        parser.error("expected a pinned model")
+    key = [service, args.format_hints, [_trial_input(t) for t in trials]]
+    identity = canonical_json_sha256(key)
+    with args.output.open("xb" if recording else "a+b") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         stream.seek(0)
-        results = _run(stream, planner, trials, identity, args.format_hints)
+        results = _run(
+            stream, planner, trials, identity, args.format_hints, recording
+        )
     _report(suite, results)
     return 0
 
