@@ -246,7 +246,7 @@ maintenance page](release.md#show-the-maintenance-page) until the refresh has en
     ```
 
     If the new one isn't ready after ten minutes, leave the maintenance page on. For
-    `conversation-api`, go back to [the catalog of the day
+    `conversation-api`, if it began with a nightly refresh, go back to [the catalog of the day
     before](recovery.md#leave-a-wrong-catalog). For `opensearch-search`, the index may be damaged.
     While you [build it again](recovery.md#the-index-is-gone-or-damaged), nobody can search for
     [some hours](install.md#tested), so read the log with a second person first.
@@ -287,12 +287,15 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 
 | Reason | What it means, and what to do |
 | --- | --- |
-| `waiting line full`, `waited too long` | Too many people search at once. It ends by itself. |
-| `unreadable reply`, `refinement without a change` | The model answers, but not in the form that the search needs. If you have just changed the model or its settings, go back to the ones before. |
-| Any other, such as `BackendTimeout` | The model doesn't answer. |
+| `BackendTimeout`, `BackendFailure`, `TimeoutError` | The model doesn't answer. |
+| `waiting line full`, `waited too long`, `BackendBusy` | Too many people search at once. It ends by itself. |
+| `client already admitted`, `network already waiting` | One visitor or one network sent several searches at once. It ends by itself. |
+| `unreadable reply`, `refinement without a change`, `topic from elsewhere`, `refused beside titles` | The model answers, but the search can't use its plan. If you have just changed the model or its settings, go back to the ones before. |
+| Any other | Read the whole lines, and don't restart anything yet. |
 
-**If the model doesn't answer and runs in your cluster,** delete its Pod, and the cluster starts a
-new one. Until the model is in the GPU again, all searches show plain results for some minutes:
+**Only if the model doesn't answer, and it runs in your cluster,** delete its Pod. The cluster starts
+a new one. Until the model is in the GPU again, all searches show plain results for some minutes, so
+this does harm if the model is well:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
@@ -455,12 +458,15 @@ request_lines web web
 request_lines conversation-api conversation-api
 ```
 
-This is the way of a request, from the listener for the machine in front to the search API. **The
-last part that knows the request is where it ended.** Compare `event`, `status` and `duration_ms`,
-and look up the errors in [Messages and codes](messages.md#the-entry-answers-with-an-error).
+This is the way of a request, from the listener for the machine in front to the search API. The
+request usually ended at the last part that has a line about it. Compare `event`, `status` and
+`duration_ms`, and look up the errors in [Messages and
+codes](messages.md#the-entry-answers-with-an-error).
 
-- After the first refresh, the last name is `conversation-api-<slot>`. `kubectl get deployments`
-  shows it.
+- After the first refresh, the last name is `conversation-api-<slot>`, and `conversation-api` has no
+  Pod any more. `kubectl --namespace "$SITE_NAMESPACE" get deployments` shows both.
+- A part without a line may still have had the request, because the command shows only lines in JSON.
+  Nginx writes its own errors as text, so read its log without `jq` too.
 - The command reads one Pod and its newest log file. For another Pod, write `pod/<name>`. Older
   files are in `/var/log/pods` on the host.
 - On the machine in front, use `docker logs --since "$from_utc"` with the ID of the container, and

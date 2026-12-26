@@ -194,7 +194,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
     kubectl --namespace "$SITE_NAMESPACE" delete pod "$pod"
     ```
 
-    如果新的 Pod 在十分鐘後仍未就緒，就保留維護頁。如果是 `conversation-api`，可以改用[前一天的資料集目錄](recovery.zh-TW.md#leave-a-wrong-catalog)。如果是 `opensearch-search`，可能是索引損壞。[重新建立索引](recovery.zh-TW.md#the-index-is-gone-or-damaged)期間，網站有[數小時](install.md#tested)無法搜尋，因此須先與另一人一起查看紀錄。
+    如果新的 Pod 在十分鐘後仍未就緒，就保留維護頁。如果是 `conversation-api`，而且問題從每晚更新之後開始，可以改用[前一天的資料集目錄](recovery.zh-TW.md#leave-a-wrong-catalog)。如果是 `opensearch-search`，可能是索引損壞。[重新建立索引](recovery.zh-TW.md#the-index-is-gone-or-damaged)期間，網站有[數小時](install.md#tested)無法搜尋，因此須先與另一人一起查看紀錄。
 
 ### Half or more of edge turn responses are 5xx
 
@@ -222,11 +222,13 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 
 | 原因 | 意思和處理方式 |
 | --- | --- |
-| `waiting line full`、`waited too long` | 同時搜尋的人數過多，稍後會自行恢復。 |
-| `unreadable reply`、`refinement without a change` | 模型有回應，但格式不符合搜尋的需要。如果剛更換模型或修改它的設定，請改回原本的設定。 |
-| 其他原因，例如 `BackendTimeout` | 模型沒有回應。 |
+| `BackendTimeout`、`BackendFailure`、`TimeoutError` | 模型沒有回應。 |
+| `waiting line full`、`waited too long`、`BackendBusy` | 同時搜尋的人數過多，稍後會自行恢復。 |
+| `client already admitted`、`network already waiting` | 同一位訪客或同一個網路同時送出多次搜尋，稍後會自行恢復。 |
+| `unreadable reply`、`refinement without a change`、`topic from elsewhere`、`refused beside titles` | 模型有回應，但搜尋無法使用它的計畫。如果剛更換模型或修改它的設定，請改回原本的設定。 |
+| 其他原因 | 請閱讀完整的紀錄，先不要重新啟動任何程式。 |
 
-**如果沒有回應的模型在你的叢集中執行，** 請刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果：
+**只有在模型沒有回應，而且在你的叢集中執行時，** 才刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果，因此模型正常時不要這麼做：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
@@ -367,9 +369,10 @@ request_lines web web
 request_lines conversation-api conversation-api
 ```
 
-指令的順序就是請求經過的路徑，從接收前置機器連線的程式，一直到搜尋 API。**最後一個有紀錄的部分，就是請求停止的位置。** 請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
+指令的順序就是請求經過的路徑，從接收前置機器連線的程式，一直到搜尋 API。請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
 
-- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>`，可用 `kubectl get deployments` 查詢。
+- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>`，而 `conversation-api` 不再有任何 Pod。可用 `kubectl --namespace "$SITE_NAMESPACE" get deployments` 查詢。
+- 沒有紀錄的部分仍可能收到過請求，因為指令只顯示 JSON 格式的紀錄。Nginx 的錯誤訊息是一般文字，因此也請查看未經 `jq` 處理的紀錄。
 - 指令只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
 - 在前置機器上，使用 `docker logs --since "$from_utc"` 和容器的 ID，並加上相同的 `jq` 指令。
 
@@ -403,4 +406,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 67d0985db777 -->
+<!-- English: 6eaccd03f7a2 -->

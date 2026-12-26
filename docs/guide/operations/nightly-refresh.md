@@ -10,7 +10,8 @@ the searches to it. Such a copy is called a slot. Until the last step, visitors 
 **After a failed night, the site normally runs on with the old catalog,** so nobody has to get up
 for it. **But see the same day whether [a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh),** also if the searches work. With one, no
-refresh and no release starts, and you can't take a dataset out of the search.
+refresh and no release starts, and the hourly check stops too. You can still [take out a
+dataset](withdraw-a-dataset.md) yourself.
 
 ## What happens at night
 
@@ -264,8 +265,8 @@ full:
 
 1. Turn the timer off, and wait until the service has ended.
 2. Move old catalogs to another disk, or delete them. They are read-only, so this needs `sudo`.
-   These must stay: the ones that the record names as `active` and `previous`, the `seed` in the
-   settings, and what `cache/latest.json` names.
+   These must stay: the ones that the record names as `active`, `previous` and `pending`, the `seed`
+   in the settings, and what `cache/latest.json` names.
 3. Turn the timer on again.
 
 The refresh cleans `cache/runs` itself and keeps the last 14 reports. `metadata_run_kept` or
@@ -370,8 +371,9 @@ dataset](withdraw-a-dataset.md) needs nothing else:
 
 Visitors can download the whole catalog and search it with their own tools. The home page then links
 to the page `/catalog`, which has the file, its size and date, and a guide for SQL. To turn this on,
-name the claim of the cache once, in a [release](release.md). `CACHE_CLAIM` is the `cache_claim` of
-the settings:
+name the claim of the cache once. On a site from `install`, write `inputs: {catalogDownload: cache}`
+into `~/my-site/site.yaml`, and start `install` again. On another site, do it in a
+[release](release.md). `CACHE_CLAIM` is the `cache_claim` of the settings:
 
 ```sh
 make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"

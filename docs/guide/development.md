@@ -31,8 +31,7 @@ uv run --project dependencies --only-group checkout npm --prefix web run dev
 
 The last command prints `Listening on` and an address. Open the address with `?lang=en` at
 its end, and search for `coastal erosion data for 2024, CSV only`. Under each dataset
-stands the button "Report as not relevant". It sends us a report, but its text doesn't say so.
-The Chinese button does: 「回報不相關」 means "report as not relevant".
+stands the button "Report as not relevant". Suppose that you want it to be a whole sentence.
 
 ## Change the text of a button
 
@@ -75,9 +74,9 @@ the words on the screen to the name, and from the name to the two files.
     web/src/search-feedback.tsx:        {sent ? messages.feedbackReported : messages.feedbackIrrelevant}
     ```
 
-4. Change the text in `web/src/locale-en.ts`, for example to "Report as not relevant". Both
-   languages must say the same, and here the Chinese text is already right. If it weren't,
-   you would change it in `web/src/locale-zh-tw.ts`.
+4. Change the text in `web/src/locale-en.ts`, for example to "Report that this isn't relevant".
+   Both languages must say the same, and here the Chinese text is already right. If it weren't, you
+   would change it in `web/src/locale-zh-tw.ts`.
 5. Change the words in the test in the same way.
 6. Look at it. Stop the server with Ctrl+C, build the page, and start the server again:
 
@@ -131,7 +130,7 @@ make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
 3. Commit, and send the branch to your fork:
 
     ```sh
-    git commit -am "Say that the button sends a report"
+    git commit -am "Make the text of the report button a sentence"
     git push -u origin clearer-report-button
     ```
 

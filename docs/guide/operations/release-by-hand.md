@@ -6,8 +6,17 @@ in which that isn't possible or takes too long.
 
 ## Restart one part
 
-Do [all steps before a repair](recovery.md#before-you-repair-something), with the lock on the
-refresh root.
+**The search API needs another way.** After the first nightly refresh, it runs as
+`conversation-api-<slot>`, which Helm doesn't know, and the commands below do nothing for it. [Show
+the maintenance page](release.md#show-the-maintenance-page), and delete its Pod. The cluster starts a
+new one, and until it is ready, no search works. Don't do this from 19:25 to 20:48 UTC:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=conversation-api
+```
+
+For every other part, do [all steps before a
+repair](recovery.md#before-you-repair-something), with the lock on the refresh root.
 
 **Stop if** one of these is true, and do a release instead:
 

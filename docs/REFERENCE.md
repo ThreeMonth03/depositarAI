@@ -36,8 +36,8 @@ works, except for `default`.
 
 The chart refuses to render without the ones that the site needs, and names the
 missing one. All objects are in the namespace of the site. **On a site from `install`,** leave out
-the first six rows, `placement.nodeName`, `refresh.slot` and `refresh.user`. The command sets what
-its site needs.
+the first six rows except `catalogDownload`, and also `placement.nodeName`, `refresh.slot` and
+`refresh.user`. The command sets what its site needs.
 
 | Value | What to give it |
 |---|---|

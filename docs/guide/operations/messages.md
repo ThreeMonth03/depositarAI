@@ -169,7 +169,7 @@ one.
 
 ## A check from outside
 
-The [two checks](alarms.md#checks-from-outside) print one line. `code` is the result, and `delivery`
+Each of the [three checks](alarms.md#checks-from-outside) prints one line. `code` is the result, and `delivery`
 says whether the report reached Healthchecks:
 
 | Value | What it means, and what to do |

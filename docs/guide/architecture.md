@@ -13,7 +13,8 @@ Suppose that somebody writes:
 > Find river water quality in Taipei City for 2024, CSV only
 
 1. **The site checks that this is a search for data.** Two models read the sentence. If either
-   of them takes it for a search, it goes on. Otherwise the site asks for a description of the data.
+   of them takes it for a search, it goes on. In the next step, the answer model reads it more
+   closely and can still find that it isn't one. Then the site asks for a description of the data.
    A smaller site leaves this check to one model.
 2. **It takes the sentence apart.** A program finds the parts that can be a filter: "2024",
    "Taipei City" and "CSV". A large language model, the answer model, then says what each part

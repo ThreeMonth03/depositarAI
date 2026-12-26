@@ -115,8 +115,10 @@ models:
     provider: Example Models Ltd.
 ```
 
-It takes the settings of the table above. The chart starts no model for it, so it always needs
-`api: openai` and an address, also for [a model on your own Ollama](#use-a-model-on-your-own-ollama).
+It takes the settings of the table above. Its key needs a [Secret](install.md#write-the-settings) of
+its own, here with the name `summary-model-key`. The chart starts no model for it, so it always
+needs `api: openai` and an address, also for [a model on your own
+Ollama](#use-a-model-on-your-own-ollama).
 The service gets the question, or the subject and filters of the search, and public information about
 up to five datasets, including passages from their files. If it isn't your own service, the page
 **Data and privacy** names it and says what it gets.
@@ -187,8 +189,11 @@ another way.
     kubectl get runtimeclass nvidia
     ```
 
-3. Download [the files of the reranker](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#reranker) into the folder
-   `models/reranker` of your site, for example `/srv/depositarai/models/reranker`.
+3. Make the folder `models/reranker` in the folder of your site, for example
+   `/srv/depositarai/models/reranker`. You can do this before the first `install` too. Download [the
+   files of the
+   reranker](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#reranker)
+   into it.
 
 4. Change the settings of your site. This is the whole part `models` with a service for the
    questions. Under `requests`, one line is new. Without it, Kubernetes keeps 20 GB of memory free
@@ -240,7 +245,7 @@ through by mistake.
 
 The nightly refresh starts a second search API with another name, such as
 `conversation-api-0123456789abcdef`. If the first one is gone, `kubectl -n "$SITE_NAMESPACE" get
-deployments` shows the name to use.
+deployments` shows the name for its logs. In the test, `service/conversation-api` stays right.
 
 The test finds a model that can't do the work. It doesn't measure how good the results are, and it
 leaves out the reranker. With a limited account, `--question 1` asks only one question, with 4 or 5
@@ -292,8 +297,9 @@ model may use.
 
 ## Do without the reranker
 
-`models.reranker.enabled: false` starts no reranker. The results then keep the order of the index,
-and none of them is marked as a weak match. There is also no AI summary, because only datasets that
+`models.reranker.enabled: false` starts no reranker. Delete its `device` and `address` too, or the
+chart refuses the settings. The results then keep the order of the index, and none of them is marked
+as a weak match. There is also no AI summary, because only datasets that
 the reranker found relevant get into one. We haven't measured how much worse the results are.
 
 ## Several services behind one address

@@ -56,7 +56,8 @@ the refresh works](../operations.md#what-runs-when):
    passes only if the searches go to the right catalog, and exactly one API answers them.
 3. Take the maintenance page off, and search at once. If there are no results, show the page again.
 4. [Read the check](alarms.md#read-both-checks) of the machine in front. It must say `ok`.
-5. Turn on the timer of the refresh, and give back the lease with `exec 8<&-`:
+5. Turn on the timer of the refresh, unless it was off before the repair, and give back the lease
+    with `exec 8<&-`:
 
     ```sh
     as_refresh systemctl --user enable --now depositarai-k3s-refresh.timer
@@ -67,14 +68,16 @@ until the next good night, because it shows how the last one ended.
 
 ### See what is running
 
-This shows the releases of the site, the slot of the catalog, and whether an API behind it is ready:
+This shows the releases of the site, the slot of the catalog, and each API behind it. `true` means
+that this API is ready, and there must be exactly one:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
 kubectl --namespace "$SITE_NAMESPACE" get service conversation-api \
   -o 'jsonpath={.spec.selector.depositarai-catalog-slot}{"\n"}'
 kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
-  -l kubernetes.io/service-name=conversation-api
+  -l kubernetes.io/service-name=conversation-api \
+  -o 'jsonpath={range .items[*].endpoints[*]}{.targetRef.name} {.conditions.ready}{"\n"}{end}'
 ```
 
 Before a repair, also save which API gets the searches:
@@ -176,9 +179,13 @@ It checks the old catalog and its index, starts its search API if that is off, a
 to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it prints
 `restored` or `already_restored`. Then [finish the repair](#when-you-are-done).
 
+**After a new release, this way is closed** until a refresh has ended with `refreshed` again. The
+command then changes nothing, and fails with the `stage` `verify_previous`.
+
 **If it fails,** keep the maintenance page on, and [look whether a slot is
 `pending`](#finish-an-interrupted-refresh). If so, finish that refresh. If not, the old catalog can't
-be used any more, so [build a new one](#the-index-is-gone-or-damaged).
+be used. Take out the wrong datasets, or wait for the next refresh with a corrected source or version.
+If visitors can't use the site until then, [build a new catalog](#the-index-is-gone-or-damaged).
 
 **From now on, the refresh waits for you,** so that the wrong catalog doesn't come back. Each night
 ends with `paused` and `catalog_rejected`. When the source is right again, let it run. You can do this
@@ -191,7 +198,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 With `resumed`, the next night makes a new catalog. If the source still gives the same wrong one, the
 refresh pauses again. Both commands can also print one of these:
 
-- `refresh_disabled`: your settings turn the refresh off, so there is nothing to do.
+- `refresh_disabled`: your settings turn the refresh off. These commands can't work then.
 - `no_previous_catalog`: the record names no catalog to go back to. Look whether `REFRESH_ROOT` is the
   right folder before you build a new one.
 
@@ -200,8 +207,10 @@ refresh pauses again. Both commands can also print one of these:
 ### The disk with the images
 
 A release needs room for its images: with 12 GB more, the disk must still be less than 80% full. If
-it gets a little fuller than that, k3s deletes images that no Pod uses, and you need those to go
-back. So don't release and don't import images until there is room.
+it gets a little fuller than that, k3s deletes images that no Pod uses. You need those to go back,
+and would have to download them again. So first make room. Until then, don't release, don't go back,
+don't look at [what would change](release.md#see-what-would-change), and don't import images,
+because all of these fill the disk.
 
 1. This prints how full the disk is, and how many bytes are missing. If the node has all images of
     the version already, write `check` in place of `reserve`, which leaves out the 12 GB. If the
@@ -216,12 +225,12 @@ back. So don't release and don't import images until there is room.
    and go down one level at a time:
 
     ```sh
-    du -x -h -d 1 -- "$CHECK_ROOT"
+    sudo du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-3. Look for old caches of builds and tests, models that nobody uses, logs, and the catalogs of
-   earlier nights. Delete only what can be made again, and keep the images of the version before.
-   [Some of the catalogs are still in use](nightly-refresh.md#make-room-on-the-disk).
+3. Look for old caches of builds and tests, logs, models, and the catalogs of earlier nights. Delete
+   only what can be made again. Keep the images and the models of the version that runs and of the one
+   before. [Some of the catalogs are still in use](nightly-refresh.md#make-room-on-the-disk).
 
 ### The data of the site
 

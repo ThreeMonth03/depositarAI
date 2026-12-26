@@ -52,7 +52,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 | `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時，或這個欄位是空的，就須查明原因。 |
 | `skipped` | 當晚的第一次執行在初期中斷。每晚更新每天只會開始一次。 | 與 `deferred` 相同。 |
 | `paused` | 每晚更新已暫停，等待你確認。 | 請依照[暫停原因](operations/nightly-refresh.md#it-has-paused)處理。 |
-| `failed` | 每晚更新發生錯誤，或沒有在預定的時間開始。網站繼續使用舊資料。 | 查看紀錄，找出停在哪個步驟。 |
+| `failed` | 每晚更新發生錯誤，或沒有在預定的時間開始。網站通常會繼續使用舊資料。 | 查看紀錄，找出停在哪個步驟。 |
 
 如果檔案中有 `next_step`，請依照其中的指示處理。失敗的詳細原因在每晚更新的紀錄中：[`stage`](operations/nightly-refresh.md#see-whether-it-worked) 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論每晚更新以哪個帳號執行，都可以用下列指令查看紀錄：
 
@@ -107,7 +107,11 @@ OBS_NAMESPACE=   # 監控所在的命名空間，使用相同的指令查詢
 OBS_RELEASE=     # 監控的發行名稱
 ```
 
-如果網站是以 [`install`](operations/install.md)（英文）安裝的，請略過這兩段指令，改用[安裝頁的指令](operations/install.md#set-the-names)（英文），並閱讀[這類網站的差異](#on-a-site-from-install)。
+如果網站是以 [`install`](operations/install.md)（英文）安裝的，請略過這兩段指令，改用[安裝頁的指令](operations/install.md#set-the-names)（英文），並閱讀[這類網站的差異](#on-a-site-from-install)。如果不知道網站是如何安裝的，請執行下列指令。只有以 `install` 安裝的網站，最後一欄才會顯示網站的資料夾：
+
+```sh
+kubectl get namespace "$SITE_NAMESPACE" -L depositarai-folder
+```
 
 `SITE_LEASE` 可以是任何空白檔案，但所有維運人員都必須能讀取。不要使用以 `~` 開頭的路徑，因為每個帳號會因此使用不同的檔案，兩個人就可能同時取得站台鎖。`REFRESH_ROOT` 須自行輸入，不要從每晚更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
@@ -232,7 +236,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 | **視情況** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | k3s 本身的憑證即將到期。剩 90 天時，在幾週內安排一小時處理。剩 14 天時，在幾天內處理。到期後無法發行，每晚更新也會停止。更新或重新啟動 k3s 時，憑證會自動換新。 |
 | **視情況** | [k3s image filesystem…](operations/alarms.zh-TW.md#k3s-image-filesystem-at-75-percent) | 存放映像的磁碟空間不足。使用量達 75% 時，在幾天內處理。達 80% 時，當天處理，並且不要匯入映像或發行。 |
 | **視情況** | [Sustained public entry…](operations/alarms.zh-TW.md#sustained-public-entry-admission-rejections) | 請求過快或過多，入口已拒絕其中一部分，被拒絕的人需要自行重試。確認他們是否為真正的訪客。 |
-| **通常無須處理** | [Public entry abuse signal](operations/alarms.zh-TW.md#public-entry-abuse-signal) | 有人以異常的方式搜尋，入口不一定會阻擋。信中的 `rule` 說明異常的類型。 |
+| **通常無須處理** | [Public entry abuse signal](operations/alarms.zh-TW.md#public-entry-abuse-signal) | 有人以異常的方式使用網站，入口已將這位訪客封鎖 10 分鐘。信中的 `rule` 說明異常的類型。 |
 
 Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字：
 
@@ -247,4 +251,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 9e91302cd5fe -->
+<!-- English: e017fd174a16 -->

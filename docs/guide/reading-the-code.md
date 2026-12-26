@@ -48,7 +48,8 @@ An operator can do the same without a change in this repository, with a `flow.ya
 `extensions.yaml`. That file needs only the list that they change, `message` or `summary`. Their class
 imports `Piece` from `depositarai.api.conversation.flow`, and the types from the step before it. Unlike
 `depositarai.extension`, these can change with every version. A site without agents still needs
-`extensions.yaml`, with only `{}` in it.
+`extensions.yaml`, with only `{}` in it. The command `install` turns this file into the
+`extensions.json` that the search API reads.
 
 **A step can't reach every message.** If the queue is full, a first question skips all of them, and
 `PlainSearch` answers it. If `JudgeMessage` refuses a message, or finds that somebody is in distress,
@@ -60,8 +61,8 @@ This command draws the picture from our file:
 PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```
 
-For a `flow.yaml` of your own, put `extensions.json` with `{}` beside it, and set
-`SEARCH_API_EXTENSIONS_FILE` to the path of that JSON file.
+For a `flow.yaml` of your own, there is no `install` that makes the JSON file. So put an
+`extensions.json` with `{}` beside it, and set `SEARCH_API_EXTENSIONS_FILE` to its path.
 
 ```mermaid
 flowchart TD

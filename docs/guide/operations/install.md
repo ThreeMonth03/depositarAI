@@ -28,7 +28,7 @@ Some things don't work yet, so this site is for trying and not for visitors:
 
 | Part | Amount |
 | --- | --- |
-| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
+| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. This is enough only if the language models run on another machine. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
 | Disk | 60 GB free on the disk of the site folder at the first `install`, which refuses less. The programs take about 15 GB of it. If the images of Kubernetes are on another disk, that one must be less than 80% full after 12 GB more. |
 | Rights | An ordinary account that may use `sudo` |
 | Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama). |
@@ -310,8 +310,8 @@ asks them eight invented questions and explains what the answers mean.
 The catalog changes, and the site follows it. The first `install` starts two timers for that:
 
 - Every day at 19:30 UTC, the [nightly refresh](nightly-refresh.md) copies the metadata again and
-  prepares a new catalog. At 20:40, the searches move to it, without a break. The time is the same
-  for every site.
+  prepares a new catalog. If this has worked, the searches move to it at 20:40, without a break. The
+  time is the same for every site.
 - Every hour, a check takes the datasets out of the search that are no longer public.
 
 The next morning, `status` in this file must be `refreshed` or `unchanged`:
