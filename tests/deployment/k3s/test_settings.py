@@ -1199,3 +1199,8 @@ def test_aliases_do_not_hide_duplicates_or_recurse(tmp_path):
     given.write_text("page: &p\n  title: *p\n  title: other\n")
     with pytest.raises(ValueError, match=r"site.yaml.*line 3.*title"):
         settings.merged_values("site", ["-f", given])
+
+
+def test_release_does_not_erase_the_refresh_switch():
+    with pytest.raises(ValueError, match="refresh.enabled.*true or false"):
+        settings.main("--check-site", "site", "--set", "refresh.enabled=null")

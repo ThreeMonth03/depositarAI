@@ -195,11 +195,23 @@ def _uses_listener(proxy: Mapping[str, Any]):
     return proxy.get("enabled") or proxy.get("precheck")
 
 
+def _check_refresh(given: Mapping[str, Any]):
+    # Helm removes nulls when it supplies defaults. Check the choice first.
+    refresh = given.get("refresh", {})
+    if refresh is None:
+        raise ReleaseError(
+            "refresh is blank. Set refresh.enabled to true or false."
+        )
+    if isinstance(refresh, dict) and refresh.get("enabled", False) is None:
+        raise ReleaseError("refresh.enabled is blank. Use true or false.")
+
+
 def site_overrides(
     namespace: str, options: Sequence[str | Path], *, install: bool
 ):
     """Check only the operator's settings, before any other values win."""
     given = migrate(merged_values(namespace, options), announce=True)
+    _check_refresh(given)
     schema = strict_json((CHART / "values.schema.json").read_bytes())
     owners = {"release", "command"}
     if install:
@@ -491,6 +503,7 @@ def _release_values(
         installed = migrate(strict_json(stored.read_bytes()))
         stored.write_bytes(canonical_json(installed))
     values = migrate(merged_values(namespace, options), installed)
+    _check_refresh(values)
     if values.get("sourceRevision"):
         values.setdefault("nameOverride", "")
     if installed and "nameOverride" in installed:

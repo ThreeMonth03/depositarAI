@@ -2932,3 +2932,36 @@ def test_a_pasted_key_that_looks_like_a_name_stays_private(machine, file):
     assert status == 1 and not machine.changes
     assert marker not in out + err
     assert "keySecret" in err
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize(
+    ("setting", "field", "choice"),
+    [
+        ("refresh:", "refresh", "true or false"),
+        ("refresh:\n  enabled:", "refresh.enabled", "true or false"),
+        ("refresh: {enabled: null}", "refresh.enabled", "true or false"),
+        ("models:\n  answer: # unfinished", "models.answer", "null"),
+        ("models: {answer: }", "models.answer", "null"),
+    ],
+)
+def test_blank_settings_require_a_choice(
+    machine, file, flags, setting, field, choice
+):
+    values = yaml.safe_load(file.read_text())
+    del values["refresh"], values["models"]
+    file.write_text(yaml.safe_dump(values) + setting + "\n")
+    code, _, err = invoke(file, *flags)
+    assert code == 1 and not machine.changes
+    assert field in err and choice in err
+    assert "the commands set this" not in err
+
+
+@pytest.mark.parametrize("answer", ["null", "~", "NULL"])
+def test_explicit_null_still_disables_the_model(machine, file, answer):
+    values = yaml.safe_load(file.read_text())
+    del values["models"]
+    file.write_text(yaml.safe_dump(values) + f"models: {{answer: {answer}}}")
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "without a language model" in out

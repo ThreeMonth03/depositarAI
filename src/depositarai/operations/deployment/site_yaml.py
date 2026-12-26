@@ -24,6 +24,28 @@ def _name(node: Node) -> str:
     return "key"
 
 
+def _check_answer(file: str, root: Node):
+    import yaml
+
+    if not isinstance(root, yaml.MappingNode):
+        return
+    models = next((v for k, v in root.value if k.value == "models"), None)
+    if not isinstance(models, yaml.MappingNode):
+        return
+    # Only the nodes distinguish a blank from a deliberate YAML null.
+    for key, value in models.value:
+        if (
+            key.value == "answer"
+            and value.tag == "tag:yaml.org,2002:null"
+            and value.start_mark.index == value.end_mark.index
+        ):
+            line = key.start_mark.line + 1
+            raise SiteYamlError(
+                f"{file}: line {line}: models.answer is blank. "
+                "Write null to disable it or remove it for the default."
+            )
+
+
 def _check(file: str, root: Node):
     import yaml
 
@@ -61,6 +83,7 @@ def checked_yaml(path: Path) -> bytes:
         first = next(documents, None)
         if first is not None:
             _check(file, first)
+            _check_answer(file, first)
         second = next(documents, None)
     except OSError:
         raise SiteYamlError(f"{file}: use a readable file.") from None
