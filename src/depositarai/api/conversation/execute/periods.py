@@ -4,6 +4,7 @@ import re
 import unicodedata
 from calendar import monthrange
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from heapq import nlargest
 from typing import Any
@@ -385,15 +386,37 @@ def _series_key(metadata: Mapping[str, Any], period: Interval):
     return metadata["publisher"], prefix, suffix
 
 
-class BrowseAreaUnavailableError(ValueError):
-    """The catalog is readable but browse area membership is unavailable."""
+@dataclass(frozen=True)
+class _BrowseFilters:
+    parsed: Conditions
+    applied: Conditions
+    conditions: Mapping[str, Any]
+    area_ids: frozenset[str] | None
+
+    @property
+    def missing(self):
+        return self.parsed.place != self.applied.place
 
 
-def _browse_area_members(settings: Settings, place: str):
-    try:
-        return area_members(settings, place)
-    except (BundleError, EligibilityError, ProtocolError, OSError, ValueError):
-        raise BrowseAreaUnavailableError from None
+def _browse_filters(settings: Settings, state: SearchState):
+    parsed = Conditions.model_validate(public_conditions(state.model_dump()))
+    applied = parsed
+    area_ids = None
+    if parsed.place:
+        try:
+            area_ids = area_members(settings, parsed.place)
+        except (
+            BundleError,
+            EligibilityError,
+            ProtocolError,
+            OSError,
+            ValueError,
+        ):
+            if state.has_map_area:
+                return None
+            applied = parsed.model_copy(update={"place": None})
+    conditions = executable_conditions(applied.model_dump())
+    return _BrowseFilters(parsed, applied, conditions, area_ids)
 
 
 def browse_search(
@@ -405,25 +428,12 @@ def browse_search(
 ):
     """Select matches first, then unconfirmed rows, newest in each group."""
     bundle = sealed_bundle(settings)
-    conditions = executable_conditions(public_conditions(state.model_dump()))
-    place = conditions.get("place")
-    area_ids = _browse_area_members(settings, place) if place else None
+    filters = _browse_filters(settings, state)
+    if filters is None:
+        return None
+    conditions, area_ids = filters.conditions, filters.area_ids
     excluded = withdrawals(settings).ids
     inspect_target(bundle, conditions, area_ids, excluded)
-    metadata = bundle.condition_metadata
-
-    def candidates():
-        for row in bundle.documents:
-            key = row["dataset_id"]
-            if key in excluded:
-                continue
-            if not conditions:
-                yield True, row
-                continue
-            parts = condition_parts(key, metadata[key], conditions, area_ids)
-            status = combine(parts.values())
-            if status != "outside":
-                yield status == "match", row
 
     def priority(item: tuple[bool, Mapping[str, Any]]):
         matched, row = item
@@ -432,35 +442,51 @@ def browse_search(
 
     newest = nlargest(
         request.top_k,
-        candidates(),
+        _candidates(bundle, filters, excluded),
         key=priority,
     )
-    return selected_search(
+    identifiers = [row["dataset_id"] for _, row in newest]
+    return _selected_search(
         settings,
         bundle,
-        [row["dataset_id"] for _, row in newest],
-        state,
+        identifiers,
         request_id,
         context,
+        filters,
     )
 
 
-def selected_search(
+def _candidates(
+    bundle: CatalogBundle, filters: _BrowseFilters, excluded: frozenset[str]
+):
+    conditions, area_ids = filters.conditions, filters.area_ids
+    metadata = bundle.condition_metadata
+    # Never turn a failed only filter into a list of the entire catalog.
+    if filters.missing and not conditions:
+        return
+    for row in bundle.documents:
+        key = row["dataset_id"]
+        if key in excluded:
+            continue
+        if not conditions:
+            yield True, row
+            continue
+        parts = condition_parts(key, metadata[key], conditions, area_ids)
+        status = combine(parts.values())
+        if status != "outside":
+            yield status == "match", row
+
+
+def _selected_search(
     settings: Settings,
     bundle: CatalogBundle,
     identifiers: Sequence[str],
-    state: SearchState,
     request_id: str,
     context: dict[str, str] | None,
+    filters: _BrowseFilters,
 ):
-    """Render only eligible catalog rows in the given order."""
-    parsed = public_conditions(state.model_dump())
-    conditions = executable_conditions(parsed)
-    area_ids = (
-        area_members(settings, place)
-        if (place := conditions.get("place"))
-        else None
-    )
+    """Use the same membership for selection and card labels."""
+    conditions, area_ids = filters.conditions, filters.area_ids
     metadata = bundle.condition_metadata
     documents = bundle.by_id
     cards = []
@@ -482,7 +508,11 @@ def selected_search(
         )
     if not withdrawals(settings).ids.isdisjoint(identifiers):
         return None
-    parsed_conditions = Conditions.model_validate(parsed)
+    warnings = []
+    if filters.missing:
+        warnings.append("condition_filter_unavailable")
+    if counts["unknown"]:
+        warnings.append("unknown_condition_results_retained")
     return RetrievalResponse.model_validate(
         {
             "request_id": request_id,
@@ -494,13 +524,11 @@ def selected_search(
             "ranking": "catalog-selection",
             "rerank_status": "not_run",
             "candidate_count": len(cards),
-            "warnings": ["unknown_condition_results_retained"]
-            if counts["unknown"]
-            else [],
+            "warnings": warnings,
             "timing_ms": {},
             "context_used": context,
-            "parsed_conditions": parsed_conditions,
-            "applied_conditions": parsed_conditions if conditions else None,
+            "parsed_conditions": filters.parsed,
+            "applied_conditions": filters.applied if conditions else None,
             "filter_scope": "catalog_selection" if conditions else "none",
             "condition_counts": ConditionCounts.model_validate(counts),
             "relevant_count": None,

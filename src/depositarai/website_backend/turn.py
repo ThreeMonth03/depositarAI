@@ -138,7 +138,12 @@ def _commit_results(session: Session, result: TurnResponse, query: str):
         session.has_previous_results = (
             result.status == "ok" and search is not None and bool(search.cards)
         )
-    if result.status == "ok" and search is not None and search.relevant_count:
+    if (
+        result.status == "ok"
+        and search is not None
+        and search.relevant_count
+        and "condition_filter_unavailable" not in search.warnings
+    ):
         asked = _overview_query(result, query)
         session.overview = _overview_request(search, asked, query)
         session.overview_version = session.version

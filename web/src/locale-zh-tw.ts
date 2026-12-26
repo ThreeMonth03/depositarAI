@@ -2,6 +2,7 @@ import choices from "./generated/choices";
 import limits from "./generated/limits";
 import type { HelpFacts } from "./help/facts";
 import { helpPage } from "./help/zh-tw";
+import { areaLabel } from "./map-area";
 import { withNames } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
@@ -151,6 +152,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     語言: "語言",
   },
   omittedOperands: {
+    place: (key: string) => areaLabel(key, texts()) ?? key,
     exclude_format: (value: string) => `排除格式 ${value}`,
     exclude_extension: (value: string) => `排除副檔名 ${value}`,
     excluded_period: (value: string) => `排除${noticePeriod(value)}`,
@@ -167,6 +169,10 @@ const zhTW = (site: string, siteTitle: string) => ({
   },
   locationExcluded: (label: string) => `排除${label}`,
   exclusionUnsupported: "目前無法排除地區，結果可能包含這些地區。",
+  onlyFilterUnavailable: "你唯一的篩選條件暫時無法套用，請再試一次。",
+  filterNotice: (label: string, explanation: string) =>
+    `${label}。${explanation}`,
+  widerResults: "清單可能包含其他地區的資料。",
   filtersOmitted: (label: string) => `未套用：${label}`,
   dismissOmission: (label: string) => `清除未套用提示：${label}`,
   keptConditions: (label: string) => `目前保留：${label}`,

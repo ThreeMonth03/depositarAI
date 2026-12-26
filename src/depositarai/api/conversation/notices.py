@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable, Sequence
 
+from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.catalog import spatial
 from depositarai.catalog.choices import Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
@@ -144,6 +145,22 @@ def omitted_notice(values: Iterable[str], explanation: str | None = None):
         + _OMISSION_EXPLANATIONS.get(explanation or "", ""),
         labels=list(omission_labels(values)),
         **({"explanation": explanation} if explanation else {}),
+    )
+
+
+def unchecked_area(search: RetrievalResponse):
+    """Explain a failed membership lookup without losing the chosen area."""
+    place = search.parsed_conditions.place
+    assert place is not None
+    explanation = (
+        "清單可能包含其他地區的資料。"
+        if search.applied_conditions
+        else "你唯一的篩選條件暫時無法套用，請再試一次。"
+    )
+    return coded(
+        "conditions_omitted",
+        f"未套用：{area_label(place)}。{explanation}",
+        labels=[{"kind": "category", "value": f"place {place}"}],
     )
 
 

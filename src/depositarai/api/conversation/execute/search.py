@@ -2,13 +2,16 @@
 
 import asyncio
 import logging
-from dataclasses import replace
 from typing import ClassVar
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation import notices as condition_notices
 from depositarai.api.conversation.agents.catalog_search import SEARCH_MODELS
-from depositarai.api.conversation.commit import PlannedSearch, record_commit
+from depositarai.api.conversation.commit import (
+    PlannedSearch,
+    pack_notices,
+    record_commit,
+)
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.flow import Piece
 from depositarai.api.conversation.translation import (
@@ -28,9 +31,8 @@ from depositarai.api.conversation.wire.condition_edits import (
     SetCondition,
 )
 from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
-from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.candidates import SearchHints
 from depositarai.api.retrieval.conditions import public_conditions
 from depositarai.api.retrieval.schemas import (
@@ -45,7 +47,7 @@ from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.conditions.clock import normalize_context
 
-from .periods import BrowseAreaUnavailableError, browse_search
+from .periods import browse_search
 from .ranking_text import subject_text, with_preferred_area
 from .resources import link_resources
 
@@ -75,7 +77,10 @@ class Search(Piece):
                 value.plan.action,
                 turn.request.state,
                 reply.state,
-                value.omitted,
+                [*value.omitted, "place"]
+                if reply.search
+                and "condition_filter_unavailable" in reply.search.warnings
+                else value.omitted,
             )
         return "reply", reply
 
@@ -83,34 +88,8 @@ class Search(Piece):
 async def _search(turn: TurnContext, planned: PlannedSearch) -> TurnResponse:
     """List the newest matches without a subject, or rank by the subject."""
     if planned.state.browse:
-        try:
-            return await _browse(turn, planned)
-        except BrowseAreaUnavailableError:
-            state = planned.state
-            if state.has_map_area or not isinstance(turn.request, TurnRequest):
-                return turn.response("unavailable", UNAVAILABLE)
-        planned = _without_area(turn, planned)
-        turn.plan = planned.plan
-        if planned.state.browse:
-            return await _browse(turn, planned)
+        return await _browse(turn, planned)
     return await _rank(turn, planned)
-
-
-def _without_area(turn: TurnContext, planned: PlannedSearch):
-    """Drop an area that cannot be checked, and say so."""
-    state = planned.state.with_place(None)
-    if state == SearchState(browse=True):
-        # The name of the area is then the only subject.
-        state = SearchState(topic=turn.request.query)
-    return replace(
-        planned,
-        plan=executed_plan(planned.previous, state, planned.plan.action),
-        notices=[
-            condition_notices.omitted_notice(["地區"]),
-            *planned.notices,
-        ],
-        omitted=[*planned.omitted, "place"],
-    )
 
 
 async def _browse(turn: TurnContext, planned: PlannedSearch):
@@ -203,12 +182,15 @@ async def _found(
         card.dataset_id for card in search.cards
     ):
         return _refusal(turn, RetrievalFailure.ELIGIBILITY)
+    notices = list(planned.notices)
+    if "condition_filter_unavailable" in search.warnings:
+        notices.insert(0, condition_notices.unchecked_area(search))
     return turn.response(
         "ok",
         f"找到 {len(search.cards)} 筆資料集。",
         state=planned.state,
         search=search,
-        notices=list(planned.notices),
+        notices=pack_notices(notices),
         retrieval_text=text,
         ranking_query=ranking_query,
     )

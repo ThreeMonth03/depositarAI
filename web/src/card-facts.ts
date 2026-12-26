@@ -1,4 +1,5 @@
 import type { Card } from "./api/endpoints";
+import { getMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import { languageLabel, valueLabel } from "./result-conditions";
@@ -31,7 +32,9 @@ export function noteText(
 }
 
 export function countyNames(counties: Card["coverage_counties"]) {
-  return counties?.flatMap((code) => areaLabel(`county:${code}`) ?? []);
+  return counties?.flatMap(
+    (code) => areaLabel(`county:${code}`, getMessages()) ?? [],
+  );
 }
 
 export function datasetLanguage(card: Card, m: Messages) {

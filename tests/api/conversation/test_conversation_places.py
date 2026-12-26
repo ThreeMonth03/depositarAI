@@ -1,16 +1,25 @@
 """Ground place conditions and report unsupported location wording."""
 
+import asyncio
 import json
 import unicodedata
+import unittest
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.places import matching as area_planning
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.notice_codes import notice_details
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.facets import FacetLabels
+from depositarai.api.shared.config import Settings
 from depositarai.catalog.query import normalize_query
 from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import (
@@ -20,6 +29,8 @@ from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     REFUSAL_CALLS,
+    ConversationFixture,
+    browse_bundle,
     searched_as_text,
 )
 from tests.support.dataset_fixtures import formats as format_state
@@ -311,7 +322,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         with (
             patch.object(FacetLabels, "supports_place", True),
             patch(
-                "depositarai.api.conversation.execute.periods.area_members",
+                _AREA_MEMBERS,
                 return_value={IDS[0], IDS[2], IDS[4]},
             ),
         ):
@@ -324,22 +335,6 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 (card["dataset_id"], card["condition_parts"])
                 for card in value["search"]["cards"]
             ],
-        )
-
-    def test_an_area_that_cannot_be_checked_is_named_by_its_field(self):
-        self.backend.plan = {"kind": "new_search", "topic": "資料"}
-        with (
-            patch.object(FacetLabels, "supports_place", True),
-            patch(
-                "depositarai.api.conversation.execute.periods.area_members",
-                side_effect=ValueError,
-            ),
-        ):
-            value = self.send(query="只限台灣北部的資料").json()
-        # The page writes the name of the field in its own language.
-        self.assertEqual(
-            [{"kind": "category", "value": "place"}],
-            value["notice_details"]["notices"][0]["params"]["labels"],
         )
 
     def test_a_year_and_a_region_reach_retrieval(self):
@@ -607,3 +602,167 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     operations, [c[0] for c in self.backend.calls]
                 )
                 self.assertIn(query, self.backend.calls[0][1]["query"])
+
+
+_AREA_MEMBERS = "depositarai.api.conversation.execute.periods.area_members"
+
+
+class FilterFailureTests(unittest.TestCase):
+    def setUp(self):
+        self.backend = ConversationFixture()
+        settings = Settings(
+            "a" * 40, "b" * 64, Path("catalog"), Path("key"), True, 20
+        )
+        self.engine = ConversationEngine(settings, self.backend)
+        self.enterContext(
+            patch(
+                "depositarai.api.conversation.execute.periods.sealed_bundle",
+                return_value=browse_bundle(),
+            )
+        )
+
+    def send(self, **fields: Any):
+        request = (
+            ConditionEditRequest.model_validate(fields)
+            if "edit" in fields
+            else TurnRequest.model_validate(fields)
+        )
+        reply = asyncio.run(self.engine.turn(request, "test"))
+        return {**reply.model_dump(), "notice_details": notice_details(reply)}
+
+    def test_failed_area_only_browse_keeps_the_place_and_retries(self):
+        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        with (
+            patch.object(FacetLabels, "supports_place", True),
+            patch(
+                _AREA_MEMBERS,
+                side_effect=[ValueError, {IDS[2]}],
+            ) as members,
+        ):
+            value = self.send(query="只限台灣北部的資料")
+            self.assertIn("北部", value["notices"][0])
+            self.assertEqual("region:北部", value["state"]["place"])
+            self.assertTrue(value["state"]["browse"])
+            self.assertEqual("", value["state"]["topic"])
+            search = value["search"]
+            self.assertEqual([], search["cards"])
+            self.assertIsNone(search["applied_conditions"])
+            self.assertEqual(
+                "region:北部", search["parsed_conditions"]["place"]
+            )
+            self.assertIn("condition_filter_unavailable", search["warnings"])
+            self.assertNotIn("retrieve", [op for op, *_ in self.backend.calls])
+            self.backend.plan = {"kind": "refine"}
+            later = self.send(query="只要 CSV", state=value["state"])
+        self.assertEqual(2, members.call_count)
+        self.assertEqual("region:北部", later["state"]["place"])
+        self.assertEqual(
+            "region:北部", later["search"]["applied_conditions"]["place"]
+        )
+        self.assertEqual(
+            {"formats": "match", "place": "match"},
+            later["search"]["cards"][0]["condition_parts"],
+        )
+
+    def test_a_missing_facet_read_cannot_erase_an_explicit_county(self):
+        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        with (
+            patch.object(FacetLabels, "supports_place", False),
+            patch(
+                _AREA_MEMBERS,
+                side_effect=OSError,
+            ),
+        ):
+            value = self.send(query="只限宜蘭縣的資料")
+        self.assertEqual("county:10002", value["state"]["place"])
+        self.assertEqual([], value["search"]["cards"])
+        self.assertIn("宜蘭縣", value["notices"][0])
+
+    def test_map_lookup_failure_never_widens_the_selection(self):
+        for area in (
+            "bbox:121.0000000,24.0000000,122.0000000,25.0000000",
+            "county:10002",
+        ):
+            with (
+                self.subTest(area=area),
+                patch(
+                    _AREA_MEMBERS,
+                    side_effect=OSError,
+                ),
+            ):
+                state = {"browse": True, "place": area, "place_source": "map"}
+                value = self.send(state=state, edit={"op": "repeat"})
+                self.assertEqual("unavailable", value["status"])
+                self.assertIsNone(value["search"])
+                self.assertEqual(area, value["state"]["place"])
+
+    def test_failed_county_browse_still_filters_by_format(self):
+        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        with (
+            patch.object(FacetLabels, "supports_place", True),
+            patch(
+                _AREA_MEMBERS,
+                side_effect=OSError,
+            ),
+        ):
+            value = self.send(query="只限宜蘭縣的 CSV 資料")
+        self.assertEqual("ok", value["status"], value)
+        self.assertIn("宜蘭縣", value["notices"][0])
+        self.assertEqual(
+            [{"kind": "category", "value": "place county:10002"}],
+            value["notice_details"]["notices"][0]["params"]["labels"],
+        )
+        self.assertEqual("county:10002", value["state"]["place"])
+        search = value["search"]
+        self.assertEqual("county:10002", search["parsed_conditions"]["place"])
+        self.assertIsNone(search["applied_conditions"]["place"])
+        self.assertEqual(
+            ["CSV"], search["applied_conditions"]["formats"]["include"]
+        )
+        self.assertEqual([IDS[2]], [c["dataset_id"] for c in search["cards"]])
+        self.assertEqual(
+            {"formats": "match"}, search["cards"][0]["condition_parts"]
+        )
+
+    def test_failed_area_on_repeat_keeps_the_same_browse(self):
+        state = {"browse": True, "place": "county:10002"}
+        with patch(
+            _AREA_MEMBERS,
+            side_effect=OSError,
+        ):
+            value = self.send(state=state, edit={"op": "repeat"})
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("county:10002", value["state"]["place"])
+        self.assertEqual([], value["search"]["cards"])
+        self.assertIn("宜蘭縣", value["notices"][0])
+
+    def test_ranked_filter_verification_failure_keeps_previous_search(self):
+        self.backend.plan = {"kind": "refine"}
+        self.backend.fail = "condition_states"
+        for field, value in (
+            ("time", {"start": "2020", "end": "2020"}),
+            ("formats", format_state(["CSV"])),
+            ("extensions", format_state(["csv"])),
+            ("place", "county:10002"),
+            ("place", "region:北部"),
+            ("place", "bbox:121.0000000,24.0000000,122.0000000,25.0000000"),
+            ("place", "radius:121.5000000,25.0500000,5.000000"),
+            ("language", format_state(["eng"])),
+            ("licence", format_state(["open"])),
+            ("file_access", format_state(["available"])),
+            ("publisher", format_state(["Bay Lab"])),
+            ("data_type", format_state(["文件"])),
+        ):
+            with self.subTest(field=field, value=value):
+                self.backend.calls.clear()
+                state = {"topic": "雨量", field: value}
+                result = self.send(query="只要 PDF", state=state)
+                self.assertEqual("unavailable", result["status"], result)
+                self.assertIsNone(result["search"])
+                self.assertEqual(value, result["state"][field])
+                checks = [
+                    p
+                    for op, p, _ in self.backend.calls
+                    if op == "condition_states"
+                ]
+                self.assertIn(field, checks[0]["conditions"])

@@ -15,11 +15,7 @@ import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
 import { cardAnchor, ResultCard } from "./result-cards";
 import type { AppliedConditions } from "./result-conditions";
-import {
-  conditionChips,
-  gaps,
-  markInferredLanguages,
-} from "./result-conditions";
+import { gaps, resultChips } from "./result-conditions";
 import { ConditionChanges, ResultNotices } from "./result-notices";
 import { OverviewPanel } from "./result-overview";
 import type { ResultExportSnapshot } from "./search/export";
@@ -416,16 +412,24 @@ function ResultHeader({
 }
 
 function FilterSummary({
+  appliedCount,
   chips,
   topic,
 }: {
+  appliedCount: number;
   chips: ConditionChip[];
   topic: string | null;
 }) {
   const m = useMessages();
   if (chips.length === 0) return null;
   return (
-    <div className="conditions" role="group" aria-label={m.appliedFilters}>
+    <div
+      className="conditions"
+      role="group"
+      aria-label={
+        chips.length === appliedCount ? m.appliedFilters : m.adjustFilters
+      }
+    >
       {topic && (
         <span className="condition-chip search-topic">
           <span className="sr-only">{m.topicLabel}</span>
@@ -452,40 +456,19 @@ function FilterSummary({
 
 type Search = NonNullable<TurnResult["search"]>;
 
-function visibleChips(search: Search, conditionEditor?: ConditionEditor) {
-  const { cards, applied_conditions: applied } = search;
-  const appliedChips = applied ? conditionChips(applied) : [];
-  const committed = conditionEditor
-    ? conditionChips(conditionEditor.state).filter(
-        ({ group }) => conditionEditor.tools.ids[group],
-      )
-    : [];
-  // A session edit ID belongs to the committed value, which may differ from
-  // the condition applied to the results still on screen.
-  const chips = markInferredLanguages(
-    (applied ? appliedChips : committed).map((chip) => ({
-      ...chip,
-      id: committed.some(
-        ({ group, value }) => group === chip.group && value === chip.value,
-      )
-        ? conditionEditor?.tools.ids[chip.group]
-        : undefined,
-    })),
-    cards,
-    applied?.language,
-  );
-  return { chips, appliedCount: appliedChips.length };
-}
-
 function resultFilters(
-  search: Search,
+  result: TurnResult,
   sections: ResultSections,
   conditionEditor?: ConditionEditor,
 ) {
-  const { cards, applied_conditions: applied } = search;
+  const { cards, applied_conditions: applied } = result.search!;
   const hasConfirmed = cards.some((item) => item.condition_status === "match");
   const zeroConfirmed = sections.conditioned && !hasConfirmed;
-  const { chips, appliedCount } = visibleChips(search, conditionEditor);
+  const { chips, appliedCount } = resultChips(
+    result,
+    conditionEditor?.tools.ids,
+    conditionEditor?.state,
+  );
   const areaPreference = isAreaPreference(
     applied?.place ?? conditionEditor?.state.place,
   );
@@ -523,7 +506,13 @@ function ResultFilters({
   const applied = search.applied_conditions;
   return (
     <>
-      {!conditionEditor && <FilterSummary chips={chips} topic={topic} />}
+      {!conditionEditor && (
+        <FilterSummary
+          appliedCount={appliedCount}
+          chips={chips}
+          topic={topic}
+        />
+      )}
       {conditionEditor && (
         <ConditionToolbar
           {...conditionEditor}
@@ -597,7 +586,7 @@ export function Results({
     "vector_recall_unavailable",
   );
   const zeroStrong = primary.length === 0;
-  const filters = resultFilters(result.search, sections, conditionEditor);
+  const filters = resultFilters(result, sections, conditionEditor);
   const topic = result.status === "ok" ? result.state.topic : null;
   const relax = filters.canRelax && (
     <RelaxConditions

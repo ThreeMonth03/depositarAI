@@ -515,8 +515,16 @@ export function ConditionToolbar({
     >
       <div
         className="conditions"
-        role={appliedCount > 0 ? "group" : undefined}
-        aria-label={appliedCount > 0 ? m.appliedFilters : undefined}
+        role={
+          appliedCount === chips.length && appliedCount > 0
+            ? "group"
+            : undefined
+        }
+        aria-label={
+          appliedCount === chips.length && appliedCount > 0
+            ? m.appliedFilters
+            : undefined
+        }
       >
         {topic && (
           <span className="condition-chip search-topic">

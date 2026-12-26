@@ -119,6 +119,25 @@ function csvRows(content: string): string[][] {
   return rows;
 }
 
+test("CSV and JSON keep a failed county out of applied filters", () => {
+  const input = reply();
+  const search = input.result.search!;
+  input.result.state.place = "county:10002";
+  search.parsed_conditions!.place = "county:10002";
+  search.warnings.push("condition_filter_unavailable");
+  const saved = snapshot(input);
+  const json = JSON.parse(serializeResultExport(saved, "json").content);
+  const rows = csvRows(serializeResultExport(saved, "csv").content);
+  for (const metadata of [json.metadata, JSON.parse(rows[1][1])]) {
+    expect(metadata.state.place).toBe(metadata.parsed_conditions.place);
+    expect(metadata.state.place).toBe("county:10002");
+    expect(metadata.applied_conditions.place).toBeNull();
+    expect(metadata.warnings).toContain("condition_filter_unavailable");
+  }
+  expect(json.items[0].condition_parts).not.toHaveProperty("place");
+  expect(JSON.parse(rows[2][12])).toEqual(json.items[0].condition_parts);
+});
+
 test("export omits the area preference from filter metadata", () => {
   const input = reply();
   const preference = `prefer:${10002}`;

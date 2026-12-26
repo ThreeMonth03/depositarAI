@@ -246,11 +246,11 @@ export default function MapSearch({
             >
               <option value="">{m.chooseOption}</option>
               {township.length === 8 && (
-                <option value={township}>{areaLabel(current)}</option>
+                <option value={township}>{areaLabel(current, m)}</option>
               )}
               {counties.map(([code]) => (
                 <option key={code} value={code}>
-                  {areaLabel(`county:${code}`)}
+                  {areaLabel(`county:${code}`, m)}
                 </option>
               ))}
             </select>
@@ -280,7 +280,7 @@ export default function MapSearch({
         <span className="sr-only">{loadMessage}</span>
         {(area || mode === "draw") && (
           <div className="map-feedback">
-            {area && m.mapSelected(areaLabel(area) ?? "")}
+            {area && m.mapSelected(areaLabel(area, m) ?? "")}
             {area?.startsWith("bbox:") && (
               <span className="sr-only">
                 {area

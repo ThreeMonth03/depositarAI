@@ -4,6 +4,7 @@ import limits from "./generated/limits";
 import { helpPage } from "./help/en";
 import type { HelpFacts } from "./help/facts";
 import type { Messages } from "./locale-zh-tw";
+import { areaLabel } from "./map-area";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
 
@@ -153,6 +154,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     語言: "language",
   },
   omittedOperands: {
+    place: (key: string) => areaLabel(key, texts()) ?? key,
     exclude_format: (value: string) => `exclude file format ${value}`,
     exclude_extension: (value: string) => `exclude file extension ${value}`,
     excluded_period: (value: string) => `exclude ${noticePeriod(value)}`,
@@ -171,6 +173,11 @@ const en = (site: string, siteTitle: string): Messages => ({
   locationExcluded: (label: string) => `exclude ${label}`,
   exclusionUnsupported:
     "Areas can’t be excluded yet. Results may include them.",
+  onlyFilterUnavailable:
+    "We couldn’t apply your only filter. Please try again.",
+  filterNotice: (label: string, explanation: string) =>
+    `${label}. ${explanation}`,
+  widerResults: "The list may include other places.",
   filtersOmitted: (label: string) => `Not applied: ${label}`,
   dismissOmission: (label: string) => `Dismiss notice: ${label}`,
   keptConditions: (label: string) => `Still applied: ${label}`,

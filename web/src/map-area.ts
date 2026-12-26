@@ -1,6 +1,5 @@
 import limits from "./generated/limits";
 import areaData from "./generated/map-areas.json" with { type: "json" };
-import { getMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { regionLabel } from "./search/notices";
 
@@ -40,9 +39,11 @@ function adminLabel(code: string, messages: Messages): string {
   return areas[code].name;
 }
 
-export function areaLabel(area?: string): string | undefined {
+export function areaLabel(
+  area: string | undefined,
+  messages: Messages,
+): string | undefined {
   const [kind, code] = area?.split(":") ?? [];
-  const messages = getMessages();
   if (kind === "bbox") return messages.mapBox;
   if (kind === "radius") {
     const [longitude, latitude, distance] = code.split(",").map(Number);

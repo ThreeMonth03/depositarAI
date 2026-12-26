@@ -118,6 +118,9 @@ class ReadMessage(Piece):
             mention.field == "place"
             and not turn.retrieval.facets.supports_place
         ):
+            # A missing facet label cannot rule out an explicit restriction.
+            if mention.cue == "only" and mention.values:
+                return mention
             return _without_area(mention)
         if mention.field in turn.retrieval.facets.empty_choices:
             return replace(mention, field="other", values=())

@@ -30,6 +30,18 @@ function omittedConditionNames(result: TurnResult): string[] {
   return [...names];
 }
 
+function omissionCaption(result: TurnResult, omitted: string[]) {
+  const m = getMessages();
+  const caption = m.filtersOmitted(omitted.join(m.listSeparator));
+  const search = result.search;
+  if (!search?.warnings.includes("condition_filter_unavailable"))
+    return caption;
+  return m.filterNotice(
+    caption,
+    search.applied_conditions ? m.widerResults : m.onlyFilterUnavailable,
+  );
+}
+
 function conditionCaption(
   result: TurnResult,
   unconfirmed: boolean,
@@ -38,8 +50,7 @@ function conditionCaption(
   const { search } = result;
   const applied = search?.applied_conditions;
   const omitted = omittedConditionNames(result);
-  if (omitted.length > 0)
-    return m.filtersOmitted(omitted.join(m.listSeparator));
+  if (omitted.length > 0) return omissionCaption(result, omitted);
   if (applied === undefined) return m.conditionsUnknown;
   if (!unconfirmed) return null;
   return search?.condition_counts?.match === 0

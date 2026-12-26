@@ -567,6 +567,7 @@ export function inDistress(result?: TurnResult): boolean {
 }
 
 export function overviewSources(search: TurnResult["search"]): number {
+  if (search?.warnings.includes("condition_filter_unavailable")) return 0;
   return search?.relevant_count ?? 0;
 }
 
