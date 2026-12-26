@@ -282,7 +282,8 @@ async def _turn(
                 )
                 count_snapshot = None
                 if (
-                    before is not None
+                    snapshot is not None
+                    and before is not None
                     and response.data.get("result", {}).get("catalog_count")
                     and before == await snapshot()
                 ):
