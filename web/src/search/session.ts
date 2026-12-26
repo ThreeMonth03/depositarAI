@@ -95,7 +95,9 @@ function restoredNotice(
   lookup: boolean,
   hasReply: boolean,
   refreshing: boolean,
+  cancelled: boolean,
 ): Notice {
+  if (cancelled) return { tone: "info", message: (m) => m.stoppedUnsent };
   if (lookup)
     return {
       message: (m) => (hasReply ? m.replyRecovered : m.replyLost),
@@ -137,7 +139,7 @@ async function deleteSession(current: Session, signal: AbortSignal) {
 export function useSearchSession(
   showHelp: boolean,
   readBox: () => string | undefined,
-  sendWhenReady: boolean,
+  sendWhenReady: string | undefined,
 ) {
   const boxText = () => readBox() ?? "";
   const history = useConversation();
@@ -178,6 +180,10 @@ export function useSearchSession(
     agent,
     hasConversation: messages.length > 0,
     onReady: () => {
+      // A controlled textarea can revert a live change on the next render.
+      const live = readBox();
+      if (sendWhenReady && live !== sendWhenReady)
+        setDraft({ text: live ?? "", clear: sendWhenReady });
       if (reload) void resume(reload);
     },
     endSearch(error, returning) {
@@ -197,7 +203,7 @@ export function useSearchSession(
   });
   const notice =
     reload && access.status === "unavailable"
-      ? reloadFailed(sendWhenReady)
+      ? reloadFailed(!!sendWhenReady)
       : feedback;
   const requiredReset = notice?.reset;
   const mustReset = !!requiredReset;
@@ -232,19 +238,21 @@ export function useSearchSession(
     setNotice(null);
   }
 
-  function endReload() {
+  function endReload(cancelled = false) {
     work.cancel();
     clearSession();
     keepText();
-    setError((m) =>
-      reload?.lookup ? m.replyLost : m.earlierSearchUnavailable,
-    );
+    if (cancelled) setNotice({ tone: "info", message: (m) => m.stoppedUnsent });
+    else
+      setError((m) =>
+        reload?.lookup ? m.replyLost : m.earlierSearchUnavailable,
+      );
   }
 
-  async function resume(handle: NonNullable<typeof reload>) {
+  async function resume(handle: NonNullable<typeof reload>, cancelled = false) {
     if (isBusy()) return;
     if (handle.expiresAt <= Date.now()) {
-      endReload();
+      endReload(cancelled);
       return;
     }
     const operation = {
@@ -257,13 +265,18 @@ export function useSearchSession(
       const saved = await resumeSearch(handle, operation.controller.signal);
       if (!work.owns(operation)) return;
       if (!saved || saved.expiresAt <= Date.now()) {
-        endReload();
+        endReload(cancelled);
         return;
       }
       history.restore(saved);
       setReload(undefined);
-      setNotice(restoredNotice(!!handle.lookup, !!saved.reply, !!opened));
-      checkTurnLimit(saved.session);
+      const outcome = restoredNotice(
+        !!handle.lookup,
+        !!saved.reply,
+        !!opened,
+        cancelled,
+      );
+      setNotice(turnLimit(saved.session, outcome));
     } catch (err) {
       if (!work.owns(operation)) return;
       resumeFailed(err, handle.expiresAt);
@@ -340,10 +353,37 @@ export function useSearchSession(
       recording.blockAfterReset();
   }
 
-  function checkTurnLimit(current: Session) {
-    if (current.version >= current.max_turns) {
-      setNotice({ message: (m) => m.turnLimit, tone: "error", reset: {} });
+  function turnLimit(
+    current: Session,
+    outcome: Notice | null = null,
+  ): Notice | null {
+    if (current.version < current.max_turns) return outcome;
+    return {
+      message: (m) =>
+        outcome
+          ? `${localize(outcome.message, m)} ${m.turnLimit}`
+          : m.turnLimit,
+      tone: "error",
+      reset: {},
+    };
+  }
+
+  function stopRecovery() {
+    if (!reload) return;
+    // Give up the answer, but keep the handle for the earlier searches.
+    if (!reload.lookup) {
+      setNotice({
+        tone: "info",
+        message: (m) => m.stoppedUnsent,
+        reset: {},
+        resume: true,
+      });
+      return;
     }
+    const handle = { token: reload.token, expiresAt: reload.expiresAt };
+    storage.clear(handle);
+    setReload(handle);
+    void resume(handle, true);
   }
 
   function stopWaiting() {
@@ -353,12 +393,7 @@ export function useSearchSession(
     work.cancel();
     if (!active) return;
     if (pending.kind === "resume") {
-      clearSession();
-      keepText();
-      setNotice({
-        tone: "info",
-        message: (m) => (reload?.lookup ? m.replyLost : m.stoppedUnsent),
-      });
+      stopRecovery();
       return;
     }
     const { attempt } = pending;
@@ -656,7 +691,7 @@ export function useSearchSession(
         decodeReply(sent.reply, current),
         sent.summaryOnRequest,
       );
-    checkTurnLimit(current);
+    if (current.version >= current.max_turns) setNotice(turnLimit(current));
   }
 
   /** Return false to keep the editor open for verification or correction. */
@@ -799,7 +834,12 @@ export function useSearchSession(
     drafting: draftMode(),
     alternate,
     swap,
-    editQuestion: (text: string) => swap({ text, agent, isDraft: false }),
+    editQuestion: (text: string) =>
+      swap(
+        alternate && !alternate.isDraft
+          ? alternate
+          : { text, agent, isDraft: false },
+      ),
     stopWaiting,
     waiting: runningRequest?.waiting ?? null,
     isResetting,

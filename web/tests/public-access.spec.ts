@@ -10,6 +10,53 @@ import {
   submitRivers,
 } from "./access-fixture";
 import { searchEnded } from "./ask";
+import { advance, fixture, reply } from "./english-fixture";
+
+for (const change of ["none", "link", "live field", "composition"]) {
+  test(`held Enter during access checking with ${change}`, async ({ page }) => {
+    const gate = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    await fixture(page, (route) => {
+      sent.push(route.request().postDataJSON().query);
+      return reply(route);
+    });
+    await page.route("**/api/access", async (route) => {
+      await gate.promise;
+      await route.fallback();
+    });
+    await page.goto("/?lang=en");
+    const box = advance(page);
+    await expect(page.locator(".access-status")).toBeVisible();
+    await box.fill("Rivers");
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(box).toHaveValue("Rivers");
+    if (change === "link") {
+      await page.evaluate(() => {
+        location.hash = "q=Lakes";
+      });
+      await expect(box).toHaveValue("Lakes");
+    }
+    if (change === "live field")
+      await box.evaluate((field: HTMLTextAreaElement) => {
+        field.value = "Lakes";
+      });
+    if (change === "composition") await box.dispatchEvent("compositionstart");
+    gate.resolve();
+    await searchEnded(page);
+    if (change === "none") {
+      await expect(page.locator(".message.user")).toHaveCount(1);
+      await searchEnded(page);
+      expect(sent).toEqual(["Rivers"]);
+    } else {
+      await expect(box).toHaveValue(
+        change === "composition" ? "Rivers" : "Lakes",
+      );
+      expect(sent).toEqual([]);
+    }
+  });
+}
 
 test("typing during the access check waits for an explicit submission", async ({
   page,

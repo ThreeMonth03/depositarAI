@@ -50,8 +50,8 @@ type Composer = {
 };
 
 type Queue = {
-  sendWhenReady: boolean;
-  setSendWhenReady: (pending: boolean) => void;
+  sendWhenReady: string | undefined;
+  setSendWhenReady: (pending: string | undefined) => void;
 };
 
 function SearchComposer({
@@ -61,7 +61,6 @@ function SearchComposer({
   disabled,
   drafting,
   placeholder,
-  reserveHint,
   onSubmit,
 }: {
   control: RefObject<Composer | null>;
@@ -70,7 +69,6 @@ function SearchComposer({
   disabled: boolean;
   drafting: Search["drafting"];
   placeholder: string;
-  reserveHint?: string;
   onSubmit: (text: string) => void;
 }) {
   const m = useMessages();
@@ -84,7 +82,7 @@ function SearchComposer({
   useImperativeHandle(control, () => ({
     focus: () => input.current?.focus(),
     setText(value) {
-      setSendWhenReady(false);
+      setSendWhenReady(undefined);
       setText(value);
     },
     getText: () => (text === undefined ? undefined : input.current?.value),
@@ -96,11 +94,19 @@ function SearchComposer({
   // Enter during the access check sends the question once the check is over.
   function sendOrQueue(field: HTMLTextAreaElement) {
     if (drafting !== "access") field.form?.requestSubmit();
-    else if (questionStatus(field.value) === "ready") setSendWhenReady(true);
+    else if (questionStatus(field.value) === "ready")
+      setSendWhenReady(field.value);
   }
   useEffect(() => {
-    if (sendWhenReady && canSubmit) input.current?.form?.requestSubmit();
-  }, [sendWhenReady, canSubmit]);
+    const field = input.current;
+    if (!sendWhenReady || !field || disabled) return;
+    if (field.value !== sendWhenReady) {
+      setSendWhenReady(undefined);
+      setText(field.value);
+      return;
+    }
+    field.form?.requestSubmit();
+  }, [sendWhenReady, disabled, setSendWhenReady]);
   return (
     <>
       {tooLong && (
@@ -114,7 +120,6 @@ function SearchComposer({
       )}
       <form
         className="composer"
-        data-hint={reserveHint}
         role="search"
         aria-label={m.composerRegion}
         onMouseDown={(event) => {
@@ -130,12 +135,17 @@ function SearchComposer({
           // Let the answer take focus unless the visitor returns to type.
           field.blur();
           const visible = field.value;
-          if (questionStatus(visible) !== "ready") {
+          if (
+            questionStatus(visible) !== "ready" ||
+            (sendWhenReady && visible !== sendWhenReady)
+          ) {
+            setSendWhenReady(undefined);
             setText(visible);
+            field.focus();
             return;
           }
           setText("");
-          setSendWhenReady(false);
+          setSendWhenReady(undefined);
           onSubmit(visible);
         }}
       >
@@ -147,13 +157,13 @@ function SearchComposer({
           value={value}
           onCompositionStart={() => {
             composing.current = true;
-            setSendWhenReady(false);
+            setSendWhenReady(undefined);
           }}
           onCompositionEnd={endComposition}
           onBlur={endComposition}
           onChange={(event) => {
             setText(event.currentTarget.value);
-            setSendWhenReady(false);
+            setSendWhenReady(undefined);
           }}
           onKeyDown={(event) => {
             // Safari can omit compositionend after a dead key. The first
@@ -163,7 +173,7 @@ function SearchComposer({
             if (!isEnter(event) || event.shiftKey) return;
             if (event.ctrlKey || event.altKey || event.metaKey) return;
             event.preventDefault();
-            if (wasComposing) return;
+            if (event.repeat || wasComposing) return;
             sendOrQueue(event.currentTarget);
           }}
           aria-label={label ?? m.composerInput}
@@ -283,7 +293,6 @@ function searchWords(
     placeholder: turns.latest
       ? followUpPlaceholder(turns, m)
       : m.searchPlaceholder,
-    reserveHint: turns.latest && !literal ? m.firstColumnsQuestion : undefined,
     subtitle: literal ? m.literal.label : m.homeSubtitle,
     label: literal ? m.literal.label : undefined,
     examples: examplesFor(m, literal),
@@ -355,7 +364,6 @@ function SearchBox({
           label={label}
           disabled={disabled}
           drafting={drafting}
-          reserveHint={asked ? undefined : words.reserveHint}
           placeholder={prompt()}
           onSubmit={(text) => void submit(text)}
         />
@@ -486,7 +494,7 @@ function SearchApp() {
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
   const composer = useRef<Composer>(null);
-  const [sendWhenReady, setSendWhenReady] = useState(false);
+  const [sendWhenReady, setSendWhenReady] = useState<string>();
   const {
     messages,
     versions,
@@ -575,7 +583,7 @@ function SearchApp() {
     return (
       <SearchAccess
         status={access.status}
-        sendWhenReady={sendWhenReady}
+        sendWhenReady={!!sendWhenReady}
         maintenance={localize(access.maintenance, m)}
         phase={verification?.phase}
         interrupted={verification?.interrupted ?? false}

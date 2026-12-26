@@ -393,6 +393,9 @@ for (const navigation of ["reload", "discard", "back", "hidden reply"]) {
     const result = results();
     const posts: string[] = [];
     await fixture(page, async (route) => {
+      expect(route.request().headers().accept).toBe(
+        "application/json; depositar-fields=1",
+      );
       const header = route.request().headers()["x-search-turn"];
       posts.push(header);
       posted.resolve(header.replace(/^v2:/, ""));
@@ -458,6 +461,9 @@ for (const navigation of ["reload", "discard", "back", "hidden reply"]) {
             );
         });
       expect((await lookup).method()).toBe("GET");
+      expect((await lookup).headers().accept).toBe(
+        "application/json; depositar-fields=1",
+      );
       await expect(page.locator(".result-card").first()).toContainText(
         "河川水質監測紀錄",
       );
@@ -629,8 +635,11 @@ test("stopping a reload before a session opens keeps the draft", async ({
   await box.fill("Birds");
   await page.getByRole("button", { name: "Stop waiting" }).click();
   await expect(box).toHaveValue("Birds");
-  await expect(box).toBeFocused();
+  await expect(retry(page)).toBeVisible();
   hold.resolve();
+  await retry(page).click();
+  await expect(action(page, 1)).toBeVisible();
+  await expect(box).toHaveValue("Birds");
 });
 
 test("an expired search keeps the draft typed during access", async ({
@@ -710,6 +719,76 @@ for (const outcome of endings) {
     await page.reload();
     await searchEnded(page);
     expect(reads).toBe(1);
+  });
+}
+
+test("stopping recovery keeps earlier searches and drops only the lookup", async ({
+  page,
+}) => {
+  await earlier(page);
+  const held = Promise.withResolvers<void>();
+  await page.route("**/api/session", async (route) => {
+    if (!route.request().headers()["x-search-turn"]) return route.fallback();
+    await held.promise;
+    return route.abort().catch(() => {});
+  });
+  await page.route("**/api/turn", () => {});
+  const posted = page.waitForRequest("**/api/turn");
+  await search(page, "Only CSV");
+  await posted;
+  try {
+    await page.reload();
+    await expect(
+      page
+        .locator(".search-progress")
+        .getByText("Checking the status of your search. Please wait.", {
+          exact: true,
+        }),
+    ).toHaveCount(1);
+    await page.getByRole("button", { name: "Stop waiting" }).click();
+    await expect(action(page, 1)).toBeVisible();
+    await expect(action(page, 2)).toBeVisible();
+    await expect(activeAlert(page)).toHaveText("Stopped waiting.");
+    await expect(advance(page)).toBeEnabled();
+    await page.reload();
+    await expect(action(page, 2)).toBeVisible();
+  } finally {
+    held.resolve();
+  }
+});
+
+for (const recovered of [true, false]) {
+  test(`recovery at the turn limit keeps the outcome (${String(recovered)})`, async ({
+    page,
+  }) => {
+    await earlier(page, async () => 20);
+    await page.route("**/api/session", (route) => {
+      if (!route.request().headers()["x-search-turn"]) return route.fallback();
+      return route.fulfill({
+        json: recovered
+          ? {
+              version: 20,
+              result: results(),
+              context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+              trace,
+            }
+          : { status: "failed", trace },
+      });
+    });
+    await page.addInitScript(() => {
+      const key = "depositar.search";
+      const expires = String(Date.now() + 1_000_000);
+      sessionStorage.setItem(
+        key,
+        `${expires}:english-fixture:19:10:${"a".repeat(32)}`,
+      );
+    });
+    await page.reload();
+    await expect(activeAlert(page)).toContainText(
+      recovered ? "results from before the reload" : "Please ask it again",
+    );
+    await expect(activeAlert(page)).toContainText("20-question limit");
+    await expect(advance(page)).toBeDisabled();
   });
 }
 
@@ -897,7 +976,8 @@ for (const reason of ["stop", "restore"] as const)
       await expect(stop).toBeVisible();
       if (reason === "stop") {
         await stop.press("Enter");
-        await expect(page.getByRole("textbox")).toBeFocused();
+        await expect(retry(page)).toBeVisible();
+        await page.getByRole("button", { name: "Start a new search" }).click();
       } else {
         await page.evaluate(() => {
           window.dispatchEvent(

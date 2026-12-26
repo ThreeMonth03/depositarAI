@@ -60,7 +60,7 @@ export function SearchProgress({
           {messages.progressElapsed(seconds)}
         </span>
       </div>
-      {waiting && (
+      {waiting && waiting.kind !== "recover" && (
         <p className="progress-hint">
           {waiting.kind !== "busy"
             ? messages.reconnectHint

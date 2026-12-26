@@ -62,6 +62,7 @@ for (const { method, accepted, extra } of [
     await expect(warning).toBeVisible();
     await expect(send).toBeDisabled();
     await input.press("Enter");
+    await expect(input).toBeFocused();
     await expect(input).toHaveValue(accepted + extra);
     expect(turns).toEqual([]);
 
@@ -84,6 +85,18 @@ test("the page counts the same pasted questions as the server", () => {
     expect(questionStatus(String(part).repeat(Number(count)) + suffix)).toBe(
       status,
     );
+  }
+});
+
+test("empty questions keep keyboard focus", async ({ page }) => {
+  await page.goto("/");
+  const box = page.locator("#search-input");
+  await expect(page.locator(".access-status")).toHaveCount(0);
+  for (const value of ["", "   "]) {
+    await box.fill(value);
+    await box.press("Enter");
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue(value);
   }
 });
 
@@ -233,6 +246,10 @@ test("correcting the newest question keeps the unfinished draft", async ({
   await edit.click();
   await expect(box).toHaveValue("Find rivers");
   await expect(page.locator(".switch-question")).toContainText("Only in 2024");
+  await page.locator(".switch-question").click();
+  await expect(box).toHaveValue("Only in 2024");
+  await edit.click();
+  await expect(box).toHaveValue("Find rivers");
   const sent = page.waitForRequest("**/api/turn");
   await submitWithEnter(page);
   expect((await sent).postDataJSON().query).toBe("Find rivers");

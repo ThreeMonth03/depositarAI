@@ -425,6 +425,10 @@ for (const width of [320, 768, 1280]) {
       await expectUncovered(stop);
       // A growing draft can reach past the space reserved for an empty box.
       await advance(page).fill("River stations\n".repeat(7));
+      await page.keyboard.down("Enter");
+      await page.keyboard.down("Enter");
+      await page.keyboard.up("Enter");
+      await expect(advance(page)).toHaveValue("River stations\n".repeat(7));
       await expectUncovered(stop);
       await stop.click();
       await expect(stop).toHaveCount(0);

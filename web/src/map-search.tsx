@@ -158,7 +158,7 @@ function CoordinateForm({
       onKeyDown={(event) => {
         if (isEnter(event) && event.target instanceof HTMLInputElement) {
           event.preventDefault();
-          preview();
+          if (!event.repeat) preview();
         }
       }}
     >
