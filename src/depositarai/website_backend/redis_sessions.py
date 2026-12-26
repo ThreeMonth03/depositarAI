@@ -694,7 +694,9 @@ class RedisSessions(Sessions):
         cancelled = False
         while not release.done():
             try:
-                await asyncio.shield(release)
+                # Waiting leaves the task running on cancellation and lets
+                # us read its outcome only after deciding which error wins.
+                await asyncio.wait({release})
             except asyncio.CancelledError:
                 cancelled = True
         if cancelled:

@@ -539,6 +539,25 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             await task
         self.assertEqual([original], self.released)
 
+    async def test_failed_release_preserves_cancellation(self):
+        self.resume_release.clear()
+
+        async def fail(*args):
+            await self.script(*args)
+            raise SessionError(503, "store_unavailable")
+
+        self.store._script = fail
+        task = asyncio.create_task(
+            self.store._release_claim("key", "claim", "", 1)
+        )
+        await self.releasing.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        self.resume_release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(self.released, ["claim"])
+
     async def test_cancellation_during_release_allows_another_turn(self):
         await self.cancel_during_release(replace_claim=False)
         response = await self.turn(Upstream(), "next")
