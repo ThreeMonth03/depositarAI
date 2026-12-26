@@ -48,7 +48,7 @@ function columnList(names: string[], separator: string) {
 }
 
 function csvPreview(card: Card, m: Messages) {
-  const files = card.resource_context
+  const previews = card.resource_context
     .filter((file) => file.format === "CSV")
     .map((file) => {
       const { count, names } = columnPreview(file, m);
@@ -59,10 +59,10 @@ function csvPreview(card: Card, m: Messages) {
         .join("\n");
       return { text, columns: file.columns };
     });
-  if (!files.length) return undefined;
+  if (!previews.length) return undefined;
   return {
-    text: files.map(({ text }) => text).join("\n\n"),
-    key: JSON.stringify(files),
+    text: previews.map(({ text }) => text).join("\n\n"),
+    key: JSON.stringify(previews),
   };
 }
 
@@ -116,7 +116,7 @@ export function comparisonRows(cards: Card[], m: Messages) {
   type Read = (
     card: Card,
   ) => string | { text: string; key: string } | undefined;
-  const fields: [string, Read, Read?][] = [
+  const fields: [string, Read, ((card: Card) => string | undefined)?][] = [
     [
       comparison.period,
       (card) => {

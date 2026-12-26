@@ -83,20 +83,21 @@ export function useOverviews(
     manual?: "offer" | "retry",
   ) {
     const locale = getLocale();
+    const currentVersion = () => target.session.version === target.version;
+    const manualRequest = manual ? true : undefined;
     const isCurrent = () => isOpen(target.session);
     show(id, { state: "loading", manual });
     try {
       const sent = await retryWhileBusy(
         () => {
           // A newer version ends the offer of a summary for this one.
-          if (target.session.version !== target.version)
-            throw new Error("overview_superseded");
+          if (!currentVersion()) throw new Error("overview_superseded");
           return request<unknown>(
             "/api/overview",
             {
               version: target.version,
               locale,
-              manual: manual ? true : undefined,
+              manual: manualRequest,
             },
             target.session.token,
             "POST",
@@ -116,13 +117,8 @@ export function useOverviews(
       );
     } catch (err) {
       if (!isCurrent()) return;
-      if (target.session.version !== target.version || superseded(err)) {
-        show(
-          id,
-          manual && target.session.version === target.version
-            ? empty
-            : undefined,
-        );
+      if (!currentVersion() || superseded(err)) {
+        show(id, manual && currentVersion() ? empty : undefined);
         return;
       }
       const failure = failureOf(err);

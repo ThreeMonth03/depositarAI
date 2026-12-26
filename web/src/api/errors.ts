@@ -119,9 +119,9 @@ export function withReference(
   message: LocalizedText,
   requestId?: string,
 ): LocalizedText {
-  if (!requestId) return message;
-  const code = requestId.slice(0, 12);
-  return (m, locale) => localize(message, m, locale) + m.requestReference(code);
+  return (m, locale) =>
+    localize(message, m, locale) +
+    (requestId ? m.requestReference(requestId.slice(0, 12)) : "");
 }
 
 function searchPolicy(

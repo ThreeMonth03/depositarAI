@@ -164,6 +164,14 @@ function summaryLink({ overview, id }: SearchMessage) {
   };
 }
 
+function announceSummary(message: SearchMessage, announcing?: SearchMessage) {
+  return (
+    message === announcing ||
+    (message.superseded !== undefined &&
+      message.overview !== message.superseded.overview)
+  );
+}
+
 function resultView(
   message: SearchMessage,
   result: ResultView["result"],
@@ -185,11 +193,7 @@ function resultView(
     replaced,
     summaryLink: link,
     showNote: !noted && visible && overview?.state === "ready",
-    announce:
-      message === announcing ||
-      (current &&
-        message.superseded !== undefined &&
-        overview !== message.superseded.overview),
+    announce: current && announceSummary(message, announcing),
     canRetry: current && canRequestSummary(overview),
     showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
     isSettled: message === announcing && status === "ok",
@@ -268,12 +272,16 @@ function groupDuplicates(
   return groups;
 }
 
+function previousSearch(messages: { result?: TurnResult }[]) {
+  return messages.filter((message) => message.result?.search).at(-1)?.result;
+}
+
 export function expandedResults(
   messages: { result?: TurnResult }[],
   result: TurnResult,
 ) {
-  const last = messages.findLast((message) => message.result?.search);
-  const prior = new Set(last?.result?.search?.cards.map((c) => c.dataset_id));
+  const last = previousSearch(messages);
+  const prior = new Set(last?.search?.cards.map((c) => c.dataset_id));
   return result.search?.cards.some((c) => !prior.has(c.dataset_id))
     ? "added"
     : "updated";
@@ -286,6 +294,5 @@ export function withShownChanges(
   edit?: ConditionEdit,
 ): TurnResult {
   if (edit?.op !== "repeat") return result;
-  const shown = messages.filter((message) => message.result?.search).at(-1);
-  return { changes: shown?.result?.changes, ...result };
+  return { changes: previousSearch(messages)?.changes, ...result };
 }

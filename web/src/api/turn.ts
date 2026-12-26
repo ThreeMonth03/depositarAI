@@ -193,6 +193,14 @@ async function readTurn(response: Response): Promise<TurnResponse> {
   };
 }
 
+function failedLookup(reply: unknown): UncommittedTurn | undefined {
+  if (!isRecord(reply) || reply.status !== "failed") return undefined;
+  if (Object.keys(reply).length === 1) return { uncommitted: true };
+  if (isPublicSessionStatus(reply))
+    return { uncommitted: true, trace: reply.trace ?? undefined };
+  return undefined;
+}
+
 async function readReconciliation(
   response: Response,
   version: number,
@@ -211,14 +219,8 @@ async function readReconciliation(
     };
   }
   const turn = await readTurn(response);
-  if (
-    isRecord(turn.reply) &&
-    turn.reply.status === "failed" &&
-    Object.keys(turn.reply).length === 1
-  )
-    return { uncommitted: true };
-  if (isPublicSessionStatus(turn.reply) && turn.reply.status === "failed")
-    return { uncommitted: true, trace: turn.reply.trace ?? undefined };
+  const failed = failedLookup(turn.reply);
+  if (failed) return failed;
   if (isPublicCommittedTurn(turn.reply)) {
     if (turn.reply.version !== version + 1)
       throw new Error("invalid_committed_version");

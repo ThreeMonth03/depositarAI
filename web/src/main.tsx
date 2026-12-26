@@ -353,6 +353,20 @@ function SearchNotice(props: NoticeProps) {
   );
 }
 
+function RetryCountdown({ left }: { left: number }) {
+  const m = useMessages();
+  return (
+    <>
+      <p className="retry-countdown" aria-hidden="true">
+        {left > 0 ? m.retryLater(left) : m.retryNow}
+      </p>
+      <span className="sr-only" aria-live="polite">
+        {left === 0 && m.retryNow}
+      </span>
+    </>
+  );
+}
+
 function NoticeActions({
   notice,
   resetButton,
@@ -369,14 +383,7 @@ function NoticeActions({
   const waiting = left > 0;
   return (
     <>
-      {until != null && (
-        <p className="retry-countdown" aria-hidden="true">
-          {waiting ? m.retryLater(left) : m.retryNow}
-        </p>
-      )}
-      <span className="sr-only" aria-live="polite">
-        {until != null && !waiting && m.retryNow}
-      </span>
+      {until != null && <RetryCountdown left={left} />}
       <div className="notice-actions">
         {notice.reset && resetButton}
         {notice.reset?.restart && (
