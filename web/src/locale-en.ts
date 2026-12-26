@@ -317,6 +317,9 @@ const en = (site: string, siteTitle: string): Messages => ({
   matchFormats: "Match",
   anyFormat: "Any format",
   allFormats: "All formats",
+  facetMatches: (count: number, chosen: number) =>
+    `${count ? String(count) : "No"} matching ` +
+    `${count === 1 ? "option" : "options"}. ${String(chosen)} selected.`,
   searchOptions: (name: string) => `Search ${name.toLowerCase()} options`,
   selectionLimit: "You’ve reached the limit. Remove one first.",
   moreFilters: "More filters",

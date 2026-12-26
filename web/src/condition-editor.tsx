@@ -148,6 +148,34 @@ function YearEditor({
 
 const searchForm = (text: string) => text.normalize("NFKC").toLowerCase();
 
+function FacetStatus({
+  lookup,
+  matches,
+  chosen,
+}: {
+  lookup: string;
+  matches: number;
+  chosen: number;
+}) {
+  const m = useMessages();
+  const [settled, setSettled] = useState("");
+  const message = lookup ? m.facetMatches(matches, chosen) : "";
+  useEffect(() => {
+    if (!message || !matches) return undefined;
+    const timer = setTimeout(() => {
+      setSettled(message);
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [lookup, matches, message]);
+  return (
+    <span className="sr-only facet-status" role="status" aria-atomic="true">
+      {matches && lookup ? settled : message}
+    </span>
+  );
+}
+
 function ValueEditor({
   state,
   tools,
@@ -174,15 +202,18 @@ function ValueEditor({
     ? (facets?.[field] ?? [])
     : tools.formats.map((value) => ({ value, count: null }));
   // A checked value stays in the list, because it counts whatever is typed.
+  const term = searchForm(lookup.trim());
   const matches = (value: string) =>
     [value, field ? valueLabel(field, value) : ""].some((text) =>
-      searchForm(text).includes(searchForm(lookup.trim())),
+      searchForm(text).includes(term),
     );
-  const options = available.filter(
+  const candidates = available.filter(
     ({ value }) =>
-      !other.includes(value) &&
-      (initial.id || !current.includes(value)) &&
-      (values.includes(value) || matches(value)),
+      !other.includes(value) && (initial.id || !current.includes(value)),
+  );
+  const matching = new Set(candidates.filter(({ value }) => matches(value)));
+  const options = candidates.filter(
+    (option) => values.includes(option.value) || matching.has(option),
   );
   const retained =
     initial.id && field
@@ -274,15 +305,22 @@ function ValueEditor({
         )}
       </div>
       {field && available.length > VALUES_IN_VIEW && (
-        <label className="facet-search">
-          {m.searchOptions(name)}
-          <input
-            type="search"
-            value={lookup}
-            disabled={disabled}
-            onChange={(event) => setLookup(event.target.value)}
+        <>
+          <label className="facet-search">
+            {m.searchOptions(name)}
+            <input
+              type="search"
+              value={lookup}
+              disabled={disabled}
+              onChange={(event) => setLookup(event.target.value)}
+            />
+          </label>
+          <FacetStatus
+            lookup={term}
+            matches={matching.size}
+            chosen={values.length}
           />
-        </label>
+        </>
       )}
       {retained.length > 0 && (
         <fieldset

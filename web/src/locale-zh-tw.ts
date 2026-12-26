@@ -295,6 +295,9 @@ const zhTW = (site: string, siteTitle: string) => ({
   matchFormats: "符合方式",
   anyFormat: "任一格式",
   allFormats: "所有格式",
+  facetMatches: (count: number, chosen: number) =>
+    (count ? `${String(count)} 個選項符合` : "沒有符合的選項") +
+    `，已選 ${String(chosen)} 個。`,
   searchOptions: (name: string) => `搜尋${name}`,
   selectionLimit: "已達選取上限。請先移除一項。",
   moreFilters: "更多篩選",
