@@ -264,16 +264,19 @@ can be deleted by its own ID even when there is no matching turn.
     done
     ```
 
-    A 204 means accepted. Set `port` to each port in turn and check the request ID and status:
+    A 204 means accepted. Loki deletes after its delay. Set `port` to each port in turn and
+    repeat this until it prints `processed`:
 
     ```sh
-    curl --silent --show-error --fail "http://127.0.0.1:$port/loki/api/v1/delete"
+    curl --silent --show-error --fail --max-time 20 --max-filesize 1048576 \
+      "http://127.0.0.1:$port/loki/api/v1/delete" |
+      jq -e 'length > 0 and all(.[]; .status == "processed")' > /dev/null && echo processed
     ```
 
-    Wait for processing and the compactor's deletion delay. Match the request, time and
-    `deleted_lines` against your counts. Repeat the searches in both systems. Verify the old
-    chunks have gone from the volumes, including any retained volumes. A blank result alone
-    can mean the lookback was shortened or the query already filters those lines.
+    Match the time and `deleted_lines` in the logs below against your counts. Repeat the
+    searches in both systems. Verify the old chunks have gone from the volumes, including any
+    retained volumes. A blank result alone can mean the lookback was shortened or the query
+    already filters those lines.
 
     ```bash
     for layer in qa access; do

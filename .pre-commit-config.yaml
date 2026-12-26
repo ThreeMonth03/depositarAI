@@ -188,7 +188,7 @@ repos:
         language: pygrep
         args: [--multiline]
         # Without a pipe, the options end at the end of the command. A command has
-        # one URL.
+        # one URL. A forwarded port on the own machine has no certificate.
         entry: |
           (?x)((?<!\\\n)^[ \t]*|[|&;(](\s|\\\n)*)(\w+=\$\()?(/[\w/]{0,50}/)?curl\b
           (?!(?!((?:(?!://)(?:[^\\\n|]|\\.)){0,999}://){2})
@@ -196,7 +196,7 @@ repos:
             |(?=(?:[^\\\n|]|\\.){0,999}\s--fail\s)
              (?=(?:[^\\\n|]|\\.){0,999}\s--max-time\s)
              (?=(?:[^\\\n|]|\\.){0,999}\s--max-filesize\s)
-             (?=(?:[^\\\n|]|\\.){0,999}\s--(cacert|connect-to)\s)
+             (?=(?:[^\\\n|]|\\.){0,999}\s(--(cacert|connect-to)\s|"http://127\.0\.0\.1:))
              (?:[^\\\n|]|\\.){0,999}\|(\s|\\\n)*jq\ -e\s
              ((?!```).){0,999}>\s?/dev/null))
         files: \.md$

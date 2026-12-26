@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,7 @@ from depositarai.trace.store import TraceStore
 from tests.trace.fixtures import IDENTIFIER, event
 
 GUIDE = Path("docs/guide/operations/visitor-data.md")
+STUBS = Path(__file__).parent / "fixtures/visitor_guide_stubs.sh"
 SESSION = "a" * 64
 BROWSER = "b" * 32
 UPSTREAM = "c" * 32
@@ -76,19 +78,8 @@ def test_both_ids_find_current_and_rotated_source_files(tmp_path):
 
 def test_the_front_machine_includes_stopped_containers_and_both_streams():
     script = example("docker logs").replace("docker ", "proxy_fixture ")
-    fixture = """proxy_fixture() {
-        if [[ $1 == ps ]]; then
-            [[ $2 == --all ]] || exit 1
-            echo stopped
-        else
-            [[ $2 == stopped ]] || exit 1
-            echo "$first"
-            echo "$second" >&2
-        fi
-    }
-    """
     result = run(
-        fixture + script,
+        STUBS.read_text() + script,
         container="stopped",
         ids=IDS,
         first=BROWSER,
@@ -99,14 +90,12 @@ def test_the_front_machine_includes_stopped_containers_and_both_streams():
 
 
 def test_both_loki_requests_keep_the_complete_range_and_ids():
-    script = example("for port in").replace("curl ", "http_fixture ")
-    fixture = """http_fixture() {
-        printf '%s\\n' "$@"
-    }
-    """
+    script = re.sub(r"\bcurl\b", "http_fixture", example("for port in"))
     start = "2027-01-20T08:00:00Z"
     end = "2027-01-20T12:00:00Z"
-    result = run(fixture + script, ids=IDS, from_utc=start, to_utc=end)
+    result = run(
+        STUBS.read_text() + script, ids=IDS, from_utc=start, to_utc=end
+    )
     assert result.returncode == 0
     args = result.stdout.splitlines()
     for port in (3100, 3101):
