@@ -48,6 +48,42 @@ test("typing during the access check waits for an explicit submission", async ({
   expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
 });
 
+for (const edited of [false, true]) {
+  test(`Enter during the access check ${edited ? "waits after another edit" : "sends once the check is over"}`, async ({
+    page,
+  }) => {
+    const gate = Promise.withResolvers<void>();
+    const queries: string[] = [];
+    await page.route("**/api/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/access") {
+        await gate.promise;
+        return route.fulfill({ json: anonymousAccess });
+      }
+      if (path === "/api/session") return route.fulfill({ json: newSession });
+      queries.push(route.request().postDataJSON().query);
+      return route.fulfill({ json: rejectedReply });
+    });
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+    const submit = page.getByRole("button", { name: "送出搜尋" });
+    await expect(page.locator(".access-status")).toBeVisible();
+    await input.fill("河川");
+    await input.press("Enter");
+    await expect(input).toHaveValue("河川");
+    if (edited) await input.fill("河川水質");
+    gate.resolve();
+    if (edited) {
+      await expect(submit).toBeEnabled();
+      await expect(input).toHaveValue("河川水質");
+      expect(queries).toEqual([]);
+      await input.press("Enter");
+    }
+    await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+    expect(queries).toEqual([edited ? "河川水質" : "河川"]);
+  });
+}
+
 test("public guest requests send the same-origin guest cookie and keep the search token separate", async ({
   page,
   context,

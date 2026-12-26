@@ -68,6 +68,7 @@ function SearchComposer({
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
   const [composing, setComposing] = useState(false);
+  const [sendWhenReady, setSendWhenReady] = useState(false);
   useImperativeHandle(control, () => ({
     focus: () => input.current?.focus(),
     setText,
@@ -75,6 +76,10 @@ function SearchComposer({
   }));
   const tooLong = queryTooLong(text);
   const canSubmit = !disabled && !tooLong && !!text.trim();
+  // Enter during the access check sends the question once the check is over.
+  useEffect(() => {
+    if (sendWhenReady && canSubmit) input.current?.form?.requestSubmit();
+  }, [sendWhenReady, canSubmit]);
   return (
     <>
       {tooLong && (
@@ -103,6 +108,7 @@ function SearchComposer({
           // Let the answer take focus unless the visitor returns to type.
           input.current?.blur();
           setText("");
+          setSendWhenReady(false);
           onSubmit(visible.trim());
         }}
       >
@@ -119,12 +125,14 @@ function SearchComposer({
           }}
           onChange={(event) => {
             setText(event.currentTarget.value);
+            setSendWhenReady(false);
           }}
           onKeyDown={(event) => {
             if (isEnter(event) && !event.shiftKey) {
               event.preventDefault();
-              if (!composing && canSubmit)
-                event.currentTarget.form?.requestSubmit();
+              if (composing) return;
+              if (canSubmit) event.currentTarget.form?.requestSubmit();
+              else if (drafting === "access") setSendWhenReady(true);
             }
           }}
           aria-label={label ?? m.composerInput}
