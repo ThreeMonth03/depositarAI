@@ -470,7 +470,8 @@ class CatalogQuestions(unittest.TestCase):
             result = self.run_turn(query=query, session=session)
         self.assertEqual(
             "1 dataset matches: title and description together contain "
-            "both “air” and “quality”. Translation unavailable.",
+            "both “air” and “quality”. Your words couldn't be translated "
+            "this time, so only they were counted.",
             result.message,
         )
         self.backend.fail = "conversation_translate"
@@ -485,8 +486,8 @@ class CatalogQuestions(unittest.TestCase):
     def test_failed_translation_marks_a_zero_count_in_the_page_language(self):
         self.backend.fail = "conversation_translate"
         for locale, text in (
-            ("en", "Translation unavailable."),
-            ("zh-TW", "無法取得翻譯。"),
+            ("en", "so only they were counted."),
+            ("zh-TW", "這次無法翻譯，只計算你寫的詞。"),
         ):
             reply = self.ask(
                 "How many air quality datasets?",

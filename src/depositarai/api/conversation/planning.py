@@ -845,7 +845,11 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
             within=within,
         )
         if failed:
-            answer += ("無法取得翻譯。", " Translation unavailable.")[lang]
+            answer += (
+                "這次無法翻譯，只計算你寫的詞。",
+                " Your words couldn't be translated this time, so only they"
+                " were counted.",
+            )[lang]
         return answer
 
 

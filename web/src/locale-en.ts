@@ -473,7 +473,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchWords: "Search words",
   yourWords: "Your words",
   translation: "Translation",
-  translationUnavailable: "Translation unavailable",
+  translationUnavailable:
+    "Your words couldn’t be translated this time. Datasets in the other language may be missing.",
   alsoLookedFor: "Also looked for",
   searchPreferredPlace: "Preferred place",
   missingPhrase: (phrase: string) =>
@@ -516,7 +517,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
   noResults: "No results found. Try a different search.",
-  incompleteSearch: "Your search was incomplete. Try again.",
+  incompleteSearch:
+    "Part of the search didn’t work, so there may still be matching datasets. Please try again.",
   noKeywordResults:
     "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
   identityChanged: "Your browser’s access was renewed. Start a new search.",
