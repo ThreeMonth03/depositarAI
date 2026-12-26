@@ -821,7 +821,7 @@ class CatalogQuestions(unittest.TestCase):
     def test_refused_subject_is_never_counted(self):
         for query, topic, hint in (
             ("How many of these are not rain?", "rain", "new search"),
-            ("這些有幾筆不是雨量？", "雨量", "新搜尋"),
+            ("這些有幾筆不是雨量？", "雨量", "開始新的搜尋"),
         ):
             state = SearchState(topic=topic, formats={"include": ["PDF"]})
             for copied in (None, topic):
