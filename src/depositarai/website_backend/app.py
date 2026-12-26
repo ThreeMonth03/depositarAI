@@ -169,6 +169,7 @@ def _record_turn(
     upstream_result: TurnResponse | None,
     *,
     operator: bool,
+    count_snapshot: tuple[str, str] | None,
 ):
     if response.status_code != 200 or upstream_result is None:
         return
@@ -197,6 +198,7 @@ def _record_turn(
             result=result,
             context_used=response.data["context_used"],
             catalog_record_id=upstream_result.catalog_record_id,
+            count_snapshot=count_snapshot,
         )
         if attempt is not None
         else None
@@ -258,6 +260,14 @@ async def _turn(
                 event.session_id = sessions.event_session_id(session)
                 turn = upstream_turn(payload, session, sessions, context)
                 event.scope_override = getattr(turn, "scope_override", False)
+                # The API chooses the kind of answer. Bracket recoverable
+                # questions with the catalog and withdrawal identities.
+                snapshot = getattr(upstream, "catalog_snapshot", None)
+                before = (
+                    await snapshot()
+                    if attempt and isinstance(payload, UserTurn) and snapshot
+                    else None
+                )
                 response, upstream_result = await send_turn_and_update_session(
                     turn,
                     session,
@@ -269,6 +279,13 @@ async def _turn(
                     event=event,
                     **_admission_keys(request, session, admission),
                 )
+                count_snapshot = None
+                if (
+                    before is not None
+                    and response.data.get("result", {}).get("catalog_count")
+                    and before == await snapshot()
+                ):
+                    count_snapshot = before
                 _record_turn(
                     response,
                     session,
@@ -277,6 +294,7 @@ async def _turn(
                     revision,
                     payload,
                     upstream_result,
+                    count_snapshot=count_snapshot,
                     operator=request.scope["state"].get("operator", False),
                 )
             return response

@@ -88,6 +88,7 @@ from depositarai.website_backend.public_reply import (
     filter_headers,
 )
 from depositarai.website_backend.sessions import (
+    SavedReply,
     Session,
     SessionError,
     Sessions,
@@ -3081,6 +3082,43 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_count_recovery_checks_both_sides_of_the_turn(self):
+        initial = ("b" * 64, "c" * 64)
+        changed = (initial[0], "d" * 64)
+        result = TurnResponse(
+            status="ok",
+            reason="catalog_count",
+            message="Confirmed datasets: 1.",
+            state=SearchState(),
+            revision="b" * 40,
+        )
+        for after in (initial, changed, None):
+            token = self.store.create()
+            attempt = {"X-Search-Turn": "0:" + "a" * 32}
+            snapshots = iter([initial, after, initial])
+
+            async def snapshot():
+                return next(snapshots)
+
+            self.upstream.catalog_snapshot = snapshot
+            with patch.object(self.upstream, "turn", return_value=result):
+                saved = await self.turn(token, **attempt)
+            self.assertEqual(200, saved.status_code, saved.text)
+            recovered = await self.client.get(
+                "/api/session",
+                headers={
+                    "Origin": ORIGIN,
+                    "Authorization": "Bearer " + token,
+                    **attempt,
+                },
+            )
+            self.assertEqual(
+                saved.json()
+                if after == initial
+                else {"status": "committed", "version": 1},
+                recovered.json(),
+            )
+
     async def test_admission_key_is_derived_by_the_website_per_session(self):
         first, second = self.store.create(), self.store.create()
         forged = {
@@ -3767,6 +3805,52 @@ class FixtureImportTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_count_recovery_requires_the_original_catalog_and_withdrawals(
+        self,
+    ):
+        from depositarai.website_backend.session_status import _can_replay
+
+        current = ["b" * 64, "c" * 64]
+
+        def handle(request: httpx.Request):
+            self.assertEqual(request.method, "GET")
+            self.assertEqual(request.url.path, "/v1/version")
+            return httpx.Response(
+                200,
+                json={
+                    "catalog_manifest_sha256": current[0],
+                    "eligibility": {"sha256": current[1]},
+                },
+            )
+
+        upstream = Upstream(SETTINGS)
+        saved = SavedReply(
+            revision="b" * 40,
+            result={"catalog_count": True},
+            context_used={},
+        )
+        factory = httpx.AsyncClient
+        with (
+            patch(
+                "depositarai.website_backend.upstream.read_secret",
+                return_value="1" * 64,
+            ),
+            patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                side_effect=lambda **kwargs: factory(
+                    transport=httpx.MockTransport(handle), **kwargs
+                ),
+            ),
+        ):
+            self.assertFalse(asyncio.run(_can_replay(saved, upstream)))
+            saved.count_snapshot = tuple(current)
+            self.assertTrue(asyncio.run(_can_replay(saved, upstream)))
+            for index in (0, 1):
+                original = current[index]
+                current[index] = "d" * 64
+                self.assertFalse(asyncio.run(_can_replay(saved, upstream)))
+                current[index] = original
+
     def search_response(self):
         engine = ConversationEngine(
             Settings(

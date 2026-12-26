@@ -96,6 +96,11 @@ def _lookup_attempts(header: str):
 
 async def _can_replay(reply: SavedReply, upstream: Upstream):
     try:
+        if reply.result.get("catalog_count") is True:
+            return (
+                reply.count_snapshot is not None
+                and reply.count_snapshot == await upstream.catalog_snapshot()
+            )
         ids = reply.dataset_ids()
         return not ids or await upstream.eligible(ids)
     except (KeyError, TypeError, ValueError, UpstreamError):
