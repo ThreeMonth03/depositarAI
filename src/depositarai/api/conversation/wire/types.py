@@ -86,6 +86,7 @@ class SearchState(CatalogConditions):
         default=None, exclude_if=lambda value: value is None
     )
     topic: str = ""
+    # List the catalog by date without a topic, applying any conditions.
     browse: bool = Field(default=False, exclude_if=lambda value: not value)
     time: Interval | None = None
     formats: FormatCondition | None = None
@@ -177,7 +178,11 @@ SavedTopic = Annotated[
 ]
 
 
+InterfaceLocale = Literal["zh-TW", "en"]
+
+
 class TurnRequest(StrictModel):
+    locale: InterfaceLocale | None = OMITTED
     query: str
     earlier_topics: list[SavedTopic] = Field(
         default_factory=list,

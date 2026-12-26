@@ -139,6 +139,14 @@ def turn_response_budget(data: Mapping[str, Any]) -> int:
 
 
 class TurnResponse(StrictModel):
+    """Return a turn to the website.
+
+    The transcript shows message for an answer without a search. For a
+    search it shows the result count and followup_notice alongside agent
+    replies. The page puts ordinary notices under About these results.
+    The website keeps TRACE_ONLY fields to itself.
+    """
+
     _stage_trace: dict | None = PrivateAttr(default=None)
     _verdicts: dict[str, str] = PrivateAttr(default_factory=dict)
     _let_through: bool | None = PrivateAttr(default=None)

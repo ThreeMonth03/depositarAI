@@ -13,6 +13,7 @@ import {
   isPublicSessionStatus,
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
+import { getLocale } from "../locale";
 import {
   catalogFields,
   consentVersion,
@@ -458,7 +459,8 @@ export async function sendTurn(
   signal?: AbortSignal,
   mayResend = true,
 ): Promise<TurnReconciliation | null> {
-  const { attempt: firstAttempt, ...body } = submission;
+  const { attempt: firstAttempt, ...fields } = submission;
+  const body = { ...fields, locale: getLocale() };
   let attempt = firstAttempt;
   // The website can prove for a protected attempt that it never arrived.
   let protectedAttempt = mayResend;

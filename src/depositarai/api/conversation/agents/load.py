@@ -7,12 +7,18 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from depositarai.api.conversation.flow import PlacedPiece, prepare
-from depositarai.api.conversation.overview.reply import WorkerReply
+from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.flow import (
+    MessagePiece,
+    PlacedPiece,
+    SummaryPiece,
+    prepare,
+)
+from depositarai.api.conversation.overview.reply import SummaryReply
 from depositarai.api.conversation.wire.agent_settings import (
     CATALOG_SEARCH,
     MAX_TOOL_SECONDS,
@@ -31,6 +37,9 @@ from .classes import collect_mistakes, create
 from .foreign_code import ForeignCode
 from .remote_tool import RemoteTool
 from .yaml_settings import read_yaml
+
+if TYPE_CHECKING:
+    from depositarai.api.conversation.overview.ask import Summary
 
 DEFAULT = Path(__file__).parents[3] / "flow.yaml"
 VARIABLE = "SEARCH_API_EXTENSIONS_FILE"
@@ -65,8 +74,8 @@ class Extensions:
     chooser: str
     agents: dict[str, LoadedAgent]
     tools: dict[str, LoadedTool]
-    steps: dict[str, PlacedPiece]
-    summary: dict[str, PlacedPiece]
+    steps: dict[str, PlacedPiece[TurnContext]]
+    summary: dict[str, PlacedPiece["Summary"]]
     flow_overrides: frozenset[str]
     # Gets what failed, and why. Only the command of the operator prints it.
     explain: Callable[[str, BaseException], None] = _tell_nobody
@@ -172,8 +181,8 @@ def default_summary():
 def _prepare(path: Path, name: str, rows: Any):
     try:
         if name == "summary":
-            return prepare(rows, OverviewRequest, WorkerReply)
-        return prepare(rows)
+            return prepare(rows, SummaryPiece, OverviewRequest, SummaryReply)
+        return prepare(rows, MessagePiece)
     except SettingsError as error:
         raise SettingsError(
             *(f"{path.name}: {name}: {mistake}" for mistake in error.mistakes)

@@ -83,6 +83,7 @@ from depositarai.website_backend.origin import (
 )
 from depositarai.website_backend.public_models import PublicConditionEditor
 from depositarai.website_backend.public_reply import (
+    browser_turn,
     data_version,
     filter_headers,
 )
@@ -465,6 +466,52 @@ class PublicReplyTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_a_step_notice_reaches_the_transcript(self):
+        reply = TurnResponse(
+            status="ok",
+            state=SearchState(topic="氣候"),
+            message="",
+            followup_notice="A",
+            notices=["B"],
+            revision="b" * 40,
+            plan=TurnPlan(
+                action="new_search",
+                topic="氣候",
+                time_op="keep",
+                time=None,
+                formats="keep",
+            ),
+            search=plain_search(),
+        )
+        shown = browser_turn(
+            {
+                "version": 1,
+                "context_used": {
+                    "reference_date": "2026-10-28",
+                    "timezone": "Asia/Taipei",
+                },
+                "result": reply.model_dump(exclude=TRACE_ONLY),
+            },
+            Path("missing"),
+        )
+        self.assertEqual({"text": "A"}, shown["result"]["followup_notice"])
+        self.assertEqual([{"text": "B"}], shown["result"]["notices"])
+
+    def test_turn_locale_reaches_the_search_api(self):
+        session = Session(expires=100, state=SearchState(topic="氣候"))
+        store = Sessions()
+        for body, locale in [
+            ({"query": "climate"}, "en"),
+            ({"edit": {"op": "repeat"}}, "zh-TW"),
+        ]:
+            payload = user_turn({"version": 0, "locale": locale, **body})
+            turn = upstream_turn(payload, session, store, None)
+            data = turn.model_dump()
+            self.assertEqual(locale, data["locale"])
+            self.assertEqual(locale, type(turn).model_validate(data).locale)
+        with self.assertRaises(ValueError):
+            user_turn({"version": 0, "locale": "fr", "query": "climate"})
+
     def test_place_edit_only_accepts_the_offered_name_and_code(self):
         store = Sessions()
         session = Session(

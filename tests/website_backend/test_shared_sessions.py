@@ -222,8 +222,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 36,
-                "1c51a481b977ffc7d1710b239c26dfde"
-                "94da4b2554833f11f2f2fbe61f02cf7e",
+                "f221f9708b2574b01fdd461194e09789"
+                "010a7999de2016f584024fcb5292da4b",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -328,7 +328,9 @@ class SessionSchemaTests(unittest.TestCase):
                     0,
                     owner="a" * 64,
                     state=state,
-                    retrieval_text=RetrievalText(query="河川水質"),
+                    retrieval_text=RetrievalText(
+                        query="河川水質", search_words="溪流"
+                    ),
                     version=3,
                     has_previous_results=True,
                     previous_dataset_ids=(first, second),

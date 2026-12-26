@@ -1,4 +1,6 @@
-# What happens to a message, step by step. The first step gets each message.
+# The first step gets every admitted turn, including condition edits.
+# A full queue can skip the list for a plain first search or return busy.
+# A failed plan can send an admitted turn to plain instead of apply and search.
 # "next" says for each outcome of a step which step comes after it, and "end"
 # sends the reply. api/conversation/flow.py has the base class of all steps.
 # A site can have a flow.yaml of its own, with only the list that it changes.

@@ -24,14 +24,18 @@ from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.flow import Piece, prepare
-from depositarai.api.conversation.message import Judged, Read, rejected
+from depositarai.api.conversation.flow import MessagePiece, Piece, prepare
+from depositarai.api.conversation.message import (
+    Judged,
+    MessageReading,
+    rejected,
+)
 from depositarai.api.conversation.overview.ask import WriteDrafts
 from depositarai.api.conversation.overview.reply import (
     OverviewEngine,
-    WorkerReply,
+    SummaryReply,
 )
-from depositarai.api.conversation.planning import Planned
+from depositarai.api.conversation.planning import PlannerDecision
 from depositarai.api.conversation.show_flow import picture
 from depositarai.api.conversation.turn.ask import Reply
 from depositarai.api.conversation.turn.roles import KINDS
@@ -55,6 +59,7 @@ from depositarai.operations.shared.paths import repository_root
 from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
+from tests.fixtures.site_flow import site_engine
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -78,7 +83,7 @@ def rows():
         ("judge", {"model": "scope"}, "only id"),
         ("judge", {"next": {}}, "next"),
         ("judge", {"next": {"judged": "agents", "other": "end"}}, "next"),
-        ("read", {"next": {"read": "agents"}}, "Read"),
+        ("read", {"next": {"read": "agents"}}, "MessageReading.*judge"),
         ("read", {"next": {"read": "read"}}, "later"),
         ("read", {"next": {"read": "dispatch"}}, "later"),
         ("read", {"next": {"read": "end"}}, "TurnResponse"),
@@ -93,17 +98,29 @@ def test_bad_edges_fail_before_a_turn(name, change, error):
     plan = rows()
     next(row for row in plan if row["id"] == name).update(change)
     with pytest.raises(ValueError, match=f"row .*{error}"):
-        prepare(plan)
+        prepare(plan, MessagePiece)
+
+
+def test_step_for_the_wrong_list_fails_at_start():
+    plan = rows()
+    plan[0]["class"] = f"{WriteDrafts.__module__}.WriteDrafts"
+    with pytest.raises(SettingsError, match="row 1.*MessagePiece"):
+        prepare(plan, MessagePiece)
 
 
 def test_without_count_the_original_planner_browses_by_format(monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     plan = [row for row in rows() if row["id"] != "count"]
     next(row for row in plan if row["id"] == "plan")["next"]["planned"] = (
         "apply"
     )
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
-    engine.extensions = replace(engine.extensions, steps=prepare(plan))
+    engine.extensions = replace(
+        engine.extensions, steps=prepare(plan, MessagePiece)
+    )
     monkeypatch.setattr(
         "depositarai.api.conversation.execute.periods.sealed_bundle",
         lambda _: browse_bundle(),
@@ -121,7 +138,7 @@ def test_every_step_must_be_reachable():
     plan = rows()
     plan.append({**plan[-1], "id": "unused"})
     with pytest.raises(ValueError, match="row .*earlier"):
-        prepare(plan)
+        prepare(plan, MessagePiece)
 
 
 def _guide_symbols(path: Path):
@@ -293,6 +310,33 @@ def operator(tmp_path, monkeypatch):
     sys.modules.pop("site_steps", None)
 
 
+def test_site_folder_sets_up_a_localized_reply(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    (tmp_path / "flow.yaml").write_text(
+        "message: [{id: welcome, class: welcome.Welcome, next: {sent: end}}]"
+    )
+    (tmp_path / "welcome.py").write_text(
+        "from depositarai.api.conversation.flow import MessagePiece, Request, "
+        "TurnResponse\n"
+        "class Welcome(MessagePiece[Request]):\n"
+        "    Input = Request\n"
+        "    Output = {'sent': TurnResponse}\n"
+        "    async def run(self, turn, value):\n"
+        "        text = 'A' if turn.locale == 'en' else 'B'\n"
+        "        return 'sent', turn.response('clarification_required', '', "
+        "followup_notice=text)\n"
+    )
+    try:
+        engine = site_engine(tmp_path)
+        for locale, expected in [("en", "A"), ("zh-TW", "B"), (None, "B")]:
+            request = TurnRequest(query="氣候", locale=locale)
+            reply = asyncio.run(engine.turn(request, "test"))
+            assert reply.followup_notice == expected
+        assert not engine.backend.calls
+    finally:
+        sys.modules.pop("welcome", None)
+
+
 def test_a_full_line_uses_the_site_judge_and_the_site_plain_step(operator):
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend, extensions=operator)
@@ -303,13 +347,16 @@ def test_a_full_line_uses_the_site_judge_and_the_site_plain_step(operator):
 
     reply = asyncio.run(ask())
     assert reply.status == "degraded"
-    assert isinstance(backend.reviewed, Read)
+    assert isinstance(backend.reviewed, MessageReading)
     assert reply._verdicts == {"second_opinion": "data"}
     assert [op for op, *_ in backend.calls] == ["retrieve"]
     assert not backend.opinion_calls
 
 
-def test_operator_file_inserts_and_replaces_pieces(operator):
+def test_operator_file_inserts_and_replaces_pieces(operator, monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend, extensions=operator)
     reply = asyncio.run(engine.turn(TurnRequest(query="氣候資料"), "test"))
@@ -345,6 +392,9 @@ def test_operator_flow_keeps_evidence_checks(operator, case, method):
 
 @pytest.mark.parametrize("name", [row["id"] for row in rows()])
 def test_each_piece_can_be_replaced(name, monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
     step = engine.extensions.steps[name]
@@ -401,14 +451,14 @@ async def _substitute(name, turn, value):
     if name == "dispatch":
         return "message", value
     if name == "read":
-        return "read", Read(value.state, (), False)
+        return "read", MessageReading(value.state, (), False)
     if name == "judge":
         turn.verdicts["second_opinion"] = "data"
         return "judged", Judged(value, KINDS)
     if name == "agents":
         return "search", value
     if name == "plan":
-        return "planned", Planned(value, Reply("new_search", "氣候"))
+        return "planned", PlannerDecision(value, Reply("new_search", "氣候"))
     if name == "count":
         return "search", value
     if name in {"apply", "edit"}:
@@ -428,7 +478,7 @@ def test_replaced_judge_supplies_evidence_for_agents_and_privacy(opinion):
     step = site.extensions.steps["judge"]
 
     class Judge(Piece):
-        Input = Read
+        Input = MessageReading
         Output: ClassVar = {"judged": Judged, "refused": TurnResponse}
 
         async def run(self, turn, value):
@@ -449,12 +499,15 @@ def test_replaced_judge_supplies_evidence_for_agents_and_privacy(opinion):
         assert not reply.log_without_question
 
 
-def test_search_words_do_not_change_the_topic_or_plan():
+def test_search_words_do_not_change_the_topic_or_plan(monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend)
     step = engine.extensions.steps["apply"]
 
-    class Synonyms(Piece):
+    class Synonyms(MessagePiece[PlannedSearch]):
         Input = PlannedSearch
         Output: ClassVar = {"expanded": PlannedSearch}
 
@@ -471,7 +524,32 @@ def test_search_words_do_not_change_the_topic_or_plan():
     reply = asyncio.run(engine.turn(request, "test"))
     assert reply.state.topic == "氣候"
     assert reply.plan.apply(request.state) == reply.state
-    assert reply.retrieval_text.query == "氣候 氣象"
+    assert reply.retrieval_text.query == "氣候"
+    assert reply.ranking_query == "氣候 氣象"
+    step = engine.extensions.steps["edit"]
+    engine.extensions.steps["edit"] = step._replace(
+        targets={"edited": "synonyms"}
+    )
+    assert reply.retrieval_text.search_words == "氣象"
+    for edit in ({"op": "restore", "state": reply.state}, {"op": "repeat"}):
+        backend.calls.clear()
+        request_edit = ConditionEditRequest.model_validate(
+            {
+                "state": {"topic": "水質"}
+                if edit["op"] == "restore"
+                else reply.state,
+                "edit": edit,
+                "retrieval_text": reply.retrieval_text,
+                "top_k": 20,
+            }
+        )
+        repeated = asyncio.run(engine.turn(request_edit, "test"))
+        assert repeated.retrieval_text.query == "氣候"
+        assert repeated.ranking_query == "氣候 氣象"
+        assert repeated.state == reply.state
+        assert [
+            p["query"] for op, p, _ in backend.calls if op == "retrieve"
+        ] == ["氣候 氣象"]
     assert (
         next(payload for op, payload, _ in backend.calls if op == "retrieve")[
             "query"
@@ -537,7 +615,7 @@ def test_search_logs_one_failure(caplog, tmp_path, failure, stage):
     ("returned", "expected"),
     [
         (("private words", None), "expected one of"),
-        (("read", "private words"), "read requires Read"),
+        (("read", "private words"), "read requires MessageReading"),
         (None, "return (outcome, value)"),
     ],
 )
@@ -547,7 +625,7 @@ def test_failed_step_logs_only_the_contract(caplog, returned, expected):
 
     class Broken(Piece):
         Input = TurnRequest
-        Output: ClassVar = {"read": Read}
+        Output: ClassVar = {"read": MessageReading}
 
         async def run(self, turn, value):
             return returned
@@ -675,7 +753,10 @@ def test_piece_answer_checks_arguments_immediately(fields, wrong):
     assert reply.message == "Open"
 
 
-def test_read_uses_the_message_it_receives():
+def test_read_uses_the_message_it_receives(monkeypatch):
+    from .test_catalog_counts import in_memory
+
+    monkeypatch.setattr(asyncio, "to_thread", in_memory)
     engine = ConversationEngine(SETTINGS, ConversationFixture())
     step = engine.extensions.steps["dispatch"]
 
@@ -689,7 +770,7 @@ def test_read_uses_the_message_it_receives():
     engine.extensions.steps["dispatch"] = step._replace(
         piece=Rewrite(), targets={"message": "read"}
     )
-    original = TurnRequest(query="氣候")
+    original = TurnRequest(query="氣候", locale="en")
     asyncio.run(engine.turn(original, "test"))
     backend = engine.backend
     assert original.query == "氣候"
@@ -699,10 +780,13 @@ def test_read_uses_the_message_it_receives():
     received = []
 
     class Judge(Piece):
-        Input = Read
+        Input = MessageReading
         Output: ClassVar = {"reply": TurnResponse}
 
         async def run(self, turn, value):
+            assert turn.locale == "en"
+            assert turn.request.locale == "en"
+            assert turn.request.query == "只要 CSV"
             received.append(value)
             return "reply", turn.answer(
                 "Open", agent="hours", zh="營業時間", en="Hours"
@@ -711,9 +795,9 @@ def test_read_uses_the_message_it_receives():
     engine.extensions.steps["judge"] = step._replace(
         piece=Judge(), targets={"reply": "end"}
     )
-    asyncio.run(engine.turn(TurnRequest(query="氣候"), "test"))
+    asyncio.run(engine.turn(original, "test"))
     assert received[0].edits_only
-    assert received[0].mentions[0].field == "formats"
+    assert received[0].condition_mentions[0].field == "formats"
 
 
 @pytest.mark.parametrize(
@@ -727,9 +811,13 @@ def test_read_uses_the_message_it_receives():
             },
             "start with Input = OverviewRequest",
         ),
-        (0, {"next": {"records": "end"}}, "Records.*row 2"),
+        (0, {"next": {"records": "end"}}, "SummaryRecords.*row 2"),
         (1, {"next": {"drafts": "check"}}, "use exactly.*incomplete"),
-        (1, {"next": {"incomplete": "end", "drafts": "end"}}, "Drafts.*row 3"),
+        (
+            1,
+            {"next": {"incomplete": "end", "drafts": "end"}},
+            "SummaryDrafts.*row 3",
+        ),
         (2, {"class": "missing.Check"}, "cannot import"),
     ],
 )
@@ -810,7 +898,7 @@ def test_piece_exception_respects_cancellation(error, caplog):
 
     class Broken(Piece):
         Input = TurnRequest
-        Output: ClassVar = {"read": Read}
+        Output: ClassVar = {"read": MessageReading}
 
         async def run(self, turn, value):
             raise error("private words")
@@ -866,7 +954,7 @@ def test_worker_reports_broken_contract(caplog, monkeypatch):
 
     class Broken(Piece):
         Input = OverviewRequest
-        Output: ClassVar = {"reply": WorkerReply}
+        Output: ClassVar = {"reply": SummaryReply}
 
         async def run(self, turn, value):
             return "reply", {"private words": value}
@@ -884,7 +972,7 @@ def test_worker_reports_broken_contract(caplog, monkeypatch):
             "conversation_overview", request.model_dump_json().encode()
         )
     assert "step=broken" in caplog.text
-    assert "reply requires WorkerReply" in caplog.text
+    assert "reply requires SummaryReply" in caplog.text
     assert "private words" not in caplog.text
 
 
@@ -894,6 +982,27 @@ def test_overview_rejects_a_source_outside_the_request(monkeypatch):
     request = OverviewRequest(
         query="氣候", dataset_ids=IDS[:2], catalog_manifest_sha256="b" * 64
     )
+    _check_rejected_overview(monkeypatch, backend, request)
+
+
+def test_summary_step_cannot_add_an_invisible_field():
+    reply = SummaryReply(status="none")
+    with pytest.raises(ValueError, match="notice"):
+        SummaryReply(status="none", notice="private words")
+    with pytest.raises(TypeError):
+        reply["notice"] = "private words"
+
+
+def test_overview_rejects_unknown_worker_fields(monkeypatch):
+    backend = ConversationFixture()
+    backend.overview["notice"] = "private words"
+    request = OverviewRequest(
+        query="氣候", dataset_ids=IDS[:1], catalog_manifest_sha256="b" * 64
+    )
+    _check_rejected_overview(monkeypatch, backend, request)
+
+
+def _check_rejected_overview(monkeypatch, backend, request):
     monkeypatch.setattr(
         "depositarai.api.conversation.overview.reply.require_eligible",
         lambda *_: None,

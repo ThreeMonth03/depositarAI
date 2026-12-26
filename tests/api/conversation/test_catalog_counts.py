@@ -69,6 +69,15 @@ class CatalogQuestions(unittest.TestCase):
         self.assertTrue(_project_result(session, result)["catalog_count"])
         self.assertFalse(session.can_overview(session.version))
 
+    def test_page_language_wins_over_the_question(self):
+        self.assertIn(
+            "Entire catalog", self.ask("有幾筆資料集？", locale="en").message
+        )
+        self.assertIn(
+            "整份資料集目錄",
+            self.ask("How many datasets?", locale="zh-TW").message,
+        )
+
     def test_failed_area_lookup_never_counts_the_whole_catalog(self):
         with patch(f"{BROWSE}.area_members", side_effect=ValueError):
             self.backend.plan = {"kind": "count"}

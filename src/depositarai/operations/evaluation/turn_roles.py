@@ -24,10 +24,10 @@ from depositarai.api.conversation.actions import apply_plan
 from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.commit import PlannedSearch
 from depositarai.api.conversation.context import TurnContext
-from depositarai.api.conversation.message import Judged, Read
+from depositarai.api.conversation.message import Judged, MessageReading
 from depositarai.api.conversation.planning import (
     NoPlan,
-    Planned,
+    PlannerDecision,
     PlanSearch,
     Question,
 )
@@ -97,11 +97,11 @@ def reply_order(raw: str, schema: dict[str, Any]):
     }
 
 
-def _format_effects(request: PlannerRequest, read: Read):
+def _format_effects(request: PlannerRequest, read: MessageReading):
     """Show consequences only for one uncontested file format."""
-    if len(read.mentions) != 1 or not read.state.has_search:
+    if len(read.condition_mentions) != 1 or not read.state.has_search:
         return request
-    (mention,) = read.mentions
+    (mention,) = read.condition_mentions
     if mention.field != "formats" or not mention.values:
         return request
     message = json.loads(request.message)
@@ -117,13 +117,13 @@ def _format_effects(request: PlannerRequest, read: Read):
     )
 
 
-def _effects(read: Read, roles: Sequence[str]):
+def _effects(read: MessageReading, roles: Sequence[str]):
     effects: dict[str, str] = {}
     for role in roles:
         if role in {"topic", "unsure"}:
             continue
         applied = apply_roles(
-            read.state, read.mentions, {"1": role}, None, "refine"
+            read.state, read.condition_mentions, {"1": role}, None, "refine"
         )
         if applied.placed["1"] != "state":
             continue
@@ -140,7 +140,9 @@ def _effects(read: Read, roles: Sequence[str]):
 class _Replay:
     """Supply the planner backend, recording each attempt in order."""
 
-    def __init__(self, planner: AnswerModelClient, read: Read, hints: bool):
+    def __init__(
+        self, planner: AnswerModelClient, read: MessageReading, hints: bool
+    ):
         self.planner = planner
         self.read = read
         self.hints = hints
@@ -222,7 +224,7 @@ class _Replay:
             return {**row, "kind": "record_question", "record": decision.rank}
         if isinstance(decision, NoPlan):
             return {**row, "kind": "unavailable"}
-        if not isinstance(decision, Planned):
+        if not isinstance(decision, PlannerDecision):
             return {**row, "kind": "unsafe"}
         applied = apply_plan(request, decision, {})
         if not isinstance(applied, PlannedSearch):
@@ -250,7 +252,9 @@ def replay(
     year = committed_year(turn.state.time)
     mentions = read_mentions(query, context, year)
     if production:
-        read = Read(turn.state, mentions, only_conditions(query, mentions))
+        read = MessageReading(
+            turn.state, mentions, only_conditions(query, mentions)
+        )
         return asyncio.run(_Replay(planner, read, hints).decide(turn))
     shown = {record.rank: record.title for record in turn.shown}
     request = planner_request(query, turn.state, mentions, shown, order)

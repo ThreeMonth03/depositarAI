@@ -2,25 +2,29 @@
 
 from typing import ClassVar
 
-from depositarai.api.conversation.flow import Piece
-from depositarai.api.conversation.overview.ask import Drafts, Records
+from depositarai.api.conversation.flow import SummaryPiece
+from depositarai.api.conversation.overview.ask import (
+    Summary,
+    SummaryDrafts,
+    SummaryRecords,
+)
 
 
-class Writer(Piece):
-    Input = Records
-    Output: ClassVar = {"written": Drafts}
+class Writer(SummaryPiece[SummaryRecords]):
+    Input = SummaryRecords
+    Output: ClassVar = {"written": SummaryDrafts}
 
-    async def run(self, turn, value):
-        return "written", Drafts(value, {"model_http_ms": 0})
+    async def run(self, turn: Summary, value: SummaryRecords):
+        return "written", SummaryDrafts(value, {"model_http_ms": 0})
 
 
-class Translate(Piece):
-    Input = Drafts
-    Output: ClassVar = {"translated": Drafts}
+class Translate(SummaryPiece[SummaryDrafts]):
+    Input = SummaryDrafts
+    Output: ClassVar = {"translated": SummaryDrafts}
 
-    async def run(self, turn, value):
+    async def run(self, turn: Summary, value: SummaryDrafts):
         output = (
             '{"datasets":[{"source":1,"contains":"收錄水溫","match":"yes"}]}'
         )
         result = {**value.result, "visible_output": output}
-        return "translated", Drafts(value.records, result)
+        return "translated", SummaryDrafts(value.records, result)

@@ -41,15 +41,18 @@ its own, because it is a request of its own.
 [flow.py] has `Piece`, the base class of all steps. A step declares what it takes (`Input`), what it
 can return (`Output`) and which models it may ask (`possible_models`).
 
-To change the flow, change an arrow in `flow.yaml`, or write a subclass of `Piece` and name it there.
+To change the flow, change an arrow in `flow.yaml`, or name a subclass there.
 When the API starts, it checks that each step gets the type that it takes.
 
 An operator can do the same without a change in this repository, with a `flow.yaml` beside their
 `extensions.yaml`. That file needs only the list that they change, `message` or `summary`. Their class
-imports `Piece` from `depositarai.api.conversation.flow`, and the types from the step before it. Unlike
-`depositarai.extension`, these can change with every version. A site without agents still needs
-`extensions.yaml`, with only `{}` in it. The command `install` turns this file into the
-`extensions.json` that the search API reads.
+imports `MessagePiece` or `SummaryPiece` from `depositarai.api.conversation.flow`, and its input type
+from the file of the step before it. Unlike `depositarai.extension`, these can change with every
+version. A site without agents still needs `extensions.yaml`, with only `{}` in it. The command
+`install` turns this file into the `extensions.json` that the search API reads.
+
+For example, use `MessagePiece[PlannedSearch]` to add `search_words` for retrieval.
+The saved topic stays intact. Use `turn.locale` for the page language.
 
 To turn off catalog counts, remove the `count` row and set `plan`’s `planned` outcome to `apply`.
 
@@ -78,7 +81,7 @@ flowchart TD
     step_dispatch -->|message · TurnRequest| step_read
     step_dispatch -->|edit · ConditionEditRequest| step_edit
     step_read[ReadMessage]
-    step_read -->|read · Read| step_judge
+    step_read -->|read · MessageReading| step_judge
     step_judge[JudgeMessage<br>may ask scope, answer in parallel]
     step_judge -->|judged · Judged| step_agents
     step_judge -->|refused · TurnResponse| end_reply
@@ -88,13 +91,13 @@ flowchart TD
     step_plan[PlanSearch<br>may ask answer]
     step_plan -->|refused · TurnResponse| end_reply
     step_plan -->|about_a_dataset · Question| step_answer
-    step_plan -->|planned · Planned| step_count
+    step_plan -->|planned · PlannerDecision| step_count
     step_plan -->|no_plan · NoPlan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
     step_count[CountCatalog]
     step_count -->|answered · TurnResponse| end_reply
-    step_count -->|search · Planned| step_apply
+    step_count -->|search · PlannerDecision| step_apply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
     step_apply -->|committed · PlannedSearch| step_search
@@ -110,12 +113,12 @@ flowchart TD
     overview -->|busy| busy
     summary_reply[Overview reply]
     summary_collect[CollectRecords]
-    summary_collect -->|records · Records| summary_write
+    summary_collect -->|records · SummaryRecords| summary_write
     summary_write[WriteDrafts<br>may ask summary]
-    summary_write -->|incomplete · WorkerReply| summary_reply
-    summary_write -->|drafts · Drafts| summary_check
+    summary_write -->|incomplete · SummaryReply| summary_reply
+    summary_write -->|drafts · SummaryDrafts| summary_check
     summary_check[CheckSentences]
-    summary_check -->|reply · WorkerReply| summary_reply
+    summary_check -->|reply · SummaryReply| summary_reply
 ```
 
 ### From the sentence to the conditions

@@ -11,7 +11,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalText,
 )
 from depositarai.api.shared.dates import Interval
-from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.catalog.choices import CatalogGroup
 from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.query_text import checked_query
@@ -23,6 +23,7 @@ from .types import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     DatasetId,
+    InterfaceLocale,
     MapArea,
     SearchState,
 )
@@ -216,6 +217,7 @@ def _remove_condition(plan: dict[str, Any], group: ConditionGroup):
 class ConditionEditRequest(StrictModel):
     """Run one structured edit against the website's committed state."""
 
+    locale: InterfaceLocale | None = OMITTED
     edit: ConditionEdit
     state: SearchState
     retrieval_text: RetrievalText | None = Field(

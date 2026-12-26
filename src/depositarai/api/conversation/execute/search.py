@@ -15,7 +15,7 @@ from depositarai.api.conversation.commit import (
     record_commit,
 )
 from depositarai.api.conversation.context import TurnContext
-from depositarai.api.conversation.flow import Piece
+from depositarai.api.conversation.flow import MessagePiece
 from depositarai.api.conversation.translation import (
     TranslationReplyError,
     call_adapter,
@@ -65,7 +65,7 @@ LOGGER = logging.getLogger(__name__)
 TRANSLATION_DEADLINE_S = 15
 
 
-class Search(Piece):
+class Search(MessagePiece[PlannedSearch]):
     """Search the catalog and record a successful change."""
 
     Input = PlannedSearch
@@ -122,12 +122,10 @@ async def _rank(turn: TurnContext, planned: PlannedSearch):
     text = await _subject_text(turn, state)
     if planned.search_words:
         text = RetrievalText.model_validate(
-            {
-                **text.model_dump(),
-                "query": f"{text.query} {planned.search_words}",
-            }
+            {**text.model_dump(), "search_words": planned.search_words}
         )
-    ranked = with_preferred_area(text, state.place)
+    expanded = text.expanded()
+    ranked = with_preferred_area(expanded, state.place)
     result = await turn.retrieval.search(
         RetrievalRequest(
             **ranked.model_dump(),
@@ -187,7 +185,7 @@ async def _found(
         turn.settings, turn.request, search, planned.state
     )
     if text is not None and not planned.exact_ids:
-        await suggest_removals(turn, search, text)
+        await suggest_removals(turn, search, text.expanded())
     if ranking_query == planned.state.topic:
         ranking_query = None
     if not withdrawals(turn.settings).ids.isdisjoint(
@@ -270,9 +268,12 @@ async def _subject_text(
         elif (area := request.state.place) != state.place:
             forms = [without_area(form, area) for form in forms]
         chinese, *english = forms
-        return subject_text(
+        text = subject_text(
             state, chinese or None, list(filter(None, english))
         )
+        if saved.search_words and state.topic == request.state.topic:
+            return text.model_copy(update={"search_words": saved.search_words})
+        return text
     forms = await topic_forms(turn, state.topic)
     if needs_translation(state.topic):
         return subject_text(state, next(iter(forms), None), [])

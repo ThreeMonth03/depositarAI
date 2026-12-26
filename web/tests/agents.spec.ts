@@ -39,7 +39,7 @@ const languages = {
   },
 } as const;
 
-type Sent = { query: string; agent?: string; version: number };
+type Sent = { query: string; agent?: string; version: number; locale: string };
 
 /** Answer for the website, and keep what the page sent. */
 async function serve(
@@ -66,9 +66,11 @@ async function serve(
           max_turns: 20,
         } satisfies PublicSession,
       });
-    const { query, agent, version }: Sent = route.request().postDataJSON();
-    sent.push({ query, agent, version });
-    const english = /^[\x20-\x7e]*$/.test(query);
+    const { query, agent, version, locale }: Sent = route
+      .request()
+      .postDataJSON();
+    sent.push({ query, agent, version, locale });
+    const english = locale === "en";
     const text = languages[english ? "en" : "zh-TW"].reply;
     const answered = agent !== "search";
     return route.fulfill({
@@ -149,8 +151,13 @@ for (const [language, copy] of Object.entries(languages)) {
       await page.getByRole("button", { name: copy.searchInstead }).click();
       await expect(page.getByText("No datasets.")).toBeVisible();
       expect(sent).toEqual([
-        { query: copy.question, agent: undefined, version: 0 },
-        { query: copy.question, agent: "search", version: 1 },
+        {
+          query: copy.question,
+          agent: undefined,
+          version: 0,
+          locale: language,
+        },
+        { query: copy.question, agent: "search", version: 1, locale: language },
       ]);
       await expect(
         page.getByRole("button", { name: copy.searchInstead }),
@@ -186,6 +193,19 @@ test("a second click, an example and the search button lead to the search", asyn
   ]);
 });
 
+test("the page language selects the agent reply across languages", async ({
+  page,
+}) => {
+  const turns = await serve(page, { ...privateAccess, agents });
+  await page.goto("/?lang=en");
+  await page.getByRole("button", { name: title.en, exact: true }).click();
+  await ask(page, "河川水質");
+  await expect(page.locator(".assistant")).toContainText(languages.en.reply);
+  expect(turns).toEqual([
+    { query: "河川水質", agent: "units", version: 0, locale: "en" },
+  ]);
+});
+
 test("an invalid question comes back for editing without a retry", async ({
   page,
 }) => {
@@ -212,7 +232,9 @@ test("an invalid question comes back for editing without a retry", async ({
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await ask(page, "river water");
   await expect(page.locator(".assistant")).toHaveCount(1);
-  expect(turns).toEqual([{ query: "river water", agent: "units", version: 0 }]);
+  expect(turns).toEqual([
+    { query: "river water", agent: "units", version: 0, locale: "zh-TW" },
+  ]);
 });
 
 test("retry sends the old question to its own destination", async ({
@@ -241,8 +263,13 @@ test("retry sends the old question to its own destination", async ({
   await box.press("Enter");
   await expect(page.locator(".assistant")).toHaveCount(2);
   expect(sent).toEqual([
-    { query: "水質", agent: undefined, version: 0 },
-    { query: languages["zh-TW"].question, agent: "units", version: 1 },
+    { query: "水質", agent: undefined, version: 0, locale: "zh-TW" },
+    {
+      query: languages["zh-TW"].question,
+      agent: "units",
+      version: 1,
+      locale: "zh-TW",
+    },
   ]);
 });
 

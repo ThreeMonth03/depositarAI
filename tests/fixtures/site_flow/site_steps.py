@@ -2,25 +2,27 @@
 
 from typing import ClassVar
 
-from depositarai.api.conversation.flow import Piece
-from depositarai.api.conversation.message import Judged, Read
+from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.flow import MessagePiece
+from depositarai.api.conversation.message import Judged, MessageReading
 from depositarai.api.conversation.turn.roles import KINDS
+from depositarai.api.conversation.wire.types import TurnRequest
 
 
-class Review(Piece):
-    Input = Read
-    Output: ClassVar = {"reviewed": Read}
+class Review(MessagePiece[MessageReading, TurnRequest]):
+    Input = MessageReading
+    Output: ClassVar = {"reviewed": MessageReading}
 
-    async def run(self, turn, value):
+    async def run(self, turn: TurnContext[TurnRequest], value: MessageReading):
         turn.backend.reviewed = value
         return "reviewed", value
 
 
-class Decide(Piece):
-    Input = Read
+class Decide(MessagePiece[MessageReading, TurnRequest]):
+    Input = MessageReading
     Output: ClassVar = {"judged": Judged}
 
-    async def run(self, turn, value):
+    async def run(self, turn: TurnContext[TurnRequest], value: MessageReading):
         assert value is turn.backend.reviewed
         turn.verdicts["second_opinion"] = "data"
         return "judged", Judged(value, KINDS)

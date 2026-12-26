@@ -31,9 +31,11 @@
 
 [flow.py] 中的 `Piece` 是所有步驟的基底類別。每個步驟都會宣告它接受的資料（`Input`）、可能傳回的結果（`Output`），以及可能詢問的模型（`possible_models`）。
 
-若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `Piece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
+若要更改流程，請修改 `flow.yaml` 中的連線，或撰寫 `MessagePiece` 或 `SummaryPiece` 的子類別，再將它寫入 `flow.yaml`。搜尋 API 啟動時會檢查每個步驟收到的資料型別是否正確。
 
-網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
+網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `MessagePiece` 或 `SummaryPiece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
+
+例如，可以用 `MessagePiece[PlannedSearch]` 加入搜尋詞 `search_words`，搜尋的主題不會改變。頁面語言由 `turn.locale` 取得。
 
 若要停用資料集統計，請刪除 `count` 這一列，並將 `plan` 的 `planned` 指向 `apply`。
 
@@ -57,7 +59,7 @@ flowchart TD
     step_dispatch -->|message · TurnRequest| step_read
     step_dispatch -->|edit · ConditionEditRequest| step_edit
     step_read[ReadMessage]
-    step_read -->|read · Read| step_judge
+    step_read -->|read · MessageReading| step_judge
     step_judge[JudgeMessage<br>may ask scope, answer in parallel]
     step_judge -->|judged · Judged| step_agents
     step_judge -->|refused · TurnResponse| end_reply
@@ -67,13 +69,13 @@ flowchart TD
     step_plan[PlanSearch<br>may ask answer]
     step_plan -->|refused · TurnResponse| end_reply
     step_plan -->|about_a_dataset · Question| step_answer
-    step_plan -->|planned · Planned| step_count
+    step_plan -->|planned · PlannerDecision| step_count
     step_plan -->|no_plan · NoPlan| step_plain
     step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
     step_count[CountCatalog]
     step_count -->|answered · TurnResponse| end_reply
-    step_count -->|search · Planned| step_apply
+    step_count -->|search · PlannerDecision| step_apply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
     step_apply -->|committed · PlannedSearch| step_search
@@ -89,12 +91,12 @@ flowchart TD
     overview -->|busy| busy
     summary_reply[Overview reply]
     summary_collect[CollectRecords]
-    summary_collect -->|records · Records| summary_write
+    summary_collect -->|records · SummaryRecords| summary_write
     summary_write[WriteDrafts<br>may ask summary]
-    summary_write -->|incomplete · WorkerReply| summary_reply
-    summary_write -->|drafts · Drafts| summary_check
+    summary_write -->|incomplete · SummaryReply| summary_reply
+    summary_write -->|drafts · SummaryDrafts| summary_check
     summary_check[CheckSentences]
-    summary_check -->|reply · WorkerReply| summary_reply
+    summary_check -->|reply · SummaryReply| summary_reply
 ```
 
 ### 從句子到條件
@@ -308,4 +310,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 1b96dce87a50 -->
+<!-- English: 6d8457358e91 -->

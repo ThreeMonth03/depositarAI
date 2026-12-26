@@ -32,7 +32,7 @@ from depositarai.api.conversation.flow import run
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview.reply import (
     OVERVIEW_DEADLINE_S,
-    WorkerReply,
+    SummaryReply,
 )
 from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
@@ -208,14 +208,13 @@ class Models(ConversationBackend):
         finally:
             if trace and (calls := trace.model_calls.get(operation)):
                 self.asked[_role(operation)] += len(calls)
-        assert isinstance(reply, WorkerReply)
-        if reply["status"] == "unavailable":
+        assert isinstance(reply, SummaryReply)
+        if reply.status == "unavailable":
             raise ValueError("incomplete summary")
-        if reply["status"] == "none":
+        if reply.status == "none":
             return False if calls else None
         texts = [
-            row["text"].replace(dataset["title"], "")
-            for row in reply["sentences"]
+            row.text.replace(dataset["title"], "") for row in reply.sentences
         ]
         return any(re.search(fact, text, re.IGNORECASE) for text in texts)
 

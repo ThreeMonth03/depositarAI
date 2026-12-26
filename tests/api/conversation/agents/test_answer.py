@@ -487,6 +487,16 @@ def test_an_agent_can_search_the_catalog():
     assert shown.items[0].url.startswith("https://")
 
 
+def test_the_agent_uses_the_page_language_for_its_reply():
+    site = Site(DONE)
+    for query, locale, language in (
+        ("這有多高", "en", "en"),
+        ("How tall?", "zh-TW", "zh"),
+    ):
+        site.ask(query, locale=locale)
+        assert site.asked[0]["payload"]["language"] == language
+
+
 def test_the_own_check_gets_the_message_its_language_and_the_steps():
     strict = {"class": f"{HERE}.Strict"}
     site = Site(use("hello"), DONE, **strict)

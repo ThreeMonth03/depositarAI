@@ -12,7 +12,7 @@ from depositarai.api.conversation.conversation_backend import (
     plan as worker_plan,
 )
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.message import Read
+from depositarai.api.conversation.message import MessageReading
 from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
     planner_request,
@@ -753,7 +753,9 @@ class PlanningBoundaryTests(unittest.TestCase):
             ):
                 proposed = planning.PlanSearch()._propose(
                     None,
-                    planning.Judged(Read(SearchState(), (), False), ()),
+                    planning.Judged(
+                        MessageReading(SearchState(), (), False), ()
+                    ),
                     [],
                 )
                 if expected is None:

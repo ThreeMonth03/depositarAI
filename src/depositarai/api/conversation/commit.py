@@ -34,8 +34,11 @@ _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
 class PlannedSearch:
     """The plan and its starting state determine the search.
 
-    Append search_words only to the retrieval text. The topic and the
-    plan still describe the visitor's search.
+    To replace the visitor's words, return a new TurnRequest before
+    ReadMessage. To change just the planned topic, replace the topic in
+    PlannerDecision.plan before ApplyPlan. search_words only adds words
+    to retrieval, leaving the topic and the plan alone. The saved words
+    are replaced, never appended again, on a restore or repeat.
     """
 
     plan: TurnPlan

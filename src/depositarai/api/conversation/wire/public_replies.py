@@ -11,9 +11,9 @@ from depositarai.query_text import checked_query
 from depositarai.site import BUILT_IN, SITE
 
 from .notice_codes import FixedCode, coded
-from .types import DatasetId
+from .types import DatasetId, InterfaceLocale
 
-OverviewLanguage = Literal["zh-TW", "en"]
+OverviewLanguage = InterfaceLocale
 
 MAX_OVERVIEW_DATASETS = MAX_OVERVIEW_INPUTS
 MAX_OVERVIEW_SENTENCE_CHARS = 400

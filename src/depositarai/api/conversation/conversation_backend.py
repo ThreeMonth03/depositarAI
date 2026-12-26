@@ -40,7 +40,7 @@ MODEL_TASKS = {
 
 class ConversationBackend(RetrievalBackend):
     operations = RetrievalBackend.operations | MODEL_TASKS.keys()
-    summary: dict[str, PlacedPiece] | None = None
+    summary: dict[str, PlacedPiece[overview.Summary]] | None = None
 
     def dispatch(self, operation: str, payload: dict[str, Any]):
         if operation not in ConversationBackend.operations:

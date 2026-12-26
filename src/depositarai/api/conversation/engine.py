@@ -30,7 +30,7 @@ from .context import TurnContext
 from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
 from .execute.search import retrieval_failure
-from .flow import Piece, run
+from .flow import MessagePiece, run
 from .message import Judged, rejected
 from .planning import NoPlan
 from .wire.condition_edits import (
@@ -186,7 +186,7 @@ class ConversationEngine:
             return turn.response("unavailable", UNAVAILABLE)
 
 
-class PlainSearch(Piece):
+class PlainSearch(MessagePiece[NoPlan]):
     """Search literally for a first message, keeping any existing search."""
 
     Input = NoPlan

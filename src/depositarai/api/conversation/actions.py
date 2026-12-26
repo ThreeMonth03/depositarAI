@@ -20,9 +20,9 @@ from .commit import (
     turn_notices,
 )
 from .context import TurnContext
-from .flow import Piece
+from .flow import MessagePiece
 from .notices import place_notices
-from .planning import Planned
+from .planning import PlannerDecision
 from .turn.apply import (
     Applied,
     apply_roles,
@@ -49,16 +49,18 @@ from .wire.turn_replies import TurnResponse
 from .wire.types import TurnRequest
 
 
-class ApplyPlan(Piece):
+class ApplyPlan(MessagePiece[PlannerDecision, TurnRequest]):
     """Apply roles once and ask for a subject if needed."""
 
-    Input = Planned
+    Input = PlannerDecision
     Output: ClassVar[dict[str, type]] = {
         "needs_topic": TurnResponse,
         "committed": PlannedSearch,
     }
 
-    async def run(self, turn: TurnContext[TurnRequest], value: Planned):
+    async def run(
+        self, turn: TurnContext[TurnRequest], value: PlannerDecision
+    ):
         turn.stage = "state_application"
         with observe_stage("Commit"):
             result = apply_plan(
@@ -76,11 +78,14 @@ class ApplyPlan(Piece):
 
 def apply_plan(
     request: TurnRequest,
-    value: Planned,
+    value: PlannerDecision,
     labels: Mapping[str, Mapping[str, Any]],
 ) -> Applied | PlannedSearch:
     """Apply the decision or return pending conditions for clarification."""
-    state, mentions = value.judged.read.state, value.judged.read.mentions
+    state, mentions = (
+        value.judged.read.state,
+        value.judged.read.condition_mentions,
+    )
     reply = value.plan
     previous = request.state
     mentions = narrowed(mentions, reply.roles, labels)
@@ -106,7 +111,7 @@ def apply_plan(
     )
 
 
-class EditConditions(Piece):
+class EditConditions(MessagePiece[ConditionEditRequest, ConditionEditRequest]):
     """Check and apply an edit from the condition row."""
 
     Input = ConditionEditRequest

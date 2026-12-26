@@ -139,6 +139,8 @@ def _with_subject(
     its band only when at least half of the subject terms of one language,
     without generic words, appear in its title or snippet.
     """
+    if text:
+        text = text.expanded()
     forms = (text.query, text.query_zh or "", *text.query_en) if text else ()
     subjects = [terms for form in forms if (terms := subject_terms(form))]
     return {

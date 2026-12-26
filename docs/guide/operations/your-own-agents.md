@@ -56,7 +56,7 @@ and [replies.yaml](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/o
 | `tools` | A name for each tool, and its class. `seconds` changes how long it may take, and `services` names [the services](#other-services) that it uses. |
 | `title` | The name of the agent on the Chinese and on the English page |
 | `when` | Tells the model which messages the agent gets. Write what the visitor wants, and be exact. |
-| `prompt` | Tells the model of the agent what to do. The site adds how to use the tools, and that the answer is in the language of the message. |
+| `prompt` | Tells the model of the agent what to do. The site adds how to use the tools, and that the answer is in the language of the page. Without a page language, it uses the language of the message. |
 | `tools` of an agent | The names of the tools that it may use, or `[]`. `catalog_search` searches your catalog and needs no entry under the first `tools`. |
 | `steps` | How often the agent may use a tool for one message: 1 to 8, or 4 without this key |
 | `class` of an agent | A subclass of `Agent` that checks each answer of the model, or writes it itself |

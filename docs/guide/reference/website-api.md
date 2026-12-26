@@ -37,6 +37,8 @@ For a shared search, send the `consent_version` of the words the visitor read. T
 policy lists the accepted `consent_versions`. The reply gives the `shared_search_id`
 for deletion. A `network_limit` stops sharing for this search.
 
+On a message or edit, send the page language in `locale` (`en` or `zh-TW`).
+
 `version` is the number of the last answer. If another tab was faster, the reply is 409
 `session_changed`, so an old page can't overwrite a newer search. `Origin` must be the
 address of the site.

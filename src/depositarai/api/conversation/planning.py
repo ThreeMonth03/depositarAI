@@ -25,8 +25,8 @@ from .execute.shown_record import (
     answer_record_question,
     earlier_search_notice,
 )
-from .flow import Piece
-from .message import Judged, Read, rejected
+from .flow import MessagePiece
+from .message import Judged, MessageReading, rejected
 from .translation import needs_translation
 from .turn.apply import apply_roles
 from .turn.ask import (
@@ -143,7 +143,9 @@ class NoPlan(NamedTuple):
     cause: str | None
 
 
-class Planned(NamedTuple):
+class PlannerDecision(NamedTuple):
+    """The allowed searches and the planner's topic and condition roles."""
+
     judged: Judged
     plan: Reply
 
@@ -153,14 +155,14 @@ class Question(NamedTuple):
     rank: int | None
 
 
-class PlanSearch(Piece):
+class PlanSearch(MessagePiece[Judged, TurnRequest]):
     """Ask for the subject and the roles of the conditions."""
 
     Input = Judged
     Output: ClassVar[dict[str, type]] = {
         "refused": TurnResponse,
         "about_a_dataset": Question,
-        "planned": Planned,
+        "planned": PlannerDecision,
         "no_plan": NoPlan,
     }
     possible_models = ("answer",)
@@ -210,13 +212,13 @@ class PlanSearch(Piece):
         about_files = (
             reply.kind == "refine"
             and records
-            and not value.read.mentions
+            and not value.read.condition_mentions
             and cues.asks_file_contents(request.query)
         )
         if reply.kind == "record_question" or about_files:
             rank = cues.stated_rank(request.query) or reply.record
             return "about_a_dataset", Question(records, rank)
-        return "planned", Planned(value, reply)
+        return "planned", PlannerDecision(value, reply)
 
     async def _reply(
         self,
@@ -237,7 +239,7 @@ class PlanSearch(Piece):
                 turn.request_id,
                 error,
             )
-            known = read.mentions[:MAX_MENTIONS]
+            known = read.condition_mentions[:MAX_MENTIONS]
             roles = plain_roles(turn.request.query, known, read.state)
             return Reply("refine", roles=roles)
         return _as_edit(reply, read.state, read.edits_only)
@@ -284,7 +286,7 @@ class PlanSearch(Piece):
         asked: _Try,
     ):
         """Return a reply and why it is in doubt, if it is."""
-        state, mentions = judged.read.state, judged.read.mentions
+        state, mentions = judged.read.state, judged.read.condition_mentions
         query = turn.request.query
         question = planner_request(
             query,
@@ -323,7 +325,7 @@ _REFUSAL = (
 )
 
 
-def _scope(request: TurnRequest, read: Read, reply: Reply):
+def _scope(request: TurnRequest, read: MessageReading, reply: Reply):
     """Require an independent question with every filter accounted for."""
     if (
         read.state != SearchState()
@@ -337,7 +339,7 @@ def _scope(request: TurnRequest, read: Read, reply: Reply):
         or literal_text(topic) not in literal_text(request.query)
     ):
         return None
-    mentions = read.mentions
+    mentions = read.condition_mentions
     if not mentions:
         return SearchState(topic=topic)
     if set(reply.roles.values()) - {"include", "only"}:
@@ -375,20 +377,26 @@ def _basis(state: SearchState, mentions: tuple[Mention, ...], lang: int):
     return " · ".join(parts) or ("整份資料集目錄", "Entire catalog")[lang]
 
 
-class CountCatalog(Piece):
+class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
     """Answer catalog questions before a search can commit a new state."""
 
-    Input = Planned
+    Input = PlannerDecision
     Output: ClassVar[dict[str, type]] = {
         "answered": TurnResponse,
-        "search": Planned,
+        "search": PlannerDecision,
     }
 
-    async def run(self, turn: TurnContext[TurnRequest], value: Planned):
+    async def run(
+        self, turn: TurnContext[TurnRequest], value: PlannerDecision
+    ):
         if value.plan.kind not in COUNT_KINDS:
             return "search", value
         read, reply = value.judged.read, value.plan
-        lang = int(needs_translation(turn.request.query))
+        lang = int(
+            turn.locale == "en"
+            if turn.locale
+            else needs_translation(turn.request.query)
+        )
         scope = _scope(turn.request, read, reply)
         if scope is None:
             record_planning("Check", {"action": Action.CLARIFY, "fields": []})
@@ -397,19 +405,19 @@ class CountCatalog(Piece):
                 _REFUSAL[lang],
                 reason="catalog_count",
             )
-        fields = [item.field for item in read.mentions]
+        fields = [item.field for item in read.condition_mentions]
         record_planning("Check", {"action": Action.COUNT, "fields": fields})
         answer = await asyncio.to_thread(
             count_catalog, turn.settings, scope, reply.kind, lang
         )
         return "answered", turn.response(
             "ok",
-            f"{_basis(scope, read.mentions, lang)} · {answer}",
+            f"{_basis(scope, read.condition_mentions, lang)} · {answer}",
             reason="catalog_count",
         )
 
 
-class AnswerAboutDataset(Piece):
+class AnswerAboutDataset(MessagePiece[Question, TurnRequest]):
     """Answer from the shown records or refer to an earlier list."""
 
     Input = Question

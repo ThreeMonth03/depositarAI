@@ -2,19 +2,22 @@
 
 import logging
 import time
-from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Literal
+
+from pydantic import Field
 
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.public_replies import (
     OverviewRequest,
     OverviewResponse,
+    OverviewSentence,
     sentence_counts,
 )
 from depositarai.api.shared.admission import Busy, ConcurrencyLimit, FairQueue
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import server
+from depositarai.api.shared.schemas import OMITTED, StrictModel
 
 from .evidence import require_eligible
 
@@ -61,13 +64,14 @@ class OverviewEngine:
                     _worker_payload(request),
                     OVERVIEW_DEADLINE_S,
                 )
+                worker = SummaryReply.model_validate(value)
                 reply = OverviewResponse(
-                    status=value["status"],
-                    sentences=value["sentences"],
+                    status=worker.status,
+                    sentences=worker.sentences,
                     revision=self.settings.revision,
                     timing_ms={
-                        **value.get("timing_ms", {}),
-                        "overview_model": value["model_ms"],
+                        **worker.timing_ms,
+                        "overview_model": worker.model_ms,
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },
                 )
@@ -76,7 +80,7 @@ class OverviewEngine:
                     for sentence in reply.sentences
                 ):
                     raise ValueError("overview source outside the request")
-                counts = sentence_counts(value.get("sentence_counts"))
+                counts = sentence_counts(worker.sentence_counts)
                 if reply.sentences:
                     require_eligible(request.dataset_ids, self.settings)
             except (BackendFailure, KeyError, TypeError, ValueError) as error:
@@ -110,22 +114,14 @@ def _worker_payload(request: OverviewRequest):
     return payload
 
 
-class WorkerReply(dict[str, Any]):
-    """The JSON fields returned to OverviewEngine."""
+class SummaryReply(StrictModel):
+    """Return checked sentences to OverviewEngine.
 
-    def __init__(
-        self,
-        status: Literal["ok", "none", "unavailable"],
-        timing: Mapping[str, float],
-        sentences: Sequence[Mapping[str, Any]] = (),
-        model_ms: float = 0.0,
-        counts: Mapping[str, int] | None = None,
-    ):
-        super().__init__(
-            status=status,
-            timing_ms=timing,
-            sentences=list(sentences),
-            model_ms=round(model_ms, 3),
-        )
-        if counts is not None:
-            self["sentence_counts"] = counts
+    Only sentences reach the page. Unknown fields raise a validation error.
+    """
+
+    status: Literal["ok", "none", "unavailable"]
+    timing_ms: dict[str, float] = Field(default_factory=dict)
+    sentences: list[OverviewSentence] = Field(default_factory=list)
+    model_ms: float = 0.0
+    sentence_counts: dict[str, int] | None = OMITTED

@@ -75,7 +75,9 @@ CHANGES = (
     "A busy reply can mark a charged subject check. "
     "The website can offer a summary only on request. "
     "Catalog counts answer without committing a plan or a search. "
-    "A search can report more relevant results with more_relevant.",
+    "A search can report more relevant results with more_relevant. "
+    "A message or condition edit can carry the page locale. "
+    "Saved retrieval text can carry search words separately from the topic.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

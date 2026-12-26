@@ -18,7 +18,7 @@ from . import catalog_answers, scope, second_opinion
 from .agents import answer as agents
 from .agents.catalog_search import SEARCH_MODELS
 from .context import Request, TurnContext
-from .flow import Piece
+from .flow import MessagePiece
 from .turn.mentions import (
     Mention,
     committed_year,
@@ -40,23 +40,29 @@ LOGGER = logging.getLogger(__name__)
 CROWDED_CHECK_SECONDS = 2
 
 
-class Read(NamedTuple):
+class MessageReading(NamedTuple):
+    """Candidate conditions in written order, before the planner assigns roles.
+
+    State includes the map selection. edits_only means the words give
+    conditions alone, without a new topic.
+    """
+
     state: SearchState
-    mentions: tuple[Mention, ...]
+    condition_mentions: tuple[Mention, ...]
     edits_only: bool
 
 
 class Judged(NamedTuple):
     """Carry the permitted plans. An empty list allows only an agent reply."""
 
-    read: Read
+    read: MessageReading
     allowed_kinds: Sequence[str]
     exact_ids: Sequence[str] = ()
     # If the planner fails, keep the original refusal of an overruled check.
     refusal_if_no_plan: str | None = None
 
 
-class Dispatch(Piece):
+class Dispatch(MessagePiece[Request]):
     """Distinguish a message from an edit in the condition row."""
 
     Input = Request
@@ -71,11 +77,16 @@ class Dispatch(Piece):
         return "message", value
 
 
-class ReadMessage(Piece):
-    """Find conditions in the words and on the map."""
+class ReadMessage(MessagePiece[TurnRequest, TurnRequest]):
+    """Find conditions in the words and on the map.
+
+    Return a replacement TurnRequest before this step. Here it becomes
+    turn.request for later steps. After this point change the value passed
+    along the edge, since a new request would leave the reading stale.
+    """
 
     Input = TurnRequest
-    Output: ClassVar[dict[str, type]] = {"read": Read}
+    Output: ClassVar[dict[str, type]] = {"read": MessageReading}
 
     async def run(self, turn: TurnContext[TurnRequest], value: TurnRequest):
         turn.use_message(value)
@@ -84,7 +95,7 @@ class ReadMessage(Piece):
             state = state.with_place(value.map_area, source="map")
         with observe_stage("Read"):
             mentions = self._read(turn, value, state)
-        return "read", Read(
+        return "read", MessageReading(
             state, mentions, only_conditions(value.query, mentions)
         )
 
@@ -128,10 +139,10 @@ class ReadMessage(Piece):
         return mention
 
 
-class JudgeMessage(Piece):
+class JudgeMessage(MessagePiece[MessageReading, TurnRequest]):
     """Decide what the message may ask for."""
 
-    Input = Read
+    Input = MessageReading
     Output: ClassVar[dict[str, type]] = {
         "judged": Judged,
         "refused": TurnResponse,
@@ -143,7 +154,7 @@ class JudgeMessage(Piece):
             ("answer",) if self._answer_only else ("scope", "answer")
         )
 
-    async def run(self, turn: TurnContext[TurnRequest], value: Read):
+    async def run(self, turn: TurnContext[TurnRequest], value: MessageReading):
         if turn.crowded:
             decision = await self._crowded(turn, value)
         else:
@@ -153,7 +164,9 @@ class JudgeMessage(Piece):
         turn.let_through = bool(decision.allowed_kinds)
         return "judged", decision
 
-    async def _crowded(self, turn: TurnContext[TurnRequest], read: Read):
+    async def _crowded(
+        self, turn: TurnContext[TurnRequest], read: MessageReading
+    ):
         """Ask only the independent subject model, once, or return busy."""
         slots = getattr(turn.backend, "model_slots", None)
         if self._answer_only or (slots and not slots.separate_scope()):
@@ -177,7 +190,9 @@ class JudgeMessage(Piece):
             return rejected(turn, decision)
         return Judged(read, KINDS)
 
-    async def _judge(self, turn: TurnContext[TurnRequest], read: Read):
+    async def _judge(
+        self, turn: TurnContext[TurnRequest], read: MessageReading
+    ):
         """End final refusals here and limit what the planner may do."""
         ask = self._ask_answer_model if self._answer_only else self._ask_both
         # Keep partial evidence if the other model fails.
@@ -266,7 +281,7 @@ class JudgeMessage(Piece):
         return opinion
 
 
-class AskAgents(Piece):
+class AskAgents(MessagePiece[Judged, TurnRequest]):
     """Offer a harmless message to the operator's agents."""
 
     Input = Judged
