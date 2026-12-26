@@ -1484,6 +1484,25 @@ class HelmTests(unittest.TestCase):
         service = (
             DEPLOY / "systemd/depositarai-k3s-expiry.service"
         ).read_text()
+        self.check_archives(service, extended=False)
+
+    def test_update_guide_extends_expiry_only_to_the_named_pods(self):
+        page = (ROOT / "docs/guide/operations/update-the-site.md").read_text()
+        (paths,) = [
+            block.strip()
+            for block in page.split("```")[1::2]
+            if block.startswith("text\n") and "-path" in block
+        ]
+        service = (
+            DEPLOY / "systemd/depositarai-k3s-expiry.service"
+        ).read_text()
+        service = service.replace(
+            '-path "/var/log/pods/depositarai_*/*/*"',
+            paths.removeprefix("text\n").replace("\\\n", " "),
+        )
+        self.check_archives(service, extended=True)
+
+    def check_archives(self, service, *, extended):
         # Apply the namespace substitution from open-to-visitors.md.
         service = service.replace("/pods/depositarai_", "/pods/library_")
         (command,) = [
@@ -1497,9 +1516,11 @@ class HelmTests(unittest.TestCase):
                 ("library_api", True),
                 ("depositarai_api", False),
                 ("depositarai-shadow_api", False),
+                ("metrics_prometheus", extended),
                 ("depositarai-metrics_prometheus", False),
                 ("depositarai-observability_alloy", False),
-                ("kube-system_traefik-test", False),
+                ("kube-system_traefik-test", extended),
+                ("kube-system_other", False),
                 ("default_foreign", False),
             ):
                 container = Path(tmp) / pod / "app"
