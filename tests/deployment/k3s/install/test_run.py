@@ -44,6 +44,7 @@ from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
 from depositarai.operations.deployment.release import commands, settings, units
 from depositarai.operations.deployment.release import run as release
+from depositarai.operations.deployment.release.retired_settings import RENAMES
 from depositarai.operations.metadata_sync import cache
 from depositarai.operations.models import preparation
 from depositarai.operations.shared import openssl
@@ -2552,16 +2553,54 @@ def test_it_never_moves_the_visitors_of_a_refreshed_site(
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
 def test_old_setting_names_are_checked_before_writes(machine, file, flags):
-    legacy = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
+    values = yaml.safe_load(file.read_text())
+    values["site"]["title"] = values["page"].pop("title")
+    values["monitoring"] = values.pop("monitoringKeepsLogs")
+    values["storage"]["quota"] = "512Mi"
+    values["entryPolicy"] = {
+        "session_limit": 7,
+        "quota_individual_window_seconds": 7200,
+        "tightened_quotas": {"session_limit": 4},
+    }
+    legacy = yaml.safe_dump(values)
     file.write_text(legacy)
     code, out, err = invoke(file, *flags)
     assert code == 0, err
-    notice = "monitoring: use monitoringKeepsLogs by 2027-03-31."
-    assert (out + err).count(notice) == 1
+    lines = (out + err).splitlines()
+    for old in (
+        "site.title",
+        "monitoring",
+        "storage.quota",
+        "entryPolicy.session_limit",
+        "entryPolicy.quota_individual_window_seconds",
+        "entryPolicy.tightened_quotas.session_limit",
+    ):
+        assert lines.count(f"{old}: use {RENAMES[old]} by 2027-03-31.") == 1
     assert file.read_text() == legacy
     if flags:
         assert not machine.changes and not machine.asked
         assert out.startswith("Would install ")
+
+
+def test_check_names_every_replacement_in_the_previous_release(machine, file):
+    # Include release-owned keys. The check must name their replacements
+    # before it refuses them in an install file.
+    values = yaml.safe_load(file.read_text())
+    values["site"]["title"] = values["page"].pop("title")
+    values["monitoring"] = values.pop("monitoringKeepsLogs")
+    for old, new in RENAMES.items():
+        target = values
+        *parts, key = old.split(".")
+        for part in parts:
+            target = target.setdefault(part, {})
+        target.setdefault(key, True if new is None else "")
+    file.write_text(yaml.safe_dump(values))
+    code, _, err = invoke(file, "--check")
+    assert code == 1 and "Delete it from your settings" in err
+    for old, new in RENAMES.items():
+        action = f"use {new}" if new else "remove"
+        assert err.splitlines().count(f"{old}: {action} by 2027-03-31.") == 1
+    assert not machine.changes and not machine.asked
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])
