@@ -33,6 +33,7 @@ test("a manual summary waits for a click and expires with the turn", async ({
   await expect(page.getByRole("link", { name: "前往 AI 摘要" })).toHaveCount(0);
   expect(requests).toEqual([]);
   await ask(page, "颱風路徑");
+  await expect(page.locator(".results")).toHaveCount(2);
   await expect(button).toHaveCount(1);
   expect(requests).toEqual([]);
   await button.press("Enter");

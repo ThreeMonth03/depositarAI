@@ -189,14 +189,9 @@ test("a count under manual summaries is announced once as text", async ({
     search: null,
   };
   const requests: string[] = [];
-  await fixture(page, (route) => reply(route, count));
-  await page.route("**/api/turn", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({
-      response,
-      headers: { ...response.headers(), "X-Search-Summary": "manual" },
-    });
-  });
+  await fixture(page, (route) =>
+    reply(route, count, {}, { "X-Search-Summary": "manual" }),
+  );
   page.on("request", (request) => {
     if (request.url().endsWith("/api/overview")) requests.push(request.url());
   });

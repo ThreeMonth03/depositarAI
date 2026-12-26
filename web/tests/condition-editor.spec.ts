@@ -426,6 +426,7 @@ test("load more submits one structured search and exports the expanded list", as
       edit: { op: "repeat" },
       top_k: 20,
       version: first.version,
+      locale: "zh-TW",
       timezone: expect.any(String),
     },
   ]);
