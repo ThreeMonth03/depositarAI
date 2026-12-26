@@ -1,33 +1,13 @@
 import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
-import type { HelpFacts, HelpPage } from "./facts";
-import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
+import type { HelpFacts } from "./facts";
+import { address, choiceTexts, wholeUnits } from "./facts";
 
-export const helpPage: HelpPage = ({
-  site,
-  clock,
-  allowance,
-  example,
-  usesTaiwan,
-}) => [
-  {
-    label: "Find data",
-    sections: [
-      usage(example),
-      conditions(usesTaiwan, clock),
-      noResults(site),
-      contents,
-      summary,
-      results,
-      searchLimits(allowance),
-    ],
-  },
-  { label: "Full catalog", sections: [catalog(site)] },
-];
+export const labels = { find: "Find data", catalog: "Full catalog" };
 
 // Only a browser knows the address that the link needs.
-const usage = (example?: string) => ({
+export const usage = (example?: string) => ({
   id: "usage",
   heading: "Find data",
   content: (
@@ -60,7 +40,7 @@ const usage = (example?: string) => ({
   ),
 });
 
-const conditions = (usesTaiwan: boolean, clock?: string) => ({
+export const conditions = (usesTaiwan: boolean, clock?: string) => ({
   id: "conditions",
   heading: "Write conditions",
   content: (
@@ -107,7 +87,7 @@ const conditions = (usesTaiwan: boolean, clock?: string) => ({
   ),
 });
 
-const noResults = (site: string) => ({
+export const noResults = (site: string) => ({
   id: "no-results",
   heading: "If nothing fits",
   content: (
@@ -131,7 +111,7 @@ const noResults = (site: string) => ({
   ),
 });
 
-const contents = {
+export const contents = {
   id: "contents",
   heading: "Ask what is in a dataset",
   content: (
@@ -151,7 +131,7 @@ const contents = {
   ),
 };
 
-const summary = {
+export const summary = {
   id: "summary",
   heading: "How far to trust the AI summary",
   content: (
@@ -170,7 +150,7 @@ const summary = {
   ),
 };
 
-const results = {
+export const results = {
   id: "results",
   heading: "Download and share",
   content: (
@@ -190,7 +170,7 @@ const results = {
   ),
 };
 
-const searchLimits = (allowance: HelpFacts["allowance"]) => ({
+export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
   id: "limits",
   heading: "Limits",
   content: (
@@ -221,7 +201,7 @@ function period(seconds: number) {
   return amount === 1 ? unit : inUnit("en", amount, unit);
 }
 
-const catalog = (site: string) => ({
+export const catalog = (site: string) => ({
   id: "catalog",
   heading: "Full catalog",
   content: (
@@ -239,10 +219,10 @@ const catalog = (site: string) => ({
       </p>
       <ul>
         <li>
-          <a href={catalogAddress}>Download the catalog (SQLite)</a>
+          <a href={address.catalog}>Download the catalog (SQLite)</a>
         </li>
         <li>
-          <a href={skillAddress} target="_blank" rel="noopener">
+          <a href={address.skill} target="_blank" rel="noopener">
             Instructions for AI tools
           </a>
         </li>

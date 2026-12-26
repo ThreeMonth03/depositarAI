@@ -1,8 +1,9 @@
 import { inUnit } from "./duration";
 import choices from "./generated/choices";
 import limits from "./generated/limits";
-import { helpPage } from "./help/en";
+import * as help from "./help/en";
 import type { HelpFacts } from "./help/facts";
+import { helpPage } from "./help/facts";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import type { NoticeCatalog } from "./search/notices";
@@ -523,7 +524,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   homeLink: `${siteTitle} home`,
   backToSearch: "Back to search",
   pageTopics: "Topics on this page",
-  helpPage: (facts: Omit<HelpFacts, "site">) => helpPage({ site, ...facts }),
+  helpPage: (facts: Omit<HelpFacts, "site">) =>
+    helpPage(help, { site, ...facts }),
   privacyTitle: "Data and privacy",
   queryLength: (max: number) => `Use ${max} characters or fewer.`,
   turnComplete: (text: string) => `Search complete. ${text}`,

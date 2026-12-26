@@ -1,7 +1,8 @@
 import choices from "./generated/choices";
 import limits from "./generated/limits";
 import type { HelpFacts } from "./help/facts";
-import { helpPage } from "./help/zh-tw";
+import { helpPage } from "./help/facts";
+import * as help from "./help/zh-tw";
 import { areaLabel } from "./map-area";
 import { withNames } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
@@ -467,7 +468,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   homeLink: `${siteTitle} 首頁`,
   backToSearch: "返回搜尋",
   pageTopics: "本頁主題",
-  helpPage: (facts: Omit<HelpFacts, "site">) => helpPage({ site, ...facts }),
+  helpPage: (facts: Omit<HelpFacts, "site">) =>
+    helpPage(help, { site, ...facts }),
   privacyTitle: "資料與隱私",
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,
   turnComplete: (text: string) => `搜尋已完成。${text}`,

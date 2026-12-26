@@ -1,33 +1,13 @@
 import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
-import type { HelpFacts, HelpPage } from "./facts";
-import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
+import type { HelpFacts } from "./facts";
+import { address, choiceTexts, wholeUnits } from "./facts";
 
-export const helpPage: HelpPage = ({
-  site,
-  clock,
-  allowance,
-  example,
-  usesTaiwan,
-}) => [
-  {
-    label: "搜尋資料",
-    sections: [
-      usage(example),
-      conditions(usesTaiwan, clock),
-      noResults(site),
-      contents,
-      summary,
-      results,
-      searchLimits(allowance),
-    ],
-  },
-  { label: "下載完整目錄", sections: [catalog(site)] },
-];
+export const labels = { find: "搜尋資料", catalog: "下載完整目錄" };
 
 // Only a browser knows the address that the link needs.
-const usage = (example?: string) => ({
+export const usage = (example?: string) => ({
   id: "usage",
   heading: "搜尋資料",
   content: (
@@ -53,7 +33,7 @@ const usage = (example?: string) => ({
   ),
 });
 
-const conditions = (usesTaiwan: boolean, clock?: string) => ({
+export const conditions = (usesTaiwan: boolean, clock?: string) => ({
   id: "conditions",
   heading: "條件的寫法",
   content: (
@@ -96,7 +76,7 @@ const conditions = (usesTaiwan: boolean, clock?: string) => ({
   ),
 });
 
-const noResults = (site: string) => ({
+export const noResults = (site: string) => ({
   id: "no-results",
   heading: "找不到合適的結果",
   content: (
@@ -116,7 +96,7 @@ const noResults = (site: string) => ({
   ),
 });
 
-const contents = {
+export const contents = {
   id: "contents",
   heading: "詢問資料集的內容",
   content: (
@@ -132,7 +112,7 @@ const contents = {
   ),
 };
 
-const summary = {
+export const summary = {
   id: "summary",
   heading: "AI 摘要的可信度",
   content: (
@@ -148,7 +128,7 @@ const summary = {
   ),
 };
 
-const results = {
+export const results = {
   id: "results",
   heading: "下載與分享",
   content: (
@@ -165,7 +145,7 @@ const results = {
   ),
 };
 
-const searchLimits = (allowance: HelpFacts["allowance"]) => ({
+export const searchLimits = (allowance: HelpFacts["allowance"]) => ({
   id: "limits",
   heading: "使用限制",
   content: (
@@ -195,7 +175,7 @@ function period(seconds: number) {
   return amount === 1 ? text.replace(/^1\s*/, "") : ` ${text}`;
 }
 
-const catalog = (site: string) => ({
+export const catalog = (site: string) => ({
   id: "catalog",
   heading: "下載完整目錄",
   content: (
@@ -211,10 +191,10 @@ const catalog = (site: string) => ({
       </p>
       <ul>
         <li>
-          <a href={catalogAddress}>下載目錄（SQLite）</a>
+          <a href={address.catalog}>下載目錄（SQLite）</a>
         </li>
         <li>
-          <a href={skillAddress} target="_blank" rel="noopener">
+          <a href={address.skill} target="_blank" rel="noopener">
             給 AI 工具的說明
           </a>
         </li>
