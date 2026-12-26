@@ -147,7 +147,7 @@ say "only Tainan". Datasets that name it come first, and others can follow.
 | The reranker scores each dataset | `rerank_candidates` | [rerank.py] |
 | The search API sorts the datasets, mainly by their scores, and leaves out the last ones | `render_cards`, `ordered_rows` | [cards.py], [ranking.py] |
 | It moves some to the front, if the visitor asked for the newest data, named a place or loads more results | `_ordered` | [answer.py] |
-| The website server puts the relevant ones that fit all conditions first | `_as_shown` | [website turn.py] |
+| The website server puts the relevant ones that fit all conditions first | `as_shown` | [website turn.py] |
 
 The website server then removes all fields that the browser doesn't need
 (`browser_turn` in [public_reply.py]), and the page shows the cards.
@@ -201,7 +201,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | `JudgeMessage` in [message.py] | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | `_retrieve_with_embedding` in [pipeline.py], which finds the datasets, then `render_cards` in [cards.py], which cuts the list | `tests/api/retrieval` |
-| A strange order | `_as_shown` in [website turn.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
+| A strange order | `as_shown` in [website turn.py], which sorts last, then `_ordered` in [answer.py] and `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/website_backend/test_load_more.py`, `tests/api/retrieval` |
 | "Only the words you typed were compared", without conditions | `PlainSearch.run` in [engine.py] if the planner failed, and `_run` there if the queue was full. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview`. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
