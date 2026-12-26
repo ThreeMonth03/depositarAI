@@ -901,7 +901,7 @@ class ResourceMatchingTests(unittest.TestCase):
             with self.subTest(citations=citations):
                 status, text, links = render_answer(
                     selection(*citations, order="latest"),
-                    (doc, None, None, rows, rows),
+                    (doc, {}, None, rows, tuple(rows)),
                     "Latest files?",
                     True,
                 )
@@ -917,7 +917,7 @@ class ResourceMatchingTests(unittest.TestCase):
         tied = [*rows, *([rows[1]] * 7)]
         _, _, links = render_answer(
             selection(csv, pdf, order="latest"),
-            (doc, None, None, rows, tied),
+            (doc, {}, None, rows, tuple(tied)),
             "Latest files?",
             True,
         )

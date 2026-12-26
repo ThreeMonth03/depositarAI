@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from depositarai.api.conversation.app import Overview
+from depositarai.api.conversation.app import _respond
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview.sentences import checked_sentences
@@ -852,7 +852,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             status="ok", sentences=sentences, revision="b" * 40
         )
         value._sentence_counts = counts
-        response = Overview().respond(value)
+        response = _respond(value, {})
         self.assertEqual(
             {"metadata_fallback": 1, "wrong_language": 1},
             _overview_counts(response[OVERVIEW_COUNTS_HEADER]),

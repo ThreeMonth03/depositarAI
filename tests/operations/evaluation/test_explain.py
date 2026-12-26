@@ -293,7 +293,7 @@ def test_folded_duplicate(site, capsys, monkeypatch):
     monkeypatch.setattr(
         index,
         "card_presentation",
-        lambda *args: {"duplicate_key": "a" * 64},
+        lambda *args, **kwargs: {"duplicate_key": "a" * 64},
     )
     lines = run(capsys, "rain-2", top=2)
     assert lines[0] == "Folded duplicate"
