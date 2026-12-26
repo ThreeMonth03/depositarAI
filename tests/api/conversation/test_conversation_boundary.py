@@ -639,7 +639,7 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
 
         async def blocking_call(operation, payload, timeout):
             # Only the admitted turn blocks; a plain search still runs.
-            if operation != "scope":
+            if operation != "scope" or "message" in payload:
                 return await original_call(operation, payload, timeout)
             started.set()
             try:
@@ -816,7 +816,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             # It starts together with "scope".
             if operation != "conversation_second_opinion":
                 self.started.append(operation)
-            if operation == self.hold:
+            if operation == self.hold and "message" not in payload:
                 self.entered.set()
                 try:
                     await self.release.wait()
@@ -1062,12 +1062,14 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
                 self.assert_plain(await asyncio.wait_for(self.turn(client), 2))
         invalid = await self.turn("B" * 64)
         self.assertEqual(invalid.status_code, 400)
-        self.assertEqual(self.started, ["scope", "retrieve", "retrieve"])
+        self.assertEqual(
+            self.started, ["scope", "scope", "retrieve", "scope", "retrieve"]
+        )
         self.release.set()
         for request in (task, first, second):
             response = await asyncio.wait_for(request, 2)
             self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.started.count("scope"), 3)
+        self.assertEqual(self.started.count("scope"), 5)
 
     async def test_one_network_waits_in_one_place_for_its_clients(self):
         task = await self.hold_owner("scope")
@@ -1083,7 +1085,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(network=invalid):
                 response = await self.turn("f" * 64, invalid)
                 self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.started, ["scope", "retrieve"])
+        self.assertEqual(self.started, ["scope", "scope", "retrieve"])
         self.release.set()
         for request in (task, first, other):
             response = await asyncio.wait_for(request, 2)
@@ -1097,7 +1099,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         call = self.backend.call
 
         async def hold(operation, payload, timeout):
-            if operation in ("scope", "retrieve"):
+            if operation in ("scope", "retrieve") and "message" not in payload:
                 (running if operation == "scope" else plain).set()
                 await release.wait()
             return await call(operation, payload, timeout)
@@ -1200,13 +1202,13 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, self.started.count("scope"))
         self.assertEqual(1, self.started.count("conversation_plan"))
 
-    async def test_wait_deadline_returns_a_plain_search_without_models(self):
+    async def test_wait_deadline_checks_the_subject_before_plain_search(self):
         self.line.wait_seconds = 0.01
         task = await self.hold_owner("scope")
         response = await asyncio.wait_for(self.turn("b" * 64), 2)
         self.assert_plain(response)
         self.assertGreaterEqual(response.json()["timing_ms"]["queue"], 10)
-        self.assertEqual(self.started, ["scope", "retrieve"])
+        self.assertEqual(self.started, ["scope", "scope", "retrieve"])
         self.release.set()
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
 

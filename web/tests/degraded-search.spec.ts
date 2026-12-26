@@ -60,6 +60,19 @@ test("a full queue still shows the help numbers", async ({
   await expect(page.locator(".help-note")).toHaveCount(1);
 });
 
+test("a full queue refuses a distress message before retrieval", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await page.goto("/");
+  await withHeldSlot(request, baseURL!, async () => {
+    await submit(page, "求助測試");
+    await expect(page.locator(".help-note")).toHaveCount(1);
+    await expect(page.locator(".results, .overview")).toHaveCount(0);
+  });
+});
+
 test("a full queue retries a follow-up with its filters", async ({
   page,
   request,

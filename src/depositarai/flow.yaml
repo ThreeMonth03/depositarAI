@@ -12,7 +12,8 @@ message:
     class: depositarai.api.conversation.message.ReadMessage
     next:
       read: judge
-  # judge detects distress. No scope model? Set SEARCH_API_SCOPE_USE=answer.
+  # A full line runs through this judgment, then sends an allowed message
+  # to the step taking NoPlan. Without an independent scope model it is busy.
   - id: judge
     class: depositarai.api.conversation.message.JudgeMessage
     next:

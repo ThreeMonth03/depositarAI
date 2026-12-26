@@ -31,6 +31,7 @@ from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
 from .execute.search import retrieval_failure
 from .flow import Piece, run
+from .message import Judged, rejected
 from .planning import NoPlan
 from .wire.condition_edits import (
     ConditionEditRequest,
@@ -89,16 +90,16 @@ class ConversationEngine:
             extensions=self.extensions,
         )
         async with AsyncExitStack() as claims:
-            without_turn_slot = await self._claim_turn_or_reserve_plain_search(
+            turn.crowded = await self._claim_turn_or_reserve_plain_search(
                 turn, client, network, claims
             )
             turn.started = time.monotonic()
             turn.timing["queue"] = round(
                 (turn.started - turn.arrived) * 1000, 3
             )
-            reply = await self._run_with_deadline(turn, without_turn_slot)
+            reply = await self._run_with_deadline(turn)
         # Nothing of a search belongs to the answer of an agent.
-        if reply.status == "degraded" or reply.answer:
+        if turn.crowded or reply.status == "degraded" or reply.answer:
             return reply
         return await finish_reply(turn, reply)
 
@@ -130,6 +131,7 @@ class ConversationEngine:
                 turn.request_id,
                 busy,
             )
+            await stack.enter_async_context(self.search.plain_capacity())
             key = client if network is None else network
             if key in self.plain_keys:
                 raise Busy("plain search already running") from None
@@ -142,23 +144,29 @@ class ConversationEngine:
     async def _run_with_deadline(
         self,
         turn: TurnContext,
-        without_turn_slot: bool,
     ):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + turn.deadline - time.monotonic()
         try:
             async with asyncio.timeout_at(deadline):
-                if without_turn_slot:
-                    turn.step = "plain"
-                    _, reply = await PlainSearch().run(turn, NoPlan(None))
-                    return reply
-                reply = await run(self.extensions.steps, turn)
+                reply = await run(
+                    self.extensions.steps,
+                    turn,
+                    until=Judged if turn.crowded else None,
+                )
+                if isinstance(reply, Judged):
+                    if not reply.allowed_kinds:
+                        return rejected(turn, "off_topic")
+                    reply = await run(
+                        self.extensions.steps, turn, start=NoPlan(None)
+                    )
                 assert isinstance(reply, TurnResponse)
                 return reply
         except InvalidCatalogConditionError:
             raise
         except Exception as error:
-            if without_turn_slot and isinstance(error, Busy):
+            if turn.crowded and isinstance(error, Busy):
+                error.charged = turn.scope_started
                 raise
             # After admission, a 429 would refund an attempt that already ran.
             # Exception text can contain the question or model output.
@@ -203,6 +211,7 @@ class PlainSearch(Piece):
         result = await turn.retrieval.plain_search(
             RetrievalRequest(query=text, top_k=turn.request.top_k),
             turn.request_id,
+            admitted=turn.crowded,
         )
         result["context_used"] = normalize_context(turn.clock)
         search = RetrievalResponse.model_validate(result)

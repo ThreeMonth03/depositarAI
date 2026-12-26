@@ -164,9 +164,22 @@ def _check(steps: dict[str, PlacedPiece], first: str, finish: type):
 async def run(
     steps: dict[str, PlacedPiece],
     turn: Any,
+    *,
+    until: type | None = None,
+    start: object | None = None,
 ) -> object:
+    """Run the configured steps, optionally stopping at a typed boundary."""
     name = next(iter(steps))
     value: object = turn.request
+    if start is not None:
+        entries = [
+            key
+            for key, step in steps.items()
+            if step.piece.Input is type(start)
+        ]
+        if len(entries) != 1:
+            raise ValueError("expected one entry for the fallback")
+        name, value = entries[0], start
     while name != "end":
         turn.step = name
         piece, targets = steps[name]
@@ -182,5 +195,7 @@ async def run(
         if type(value) is not expected:
             turn.failure = f"{port} requires {expected.__name__}"
             raise TypeError(turn.failure)
+        if expected is until:
+            return value
         name = targets[port]
     return value

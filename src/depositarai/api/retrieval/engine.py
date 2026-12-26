@@ -1,7 +1,7 @@
 """Coordinate retrieval, eligibility, ranking and the final page."""
 
 import contextvars
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from typing import TYPE_CHECKING
 
 from depositarai.api.shared.admission import (
@@ -54,7 +54,23 @@ class RetrievalEngine:
         # Separate, so plain searches never take an admitted turn's room.
         self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
 
-    async def plain_search(self, request: "RetrievalRequest", request_id: str):
+    @asynccontextmanager
+    async def plain_capacity(self):
+        """Reserve both limits before doing any work on a plain search."""
+        public = PUBLIC_PLAIN_SLOTS.get()
+        async with (
+            self.plain_slots.claim(),
+            public.claim() if public is not None else nullcontext(),
+        ):
+            yield
+
+    async def plain_search(
+        self,
+        request: "RetrievalRequest",
+        request_id: str,
+        *,
+        admitted: bool = False,
+    ):
         """Search with only the CPU index and embedding services.
 
         It runs within its own slots, so it never takes an admitted turn's
@@ -64,8 +80,7 @@ class RetrievalEngine:
         """
         token = _PLAIN.set(True)
         try:
-            slots = PUBLIC_PLAIN_SLOTS.get()
-            async with slots.claim() if slots is not None else nullcontext():
+            async with nullcontext() if admitted else self.plain_capacity():
                 return await self.search(request, request_id)
         finally:
             _PLAIN.reset(token)
@@ -94,7 +109,6 @@ class RetrievalEngine:
         )
         result = run.result
         plain = _PLAIN.get()
-        slots = self.plain_slots if plain else self.retrieval_slots
         # With reranking enabled, keep at least the configured pool even
         # for a plain search so its counts cover the same fused window.
         pool_limit = request.top_k
@@ -104,7 +118,8 @@ class RetrievalEngine:
         # A hit high in just one branch can fall below the pool in fusion.
         recall_limit = 2 * pool_limit if rank else pool_limit
         try:
-            async with slots.claim():
+            capacity = nullcontext() if plain else self.retrieval_slots.claim()
+            async with capacity:
                 with observe_stage("retrieval"):
                     conditions = executable_conditions(
                         result["parsed_conditions"]

@@ -198,6 +198,13 @@ class ModelSlots:
             answer=answer, summary=answer, scope=scope, rerank=1, embedding=1
         )
 
+    def separate_scope(self):
+        """A shared service would let overflow compete with the answer."""
+        scope = self._slots["scope"]
+        return scope is not self._slots["answer"] and (
+            scope is not self._slots["summary"]
+        )
+
     def exchange(
         self,
         role: str,

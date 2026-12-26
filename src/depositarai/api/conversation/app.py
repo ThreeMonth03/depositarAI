@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import bounded_facets
 from depositarai.api.shared.admission import (
+    CHARGED_HEADER,
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     NETWORK_HEADER,
@@ -106,6 +107,13 @@ _Payload = TypeVar(
 )
 _TURN_REQUEST = TypeAdapter(TurnRequest | ConditionEditRequest)
 _OVERVIEW_REQUEST = TypeAdapter(OverviewRequest)
+
+
+def _busy_response(busy: Busy, request_id: str):
+    response = error_response(429, request_id, busy.retry_after)
+    if busy.charged:
+        response[CHARGED_HEADER] = "1"
+    return response
 
 
 def error_response(status: int, request_id: str, retry_after: int = 2):
@@ -412,7 +420,7 @@ async def _run_with_stage_capture(
         try:
             value = await run()
         except Busy as busy:
-            response = error_response(429, request_id, busy.retry_after)
+            response = _busy_response(busy, request_id)
         except InvalidCatalogConditionError:
             response = error_response(422, request_id)
         except BackendFailure:

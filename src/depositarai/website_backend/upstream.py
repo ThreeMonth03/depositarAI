@@ -27,6 +27,7 @@ from depositarai.api.conversation.wire.turn_replies import (
 from depositarai.api.conversation.wire.types import EligibilityReply
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
+    CHARGED_HEADER,
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     NETWORK_HEADER,
@@ -186,7 +187,10 @@ def _accept_replay(result: TurnResponse, raw: object):
 
 
 class UpstreamError(Exception):
-    def __init__(self, status: int = 503, retry_after: int = 2):
+    def __init__(
+        self, status: int = 503, retry_after: int = 2, *, charged: bool = False
+    ):
+        self.charged = charged
         self.status, self.retry_after = status, retry_after
 
 
@@ -323,6 +327,8 @@ class Upstream:
                                 retry_hint(
                                     response.headers.get("retry-after")
                                 ),
+                                charged=response.headers.get(CHARGED_HEADER)
+                                == "1",
                             )
                         if response.status_code == 422 and "edit" in payload:
                             raise UpstreamError(422)

@@ -45,6 +45,8 @@ class ConversationBackend(RetrievalBackend):
     def dispatch(self, operation: str, payload: dict[str, Any]):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
+        if operation == "scope" and "message" in payload:
+            return second_opinion.subject(payload)
         if task := MODEL_TASKS.get(operation):
             if task is overview.generate:
                 return overview.generate(payload, steps=self.summary)

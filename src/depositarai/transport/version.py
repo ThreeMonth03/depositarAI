@@ -71,7 +71,8 @@ CHANGES = (
     "CSV previews can carry the layout and original column positions. "
     "A CSV can quote the publisher’s statement about what one row represents. "
     "Cards can flag truncated descriptions and show requested filename years "
-    "outside the stated period.",
+    "outside the stated period. "
+    "A busy reply can mark a charged subject check.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

@@ -464,11 +464,12 @@ class OllamaScopeClassifier:
         if matches != [self.model_digest]:
             raise OllamaAdapterError("model_digest_mismatch")
 
-    def _complete(
+    def complete(
         self,
         messages: Sequence[Mapping[str, str]],
         schema: Mapping[str, Any],
     ) -> str:
+        """Ask the pinned scope model once, with its normal token limits."""
         prompt_bytes = sum(
             len(message["content"].encode("utf-8", "strict"))
             for message in messages
@@ -632,7 +633,7 @@ class OllamaScopeClassifier:
         public_keys: Sequence[PublicKey] = (),
     ) -> ScopeVerdict:
         schema = scope_schema(public_keys)
-        content = self._complete(
+        content = self.complete(
             scope_messages(
                 query, reconsider=reconsider, public_keys=public_keys
             ),
@@ -695,7 +696,7 @@ class OllamaScopeClassifier:
         ]
         try:
             roles = _numeric_roles(
-                self._complete(messages, schema), len(values)
+                self.complete(messages, schema), len(values)
             )
         except (OllamaAdapterError, OllamaInputError):
             return set()

@@ -646,6 +646,25 @@ class SecondOpinionWorkerTests(unittest.TestCase):
             ):
                 self.generate(output, payload)
 
+    def test_the_crowded_check_asks_the_scope_model_once(self):
+        with (
+            patch.object(second_opinion, "ModelTransport") as transport,
+            patch.object(
+                second_opinion.OllamaScopeClassifier,
+                "complete",
+                return_value='{"asks_for":"distress"}',
+            ) as complete,
+            patch.object(second_opinion, "ask") as answer,
+        ):
+            result = ConversationBackend().dispatch("scope", self.REQUEST)
+        self.assertEqual(result, DISTRESS)
+        transport.assert_called_once_with("scope", keep_alive=-1)
+        complete.assert_called_once()
+        messages, schema = complete.call_args.args
+        self.assertEqual(json.loads(messages[1]["content"]), self.REQUEST)
+        self.assertIn("distress", schema["properties"]["asks_for"]["enum"])
+        answer.assert_not_called()
+
     def test_the_worker_asks_the_answer_model(self):
         with answering('{"asks_for":"data"}'):
             self.assertEqual(

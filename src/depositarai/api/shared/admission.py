@@ -18,9 +18,7 @@ SEARCH_WAITING = 4
 # Longest wait before a turn starts. It counts against the turn's own total
 # deadline, so the website and proxy deadlines need no extra room.
 SEARCH_WAIT_SECONDS = 30
-# Plain searches run at once when the line cannot take a turn. They use only
-# the CPU index and embedding services and never wait; beyond this bound the
-# turn is refused as busy.
+# Reserve space before a short subject check and hold it through retrieval.
 PLAIN_SEARCH_SLOTS = 2
 # A missing client key: trusted direct callers, such as release probes, share
 # one place in the queue instead of taking one each.
@@ -57,12 +55,16 @@ class ScoreSession:
 
 
 # Log events record this class name.
+CHARGED_HEADER = "X-Depositar-Turn-Charged"
+
+
 class Busy(RuntimeError):  # noqa: N818
     """The request cannot claim capacity within the admission bounds."""
 
     def __init__(self, message: str = "service busy", retry_after: int = 2):
         super().__init__(message)
         self.retry_after = retry_after
+        self.charged = False
 
 
 class Slots:

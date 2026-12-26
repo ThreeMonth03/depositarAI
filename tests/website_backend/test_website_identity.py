@@ -117,6 +117,26 @@ class ClientNetworkContractTests(unittest.TestCase):
 
 
 class PrincipalTests(unittest.TestCase):
+    def test_only_unspent_busy_turns_can_refund_a_quota(self):
+        from unittest.mock import Mock, patch
+
+        from depositarai.website_backend.app import _refund_busy_turn
+        from depositarai.website_backend.turn import WebsiteResponse
+
+        for charged in (True, False):
+            response = WebsiteResponse({"error": {"code": "busy"}}, status=429)
+            response.charged = charged
+            with patch(
+                "depositarai.website_backend.app._refund_proof",
+                return_value=PROOF,
+            ) as prove:
+                _refund_busy_turn(Mock(), response)
+            self.assertEqual(prove.called, not charged)
+            self.assertEqual(
+                response.headers.get("x-depositar-quota-refund"),
+                None if charged else PROOF,
+            )
+
     def test_only_one_verified_guest_and_one_network_can_open_a_session(self):
         identity = EdgeIdentity()
         identity.secret = KEY
@@ -839,6 +859,16 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(retry.json()["version"], 2)
         self.assertEqual(self.upstream.calls[-1]["state"], state)
         self.assertNotIn("x-depositar-quota-refund", retry.headers)
+
+    def test_busy_after_a_subject_check_does_not_refund_the_quota(self):
+        token = self.store.create("guest:" + ALICE)
+        self.upstream.error = UpstreamError(429, 7, charged=True)
+        response = self.turn(
+            token, headers=[("X-Depositar-Quota-Nonce", NONCE)]
+        )
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["retry-after"], "7")
+        self.assertNotIn("x-depositar-quota-refund", response.headers)
 
     def test_only_busy_turns_prove_the_entrance_nonce(self):
         token = self.store.create("guest:" + ALICE)

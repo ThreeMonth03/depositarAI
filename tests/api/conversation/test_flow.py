@@ -271,6 +271,22 @@ def operator(tmp_path, monkeypatch):
     sys.modules.pop("site_steps", None)
 
 
+def test_a_full_line_uses_the_site_judge_and_the_site_plain_step(operator):
+    backend = ConversationFixture()
+    engine = ConversationEngine(SETTINGS, backend, extensions=operator)
+
+    async def ask():
+        async with engine.slots.claim("a"):
+            return await engine.turn(TurnRequest(query="氣候"), "test", "a")
+
+    reply = asyncio.run(ask())
+    assert reply.status == "degraded"
+    assert isinstance(backend.reviewed, Read)
+    assert reply._verdicts == {"second_opinion": "data"}
+    assert [op for op, *_ in backend.calls] == ["retrieve"]
+    assert not backend.opinion_calls
+
+
 def test_operator_file_inserts_and_replaces_pieces(operator):
     backend = ConversationFixture()
     engine = ConversationEngine(SETTINGS, backend, extensions=operator)
@@ -861,10 +877,11 @@ def test_overview_rejects_a_source_outside_the_request(monkeypatch):
     assert not reply.sentences
 
 
-def test_picture_includes_models_on_both_plain_paths():
+def test_picture_shares_the_judge_and_plain_search():
     site = extensions_from_environment()
     graph = picture(site.steps, site.summary)
-    assert graph.count("PlainSearch<br>may ask embedding") == 2
+    assert graph.count("PlainSearch<br>may ask embedding") == 1
+    assert "step_judge -->|full, allowed| step_plain" in graph
     assert "AskAgents<br>may ask answer, embedding, reranker" in graph
     assert "scope, answer in parallel" in graph
 

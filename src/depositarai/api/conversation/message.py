@@ -37,6 +37,7 @@ from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState, TurnRequest
 
 LOGGER = logging.getLogger(__name__)
+CROWDED_CHECK_SECONDS = 2
 
 
 class Read(NamedTuple):
@@ -143,11 +144,38 @@ class JudgeMessage(Piece):
         )
 
     async def run(self, turn: TurnContext[TurnRequest], value: Read):
-        decision = await self._judge(turn, value)
+        if turn.crowded:
+            decision = await self._crowded(turn, value)
+        else:
+            decision = await self._judge(turn, value)
         if isinstance(decision, TurnResponse):
             return "refused", decision
         turn.let_through = bool(decision.allowed_kinds)
         return "judged", decision
+
+    async def _crowded(self, turn: TurnContext[TurnRequest], read: Read):
+        """Ask only the independent subject model, once, or return busy."""
+        slots = getattr(turn.backend, "model_slots", None)
+        if self._answer_only or (slots and not slots.separate_scope()):
+            raise Busy()
+        try:
+            with observe_stage("Check"):
+                async with asyncio.timeout(CROWDED_CHECK_SECONDS):
+                    opinion = await second_opinion.asks_for(
+                        turn.request,
+                        turn.call,
+                        CROWDED_CHECK_SECONDS,
+                        subject_only=True,
+                    )
+        except (BackendFailure, TimeoutError, ValueError):
+            raise Busy() from None
+        if opinion == "distress":
+            return rejected(turn, opinion)
+        decision = scope.DECISIONS[opinion]
+        turn.verdicts["scope_verdict"] = decision
+        if decision != "search":
+            return rejected(turn, decision)
+        return Judged(read, KINDS)
 
     async def _judge(self, turn: TurnContext[TurnRequest], read: Read):
         """End final refusals here and limit what the planner may do."""

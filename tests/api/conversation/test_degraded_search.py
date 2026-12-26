@@ -11,6 +11,7 @@ import httpx
 
 from depositarai import eligibility
 from depositarai.api.conversation import app as conversation_app
+from depositarai.api.conversation import message
 from depositarai.api.conversation.engine import (
     ConversationEngine,
     PlainSearch,
@@ -27,6 +28,7 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_slots import ModelSlots
 from depositarai.catalog.query import normalize_query
 from tests.support.dataset_fixtures import (
     KEY,
@@ -35,9 +37,8 @@ from tests.support.dataset_fixtures import (
     report,
 )
 
-# Operations served by the GPU models; a plain search must call none.
+# A crowded search may use the subject model alone.
 GPU = {
-    "scope",
     "conversation_second_opinion",
     "conversation_plan",
     "rerank",
@@ -58,8 +59,8 @@ def withdraw(root, dataset_ids):
     )
 
 
-class CPUOnly(ConversationFixture):
-    """A backend that fails the test when any GPU model is called."""
+class SubjectOnly(ConversationFixture):
+    """A backend that fails when a crowded turn calls another model."""
 
     async def call(self, operation, payload, timeout):
         if operation in GPU:
@@ -67,7 +68,7 @@ class CPUOnly(ConversationFixture):
         return await super().call(operation, payload, timeout)
 
 
-class RecallIndex(CPUOnly):
+class RecallIndex(SubjectOnly):
     """Ranked datasets; recall leaves out the IDs a request withdraws."""
 
     def __init__(self, count):
@@ -107,7 +108,7 @@ def settings(key=Path("/unused"), eligibility_root=None):
 
 class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.backend = CPUOnly()
+        self.backend = SubjectOnly()
 
     def engine(self, **line):
         return ConversationEngine(
@@ -135,8 +136,10 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(search.cards)
         self.assertEqual(search.context_used.timezone, "Asia/Taipei")
         operations = [operation for operation, _, _ in self.backend.calls]
-        self.assertEqual(operations, ["retrieve"])
-        payload = self.backend.calls[0][1]
+        self.assertEqual(operations, ["scope", "retrieve"])
+        self.assertEqual(self.backend.calls[0][1]["message"], request.query)
+        self.assertFalse(self.backend.opinion_calls)
+        payload = self.backend.calls[1][1]
         self.assertEqual(payload["query"], normalize_query(request.query))
         self.assertEqual(payload["conditions"], {})
 
@@ -154,7 +157,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
 
     async def plain(self, query):
         """Search one reply plainly while another client holds the line."""
-        self.backend = CPUOnly()
+        self.backend = SubjectOnly()
         engine, request = self.engine(waiting=0), self.request(query)
         async with engine.slots.claim("a" * 64):
             with self.assertLogs("depositarai.api.conversation"):
@@ -176,7 +179,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 request, result = await self.plain(query)
                 self.assert_plain(result, request)
 
-    async def test_a_full_line_searches_plainly_without_any_model(self):
+    async def test_a_full_line_searches_plainly_after_the_subject_check(self):
         engine, request = self.engine(waiting=0), self.request()
         async with engine.slots.claim("a" * 64):
             with self.assertLogs(
@@ -187,6 +190,25 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("waiting line full", logs.output[0])
         self.assertEqual(engine.slots.used, 0)
         self.assertEqual(engine.search.plain_slots.used, 0)
+
+    async def test_crowded_refusal_never_retrieves_or_logs_the_question(self):
+        for judgment, reason in (
+            ("nothing", "off_topic"),
+            ("forbidden", "unsafe"),
+            ("distress", "distress"),
+        ):
+            with self.subTest(judgment=judgment):
+                self.backend.calls.clear()
+                self.backend.subject = {"asks_for": judgment}
+                engine = self.engine(waiting=0)
+                async with engine.slots.claim("owner"):
+                    reply = await engine.turn(self.request(), "test", "guest")
+                self.assertEqual(reason, reply.reason)
+                self.assertTrue(reply.log_without_question)
+                self.assertIsNone(reply.search)
+                self.assertEqual(
+                    [op for op, *_ in self.backend.calls], ["scope"]
+                )
 
     async def test_a_topic_alone_or_catalog_browse_also_needs_the_line(self):
         engine = self.engine(waiting=0)
@@ -202,7 +224,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         words = [f"w{number}" for number in range(87)]
         request, result = await self.plain(", ".join(words))
         self.assert_plain(result, request)
-        payload = self.backend.calls[0][1]
+        payload = self.backend.calls[1][1]
         self.assertEqual(words[:64], payload["query"].split())
 
     async def test_a_wait_that_times_out_searches_plainly(self):
@@ -249,12 +271,88 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
                 result = await engine.turn(request, "withdrawn", "b" * 64)
         self.assert_plain(result, request)
         self.assertEqual(
-            sorted(withdrawn), self.backend.calls[0][1]["withdrawn"]
+            sorted(withdrawn), self.backend.calls[1][1]["withdrawn"]
         )
         self.assertEqual(
             [row["dataset_id"] for row in self.backend.rows[20:25]],
             [card.dataset_id for card in result.search.cards],
         )
+
+    async def test_a_shared_answer_server_is_not_an_overflow_route(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "SEARCH_API_SCOPE_ADDRESS": "https://models.test/v1",
+                "SEARCH_API_ANSWER_ADDRESS": "https://models.test/v1",
+            },
+        ):
+            self.backend.model_slots = ModelSlots()
+            engine = self.engine(waiting=0)
+            async with engine.slots.claim("owner"):
+                with self.assertRaises(Busy):
+                    await engine.turn(self.request(), "test", "visitor")
+        self.assertFalse(self.backend.calls)
+        self.assertFalse(self.backend.opinion_calls)
+
+    async def test_timeout_releases_the_place_and_keeps_the_charge(self):
+        engine = self.engine(waiting=0)
+        cancelled = asyncio.Event()
+
+        async def hang(operation, payload, timeout):
+            self.backend.record(operation, payload, timeout)
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        self.backend.call = hang
+        async with engine.slots.claim("owner"):
+            with (
+                patch.object(message, "CROWDED_CHECK_SECONDS", 0),
+                self.assertRaises(Busy) as busy,
+            ):
+                await engine.turn(self.request(), "test", "visitor")
+        self.assertTrue(busy.exception.charged)
+        self.assertTrue(cancelled.is_set())
+        self.assertEqual(engine.search.plain_slots.used, 0)
+        self.assertFalse(engine.plain_keys)
+        self.assertEqual([op for op, *_ in self.backend.calls], ["scope"])
+
+    async def test_a_flood_cannot_start_more_checks_than_plain_slots(self):
+        engine = self.engine(waiting=0)
+        started = asyncio.Event()
+        release = asyncio.Event()
+        call = self.backend.call
+
+        async def hold(operation, payload, timeout):
+            if operation == "scope":
+                self.backend.record(operation, payload, timeout)
+                if len(self.backend.calls) == PLAIN_SEARCH_SLOTS:
+                    started.set()
+                await release.wait()
+                return {"asks_for": "distress"}
+            return await call(operation, payload, timeout)
+
+        self.backend.call = hold
+        async with engine.slots.claim("owner"):
+            tasks = [
+                asyncio.create_task(
+                    engine.turn(self.request(), "test", str(i))
+                )
+                for i in range(PLAIN_SEARCH_SLOTS)
+            ]
+            try:
+                await started.wait()
+                for i in range(10):
+                    with self.assertRaises(Busy):
+                        await engine.turn(self.request(), "extra", f"extra{i}")
+                self.assertEqual(len(self.backend.calls), PLAIN_SEARCH_SLOTS)
+                self.assertFalse(self.backend.opinion_calls)
+            finally:
+                release.set()
+                await asyncio.gather(*tasks)
+        self.assertEqual(engine.search.plain_slots.used, 0)
+        self.assertFalse(engine.plain_keys)
 
     async def test_full_plain_searches_refuse_as_busy_before_any_work(self):
         engine = self.engine(waiting=0)
@@ -453,9 +551,70 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated["time"], state["time"])
         self.assertEqual(updated["formats"], STATE["formats"])
 
+    async def test_a_full_line_shows_help_without_searching(self):
+        self.backend.subject = {"asks_for": "distress"}
+        query = "我好想死"
+        async with self.line.claim("a" * 64):
+            with self.assertLogs("depositarai.api.conversation") as logs:
+                reply = await self.turn(query)
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()["reason"], "distress")
+        self.assertEqual(reply.json()["message"], MESSAGES["distress"])
+        self.assertIsNone(reply.json()["search"])
+        self.assertNotIn(query, str(logs.output))
+        self.assertEqual([op for op, *_ in self.backend.calls], ["scope"])
+        self.assertFalse(self.backend.opinion_calls)
+
+    async def test_refusals_stop_before_retrieval(self):
+        async with self.line.claim("a" * 64):
+            for judgment, reason in (
+                ("nothing", "off_topic"),
+                ("forbidden", "unsafe"),
+            ):
+                self.backend.calls.clear()
+                self.backend.subject = {"asks_for": judgment}
+                reply = await self.turn()
+                self.assertEqual(reply.json()["reason"], reason)
+                self.assertEqual(reply.json()["message"], MESSAGES[reason])
+                self.assertEqual(
+                    [op for op, *_ in self.backend.calls], ["scope"]
+                )
+
+    async def test_unchanged_busy_hint_after_a_failed_check(self):
+        async with self.line.claim("a" * 64):
+            for answer in (
+                {},
+                {"asks_for": "private"},
+                BackendFailure("private"),
+            ):
+                self.backend.calls.clear()
+                self.backend.subject = answer
+                if isinstance(answer, Exception):
+                    self.backend.fail = "scope"
+                reply = await self.turn()
+                self.assertEqual(reply.status_code, 429)
+                self.assertEqual(reply.headers["retry-after"], "2")
+                self.assertEqual(
+                    reply.headers["x-depositar-turn-charged"], "1"
+                )
+                self.assertEqual(
+                    [op for op, *_ in self.backend.calls], ["scope"]
+                )
+                self.assertFalse(self.backend.opinion_calls)
+
+    async def test_no_scope_model_means_busy_without_a_call(self):
+        with patch.dict("os.environ", SEARCH_API_SCOPE_USE="answer"):
+            engine = ConversationEngine(
+                settings(), self.backend, slots=self.line
+            )
+            async with self.line.claim("a" * 64):
+                with self.assertRaises(Busy):
+                    await engine.turn(TurnRequest(query="水質"), "busy")
+        self.assertFalse(self.backend.calls)
+        self.assertFalse(self.backend.opinion_calls)
+
     async def test_a_first_search_is_busy_if_plain_search_cannot_run(self):
         async with self.line.claim("a" * 64):
-            self.backend.fail = "scope"
             with self.assertLogs("depositarai.api.conversation"):
                 plain = await asyncio.wait_for(self.turn(), 2)
             self.assertEqual(plain.status_code, 200, plain.text)
@@ -463,7 +622,7 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(plain.json()["state"]["topic"], "請找水質資料")
             self.assertIsNone(plain.json()["state"]["formats"])
             operations = [op for op, *_ in self.backend.calls]
-            self.assertEqual(operations, ["retrieve"])
+            self.assertEqual(operations, ["scope", "retrieve"])
             self.assertEqual(self.backend.opinion_calls, [])
             with (
                 patch(
@@ -476,6 +635,7 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refused.status_code, 429)
         self.assertEqual(refused.json()["error"]["code"], "busy")
         self.assertIn("retry-after", refused.headers)
+        self.assertNotIn("x-depositar-turn-charged", refused.headers)
 
 
 if __name__ == "__main__":
