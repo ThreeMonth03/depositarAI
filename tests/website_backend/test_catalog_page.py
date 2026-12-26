@@ -35,11 +35,18 @@ class Links(HTMLParser):
     def __init__(self, html):
         super().__init__()
         self.links = []
+        self.canonical = []
+        self.preview = {}
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
         if tag == "a":
-            self.links.append(dict(attrs)["href"])
+            self.links.append(fields["href"])
+        if tag == "link" and fields.get("rel") == "canonical":
+            self.canonical.append(fields["href"])
+        if tag == "meta" and "property" in fields:
+            self.preview[fields["property"]] = fields["content"]
 
 
 def home(download):
@@ -65,6 +72,7 @@ def request(settings, path):
 
 
 def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
+    monkeypatch.setattr(site, "SITE", site.BUILT_IN)
     archive = tmp_path / ARCHIVE[1:]
     database = write(
         tmp_path,
@@ -85,8 +93,13 @@ def test_from_home_to_a_csv_count(tmp_path, monkeypatch):
     response = request(SETTINGS, page)
     assert response.status_code == 200
     html = response.content.decode()
-    links = Links(html).links
-    assert {ARCHIVE, GUIDE, PROGRAM} <= set(links)
+    page_links = Links(html)
+    assert {ARCHIVE, GUIDE, PROGRAM, "/", site.SITE.address} <= set(
+        page_links.links
+    )
+    assert page_links.preview["og:image"] == (
+        SETTINGS.origin + "/social-preview.png"
+    )
     [query] = re.findall(r"<code>(SELECT .*?)</code>", html)
     database.write_bytes(gzip.decompress(archive.read_bytes()))
     assert rows(database, query) == [(2,)]
@@ -123,13 +136,23 @@ def test_site_and_hash(tmp_path, monkeypatch):
     monkeypatch.setattr(catalog_page, "FILE", archive)
     source = replace(
         site.SITE,
-        name={"zh": "河川", "en": 'Rivers </script> & "Co"'},
+        name={"zh": "河川", "en": 'Rivers </script><img> & "Co"'},
         address="https://ckan.example.test/data",
         title="Library",
     )
     monkeypatch.setattr(site, "SITE", source)
     response = request(SETTINGS, "/catalog")
     html = response.content.decode()
+    page = Links(html)
+    assert page.canonical == [SETTINGS.origin + "/catalog"]
+    assert page.preview["og:url"] == page.canonical[0]
+    assert page.preview["og:type"] == "website"
+    assert source.name["en"] in page.preview["og:title"]
+    assert "SQLite" in page.preview["og:description"]
+    assert "og:image" not in page.preview
+    assert {"/", source.address} <= set(page.links)
+    assert "<img>" not in html
+    assert html.count("</script>") == 1
     assert "河川" in html and "Rivers &lt;/script&gt;" in html
     assert "depositar" not in html
     assert f"{size:,} 位元組 / bytes" in html
@@ -141,6 +164,7 @@ def test_site_and_hash(tmp_path, monkeypatch):
         r'<script type="application/ld\+json">(.*?)</script>', html, re.S
     )
     data = json.loads(script)
+    assert data["url"] == page.canonical[0]
     assert data["@type"] == "Dataset"
     assert data["dateModified"] == "2025-02-03"
     assert data["distribution"]["contentSize"] == f"{size} bytes"

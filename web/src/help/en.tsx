@@ -256,6 +256,13 @@ export const catalog = (site: string) => ({
           </a>
         </li>
       </ul>
+      <p>
+        To share the catalog, use its{" "}
+        <a href={address.page} target="_blank" rel="noopener">
+          download page
+        </a>
+        .
+      </p>
       <h3>What is in the catalog</h3>
       <p>
         For each dataset, the catalog has the title, the description, the
