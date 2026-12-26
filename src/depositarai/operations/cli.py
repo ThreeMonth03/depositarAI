@@ -69,9 +69,9 @@ MODULES = {
         "depositarai.operations.models.cli",
         "fetch, copy or verify the pinned search models",
     ),
-    "search-traces": (
+    "shared-searches": (
         "depositarai.trace.cli",
-        "inspect, export, replay or delete recorded searches",
+        "inspect, export, replay or delete shared searches",
     ),
 }
 # What the settings of the refresh say about the site. The rest of a site is
@@ -554,6 +554,8 @@ def _run_module(command: str, arguments: Sequence[str]):
 def main(argv: Sequence[str] | None = None):
     argv = sys.argv[1:] if argv is None else argv
     # Remove after 2027-03-31: installed timers may use the old command.
+    if argv and argv[0] in {"trace", "search-traces"}:
+        return _run_module("shared-searches", argv[1:])
     if argv and argv[0] == "k3s-visibility":
         return _run_module("withdrawals", argv[1:])
     if argv and argv[0] in MODULES:

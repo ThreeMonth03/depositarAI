@@ -75,7 +75,7 @@
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
 {{- $privateFiles := $primary.privateInputs }}
-{{- $trace := and $.Values.trace.enabled (eq $group "web") }}
+{{- $trace := and $.Values.sharedSearches.enabled (eq $group "web") }}
 {{- $refreshAPI := and $slot (eq $group "conversation-api") }}
 {{- $recreate := or $primary.gpu $primary.recreate (eq $group "office-origin") (and (eq $group "public-edge") (not $proxy.enabled)) }}
 {{- $drain := and (not $recreate) (has $group (list "conversation-api" "web" "web-nginx" "public-edge")) }}
@@ -225,7 +225,7 @@ spec:
         {{- end }}
         {{- end }}
         {{- if $trace }}
-        {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.trace.directory }}
+        {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.sharedSearches.directory }}
         {{- end }}
         {{- include "depositarai.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace "preStopSeconds" $preStopSeconds) | nindent 8 }}
         {{- range $key, $_ := $contract.mounts }}

@@ -1,4 +1,4 @@
-"""Maintain private traces without printing query or result payloads."""
+"""Manage shared searches without printing queries or results."""
 
 import argparse
 import json
@@ -42,14 +42,16 @@ def _limits(path: Path | None):
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    # Remove after 2027-03-31: older scripts use --session.
+    identifier = ("--shared-search-id", "--session")
     for name in ("inspect", "export", "delete", "prune", "quality"):
         command = commands.add_parser(name)
         command.add_argument("--root", type=Path, required=True)
         command.add_argument("--limits", type=Path)
         if name not in {"inspect", "prune"}:
-            command.add_argument("--session", required=True)
+            command.add_argument(*identifier, required=True)
         elif name == "inspect":
-            command.add_argument("--session")
+            command.add_argument(*identifier)
         if name in {"export", "quality"}:
             command.add_argument("--output", type=Path, required=True)
         if name == "quality":
@@ -63,12 +65,12 @@ def _parser():
     source.add_argument("--root", type=Path)
     source.add_argument("--export", type=Path)
     diagnostic.add_argument("--limits", type=Path)
-    diagnostic.add_argument("--session")
+    diagnostic.add_argument(*identifier)
     return parser
 
 
 def _export(args: argparse.Namespace, store: TraceStore):
-    value = store.export(args.session)
+    value = store.export(args.shared_search_id)
     events = value.pop("events")
     value["event_files"] = [
         f"turn-{event['turn']:03d}.json" for event in events
@@ -89,7 +91,7 @@ def _quality(args: argparse.Namespace, store: TraceStore):
     bundle = CatalogBundle.load(
         args.bundle, expected_manifest_sha256=args.expected_manifest_sha256
     )
-    exported = store.export(args.session)
+    exported = store.export(args.shared_search_id)
     value = capture(exported, plan, args.case, bundle)
     report = evaluate(value, plan, bundle=bundle)
     with capture_run(
@@ -107,11 +109,11 @@ def _quality(args: argparse.Namespace, store: TraceStore):
 
 def _replay(args: argparse.Namespace):
     limits = _limits(args.limits)
-    if args.export is not None and args.session is None:
+    if args.export is not None and args.shared_search_id is None:
         return replay.render(replay.read_export(args.export, limits))
-    if args.root is not None and args.session is not None:
+    if args.root is not None and args.shared_search_id is not None:
         return replay.render(
-            TraceStore(args.root, limits).export(args.session)
+            TraceStore(args.root, limits).export(args.shared_search_id)
         )
     raise ValueError("trace_replay_source_invalid")
 
@@ -121,9 +123,15 @@ def _execute(args: argparse.Namespace):
         return _replay(args)
     store = TraceStore(args.root, _limits(args.limits))
     if args.command == "inspect":
-        return {"status": "inspected", "sessions": store.inspect(args.session)}
+        return {
+            "status": "inspected",
+            "sessions": store.inspect(args.shared_search_id),
+        }
     if args.command == "delete":
-        return {"status": "deleted", "removed": store.delete(args.session)}
+        return {
+            "status": "deleted",
+            "removed": store.delete(args.shared_search_id),
+        }
     if args.command == "prune":
         return {"status": "pruned", "removed": store.prune()}
     if args.command == "export":

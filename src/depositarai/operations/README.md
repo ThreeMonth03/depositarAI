@@ -19,7 +19,7 @@
 | `notice` | [deployment/notice.py](deployment/notice.py) |
 | `measure-search-capacity` | [capacity.py](capacity.py) |
 | `check-search-quality` | [evaluation/quality.py](evaluation/quality.py) |
-| `search-traces` | [../trace/cli.py](../trace/cli.py) |
+| `shared-searches` | [../trace/cli.py](../trace/cli.py) |
 | The [test of the models](../../../docs/guide/operations/models.md#test-the-models) | [shared/check_models.py](shared/check_models.py) |
 | A release, `make release` | [deployment/release/run.py](deployment/release/run.py) |
 

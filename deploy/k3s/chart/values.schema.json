@@ -264,12 +264,12 @@
         "metricsRelease": {}
       }
     },
-    "trace": {
+    "sharedSearches": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "enabled": {},
-        "expiryReady": {},
+        "deletionTimerVerified": {},
         "hostPath": {},
         "nodeHostname": {},
         "directory": {}

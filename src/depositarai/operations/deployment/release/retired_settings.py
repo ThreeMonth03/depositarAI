@@ -9,6 +9,11 @@ from typing import Any
 from .commands import ReleaseError
 
 RENAMES = {
+    "trace.enabled": "sharedSearches.enabled",
+    "trace.expiryReady": "sharedSearches.deletionTimerVerified",
+    "trace.hostPath": "sharedSearches.hostPath",
+    "trace.nodeHostname": "sharedSearches.nodeHostname",
+    "trace.directory": "sharedSearches.directory",
     "site.title": "page.title",
     "monitoring": "monitoringKeepsLogs",
     "sourceLogExpiryReady": "logCleanupConfirmed",
@@ -103,6 +108,8 @@ def migrate(
         if not _rename(values, installed or {}, new, value):
             raise ReleaseError(f"{old} and {new} disagree")
 
+    if values.pop("trace", {}):
+        raise ReleaseError("unknown setting below trace")
     cutover = values.pop("cutover", {})
     if cutover.pop("office", {}) or cutover:
         raise ReleaseError("unknown setting below cutover")

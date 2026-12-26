@@ -52,7 +52,7 @@ the first six rows except `catalogDownload`, and also `placement.nodeName`, `ref
 | `entry.origin`, `placement.nodeName` | The HTTPS address of the site and the name of its node |
 | `refresh.slot` | The release writes which copy of the catalog answers the searches. Such a copy is called a [slot](guide/operations/nightly-refresh.md). |
 | `entry.proxy.*` | The [listener for the machine in front of the site](guide/operations/machine-in-front.md#set-up-the-listener) |
-| `trace.hostPath`, `trace.nodeHostname` | Only if visitors may [share their searches](guide/reference/logs.md#shared-searches) |
+| `sharedSearches.hostPath`, `sharedSearches.nodeHostname` | Only if visitors may [share their searches](guide/reference/logs.md#shared-searches) |
 | `logCleanupConfirmed` | `true` once [the timer that deletes old logs](guide/operations/visitor-data.md#set-up-the-deletion) works. A public entry needs it, and so do questions that are stored in full. |
 
 ## Variables of the search API

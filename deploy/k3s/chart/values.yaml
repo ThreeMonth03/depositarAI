@@ -157,10 +157,10 @@ refresh:
   # docs/guide/operations/nightly-refresh.md has the names and the defaults.
   enabled: false
   files: {}
-# Public capture is allowed only after the node-side expiry timer is verified.
-trace:
+# Searches that visitors choose to share. Verify the deletion timer first.
+sharedSearches:
   enabled: false
-  expiryReady: false
+  deletionTimerVerified: false
   hostPath: ""
   nodeHostname: ""
   directory: /search-traces

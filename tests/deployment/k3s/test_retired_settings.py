@@ -89,3 +89,17 @@ def test_unknown_keys(old):
 def test_equal_values_of_different_types_disagree():
     with pytest.raises(ValueError, match="disagree"):
         migrate({"monitoring": True, "monitoringKeepsLogs": 1})
+
+
+def test_shared_search_options_keep_the_other_installed_fields():
+    installed = {"sharedSearches": {"enabled": True, "directory": "records"}}
+    given = installed | {"trace": {"expiryReady": True, "enabled": False}}
+    assert migrate(given, installed) == {
+        "sharedSearches": {
+            "enabled": False,
+            "directory": "records",
+            "deletionTimerVerified": True,
+        }
+    }
+    with pytest.raises(ValueError, match="trace.enabled and sharedSearches"):
+        migrate(given)

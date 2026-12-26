@@ -251,13 +251,14 @@ anything, so treat each record as private. A message about distress isn't record
 
 Run the commands as the user of the website server, with the
 [tools](../operations/install.md#get-the-code-and-the-tools) of the version that is running.
-`trace_root` is the folder `records` inside `trace.hostPath` of your Helm values. `record_id`
-is the `shared_search_id` that the visitor saw and that `inspect` lists. In spite of its name,
-`--session` takes this ID, and not the `session_id` of the conversation:
+`trace_root` is the folder `records` inside `sharedSearches.hostPath` of your Helm values, and
+`record_id` is a `shared_search_id` from the output of `inspect`. It is the ID that the
+visitor saw:
 
 ```sh
-python3 scripts/depositarai.py search-traces inspect --root "$trace_root"
-python3 scripts/depositarai.py search-traces replay --root "$trace_root" --session "$record_id"
+python3 scripts/depositarai.py shared-searches inspect --root "$trace_root"
+python3 scripts/depositarai.py shared-searches replay --root "$trace_root" \
+  --shared-search-id "$record_id"
 ```
 
 `inspect` lists the records, their end and what is missing in them. `replay` prints a
@@ -266,9 +267,9 @@ not whether the result was good.
 
 | Other commands | What they do |
 | --- | --- |
-| `export --session ID --output DIRECTORY` | Copies one record into a new folder that only you can read |
+| `export --shared-search-id ID --output DIRECTORY` | Copies one record into a new folder that only you can read |
 | `quality` | Compares a record with [what you expect](quality.md#check-replies) |
-| `delete --session ID` | Deletes one record |
+| `delete --shared-search-id ID` | Deletes one record |
 | `prune` | Deletes all records whose time is over. The website server and a timer on the host do this by themselves. |
 
 A record is `complete` only after the website server that wrote it has stopped. Don't

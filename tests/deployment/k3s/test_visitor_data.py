@@ -227,7 +227,7 @@ def lacking(*options):
             ),
             {"public_entry"},
         ),
-        (("--set", "trace.enabled=false"), {"sharing"}),
+        (("--set", "sharedSearches.enabled=false"), {"sharing"}),
     ],
 )
 def test_the_website_learns_what_the_site_lacks(options, lacks):

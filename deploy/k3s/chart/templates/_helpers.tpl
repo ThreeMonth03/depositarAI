@@ -301,7 +301,7 @@ timeoutSeconds: 5
     - {name: tmp-{{ $name }}, mountPath: /tmp}
     {{- if .trace }}
     - name: search-traces
-      mountPath: {{ $root.Values.trace.directory | quote }}
+      mountPath: {{ $root.Values.sharedSearches.directory | quote }}
       subPath: records
     - {name: private-files, mountPath: /site-notice, subPath: site-notice, readOnly: true}
     {{- end }}

@@ -1402,7 +1402,7 @@ class HelmTests(unittest.TestCase):
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
         self.assertIn(
-            "scripts/depositarai.py search-traces prune --root ",
+            "scripts/depositarai.py shared-searches prune --root ",
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
 
@@ -1801,16 +1801,20 @@ class SiteChartTests(unittest.TestCase):
         )
 
     def test_shared_records_need_their_deletion(self):
-        result = helm("--set", "trace.enabled=true")
+        result = helm("--set", "sharedSearches.enabled=true")
         self.assertNotEqual(0, result.returncode)
-        self.assertIn("requires trace.expiryReady", result.stderr)
+        self.assertIn(
+            "requires sharedSearches.deletionTimerVerified", result.stderr
+        )
 
     def test_trace_storage_and_secrets_are_private_to_web(self):
         result = helm(
             "--set",
-            "trace.enabled=true,trace.expiryReady=true",
+            "sharedSearches.enabled=true,sharedSearches.deletionTimerVerified=true",
             "--set-string",
-            "trace.hostPath=/example/trace,trace.directory=/recordings,trace.nodeHostname=storage-node",
+            "sharedSearches.hostPath=/example/trace,"
+            "sharedSearches.directory=/recordings,"
+            "sharedSearches.nodeHostname=storage-node",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         objects = {

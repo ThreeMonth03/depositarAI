@@ -41,7 +41,7 @@ observability obs-eligibility fixture-observability 1.34.0 \
 
 if [[ ${3:-} == --yaml ]]; then
   k3s k3s-trace \
-    --set trace.enabled=true,trace.expiryReady=true --set-string trace.hostPath=/example/trace
+    --set sharedSearches.enabled=true,sharedSearches.deletionTimerVerified=true --set-string sharedSearches.hostPath=/example/trace
   observability obs-product-health fixture-observability "$k3s_schema_version" \
     --set 'productNamespace=fixture-product,productHealth.secretNames={fixture-tls}' \
     --set-string grafana.healthchecks.secret=fixture-healthchecks

@@ -138,7 +138,7 @@ deletes these belongs to another account. Give it the new version yourself:
 ```sh
 TRACE_UNIT=depositarai-trace-expiry.service
 TRACE_SOURCE=/var/lib/depositarai-release/$COMMIT
-sudo sed -Ei "s#[^ ]+/scripts/.* prune #$TRACE_SOURCE/scripts/depositarai.py search-traces prune #" \
+sudo sed -Ei "s#[^ ]+/scripts/.* prune #$TRACE_SOURCE/scripts/depositarai.py shared-searches prune #" \
   "/etc/systemd/system/$TRACE_UNIT"
 sudo systemctl daemon-reload && sudo systemctl start "$TRACE_UNIT"
 ```

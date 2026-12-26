@@ -54,15 +54,15 @@ the report. Run it as the [user of the website server](logs.md#read-a-record), t
 the records and the catalogs belong:
 
 ```sh
-python3 scripts/depositarai.py search-traces quality --root "$trace_root" \
-  --session "$record_id" --output "$private_dir/quality" \
+python3 scripts/depositarai.py shared-searches quality --root "$trace_root" \
+  --shared-search-id "$record_id" --output "$private_dir/quality" \
   --plan "$private_dir/plan.json" --case climate-then-csv \
   --bundle "$bundle_dir" --expected-manifest-sha256 "$manifest_sha256"
 ```
 
 | Value | Where you find it |
 | --- | --- |
-| `trace_root` | The folder `records` inside `trace.hostPath` of your Helm values |
+| `trace_root` | The folder `records` inside `sharedSearches.hostPath` of your Helm values |
 | `record_id` | The page showed it to the one who shared the search. [`inspect`](logs.md#read-a-record) lists it as `shared_search_id`. |
 | `manifest_sha256` | It names the catalog that the search ran on. [`export`](logs.md#read-a-record) writes the record into files, and each `turn-….json` there has it as `catalog_manifest_sha256`. |
 | `bundle_dir` | The folder of this catalog, `sha256-…`. The nightly refresh keeps its catalogs in `cache/bundles` in the [refresh root](../operations/nightly-refresh.md#the-settings). The first one of a site is the `bundle_path` in the file `catalog.json`, in the folder of the [installation](../operations/install.md). |

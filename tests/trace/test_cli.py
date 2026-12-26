@@ -76,13 +76,17 @@ class CLITests(unittest.TestCase):
         )
         destination = self.base / "export"
         code, _ = self.run_cli(
-            "export", "--session", IDENTIFIER, "--output", str(destination)
+            "export",
+            "--shared-search-id",
+            IDENTIFIER,
+            "--output",
+            str(destination),
         )
         self.assertEqual(0, code)
         exported = json.loads((destination / "turn-002.json").read_bytes())
         self.assertEqual(stage, exported["overview"])
         rows = self._replay_rows(
-            "--root", str(self.root), "--session", IDENTIFIER
+            "--root", str(self.root), "--shared-search-id", IDENTIFIER
         )
         self.assertEqual(rows, self._replay_rows("--export", str(destination)))
         self.assertIn("| 1 | planning | — | trace |", rows)
@@ -131,7 +135,7 @@ class CLITests(unittest.TestCase):
                 value["stages"]["status"]["rerank"] = "failed"
             self.store.append(value)
         rows = self._replay_rows(
-            "--root", str(self.root), "--session", IDENTIFIER
+            "--root", str(self.root), "--shared-search-id", IDENTIFIER
         )
         self.assertIn("| 1 | unknown | turn stages | trace |", rows)
         self.assertIn("| 2 | unknown | overview | trace |", rows)
@@ -151,7 +155,11 @@ class CLITests(unittest.TestCase):
             self.store.append(event(turn))
         destination = self.base / "export"
         code, _ = self.run_cli(
-            "export", "--session", IDENTIFIER, "--output", str(destination)
+            "export",
+            "--shared-search-id",
+            IDENTIFIER,
+            "--output",
+            str(destination),
         )
         self.assertEqual(0, code)
         records = list(destination.iterdir())
@@ -174,12 +182,16 @@ class CLITests(unittest.TestCase):
         for turn in range(1, 21):
             self.store.append(event(turn))
         self.store.seal(IDENTIFIER)
-        code, value = self.run_cli("inspect", "--session", IDENTIFIER)
+        code, value = self.run_cli("inspect", "--shared-search-id", IDENTIFIER)
         self.assertEqual(code, 0)
         self.assertEqual(value["sessions"][0]["turns"], 20)
         destination = self.base / "export"
         code, value = self.run_cli(
-            "export", "--session", IDENTIFIER, "--output", str(destination)
+            "export",
+            "--shared-search-id",
+            IDENTIFIER,
+            "--output",
+            str(destination),
         )
         self.assertEqual(code, 0, value)
         self.assertTrue(value["complete"])
@@ -199,7 +211,7 @@ class CLITests(unittest.TestCase):
         self.store.append(event())
         code, value = self.run_cli(
             "export",
-            "--session",
+            "--shared-search-id",
             IDENTIFIER,
             "--output",
             str(self.base / "export"),
@@ -208,7 +220,9 @@ class CLITests(unittest.TestCase):
         self.assertFalse(value["complete"])
 
     def test_unknown_input_and_colliding_output_get_fixed_diagnostic(self):
-        code, value = self.run_cli("delete", "--session", "../secret-sentinel")
+        code, value = self.run_cli(
+            "delete", "--shared-search-id", "../secret-sentinel"
+        )
         self.assertEqual(code, 2)
         self.assertEqual(
             value, {"status": "unavailable", "error": "trace_operation_failed"}
@@ -219,7 +233,11 @@ class CLITests(unittest.TestCase):
         sentinel = destination / "foreign"
         sentinel.write_text("preserve")
         code, value = self.run_cli(
-            "export", "--session", IDENTIFIER, "--output", str(destination)
+            "export",
+            "--shared-search-id",
+            IDENTIFIER,
+            "--output",
+            str(destination),
         )
         self.assertEqual(code, 2)
         self.assertEqual(sentinel.read_text(), "preserve")
@@ -228,13 +246,13 @@ class CLITests(unittest.TestCase):
         self.store.append(event())
         other = "f" * 32
         self.store.append(event(identifier=other))
-        code, value = self.run_cli("inspect", "--session", IDENTIFIER)
+        code, value = self.run_cli("inspect", "--shared-search-id", IDENTIFIER)
         self.assertEqual(code, 0)
         self.assertEqual(
             [row["shared_search_id"] for row in value["sessions"]],
             [IDENTIFIER],
         )
-        code, value = self.run_cli("delete", "--session", IDENTIFIER)
+        code, value = self.run_cli("delete", "--shared-search-id", IDENTIFIER)
         self.assertEqual((code, value["removed"]), (0, True))
         expired = TraceStore(
             self.root,
@@ -309,7 +327,7 @@ class CLITests(unittest.TestCase):
         expected.write_text(json.dumps(plan_value))
         expected.chmod(0o600)
         return [
-            "--session",
+            "--shared-search-id",
             IDENTIFIER,
             "--output",
             str(self.base / "quality"),
@@ -387,3 +405,34 @@ class CLITests(unittest.TestCase):
         self.assertEqual(2, code, result)
         self.assertEqual("trace_operation_failed", result["error"])
         self.assertFalse((self.base / "quality").exists())
+
+
+def test_both_command_names_read_a_shared_search(
+    tmp_path, monkeypatch, capsys
+):
+    from depositarai.operations import cli
+
+    store = TraceStore(tmp_path)
+    store.append(event(1))
+    reports = []
+    for command, option in (
+        ("shared-searches", "--shared-search-id"),
+        ("search-traces", "--session"),
+        ("trace", "--session"),
+    ):
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "depositarai",
+                command,
+                "inspect",
+                "--root",
+                str(tmp_path),
+                option,
+                IDENTIFIER,
+            ],
+        )
+        assert cli.main() == 0
+        reports.append(json.loads(capsys.readouterr().out))
+    assert reports[0]["sessions"]
+    assert reports[0] == reports[1] == reports[2]
