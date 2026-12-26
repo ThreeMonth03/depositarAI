@@ -25,7 +25,9 @@ const site: PublicSite = {
   name: { zh: "開放資料", en: "Open Data" },
   title: "City Search",
 };
-const catalogLink = (page: Page) => page.locator(".site-footer .explore");
+// Help covers the search page, which keeps its own header and footer.
+const catalogLink = (page: Page) =>
+  page.locator(".site-footer .explore:visible");
 
 test("no text names our site where another one belongs", () => {
   for (const [texts, name] of [
@@ -181,7 +183,9 @@ test("Zebra Library names every page before access", async ({
           "Zebra Library",
         );
         if (javaScriptEnabled) {
-          await expect(page.locator(".brand-mark").first()).toBeVisible();
+          await expect(
+            page.locator(".site-header .brand-mark:visible"),
+          ).toHaveText("Zebra Library");
           await expect(catalogLink(page)).toHaveAttribute(
             "href",
             "https://catalog.example.org",
