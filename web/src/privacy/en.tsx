@@ -612,8 +612,14 @@ const activeSearch = ({ features }: Facts) => ({
         <p>
           The server also holds the IDs of the search
           {features.sharing && ", and whether you agreed to share a record"}.
-          All of this is in a private Redis database, and only your own browser
-          can use your search.
+          Only your own browser can use your search.
+        </p>
+        <p>
+          {features.sharing
+            ? "The website keeps a shared search in memory until it expires or the website restarts. It keeps other searches in a private Redis database."
+            : "The website keeps your search in a private Redis database."}{" "}
+          The search API also keeps translations and scores in memory until your
+          search expires.
         </p>
         <p>
           Redis has a second copy in a file on disk. When it works normally, it

@@ -64,7 +64,7 @@ from depositarai.website_backend.sessions import (
     SessionError,
 )
 from depositarai.website_backend.sessions import encode_session as _encode
-from depositarai.website_backend.stores import session_store
+from depositarai.website_backend.stores import capture_store, session_store
 from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
@@ -501,6 +501,23 @@ def _full_results():
 
 
 class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
+    def test_a_shared_search_ends_with_the_website_not_the_redis_store(self):
+        with tempfile.TemporaryDirectory() as directory:
+            options = self.settings(Path(directory))
+            ordinary = session_store(options)
+            self.assertIsInstance(ordinary, RedisSessions)
+            shared = capture_store(options, ordinary)
+            token = shared.create(capture=True)
+            shared.get(token).message = "private question"
+            self.assertNotIn(token, ordinary.items)
+            restarted = capture_store(options, ordinary)
+            with self.assertRaises(SessionError):
+                restarted.get(token)
+            self.assertIs(
+                ordinary,
+                capture_store(replace(options, trace_root=None), ordinary),
+            )
+
     def test_partial_redis_settings_cannot_silently_use_local_sessions(self):
         with tempfile.TemporaryDirectory() as directory:
             configured = self.settings(Path(directory))
