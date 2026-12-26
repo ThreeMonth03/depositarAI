@@ -3,33 +3,13 @@
 # See docs/guide/operations/release.md for the options and checks.
 set -euo pipefail
 export PYTHONPATH="$PWD/src"
-stop() {
-  printf '%s\n' "$*" >&2
-  exit 1
-}
+# shellcheck source=scripts/operations/k3s-release-exit.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/k3s-release-exit.sh"
 
 guard() { # Refuse to fill a disk from which the kubelet would delete images.
   python3 -I -B deploy/charts/observability/files/image-filesystem.py \
     guard "$K3S_IMAGE_STORE" "$@"
 }
-
-cleanup() {
-  local status=$?
-  set +e
-  [[ -z $work ]] || rm -rf -- "$work"
-  [[ ! -v pulling ]] || kubectl delete pod/image-pull "${scope[@]}" \
-    --ignore-not-found --request-timeout=60s
-  if ((status != 0)); then
-    python3 -B -m depositarai.operations.deployment.release.commands \
-      "$step" "$status" "$revision"
-  fi
-  exit "$status"
-}
-
-step=release.start
-work='' revision=''
-unset pulling
-trap cleanup EXIT
 
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
 transaction=(python3 -B -m depositarai.operations.deployment.release.run)

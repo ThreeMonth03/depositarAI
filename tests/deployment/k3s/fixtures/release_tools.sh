@@ -92,7 +92,7 @@ case $command in
     checkout=${!#}
     mkdir -p "$checkout/scripts/operations"
     ln -s "${REPOSITORY_ROOT:?}"/{src,deploy} "$checkout"
-    ln -s "$REPOSITORY_ROOT"/scripts/operations/k3s-{pull-images,release}.sh \
+    ln -s "$REPOSITORY_ROOT"/scripts/operations/k3s-{pull-images,release,release-exit}.sh \
       "$checkout/scripts/operations"
     printf 'echo "install tools in %s" >>"%s"\n' "${LAUNCHED_IN:?}" "$COMMAND_LOG" \
       > "$checkout/scripts/operations/k3s-release-tools.sh"
