@@ -12,7 +12,7 @@ from depositarai.api.conversation.format_wording import (
 )
 from depositarai.catalog import spatial
 from depositarai.catalog.formats import EXTENSION_FORMATS
-from depositarai.catalog.regions import lookup_query_place
+from depositarai.catalog.regions import lookup_query_place, shared_place_names
 from depositarai.conditions.query import FORMATS, is_area_preference
 
 from . import english_regions
@@ -237,12 +237,18 @@ def _turn_place_names():
     }
     towns |= {name.replace("臺", "台") for name in towns}
     names = "|".join(map(re.escape, sorted(towns, key=lambda n: (-len(n), n))))
+    shared = "|".join(
+        map(
+            re.escape, sorted(shared_place_names(), key=lambda n: (-len(n), n))
+        )
+    )
     aliases = "|".join(sorted({name[:-1] for name in towns if len(name) > 2}))
     return re.compile(
         rf"(?P<town>(?:{cues._KNOWN_PLACE})?(?:{names}))(?!域|間|间|段)|"
         rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|"
         rf"{cues.CHINESE_REGIONS})|"
         rf"{cues._ENGLISH_PLACE.pattern}|{cues._KNOWN_PLACE}|"
+        rf"(?:{shared})(?=的|{_NEAR})|"
         rf"(?:{aliases})(?=$|[\s、的]|附近|一[帶带]|周[邊边]|"
         rf"{place_names.HISTORICAL_SUFFIX})",
         re.I,
@@ -348,6 +354,13 @@ def _near_place(text: str):
 
 def _query_area_codes(name: str) -> tuple[str, ...]:
     codes = lookup_query_place(name)
+    if not codes and _NAMED_PLACE.fullmatch(name):
+        # The short form of an island can name the township on it.
+        return tuple(
+            code
+            for code, (town, _) in spatial.areas().items()
+            if len(code) == 8 and town[:-1] == name
+        )
     if len(codes) <= 1:
         return codes
     # A full official name identifies the administrative area even when a
@@ -516,13 +529,17 @@ def _nearby_area(text: str, word: str, broad: str | None):
     # Named places use adjacency. A radius needs a point.
     choices = _english_admin(word) if _radius(text) is None else ()
     if len(choices) == 1:
-        generic = re.search(_ADJACENT, text)
-        if generic and place_names.generic_institution(text, generic.end()):
-            return "prefer:" + choices[0], None, ()
-        return "near:" + choices[0], None, ()
+        return nearby_kind(text) + ":" + choices[0], None, ()
     if choices or not broad:
         return None, "附近或距離篩選", choices
     return None
+
+
+def nearby_kind(text: str):
+    generic = re.search(_ADJACENT, text)
+    if generic and place_names.generic_institution(text, generic.end()):
+        return "prefer"
+    return "near"
 
 
 def supported_anchor(key: str | None):

@@ -188,6 +188,7 @@ type ConditionEditor = {
   disabled: boolean;
   notice?: ReactNode;
   onEdit: SubmitEdit;
+  canChoosePlace: boolean;
 };
 
 function ListEnd({
@@ -635,6 +636,7 @@ export function Results({
         canExportSnapshot={canExportSnapshot}
       />
       <ResultNotices
+        editor={conditionEditor}
         result={result}
         unconfirmed={filters.unconfirmed}
         canRestore={Boolean(canRestore)}

@@ -3,8 +3,10 @@ import { useState } from "react";
 import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
+import type { SubmitEdit } from "./condition-editor";
+import type { PlaceChoice } from "./generated/public-types";
 import { getMessages, useMessages } from "./locale";
-import { isAreaPreference } from "./map-area";
+import { areaLabel, isAreaPreference } from "./map-area";
 import { ResourceLanding } from "./result-cards";
 import {
   conditionChanges,
@@ -45,11 +47,58 @@ function conditionCaption(
     : m.unconfirmedConditions;
 }
 
+type PlaceEditor = {
+  onEdit: SubmitEdit;
+  disabled: boolean;
+  canChoosePlace: boolean;
+};
+
+function PlaceButtons({
+  choice,
+  editor,
+}: {
+  choice: PlaceChoice;
+  editor: PlaceEditor;
+}) {
+  const m = useMessages();
+  return (
+    <span className="conditions">
+      {choice.codes?.map((code) => {
+        const label = areaLabel(`county:${code}`);
+        if (!label) return null;
+        return (
+          <button
+            key={code}
+            type="button"
+            className="condition-action"
+            aria-label={m.choosePlace(label)}
+            disabled={editor.disabled}
+            onClick={() => {
+              void editor.onEdit(
+                {
+                  op: "add",
+                  value: { group: "place_choice", name: choice.value, code },
+                },
+                (messages) =>
+                  messages.choosePlace(areaLabel(`county:${code}`) ?? label),
+              );
+            }}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
 function NoticeLines({
   notices = [],
   className = "turn-notice",
   canRestore = false,
+  editor,
 }: {
+  editor?: PlaceEditor;
   notices?: TurnResult["notices"];
   className?: string;
   canRestore?: boolean;
@@ -60,6 +109,11 @@ function NoticeLines({
       {canRestore && hasNoticeCode(notice, "search_unchanged")
         ? m.unchangedWithHistory
         : renderNotice(notice, m.notices)}
+      {editor?.canChoosePlace &&
+        hasNoticeCode(notice, "ambiguous_place") &&
+        notice.params.codes && (
+          <PlaceButtons choice={notice.params} editor={editor} />
+        )}
     </p>
   ));
 }
@@ -73,12 +127,14 @@ const CONDITION_NOTICE_CODES = new Set([
 ]);
 
 export function ResultNotices({
+  editor,
   result,
   canRestore,
   unconfirmed,
 }: {
   result: TurnResult;
   unconfirmed: boolean;
+  editor?: PlaceEditor;
   canRestore: boolean;
 }) {
   const m = useMessages();
@@ -105,7 +161,11 @@ export function ResultNotices({
 
   return (
     <div className="result-notices">
-      <NoticeLines notices={visibleNotices} canRestore={canRestore} />
+      <NoticeLines
+        notices={visibleNotices}
+        canRestore={canRestore}
+        editor={editor}
+      />
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
           <span className="condition-chip condition-control">

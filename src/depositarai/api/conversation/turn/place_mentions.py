@@ -38,14 +38,26 @@ def names_place(mention: Mention) -> bool:
 
 
 def read_places(text: str):
-    (area, omission, _), nearest = places.read_area(text)
-    return _place_mentions(text, area, omission), nearest
+    (area, omission, choices), nearest = places.read_area(text)
+    return _place_mentions(text, area, omission, choices), nearest
 
 
-def _place_mentions(text: str, area: str | None, omission: str | None):
+def _place_mentions(
+    text: str, area: str | None, omission: str | None, choices: tuple[str, ...]
+):
     named = places.stated_places(text)
     kind, _, around = (area or "").partition(":")
     words = places._place_words(text)
+    nearby_keys = {f"county:{code}" for code in choices or (around,)}
+    if choices:
+        # A locality can be the whole operand of "near" without being
+        # a township name that we would recognize elsewhere in a sentence.
+        word = places._near_place(words)
+        if word and not nearby_keys.intersection(
+            key for keys in named.values() for key in keys
+        ):
+            named[word] = tuple(f"county:{code}" for code in choices)
+        kind = places.nearby_kind(text)
     tokens = list(places._place_tokens(words))
     beside = {
         match[0]: keys for match, keys in tokens if f"county:{around}" in keys
@@ -61,7 +73,7 @@ def _place_mentions(text: str, area: str | None, omission: str | None):
         # "In English" can look like an unknown place.
         if not keys and is_language_name(name):
             continue
-        nearby = kind == "near" and f"county:{around}" in keys
+        nearby = kind == "near" and nearby_keys.issuperset(keys) and bool(keys)
         end = _list_end(text, spans[name], sorted(spans.values()))
         cue = _place_cue(text, occurrences[name], end, nearby)
         cue = kept_or(cue, text[: spans[name][0]], text[end:])

@@ -8,7 +8,7 @@ from depositarai.api.retrieval.schemas import QueryContext, RetrievalText
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CatalogGroup
-from depositarai.catalog.query import MAX_TOP_K
+from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.query_text import checked_query
 
 from .catalog_edits import GROUP_EDITS, CatalogInclude, CatalogValues
@@ -94,12 +94,19 @@ class SetMapArea(StrictModel):
     area: MapArea
 
 
+class ChoosePlace(StrictModel):
+    group: Literal["place_choice"]
+    name: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    code: str = Field(pattern=r"^[0-9]{5}(?:[0-9]{3})?$")
+
+
 ConditionValue = Annotated[
     SetConditionTime
     | SetConditionInclude
     | SetConditionExclude
     | SetCatalogCondition
-    | SetMapArea,
+    | SetMapArea
+    | ChoosePlace,
     Field(discriminator="group"),
 ]
 
@@ -135,6 +142,9 @@ def _set_condition(
     plan: dict[str, Any], state: SearchState, edit: SetCondition
 ):
     value = edit.value
+    if isinstance(value, ChoosePlace):
+        _choose_place(plan, state, value)
+        return
     if isinstance(value, SetMapArea):
         plan["place"] = PlaceEdit(place=value.area, place_source="map")
         return
@@ -150,6 +160,24 @@ def _set_condition(
         mode = group.mode if previous else getattr(value, "mode", "any")
         change = GROUP_EDITS[name][1](mode=mode, values=change)
     _edit_side(plan, value.group, change)
+
+
+def _choose_place(
+    plan: dict[str, Any], state: SearchState, value: ChoosePlace
+):
+    choice = state.place_choices.get(value.name)
+    if not choice or state.place:
+        raise ValueError("place choice is absent")
+    for area in choice.areas:
+        if area.partition(":")[2] == value.code:
+            plan["place"] = PlaceEdit(
+                place=area,
+                place_source="text" if area.startswith("county:") else None,
+            )
+            plan["topic"] = choice.topic or None
+            plan["browse"] = not choice.topic
+            return
+    raise ValueError("place was not offered")
 
 
 def _edit_side(
@@ -243,6 +271,7 @@ class ConditionEditRequest(StrictModel):
         if isinstance(edit, RestoreCondition):
             return executed_plan(self.state, edit.state, "new_search")
         patch: dict[str, Any] = {
+            "topic": None,
             "time_op": "keep",
             "time": None,
             "formats": "keep",
@@ -251,4 +280,6 @@ class ConditionEditRequest(StrictModel):
             _set_condition(patch, self.state, edit)
         elif isinstance(edit, RemoveCondition):
             _remove_condition(patch, edit.group)
-        return TurnPlan(action="refine", topic=None, **patch)
+        if self.state.place_choices and not isinstance(edit, RepeatCondition):
+            patch.setdefault("place", PlaceEdit())
+        return TurnPlan(action="refine", **patch)

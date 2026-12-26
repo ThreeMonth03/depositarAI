@@ -17,10 +17,15 @@ from depositarai.api.conversation.translation import (
     checked_forms,
     needs_translation,
 )
-from depositarai.api.conversation.turn.apply import without_area
+from depositarai.api.conversation.turn.apply import (
+    without_area,
+    without_place_name,
+)
 from depositarai.api.conversation.wire.condition_edits import (
+    ChoosePlace,
     ConditionEditRequest,
     RestoreCondition,
+    SetCondition,
 )
 from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
 from depositarai.api.conversation.wire.turn_plan import executed_plan
@@ -220,7 +225,14 @@ async def _subject_text(
             # These forms already belong to the restored area and lunar date.
             return saved
         forms = [saved.query_zh or "", *saved.query_en]
-        if (area := request.state.place) != state.place:
+        if isinstance(request.edit, SetCondition) and isinstance(
+            request.edit.value, ChoosePlace
+        ):
+            forms = [
+                without_place_name(form, request.edit.value.name)
+                for form in forms
+            ]
+        elif (area := request.state.place) != state.place:
             forms = [without_area(form, area) for form in forms]
         chinese, *english = forms
         return subject_text(

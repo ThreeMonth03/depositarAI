@@ -9071,6 +9071,34 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											}
 											var valid2 = true;
 										} else var valid2 = true;
+										if (valid2) {
+											if (data1.codes !== void 0) {
+												let data6 = data1.codes;
+												if (Array.isArray(data6)) {
+													const len1 = data6.length;
+													for (let i1 = 0; i1 < len1; i1++) if (typeof data6[i1] !== "string") {
+														validate73.errors = [{
+															instancePath: instancePath + "/params/codes/" + i1,
+															schemaPath: "#/$defs/PlaceChoice/properties/codes/items/type",
+															keyword: "type",
+															params: { type: "string" },
+															message: "must be string"
+														}];
+														return false;
+													}
+												} else {
+													validate73.errors = [{
+														instancePath: instancePath + "/params/codes",
+														schemaPath: "#/$defs/PlaceChoice/properties/codes/type",
+														keyword: "type",
+														params: { type: "array" },
+														message: "must be array"
+													}];
+													return false;
+												}
+												var valid2 = true;
+											} else var valid2 = true;
+										}
 									}
 								}
 							}

@@ -26,6 +26,9 @@ from depositarai.api.conversation.turn.roles import (
     allowed_roles,
     keeps,
 )
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
 from depositarai.api.conversation.wire.notice_codes import NoticeText
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
@@ -331,9 +334,8 @@ def test_excluded_places_share_a_notice_that_explains_the_limit():
     assert applied.state == SearchState.model_validate(ended)
     omitted, excluded = applied.notices
     assert omitted == "未套用的條件：SPSS。"
-    assert excluded.startswith(
-        "未套用的條件：排除 花蓮、排除 宜蘭。目前無法排除地區"
-    )
+    assert excluded.startswith("未套用的條件：排除 花蓮、排除 宜蘭。")
+    assert "無法排除地區" in excluded
     assert excluded.items[0]["code"] == "place_exclusion_unapplied"
 
 
@@ -365,11 +367,53 @@ def test_a_place_that_no_filter_holds_is_looked_up_in_the_text(
     assert applied.notices == (searched_as_text(*notice.split("、")),)
 
 
+@pytest.mark.parametrize(
+    ("name", "query", "topic", "area", "count"),
+    [
+        ("中正區", "中正區附近的道路", "道路", "near:10017010", 2),
+        ("中正區", "中正區附近學校", "學校", "prefer:63000050", 2),
+        ("東區", "只要東區的道路", "道路", "county:67000320", 4),
+        ("新竹", "新竹的道路", "道路", "prefer:10004", 2),
+        ("東沙島", "東沙島附近的道路", "道路", "near:64000100", 2),
+        ("東沙島", "roads near 東沙島", "roads", "near:09007040", 2),
+        ("新社區", "新社區的道路", "道路", "prefer:66000190", 5),
+    ],
+)
+def test_place_choices_keep_the_original_intent(
+    name, query, topic, area, count
+):
+    first = run(query, ["include"], topic, state=IBIS)
+    assert name in first.state.topic
+    (notice,) = first.notices
+    assert isinstance(notice, NoticeText)
+    (item,) = notice.items
+    assert item["code"] == "ambiguous_place"
+    codes = item["params"]["codes"]
+    assert isinstance(codes, list)
+    assert len(codes) == count
+    code = area.split(":")[1]
+    assert code in codes
+    value = {"group": "place_choice", "name": name, "code": code}
+    edit = {"op": "add", "value": value}
+    request = ConditionEditRequest.model_validate(
+        {"state": first.state, "edit": edit}
+    )
+    state = request.plan().apply(first.state)
+    assert state.place == area
+    assert state.topic == topic
+    assert state.time == first.state.time
+    assert state.formats == first.state.formats
+    assert not state.has_map_area
+    assert "place_choices" not in state.model_dump()
+    with pytest.raises(ValueError):
+        ConditionEditRequest.model_validate({"state": state, "edit": edit})
+
+
 def test_the_next_place_replaces_the_one_in_the_text():
     first = run("換成日本的", ["include"], state=IBIS).state
     second = run("嘉義的呢", ["include"], state=first)
     assert second.state.topic == "嘉義 朱鷺"
-    assert second.notices == ("嘉義可指嘉義縣、嘉義市，可在地區選單指定。",)
+    assert second.notices == ("嘉義可指嘉義縣、嘉義市。請選擇你指的地點。",)
     county = run("那花蓮呢", ["include"], state=second.state)
     assert (county.state.topic, county.state.place) == (
         "朱鷺",

@@ -88,8 +88,13 @@ def _insert(
 
 
 @lru_cache(maxsize=1)
+def _table():
+    return _TABLE.read_text(encoding="utf-8").split("\n\n", 1)
+
+
+@lru_cache(maxsize=1)
 def _gazetteer():
-    admin, places = _TABLE.read_text(encoding="utf-8").split("\n\n", 1)
+    admin, places = _table()
     areas = {}
     trie = {}
     for row in admin.splitlines():
@@ -411,6 +416,14 @@ def _current_town_codes():
         for old, (county, _, _, town) in gazetteer.items()
         if old not in table
     }
+
+
+def shared_place_names():
+    """Names with several entries, including localities outside the towns."""
+    for row in _table()[1].splitlines():
+        name, kind, codes = row.split("\t")
+        if kind in {"place", "settlement"} and "," in codes:
+            yield name
 
 
 def current_place_code(code: str):

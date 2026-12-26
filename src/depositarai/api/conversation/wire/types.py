@@ -57,10 +57,20 @@ class PlaceAnchor(StrictModel):
     confidence: Literal["verified"] = "verified"
 
 
-PLACE_FIELDS = ("place", "place_anchor", "place_source")
+class PlaceOptions(StrictModel):
+    """The subject and area keys that a choice in this search can set."""
+
+    topic: str = Field(max_length=MAX_QUERY_CHARS)
+    areas: list[Annotated[str, Field(pattern=PLACE_KEY)]] = Field(min_length=2)
+
+
+PLACE_FIELDS = ("place", "place_anchor", "place_source", "place_choices")
 
 
 class SearchState(CatalogConditions):
+    place_choices: dict[str, PlaceOptions] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -99,6 +109,7 @@ class SearchState(CatalogConditions):
         return self.updated(
             {
                 "place": area,
+                "place_choices": {},
                 "place_anchor": None,
                 "place_source": source if is_map_area(area) else None,
             }

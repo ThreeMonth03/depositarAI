@@ -33,6 +33,7 @@ from .types import (
     PLACE_FIELDS,
     LunarTime,
     PlaceAnchor,
+    PlaceOptions,
     PlaceSource,
     SearchState,
 )
@@ -84,6 +85,9 @@ class PlaceEdit(StrictModel):
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = None
     place_anchor: PlaceAnchor | None = None
     place_source: PlaceSource | None = None
+    place_choices: dict[str, PlaceOptions] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
 
 
 @with_choices(CatalogEdit | None, OMITTED)

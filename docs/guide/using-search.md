@@ -35,6 +35,9 @@ datasets come first, and others follow. To see nothing else, write "only":
 | "soil data in Taipei" | Datasets from Taipei first, then those from other places |
 | "soil data, only in Taipei" | Only datasets from Taipei. Those that name no place are behind a button at the end of the list. |
 
+If you search for roads near 中正區, choose Taipei or Keelung above the results.
+The search keeps “near” and your other filters.
+
 ## What you can filter by
 
 | Filter | What you can write | Good to know |

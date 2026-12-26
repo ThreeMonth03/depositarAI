@@ -177,6 +177,12 @@ request has an `edit` in place of the `query`, always with a `state`:
 The answer model doesn't read anything then. The kinds of edits are in
 [condition_edits.py].
 
+If a place name has several meanings, the notice `ambiguous_place` can offer
+`params.codes`. To choose one, send back the same `state` and an edit such as
+`{"op":"add","value":{"group":"place_choice","name":"中正區","code":"63000050"}}`.
+Use `params.value` for the name. The state holds the choices and whether they
+mean “near”, a preference or a limit.
+
 ## What comes back
 
 Look at `status` first:

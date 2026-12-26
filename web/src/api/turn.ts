@@ -37,7 +37,11 @@ export type ConditionValue =
 export type ConditionEdit =
   | { op: "remove"; id: string }
   | { op: "update"; id: string; value: ConditionValue }
-  | { op: "add"; value: ConditionValue }
+  | {
+      op: "add";
+      value:
+        ConditionValue | { group: "place_choice"; name: string; code: string };
+    }
   | { op: "repeat" }
   | { op: "restore"; version: number };
 

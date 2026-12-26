@@ -187,15 +187,19 @@ def searched_as_text_notice(words: Sequence[str]):
     )
 
 
-def ambiguous_place_notice(name: str, codes: Iterable[str]):
+def ambiguous_place_notice(
+    name: str, codes: list[str], *, offered: bool = False
+):
     """List the areas that share a name, because the user can pick one."""
     options = list(dict.fromkeys(map(spatial.area_name, codes)))
     return coded(
         "ambiguous_place",
-        f"{name}可指{'、'.join(options)}，可在地區選單指定。",
+        f"{name}可指{'、'.join(options)}。"
+        + ("請選擇你指的地點。" if offered else ""),
         value=name,
         options=options,
         count=len(options),
+        **({"codes": codes} if offered else {}),
     )
 
 

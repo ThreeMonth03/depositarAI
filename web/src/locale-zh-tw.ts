@@ -62,7 +62,7 @@ const notices: NoticeCatalog = {
   calendar_converted: ({ value, date, inferred }) =>
     `${value}已換算為西元 ${date}${inferred ? "。" : "；月份與日期按國曆處理。"}`,
   ambiguous_place: ({ value, options }) =>
-    `${value || "地區"}可指${options.join("、")}，可在地區選單指定。`,
+    `${value || "地區"}可指${options.join("、")}。`,
   degraded: () =>
     "目前搜尋人數較多，這次只比對了你輸入的詞，沒有套用訊息中的條件，也沒有 AI 摘要。如需篩選，請使用條件列。",
   plan_unavailable: () =>
@@ -316,6 +316,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   conditionOptions: (name: string, exclude: boolean) =>
     `要${exclude ? "排除" : "包含"}的${name}`,
   facetCount: (count: number) => `${count} 筆`,
+  choosePlace: (place: string) => `選擇${place}並重新搜尋`,
   modifyCondition: (label: string) => `修改條件：${label}`,
   removeCondition: (label: string) => `移除條件：${label}`,
   appliedCount: (count: number) => `已套用 ${count} 項`,

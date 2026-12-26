@@ -631,6 +631,13 @@
         "count": {
           "title": "Count",
           "type": "integer"
+        },
+        "codes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Codes",
+          "type": "array"
         }
       },
       "required": [

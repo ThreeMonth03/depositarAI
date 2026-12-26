@@ -78,7 +78,7 @@ def test_a_recorded_turn_commits_the_same_search(turn):
     state = applied.state.model_dump(
         mode="json",
         exclude_defaults=True,
-        exclude={"place_source", "place_anchor"},
+        exclude={"place_source", "place_anchor", "place_choices"},
     )
     assert state == _fields(turn.get("expected", {}))
     notices = "".join(applied.notices)

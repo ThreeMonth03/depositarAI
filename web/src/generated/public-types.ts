@@ -195,6 +195,7 @@ export type Code5 = "ambiguous_place";
 export type Value2 = string;
 export type Options = string[];
 export type Count = number;
+export type Codes = string[];
 export type Text6 = string;
 export type Code6 = "version_unlinked";
 export type Value3 = string;
@@ -666,6 +667,7 @@ export interface PlaceChoice {
   value: Value2;
   options: Options;
   count: Count;
+  codes?: Codes;
 }
 export interface Coded5 {
   code: Code6;

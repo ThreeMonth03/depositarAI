@@ -80,6 +80,7 @@ class FileVersion(Value):
 class PlaceChoice(Value):
     options: list[str]
     count: int
+    codes: NotRequired[list[str]]
 
 
 FixedCode = Literal[

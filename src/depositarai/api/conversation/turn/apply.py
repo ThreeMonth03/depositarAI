@@ -33,6 +33,7 @@ from depositarai.api.conversation.wire.catalog_edits import Group
 from depositarai.api.conversation.wire.types import (
     PLACE_FIELDS,
     LunarTime,
+    PlaceOptions,
     SearchState,
 )
 from depositarai.api.retrieval.schemas import (
@@ -294,14 +295,39 @@ def _applied(
         for key, mention in slots.items()
         if not _shown(state, mention, placed[key])
     }
-    notices, omitted, places, searched = (), [], [], []
+    ambiguous = {
+        key: item
+        for key, item in left.items()
+        if item.field == "place" and len(item.values) > 1
+    }
+    choices = {} if needs_topic else _place_options(state, ambiguous, roles)
+    notices = tuple(
+        ambiguous_place_notice(
+            item.text,
+            [value.partition(":")[2] for value in item.values],
+            offered=item.text in choices,
+        )
+        for item in ambiguous.values()
+    )
+    remaining = {
+        key: item for key, item in left.items() if key not in ambiguous
+    }
+    notices += _other_notices(remaining, roles, placed)
+    if not needs_topic and (choices or state.place_choices):
+        state = state.updated({"place_choices": choices})
+    return Applied(state, notices, placed, tuple(left.values()), needs_topic)
+
+
+def _other_notices(
+    left: Mapping[str, Mention],
+    roles: Mapping[str, str],
+    placed: Mapping[str, Placement],
+):
+    omitted, places, searched = [], [], []
     unset = defaultdict(list)
     for key, mention in left.items():
         excluded = _is_exclusion(mention, roles.get(key))
-        if mention.field == "place" and len(mention.values) > 1:
-            codes = [value.partition(":")[2] for value in mention.values]
-            notices = (*notices, ambiguous_place_notice(mention.text, codes))
-        elif placed[key] in {"text", "topic"}:
+        if placed[key] in {"text", "topic"}:
             searched.append(mention.text)
         elif not _can_set(mention, roles.get(key)):
             unset[mention.field].append(mention.text)
@@ -315,8 +341,33 @@ def _applied(
         *(unset_choice_notice(_CHOICES[name], unset[name]) for name in unset),
         excluded_places_notice(places),
     )
-    notices = *notices, *filter(None, others)
-    return Applied(state, notices, placed, tuple(left.values()), needs_topic)
+    return tuple(filter(None, others))
+
+
+def _place_options(
+    state: SearchState,
+    ambiguous: Mapping[str, Mention],
+    roles: Mapping[str, str],
+):
+    if state.place:
+        return {}
+    return {
+        item.text: _options_for(state, item, role)
+        for key, item in ambiguous.items()
+        if (role := _settled_role(item, roles.get(key), state))
+        in {"include", "near"}
+    }
+
+
+def _options_for(state: SearchState, mention: Mention, role: str):
+    topic = without_place_name(state.topic, mention.text)
+    areas = [
+        _area_key(replace(mention, values=(value,)), role)
+        for value in mention.values
+    ]
+    if not topic:
+        areas = [area.replace("prefer:", "county:") for area in areas]
+    return PlaceOptions(topic=topic, areas=areas)
 
 
 def _is_exclusion(mention: Mention, role: str | None):
@@ -361,6 +412,13 @@ def without_area(
         if mention.text not in given and _ends_with(mention, area):
             topic = _without_name(topic, mention.text)
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
+
+
+def without_place_name(topic: str, name: str):
+    """Remove just the chosen phrase, leaving other names in the subject."""
+    return cues._EDGE_FILLER.sub(
+        "", " ".join(_without_name(topic, name).split())
+    )
 
 
 def _ends_with(mention: Mention, area: str | None):

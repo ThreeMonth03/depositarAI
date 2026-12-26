@@ -328,6 +328,7 @@ export function Transcript({
                 disabled,
                 notice: conditionNotice,
                 onEdit: editCurrent,
+                canChoosePlace: source === conditionTurn,
               }
             : undefined
         }

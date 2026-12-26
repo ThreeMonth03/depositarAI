@@ -58,7 +58,7 @@ const notices: NoticeCatalog = {
   calendar_converted: ({ value, date }) =>
     `Converted “${value}” to the Gregorian date ${date}.`,
   ambiguous_place: ({ value, options }) =>
-    `“${value || "This area"}” can mean ${options.join(", ")}. Choose one from the Area menu.`,
+    `“${value || "This area"}” can mean ${options.join(", ")}.`,
   degraded: () =>
     "Search is busy. This time, only the words you typed were compared. No filters from your message were applied, and there is no AI summary. To filter, use the filter bar.",
   plan_unavailable: () =>
@@ -481,6 +481,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     north: "North latitude",
   },
   applyCoordinates: "Preview coordinates",
+  choosePlace: (place) => `Search with ${place}`,
   chooseCounty: "Choose a city or county",
   chooseOption: "Select one",
   mapSelected: (area: string) => `Area selected: ${area}.`,
