@@ -449,6 +449,8 @@ class CountCatalog(MessagePiece[PlannerDecision, TurnRequest]):
     async def run(
         self, turn: TurnContext[TurnRequest], value: PlannerDecision
     ):
+        if value.plan.kind not in COUNT_KINDS:
+            return "search", value
         read, reply = value.judged.read, value.plan
         lang = int(
             turn.locale == "en"

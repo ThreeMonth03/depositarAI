@@ -183,7 +183,7 @@ def prepare(
         )
     _check(steps, finish, begin)
     if start is None:
-        _check_fallback(steps)
+        _check_message(steps)
     return steps
 
 
@@ -221,10 +221,19 @@ def _entries(steps: dict[str, PlacedPiece], row: object):
         steps[name] = step._replace(entries=(*step.entries, port))
 
 
-def _check_fallback(steps: dict[str, PlacedPiece]):
+def _check_message(steps: dict[str, PlacedPiece]):
     # Steps import this module to declare their inputs and outputs.
     from .message import Judged
-    from .planning import NoPlan
+    from .planning import CountCatalog, NoPlan, PlanSearch
+
+    for index, step in enumerate(steps.values(), 2):
+        if isinstance(step.piece, PlanSearch) and "planned" in step.targets:
+            target = steps[step.targets["planned"]]
+            if isinstance(target.piece, CountCatalog):
+                raise SettingsError(
+                    f"row {index}: next.planned: send ordinary plans to "
+                    "ApplyPlan. Use next.count for CountCatalog."
+                )
 
     judged = any(Judged in s.piece.Output.values() for s in steps.values())
     if judged and sum(s.piece.Input is NoPlan for s in steps.values()) != 1:

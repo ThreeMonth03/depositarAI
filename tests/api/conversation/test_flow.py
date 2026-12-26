@@ -244,6 +244,18 @@ def test_ordinary_search_visits_only_the_five_working_steps(monkeypatch):
     assert visited == ["read", "judge", "plan", "apply", "search"]
 
 
+def test_main_wiring_cannot_send_ordinary_plans_to_count(tmp_path):
+    plan = rows()
+    plan[2]["next"] = {"judged": "agents", "refused": "end"}
+    plan[4]["next"]["planned"] = "count"
+    del plan[4]["next"]["count"]
+    (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
+    with pytest.raises(
+        SettingsError, match=r"row 5: next\.planned.*CountCatalog"
+    ):
+        site_engine(tmp_path)
+
+
 def test_previous_site_keeps_counting_after_its_rewrite(monkeypatch):
     from .test_catalog_counts import in_memory
 
