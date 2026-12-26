@@ -1419,6 +1419,47 @@ class NightlyCuts(RefreshFixture):
             refresh_preflight.catalog_index_name(old), self.indexes
         )
 
+    def test_resume_retirement_with_a_new_standby(self):
+        self.run_window()
+        self.extent(EXTENT_A)
+        self.run_window(day=16)
+        state = self.state()
+        old = state.pop("previous")
+        state["retiring"] = old
+        state["previous"] = {**self.cfg["seed"], "slot": "seed"}
+        (self.root / record.STATE).write_bytes(canonical_json(state))
+        self.set_window(day=17)
+        delete = retirement._delete
+
+        def slow(*args):
+            self.advance(125)
+            return delete(*args)
+
+        with patch.object(retirement, "_delete", slow):
+            result = refresh.run(self.cfg)
+        self.assertEqual("unchanged", result["status"])
+        self.assertNotIn("retiring", self.state())
+        self.assertEqual(state["previous"], self.state()["previous"])
+        self.assertNotIn(
+            refresh_preflight.catalog_index_name(old), self.indexes
+        )
+
+    def test_retirement_cannot_take_the_new_standby(self):
+        self.run_window()
+        self.extent(EXTENT_A)
+        self.run_window(day=16)
+        state = self.state()
+        old = state["previous"]
+        for collision in (old, {**old, "slot": "e" * 16}):
+            state["retiring"] = collision
+            (self.root / record.STATE).write_bytes(canonical_json(state))
+            with self.assertRaisesRegex(ValueError, "verification_failed"):
+                self.run_window(day=17)
+            self.assertEqual(state, self.state())
+            self.assertIn(
+                refresh_preflight.catalog_index_name(old), self.indexes
+            )
+
     def test_retirement_cannot_delete_the_serving_or_first_slot(self):
         self.run_window()
         state = self.state()
@@ -1897,11 +1938,19 @@ class RefreshTests(RefreshFixture):
         self.run_cli("--scheduled")
         success = refresh_status.last_refresh()["last_success_at"]
         self.set_window(day=16)
+        with private_io.locked_directory(self.root):
+            self.assertEqual(
+                "product_operation_busy",
+                self.run_cli("--scheduled")[1]["reason"],
+            )
         with (
             patch.object(sync, "sync", side_effect=SystemExit),
             self.assertRaises(SystemExit),
         ):
             self.run_cli("--scheduled")
+        self.set_window(day=16, minute=4)
+        self.run_cli("--scheduled")
+        self.set_window(day=16)
         for _ in range(2):
             last = self.run_cli("--preflight")[1]["last_refresh"]
             self.assertEqual("interrupted", last["status"])
@@ -1940,6 +1989,9 @@ class RefreshTests(RefreshFixture):
         last = json.loads((self.root / "last-run.json").read_bytes())
         code, report = self.run_cli("--preflight")
         self.assertEqual(0, code)
+        self.assertEqual(
+            last.pop("attempt"), self.state()["scheduled_attempt"]
+        )
         self.assertEqual(report["last_refresh"], last)
         self.assertEqual(
             report["live"],
@@ -2246,13 +2298,26 @@ class RefreshTests(RefreshFixture):
         del self.standbys[record.name(journal["pending"]["slot"])]
         self.check_return(True, waiting=1, status="incomplete")
 
+    def test_rollback_refuses_a_different_withdrawal_list(self):
+        journal = self.pending_switch()
+        self.routed = journal["pending"]["slot"]
+        pod = self.standbys[record.API]["spec"]["template"]["spec"]
+        [volume] = [
+            item for item in pod["volumes"] if item["name"] == "eligibility"
+        ]
+        volume["configMap"]["name"] = "old-list"
+        with self.assertRaisesRegex(ValueError, "verification_failed"):
+            self.run_window(rollback=True)
+        self.assertEqual(journal["pending"]["slot"], self.routed)
+        self.assertEqual(journal, self.state())
+
     def test_hourly_check_covers_a_dataset_only_in_the_rollback_slot(self):
         removed = self.rows.pop()
         with patch.object(visibility, "dataset_state", return_value="private"):
             journal = self.pending_switch()
         # A dataset that only left the site's filter that night isn't listed.
         del self.withdrawn[removed["id"]]
-        self.routed = journal["active"]["slot"]
+        self.routed = journal["pending"]["slot"]
         names = {row["name"] for row in self.rows}
         data = {
             eligibility.CHECKED_AT: "123",
@@ -2302,8 +2367,6 @@ class RefreshTests(RefreshFixture):
         self.assertEqual({self.rows[0]["id"], removed["id"]}, listed.ids)
         self.assertFalse(refresh_export.offered(self.root).exists())
         self.assertEqual(journal, self.state())
-        # The original selector patch arrives after the hourly check.
-        self.routed = journal["pending"]["slot"]
         self.assertEqual(
             "rolled_back", refresh.run(self.cfg, rollback=True)["status"]
         )

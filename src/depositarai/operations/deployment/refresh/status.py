@@ -15,7 +15,9 @@ from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+from depositarai import private_io
 from depositarai.operations import refresh_policy
 from depositarai.serialization import canonical_json, strict_json
 
@@ -25,6 +27,7 @@ SUCCEEDED = {"refreshed", "unchanged"}
 QUIET = {"deferred", "skipped"}
 # A scheduled start that hits one of these did no work that night.
 NEVER_STARTED = {"outside_start_window", "product_operation_busy"}
+ATTEMPT = "scheduled.lock"
 # A run ends at most 78 minutes after its start, so two records in a row are
 # at most 25 h 18 min apart. A stopped timer or a killed run leaves a gap.
 RUN_LIMIT = timedelta(hours=26)
@@ -46,11 +49,23 @@ class Progress:
     def __init__(self):
         self._stage, self._since = "config", time.monotonic()
         self.candidate_scale_down_error: str | None = None
+        self._attempt: str | None = None
         self.idle_api = "skipped"
         self.capacity: dict | None = None
         self.oversized_record_ids: list | None = None
         self.files: dict | None = None
         self.seconds: dict[str, int] = {}
+
+    @property
+    def attempt(self):
+        return self._attempt
+
+    def start(self, fd: int):
+        self._attempt = uuid4().hex
+        private_io.write_file(
+            fd, ATTEMPT, self._attempt.encode(), replace=True, max_bytes=32
+        )
+        return self._attempt
 
     @property
     def stage(self):
@@ -76,8 +91,36 @@ class Progress:
         }
 
 
+def running(fd: int, *, shared: bool = False):
+    """Only a scheduled refresh holds this lock, inside the directory lock."""
+    return private_io.lock_file(
+        fd,
+        ATTEMPT,
+        shared=shared,
+        create=False,
+        busy=BlockingIOError(),
+        unsafe=ValueError(),
+        changed=ValueError(),
+    )
+
+
 def _read():
-    return strict_json(STATUS_FILE.read_bytes())
+    # A refused start never replaces an attempt, even if it writes last.
+    try:
+        refused = strict_json(
+            STATUS_FILE.with_name("last-refusal.json").read_bytes()
+        )
+    except FileNotFoundError:
+        refused = {}
+    try:
+        result = strict_json(STATUS_FILE.read_bytes())
+    except FileNotFoundError:
+        if refused:
+            return refused
+        raise
+    if refused and refused["ended_at"][:10] > result["ended_at"][:10]:
+        return refused
+    return result
 
 
 def _previous():
@@ -193,7 +236,7 @@ def _public_outcome(result: Mapping[str, Any]):
     return result
 
 
-def _publish(result: Mapping[str, Any]):
+def _publish(result: Mapping[str, Any], attempt: str | None):
     now = datetime.now(timezone.utc).isoformat()
     previous = _previous()
     recorded_today = str(previous.get("ended_at"))[:10] == now[:10]
@@ -211,6 +254,8 @@ def _publish(result: Mapping[str, Any]):
         "ended_at": now,
         "last_success_at": success,
     }
+    if attempt:
+        status["attempt"] = attempt
     details = _diagnosis(result)
     status.update(details)
     status.update(refresh_policy.next_step(status))
@@ -218,13 +263,19 @@ def _publish(result: Mapping[str, Any]):
         status["kubeconfig"] = _credential(result)
     _record_files(status, previous)
     # Two starts can overlap, so each writes its own temporary file.
-    temporary = STATUS_FILE.with_suffix(f".{os.getpid()}.tmp")
+    path = STATUS_FILE
+    if (
+        result.get("reason") in NEVER_STARTED
+        or result.get("reason") == "already_started"
+    ):
+        path = path.with_name("last-refusal.json")
+    temporary = path.with_suffix(f".{os.getpid()}.tmp")
     temporary.write_bytes(canonical_json(status))
     temporary.chmod(0o644)
-    temporary.replace(STATUS_FILE)
+    temporary.replace(path)
 
 
-def record(result: Mapping[str, Any]):
+def record(result: Mapping[str, Any], *, attempt: str | None = None):
     """Publish a scheduled result and return it with its final status.
 
     A failed write leaves the refresh result alone. The missing or old record
@@ -233,7 +284,7 @@ def record(result: Mapping[str, Any]):
     if result.get("reason") in NEVER_STARTED:
         result = {**result, "status": "failed"}
     try:
-        _publish(result)
+        _publish(result, attempt)
     except OSError as error:
         detail = type(error).__name__
         print(f"k3s_refresh_status_write_failed {detail}", file=sys.stderr)
@@ -278,7 +329,10 @@ def _unfinished(journal: Mapping[str, Any], result: Mapping[str, Any]):
     if not day or day != journal.get("day"):
         return None
     started = date.fromisoformat(day)
-    if ended := result.get("ended_at"):
+    if attempt := journal.get("scheduled_attempt"):
+        if result.get("attempt") == attempt:
+            return None
+    elif ended := result.get("ended_at"):
         finished = (
             datetime.fromisoformat(ended).astimezone(timezone.utc).date()
         )

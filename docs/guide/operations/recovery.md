@@ -146,7 +146,15 @@ If `retiring` names a slot, the next refresh finishes removing it. You can no lo
 
 If `pending` isn't `null`, do [the steps before a repair](#before-you-repair-something). Don't hold
 the lock, because the next command takes it. `REFRESH_CONFIG` is the [settings file of the
-refresh](nightly-refresh.md#check-it-without-running-it):
+refresh](nightly-refresh.md#check-it-without-running-it). First check the withdrawals:
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
+```
+
+If the two APIs mount different lists, the check and the rollback both refuse. Keep the maintenance
+page up and correct both mounts to use the same `inputs.withdrawals` ConfigMap. Check again before
+you go back:
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback

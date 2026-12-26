@@ -439,14 +439,22 @@ def test_pending_route_is_not_the_last_recorded_active(site, capsys):
 def test_site_distinguishes_a_running_night_from_an_interruption(site, capsys):
     site.write(
         site.root / record.STATE,
-        {"active": site.seed, "service_uid": "route", "day": "2026-01-04"},
+        {
+            "active": site.seed,
+            "service_uid": "route",
+            "day": "2026-01-04",
+            "scheduled_attempt": "a" * 32,
+        },
     )
     site.write(
         status.STATUS_FILE,
         {"status": "refreshed", "ended_at": "2026-01-03T20:00:00Z"},
     )
-    with private_io.locked_directory(site.root):
-        assert report(capsys)["last_refresh"]["status"] == "in_progress"
+    with private_io.locked_directory(site.root) as fd:
+        assert report(capsys)["last_refresh"]["status"] == "interrupted"
+        private_io.write_file(fd, status.ATTEMPT, b"a" * 32, max_bytes=32)
+        with status.running(fd):
+            assert report(capsys)["last_refresh"]["status"] == "in_progress"
     assert report(capsys)["last_refresh"] == {
         "status": "interrupted",
         "started_on": "2026-01-04",

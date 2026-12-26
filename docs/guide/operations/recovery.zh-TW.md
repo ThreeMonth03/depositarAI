@@ -126,7 +126,13 @@ sudo jq '{active: .active.slot, previous: .previous.slot, retiring: .retiring.sl
 
 如果 `retiring` 列出一個 slot，下次更新會完成移除作業。你已經無法換回這份資料集目錄。
 
-如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)：
+如果 `pending` 不是 `null`，請完成[修復之前的步驟](#before-you-repair-something)，但不要持有每晚更新的鎖，因為下一個指令會自行取得。`REFRESH_CONFIG` 是[每晚更新的設定檔](nightly-refresh.md#check-it-without-running-it)。請先檢查移除清單：
+
+```sh
+as_refresh python3 -I -B scripts/depositarai.py withdrawals "$REFRESH_CONFIG" check
+```
+
+如果兩個 API 掛載的清單不同，檢查和切回原本的資料集目錄都會失敗。請保留維護頁，修正掛載設定，讓兩個 API 使用同一個 `inputs.withdrawals` ConfigMap。再次檢查後再切回去：
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback

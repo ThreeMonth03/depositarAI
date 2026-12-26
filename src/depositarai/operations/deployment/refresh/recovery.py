@@ -11,6 +11,7 @@ from . import status as refresh_status
 from .cluster import (
     Cluster,
     check,
+    check_withdrawals,
     guarded_patch,
     remaining,
 )
@@ -40,6 +41,10 @@ def recover(
             service = cluster.service(uid, timeout=5)
             slot = service["spec"]["selector"][SLOT]
             check(slot in {pending["slot"], active["slot"]})
+            if slot != active["slot"]:
+                incumbent = cluster.get("deployment", name(active["slot"]))
+                candidate = cluster.get("deployment", name(pending["slot"]))
+                check_withdrawals(incumbent["spec"], candidate["spec"])
             # Even a no-op selector change fences a queued forward patch.
             cluster.switch(service, slot, active["slot"], timeout=5)
         except (OSError, subprocess.SubprocessError):

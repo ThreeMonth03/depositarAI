@@ -1,6 +1,5 @@
 """Read the refresh account's files without taking the refresh lock."""
 
-import fcntl
 import os
 import pwd
 import re
@@ -90,12 +89,23 @@ def _outcome(root: Path, state: Mapping[str, Any]):
     if last and last["status"] == "interrupted":
         # Recheck both files under a shared lock. A writer could have
         # finished or started another attempt since the first read.
+        started = last["started_on"]
         fd = private_io.open_directory(root)
         try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            with status.running(fd, shared=True):
+                last = status.last_refresh(record.read_record(fd))
+        except FileNotFoundError:
             last = status.last_refresh(record.read_record(fd))
         except BlockingIOError:
-            return {"status": "in_progress", "started_on": last["started_on"]}
+            attempt = private_io.read_file(
+                fd, status.ATTEMPT, mode=0o600, max_bytes=32
+            )
+            if attempt.decode("ascii") == state.get("scheduled_attempt"):
+                return {
+                    "status": "in_progress",
+                    "started_on": started,
+                }
+            last = status.last_refresh(record.read_record(fd))
         finally:
             os.close(fd)
     if not last:
