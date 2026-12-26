@@ -359,6 +359,19 @@ def test_public_id_survives_a_new_copy(catalog, tmp_path):
         [sys.executable, PROGRAM, "search"], timeout=30
     ).decode()
     assert second["id"] in output
+    detail = subprocess.check_output(
+        [sys.executable, PROGRAM, "show", first["id"], "--json"], timeout=30
+    )
+    assert json.loads(detail)["ref"] == second["ref"]
+    stale = subprocess.run(
+        [sys.executable, PROGRAM, "show", first["ref"]],
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert stale.returncode == 1 and b"Catalog changed" in stale.stderr
+    with pytest.raises(ValueError, match="ref"):
+        catalog["inspect_dataset"](first["id"])
 
 
 def test_pages_and_replacement(catalog, tmp_path):

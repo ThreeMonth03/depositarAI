@@ -251,11 +251,12 @@ def check_handle(value, snapshot, message):
         raise ValueError(CHANGED)
 
 
-def inspect_dataset(ref, read=read_catalog):
+def inspect_dataset(ref, read=read_catalog, *, allow_id=False):
     built, snapshot, items = read()
-    check_handle(ref, snapshot, REF)
+    if not allow_id:
+        check_handle(ref, snapshot, REF)
     for item in items:
-        if item["ref"] == ref:
+        if item["ref"] == ref or (allow_id and item["id"] == ref):
             item = dict(item, built=built)
             item["unknown"] = [
                 k
@@ -269,6 +270,10 @@ def inspect_dataset(ref, read=read_catalog):
                 for file in item["files"]
             ]
             return item
+    if allow_id:
+        if ":" in ref:
+            check_handle(ref, snapshot, REF)
+        raise ValueError("Use a dataset ID or ref from this catalog.")
     raise ValueError(REF)
 
 
@@ -594,7 +599,7 @@ def main():
     commands.add_parser("download").add_argument("site")
     commands.add_parser("mcp")
     show = commands.add_parser("show")
-    show.add_argument("ref")
+    show.add_argument("ref", help="dataset ID or ref from this catalog")
     search = commands.add_parser("search")
     for command in (show, search):
         command.add_argument("--json", action="store_true")
@@ -617,8 +622,10 @@ def main():
     if args.get("year") and len(args["year"]) == 1:
         args["year"] = args["year"][0]
     values = {k: v for k, v in args.items() if v is not None}
-    function = search_datasets if command == "search" else inspect_dataset
-    result = function(**values)
+    if command == "show":
+        result = inspect_dataset(**values, allow_id=True)
+    else:
+        result = search_datasets(**values)
     if as_json:
         print(json.dumps(result, ensure_ascii=False))
     else:

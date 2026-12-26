@@ -12,10 +12,10 @@ later. Replace SITE with the search site's address, or ask for it.
 ```sh
 python3 catalog.py download SITE
 python3 catalog.py search --terms 河川 river --year 2024 --format CSV --columns-any 水溫 temperature
-python3 catalog.py show REF
+python3 catalog.py show ID_OR_REF
 ```
 
-Use a returned `ref` for REF. Add `--json` to search or show for structured
+Use the dataset ID or a `ref` from this copy. Add `--json` for structured
 data. If you already have `catalog.sqlite`, start with search. For other
 CKAN sites ask for the file. Leave collection from CKAN to the operator.
 Download again to check for updates. The program uses ETag, keeps your copy
@@ -37,8 +37,8 @@ with `{"ref":"…"}`.
 - Give the build date (`built`), link each dataset and say what you counted.
   A dataset can change or disappear after download. Ask its publisher for
   corrections. To find a dataset across copies, keep its `id` together
-  with the source `address` from `site`. After a new download, repeat
-  the search for fresh references.
+  with the source `address` from `site`. After a new download, use `show`
+  with that ID or repeat the search for fresh references.
 - `terms` matches any part of a text. Try both languages
   for a bilingual search. Use `hits` to locate the match, then read the
   surrounding words. For example, `river` also matches `driver`. A file
