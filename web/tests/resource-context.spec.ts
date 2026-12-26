@@ -12,10 +12,12 @@ import { comparisonRows } from "../src/comparison-rows";
 import {
   firstNames,
   importExamples,
+  importGuide,
   rowMeaning,
 } from "../src/csv-preview-text";
 import type {
   CsvLayout,
+  CsvResourceContext,
   PublicFileQuote,
   PublicSession,
   PublicVersionResource,
@@ -162,6 +164,69 @@ const checked: CsvLayout = {
 const english = en("", "");
 const chinese = zhTW("", "");
 
+function preview(fields: Partial<CsvResourceContext>, m = english) {
+  if (csv.format !== "CSV") throw new Error("Expected a CSV");
+  return importGuide({ ...csv, ...fields }, m);
+}
+
+test("the import guide uses the first match and its original position", () => {
+  const layout: CsvLayout = {
+    ...checked,
+    separator: ";",
+    header_line: 4,
+    column_count: 40,
+    positions: [1, 39, 40],
+  };
+  const guide = preview({ csv_layout: layout, matching_columns: [1, 2] })!;
+  expect(guide.text).toContain("semicolon");
+  expect(guide.text).toContain("line 4");
+  expect(guide.text).toContain("column 39");
+  expect(guide.text).toContain("測站");
+  expect(guide.text).not.toContain("採樣日期");
+  expect(guide.text).not.toContain("row 4");
+  expect(guide.text).toContain("leading zeros");
+  expect(guide.text).toContain("text");
+  expect(guide.examples?.python).toContain("csv.reader");
+  expect(guide.examples?.r).toContain("colClasses");
+  const first = preview({ csv_layout: layout }, chinese)!;
+  expect(first.text).toContain("第 1 欄");
+  expect(first.text).toContain("「採樣日期」");
+  expect(first.text).toContain("第 4 行");
+  expect(first.text).not.toContain("第 4 列");
+  const unnumbered = preview({
+    csv_layout: { ...layout, positions: [] },
+    matching_columns: [1],
+  })!;
+  expect(unnumbered.text).toContain("測站");
+  expect(unnumbered.text).not.toMatch(/column \d|undefined/);
+});
+
+test("tentative layouts give hints alone and old cards omit the guide", () => {
+  expect(preview({})).toBeUndefined();
+  const uncertain = { ...checked, certain: false };
+  const big5 = preview({ csv_layout: { ...uncertain, encoding: "cp950" } })!;
+  expect(big5.text).toContain("Big5");
+  expect(big5.text).toContain("Try");
+  expect(big5.text).toContain("採樣日期");
+  expect(big5.examples).toBeUndefined();
+  const single = preview(
+    {
+      columns: ["代碼"],
+      csv_layout: {
+        ...uncertain,
+        separator: null,
+        column_count: 1,
+        positions: [1],
+      },
+    },
+    chinese,
+  )!;
+  expect(single.text).toContain("「代碼」");
+  expect(single.text).toContain("可能");
+  expect(single.text).not.toMatch(/逗號|null|undefined/);
+  expect(single.examples).toBeUndefined();
+});
+
 function runPython(code: string, file: string | Buffer) {
   const cwd = mkdtempSync(join(tmpdir(), "csv-"));
   try {
@@ -187,6 +252,34 @@ test("local examples skip physical lines and preserve codes as text", () => {
   ).toBeUndefined();
 });
 
+test("a quoted title spans two lines and equal widths allow changed data", () => {
+  const code = importExamples(
+    { ...checked, encoding: "utf-8-sig", separator: ";", header_line: 3 },
+    english,
+  )!;
+  expect(code.r).toContain("skip=2");
+  for (const [heading, value] of [
+    ["測站;日期;水溫", "18"],
+    ["日期;測站;水溫", "18"],
+    ["測站;日期;水溫", "19"],
+  ]) {
+    const file = [
+      '\uFEFF"水質\r\n調查"',
+      heading,
+      "09007;113/01/01;" + value,
+      "001;113/01/02;19",
+    ].join("\r\n");
+    const result = runPython(code.python, file);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(heading.split(";").join("', '"));
+    expect(result.stdout).toContain("['09007', '113/01/01', '" + value + "']");
+    expect(result.stdout).toContain(
+      "First 2 rows read with the expected width",
+    );
+  }
+  expect(code.r).toContain("expected width");
+});
+
 test("Python reads the first five CSV records as text", () => {
   const rows = [
     ["09007", "民國113年1月2日", "NA"],
@@ -210,7 +303,9 @@ test("Python reads the first five CSV records as text", () => {
     const code = importExamples({ ...checked, separator }, english);
     const result = runPython(code!.python, file.join("\r\n"));
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.trim()).toBe("First 5 rows " + expected);
+    expect(result.stdout.trim()).toBe(
+      "First 5 rows read with the expected width " + expected,
+    );
   }
 });
 
@@ -236,18 +331,18 @@ test("Python counts two rows after notes and a quoted header", () => {
     const result = runPython(code, file);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe(
-      "前 2 列 ['縣市代碼', '日期', '水\\n溫'] " +
+      "已讀取前 2 列，欄數符合預期 ['縣市代碼', '日期', '水\\n溫'] " +
         "[['09007', '113/01/01', '18'], ['09007', '113/01/02', '19']]",
     );
   }
 });
 
-test("Python reads unchanged CSV headings cleaned by the catalog", () => {
+test("Python accepts CSV headings with spaces trimmed by the catalog", () => {
   const code = importExamples(checked, english)!.python;
   const file = "縣市代碼,日期, 水溫   \n001,1,18\n002,2,19";
   const result = runPython(code, file);
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain("First 2 rows");
+  expect(result.stdout).toContain("First 2 rows read with the expected width");
 });
 
 test("Both recipes explain invalid widths and short files", () => {
@@ -314,7 +409,7 @@ test("row evidence is suppressed only for the same displayed file", () => {
   expect(rowMeaning(csv, [description], m)).toBe("");
 });
 
-test("opening a CSV offers local text imports only for a checked layout", async ({
+test("opening a CSV gives a hint and only checked layouts offer code", async ({
   page,
 }) => {
   const layout = {
@@ -326,7 +421,12 @@ test("opening a CSV offers local text imports only for a checked layout", async 
     certain: true,
   };
   await mockSearch(page, [
-    { ...csv, csv_layout: layout, one_row: "每列代表一筆觀測。" },
+    {
+      ...csv,
+      csv_layout: layout,
+      matching_columns: [1],
+      one_row: "每列代表一筆觀測。",
+    },
     {
       ...csv,
       resource_id: pdf.resource_id,
@@ -337,16 +437,17 @@ test("opening a CSV offers local text imports only for a checked layout", async 
   await ask(page);
   const files = page.locator(".resource-contexts");
   await expect(files.getByText("每列代表一筆觀測。")).toBeVisible();
-  await expect(files.getByText("開啟這個檔案")).toHaveCount(1);
-  await files.getByText("開啟這個檔案").click();
+  const panels = files.getByText("開啟這個檔案");
+  await expect(panels).toHaveCount(2);
+  await panels.first().click();
+  await panels.last().click();
   await expect(files).toContainText("第 4 行");
-  await expect(files).toContainText("預覽前五列");
+  await expect(files).toContainText("第 39 欄是「測站」");
+  await expect(files).toContainText("可能");
+  await expect(files.locator("pre")).toHaveCount(2);
   await expect(files.locator("pre").first()).toContainText("csv.reader");
   await expect(files.locator("pre").last()).toContainText("colClasses");
-  await files
-    .getByText(/^欄位名稱：/)
-    .first()
-    .click();
+  await files.getByText(/^測站/).first().click();
   await expect(files.locator(".resource-columns").first()).toContainText("…");
 });
 
@@ -590,6 +691,7 @@ test("CSV columns and PDF excerpts keep one dataset card and escape source text"
   await expect(summary).toContainText(`欄位名稱：${csv.columns.join("、")}`);
   await summary.click();
   await expect(files.locator("code")).toHaveText(csv.columns);
+  await expect(files.getByText("開啟這個檔案")).toHaveCount(0);
   const excerpt = files.getByText(pdf.excerpt, { exact: true });
   await expect(excerpt).toBeHidden();
   await files.getByText("檔案摘錄", { exact: true }).click();

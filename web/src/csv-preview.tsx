@@ -3,7 +3,7 @@ import { useState } from "react";
 import {
   columnPreview,
   firstNames,
-  importExamples,
+  importGuide,
   rowMeaning,
 } from "./csv-preview-text";
 import type { CsvResourceContext } from "./generated/public-types";
@@ -33,23 +33,18 @@ function Example({ language, code }: { language: string; code: string }) {
 
 function OpenFile({ file }: { file: CsvResourceContext }) {
   const m = useMessages();
-  const layout = file.csv_layout;
-  if (!layout) return null;
-  const examples = importExamples(layout, m);
-  if (!examples || !layout.separator) return null;
+  const guide = importGuide(file, m);
+  if (!guide) return null;
   return (
     <details>
       <summary>{m.openCsv}</summary>
-      <p>
-        {m.csvSettings(
-          layout.encoding,
-          m.csvSeparators[layout.separator],
-          layout.header_line,
-        )}
-      </p>
-      <p>{m.csvInstructions}</p>
-      <Example language="Python" code={examples.python} />
-      <Example language="R" code={examples.r} />
+      <p>{guide.text}</p>
+      {guide.examples && (
+        <>
+          <Example language="Python" code={guide.examples.python} />
+          <Example language="R" code={guide.examples.r} />
+        </>
+      )}
     </details>
   );
 }

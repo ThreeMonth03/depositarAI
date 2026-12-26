@@ -363,7 +363,9 @@ test("load more rebinds every source and download to the new order", async ({
   await expect(copy).toContainText("Station 1");
   await page.locator(".result-export > summary").click();
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download results as JSON" }).click();
+  await page
+    .getByRole("button", { name: "Download results list as JSON" })
+    .click();
   const saved = JSON.parse(
     await readFile(await (await download).path(), "utf8"),
   );
@@ -969,7 +971,7 @@ for (const scenario of ["timer", "wake", "unavailable", "too late"]) {
     await expect(warning).toHaveCount(1);
     await expect(warning).toBeVisible();
     await expect(box).toBeFocused();
-    const link = warning.getByRole("link", { name: "下載" });
+    const link = warning.getByRole("link", { name: "下載清單" });
     if (scenario === "unavailable") {
       await expect(link).toHaveCount(0);
     } else {

@@ -103,12 +103,19 @@ const en = (site: string, siteTitle: string): Messages => ({
   oneRow: (text: string) => `One row · ${text}`,
   openCsv: "Open this file",
   csvSeparators: { ",": "comma", ";": "semicolon", "\t": "tab" },
-  csvSettings: (encoding: string, separator: string, line: number) =>
-    `The reader used ${encoding} with a ${separator} separator ` +
-    `and found the header on line ${String(line)}.`,
-  csvInstructions:
-    "Save the file as data.csv to preview its first five rows as text.",
-  csvRows: (count: string) => `First ${count} rows`,
+  csvSettings: ({ separator, line, heading, position, big5, tentative }) => {
+    const encoding = big5 ? "Big5, " : "";
+    const split = separator ? `a ${separator} separator, ` : "";
+    const column = position ? ` in column ${String(position)}` : "";
+    const action = tentative ? "Import" : "Save as data.csv and import";
+    return (
+      `${tentative ? "Try" : "Check for"} ${encoding}${split}headings ` +
+      `on line ${String(line)} of the original file and “${heading}”${column}. ` +
+      `${action} codes with leading zeros as text.`
+    );
+  },
+  csvRows: (count: string) =>
+    `First ${count} rows read with the expected width`,
   csvReadError:
     "The file can’t be read this way. Check that it is the file from the catalog.",
   csvWidthError:
@@ -195,7 +202,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   cite: "Cite",
   citeDataset: (title: string) => `Cite ${title}`,
   citationFailed: "Couldn’t download the citation. Try again.",
-  download: "Download",
+  download: "Download results list",
   resultsExpiring:
     "This search expires within two minutes. Its results and filters will then disappear.",
   copyLink: "Copy link",
@@ -292,7 +299,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   exportTooLarge:
     "This list is too large to download. Add a filter to make it shorter.",
   exportFailed: "The download failed. Try again in a moment.",
-  downloadFormat: (format: string) => `Download results as ${format}`,
+  downloadFormat: (format: string) => `Download results list as ${format}`,
   duplicates: (count: number) =>
     `${count} duplicate ${count === 1 ? "dataset" : "datasets"}`,
   keywordSearchNotice:

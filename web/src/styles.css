@@ -1082,7 +1082,7 @@ h1[tabindex="-1"]:focus,
 
 .result-note {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
   align-items: start;
   gap: var(--space-2);
   margin: var(--space-5) 0 var(--space-3);

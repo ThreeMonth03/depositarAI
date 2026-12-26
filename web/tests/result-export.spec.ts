@@ -7,6 +7,8 @@ import type { Access, Reply } from "../src/api/endpoints";
 import limits from "../src/generated/limits";
 import type { PublicSession } from "../src/generated/public-types";
 import { getLocale, setLocale } from "../src/locale";
+import en from "../src/locale-en";
+import zhTW from "../src/locale-zh-tw";
 import {
   createResultExport,
   MAX_EXPORT_BYTES,
@@ -52,6 +54,11 @@ function csvRows(content: string): string[][] {
   if (cell || row.length) rows.push([...row, cell]);
   return rows;
 }
+
+test("the download menu names the results list in both languages", () => {
+  expect(en("", "").download).toBe("Download results list");
+  expect(zhTW("", "").download).toBe("下載清單");
+});
 
 test("CSV and JSON keep a failed county out of applied filters", () => {
   const input = reply();

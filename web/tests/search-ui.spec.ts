@@ -920,7 +920,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       ).toHaveCount(0);
       const download = results
         .locator(".result-note")
-        .getByText("下載", { exact: false });
+        .getByText("下載清單", { exact: false });
       await expect(download).toHaveCount(1);
       const countBox = (await results.locator(".result-count").boundingBox())!;
       const downloadBox = (await download.boundingBox())!;

@@ -99,10 +99,33 @@ const zhTW = (site: string, siteTitle: string) => ({
   oneRow: (text: string) => `每列代表什麼 · ${text}`,
   openCsv: "開啟這個檔案",
   csvSeparators: { ",": "逗號", ";": "分號", "\t": "定位字元" },
-  csvSettings: (encoding: string, separator: string, line: number) =>
-    `讀取時使用 ${encoding} 編碼，以${separator}分隔，欄名在第 ${String(line)} 行。`,
-  csvInstructions: "將檔案存成 data.csv 後，可以用文字預覽前五列。",
-  csvRows: (count: string) => `前 ${count} 列`,
+  csvSettings: ({
+    separator,
+    line,
+    heading,
+    position,
+    big5,
+    tentative,
+  }: {
+    separator: string | null;
+    line: number;
+    heading: string;
+    position?: number;
+    big5: boolean;
+    tentative: boolean;
+  }) => {
+    const encoding = big5 ? "你可以試用 Big5 編碼，" : "";
+    const split = separator ? `以${separator}分隔，` : "";
+    const hint = tentative && separator && !big5 ? "你可以試著" : "";
+    const column = position ? `第 ${String(position)} 欄是` : "其中有";
+    const save = tentative ? "" : "請將檔案存成 data.csv，";
+    return (
+      `${hint}${encoding}${split}` +
+      `原始檔案第 ${String(line)} 行${tentative ? "可能" : ""}是欄名，` +
+      `${column}「${heading}」。${save}開頭有零的代碼請以文字匯入。`
+    );
+  },
+  csvRows: (count: string) => `已讀取前 ${count} 列，欄數符合預期`,
   csvReadError: "無法這樣讀取檔案，請確認是目錄中的那個檔案。",
   csvWidthError: "檔案的欄位數量和目錄記錄的不同。",
   csvShortError: "檔案的資料少於兩列。",
@@ -184,7 +207,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   cite: "引用",
   citeDataset: (title: string) => `引用「${title}」`,
   citationFailed: "無法下載引用資料，請再試一次。",
-  download: "下載",
+  download: "下載清單",
   resultsExpiring: "這次搜尋將在兩分鐘內到期，結果和條件也會一併消失。",
   copyLink: "複製連結",
   copyCurrent: "複製目前搜尋",

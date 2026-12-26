@@ -52,6 +52,22 @@ const rEncoding = {
   "utf-16-be": "UTF-16BE",
 };
 
+export function importGuide(file: CsvResourceContext, m: Messages) {
+  const layout = file.csv_layout;
+  if (!layout) return undefined;
+  const examples = importExamples(layout, m);
+  const index = file.matching_columns?.[0] ?? 0;
+  const text = m.csvSettings({
+    separator: layout.separator && m.csvSeparators[layout.separator],
+    line: layout.header_line,
+    heading: file.columns[index],
+    position: layout.positions[index],
+    big5: layout.encoding === "cp950",
+    tentative: !examples,
+  });
+  return { text, examples };
+}
+
 export function importExamples(layout: CsvLayout, m: Messages) {
   const { encoding, separator, header_line, column_count } = layout;
   if (

@@ -122,7 +122,7 @@ questions in it, and each changed filter counts as one. In this time,
 **Go back to this search** brings earlier results back, also after you load the page again. It counts
 as a question too, and searches the catalog as it is now. Save what you want to keep:
 
-- **Download** saves the list as a CSV or JSON file, with a link to each dataset.
+- **Download results list** saves the list as a CSV or JSON file, with a link to each dataset.
 - **Download comparison** saves the table of the two or three datasets that you compare, with
   their links and room for your notes. **Common years** are the years that all of them cover, by
   the dates in the catalog. If two CSV files have a column with the same name, check the units and
