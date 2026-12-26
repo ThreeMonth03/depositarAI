@@ -331,6 +331,36 @@ class SealedBundleTests(unittest.TestCase):
             self.assertIs(loaded, catalog.sealed_bundle(self.settings()))
         self.assertEqual(2, load.call_count)
 
+    def test_a_cached_bundle_is_available_during_the_first_file_read(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def read(*_args):
+            entered.set()
+            release.wait()
+            return []
+
+        with (
+            patch.object(catalog.CatalogBundle, "load") as load,
+            patch.object(catalog, "verified_rows", side_effect=read),
+            ThreadPoolExecutor(max_workers=1) as worker,
+        ):
+            settings = self.settings()
+            bundle = catalog.sealed_bundle(settings)
+            pending = worker.submit(
+                catalog.file_texts,
+                settings.bundle_path,
+                settings.manifest_sha256,
+            )
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertTrue(catalog._bundle_lock.acquire(blocking=False))
+                catalog._bundle_lock.release()
+                self.assertIs(bundle, catalog.sealed_bundle(settings))
+            finally:
+                release.set()
+            pending.result()
+            load.assert_called_once()
+
     def test_concurrent_first_file_questions_share_one_read(self):
         first_read = threading.Event()
         second_arrived = threading.Event()
@@ -349,7 +379,7 @@ class SealedBundleTests(unittest.TestCase):
             return []
 
         with (
-            patch.object(catalog, "_bundle_lock") as observed,
+            patch.object(catalog, "_file_lock") as observed,
             patch.object(catalog, "verified_rows", side_effect=read) as load,
             ThreadPoolExecutor(max_workers=2) as workers,
         ):

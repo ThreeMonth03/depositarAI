@@ -23,6 +23,7 @@ from depositarai.catalog.presentation import public_key
 from .config import Settings
 
 _bundle_lock = threading.Lock()
+_file_lock = threading.Lock()
 _withdrawal_lock = threading.Lock()
 _public_key_lock = threading.Lock()
 _cached = {}
@@ -70,7 +71,7 @@ def catalog_display_metadata(path: Path, manifest_sha256: str):
 
 def file_texts(path: Path, manifest_sha256: str):
     """Share the verified file texts even on concurrent first reads."""
-    with _bundle_lock:
+    with _file_lock:
         return _file_texts(path, manifest_sha256)
 
 
@@ -144,6 +145,7 @@ def clear():
     """Forget the verified copy; tests use this between fixture catalogs."""
     with _bundle_lock:
         _cached.clear()
+    with _file_lock:
         _file_texts.cache_clear()
     with _public_key_lock:
         _public_keys.cache_clear()
