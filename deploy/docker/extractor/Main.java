@@ -176,16 +176,22 @@ public final class Main {
         return new Sample(records, false);
     }
 
+    // Match Python str.strip(), including no-break spaces and NEXT LINE.
+    private static boolean blank(String text) {
+        return text.codePoints().allMatch(c -> Character.isWhitespace(c)
+                || Character.isSpaceChar(c) || c == 0x85);
+    }
+
     private static int width(CSVRecord row) {
         int size = row.size();
-        while (size > 0 && row.get(size - 1).isBlank()) size--;
+        while (size > 0 && blank(row.get(size - 1))) size--;
         return size;
     }
 
     private static int filled(CSVRecord row) {
         int count = 0;
         for (String cell : row) {
-            if (!cell.isBlank()) count++;
+            if (!blank(cell)) count++;
         }
         return count;
     }
@@ -228,7 +234,7 @@ public final class Main {
             if (width(row) != columns || filled(row) < 2) return null;
         }
         for (int column = 0; column < columns; column++) {
-            if (header.get(column).isBlank()
+            if (blank(header.get(column))
                     || numberOrDate(header.get(column))) continue;
             int at = column;
             if (data.stream().allMatch(row -> numberOrDate(row.get(at)))) {
@@ -250,7 +256,7 @@ public final class Main {
             data |= row.toList().stream().anyMatch(Main::numberOrDate);
         }
         List<String> names = header.toList();
-        return data && names.stream().noneMatch(String::isBlank)
+        return data && names.stream().noneMatch(Main::blank)
                 && names.stream().noneMatch(Main::numberOrDate)
                 && names.stream().distinct().count() == header.size();
     }
@@ -393,8 +399,8 @@ public final class Main {
         truncated |= truncation != null
                 && Arrays.asList(truncation).contains("true");
         String text = boundedText(content);
-        boolean usable = !text.isBlank()
-                || columns.stream().anyMatch(value -> !value.isBlank());
+        boolean usable = !blank(text)
+                || columns.stream().anyMatch(value -> !blank(value));
         if (!usable) columns.clear();
         Map<String, Object> result = empty(
                 usable ? "ok" : "empty_text", mime, digest);

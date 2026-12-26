@@ -295,6 +295,14 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 self.assertEqual(encoding, report["csv_read"]["encoding"])
                 self.assertTrue(report["csv_read"]["certain"])
 
+    def test_csv_space_only_names_are_uncertain(self):
+        for name in ("\u00a0", "\u2007", "\u202f", "\u0085", "\t\u00a0"):
+            with self.subTest(name=name):
+                raw = f"site,{name},depth\nA,0,1\nB,1,2\n".encode()
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual(["site", name, "depth"], report["columns"])
+                self.assertFalse(report["csv_read"]["certain"])
+
     def test_csv_without_utf16_mark_keeps_original_digest(self):
         for encoding in ("utf-16-le", "utf-16-be"):
             for names in ("site,temp", "測站,水溫"):
