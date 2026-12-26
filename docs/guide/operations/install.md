@@ -257,16 +257,19 @@ explains the errors. The installation repeats these checks before it changes the
 
 ### Start the installation
 
+The command says what it is doing. Two things need you:
+
+- **It stops**, for any reason: start it again. It goes on where it was.
+- **It says `WARNING: 0 of 3,024 datasets`** after the line `Copying the metadata of all datasets.`:
+  a path in `site.yaml` is wrong, so the search won't know the descriptions or the values of a field.
+  Stop the command with Ctrl+C, correct the path, and [make the catalog
+  anew](update-the-site.md#make-the-catalog-anew). To start `install` again isn't enough here,
+  because it keeps the first copy.
+
 ```sh
 cd ~/depositarAI
 python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
-
-**Read the lines after `Copying the metadata of all datasets.`** They say how many datasets have a
-description in `notes`, and a value in each field that you have named. `WARNING: 0 of 3,024
-datasets` means that a path is wrong. The installation goes on nevertheless. So stop it with Ctrl+C,
-correct `site.yaml`, and [make the catalog anew](update-the-site.md#make-the-catalog-anew). To start
-it again isn't enough, because it keeps the first copy.
 
 After that, `Computing` shows how far the vectors have come. If nothing new appears for some
 minutes, the machine is downloading images, or it waits for the index.
@@ -283,9 +286,8 @@ codes](messages.md#the-installation-stops) says what to do. With [two cards](mod
 answer model after each release.
 
 Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
-catalog, computes the vectors and starts the site. If it stops for any reason, start it again: it
-goes on where it was. If it was changing a site that ran, it first goes back to the last good state,
-and then makes the change anew. The list of images also names parts that your settings turn off. They
+catalog, computes the vectors and starts the site. If it stopped while it was changing a site that
+ran, the next start first goes back to the last good state, and then makes the change anew. The list of images also names parts that your settings turn off. They
 don't start.
 
 **It worked if** these are the last lines:

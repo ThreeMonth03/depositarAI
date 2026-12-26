@@ -5,10 +5,13 @@ here, [set the names](install.md#set-the-names).
 
 ## Change a setting
 
-Change `~/my-site/site.yaml`. If you changed something under `site`, [make the catalog
-anew](#make-the-catalog-anew). For everything else, [start `install`
-again](install.md#start-the-installation). It keeps the catalog, and the site may stop answering for
-a minute.
+Change `~/my-site/site.yaml`. What comes next depends on the setting:
+
+- **Your catalog**, which is everything below the key `site`, such as the address or the name of a
+  field: [make the catalog anew](#make-the-catalog-anew).
+- **Everything else**, such as the title below `page` or a language model: [start `install`
+  again](install.md#start-the-installation). It keeps the catalog, and the site may stop answering
+  for a minute.
 
 ## See which release runs
 

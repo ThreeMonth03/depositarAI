@@ -1,8 +1,13 @@
 # Visitor data
 
 The site keeps some data about its visitors for a limited time, and then deletes it without your
-help, once you have [set up the deletion](#set-up-the-deletion). This page says what is kept, how
-you check that it is really deleted, and what you must do yourself.
+help, once you have set up the deletion. This page says what is kept, how you check that it is really
+deleted, and what you must do yourself:
+
+- Before you open the site: [set up the deletion](#set-up-the-deletion)
+- Once a month: [see that it is deleted](#see-that-it-is-deleted)
+- When a visitor writes to you: [somebody asks you to delete a
+  search](#somebody-asks-you-to-delete-a-search)
 
 ## What is kept, and for how long
 
