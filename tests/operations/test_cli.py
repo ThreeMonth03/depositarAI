@@ -126,6 +126,85 @@ class CLIStartupTests(unittest.TestCase):
                 usage = f"usage: depositarai.py {command} "
                 self.assertEqual(usage, output[: len(usage)])
 
+    def test_request_finds_the_same_id_without_printing_question_text(self):
+        prefix = "0123456789ab"
+        full = prefix + "c" * 20
+        rows = [
+            {
+                "request_id": full,
+                "event": "request",
+                "status": 503,
+                "upstream_request_id": "e" * 32,
+                "pod": "private",
+                "duration_ms": 123.4,
+            },
+            {
+                "request_id": full,
+                "event": "turn",
+                "source": "api",
+                "question_analysis": "private",
+                "status": "unavailable",
+            },
+            {
+                "request_id": full,
+                "event": "conversation_failed",
+                "stage": "eligibility_unavailable",
+            },
+            {"request_id": "e" * 32, "event": "request", "status": 200},
+        ]
+        for key in (prefix, full):
+            lines = "plain text\n" + "\n".join(map(json.dumps, rows))
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", LAUNCHER, "request", key],
+                input=lines,
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertNotIn("private", result.stdout)
+            found = json.loads(result.stdout)
+            self.assertEqual(found["request_id"], full)
+            self.assertEqual(
+                found["events"],
+                [
+                    {
+                        "event": "request",
+                        "status": 503,
+                        "upstream_request_id": "e" * 32,
+                        "duration_ms": 123.4,
+                    },
+                    {
+                        "event": "turn",
+                        "source": "api",
+                        "status": "unavailable",
+                    },
+                    {
+                        "event": "conversation_failed",
+                        "stage": "eligibility_unavailable",
+                    },
+                ],
+            )
+        missing = subprocess.run(
+            [sys.executable, "-I", "-B", LAUNCHER, "request", "d" * 12],
+            input=lines,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(json.loads(missing.stdout), {"status": "unknown"})
+        rows.append({"request_id": prefix + "a" * 20, "event": "request"})
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", LAUNCHER, "request", prefix],
+            input="\n".join(map(json.dumps, rows)),
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(json.loads(result.stdout), {"status": "ambiguous"})
+
     def test_previous_stage_command_uses_the_same_error_dispatch(self):
         options = cli.parser().parse_args(["sync", "--state-root", "/state"])
         self.assertEqual("stage-catalog", options.command)

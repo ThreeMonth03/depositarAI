@@ -273,7 +273,7 @@ host:
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   --selector app.kubernetes.io/component=conversation-api |
-  grep -o 'conversation_degraded.*' | grep -o 'cause=[^"]*' | sort | uniq -c
+  jq -Rr 'fromjson? | select(.event == "conversation_degraded") | .cause' | sort | uniq -c
 ```
 
 | Reason | What it means, and what to do |
@@ -439,37 +439,34 @@ For planned work, use the maintenance page instead, because it says that somebod
 
 ## Follow one request
 
-Every answer has the header `X-Request-ID`, and all parts of the site write it into their logs. Set
-`request_id`, and `from_utc` to a time before the request, for example `2026-12-21T08:00:00Z`:
+Every answer has the header `X-Request-ID`, and all parts of the site write it into their logs. If a
+search fails, the page shows its first 12 characters as the reference. Set `request_id` to either of
+them, and `from_utc` to a time before the request, for example `2026-12-21T08:00:00Z`. Then send the
+logs of all parts to the command:
 
 ```bash
-request_lines() {
-  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$1" --container "$2" \
-    --since-time "$from_utc" |
-    jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
-}
-request_lines office-origin office-origin
-request_lines public-edge public-edge
-request_lines public-edge antibot
-request_lines public-edge public-entry
-request_lines web-nginx web-nginx
-request_lines web web
-request_lines conversation-api conversation-api
+for part in office-origin/office-origin public-edge/{public-edge,antibot,public-entry} \
+  web-nginx/web-nginx web/web conversation-api/conversation-api; do
+  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/${part%/*}" --container "${part#*/}" \
+    --since-time "$from_utc"
+done | python3 scripts/depositarai.py request "$request_id"
 ```
 
-This is the way of a request, from the listener for the machine in front to the search API. The
-request usually ended at the last part that has a line about it. Compare `event`, `status` and
+The command never prints a question or an address. The parts stand in the order in which a request
+passes them, so it usually ended at the last part that has a line. Compare `event`, `status` and
 `duration_ms`, and look up the errors in [Messages and
-codes](messages.md#the-entry-answers-with-an-error).
+codes](messages.md#the-entry-answers-with-an-error). If a line has an `upstream_request_id`, run the
+command again with that number.
 
-- After the first refresh, the last name is `conversation-api-<slot>`, and `conversation-api` has no
-  Pod any more. `kubectl --namespace "$SITE_NAMESPACE" get deployments` shows both.
-- A part without a line may still have had the request, because the command shows only lines in JSON.
-  Nginx writes its own errors as text, so read its log without `jq` too.
-- The command reads one Pod and its newest log file. For another Pod, write `pod/<name>`. Older
+- `ambiguous` means that two requests begin with these 12 characters. Use the full 32.
+- `unknown` means that no line in JSON has the number. The part may still have had the request:
+  Nginx writes its own errors as text, so read its log too.
+- After the first refresh, the last name is `conversation-api-<slot>/conversation-api`, and
+  `conversation-api` has no Pod any more. The command `site` shows the slot.
+- `kubectl logs` reads one Pod and its newest log file. For another Pod, write `pod/<name>`. Older
   files are in `/var/log/pods` on the host.
-- On the machine in front, use `docker logs --since "$from_utc"` with the ID of the container, and
-  the same `jq`.
+- On the machine in front, send the output of `docker logs --since "$from_utc"` with the ID of the
+  container to the same command.
 
 ### If one search was slow
 

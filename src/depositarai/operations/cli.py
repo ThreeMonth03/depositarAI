@@ -53,6 +53,10 @@ MODULES = {
         "depositarai.operations.deployment.site",
         "show the running site and its nightly refresh",
     ),
+    "request": (
+        "depositarai.operations.deployment.request",
+        "find a request in JSON logs on stdin",
+    ),
     "visitor-data": (
         "depositarai.operations.deployment.release.visitor_data",
         "show settings for a UTC day from the release journal on stdin",

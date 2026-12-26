@@ -210,7 +210,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
   --selector app.kubernetes.io/component=conversation-api |
-  grep -o 'conversation_degraded.*' | grep -o 'cause=[^"]*' | sort | uniq -c
+  jq -Rr 'fromjson? | select(.event == "conversation_degraded") | .cause' | sort | uniq -c
 ```
 
 | 原因 | 意思和處理方式 |
@@ -351,29 +351,23 @@ python3 scripts/depositarai.py entry manual
 
 ## 追蹤一次請求
 
-每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。請設定 `request_id`，並將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`：
+每個回應都有 `X-Request-ID` 標頭，網站的各個部分都會將它寫入紀錄。搜尋失敗時，頁面會顯示這個編號的前 12 個字元，作為參考編號。請將 `request_id` 設為其中一種，並將 `from_utc` 設為請求之前的時間，例如 `2026-12-21T08:00:00Z`，再將各部分的紀錄送給指令：
 
 ```bash
-request_lines() {
-  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$1" --container "$2" \
-    --since-time "$from_utc" |
-    jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
-}
-request_lines office-origin office-origin
-request_lines public-edge public-edge
-request_lines public-edge antibot
-request_lines public-edge public-entry
-request_lines web-nginx web-nginx
-request_lines web web
-request_lines conversation-api conversation-api
+for part in office-origin/office-origin public-edge/{public-edge,antibot,public-entry} \
+  web-nginx/web-nginx web/web conversation-api/conversation-api; do
+  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/${part%/*}" --container "${part#*/}" \
+    --since-time "$from_utc"
+done | python3 scripts/depositarai.py request "$request_id"
 ```
 
-指令的順序就是請求經過的路徑，從接收前置機器連線的程式，一直到搜尋 API。請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
+指令不會顯示提問內容或位址。各部分依請求經過的順序排列，因此請求通常停在最後一個有紀錄的部分。請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。如果紀錄中有 `upstream_request_id`，請用該編號再執行一次指令。
 
-- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>`，而 `conversation-api` 不再有任何 Pod。可用 `kubectl --namespace "$SITE_NAMESPACE" get deployments` 查詢。
-- 沒有紀錄的部分仍可能收到過請求，因為指令只顯示 JSON 格式的紀錄。Nginx 的錯誤訊息是一般文字，因此也請查看未經 `jq` 處理的紀錄。
-- 指令只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
-- 在前置機器上，使用 `docker logs --since "$from_utc"` 和容器的 ID，並加上相同的 `jq` 指令。
+- `ambiguous` 表示有兩筆請求的前 12 個字元相同，請改用完整的 32 個字元。
+- `unknown` 表示沒有任何 JSON 格式的紀錄包含這個編號。該部分仍可能收到過請求，因為 Nginx 的錯誤訊息是一般文字，因此也請查看它的紀錄。
+- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>/conversation-api`，而 `conversation-api` 不再有任何 Pod。`site` 指令會顯示目前的 slot。
+- `kubectl logs` 只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
+- 在前置機器上，請將 `docker logs --since "$from_utc"` 加上容器 ID 的輸出，送給同一個指令。
 
 <a id="if-one-search-was-slow"></a>
 
@@ -405,4 +399,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: c5d5628c669c -->
+<!-- English: 984f0ea9c54c -->
