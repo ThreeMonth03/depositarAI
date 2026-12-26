@@ -120,6 +120,7 @@ def full_search_reply():
         notes=[{"condition": "file_access", "value": "available"}],
         language=["eng"],
         inferred_language="eng",
+        snippet_truncated=True,
         citation={"author": "Example", "version": "2", "doi": "10.1234/test"},
         matched_resources=[
             {
@@ -166,6 +167,7 @@ def full_search_reply():
                 "filter_suggestions": [
                     {"group": "formats_include", "count": 6}
                 ],
+                "more_relevant": True,
                 "candidate_count": 1,
             },
         }
@@ -222,8 +224,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 36,
-                "f221f9708b2574b01fdd461194e09789"
-                "010a7999de2016f584024fcb5292da4b",
+                "3fc9e68b00f61e2dc934909e2456fc63"
+                "409eb92efc25186521daa5e21d3b769a",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "

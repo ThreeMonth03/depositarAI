@@ -662,7 +662,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         active, queued = asyncio.Event(), asyncio.Event()
 
         async def hold_scope(operation, payload, timeout):
-            if operation == "scope":
+            if operation == "scope" and not active.is_set():
                 active.set()
                 await asyncio.Future()
             return await call(operation, payload, timeout)

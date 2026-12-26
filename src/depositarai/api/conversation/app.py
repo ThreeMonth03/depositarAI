@@ -126,8 +126,10 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
 def _downgrade_search(search: dict[str, Any]):
     # Remove after 2027-03-31: contract 35 validates cards strictly.
     search.pop("filter_suggestions", None)
+    search.pop("more_relevant", None)
     for card in search.get("cards", ()):
         card.pop("citation", None)
+        card.pop("snippet_truncated", None)
         presentation = card.get("presentation") or {}
         if files := presentation.pop("file_descriptions", None):
             presentation.setdefault(
