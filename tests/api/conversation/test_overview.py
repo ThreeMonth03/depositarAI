@@ -139,8 +139,18 @@ class ComposedSentenceTests(unittest.TestCase):
 
     def test_places_in_the_model_input_files_support_a_summary(self):
         files = (
-            dict(name="表", format="CSV", columns=["臺南市雨量"], excerpt=""),
-            dict(name="文", format="PDF", columns=[], excerpt="新竹市雨量"),
+            {
+                "name": "表",
+                "format": "CSV",
+                "columns": ["臺南市雨量"],
+                "excerpt": "",
+            },
+            {
+                "name": "文",
+                "format": "PDF",
+                "columns": [],
+                "excerpt": "新竹市雨量",
+            },
         )
         record = dataset_input(
             1,
@@ -1676,6 +1686,7 @@ class OverviewHTTPTests(unittest.TestCase):
         self.backend.overview = {
             "status": "ok",
             "sentences": [{"text": "綠島資料。", "sources": [9]}],
+            "timing_ms": {},
             "model_ms": 1.0,
         }
         self.assertEqual(503, self.fixture.overview().status_code)
@@ -1684,6 +1695,7 @@ class OverviewHTTPTests(unittest.TestCase):
         self.backend.overview = {
             "status": "none",
             "sentences": [],
+            "timing_ms": {},
             "model_ms": 1.0,
         }
         response = self.fixture.overview()

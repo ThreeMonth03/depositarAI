@@ -2,22 +2,19 @@
 
 import logging
 import time
-from typing import Literal
-
-from pydantic import Field
 
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.public_replies import (
+    OverviewContent,
     OverviewRequest,
     OverviewResponse,
-    OverviewSentence,
     sentence_counts,
 )
 from depositarai.api.shared.admission import Busy, ConcurrencyLimit, FairQueue
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import server
-from depositarai.api.shared.schemas import OMITTED, StrictModel
+from depositarai.api.shared.schemas import OMITTED
 from depositarai.http_server.request_audit import log_diagnostic
 
 from .evidence import require_eligible
@@ -72,7 +69,11 @@ class OverviewEngine:
                     revision=self.settings.revision,
                     timing_ms={
                         **worker.timing_ms,
-                        "overview_model": worker.model_ms,
+                        **(
+                            {"overview_model": worker.model_ms}
+                            if worker.model_ms is not None
+                            else {}
+                        ),
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },
                 )
@@ -116,14 +117,12 @@ def _worker_payload(request: OverviewRequest):
     return payload
 
 
-class SummaryReply(StrictModel):
+class SummaryReply(OverviewContent):
     """Return checked sentences to OverviewEngine.
 
     Only sentences reach the page. Unknown fields raise a validation error.
     """
 
-    status: Literal["ok", "none", "unavailable"]
-    timing_ms: dict[str, float] = Field(default_factory=dict)
-    sentences: list[OverviewSentence] = Field(default_factory=list)
-    model_ms: float = 0.0
+    timing_ms: dict[str, float]
+    model_ms: float | None
     sentence_counts: dict[str, int] | None = OMITTED

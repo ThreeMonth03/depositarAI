@@ -1057,10 +1057,32 @@ def test_overview_rejects_a_source_outside_the_request(monkeypatch):
     _check_rejected_overview(monkeypatch, backend, request)
 
 
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"status": "ok"},
+        {"status": "none"},
+        {"status": "ok", "sentences": []},
+        {"status": "none", "sentences": [{"text": "水。", "sources": [1]}]},
+    ],
+)
+def test_worker_rejects_missing_or_inconsistent_sentences(fields):
+    with pytest.raises(ValueError, match="sentences"):
+        SummaryReply.model_validate(
+            {"timing_ms": {}, "model_ms": 1.0, **fields}
+        )
+
+
 def test_summary_step_cannot_add_an_invisible_field():
-    reply = SummaryReply(status="none")
+    fields = {
+        "status": "none",
+        "sentences": [],
+        "timing_ms": {},
+        "model_ms": None,
+    }
+    reply = SummaryReply.model_validate(fields)
     with pytest.raises(ValueError, match="notice"):
-        SummaryReply(status="none", notice="private words")
+        SummaryReply.model_validate({**fields, "notice": "private words"})
     with pytest.raises(TypeError):
         reply["notice"] = "private words"
 

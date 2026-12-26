@@ -103,24 +103,26 @@ def sentence_counts(value: object):
     return value
 
 
-class OverviewResponse(StrictModel):
-    _sentence_counts: dict[str, int] | None = PrivateAttr(default=None)
-
-    _stage_trace: dict | None = PrivateAttr(default=None)
+class OverviewContent(StrictModel):
     status: Literal["ok", "none", "unavailable"]
     sentences: list[OverviewSentence] = Field(max_length=3)
-    revision: str
-    timing_ms: dict[str, float] = Field(default_factory=dict)
-
-    @property
-    def counts(self):
-        return self._sentence_counts
 
     @model_validator(mode="after")
     def sentences_need_ok(self):
         if (self.status == "ok") != bool(self.sentences):
             raise ValueError("overview status disagrees with sentences")
         return self
+
+
+class OverviewResponse(OverviewContent):
+    _sentence_counts: dict[str, int] | None = PrivateAttr(default=None)
+    _stage_trace: dict | None = PrivateAttr(default=None)
+    revision: str
+    timing_ms: dict[str, float] = Field(default_factory=dict)
+
+    @property
+    def counts(self):
+        return self._sentence_counts
 
 
 UNAVAILABLE = "搜尋暫時無法完成。請稍後再試，搜尋條件沒有改變。"

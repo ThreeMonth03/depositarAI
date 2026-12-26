@@ -325,6 +325,7 @@ class ConversationFixture:
             "sentences": [
                 {"text": "氣候觀測資料涵蓋 2020 年。", "sources": [1]}
             ],
+            "timing_ms": {},
             "model_ms": 1.0,
         }
 

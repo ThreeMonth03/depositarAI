@@ -244,7 +244,10 @@ class WriteDrafts(SummaryPiece[SummaryRecords]):
         )
         if result["status"] != "ok":
             return "incomplete", SummaryReply(
-                status="unavailable", timing_ms=turn.timing
+                status="unavailable",
+                sentences=[],
+                timing_ms=turn.timing,
+                model_ms=round(result["model_http_ms"], 3),
             )
         return "drafts", SummaryDrafts(value, result)
 
