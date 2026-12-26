@@ -17,3 +17,4 @@ trap 'rm -rf -- "$scratch"' EXIT
 npm --prefix web run build -- --configLoader native --outDir "$scratch/site"
 (cd web && node startup.test.js "$scratch/site" zh-TW zh-TW)
 (cd web && node startup.test.js "$scratch/site" en en)
+(cd web && node startup.test.js "$scratch/site" ja en)

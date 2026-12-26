@@ -18,7 +18,8 @@ page:
   description: {zh: 搜尋開放資料, en: Find open data}
   # One square PNG beside this file, 192 to 1024 pixels and at most 300 kB.
   # logo: logo.png
-  # For shared links and browsers asking for neither language. Default: zh-TW.
+  # Language of the site’s single-language texts and the initial HTML. Default: zh-TW.
+  # The browser gets Chinese for zh and English otherwise, unless you choose.
   language: en
   # Up to three questions, in both languages or one each for both.
   examples:

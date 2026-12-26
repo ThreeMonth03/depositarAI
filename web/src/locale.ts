@@ -86,9 +86,7 @@ function preferredLocale(): Locale {
     // Storage can be blocked by the browser.
   }
   const language = typeof navigator === "undefined" ? "" : navigator.language;
-  if (/^zh(?:-|$)/i.test(language)) return "zh-TW";
-  if (/^en(?:-|$)/i.test(language)) return "en";
-  return page.language ?? "zh-TW";
+  return /^zh(?:-|$)/i.test(language) ? "zh-TW" : "en";
 }
 
 if (preferredLocale() === "en") {
