@@ -31,6 +31,7 @@ from tests.deployment.k3s.test_refresh import (
     EXTENT_B,
     RefreshFixture,
 )
+from tests.support.handbook import PAGES
 
 GONE = 25
 
@@ -208,6 +209,19 @@ class RecipeRetirementTests(DifferenceFixture):
         self.assertEqual(
             identity.RECIPE_VERSION, entry["catalogs"]["active"]["recipe"]
         )
+
+    def test_the_update_guide_links_the_pause_to_its_approval(self):
+        result = self.night(17)
+        for suffix in ("", ".zh-TW"):
+            text = (PAGES / f"update-the-site{suffix}.md").read_text()
+            section = text.split(
+                "after-the-first-refresh"
+                if suffix
+                else "After the first refresh",
+                1,
+            )[1]
+            bullet = section.split(result["reason"], 1)[1].split("\n-", 1)[0]
+            self.assertIn(f"nightly-refresh{suffix}.md#it-has-paused", bullet)
 
     def test_an_older_copy_without_a_day_still_needs_approval(self):
         previous = dict(self.old)

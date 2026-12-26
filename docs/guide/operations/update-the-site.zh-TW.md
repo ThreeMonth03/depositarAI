@@ -1,6 +1,6 @@
 # 更新、變更或移除網站
 
-退回舊版的步驟請見下方中文段落。其他說明暫以英文提供。
+第一次更新和退回舊版的步驟請見下方中文段落。其他說明暫以英文提供。
 
 This page is for a site that the command [`install`](install.md) made. Before you use the commands
 here, [set the names](install.md#set-the-names).
@@ -57,16 +57,15 @@ python3 scripts/depositarai.py install --check ~/my-site &&
   python3 scripts/depositarai.py install ~/my-site/site.yaml
 ```
 
-### After the first refresh
+<a id="after-the-first-refresh"></a>
 
-The new version still searches the old catalog. The next refresh makes a new one, so [look at its
-result](nightly-refresh.md#see-whether-it-worked) before you rely on something new. Some versions
-change many datasets at once, and then the refresh can stop and keep the old catalog:
+### 第一次更新之後
 
-- With `refresh_changed_limit`, [compare the number and accept
-  it](nightly-refresh.md#after-a-version-that-fills-a-new-field).
-- With `catalog_datasets_to_embed_limit`, more than 50 datasets and more than 5% of all need new
-  vectors, which is too much for one night. [Make the catalog anew](#make-the-catalog-anew).
+新版仍使用舊的資料集目錄。下一次更新會建立新的資料集目錄，請先[查看結果](nightly-refresh.zh-TW.md#see-whether-it-worked)。如果新版一次變更多筆資料集，更新可能會暫停，網站會繼續使用舊的資料集目錄。
+
+- 如果顯示 `refresh_recipe_changed`，請先[確認兩份資料集目錄，再同意刪除前一份](nightly-refresh.zh-TW.md#it-has-paused)。
+- 如果顯示 `refresh_changed_limit`，請[核對數量並同意變更](nightly-refresh.zh-TW.md#after-a-version-that-fills-a-new-field)。
+- 如果顯示 `catalog_datasets_to_embed_limit`，代表需要重新計算向量的資料集超過 50 筆，也超過總數的 5%。一晚無法完成，請[重新建立資料集目錄](#make-the-catalog-anew)。
 
 <a id="go-back-to-the-version-before"></a>
 

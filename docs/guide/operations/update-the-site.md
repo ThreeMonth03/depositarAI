@@ -61,6 +61,8 @@ The new version still searches the old catalog. The next refresh makes a new one
 result](nightly-refresh.md#see-whether-it-worked) before you rely on something new. Some versions
 change many datasets at once, and then the refresh can stop and keep the old catalog:
 
+- With `refresh_recipe_changed`, [check both catalogs before you approve deleting the
+  previous one](nightly-refresh.md#it-has-paused).
 - With `refresh_changed_limit`, [compare the number and accept
   it](nightly-refresh.md#after-a-version-that-fills-a-new-field).
 - With `catalog_datasets_to_embed_limit`, more than 50 datasets and more than 5% of all need new
