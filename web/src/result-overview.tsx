@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { Card, OverviewSentence } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
 import type { CsvResourceContext } from "./generated/public-types";
 import { citationStart } from "./graphemes";
-import { localize, useMessages } from "./locale";
+import { localize, useLocale, useMessages } from "./locale";
 import { cardAnchor, ResourceLanding } from "./result-cards";
 import type { OverviewView } from "./search/messages";
 import type { ResultSections } from "./search/result-sections";
@@ -161,6 +161,7 @@ export function OverviewPanel({
   showNote: boolean;
 }) {
   const m = useMessages();
+  const pageLocale = useLocale();
   const bodyId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const ready = overview.state === "ready";
@@ -222,11 +223,11 @@ export function OverviewPanel({
                 const text = sentence.text.trimEnd();
                 const start = citationStart(text);
                 return (
-                  <Fragment key={index}>
+                  <span key={index} lang={overview.locale}>
                     {text.slice(0, start)}
                     <span className="overview-citation-tail">
                       {text.slice(start)}
-                      <span className="overview-citations">
+                      <span className="overview-citations" lang={pageLocale}>
                         {sentence.sources.map((rank) => (
                           <a
                             className="overview-cite"
@@ -256,7 +257,7 @@ export function OverviewPanel({
                         ))}
                       </span>
                     </span>{" "}
-                  </Fragment>
+                  </span>
                 );
               })}
             </p>

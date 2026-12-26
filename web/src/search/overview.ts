@@ -109,11 +109,20 @@ export function useOverviews(
         BUSY_RETRY_ATTEMPTS,
       );
       if (sent === null || !isCurrent()) return;
-      const overview = decodeOverview(sent, target.version, target.cited);
+      const overview = decodeOverview(
+        sent,
+        target.version,
+        target.cited,
+        locale,
+      );
       show(
         id,
         overview.status === "ok"
-          ? { state: "ready", sentences: overview.sentences }
+          ? {
+              state: "ready",
+              sentences: overview.sentences,
+              locale: overview.locale,
+            }
           : empty,
       );
     } catch (err) {

@@ -79,6 +79,7 @@ test("only loading more keeps the changes from the last search", () => {
 });
 
 test("views share one grouping and keep distinct newest turns", () => {
+  const locale = "en" as const;
   const cards = sampleCards(3);
   let visits = 0;
   const presentation = cards[0].presentation;
@@ -95,7 +96,7 @@ test("views share one grouping and keep distinct newest turns", () => {
     text: "",
     role: "assistant" as const,
     result,
-    overview: { state: "ready" as const, sentences: [] },
+    overview: { state: "ready" as const, locale, sentences: [] },
   };
   const second = {
     ...first,
@@ -180,6 +181,7 @@ test("summary links belong to visible turns and only their cited ranks", () => {
     result: results(),
     overview: {
       state: "ready" as const,
+      locale: "en" as const,
       sentences: [
         { text: "Rivers.", sources: [1, 3] },
         { text: "Stations.", sources: [1] },

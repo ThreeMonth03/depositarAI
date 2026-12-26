@@ -5,13 +5,13 @@ import type {
   TurnResult,
 } from "../api/endpoints";
 import type { PublicSavedSearch } from "../generated/public-types";
-import type { LocalizedText } from "../locale";
+import type { Locale, LocalizedText } from "../locale";
 import type { ResultExportSnapshot } from "./export";
 
 export type OverviewView =
   | { state: "offered" }
   | { state: "loading"; manual?: "offer" | "retry" }
-  | { state: "ready"; sentences: OverviewSentence[] }
+  | { state: "ready"; locale: Locale; sentences: OverviewSentence[] }
   | {
       state: "failed";
       message: LocalizedText;

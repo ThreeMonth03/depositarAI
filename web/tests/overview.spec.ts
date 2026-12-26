@@ -2,6 +2,7 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { decodeOverview } from "../src/api/turn";
+import { getLocale, setLocale } from "../src/locale";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 import { ask } from "./ask";
 import { fixture, reply, results, search } from "./english-fixture";
@@ -152,6 +153,49 @@ test("summarizes relevant results with citations to their cards", async ({
   await expect(cards.nth(1)).toBeInViewport();
 });
 
+test("a late summary retains the language of its request", async () => {
+  const previous = getLocale();
+  try {
+    await setLocale("zh-TW");
+    const locale = getLocale();
+    await setLocale("en");
+    const sentences = [{ text: "河川。", sources: [1] }];
+    const response = { version: 1, overview: { status: "ok", sentences } };
+    expect(decodeOverview(response, 1, 2, locale)).toMatchObject({
+      locale: "zh-TW",
+      sentences,
+    });
+  } finally {
+    await setLocale(previous);
+  }
+});
+
+test("switching during and after a request keeps its language", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  const held = Promise.withResolvers<void>();
+  await page.route("**/api/overview", async (route) => {
+    await held.promise;
+    await route.fallback();
+  });
+  await page.goto("/?lang=en");
+  const request = page.waitForRequest("**/api/overview");
+  await search(page);
+  expect((await request).postDataJSON().locale).toBe("en");
+  await page.locator(".locale-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  held.resolve();
+  const text = page.locator(".overview-text > span");
+  await expect(text).toHaveAttribute("lang", "en");
+  const citation = overview(page).getByRole("link", { name: /^來源/ });
+  await expect(citation.locator("..")).toHaveAttribute("lang", "zh-TW");
+  await page.locator(".locale-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(text).toHaveAttribute("lang", "en");
+  await expect(page.locator(".overview-cite")).toHaveAccessibleName(/^Source/);
+});
+
 test("sends the interface locale and renders the English overview", async ({
   page,
 }) => {
@@ -169,6 +213,10 @@ test("sends the interface locale and renders the English overview", async ({
     "Both datasets contain observations of typhoon tracks.",
   );
   await expect(panel.locator("a.overview-cite")).toHaveText(["1", "2"]);
+  await expect(panel.locator(".overview-text > span")).toHaveAttribute(
+    "lang",
+    "en",
+  );
 });
 
 for (const [device, viewport] of Object.entries({
@@ -226,6 +274,7 @@ test("only one cited card can have a named source field", () => {
       { version: 1, overview: { status: "ok", sentences: [sentence] } },
       1,
       2,
+      "en",
     );
   const sentence = { text: "Water levels.", sources: [1] };
   expect(read(sentence).sentences).toEqual([sentence]);

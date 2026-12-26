@@ -13,7 +13,7 @@ import {
   isPublicSessionStatus,
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
-import { getLocale } from "../locale";
+import { getLocale, type Locale } from "../locale";
 import {
   catalogFields,
   consentVersion,
@@ -832,7 +832,8 @@ export function decodeOverview(
   value: unknown,
   version: number,
   cited: number,
-): Overview {
+  locale: Locale,
+): Overview & { locale: Locale } {
   if (
     !isPublicOverviewReply(value) ||
     value.version !== version ||
@@ -847,5 +848,5 @@ export function decodeOverview(
     )
   )
     throw new Error("invalid_overview_response");
-  return value.overview;
+  return { ...value.overview, locale };
 }

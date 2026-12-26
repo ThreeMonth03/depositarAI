@@ -8,12 +8,13 @@ import { ask, pressEnter, searchEnded, submitWithEnter } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 test("stopping a repeat leaves the earlier summary quiet", () => {
+  const locale = "en" as const;
   const message = {
     id: "first",
     role: "assistant" as const,
     text: "",
     result: results(),
-    overview: { state: "ready" as const, sentences: [] },
+    overview: { state: "ready" as const, locale, sentences: [] },
   };
   expect(selectTurns([message]).results.get("first")?.announce).toBe(true);
   const stopped = { ...message, superseded: { overview: message.overview } };
@@ -186,7 +187,7 @@ for (const locale of ["zh-TW", "en"] as const) {
     await expect(announcement).toHaveText(
       locale === "en"
         ? "Loaded more results. Found 10 strong matches and " +
-          "10 possible matches."
+            "10 possible matches."
         : "已載入更多結果。 找到 10 筆高度相關，另有 10 筆可能相關的結果。",
     );
     await expect(page.locator(".more-results-toggle")).toHaveAccessibleName(
