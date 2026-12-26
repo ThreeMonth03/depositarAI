@@ -211,6 +211,17 @@ def test_a_file_without_its_header_column_is_refused(catalog, tmp_path):
         catalog["validate"](path)
 
 
+@pytest.mark.parametrize("raw", ["null", "[]", "42"])
+def test_non_object_file_metadata_keeps_search_working(catalog, tmp_path, raw):
+    path = tmp_path / "catalog.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE files SET raw = ? WHERE id = 'daily'", (raw,))
+    catalog["validate"](path)
+    (item,) = catalog["search_datasets"](**QUERY)["items"]
+    detail = catalog["inspect_dataset"](item["ref"])
+    assert "last_modified" not in detail["files"][0]
+
+
 def test_inspect_distinguishes_same_named_files(catalog, tmp_path, capsys):
     phone = "0912-345-678"
     changed = "2025-03-01T11:30:00"

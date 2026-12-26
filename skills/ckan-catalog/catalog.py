@@ -186,7 +186,11 @@ def read_catalog():
         for row in db.execute(files_query(site)):
             file = dict(row)
             record = json.loads(file.pop("raw") or "{}")
-            file["last_modified"] = record.get("last_modified")
+            file["last_modified"] = (
+                record.get("last_modified")
+                if isinstance(record, dict)
+                else None
+            )
             for key in ("description", "size", "last_modified"):
                 if file[key] in (None, ""):
                     del file[key]
