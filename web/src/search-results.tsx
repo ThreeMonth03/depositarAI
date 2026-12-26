@@ -26,6 +26,7 @@ import {
 } from "./search/export";
 import type { OverviewView } from "./search/messages";
 import type { ResultSections } from "./search/summary";
+import { mapCounts } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
 import { topicMatcher } from "./topic-match";
 
@@ -513,9 +514,8 @@ function ResultFilters({
   keywordOnly: boolean;
 }) {
   const m = useMessages();
-  const { mapArea, locationCount, unknownLocationCount } = sections;
+  const counts = mapCounts(search, sections);
   const { chips, appliedCount } = filters;
-  const applied = search.applied_conditions;
   return (
     <>
       {!conditionEditor && (
@@ -536,15 +536,7 @@ function ResultFilters({
       )}
       {conditionEditor?.notice}
       {keywordOnly && <p className="result-context">{m.keywordSearchNotice}</p>}
-      {mapArea && (
-        <p className="result-context">
-          {m.mapResultCounts(
-            Boolean(applied?.place?.startsWith("bbox:")),
-            locationCount,
-            unknownLocationCount,
-          )}
-        </p>
-      )}
+      {counts && <p className="result-context">{counts}</p>}
     </>
   );
 }

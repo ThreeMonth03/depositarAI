@@ -1,7 +1,7 @@
 import type { FeatureCollection, Geometry } from "geojson";
 import * as L from "leaflet";
-import type { PointerEvent } from "react";
-import { useEffect, useRef } from "react";
+import type { PointerEvent, Ref } from "react";
+import { useEffect, useImperativeHandle, useRef } from "react";
 
 import basemapURL from "./assets/basemap.json.gz?url";
 import { initialMap, useMessages, usesTaiwan } from "./locale";
@@ -82,6 +82,7 @@ function areaLayer(key: string, data: GeometryGroup, codes: Set<string>) {
 }
 
 export default function MapCanvas({
+  ref,
   area,
   codes,
   drawing,
@@ -90,6 +91,7 @@ export default function MapCanvas({
   onBounds,
   onReady,
 }: {
+  ref: Ref<() => Bounds | undefined>;
   area?: string;
   codes: Set<string>;
   drawing: boolean;
@@ -103,6 +105,15 @@ export default function MapCanvas({
   const map = useRef<L.Map | null>(null);
   const start = useRef<L.LatLng | null>(null);
   const preview = useRef<L.Rectangle | null>(null);
+
+  useImperativeHandle(
+    ref,
+    () => () => {
+      const instance = map.current;
+      return instance ? fromLeaflet(instance.getBounds()) : undefined;
+    },
+    [],
+  );
 
   useEffect(() => {
     const motion = window.matchMedia(reducedMotion);

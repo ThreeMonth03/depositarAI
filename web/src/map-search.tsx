@@ -186,6 +186,7 @@ export default function MapSearch({
         ? m.mapUnavailable
         : "";
   const [error, setError] = useState(false);
+  const visibleBounds = useRef<() => Bounds | undefined>(null);
   const [fittedBounds, setFittedBounds] = useState<Bounds>();
   const [boundsFor, setBoundsFor] = useState(area);
   if (boundsFor !== area) {
@@ -203,7 +204,10 @@ export default function MapSearch({
   function draw(bounds: Bounds) {
     const key = boxKey(bounds);
     if (key) select(key);
-    else setError(true);
+    else {
+      onInvalidate();
+      setError(true);
+    }
   }
 
   return (
@@ -219,6 +223,17 @@ export default function MapSearch({
           >
             {mode === "draw" && <span aria-hidden="true">✓ </span>}
             {mode === "draw" ? m.mapCancelDraw : m.mapDraw}
+          </button>
+          <button
+            type="button"
+            className="condition-action"
+            disabled={disabled || status !== "ready"}
+            onClick={() => {
+              const bounds = visibleBounds.current?.();
+              if (bounds) draw(bounds);
+            }}
+          >
+            {m.useVisibleArea}
           </button>
           <button
             type="button"
@@ -320,6 +335,7 @@ export default function MapSearch({
       <div className="map-viewport">
         <Suspense>
           <MapCanvas
+            ref={visibleBounds}
             area={area}
             codes={codes}
             drawing={!disabled && mode === "draw"}

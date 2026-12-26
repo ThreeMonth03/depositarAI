@@ -475,6 +475,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     `請輸入有效範圍，每邊最長 ${max}°，且範圍不可跨越換日線。`,
   mapCancelDraw: "取消框選",
   mapDraw: "框選範圍",
+  useVisibleArea: "使用目前顯示的範圍",
   mapUnavailable: "地圖無法載入。仍可選縣市或輸入座標。",
   mapDrawHint: "在地圖上從一角拖曳至對角。",
   homeLink: `${siteTitle} 首頁`,

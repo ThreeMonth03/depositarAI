@@ -64,6 +64,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
       ).length
     : 0;
   const m = getMessages();
+  const locationCount = mapArea ? duplicates.size - unknownLocationCount : 0;
   const label =
     relevant !== null
       ? shown.some((index) => index >= relevant)
@@ -83,13 +84,22 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     label,
     countLabel: `${shown.length} ${label}`,
     mapArea,
-    locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
+    locationCount,
     unknownLocationCount,
     relevant,
   };
 }
 
 export type ResultSections = ReturnType<typeof resultSections>;
+
+export function mapCounts(search: Search, sections: ResultSections) {
+  if (!sections.mapArea) return "";
+  return getMessages().mapResultCounts(
+    Boolean(search.applied_conditions?.place?.startsWith("bbox:")),
+    sections.locationCount,
+    sections.unknownLocationCount,
+  );
+}
 
 export function selectTurns(messages: SearchMessage[]) {
   const sections = new Map<string, ResultSections>();

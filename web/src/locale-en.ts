@@ -531,6 +531,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     `Each side must be ${max}° or less. The area can’t cross the antimeridian.`,
   mapCancelDraw: "Cancel drawing",
   mapDraw: "Draw area",
+  useVisibleArea: "Use visible area",
   mapUnavailable:
     "The map couldn’t load. You can still choose a county or enter coordinates.",
   mapDrawHint: "Drag from one corner to the opposite corner on the map.",

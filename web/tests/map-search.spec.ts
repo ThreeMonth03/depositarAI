@@ -144,6 +144,9 @@ for (const state of ["complete", "interactive"])
     await expect(panel(page).locator(".map-load-status")).toHaveText(
       "地圖無法載入。仍可選縣市或輸入座標。",
     );
+    await expect(
+      panel(page).getByRole("button", { name: "使用目前顯示的範圍" }),
+    ).toBeDisabled();
     await expect(card).toBeVisible();
     await panel(page).getByLabel("縣市").selectOption({ label: "臺北市" });
     await apply(page).click();
@@ -152,6 +155,50 @@ for (const state of ["complete", "interactive"])
     ).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+test("the keyboard can preview the visible area and hear the counts", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(input(page)).toBeEnabled();
+  await query(page, "地圖土壤樣本");
+  await area(page).press("Enter");
+  const visible = panel(page).getByRole("button", {
+    name: "使用目前顯示的範圍",
+  });
+  await expect(visible).toBeEnabled();
+  await panel(page)
+    .getByRole("button", { name: "世界", exact: true })
+    .press("Enter");
+  await visible.press("Enter");
+  await expect(panel(page).getByRole("alert")).toContainText("10°");
+  await expect(visible).toBeFocused();
+  await expect(apply(page)).toBeDisabled();
+  await panel(page)
+    .getByRole("button", { name: "臺灣", exact: true })
+    .press("Enter");
+  await map(page).press("ArrowRight");
+  await visible.press("Enter");
+  await expect(visible).toBeFocused();
+  const status = panel(page).getByRole("status");
+  for (const name of ["西界經度", "南界緯度", "東界經度", "北界緯度"])
+    await expect(status).toContainText(name);
+  await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  await expect(map(page).locator(".map-selection")).toBeVisible();
+  const request = page.waitForRequest("**/api/turn");
+  await apply(page).press("Enter");
+  expect((await request).postDataJSON()).toMatchObject({
+    edit: {
+      op: "add",
+      value: { group: "place", area: expect.stringMatching(/^bbox:/) },
+    },
+  });
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "框選範圍內 1 筆 · 無法確認 1 筆",
+  );
+});
 
 test("preview removing and restoring the same box before each search", async ({
   page,

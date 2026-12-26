@@ -20,6 +20,7 @@ import type { ResultExportSnapshot } from "./search/export";
 import type { SearchMessage } from "./search/messages";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import type { ResultSections, selectTurns } from "./search/summary";
+import { mapCounts } from "./search/summary";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
 import { Results } from "./search-results";
 
@@ -80,8 +81,12 @@ function announcementFor(
 ) {
   const result = latest.result;
   if (result?.search && sections) {
-    if (sections.emptyMessage) return m.turnComplete(sections.emptyMessage);
-    return m.turnFound(sections.countLabel);
+    const count = sections.emptyMessage
+      ? m.turnComplete(sections.emptyMessage)
+      : m.turnFound(sections.countLabel);
+    return [count, mapCounts(result.search, sections)]
+      .filter(Boolean)
+      .join(" ");
   }
   if (result?.status === "clarification_required")
     return m.turnConditionsUnapplied(renderNotice(result.message, m.notices));
