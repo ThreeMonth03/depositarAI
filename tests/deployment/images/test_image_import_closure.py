@@ -66,6 +66,21 @@ def _modules_of_the_flow() -> set[str]:
     }
 
 
+def test_the_web_image_gets_every_source_of_the_page():
+    # A missing source stops the build, which only runs in hosted CI.
+    unused = {
+        "web/src/assets/search-logo.svg",
+        "web/src/generated/public-schema.json",
+    }
+    sources = {
+        path
+        for path in image_recipes.tracked_files()
+        if path.startswith("web/src/")
+    }
+    shipped = set(image_recipes.reviewed_recipes()["web-nginx"]["inputs"])
+    assert sources - shipped == unused
+
+
 def _entry_module(image: str) -> str:
     target = image_recipes.images()[image]
     path = ROOT / target["context"] / target["dockerfile"]
