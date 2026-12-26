@@ -203,7 +203,7 @@ test("a site without examples lets you edit an off-topic question", async ({
     reply(route, {
       ...results(),
       status: "rejected",
-      search: undefined,
+      search: null,
       message: { code: "off_topic", params: {} },
     }),
   );

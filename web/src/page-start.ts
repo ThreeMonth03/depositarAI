@@ -15,9 +15,7 @@ function showOneLanguage() {
     // Storage can be blocked by the browser.
   }
   language ??= navigator.language;
-  document.documentElement.lang = /^zh(?:-|$)/i.test(language)
-    ? "zh-TW"
-    : "en";
+  document.documentElement.lang = /^zh(?:-|$)/i.test(language) ? "zh-TW" : "en";
   document.documentElement.classList.add("start-script");
 }
 
