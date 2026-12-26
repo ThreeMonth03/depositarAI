@@ -98,15 +98,8 @@ function SearchComposer({
       setSendWhenReady(field.value);
   }
   useEffect(() => {
-    const field = input.current;
-    if (!sendWhenReady || !field || disabled) return;
-    if (field.value !== sendWhenReady) {
-      setSendWhenReady(undefined);
-      setText(field.value);
-      return;
-    }
-    field.form?.requestSubmit();
-  }, [sendWhenReady, disabled, setSendWhenReady]);
+    if (sendWhenReady && !disabled) input.current?.form?.requestSubmit();
+  }, [sendWhenReady, disabled]);
   return (
     <>
       {tooLong && (

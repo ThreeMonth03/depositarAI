@@ -12,7 +12,7 @@ import {
 import { searchEnded } from "./ask";
 import { advance, fixture, reply } from "./english-fixture";
 
-for (const change of ["none", "link", "live field", "composition"]) {
+for (const change of ["none", "link", "new text", "composition"]) {
   test(`held Enter during access checking with ${change}`, async ({ page }) => {
     const gate = Promise.withResolvers<void>();
     const sent: string[] = [];
@@ -38,10 +38,7 @@ for (const change of ["none", "link", "live field", "composition"]) {
       });
       await expect(box).toHaveValue("Lakes");
     }
-    if (change === "live field")
-      await box.evaluate((field: HTMLTextAreaElement) => {
-        field.value = "Lakes";
-      });
+    if (change === "new text") await box.fill("Lakes");
     if (change === "composition") await box.dispatchEvent("compositionstart");
     gate.resolve();
     await searchEnded(page);

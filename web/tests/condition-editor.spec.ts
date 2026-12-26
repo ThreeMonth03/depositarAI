@@ -229,7 +229,7 @@ test("area preference stays removable without becoming a filter", async ({
   await byName(page, "時間").click();
   const second = await setYears(page, "2090");
   expect(second.result.state.place).toBe(key);
-  await expect(relax(page)).toHaveCount(0);
+  await expect(relax(page)).toBeVisible();
   const download = page.waitForEvent("download");
   await page.locator(".result-export > summary").last().click();
   await page.getByRole("button", { name: "下載清單 JSON" }).last().click();
@@ -731,7 +731,7 @@ test("condition tools edit and rerun the committed search through both HTTP APIs
   const empty = await setYears(page, "2090");
   expectTime(empty, "2090");
   expect(empty.result.search?.cards).toHaveLength(0);
-  await expect(relax(page)).toHaveCount(0);
+  await expect(relax(page)).toBeVisible();
 
   let removal: ConditionEdit | undefined;
   page.on("request", (request) => {
@@ -1049,7 +1049,7 @@ for (const [device, viewport] of Object.entries({
       await expect(page.locator(".message.assistant").last()).toContainText(
         "這組條件沒有找到資料。可以放寬條件再試。",
       );
-      await expect(relax(page)).toHaveCount(0);
+      await expect(relax(page)).toBeVisible();
       if (device === "mobile") {
         await expect(filterToggle(page)).toContainText("已套用 2 項");
         const metrics = await toolbar(page)

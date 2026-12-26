@@ -277,11 +277,14 @@ for (const [viewport, size] of Object.entries({
             : "颱風路徑 2024 年",
         );
 
-        let overviewRequests = 0;
+        // The test server writes one summary at a time. Another test can
+        // make it answer "busy", and then the page asks again.
+        let overviews = 0;
         await page.route("**/api/overview", async (route) => {
-          overviewRequests++;
           await pause(650);
-          await route.continue();
+          const response = await route.fetch();
+          if (response.ok()) overviews++;
+          await route.fulfill({ response });
         });
         await page.route(
           "**/api/turn",
@@ -332,7 +335,7 @@ for (const [viewport, size] of Object.entries({
         expect
           .soft(reading.cls, `${flow}: ${JSON.stringify(reading.top_sources)}`)
           .toBeLessThanOrEqual(0.1);
-        expect(overviewRequests).toBe(outcome === "with_overview" ? 1 : 0);
+        expect(overviews).toBe(outcome === "with_overview" ? 1 : 0);
       });
     }
 

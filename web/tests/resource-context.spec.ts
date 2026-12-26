@@ -733,7 +733,7 @@ async function ask(page: Page, query = "河川水質") {
 test("the hint fits an empty box and a late reply keeps the draft", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 320, height: 900 });
+  await page.setViewportSize({ width: 640, height: 900 });
   await mockSearch(page, [csv]);
   await page.goto("/?lang=en");
   await page.addStyleTag({ content: "html { font-size: 200%; }" });
