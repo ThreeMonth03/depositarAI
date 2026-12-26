@@ -9,8 +9,11 @@ import subprocess
 import zlib
 from base64 import b64encode
 from hashlib import sha256
+from html import unescape
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, quote, urlsplit
+from xml.etree import ElementTree
 
 import pytest
 
@@ -274,6 +277,61 @@ def test_a_single_oversized_value_names_its_limit(site, capsys):
         site[0](
             capsys, operator={"security": "https://example.org/" + "a" * 4096}
         )
+
+
+@pytest.mark.parametrize(
+    ("page", "language", "title"),
+    [
+        ({}, "zh-TW", "depositar AI"),
+        (
+            {"language": "en", "title": "A & B <Library> '$1' \\ 文獻"},
+            "en",
+            "A & B <Library> '$1' \\ 文獻",
+        ),
+    ],
+)
+def test_address_bar_fills_only_the_fragment(
+    site, capsys, page, language, title
+):
+    items, values, _ = site[0](capsys, page=page)
+    key = values["inputs"]["gatewaySettings"]
+    config = Path("deploy/config/web-nginx/website-static.conf").read_text()
+    location = config.split("location = /opensearch.xml {")[1].split("\n}")[0]
+    assert "alias /etc/nginx/k3s/opensearch.xml;" in location
+    assert "default_type application/opensearchdescription+xml;" in location
+    html = Path("web/index.html").read_text()
+    home = config.split("location / {")[1]
+    assert "include /etc/nginx/k3s/page-*.conf;" in home
+    rules = items[key]["data"].get("page-settings.conf", "")
+    for old, new in re.findall(r"sub_filter '([^']+)' '([^']*)';", rules):
+        html = html.replace(old, new)
+    link = html.split('rel="search"')[1].split("/>")[0]
+    assert unescape(link.split('title="')[1].split('"')[0]) == title
+    assert 'rel="search"' in html
+    assert 'href="/opensearch.xml"' in html
+    xml = items[key]["data"]["opensearch.xml"]
+    location = location.replace("$scheme", "https")
+    for old, new in re.findall(r"sub_filter '([^']+)' '([^']*)';", location):
+        xml = xml.replace(
+            old, new.replace("$website_authority", "example.test")
+        )
+    root = ElementTree.fromstring(xml)
+    assert root.findtext("{*}ShortName") == title[:16].rstrip()
+    assert root.findtext("{*}LongName") == title
+    assert root.findtext("{*}Language") == language
+    [url] = root.findall("{*}Url")
+    assert url.attrib["type"] == "text/html"
+    question = "「河川」 + # %"
+    target = urlsplit(
+        url.attrib["template"].replace("{searchTerms}", quote(question))
+    )
+    assert (target.scheme, target.netloc, target.path, target.query) == (
+        "https",
+        "example.test",
+        "/",
+        "",
+    )
+    assert parse_qs(target.fragment) == {"q": [question]}
 
 
 def test_local_settings_reach_the_first_html_and_security_file(site, capsys):

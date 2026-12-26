@@ -335,6 +335,7 @@ class PublicEntryTests(unittest.TestCase):
             ("public-trace-policy", "/trace-policy.json", ["GET"]),
             ("public-assets", "/assets/*", ["GET", "HEAD"]),
             ("public-favicon", "/favicon.ico", ["GET", "HEAD"]),
+            ("public-opensearch", "/opensearch.xml", ["GET", "HEAD"]),
             ("public-robots", "/robots.txt", ["GET", "HEAD"]),
             ("public-security", "/.well-known/security.txt", ["GET", "HEAD"]),
             ("public-social-preview", "/social-preview.png", ["GET", "HEAD"]),
