@@ -733,6 +733,12 @@ def selects(selector, labels):
     )
 
 
+def yaml_children(node):
+    if isinstance(node, yaml.MappingNode):
+        return {key.value: value for key, value in node.value}
+    return {}
+
+
 def schema_properties(field, definitions):
     """Include the shared fields of a model before its own restrictions."""
     children = {}
@@ -947,6 +953,44 @@ class HelmTests(unittest.TestCase):
         for name, field in schema["definitions"].items():
             if "properties" in field:
                 check(field, {}, name)
+
+    def test_generated_values_name_the_command_that_fills_them(self):
+        schema = json.loads((CHART / "values.schema.json").read_text())
+        text = (CHART / "values.yaml").read_text()
+        lines = text.splitlines()
+        owners = {
+            "install": "install",
+            "release": "release",
+            "office": "release with a listener",
+            "command": "install",
+        }
+
+        def comment(node):
+            index = node.start_mark.line
+            remark = lines[index].partition("#")[2]
+            while index and lines[index - 1].startswith("# Set by "):
+                index -= 1
+                remark += lines[index]
+            return remark
+
+        def check(field, node, path, remarks=""):
+            remarks = remarks or comment(node)
+            if (owner := field.get("x-owner")) in owners:
+                self.assertIn(f"Set by {owners[owner]}.", remarks, path)
+            defaults = yaml_children(node)
+            for name, child in field.get("properties", {}).items():
+                if not child:
+                    continue
+                if name in defaults:
+                    check(child, defaults[name], f"{path}.{name}")
+                else:
+                    if child.get("x-owner") in owners:
+                        self.assertIn(name, remarks, path)
+                    check(child, node, f"{path}.{name}", remarks)
+            for child in field.get("patternProperties", {}).values():
+                check(child, node, path, remarks)
+
+        check(schema, yaml.compose(text), "")
 
     def test_images_name_only_what_the_chart_reads(self):
         schema = json.loads((CHART / "values.schema.json").read_text())
