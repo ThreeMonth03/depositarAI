@@ -239,7 +239,9 @@ class RefreshFixture(unittest.TestCase):
         self.use_patch(refresh_export, "time", self.time)
         self.use_patch(refresh_status, "time", self.time)
         self.use_patch(refresh_status, "datetime", self.clock)
-        self.use_patch(refresh_status, "STATUS_FILE", self.root / "last-run.json")
+        self.use_patch(
+            refresh_status, "STATUS_FILE", self.root / "last-run.json"
+        )
         self.use_patch(refresh_export, "datetime", self.clock)
         self.use_patch(difference, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)

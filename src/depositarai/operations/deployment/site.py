@@ -332,6 +332,24 @@ def _serving(
     )
 
 
+def _show_last_refresh(last: Mapping[str, Any] | None):
+    if not last:
+        print("Last refresh unknown")
+        return
+    print(f"Last refresh {last['status']}  Ended {last['ended_at']}")
+    if since := last.get("download_failed_since"):
+        print(
+            f"Catalog download failed at {since}. "
+            "Check the hourly retry and disk space."
+        )
+    if reason := last.get("reason"):
+        print(f"Reason {reason}")
+        if since := last.get("files_since"):
+            print(f"File reading stopped at {since}.")
+        if action := refresh_policy.next_step(last).get("next_step"):
+            print(action)
+
+
 def _show(report: Mapping[str, Any]):
     def field(key: str):
         return report[key] if report[key] is not None else "unknown"
@@ -352,22 +370,7 @@ def _show(report: Mapping[str, Any]):
     print(f"Catalog {field('slot')}  Day {field('catalog_day')}")
     if report["pending"]:
         print("Refresh interrupted or in progress. A slot is pending.")
-    last = report["last_refresh"]
-    if last:
-        print(f"Last refresh {last['status']}  Ended {last['ended_at']}")
-        if since := last.get("download_failed_since"):
-            print(
-                f"Catalog download failed at {since}. "
-                "Check the hourly retry and disk space."
-            )
-        if reason := last.get("reason"):
-            print(f"Reason {reason}")
-            if since := last.get("files_since"):
-                print(f"File reading stopped at {since}.")
-            if action := refresh_policy.next_step(last).get("next_step"):
-                print(action)
-    else:
-        print("Last refresh unknown")
+    _show_last_refresh(report["last_refresh"])
     if report["timer"] == "off":
         print("Timer off")
     else:

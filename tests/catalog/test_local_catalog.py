@@ -10,7 +10,6 @@ from contextlib import closing
 from email.message import Message
 from http.client import IncompleteRead
 from io import BytesIO
-from typing import Optional
 from urllib.error import HTTPError, URLError
 
 import pytest

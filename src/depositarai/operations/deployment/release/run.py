@@ -18,7 +18,6 @@ from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh.record import (
     API,
     FIRST_SLOTS,
-    MAX_BYTES,
     SLOT,
     as_owner,
     candidate_spec,
