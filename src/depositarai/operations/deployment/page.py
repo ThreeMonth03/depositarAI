@@ -1,5 +1,7 @@
 """Public settings of the first HTML, before the website answers."""
 
+from __future__ import annotations
+
 import re
 from collections.abc import Mapping, Sequence
 from hashlib import sha256
@@ -22,7 +24,8 @@ def _site_folder(
 ):
     import yaml
 
-    for flag, file in reversed(list(zip(options, options[1:], strict=False))):
+    for index in range(len(options) - 2, -1, -1):
+        flag, file = options[index], options[index + 1]
         if flag not in ("-f", "--values"):
             continue
         try:
