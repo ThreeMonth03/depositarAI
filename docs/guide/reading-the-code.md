@@ -51,9 +51,10 @@ imports `Piece` from `depositarai.api.conversation.flow`, and the types from the
 `extensions.yaml`, with only `{}` in it. The command `install` turns this file into the
 `extensions.json` that the search API reads.
 
-**A step can't reach every message.** If the queue is full, a first question skips all of them, and
-`PlainSearch` answers it. If `JudgeMessage` refuses a message, or finds that somebody is in distress,
-the steps after it never see it. A rule for every message belongs in
+**A step can't reach every message.** If `JudgeMessage` refuses a message, or finds that somebody is
+in distress, the steps after it never see it. If the queue is full, a first question goes only as far
+as `Judged`, with the separate subject model alone. If that allows it, the step that takes `NoPlan`
+does a plain search, as after a failed plan. A rule for every message belongs in
 `send_turn_and_update_session` in [website turn.py].
 
 This command draws the picture from our file:
@@ -68,9 +69,9 @@ For a `flow.yaml` of your own, there is no `install` that makes the JSON file. S
 ```mermaid
 flowchart TD
     queue[Queue and deadline] -->|admitted| step_dispatch
-    queue -->|full, first search, skip steps| bypass[PlainSearch<br>may ask embedding]
-    queue -->|full, other request, skip steps| busy[Busy]
-    bypass --> end_reply[Reply]
+    queue -->|full, first search with room| step_dispatch
+    queue -->|otherwise full| busy[Busy]
+    end_reply[Reply]
     step_dispatch[Dispatch]
     step_dispatch -->|message · TurnRequest| step_read
     step_dispatch -->|edit · ConditionEditRequest| step_edit
@@ -98,6 +99,8 @@ flowchart TD
     step_search -->|reply · TurnResponse| end_reply
     step_plain[PlainSearch<br>may ask embedding]
     step_plain -->|reply · TurnResponse| end_reply
+    step_judge -->|full, no check| busy
+    step_judge -->|full, allowed| step_plain
     overview[Overview slot and deadline] -->|admitted| summary_collect
     overview -->|busy| busy
     summary_reply[Overview reply]
@@ -161,8 +164,10 @@ page, even if the search API returned it as the third.
 
 ### The AI summary
 
-If at least one card is relevant, the page sends a second request,
-`POST /api/overview`. So nobody waits for the summary to see the cards.
+For a relevant card the page usually sends `POST /api/overview` after the list arrives.
+With `X-Search-Summary: manual` on the turn reply, it waits for **Generate AI summary**.
+The click sends `manual: true`. The website checks the live setting again before using the
+one offer, so an older page gets a quiet 409 while the offer stays available.
 
 | What happens | Function | File |
 | --- | --- | --- |
@@ -186,7 +191,7 @@ the name to find the other side:
 
 | Name | Goes to | Function |
 | --- | --- | --- |
-| `scope` | The model for the [subject check](reference/questions.md#when-a-message-is-refused), if the site has one | `run` in [backend_operations.py] |
+| `scope` | The [subject check](reference/questions.md#when-a-message-is-refused). When the line is full, the same model reads the four choices of the second opinion once. | `run` in [backend_operations.py], `subject` in [second_opinion.py] |
 | `conversation_…` | Answer model. `MODEL_TASKS` lists the names. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
 | `retrieve` | OpenSearch and the embedding model | `retrieve` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |

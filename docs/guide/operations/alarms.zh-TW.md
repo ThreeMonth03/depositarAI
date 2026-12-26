@@ -344,6 +344,12 @@ python3 scripts/depositarai.py entry open
 python3 scripts/depositarai.py entry limit
 ```
 
+**讓摘要等訪客按下按鈕才產生。** 每次摘要最多會占用回答模型 30 秒。執行以下指令後，頁面會改為顯示按鈕，只有訪客按下時才產生摘要。已經開始的摘要會繼續完成。要恢復自動摘要，請將 `manual` 改為 `automatic`：
+
+```sh
+python3 scripts/depositarai.py entry manual
+```
+
 如果指令顯示 `Check the public address and run the command again`，代表它無法確認入口是否已讀取變更。請從公開的網址查看網站，再執行一次。如果顯示 `The site folder is locked`，代表其他程式正在執行，例如每小時的檢查，最多需要 21 分鐘。如果訪客仍能進入而你無法等待，請[顯示維護頁](release.md#show-the-maintenance-page)。
 
 如果是計畫中的維護，應改用維護頁，因為它會告訴訪客網站正在維護。
@@ -406,4 +412,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 6eaccd03f7a2 -->
+<!-- English: 52d0a72729ae -->

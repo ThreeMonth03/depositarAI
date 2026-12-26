@@ -35,7 +35,7 @@
 
 網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。`install` 指令會將它轉換為搜尋 API 讀取的 `extensions.json`。
 
-**並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟也不會收到這則訊息。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
+**並非每則訊息都會經過這些步驟。** 如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟就不會收到這則訊息。排隊名額已滿時，第一個問題只會執行到 `Judged`，而且只詢問獨立的主題模型。模型允許時，就和規劃失敗時一樣，由接收 `NoPlan` 的步驟做簡易搜尋。適用於所有訊息的規則，應寫在網站伺服器的 [website turn.py] 中的 `send_turn_and_update_session`。
 
 以下指令會依照本專案的檔案畫出流程圖：
 
@@ -48,9 +48,9 @@ PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```mermaid
 flowchart TD
     queue[Queue and deadline] -->|admitted| step_dispatch
-    queue -->|full, first search, skip steps| bypass[PlainSearch<br>may ask embedding]
-    queue -->|full, other request, skip steps| busy[Busy]
-    bypass --> end_reply[Reply]
+    queue -->|full, first search with room| step_dispatch
+    queue -->|otherwise full| busy[Busy]
+    end_reply[Reply]
     step_dispatch[Dispatch]
     step_dispatch -->|message · TurnRequest| step_read
     step_dispatch -->|edit · ConditionEditRequest| step_edit
@@ -78,6 +78,8 @@ flowchart TD
     step_search -->|reply · TurnResponse| end_reply
     step_plain[PlainSearch<br>may ask embedding]
     step_plain -->|reply · TurnResponse| end_reply
+    step_judge -->|full, no check| busy
+    step_judge -->|full, allowed| step_plain
     overview[Overview slot and deadline] -->|admitted| summary_collect
     overview -->|busy| busy
     summary_reply[Overview reply]
@@ -130,7 +132,7 @@ flowchart TD
 
 ### AI 摘要
 
-只要有一筆相關的資料集，網頁就會送出第二個請求 `POST /api/overview`。因此訪客不必等摘要完成，就能先看到卡片。
+只要有一筆相關的資料集，網頁通常會在顯示清單後送出 `POST /api/overview`。如果回覆的標頭有 `X-Search-Summary: manual`，網頁就會等你按下「產生 AI 摘要」才送出 `manual: true`。網站伺服器會在使用這次摘要機會前再次檢查設定。舊頁面會收到 409，靜默略過摘要，這次機會仍保留。
 
 | 做什麼 | 函式 | 檔案 |
 | --- | --- | --- |
@@ -301,4 +303,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 6ec5d710d64b -->
+<!-- English: 9c83eccf27fe -->

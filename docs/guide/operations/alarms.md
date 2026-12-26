@@ -431,6 +431,14 @@ have these, the command changes nothing. `normal` in place of `limit` brings bac
 python3 scripts/depositarai.py entry limit
 ```
 
+**Make summaries wait for a click.** A summary can keep the answer model busy for up to 30 seconds.
+With this command the page shows a button, and writes a summary only for visitors who press it.
+A summary that has started is finished. `automatic` in place of `manual` brings back the usual way:
+
+```sh
+python3 scripts/depositarai.py entry manual
+```
+
 If a command prints `Check the public address and run the command again`, it couldn't see whether the
 entry has read the change, so do that. With `The site folder is locked`, another program is at work,
 for example the hourly check, which can take 21 minutes. If visitors can still get in and you can't

@@ -39,16 +39,19 @@ A follow-up such as "change the year to 2022" goes the same way, but changes onl
 There are two exceptions:
 
 - **Many people ask at once.** The site answers one question at a time, and three can wait. If
-  there is no room or you wait 30 seconds, the site can do a plain search for your first question
-  without filters or a summary. If you already have a search, the page keeps your results and
-  filters and tries again up to three times. If the site is still busy, you can retry yourself.
+  the line is full or you wait 30 seconds, the site can still check your first question.
+  The subject model has two seconds to decide. If it allows the search, you get a plain
+  search without filters or a summary. If it refuses or finds distress, you get the usual
+  refusal or help. Without a separate subject model or a timely answer, the page tries
+  again up to three times. It does the same for a follow-up and keeps your results and filters.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
   text with telephone numbers for help, which no model has written.
 
 ## How the summary is made
 
-The page shows the list first and then asks for the summary. If the site is busy,
-you may have to ask for the summary again.
+The page shows the list first and usually asks for the summary automatically. The operator
+can make it wait until you press **Generate AI summary**. If the site is busy, you may have
+to ask again.
 
 The answer model gets up to five datasets that fit well, at most two from the same publisher. It
 chooses up to three of them and describes each in a few words. The program adds the title, the

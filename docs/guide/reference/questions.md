@@ -265,10 +265,26 @@ and without an answer in time, the page asks the visitor to try again. Some mess
 searched in spite of `nothing`, for example one that has the ID, the DOI or a name such as
 `river-water` of a dataset in the catalog, or that asks for a title in quotes.
 
+When the line is full, the separate subject model gets the four choices above, once.
+It has two seconds, including the wait for the model. Only `data` leads to a plain search.
+Without a separate model or a usable reply the site answers `busy`. This short check
+uses the same rules without examples. Its accuracy on this model is unmeasured.
+
 The text and the phone numbers for `distress` stand in both locale files, as
 `distressMessage` and `helpLines`. No model writes them. Look at the website of each
 service before you change a number or its hours. In the logs,
 [other rules](logs.md#which-words-are-kept) apply to such a message.
+
+**Which messages get checked?** A question from a link becomes a draft. Sending it,
+typing the same question again or retrying a turn that never ran goes through the judge.
+A saved reply can be shown again without another model call. A reply of distress leaves
+no saved search or summary. A repeated search or a change in the condition bar uses the
+saved search, and a summary uses its cards. None takes a new message.
+
+**Search anyway** uses the exact question of the refusal, including a first reply of
+distress. The visitor explicitly asks to search it. The scope model can still refuse it
+as unsafe. A site with only the answer model skips a second judgment. The first decision
+about keeping the words still applies.
 
 ## Without a usable answer
 
@@ -281,7 +297,8 @@ The answer model is asked once more in two cases:
   program finds the conditions, and it has found none. If the second reply changes nothing
   either, as after 「謝謝」 (thanks), the search stays, and a notice says so.
 
-If no reply is usable, or if the model is too slow, it depends on the message:
+Only a message that passed the judge reaches the planner. If the planner fails, a
+refusal that it could have overturned stands. Otherwise the result depends on the message:
 
 | Message | What happens |
 | --- | --- |

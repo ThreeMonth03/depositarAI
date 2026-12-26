@@ -13,22 +13,31 @@ flowchart LR
     V[Visitor] --> W[Website server]
     W --> Q[Line in the search API]
     Q -->|a place is free| G[Search with the models]
-    Q -->|no place and no current search| P[Plain search on the CPU]
+    Q -->|no place and no current search| S[Reserve a plain search place]
+    S -->|place available| J[Subject check]
+    J -->|data| P[Plain search on the CPU]
+    J -->|distress or refusal| R[Help or refusal]
+    J -->|no check| B
     Q -->|no place and a current search| B
-    P -->|no place left| B[busy: the page tries again]
+    S -->|no place left| B[busy: the page tries again]
 ```
 
 1. **The search runs** at once if a place is free.
 2. **It waits** if all places are taken. The line is short, and each visitor and each
    network can have only one search in it. One place is kept for searches from the machine of the
    site itself, which don't come through the entry for visitors.
-3. **It can become a plain search** if the line is full or the wait was too long. The API
-   then looks for the words as they were typed, without conditions, reranker or
-   summary. From a longer message, it takes the first 64 words. The page says that it is
-   a plain search, and the reply has the status `degraded`.
-4. **It is refused** with 429 and `busy` if the API can't run a plain search.
-   The page tries again up to three times, then shows a button. The entrance refunds
-   each busy attempt.
+3. **A first question can still be checked** if the line is full or the wait was too long.
+   The API reserves a plain search place first. The separate subject model gets two seconds.
+   It can return help or a refusal. Only an allowed question gets a plain search for up to
+   64 words, without conditions, reranking or a summary. The reply says `degraded`.
+4. **The page tries again** up to three times on 429 `busy`, then shows a button. This
+   happens if there is no place, no separate subject model or no usable answer in time.
+
+**What a burst can start.** Two places cover the check and the search together. Only one is available to the public entry, and a
+network can hold only one. Each place starts at most one subject call, no answer calls
+and at most one plain search. The subject model's own slots still limit actual execution.
+For N public attempts, at most N checks can start over time, each counted against the
+visitor, network and site quotas, even on timeout. A retry is another attempt.
 
 If you already have a topic or are browsing the catalog, the API skips step 3.
 Only the planner can tell a new topic from a follow-up. The same rule covers a
@@ -37,7 +46,9 @@ change in the condition bar and a search you ask for after a refusal.
 The page shows the results first. When one search runs at a time and the summary
 shares its only model slot, the API asks the page to try the summary again if
 another search is running. The page tries up to three more times, then offers a
-button. A summary already running can still delay the next search.
+button. A summary already running can still delay the next search. With `entry manual`,
+each eligible turn without a click saves one summary request and up to 30 seconds of
+work in the API. With a click the same single offer applies.
 
 ## Fixed limits
 
@@ -150,13 +161,13 @@ names the field.
 
 ### What counts
 
-A follow-up and a change of the conditions count as a search. A summary doesn't, but
+A catalog count, a follow-up and a change of the conditions each count as a search. A summary doesn't, but
 there is at most one for each search. A search also counts if it fails or gives only
 plain results, because the counting happens before it runs.
 
-A count comes back only if nothing has happened: the site was too busy to start the
-search (`busy`), or there was no room for the conversation (`session_capacity`,
-`session_busy`).
+A count comes back if the site was too busy to start work (`busy`), or there was no room
+for the conversation (`session_capacity`, `session_busy`). Once the short subject check
+starts, a busy reply keeps the count.
 
 If the counts in Redis can't be reached, nobody can search, because there would be no
 limit. Redis writes each count to the disk before it answers, so a restart loses
@@ -192,7 +203,8 @@ These limits protect the machine. A change of them needs a new release. The file
 | Constant | What it limits | File |
 | --- | --- | --- |
 | `SEARCH_WAITING`, `SEARCH_WAIT_SECONDS` | Places in the line, and the longest wait | `api/shared/admission.py` |
-| `PLAIN_SEARCH_SLOTS` | Plain searches at the same time | `api/shared/admission.py` |
+| `PLAIN_SEARCH_SLOTS` | Checks and plain searches together | `api/shared/admission.py` |
+| `CROWDED_CHECK_SECONDS` | Time for the short subject check | `api/conversation/message.py` |
 | `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_limits.py` |
 | `TURN_DEADLINE_S` | One search, with the wait | `api/conversation/context.py` |
 | `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
