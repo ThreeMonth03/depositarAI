@@ -32,6 +32,10 @@ MIN_CONDITION_YEAR = 1600
 MAX_CONDITION_YEAR = 2100
 
 
+def checked_optional_query(value: str | None):
+    return checked_query(value) if value is not None else None
+
+
 class LunarTime(StrictModel):
     """Literal search text, never an executable date interval."""
 
@@ -237,10 +241,7 @@ class TurnRequest(StrictModel):
     def message_text(cls, value: str):
         return checked_message(value)
 
-    @field_validator("record_question")
-    @classmethod
-    def query_text(cls, value: str | None):
-        return checked_query(value) if value is not None else None
+    query_text = field_validator("record_question")(checked_optional_query)
 
 
 class ShownRecord(StrictModel):

@@ -7,11 +7,10 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import MAX_OVERVIEW_INPUTS
-from depositarai.query_text import checked_query
 from depositarai.site import BUILT_IN, SITE
 
 from .notice_codes import FixedCode, coded
-from .types import DatasetId, InterfaceLocale
+from .types import DatasetId, InterfaceLocale, checked_optional_query
 
 OverviewLanguage = InterfaceLocale
 
@@ -51,10 +50,9 @@ class OverviewRequest(StrictModel):
         exclude_if=lambda value: value is None,
     )
 
-    @field_validator("query", "submitted_query")
-    @classmethod
-    def query_text(cls, value: str | None):
-        return checked_query(value) if value is not None else None
+    query_text = field_validator("query", "submitted_query")(
+        checked_optional_query
+    )
 
     @field_validator("dataset_ids")
     @classmethod
