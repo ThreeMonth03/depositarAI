@@ -164,10 +164,16 @@ Often you don't need to go back:
 - A new version of the code made the mistake: release a corrected one, and wait for the next
   refresh.
 
-If the whole catalog is wrong, you can go back to the one before. Do [the steps before a
-repair](#before-you-repair-something), but don't hold the lock, because the next command takes it.
-`REFRESH_CONFIG` is the [settings file of the
-refresh](nightly-refresh.md#check-it-without-running-it):
+If the whole catalog is wrong, do [the steps before a repair](#before-you-repair-something).
+Then restore the previous catalog and [finish the repair](#when-you-are-done). If you are
+also going back to an older program, use only the catalog step below, with both timers off.
+
+<a id="restore-the-previous-catalog"></a>
+
+### Restore the previous catalog
+
+Keep the running version checked out. Let go of the refresh lock, because the command takes it.
+`REFRESH_CONFIG` is the [settings file of the refresh](nightly-refresh.md#check-it-without-running-it):
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --use-previous
@@ -175,10 +181,14 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 It checks the old catalog and its index, starts its search API if that is off, and moves the searches
 to it. Datasets that you or the hourly check have taken out stay out. **It worked if** it prints
-`restored` or `already_restored`. Then [finish the repair](#when-you-are-done).
+`restored` or `already_restored`. If you are also changing the program, continue with the
+older version now. Keep the page and both timers as they are.
 
-**After a new release, this way is closed** until a refresh has ended with `refreshed` again. The
-command then changes nothing, and fails with the `stage` `verify_previous`.
+**Before the first successful refresh after a release**, the site still searches the old
+catalog. If the previous slot belongs to another release, the command changes nothing and
+returns `{"status": "failed", "reason": "previous_release", ...}`. If the program is wrong,
+go back with the serving catalog. If that catalog is wrong too, correct the source and
+refresh it, or rebuild it with the version you need.
 
 **If it fails,** keep the maintenance page on, and [look whether a slot is
 `pending`](#finish-an-interrupted-refresh). If so, finish that refresh. If not, the old catalog can't

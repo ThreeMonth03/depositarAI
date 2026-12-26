@@ -226,15 +226,11 @@ with its own Helm revision.
 - Bad since the release: it is the program, and you are right here.
 - Bad since you changed a setting: [change it back](#change-a-setting) with the version that runs
   now. An older version may not bring it to the search API.
-- Good after the release, and bad since the nightly refresh: it is [the
-  catalog](recovery.md#leave-a-wrong-catalog). The refresh moves the searches to it at about 20:40
-  UTC, which is 4:40 in Taiwan. Before that, it can't be tonight's catalog.
+- Good after the release, and bad since the nightly refresh. If only the catalog is wrong,
+  [leave it](recovery.md#leave-a-wrong-catalog). To change both, continue below.
 
-**Did the release change the catalog recipe?** The release warns you when
-`RECIPE_VERSION` changes, because the earlier program may be unable to read the new catalog.
-Once searches move to it, the refresh [waits for your approval](nightly-refresh.md#it-has-paused)
-before deleting the previous slot. If you need the earlier program, first
-[go back to the old catalog](recovery.md#leave-a-wrong-catalog) while you still have it.
+If the recipe changed, the earlier program may be unable to read the new catalog.
+Choose the catalog in step 3 while the new program still runs.
 
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at
@@ -255,7 +251,19 @@ once.
     Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
     one of them still works.
 
-3. Find the version before. This prints one line for each version, with its commit at the end:
+3. **Choose the catalog.**
+
+    - Only the program is wrong. Keep the serving catalog if the old version can read it.
+    - The program and catalog are wrong before the first refresh. The release still uses
+      the old catalog. Skip `--use-previous`. Go back with that catalog, then correct
+      the source and refresh it with the corrected version.
+    - A refresh has switched to a newer recipe. If you need the earlier recipe, [restore
+      the previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only
+      after `restored` or `already_restored`. If that copy is gone, stop. Use a version
+      that can read the serving catalog or [rebuild](recovery.md#rebuild-from-empty-storage)
+      with the settings and code you need.
+
+4. Find the version before. This prints one line for each version, with its commit at the end:
 
     ```sh
     helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
@@ -270,7 +278,7 @@ once.
     The version that runs is `deployed`. From there, go up to the first line that says `superseded`
     and has another commit. This is the version before.
 
-4. Set `GOOD_COMMIT` to that commit, and take it instead of the newest `main`:
+5. Set `GOOD_COMMIT` to that commit, and take it instead of the newest `main`:
 
     ```sh
     git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main &&
@@ -280,11 +288,11 @@ once.
     **Go on only if** the last line is `Going back to` and this commit. Otherwise, you would release
     what is checked out now, perhaps the bad version.
 
-5. Do the steps from [See what would change](#see-what-would-change) through [Take the page
+6. Do the steps from [See what would change](#see-what-would-change) through [Take the page
    off](#take-the-page-off), and give back the lease. Leave out [Finish](#finish), because both timers
    stay off until there is a corrected version. Meanwhile, nothing takes datasets out of the search
    that are no longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one.
-6. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
+7. When there is a corrected version, release it with all steps. [Finish](#finish) turns the timer of
    the refresh on. The one of the hourly check needs a command of its own:
 
     ```sh

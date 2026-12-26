@@ -988,7 +988,11 @@ class PreviousCatalogTests(RefreshFixture):
         (self.root / record.STATE).write_bytes(canonical_json(self.before))
         self.standbys[record.API]["spec"]["replicas"] = 0
         with redirect_stderr(StringIO()) as err:
-            self.assertEqual(1, self.leave()[0])
+            code, result = self.leave()
+        self.assertEqual(1, code)
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("previous_release", result["reason"])
+        self.assertNotIn("stage", result)
         self.assertIn("previous release", err.getvalue())
         self.assertNotIn("pending", err.getvalue())
         self.assert_unchanged()

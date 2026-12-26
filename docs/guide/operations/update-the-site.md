@@ -68,13 +68,12 @@ change many datasets at once, and then the refresh can stop and keep the old cat
 
 ## Go back to the version before
 
-If the new version doesn't work, install the one that ran before, with its settings. First read [what
-to save and check](release.md#before-you-go-back), because some older versions forget something.
-If the catalog is built in another way since then, [go back to the earlier
-catalog](release.md#go-back) first.
+First [check what to save](release.md#before-you-go-back). Use the settings of the
+version you want back. Follow steps 1 and 2, then choose the catalog in step 3.
 
-1. If the site is open to visitors, [show the maintenance
-   page](release.md#show-the-maintenance-page).
+1. [Take the site lease and show the maintenance page](release.md#show-the-maintenance-page).
+   Without a machine in front, [stop the way in](../operations.md#on-a-site-from-install)
+   instead of showing the page.
 2. Stop both timers, because an older version could bring back a catalog that you have rejected:
 
     ```sh
@@ -85,16 +84,27 @@ catalog](release.md#go-back) first.
     Repeat the second command until it prints `inactive` or `failed` twice. `activating` means that
     one of them still works.
 
-3. Set `backup` to the folder that you wrote down before the upgrade. This makes a copy of the old
-    settings, and opens it. **Set `refresh: {enabled: false}` there,** or `install` starts the timers
-    again:
+3. **Choose the catalog while the new program still runs.**
+
+    - Only the program is wrong. Keep the serving catalog if the old version can read it.
+    - The program and catalog are wrong before the first refresh. The release still uses
+      the old catalog. Skip `--use-previous`. If the catalog itself needs rebuilding, use
+      the old version and its settings in step 5.
+    - A refresh has switched to a newer recipe. If you need the old recipe, [restore the
+      previous catalog](recovery.md#restore-the-previous-catalog) now. Continue only after
+      `restored` or `already_restored`. If that copy is gone, rebuild in step 5.
+
+4. Set `backup` to the folder you wrote down before the upgrade. Copy the settings and
+   set `refresh: {enabled: false}` in the copy, so the timers stay off.
 
     ```sh
     work=$(mktemp -d "$HOME/my-site-rollback.XXXXXXXX") &&
       cp -a "${backup:?}/site" "$work/site" && nano "$work/site/site.yaml"
     ```
 
-4. Install the version from before:
+5. Install the version from before. If you need to rebuild, switch to the old commit
+   and get its tools as below, then [make the catalog anew](#make-the-catalog-anew)
+   using `"$work/site/site.yaml"` in place of the usual file.
 
     ```sh
     cd ~/depositarAI &&
@@ -103,10 +113,12 @@ catalog](release.md#go-back) first.
       python3 scripts/depositarai.py install "${work:?}/site/site.yaml"
     ```
 
-**It worked if** the last lines say `The site runs`, and a search gives results. Until you have a
-corrected version, leave the timers off. Nothing takes datasets out of the search then that are no
+**It worked if** the last lines say `The site runs`, and a search gives results.
+If you showed a maintenance page, [take it off](release.md#take-the-page-off). Otherwise,
+open the way in again. Give back the lease with `exec 8<&-`.
+Leave both timers off until you have a corrected version. Nothing takes datasets out of the search then that are no
 longer public, so [do it yourself](withdraw-a-dataset.md) if you hear of one. When there is a
-corrected version, [see that the right catalog serves](recovery.md#leave-a-wrong-catalog), and [get
+corrected version, [check the serving catalog](recovery.md#see-what-is-running), and [get
 the new version](#get-a-new-version) with your usual settings. That turns the timers on again.
 
 **If you have no copy of the settings,** Helm still knows the last versions. This prints one line for
