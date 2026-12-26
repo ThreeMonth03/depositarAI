@@ -280,8 +280,19 @@ def stated_places(query: str):
 
 def _place_mentions(clause: str, following: str):
     for match, options in _place_tokens(clause):
+        if _feature_anchor(clause, match):
+            continue
         if not _foreign_qualifies_place(clause[match.end() :] + following):
             yield match[0], options
+
+
+def _feature_anchor(text: str, place: re.Match[str]):
+    # A distance from a station does not restrict the city it is named for.
+    feature = place_names._FEATURE_SUFFIX.match(text, place.end())
+    if not feature or not place_names.names_feature(text, place.span()):
+        return False
+    spatial = cues._SPATIAL_WORDING.match(text[feature.end() :].lstrip())
+    return bool(spatial and spatial["spatial"])
 
 
 def _place_tokens(text: str):

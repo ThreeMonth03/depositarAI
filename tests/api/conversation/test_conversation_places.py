@@ -469,6 +469,24 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ),
         )
 
+    def test_a_station_radius_does_not_restrict_the_whole_city(self):
+        self.backend.plan = {"kind": "refine", "topic": None}
+        for query in ("只看臺北車站半徑5公里內的資料", "只看高雄車站附近"):
+            with self.subTest(query=query):
+                reply = self.send(
+                    query=query,
+                    state={
+                        "topic": "氣候",
+                        "time": {"start": "2024", "end": "2024"},
+                    },
+                ).json()
+                self.assertEqual("氣候", reply["state"]["topic"])
+                self.assertNotIn("place", reply["state"])
+                applied = reply["search"]["applied_conditions"]
+                self.assertIsNone(applied["place"])
+                self.assertEqual("2024-01-01", applied["time"]["start"])
+                self.assertIn("未套用", "".join(reply["notices"]))
+
     def test_distance_wording_gets_a_notice_without_coverage_data(self):
         for query, topic, place, omitted in (
             ("尋找苗栗附近的蒸發量", "苗栗 蒸發量", "苗栗", ""),
