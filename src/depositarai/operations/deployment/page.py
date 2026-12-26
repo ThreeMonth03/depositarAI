@@ -1,10 +1,70 @@
 """Public settings of the first HTML, before the website answers."""
 
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Sequence
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
 
 from depositarai.serialization import compact_json
 from depositarai.site import BUILT_IN, SiteError, page_title, read_site
+
+
+def _logo_folder(options: Sequence[str | Path], name: str):
+    import yaml
+
+    for flag, file in reversed(list(zip(options, options[1:], strict=False))):
+        if flag not in ("-f", "--values"):
+            continue
+        try:
+            values = yaml.safe_load(Path(file).read_bytes())
+        except (OSError, yaml.YAMLError):
+            raise SiteError(
+                "page.logo: expected a readable YAML file"
+            ) from None
+        page = values.get("page") if isinstance(values, dict) else None
+        if isinstance(page, dict) and page.get("logo") == name:
+            return Path(file).resolve().parent
+    raise SiteError("page.logo: pass its settings file with -f")
+
+
+def read_logo(
+    values: Mapping[str, Any],
+    options: Sequence[str | Path],
+    public: dict[str, Any],
+) -> bytes:
+    """Read the PNG once for both the URL and the mount."""
+    page = values.get("page", {})
+    if "logo" not in page:
+        return b""
+    name = page["logo"]
+    if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+", name):
+        raise SiteError("page.logo: expected a file name beside the YAML")
+    key = f"page.logo ({name})"
+    if not name.endswith(".png"):
+        raise SiteError(f"{key}: expected a PNG file ending in .png")
+    path = _logo_folder(options, name) / name
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise OSError
+        with path.open("rb") as file:
+            picture = file.read(300001)
+    except OSError:
+        raise SiteError(f"{key}: expected a readable file") from None
+    if len(picture) > 300000:
+        raise SiteError(f"{key}: expected at most 300 kB")
+    signature = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+    if len(picture) < 24 or not picture.startswith(signature):
+        raise SiteError(f"{key}: expected a PNG with an IHDR header")
+    width = int.from_bytes(picture[16:20])
+    height = int.from_bytes(picture[20:24])
+    if width != height or not 192 <= width <= 1024:
+        raise SiteError(f"{key}: expected a square of 192 to 1024 pixels")
+    if not picture.endswith(b"\0\0\0\0IEND\xaeB\x60\x82"):
+        raise SiteError(f"{key}: expected a complete PNG file")
+    digest = sha256(picture).hexdigest()[:8]
+    public.update(logo=f"/assets/site-{digest}.png", size=width)
+    return picture
 
 
 def read_page(values: Mapping[str, Any]) -> dict[str, Any]:

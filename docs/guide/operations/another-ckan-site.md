@@ -28,6 +28,7 @@ anew](update-the-site.md#make-the-catalog-anew). Changes under `page` need only 
 ```yaml
 page:
   title: Library Search
+  logo: logo.png
   description: {zh: 搜尋圖書館的研究資料, en: Find library research data}
 ```
 
@@ -35,6 +36,10 @@ The title takes up to 40 characters. Without it, the search takes the English na
 The description takes up to 300 characters per language, or one string for both. For an office
 VM, render its listener again with `render-vm --site site.yaml` and the usual options.
 Until March 31, 2027, the old `site.title` still works.
+
+Put `logo.png` beside the settings file. The same square PNG appears at the top, in the tab,
+in bookmarks and in shared links. Use 192 to 1024 pixels on each side and at most 300 kB.
+Without a logo, the site uses the pictures that come with it.
 
 The nightly refresh and the hourly check for withdrawn datasets use the same keys.
 

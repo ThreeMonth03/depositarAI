@@ -5,6 +5,7 @@ import runpy
 import shutil
 import subprocess
 from base64 import b64encode
+from hashlib import sha256
 from unittest.mock import patch
 
 import pytest
@@ -105,12 +106,12 @@ def site(monkeypatch, folder):
 
     monkeypatch.setattr(settings, "_run", kubectl)
 
-    def render(capsys, *options, missing=None, **changes):
+    def render(capsys, *options, missing=None, files=(), **changes):
         empty["output"] = missing
         stored.clear()
         values = VALUES | changes
         monkeypatch.setattr(settings, "merged_values", lambda *_: values)
-        settings.main(*options, "site", folder)
+        settings.main(*options, "site", folder, *files)
         values = json.loads((folder / "settings.json").read_text())
         rows = [row for objects in stored for row in objects["items"]]
         items = {row["metadata"]["name"]: row for row in rows}
@@ -196,6 +197,33 @@ def test_a_release_checks_the_switch_before_visitors_arrive(site, capsys):
         render(capsys, inputs=VALUES["inputs"] | {"entryMode": "missing"})
     _, _, output = render(capsys)
     assert "entryPolicy.tightened_quotas" in output
+
+
+def test_a_logo_is_bound_to_its_bytes_and_the_gateway(site, capsys, folder):
+    file = folder / "site.yaml"
+    file.write_text("page: {logo: mark.png}")
+    logo = folder / "mark.png"
+    page = {"logo": logo.name}
+    names = []
+    for size in (256, 512, 256):
+        header = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+        picture = header + size.to_bytes(4) * 2 + b"\0\0\0\0IEND\xaeB\x60\x82"
+        logo.write_bytes(picture)
+        items, values, _ = site[0](capsys, files=("-f", str(file)), page=page)
+        key = values["inputs"]["gatewaySettings"]
+        names.append(key)
+        gateway = items[key]
+        assert gateway["binaryData"] == {
+            "logo.png": b64encode(picture).decode()
+        }
+        text = gateway["data"]["active.conf"]
+        assert "/favicon.ico" in text and "apple-touch-icon" in text
+        assert f"/assets/site-{sha256(picture).hexdigest()[:8]}.png" in text
+        assert f'content="{size}"' in text
+    assert names[0] == names[2] != names[1]
+    logo.write_bytes(b"<svg/>")
+    with pytest.raises(ValueError, match=r"page.logo .*PNG"):
+        site[0](capsys, files=("-f", str(file)), page=page)
 
 
 def test_the_first_html_and_outages_name_the_same_search(site, capsys):

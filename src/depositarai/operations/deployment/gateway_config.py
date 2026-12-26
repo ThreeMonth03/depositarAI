@@ -58,6 +58,26 @@ def render_cluster_gateway(apisix_serial: str):
     )
 
 
+def _logo(filters: dict[str, str], url: str, size: int):
+    filters["<head>"] += (
+        f'<link rel="icon" type="image/png" href="{url}">'
+        f'<link rel="apple-touch-icon" href="{url}">'
+    )
+    filters['rel="icon"'] = "data-default-icon"
+    filters["social-preview.png"] = url.removeprefix("/")
+    filters["summary_large_image"] = "summary"
+    for dimension in (1200, 630):
+        filters[f'content="{dimension}"'] = f'content="{size}"'
+    return "".join(
+        f"        location = {path} {{\n"
+        "            types {}\n"
+        "            default_type image/png;\n"
+        "            alias /etc/nginx/k3s/logo.png;\n"
+        "        }\n"
+        for path in (url, "/favicon.ico")
+    )
+
+
 def with_page(nginx: str, page: Mapping[str, Any]) -> str:
     """Apply the same substitutions at both website listeners."""
     if page == {
@@ -74,7 +94,10 @@ def with_page(nginx: str, page: Mapping[str, Any]) -> str:
     if description := page.get("description"):
         old = "從一句話開始，透過搜尋與追問探索資料集。"
         filters[old] = html_value(description["zh"])
-    rules = "".join(
+    rules = (
+        _logo(filters, page["logo"], page["size"]) if "logo" in page else ""
+    )
+    rules += "".join(
         f"        sub_filter '{key}' '{value}';\n"
         for key, value in filters.items()
     )

@@ -16,7 +16,7 @@ import hmac
 import json
 import shutil
 import sys
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from collections.abc import Mapping, Sequence
 from difflib import unified_diff
 from hashlib import sha256
@@ -189,13 +189,14 @@ def site_overrides(
             for path in paths
         ]
         raise ReleaseError("\n".join(lines))
-    _page(given)
+    _page(given, options)
     return given
 
 
-def _page(values: Mapping[str, Any]):
+def _page(values: Mapping[str, Any], options: Sequence[str | Path]):
     try:
-        return page.read_page(values)
+        public = page.read_page(values)
+        return public, page.read_logo(values, options, public)
     except SiteError as error:
         raise ReleaseError(str(error)) from None
 
@@ -274,7 +275,7 @@ def entry_mode(namespace: str, name: str):
     return switch
 
 
-def render(namespace: str, values: Mapping[str, Any]):
+def render(namespace: str, values: Mapping[str, Any], title: str):
     """Return the files of each object for the site with these values."""
     require_listener(values)
     inputs, office = values["inputs"], values["entry"]["proxy"]
@@ -303,7 +304,7 @@ def render(namespace: str, values: Mapping[str, Any]):
             entry_settings.K3sEntryPolicy(
                 values["entry"]["origin"],
                 Path(folder),
-                title=_page(values)["title"],
+                title=title,
                 **validate_entry_policy(values["entryPolicy"]),
             ),
             dns_service_ip=dns,
@@ -359,9 +360,15 @@ def show_changes(
             print(line)
 
 
-def stored(name: str, data: Mapping[str, str], *, salt: bytes | None = None):
+def stored(
+    name: str,
+    data: Mapping[str, str],
+    *,
+    salt: bytes | None = None,
+    logo: bytes = b"",
+):
     """Return an object that never changes, named after its content."""
-    content = canonical_json(data)
+    content = canonical_json(data) + logo
     if salt is None:
         digest = sha256(content).hexdigest()[:16]
     else:
@@ -370,6 +377,11 @@ def stored(name: str, data: Mapping[str, str], *, salt: bytes | None = None):
     return {
         "apiVersion": "v1",
         "kind": "ConfigMap",
+        **(
+            {"binaryData": {"logo.png": b64encode(logo).decode()}}
+            if logo
+            else {}
+        ),
         "metadata": {"name": f"{name}-{digest}"},
         "immutable": True,
         "data": data,
@@ -399,13 +411,13 @@ def main(*arguments: str):
     namespace, folder, *options = arguments[pull_only:]
     show_images(folder)
     values = _release_values(namespace, folder, options)
-    public = _page(values)
+    public, logo = _page(values, options)
     require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
     office = _proxy(values)
     inputs = values.get("inputs", {})
     if _uses_listener(office):
-        files = render(namespace, values)
+        files = render(namespace, values, public["title"])
     elif inputs.get("entryTLS") and (
         not inputs.get("gatewaySettings")
         or inputs["gatewaySettings"].startswith("gateway-settings-")
@@ -430,7 +442,8 @@ def main(*arguments: str):
     print("Settings that change (- installed, + new):")
     for name, data in files.items():
         show_changes(namespace, name, installed[name], data)
-        objects.append(stored(name, data))
+        picture = logo if name == "gateway-settings" else b""
+        objects.append(stored(name, data, logo=picture))
         names[name] = objects[-1]["metadata"]["name"]
     inputs = {INPUTS[name]: names[name] for name in INPUTS if name in names}
     values = {"inputs": inputs}

@@ -17,6 +17,7 @@ const initial = globalThis.document?.querySelector<HTMLMetaElement>(
   'meta[name="site"]',
 );
 const page: Partial<PublicSite> & {
+  logo?: string;
   description?: { zh: string; en: string };
 } = initial ? JSON.parse(initial.content) : {};
 let site = { ...startSite, ...page };
@@ -75,6 +76,10 @@ export function getLocale() {
 
 export function getMessages() {
   return messages;
+}
+
+export function getLogo() {
+  return page.logo;
 }
 
 export function getSiteAddress() {

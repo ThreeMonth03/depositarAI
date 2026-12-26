@@ -56,6 +56,7 @@ test("the first HTML names the catalog before access", async ({ page }) => {
     const data = JSON.stringify({
       ...site,
       description: { zh: "搜尋資料", en: "Find data" },
+      logo: "/assets/site-12345678.png",
     }).replaceAll('"', "&quot;");
     const body = (await response.text()).replace(
       "<head>",
@@ -65,6 +66,10 @@ test("the first HTML names the catalog before access", async ({ page }) => {
   });
   await page.goto("/?lang=en");
   await expect(page.locator(".home-title")).toHaveText(site.title!);
+  await expect(page.locator(".brand-mark img").first()).toHaveAttribute(
+    "src",
+    "/assets/site-12345678.png",
+  );
   await expect(catalogLink(page)).toHaveAttribute("href", site.address);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute(
     "content",

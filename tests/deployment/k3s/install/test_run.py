@@ -504,6 +504,30 @@ def test_first_install_needs_room_before_claiming_the_folder(
     installed(file)
 
 
+@pytest.mark.parametrize(
+    ("picture", "rule"),
+    [
+        (None, "file"),
+        (b"<svg/>", "PNG"),
+        (b"\x89PNG\r\n\x1a\n", "PNG"),
+        (b"\x89PNG\r\n\x1a\n" + bytes(16), "PNG"),
+        (
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+            + (256).to_bytes(4)
+            + (512).to_bytes(4),
+            "square",
+        ),
+        (bytes(300001), "300"),
+    ],
+)
+def test_a_bad_logo_stops_before_install(machine, file, picture, rule):
+    file.write_text(file.read_text().replace("page:", "page:\n  logo: a.png"))
+    if picture is not None:
+        file.with_name("a.png").write_bytes(picture)
+    error = refused(file, machine)
+    assert "page.logo" in error and "a.png" in error and rule in error
+
+
 def test_it_builds_the_index_before_the_site(machine, folder, file, tmp_path):
     out = installed(file)
     (scope, first, _), (_, second, last) = machine.releases
