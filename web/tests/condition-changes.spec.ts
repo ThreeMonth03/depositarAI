@@ -188,6 +188,10 @@ for (const [locale, words] of Object.entries(copy)) {
     await expect(page.locator(".turn-announcement")).toHaveText(
       words.announced,
     );
+    await expect(page.locator(".turn-heading").last()).not.toContainText("CSV");
+    await expect(page.locator(".turn-announcement")).toContainText(
+      words.changed,
+    );
     await picture("changed");
     // The line and the row that shows the conditions belong together.
     const row = page.locator(".condition-tools").last();

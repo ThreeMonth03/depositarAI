@@ -154,6 +154,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   noNewFilters: "No new filters were applied.",
   csvExcerpt: "CSV field preview",
   fileExcerpt: "File excerpt",
+  goToOverview: "Go to AI summary",
+  backToOverview: "Back to AI summary",
   overviewLoading: "Summarizing relevant datasets…",
   overviewNote: "Written by AI. Check the sources.",
   overviewExpand: "Show full summary",

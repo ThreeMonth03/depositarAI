@@ -4,6 +4,7 @@ import type { Card } from "./api/endpoints";
 import { localize, useMessages } from "./locale";
 import { cardAnchor } from "./result-cards";
 import type { OverviewView } from "./search/messages";
+import { overviewAnchor } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
 import { useRetryCountdown } from "./search-progress";
 
@@ -129,7 +130,12 @@ export function OverviewPanel({
   return (
     <section className="overview" aria-label={m.overview}>
       <div className="overview-header">
-        <h3 className="overview-title" tabIndex={-1} ref={heading}>
+        <h3
+          id={overviewAnchor(anchor)}
+          className="overview-title"
+          tabIndex={-1}
+          ref={heading}
+        >
           <span aria-hidden="true">✦</span> {m.overview}
         </h3>
         {canExpand && (

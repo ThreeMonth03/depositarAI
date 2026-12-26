@@ -6,6 +6,22 @@ import { selectTurns } from "../src/search/summary";
 import { searchEnded } from "./ask";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
+test("stopping a repeat leaves the earlier summary quiet", () => {
+  const message = {
+    id: "first",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+    overview: { state: "ready" as const, sentences: [] },
+  };
+  expect(selectTurns([message]).results.get("first")?.announce).toBe(true);
+  const stopped = { ...message, superseded: true };
+  const turns = selectTurns([stopped]);
+  expect(turns.announcing).toBeUndefined();
+  expect(turns.results.get("first")?.announce).toBe(false);
+  expect(turns.results.get("first")?.showNote).toBe(true);
+});
+
 test("a weak map card can leave a strong result for Load more", () => {
   const cards = sampleCards(10);
   const view = (more_relevant: boolean, requestedTopK = 10) =>
@@ -253,6 +269,21 @@ for (const { name, answer, stop, cards } of [
     await expect(end).toHaveCount(0);
   });
 }
+
+test("stopping Load more never repeats the first answer", async ({ page }) => {
+  const list = await showResults(page, "en", 10, 10, false);
+  const live = list.locator(".overview [aria-live]");
+  await expect(live).toHaveText("AI summary is ready.");
+  const requested = page.waitForRequest("**/api/turn");
+  await page.route("**/api/turn", () => Promise.resolve());
+  await list.getByRole("button", { name: labels.en.load }).press("Enter");
+  await requested;
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  await expect(page.locator(".search-progress")).toHaveCount(0);
+  await expect(live).toBeEmpty();
+  await expect(page.locator(".turn-announcement")).toBeEmpty();
+  await expect(list.locator(".overview-text")).toBeVisible();
+});
 
 test("a search without results has no list that could end", async ({
   page,

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useId, useRef, useState } from "react";
+import { Component, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type {
@@ -33,6 +33,7 @@ import {
 } from "./search/summary";
 import { mapCounts } from "./search/summary";
 import { AnswerFeedback } from "./search-feedback";
+import { restoreCard, visibleCard } from "./search-position";
 import { topicMatcher } from "./topic-match";
 
 function MoreResults({
@@ -227,6 +228,7 @@ function ResultList({
   applied,
   report,
   anchor,
+  summaryLink,
   canCompare,
   moreOpen,
   setMoreOpen,
@@ -239,6 +241,7 @@ function ResultList({
   applied: AppliedConditions;
   report?: ReportInteraction;
   anchor?: string;
+  summaryLink: ResultView["summaryLink"];
   canCompare?: boolean;
   moreOpen: boolean;
   setMoreOpen: (open: boolean) => void;
@@ -271,6 +274,9 @@ function ResultList({
       matchTopic={matchTopic}
       report={report}
       rank={index + 1}
+      summaryHref={
+        summaryLink?.ranks.has(index + 1) ? summaryLink.href : undefined
+      }
       id={anchor && cardAnchor(anchor, index + 1)}
       applied={applied}
       weak={relevant !== null && index >= relevant}
@@ -350,6 +356,32 @@ function ResultList({
       )}
     </>
   );
+}
+
+type SummarySpace = { overview?: OverviewView; children: ReactNode };
+
+// Read the card before React removes the reserved space. A layout effect
+// would already see the shorter panel, even without browser scroll anchoring.
+class KeepCardInPlace extends Component<SummarySpace> {
+  getSnapshotBeforeUpdate(previous: SummarySpace) {
+    const { overview } = this.props;
+    if (!previous.overview || previous.overview === overview) return null;
+    if (!overview || (overview.state === "failed" && !overview.retry))
+      return visibleCard() ?? null;
+    return null;
+  }
+
+  componentDidUpdate(
+    _previous: SummarySpace,
+    _state: unknown,
+    position: ReturnType<typeof visibleCard> | null,
+  ) {
+    if (position) restoreCard(position);
+  }
+
+  render() {
+    return this.props.children;
+  }
 }
 
 function ResultHeader({
@@ -630,19 +662,21 @@ export function Results({
   );
   return (
     <div className="results" ref={panel}>
-      <ResultHeader
-        cards={cards}
-        anchor={anchor}
-        overview={overview}
-        onRetryOverview={onRetryOverview}
-        view={view}
-        primary={primary.length}
-        countLabel={countLabel}
-        duration={result.timing_ms.total}
-        topic={filters.showTopic ? topic : null}
-        exportSnapshot={exportSnapshot}
-        canExportSnapshot={canExportSnapshot}
-      />
+      <KeepCardInPlace overview={overview}>
+        <ResultHeader
+          cards={cards}
+          anchor={anchor}
+          overview={overview}
+          onRetryOverview={onRetryOverview}
+          view={view}
+          primary={primary.length}
+          countLabel={countLabel}
+          duration={result.timing_ms.total}
+          topic={filters.showTopic ? topic : null}
+          exportSnapshot={exportSnapshot}
+          canExportSnapshot={canExportSnapshot}
+        />
+      </KeepCardInPlace>
       <ResultNotices
         editor={conditionEditor}
         result={result}
@@ -668,6 +702,7 @@ export function Results({
         applied={result.search.applied_conditions}
         report={report}
         anchor={anchor}
+        summaryLink={view.summaryLink}
         canCompare={view.current}
         moreOpen={moreOpen}
         setMoreOpen={setMoreOpen}

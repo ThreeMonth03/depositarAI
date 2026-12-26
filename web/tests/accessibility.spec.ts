@@ -369,6 +369,13 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Tab");
   await expectFocusMark(page.getByRole("button", { name: "複製目前搜尋" }));
   await page.keyboard.press("Tab");
+  const go = page.getByRole("link", { name: "前往 AI 摘要" });
+  await expectFocusMark(go);
+  await page.keyboard.press("Enter");
+  const titleOfSummary = summary(page).locator(".overview-title");
+  await expect(titleOfSummary).toBeFocused();
+  await expect(titleOfSummary).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Tab");
   await expectFocusMark(citation);
   const cited = page.locator((await citation.getAttribute("href"))!);
   await page.keyboard.press("Enter");
@@ -376,8 +383,14 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Tab");
   await expectFocusMark(cited.getByRole("heading").getByRole("link"));
 
+  const back = cited.getByRole("link", { name: "回到 AI 摘要" });
+  await tabTo(page, back);
+  await expectFocusMark(back);
+  await page.keyboard.press("Enter");
+  await expect(titleOfSummary).toBeFocused();
+
   const exportTrigger = page.locator(".result-export > summary");
-  await tabTo(page, exportTrigger, true);
+  await tabTo(page, exportTrigger);
   await page.keyboard.press("Enter");
   await expect(page.locator(".result-export")).toHaveJSProperty("open", true);
   await page.keyboard.press("Tab");

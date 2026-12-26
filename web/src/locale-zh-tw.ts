@@ -147,6 +147,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   noNewFilters: "這次沒有套用新條件。",
   csvExcerpt: "CSV 欄位（節錄）",
   fileExcerpt: "檔案摘錄",
+  goToOverview: "前往 AI 摘要",
+  backToOverview: "回到 AI 摘要",
   overviewLoading: "正在整理相關資料的重點…",
   overviewNote: "由 AI 撰寫，可能有誤，請核對原始資料。",
   overviewExpand: "展開完整摘要",

@@ -104,11 +104,53 @@ test("a late summary belongs only to its own open results", async ({
   await expect(citation).toHaveAccessibleName("Source 2: River 2");
   await citation.click();
   await expect(earlier.locator(".result-card").nth(1)).toBeInViewport();
+  const back = earlier.getByRole("link", { name: "Back to AI summary" });
+  await expect(back).toHaveCount(1);
+  await expect(
+    earlier.locator(".result-card").nth(1).getByRole("link", {
+      name: "Back to AI summary",
+    }),
+  ).toHaveCount(1);
+  await expect(
+    current.getByRole("link", { name: "Go to AI summary" }),
+  ).toBeVisible();
   const target = await citation.getAttribute("href");
   await expect(earlier.locator(".result-card").nth(1)).toHaveAttribute(
     "id",
     target!.slice(1),
   );
+});
+
+test("a disappearing summary keeps the visible card in place", async ({
+  page,
+}) => {
+  const release = hold();
+  await fixture(page, (route) => reply(route, results()));
+  await page.route("**/api/overview", async (route) => {
+    await release.wait;
+    await route.fulfill({
+      json: {
+        version: route.request().postDataJSON().version,
+        overview: { status: "none", sentences: [] },
+      },
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto("/?lang=en");
+  await search(page);
+  const card = page.locator(".result-card").first();
+  await expect(page.locator(".overview-status")).toBeVisible();
+  const top = await card.evaluate((element) => {
+    document.documentElement.style.overflowAnchor = "none";
+    element.scrollIntoView({ block: "start" });
+    return element.getBoundingClientRect().top;
+  });
+  release.release();
+  await expect(page.locator(".overview-status")).toHaveText(
+    "No AI summary for this search.",
+  );
+  await expect(card).toBeInViewport();
+  expect((await card.boundingBox())!.y).toBeCloseTo(top, 0);
 });
 
 test("a late failure leaves the newer answer and draft alone", async ({

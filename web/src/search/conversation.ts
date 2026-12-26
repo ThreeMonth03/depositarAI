@@ -125,7 +125,18 @@ export function useConversation() {
 
   function ask(query: LocalizedText, attempt: NewAttempt) {
     const { edit, retry, text } = attempt;
-    if (edit?.op === "repeat" || (retry && !retry.freshSession)) return null;
+    if (edit?.op === "repeat" || (retry && !retry.freshSession)) {
+      // No new question separates the old reply from this attempt. Even a
+      // cancellation must retire the earlier live messages.
+      changeMessages((prev) =>
+        prev.map((message, index) =>
+          index === prev.length - 1
+            ? { ...message, superseded: true }
+            : message,
+        ),
+      );
+      return null;
+    }
     const id = String(++nextMessageId.current);
     changeMessages((prev) => [
       ...prev,

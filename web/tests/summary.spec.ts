@@ -307,3 +307,32 @@ test("a failed county stays named and removable beside CSV", async () => {
     await setLocale(previous);
   }
 });
+
+test("summary links belong to visible turns and only their cited ranks", () => {
+  const first = {
+    id: "first",
+    role: "assistant" as const,
+    text: "",
+    result: results(),
+    overview: {
+      state: "ready" as const,
+      sentences: [
+        { text: "Rivers.", sources: [1, 3] },
+        { text: "Stations.", sources: [1] },
+      ],
+    },
+  };
+  const second = { ...first, id: "second" };
+  const closed = selectTurns([first, second]).results;
+  expect(closed.get("first")?.summaryLink).toBeUndefined();
+  const open = selectTurns([first, second], new Set([first.id])).results;
+  expect(open.get("first")?.summaryLink).toEqual({
+    href: "#overview-first",
+    ranks: new Set([1, 3]),
+  });
+  expect(open.get("second")?.summaryLink?.href).toBe("#overview-second");
+  const waiting = { ...second, overview: { state: "loading" as const } };
+  expect(
+    selectTurns([waiting]).results.get("second")?.summaryLink,
+  ).toBeUndefined();
+});

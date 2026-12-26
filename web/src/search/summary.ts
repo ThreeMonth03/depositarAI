@@ -125,6 +125,7 @@ export type ResultView = {
   sections: ResultSections;
   current: boolean;
   replaced: boolean;
+  summaryLink?: { href: string; ranks: Set<number> };
   showNote: boolean;
   announce: boolean;
   canRetry: boolean;
@@ -150,28 +151,44 @@ function canRequestSummary(overview: SearchMessage["overview"]) {
   );
 }
 
+export function overviewAnchor(id: string) {
+  return `overview-${id}`;
+}
+
+function summaryLink({ overview, id }: SearchMessage) {
+  if (overview?.state !== "ready" || !overview.sentences.length)
+    return undefined;
+  return {
+    href: "#" + overviewAnchor(id),
+    ranks: new Set(overview.sentences.flatMap(({ sources }) => sources)),
+  };
+}
+
 function resultView(
   message: SearchMessage,
   result: ResultView["result"],
   current: boolean,
   replaced: boolean,
-  mayShowNote: boolean,
-  latest: SearchMessage | undefined,
+  visible: boolean,
+  noted: boolean,
+  announcing: SearchMessage | undefined,
   conditionTurn: SearchMessage | undefined,
 ): ResultView {
   const { search, status } = result;
   const { overview } = message;
+  const link = visible ? summaryLink(message) : undefined;
   const canChoosePlace = message === conditionTurn;
   return {
     result,
     sections: resultSections(search, result.comparison_visible_count),
     current,
     replaced,
-    showNote: mayShowNote && overview?.state === "ready",
-    announce: message === latest,
+    summaryLink: link,
+    showNote: !noted && visible && overview?.state === "ready",
+    announce: message === announcing,
     canRetry: current && canRequestSummary(overview),
     showMore: canChoosePlace && status === "ok" && canLoadMore(message, search),
-    isSettled: message === latest && status === "ok",
+    isSettled: message === announcing && status === "ok",
     canChoosePlace,
   };
 }
@@ -182,6 +199,7 @@ export function selectTurns(
 ) {
   const results = new Map<string, ResultView>();
   const latest = messages.at(-1);
+  const announcing = latest?.superseded ? undefined : latest;
   const newestFirst = [...messages].reverse();
   const latestResult = newestFirst.find((item) => item.result?.search);
   const conditionTurn = newestFirst.find((item) => item.role === "assistant");
@@ -196,8 +214,9 @@ export function selectTurns(
       { ...result, search: result.search },
       current,
       replaced,
-      !noted && !replaced && (current || openResults.has(id)),
-      latest,
+      !replaced && (current || openResults.has(id)),
+      noted,
+      announcing,
       conditionTurn,
     );
     results.set(id, view);
@@ -205,7 +224,7 @@ export function selectTurns(
     // Load more replaces the preceding list, even if it was open.
     replaced = Boolean(message.expandedResults);
   }
-  return { messages, latest, latestResult, conditionTurn, results };
+  return { messages, latest, announcing, latestResult, conditionTurn, results };
 }
 
 function emptyMessage(search: Search, conditioned: boolean): string {

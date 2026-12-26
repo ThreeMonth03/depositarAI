@@ -562,6 +562,7 @@ export function ResultCard({
   duplicates,
   selection,
   heading: Heading,
+  summaryHref,
 }: {
   card: Card;
   matchTopic: TopicMatcher;
@@ -573,6 +574,7 @@ export function ResultCard({
   duplicates?: ReactNode;
   selection?: ReactNode;
   heading: "h3" | "h4";
+  summaryHref?: string;
 }) {
   const m = useMessages();
   const target = { dataset_id: card.dataset_id, rank };
@@ -589,6 +591,7 @@ export function ResultCard({
       <div className="card-byline">
         <CardSource card={card} />
         <span className="card-marks">
+          {summaryHref && <a href={summaryHref}>{m.backToOverview}</a>}
           <Cite card={card} />
           {weak && <span className="weak-label">{m.weakerLabel}</span>}
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>
