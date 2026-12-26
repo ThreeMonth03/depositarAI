@@ -34,7 +34,8 @@ def site(tmp_path, monkeypatch):
 
     def run(command, **options):
         site.calls.append((command, options))
-        return SimpleNamespace(stdout=json.dumps({"spec": {"clusterIP": ADDRESS}}))
+        service = {"spec": {"clusterIP": ADDRESS}}
+        return SimpleNamespace(stdout=json.dumps(service).encode())
 
     def send(_transport, request, **_options):
         site.requests.append(request)

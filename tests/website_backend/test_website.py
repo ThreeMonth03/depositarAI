@@ -3907,22 +3907,21 @@ class TransportTests(unittest.TestCase):
             )
             return value
 
-    def test_turn_locale_requires_an_api_that_supports_it(self):
+    def test_an_older_api_gets_only_fields_that_it_knows(self):
         from tests.api.conversation.test_catalog_counts import in_memory
 
         with patch("asyncio.to_thread", in_memory):
             response = self.search_response()
+        saved = {"query": "氣候", "search_words": "rain"}
         for version in (35, 36, 37):
             for payload in (
                 {"query": "氣候", "locale": "en"},
+                {"query": "那雨量呢", "previous_search": saved},
                 {
                     "edit": {"op": "repeat"},
                     "state": {"topic": "氣候"},
                     "locale": "zh-TW",
-                    "retrieval_text": {
-                        "query": "氣候",
-                        "search_words": "rain",
-                    },
+                    "retrieval_text": saved,
                 },
             ):
                 with self.subTest(version=version, payload=payload):
@@ -3941,11 +3940,14 @@ class TransportTests(unittest.TestCase):
 
                     self.invoke(handler, payload)
                     self.assertEqual(len(sent), 1)
-                    self.assertEqual("locale" in sent[0], version >= 37)
-                    if "edit" in payload:
+                    if version >= 37:
+                        self.assertEqual(sent[0], payload)
+                    else:
+                        self.assertNotIn("locale", sent[0])
+                        self.assertNotIn("search_words", str(sent[0]))
                         self.assertEqual(
-                            "search_words" in sent[0]["retrieval_text"],
-                            version >= 37,
+                            payload.keys() - sent[0].keys(),
+                            payload.keys() & {"locale"},
                         )
 
     def test_fixed_endpoint_credential_and_schema(self):

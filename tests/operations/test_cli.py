@@ -19,7 +19,9 @@ from tests.support.handbook import commands_under
 ROOT = repository_root()
 LAUNCHER = ROOT / "scripts/depositarai.py"
 EXISTING = str(Path(__file__).resolve())
-CLI_PROBE = Path(__file__).resolve().with_name("fixtures") / "cli_startup.py"
+FIXTURES = Path(__file__).resolve().with_name("fixtures")
+CLI_PROBE = FIXTURES / "cli_startup.py"
+SLOW_SEARCH_PROGRAMS = FIXTURES / "slow_search_programs.sh"
 
 
 class CLIStartupTests(unittest.TestCase):
@@ -248,23 +250,8 @@ class CLIStartupTests(unittest.TestCase):
                 api = "conversation-api"
                 if len(slot) == 16:
                     api += "-" + slot
-                script = """
-                python3() {
-                  if [[ $2 == site ]]; then
-                    printf '{"slot":"%s"}' "$slot"
-                  else
-                    "$python" "$@"
-                  fi
-                }
-                kubectl() {
-                  [[ $4 == "deployment/$api" ]] || return 1
-                  printf '{"request_id":"%s","event":"turn",' "$request_id"
-                  printf '"timing_ms":{"queue":1},'
-                  printf '"model_calls":{"planner":{"attempts":2}}}\n'
-                }
-                """
                 result = subprocess.run(
-                    ["bash", "-eu", "-o", "pipefail", "-c", script + commands],
+                    ["bash", "-eu", "-o", "pipefail", "-c", commands],
                     cwd=ROOT,
                     env={
                         **os.environ,
@@ -273,6 +260,7 @@ class CLIStartupTests(unittest.TestCase):
                         "api": api,
                         "request_id": "a" * 32,
                         "SITE_NAMESPACE": "library",
+                        "BASH_ENV": str(SLOW_SEARCH_PROGRAMS),
                         "from_utc": "2026-01-01T00:00:00Z",
                     },
                     capture_output=True,

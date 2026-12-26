@@ -305,17 +305,19 @@ class Upstream:
 
     async def _turn_payload(self, payload: Mapping[str, Any]):
         """Leave out what an API of the previous release would refuse."""
-        text = payload.get("retrieval_text") or {}
-        if not payload.get("locale") and not text.get("search_words"):
+        texts = {
+            name: payload[name]
+            for name in ("retrieval_text", "previous_search")
+            if (payload.get(name) or {}).get("search_words")
+        }
+        if not payload.get("locale") and not texts:
             return payload
         version = (await self._version()).get("conversation_contract_version")
         if type(version) is int and version >= TURN_LOCALE_VERSION:
             return payload
         old = {k: v for k, v in payload.items() if k != "locale"}
-        if text.get("search_words"):
-            old["retrieval_text"] = {
-                k: v for k, v in text.items() if k != "search_words"
-            }
+        for name, text in texts.items():
+            old[name] = {k: v for k, v in text.items() if k != "search_words"}
         return old
 
     async def catalog_snapshot(self) -> tuple[str, str] | None:
