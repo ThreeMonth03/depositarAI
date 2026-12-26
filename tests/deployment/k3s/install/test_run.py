@@ -2862,3 +2862,36 @@ def test_model_image_has_the_release_pull_window(machine, file, monkeypatch):
 
     monkeypatch.setattr(machine, "network", pulling)
     assert "Waiting for the Pod that tests the model" in installed(file)
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+@pytest.mark.parametrize(
+    ("extra", "key"),
+    [
+        ("'refresh': {enabled: true}\n", "refresh"),
+        ("---\nrefresh: {enabled: true}\n", "refresh"),
+        ("---\n", "document"),
+    ],
+)
+def test_site_requires_one_definition(machine, file, flags, extra, key):
+    before = file.read_text()
+    file.write_text(before + extra)
+    code, _, err = invoke(file, *flags)
+    assert code == 1
+    assert file.name in err and key in err
+    line = len(before.splitlines()) + len(extra.splitlines())
+    assert f"line {line}" in err
+    assert not machine.programs and not machine.changes
+
+
+def test_site_keeps_aliases_and_merge_overrides(machine, file):
+    original = file.read_text().replace(
+        "publicEntry: {enabled: false}",
+        "publicEntry: &off {enabled: false}",
+    )
+    file.write_text(
+        original.replace(OFF, "refresh: {<<: *off, enabled: true}")
+    )
+    code, out, err = invoke(file, "--check")
+    assert (code, err) == (0, "")
+    assert "updated every night" in out and "every hour" in out

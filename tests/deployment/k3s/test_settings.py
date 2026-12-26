@@ -1180,3 +1180,22 @@ def test_installed_values_move_before_new_overrides(tmp_path):
     assert json.loads(installed.read_text()) == previous
     assert stored_slot(previous) == "seed"
     assert stored_slot(result) == "0123456789abcdef"
+
+
+@pytest.mark.parametrize("flag", ["-f", "--values", "--values="])
+def test_release_checks_each_file_before_helm(tmp_path, monkeypatch, flag):
+    given = tmp_path / "site.yaml"
+    given.write_text('models: {answer: {api: openai, "api": ollama}}\n')
+    options = (
+        [flag, str(given)] if flag != "--values=" else [flag + str(given)]
+    )
+    monkeypatch.setattr(settings, "_run", lambda *a, **kw: pytest.fail("Helm"))
+    with pytest.raises(ValueError, match=r"site.yaml.*line 1.*api"):
+        settings.main("--check-site", "site", *options)
+
+
+def test_aliases_do_not_hide_duplicates_or_recurse(tmp_path):
+    given = tmp_path / "site.yaml"
+    given.write_text("page: &p\n  title: *p\n  title: other\n")
+    with pytest.raises(ValueError, match=r"site.yaml.*line 3.*title"):
+        settings.merged_values("site", ["-f", given])

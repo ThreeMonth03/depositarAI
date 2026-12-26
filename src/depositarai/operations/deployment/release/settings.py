@@ -20,7 +20,7 @@ import re
 import shutil
 import sys
 from base64 import b64decode, b64encode
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from difflib import unified_diff
 from hashlib import sha256
 from pathlib import Path
@@ -33,6 +33,7 @@ from depositarai.operations.deployment import (
     page,
     proxy_tls_config,
     session_redis_config,
+    site_yaml,
     tls,
 )
 from depositarai.operations.deployment.public_entry.profile import (
@@ -107,6 +108,30 @@ def secret_key(namespace: str, name: str, key: str):
     return b64decode(value)
 
 
+def _values_files(options: Sequence[str | Path]) -> Iterator[str]:
+    words = iter(map(str, options))
+    for word in words:
+        if word in ("-f", "--values"):
+            files = next(words, "")
+        elif word.startswith(("--values=", "-f=")):
+            files = word.partition("=")[2]
+        elif word.startswith("-f"):
+            files = word[2:]
+        else:
+            continue
+        yield from files.split(",")
+
+
+def _check_files(options: Sequence[str | Path]):
+    """Check each local values file separately, before Helm combines them."""
+    for file in _values_files(options):
+        if file and file != "-" and "://" not in file:
+            try:
+                site_yaml.checked_yaml(Path(file))
+            except site_yaml.SiteYamlError as error:
+                raise ReleaseError(str(error)) from None
+
+
 def merged_values(
     namespace: str,
     options: Sequence[str | Path],
@@ -116,6 +141,7 @@ def merged_values(
 
     :param files: the values and schema of a chart, to use them
     """
+    _check_files(options)
     with TemporaryDirectory() as folder:
         template = Path(folder, "templates/values.yaml")
         template.parent.mkdir()

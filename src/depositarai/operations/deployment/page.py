@@ -21,6 +21,7 @@ from depositarai.site import (
 )
 
 from .proxy_tls_config import html_value
+from .site_yaml import SiteYamlError, checked_yaml
 
 
 def _site_folder(
@@ -33,7 +34,9 @@ def _site_folder(
         if flag not in ("-f", "--values"):
             continue
         try:
-            values = yaml.safe_load(Path(file).read_bytes())
+            values = yaml.safe_load(checked_yaml(Path(file)))
+        except SiteYamlError as error:
+            raise SiteError(str(error)) from None
         except (OSError, yaml.YAMLError):
             raise SiteError(
                 f"{section}.{key}: expected readable YAML"

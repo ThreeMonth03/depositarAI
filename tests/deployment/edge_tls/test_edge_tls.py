@@ -491,3 +491,32 @@ class NativeBudgetTests(unittest.TestCase):
             self.assertGreater(
                 service["ulimits"]["nofile"][limit], budget.worker_connections
             )
+
+
+def test_front_machine_refuses_duplicate_settings(
+    tmp_path, monkeypatch, capsys
+):
+    file = tmp_path / "site.yaml"
+    file.write_text("page: {}\npage: {}\n")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "edge-tls",
+            "render-front-machine",
+            "--site",
+            str(file),
+            "--public-origin",
+            "https://example.org",
+            "--origin-name",
+            "origin.test",
+            "--origin-address",
+            "192.0.2.10",
+            "--origin-port",
+            "18443",
+            "--allow-client-cidr",
+            "192.0.2.1/32",
+        ],
+    )
+    assert edge_tls_cli.main() == 1
+    assert "site.yaml: line 2: page" in capsys.readouterr().err

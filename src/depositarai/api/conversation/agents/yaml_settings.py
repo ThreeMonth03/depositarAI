@@ -1,12 +1,12 @@
 """Read an operator's settings without losing repeated keys."""
 
-from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from depositarai.api.conversation.wire.agent_settings import SettingsError
+from depositarai.yaml_keys import repeated_key
 
 
 class Loader(yaml.SafeLoader):
@@ -62,25 +62,23 @@ class Loader(yaml.SafeLoader):
         return "key"
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False):
-        names = Counter(str(key.value) for key, _ in node.value)
-        for key, _ in reversed(node.value):
-            if names[str(key.value)] > 1:
-                place, row = self._place(key)
-                name = key.value
-                if self.flow and name not in (
-                    "message",
-                    "literal",
-                    "summary",
-                    "id",
-                    "entry",
-                    "class",
-                    "next",
-                ):
-                    name = self._field(row, key)
-                raise SettingsError(
-                    f"{place}{name} stands twice. "
-                    "Put everything below the first one"
-                )
+        if isinstance(node, yaml.MappingNode) and (key := repeated_key(node)):
+            place, row = self._place(key)
+            name = key.value
+            if self.flow and name not in (
+                "message",
+                "literal",
+                "summary",
+                "id",
+                "entry",
+                "class",
+                "next",
+            ):
+                name = self._field(row, key)
+            raise SettingsError(
+                f"{place}{name} stands twice. "
+                "Put everything below the first one"
+            )
         return super().construct_mapping(node, deep)
 
 

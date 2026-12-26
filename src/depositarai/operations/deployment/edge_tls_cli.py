@@ -9,6 +9,7 @@ from depositarai.operations.deployment import (
     edge_tls_ssh,
     front_proxy_config,
     page,
+    site_yaml,
 )
 from depositarai.operations.deployment import proxy_tls_config as tls
 from depositarai.serialization import canonical_json
@@ -64,6 +65,9 @@ def main():
         if options.action == "inventory-front-machine":
             return _front_inventory(options.front_machine_dir)
         return _operate(options)
+    except site_yaml.SiteYamlError as error:
+        print(error, file=sys.stderr)
+        return 1
     except (
         tls.ConnectionBudgetError,
         front_proxy_config.ClientAllowlistError,
@@ -96,7 +100,7 @@ def _operate(options: argparse.Namespace):
     if options.site:
         import yaml
 
-        values = yaml.safe_load(options.site.read_text())
+        values = yaml.safe_load(site_yaml.checked_yaml(options.site))
     sys.stdout.buffer.write(
         front_proxy_config.render_front_proxy(
             options.public_origin,
