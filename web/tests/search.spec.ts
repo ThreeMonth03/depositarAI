@@ -673,6 +673,9 @@ test("waived time and a dismissible place exclusion explain the search", async (
     name: "清除未套用提示：排除台北市",
   });
   await expect(remove).toBeVisible();
+  await expect(page.locator(".turn-announcement")).toContainText(
+    "未套用：排除台北市。",
+  );
   await expect(latest(page).getByText("未套用：排除台北市")).toBeVisible();
   await expect(page.locator(".calendar-note").last()).toContainText(
     "結果可能包含這些地區",

@@ -74,6 +74,26 @@ for (const [locale, expected] of [
   });
 }
 
+test("the announcement includes each refused place exclusion once", async ({
+  page,
+}) => {
+  await fixture(page, (route) => {
+    const result = results();
+    const exclusion = {
+      code: "place_exclusion_unapplied" as const,
+      params: { labels: [{ kind: "excluded" as const, value: "Taipei" }] },
+    };
+    result.notices = [exclusion, exclusion];
+    return sendReply(route, result);
+  });
+  await page.goto("/?lang=en");
+  await ask(page, "Exclude Taipei");
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "Found 2 strong matches. Not applied: exclude Taipei.",
+  );
+  await expect(page.locator(".place-exclusion-notice")).toHaveCount(1);
+});
+
 test("the count, omitted filter and map coverage share one announcement", async ({
   page,
 }) => {
