@@ -255,10 +255,12 @@ def test_only_safe_credential_details_reach_the_heartbeat(
     }
     assert site.refresh(result) == 0
     assert "private" not in site.status_file.read_text()
-    assert site.check() == code
+    assert site.check() == "ok"
+    assert refresh_status.check_certificate() == code
     assert site.check(night=1, minutes=191) == "refresh_overdue"
     assert site.refresh({**result, "status": "failed"}, night=1) == 1
     assert site.check(night=1) == "refresh_failed"
+    assert refresh_status.check_certificate() == code
 
 
 @pytest.mark.parametrize("value", [5, "soon", "2027-01-01T00:00:00+00:00"])

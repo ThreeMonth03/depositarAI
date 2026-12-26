@@ -2,9 +2,9 @@
 
 本頁供設定監控的維運人員使用。收到告警時的處理方式，詳見[告警](alarms.zh-TW.md)。
 
-Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Healthchecks 已有[兩項從外部進行的檢查](open-to-visitors.md#set-up-the-checks-from-outside)。完成下列設定之前，告警只會顯示在 Grafana 中。
+Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Healthchecks 已有[三項從外部進行的檢查](open-to-visitors.md#set-up-the-checks-from-outside)。完成下列設定之前，告警只會顯示在 Grafana 中。
 
-每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目，告警使用 15 個，從外部進行的檢查使用 2 個。
+每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目，告警使用 15 個，從外部進行的檢查使用 3 個。
 
 <a id="set-it-up"></a>
 
@@ -12,7 +12,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 請先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並將 `OBS_SITE_VALUES` 設為監控設定檔的路徑。
 
-1. 在 Healthchecks 開啟包含上述兩項檢查的專案，再開啟 **Settings**，並在 **API Access** 建立 **API key** 和 **ping key**。API key 可以變更所有檢查項目，只有下一步需要使用。ping key 只能用來回報狀態。
+1. 在 Healthchecks 開啟包含上述三項檢查的專案，再開啟 **Settings**，並在 **API Access** 建立 **API key** 和 **ping key**。API key 可以變更所有檢查項目，只有下一步需要使用。ping key 只能用來回報狀態。
 2. 建立檢查項目。先單獨輸入下列一行，貼上 API key，再按 Enter。貼上的內容不會顯示：
 
     ```bash

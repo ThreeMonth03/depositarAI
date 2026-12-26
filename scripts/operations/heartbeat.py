@@ -85,8 +85,7 @@ def check_website():
     return "ok"
 
 
-def check_refresh():
-    """Read the result that the last scheduled refresh left on this host."""
+def _refresh_status():
     source = Path(__file__).resolve().parents[2] / "src"
     # A timer starts this file from any folder, without an install.
     sys.path.insert(0, str(source))  # noqa: TID251
@@ -94,10 +93,23 @@ def check_refresh():
         status as refresh_status,
     )
 
-    return refresh_status.check()
+    return refresh_status
 
 
-CHECKS = {"refresh": check_refresh, "website": check_website}
+def check_refresh():
+    """Read the result that the last scheduled refresh left on this host."""
+    return _refresh_status().check()
+
+
+def check_certificate():
+    return _refresh_status().check_certificate()
+
+
+CHECKS = {
+    "refresh": check_refresh,
+    "refresh-certificate": check_certificate,
+    "website": check_website,
+}
 FAILURES = (
     AttributeError,
     HTTPException,

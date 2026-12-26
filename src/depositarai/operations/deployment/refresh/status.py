@@ -187,9 +187,18 @@ def check():
             return "refresh_overdue"
         if now - success > SUCCESS_LIMIT:
             return "refresh_stale"
-        if "kubeconfig" not in status:
-            return "ok"
-        code = _credential(status)["code"]
     except _INVALID:
         return "refresh_unavailable"
+    return "ok"
+
+
+def check_certificate():
+    """Report the last client check independently of the night's outcome."""
+    try:
+        status = _read()
+        if "kubeconfig" not in status:
+            return UNAVAILABLE
+        code = _credential(status)["code"]
+    except _INVALID:
+        return UNAVAILABLE
     return "ok" if code == TOKEN else code

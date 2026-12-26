@@ -15,7 +15,7 @@
 
 ## 從外部進行的檢查
 
-前置機器每五分鐘開啟一次網站，主機每五分鐘檢查一次最近的每晚更新結果。兩者都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
+前置機器每五分鐘開啟一次網站。主機每五分鐘分別檢查最近一次每晚更新的結果和用戶端憑證。這三項檢查都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
 
 ### depositar-office-vm
 
@@ -98,11 +98,20 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 手動執行每晚更新無法解除這個告警，必須等到下一次排定的執行成功。
 
+### depositar-refresh-certificate
+
+主機會另外檢查最近一次排程記錄的用戶端憑證。即使每晚更新成功，你也要在當天處理。下次排程檢查通過後，告警就會解除。
+
+| 代碼 | 處理方式 |
+| --- | --- |
+| `refresh_certificate_expiring` | 每晚更新的憑證剩下 30 天以內的效期。請[確認到期日並更新憑證](k3s-update.md#4-see-that-it-worked)（英文）。 |
+| `refresh_certificate_unavailable` | 無法讀取憑證。請[檢查每晚更新帳號的 kubeconfig](k3s-update.md#4-see-that-it-worked)（英文）和最近一次排程的結果。 |
+
 <a id="read-both-checks"></a>
 
-### 查看兩項檢查的結果
+### 查看三項檢查的結果
 
-發行、修復或重新啟動之後，請查看這兩項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，但將第一行改為 `check=refresh`。等到工作完成之後出現新的一行，它的結尾應為：
+發行、修復或重新啟動之後，請查看這三項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，但將第一行改為 `check=refresh`，再用 `check=refresh-certificate` 執行一次。等到工作完成之後出現新的一行，它的結尾應為：
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}

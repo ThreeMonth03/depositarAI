@@ -244,7 +244,9 @@ def test_an_expiring_copy_reaches_healthchecks(run, monkeypatch, tmp_path):
     refresh_status.record(
         {"status": "unchanged", "kubeconfig": {"code": code, "days_left": 30}}
     )
-    result = run("refresh")
+    assert run("refresh").code == "ok"
+    pings.clear()
+    result = run("refresh-certificate")
     assert (result.status, result.code, result.delivery) == (
         1,
         code,

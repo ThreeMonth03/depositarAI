@@ -21,7 +21,8 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
 ## Checks from outside
 
 Every five minutes, the machine in front opens the website, and the host looks at how the last
-nightly refresh ended. Both report to Healthchecks, and Grafana sends it a sign of life.
+nightly refresh ended and checks the refresh certificate separately. Grafana also reports to
+Healthchecks.
 
 ### depositar-office-vm
 
@@ -123,11 +124,23 @@ also says what to do.
 
 A run by hand doesn't end this alarm. Only the next good night does.
 
-### Read both checks
+### depositar-refresh-certificate
+
+The host checks the certificate in the last scheduled result separately. Check it today, even
+if the refresh worked. The alarm clears after the next scheduled check.
+
+| Code | What to do |
+| --- | --- |
+| `refresh_certificate_expiring` | The refresh certificate has at most 30 days left. [Check the date and renew it](k3s-update.md#4-see-that-it-worked). |
+| `refresh_certificate_unavailable` | The check couldn't read the certificate. [Check the refresh account's kubeconfig](k3s-update.md#4-see-that-it-worked) and the last scheduled result. |
+
+<a id="read-both-checks"></a>
+
+### Read the three checks
 
 Do this after a release, a repair or a restart. On the machine in front, use the commands of
 [depositar-office-vm](#depositar-office-vm). On the host, use the same ones, but begin with
-`check=refresh`. Wait for a line that is newer than your work. It should end like this:
+`check=refresh` and repeat with `check=refresh-certificate`. Wait for a line that is newer than your work. It should end like this:
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
