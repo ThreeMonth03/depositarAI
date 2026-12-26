@@ -211,7 +211,13 @@ def test_each_form_and_final_place(site, capsys, caplog):
     assert lines[-1] == "Page: 1"
     assert current_trace.get() is None
     assert "雨量" not in caplog.text
-    assert "雨量" not in str(site.traces[0].turn_data())
+    trace = site.traces[0]
+    assert trace.explanation.dataset_id == site.ids[0]
+    assert trace.explanation.terms == ["雨量", "rain"]
+    stages = trace.turn_data()
+    assert "雨量" not in str(stages)
+    trace.explanation = None
+    assert trace.turn_data() == stages
 
 
 def test_version(site, capsys):

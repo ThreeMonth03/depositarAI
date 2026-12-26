@@ -255,10 +255,12 @@ class Reranker:
         clock = time.monotonic()
         try:
             texts = ranking_queries(run.request, found.rows)
-            if (trace := current_trace.get()) is not None and trace.target:
+            trace = current_trace.get()
+            explanation = trace.explanation if trace else None
+            if explanation is not None:
                 for row, text in zip(found.rows, texts, strict=True):
-                    if row["dataset_id"] == trace.target:
-                        trace.ranking_text = text
+                    if row["dataset_id"] == explanation.dataset_id:
+                        explanation.ranking_text = text
                         break
             order, scores = await self.rank_passages(
                 texts,

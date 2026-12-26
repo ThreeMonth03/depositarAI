@@ -60,9 +60,12 @@ def render_cards(
         )
     rows = rows[:limit]
     trace = current_trace.get()
-    if trace is not None and trace.target is not None:
-        trace.pool_limit = limit
-        trace.retained = any(row["dataset_id"] == trace.target for row in rows)
+    explanation = trace.explanation if trace else None
+    if explanation is not None:
+        explanation.pool_limit = limit
+        explanation.retained = any(
+            row["dataset_id"] == explanation.dataset_id for row in rows
+        )
     result["candidate_count"] = len(rows)
     states = result.get("_condition_states")
     counts = result["condition_counts"]

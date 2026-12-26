@@ -430,11 +430,13 @@ def inspect_target(
 ):
     """Check the same sealed metadata even for a prefiltered dataset."""
     trace = current_trace.get()
-    if trace is not None and (key := trace.target) is not None:
-        trace.terms = queries
-        trace.filters = conditions
-        trace.withdrawn = key in withdrawn
-        trace.parts = condition_parts(
+    explanation = trace.explanation if trace else None
+    if explanation is not None:
+        key = explanation.dataset_id
+        explanation.terms = queries
+        explanation.filters = conditions
+        explanation.withdrawn = key in withdrawn
+        explanation.parts = condition_parts(
             key, bundle.condition_metadata[key], conditions, area_ids
         )
 

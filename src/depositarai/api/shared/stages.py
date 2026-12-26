@@ -5,6 +5,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
+from dataclasses import dataclass, field
 from enum import StrEnum
 from threading import Lock
 from typing import Any, Literal, Protocol, get_args
@@ -177,25 +178,30 @@ class RankedHit(Protocol):
     def score(self) -> float: ...
 
 
+@dataclass
+class DatasetSearchExplanation:
+    """Local evidence for explain-search, excluded from saved records."""
+
+    dataset_id: str
+    terms: Sequence[str] = ()
+    filters: Mapping[str, Any] = field(default_factory=dict)
+    parts: Mapping[str, str] = field(default_factory=dict)
+    withdrawn: bool = False
+    version_excluded: bool = False
+    exact: bool = False
+    vector_used: bool = False
+    pool_limit: int | None = None
+    retained: bool = False
+    ranking_text: str | None = None
+
+
 class StageTrace:
     """Collect request-local evidence across the event loop and CPU workers."""
 
     def __init__(self, *, metrics: bool = False):
         self.lock = Lock()
         self.metrics = metrics
-        # Only the local operator sets a target. None of these fields are
-        # part of turn_data(), even for a consented recording.
-        self.target: str | None = None
-        self.terms: Sequence[str] = ()
-        self.filters: Mapping[str, Any] = {}
-        self.parts: Mapping[str, str] = {}
-        self.withdrawn = False
-        self.version_excluded = False
-        self.exact = False
-        self.vector_used = False
-        self.pool_limit: int | None = None
-        self.retained = False
-        self.ranking_text: str | None = None
+        self.explanation: DatasetSearchExplanation | None = None
         self.planning = {}
         self.model_calls = {}
         self.rerank_calls = []

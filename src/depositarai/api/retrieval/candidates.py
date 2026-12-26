@@ -28,8 +28,9 @@ def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
     if not withdrawn:
         return found
     trace = current_trace.get()
-    if trace is not None and trace.target in withdrawn:
-        trace.withdrawn = True
+    explanation = trace.explanation if trace else None
+    if explanation and explanation.dataset_id in withdrawn:
+        explanation.withdrawn = True
     return ValidatedSearch(
         tuple(row for row in found.rows if row["dataset_id"] not in withdrawn),
         found.query_sha256,
@@ -72,9 +73,11 @@ async def retrieve(
     if excludes is None:
         return found
     kept = tuple(row for row in found.rows if not excludes(row["title"]))
-    if (trace := current_trace.get()) is not None and trace.target:
-        trace.version_excluded = any(
-            row["dataset_id"] == trace.target and row not in kept
+    trace = current_trace.get()
+    explanation = trace.explanation if trace else None
+    if explanation is not None:
+        explanation.version_excluded = any(
+            row["dataset_id"] == explanation.dataset_id and row not in kept
             for row in found.rows
         )
     return ValidatedSearch(kept, found.query_sha256)
@@ -104,8 +107,10 @@ def confirm_eligible(
         raise EligibilityError("ranking unavailable after withdrawal change")
     withdrawn = withdrawals(run.settings).ids
     if not withdrawn.isdisjoint(row["dataset_id"] for row in found.rows):
-        if (trace := current_trace.get()) is not None:
-            trace.withdrawn = trace.target in withdrawn
+        trace = current_trace.get()
+        explanation = trace.explanation if trace else None
+        if explanation is not None:
+            explanation.withdrawn = explanation.dataset_id in withdrawn
         raise EligibilityError("withdrawals changed during ranking")
 
 

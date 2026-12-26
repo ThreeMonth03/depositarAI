@@ -15,7 +15,11 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import Card, QueryContext
 from depositarai.api.shared import catalog
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.stages import StageTrace, capture_stages
+from depositarai.api.shared.stages import (
+    DatasetSearchExplanation,
+    StageTrace,
+    capture_stages,
+)
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
 from depositarai.catalog.presentation import public_key
@@ -51,15 +55,17 @@ def _place(
 
 
 def _recall(
-    trace: StageTrace, target: str
+    trace: StageTrace, explanation: DatasetSearchExplanation
 ) -> Iterator[dict[str, str | int | None]]:
-    for form, text in enumerate(trace.terms):
+    for form, text in enumerate(explanation.terms):
         ranks: dict[str, str | int | None] = {}
         for branch, forms in trace.recall.items():
-            if branch == "vector" and not trace.vector_used:
+            if branch == "vector" and not explanation.vector_used:
                 ranks[branch] = "unused"
             elif form in forms:
-                ranks[branch] = _place(forms[form]["candidates"], target)[0]
+                ranks[branch] = _place(
+                    forms[form]["candidates"], explanation.dataset_id
+                )[0]
             else:
                 ranks[branch] = "unknown"
         yield {"text": text, **ranks}
@@ -94,25 +100,30 @@ def _page(reply: TurnResponse, target: str) -> tuple[int | None, list[str]]:
     return None, []
 
 
-def _cut(trace: StageTrace, target: str) -> str:
+def _cut(trace: StageTrace, explanation: DatasetSearchExplanation) -> str:
+    target = explanation.dataset_id
     if _place(trace.rrf, target)[0] is None:
-        recalled = trace.exact or any(
+        recalled = explanation.exact or any(
             isinstance(row[branch], int)
-            for row in _recall(trace, target)
+            for row in _recall(trace, explanation)
             for branch in ("bm25", "vector")
         )
         return "Candidate limit" if recalled else "No hit"
-    return "Page limit" if trace.retained else "Ranking limit"
+    return "Page limit" if explanation.retained else "Ranking limit"
 
 
-def _losses(trace: StageTrace, reply: TurnResponse, target: str) -> list[str]:
+def _losses(
+    trace: StageTrace,
+    reply: TurnResponse,
+    explanation: DatasetSearchExplanation,
+) -> list[str]:
     reasons: list[str] = []
-    if trace.withdrawn:
+    if explanation.withdrawn:
         reasons.append("Withdrawn")
-    for field, state in trace.parts.items():
+    for field, state in explanation.parts.items():
         if state == "outside":
             reasons.append(f"Excluded by {field}")
-    if trace.version_excluded:
+    if explanation.version_excluded:
         reasons.append("Excluded version")
     if reply.search is None:
         reasons.append(f"Search {reply.status} ({reply.reason})")
@@ -120,31 +131,38 @@ def _losses(trace: StageTrace, reply: TurnResponse, target: str) -> list[str]:
         reasons.append(
             "Outside the newest results"
             if reply.state.browse
-            else _cut(trace, target)
+            else _cut(trace, explanation)
         )
     return reasons
 
 
-def _report(trace: StageTrace, reply: TurnResponse, target: str):
+def _report(
+    trace: StageTrace,
+    reply: TurnResponse,
+    explanation: DatasetSearchExplanation,
+):
+    target = explanation.dataset_id
     rank, reasons = _page(reply, target)
     if rank is None:
-        reasons = _losses(trace, reply, target)
+        reasons = _losses(trace, reply, explanation)
     print(" / ".join(reasons) or "Shown")
-    print(f"Catalog: {target}, withdrawn={trace.withdrawn}")
-    print("Conditions:", json.dumps(trace.filters, ensure_ascii=False))
-    print("Checks:", json.dumps(trace.parts))
-    for form in _recall(trace, target):
+    print(f"Catalog: {target}, withdrawn={explanation.withdrawn}")
+    print("Conditions:", json.dumps(explanation.filters, ensure_ascii=False))
+    print("Checks:", json.dumps(explanation.parts))
+    for form in _recall(trace, explanation):
         print(json.dumps(form, ensure_ascii=False))
     fused, _ = _place(trace.rrf, target)
-    print(f"Candidate: {fused}, exact={trace.exact}")
+    print(f"Candidate: {fused}, exact={explanation.exact}")
     place, score = _place(trace.rerank, target)
     status = reply.search.rerank_status if reply.search else "not_run"
     if status != "applied":
         place = None
     print(f"Rerank: {status}, rank={place}, score={score}")
-    if trace.ranking_text:
-        print("Text:", json.dumps(trace.ranking_text, ensure_ascii=False))
-    print(f"Limit: {trace.pool_limit}, kept={trace.retained}")
+    if explanation.ranking_text:
+        print(
+            "Text:", json.dumps(explanation.ranking_text, ensure_ascii=False)
+        )
+    print(f"Limit: {explanation.pool_limit}, kept={explanation.retained}")
     print(f"Page: {rank}")
 
 
@@ -154,12 +172,13 @@ async def _run(settings: Settings, request: TurnRequest, target: str) -> None:
     await engine.search.facets.wait_for_preload()
     with capture_stages(True) as trace:
         assert trace is not None
-        trace.target = target
-        trace.withdrawn = target in cast(
+        explanation = DatasetSearchExplanation(target)
+        trace.explanation = explanation
+        explanation.withdrawn = target in cast(
             frozenset[str], catalog.withdrawals(settings).ids
         )
         reply = await engine.turn(request, "explain-search")
-        _report(trace, as_shown(reply), target)
+        _report(trace, as_shown(reply), explanation)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
