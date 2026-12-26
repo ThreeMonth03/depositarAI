@@ -87,14 +87,14 @@ test("an empty keyword fallback can be retried with or without filters", async (
       const empty = { ...search, applied_conditions };
       const sections = resultSections(empty);
       expect(sections.emptyMessage).toBe(
-        "We searched only for your words and found no matches.",
+        "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
       );
       expect(sections.checkFailed).toBe(true);
       expect(missingDatasetLink(empty, email)).toBeUndefined();
     }
     await setLocale("zh-TW");
     expect(resultSections(search).emptyMessage).toBe(
-      "這次只比對了你輸入的詞，沒有找到符合的資料集。",
+      "這次只能比對你輸入的字詞，沒有找到資料。請稍後再試一次。",
     );
   } finally {
     await setLocale(previous);

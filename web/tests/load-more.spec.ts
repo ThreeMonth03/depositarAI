@@ -380,7 +380,7 @@ for (const [warning, text] of [
   ],
   [
     "vector_recall_unavailable",
-    "We searched only for your words and found no matches.",
+    "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
   ],
 ] as const)
   test(`retry the same search with its filters after ${warning}`, async ({

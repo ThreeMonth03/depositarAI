@@ -453,7 +453,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   fileBrowseVerificationUnavailable:
     "The catalog check couldn’t finish. Try again in a moment.",
   noResults: "No results found. Try a different search.",
-  noKeywordResults: "We searched only for your words and found no matches.",
+  noKeywordResults:
+    "Only the search for words worked this time, and it found nothing. Please try again in a moment.",
   identityChanged: "Your browser’s access was renewed. Start a new search.",
   resetUnconfirmed:
     "We couldn’t confirm the new search. Try again. You can still see this conversation for now.",
