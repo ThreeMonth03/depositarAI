@@ -88,6 +88,124 @@ from tests.support.web_support import (
 from tests.trace.fixtures import NOTICE_VERSION
 
 
+def full_search_reply():
+    card = _card(dataset_fixtures.result(1, 1.0), 1)
+    identifier = "11111111-1111-4111-8111-111111111111"
+    context = {
+        "resource_id": identifier,
+        "name": "water.csv",
+        "format": "CSV",
+        "url": card["url"] + "/resource/" + identifier,
+        "columns": ["station", "date"],
+        "excerpt": "",
+        "csv_layout": {
+            "encoding": "utf-8",
+            "separator": ",",
+            "header_line": 1,
+            "column_count": 2,
+            "positions": [1, 2],
+            "certain": True,
+        },
+        "matching_columns": [0],
+        "one_row": "One row per station.",
+    }
+    card["resource_context"] = [context]
+    card.update(
+        condition_status="match",
+        condition_parts={"formats": "match", "time": "match"},
+        file_access="available",
+        time_relation="covers",
+        coverage_counties=["10002"],
+        coverage_source="files",
+        notes=[{"condition": "file_access", "value": "available"}],
+        language=["eng"],
+        inferred_language="eng",
+        citation={"author": "Example", "version": "2", "doi": "10.1234/test"},
+        matched_resources=[
+            {
+                "name": context["name"],
+                "url": context["url"],
+                "format": "CSV",
+            }
+        ],
+        presentation={
+            "file_descriptions": [
+                {"name": "water.csv", "text": "Water levels"},
+                {"name": "depth.csv", "text": "Depth readings"},
+            ],
+            "filename_years": [2020],
+            "missing_links": ["missing.csv"],
+            "duplicate_key": "a" * 64,
+            "process_step": "Measured daily",
+        },
+    )
+    group = {
+        "formats": {"include": ["CSV"]},
+        "time": {"start": "2022", "end": "2022"},
+    }
+    return TurnResponse.model_validate(
+        {
+            "status": "ok",
+            "message": "Example",
+            "state": {"topic": "氣候", **group},
+            "revision": "b" * 40,
+            "plan": SEARCH_PLAN,
+            "comparison_visible_count": 1,
+            "retrieval_text": {"query": "氣候"},
+            "ranking_query": "climate",
+            "log_without_question": True,
+            "notices": ["Example notice"],
+            "followup_notice": "Example follow-up",
+            "search": {
+                **plain_search().model_dump(),
+                "cards": [card],
+                "parsed_conditions": group,
+                "applied_conditions": group,
+                "filter_scope": "index_prefilter",
+                "facets": {"language": [{"value": "eng", "count": 1}]},
+                "filter_suggestions": [
+                    {"group": "formats_include", "count": 6}
+                ],
+                "candidate_count": 1,
+            },
+        }
+    )
+
+
+def previous_turn():
+    reply = full_search_reply()
+    current = PublicSearch.model_validate(reply.model_dump()["search"])
+    search = current.model_dump(mode="json")
+    card = search["cards"][0]
+    # A new optional field requires a value in this fixture.
+    assert set(search) == PublicSearch.model_fields.keys() - {"data_version"}
+    assert set(card) == type(current.cards[0]).model_fields.keys()
+    assert (
+        set(card["resource_context"][0])
+        == type(current.cards[0].resource_context[0]).model_fields.keys()
+    )
+    assert set(card["presentation"]) == (
+        type(current.cards[0].presentation).model_fields.keys() - {"summary"}
+    )
+    data = _turn_response_data(
+        reply, reply.model_dump(), {TURN_CONTRACT_HEADER: "35"}
+    )
+    public = browser_turn(
+        {
+            "version": 1,
+            "result": data,
+            "context_used": {
+                "reference_date": "2026-01-01",
+                "timezone": "Asia/Taipei",
+            },
+        },
+        SETTINGS.key_file,
+    )
+    # The website may ignore new fields that the older API reader rejects.
+    assert data["search"]["cards"] == public["result"]["search"]["cards"]
+    return public
+
+
 class SessionSchemaTests(unittest.TestCase):
     def test_wire_field_changes_require_a_contract_version(self):
         models = (TurnRequest, ConditionEditRequest, TurnResponse)
@@ -157,53 +275,22 @@ class SessionSchemaTests(unittest.TestCase):
                 )
 
     def test_csv_fields_follow_the_turn_contract(self):
-        card = _card(dataset_fixtures.result(1, 1.0), 1)
-        identifier = "11111111-1111-4111-8111-111111111111"
-        context = {
-            "resource_id": identifier,
-            "name": "water.csv",
-            "format": "CSV",
-            "url": card["url"] + "/resource/" + identifier,
-            "columns": ["station", "date"],
-            "excerpt": "",
-            "csv_layout": {
-                "encoding": "utf-8",
-                "separator": ",",
-                "header_line": 1,
-                "column_count": 2,
-                "positions": [1, 2],
-                "certain": True,
-            },
-            "one_row": "One row per station.",
-        }
-        card["resource_context"] = [context]
-        card.update(condition_status="not_checked", condition_parts={})
-        reply = TurnResponse.model_validate(
-            {
-                "status": "ok",
-                "message": "Example",
-                "state": {"topic": "氣候"},
-                "revision": "b" * 40,
-                "plan": SEARCH_PLAN,
-                "search": {
-                    **plain_search().model_dump(),
-                    "cards": [card],
-                    "candidate_count": 1,
-                },
-            }
+        reply = full_search_reply()
+        context = reply.model_dump()["search"]["cards"][0]["resource_context"][
+            0
+        ]
+        data = _turn_response_data(
+            reply,
+            reply.model_dump(),
+            {TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION)},
         )
-        for version in ("35", str(CONVERSATION_CONTRACT_VERSION)):
-            data = _turn_response_data(
-                reply, reply.model_dump(), {TURN_CONTRACT_HEADER: version}
-            )
-            public = PublicSearch.model_validate(data["search"]).model_dump()
-            file = public["cards"][0]["resource_context"][0]
-            if version == "35":
-                self.assertNotIn("csv_layout", file)
-                self.assertNotIn("one_row", file)
-                self.assertEqual(file["columns"], context["columns"])
-            else:
-                self.assertEqual(file, context)
+        public = PublicSearch.model_validate(data["search"]).model_dump()
+        self.assertEqual(public["cards"][0]["resource_context"][0], context)
+        search = previous_turn()["result"]["search"]
+        old = search["cards"][0]["resource_context"][0]
+        self.assertNotIn("csv_layout", old)
+        self.assertNotIn("one_row", old)
+        self.assertEqual(old["columns"], context["columns"])
 
     def test_the_size_limit_counts_bytes(self):
         session = Session(1, message="水" * 512)

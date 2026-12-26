@@ -64,9 +64,10 @@ CHANGES = (
     "Retrieval replies use api_version 1. The version endpoint reports "
     "free_text_search_answers separately from dataset_overview.",
     "Cards can carry file access, the relation to the requested period, "
-    "matching CSV column indices, processing steps and citation details. "
+    "matching CSV column indices and the processing steps.",
+    "Cards can carry citation details. "
     "A short result list can suggest up to two filters to remove. "
-    "Cards can show two file descriptions with their names.",
+    "Cards can show two file descriptions with their names. "
     "CSV previews can carry the layout and original column positions. "
     "A CSV can quote the publisher’s statement about what one row represents.",
 )

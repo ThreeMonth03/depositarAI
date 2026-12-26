@@ -113,18 +113,29 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
     return Response(data, status=status, headers=headers)
 
 
+def _downgrade_search(search: dict[str, Any]):
+    # Remove after 2027-03-31: contract 35 validates cards strictly.
+    search.pop("filter_suggestions", None)
+    for card in search.get("cards", ()):
+        card.pop("citation", None)
+        presentation = card.get("presentation") or {}
+        if files := presentation.pop("file_descriptions", None):
+            presentation.setdefault(
+                "summary",
+                {
+                    "source": "resource_description",
+                    "text": files[0]["text"],
+                },
+            )
+        for resource in card["resource_context"]:
+            resource.pop("csv_layout", None)
+            resource.pop("one_row", None)
+
+
 def _fit_turn_facets(data: dict[str, Any], headers: Mapping[str, str]):
     search = data.get("search") or {}
-    version = headers.get(TURN_CONTRACT_HEADER)
-    if version != str(CONVERSATION_CONTRACT_VERSION):
-        # Older websites validate the resource fields strictly. Keep the
-        # columns and their matches even when the layout is unavailable.
-        for card in search.get("cards", ()):
-            for resource in card["resource_context"]:
-                resource.pop("csv_layout", None)
-                resource.pop("one_row", None)
-        if version != "35":
-            search.pop("filter_suggestions", None)
+    if headers.get(TURN_CONTRACT_HEADER) != str(CONVERSATION_CONTRACT_VERSION):
+        _downgrade_search(search)
     if not (facets := search.get("facets")):
         return
     renderer = JSONRenderer()
