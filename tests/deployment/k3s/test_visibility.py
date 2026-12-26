@@ -755,7 +755,9 @@ def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
     }
     Path(active["bundle_path"]).mkdir()
     listed = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
-    monkeypatch.setattr(watchdog, "routed_inputs", lambda *_: (active, "list"))
+    monkeypatch.setattr(
+        watchdog, "routed_inputs", lambda *_, **kw: (active, "list")
+    )
     monkeypatch.setattr(refresh.Cluster, "get", lambda *_: {"data": listed})
     older = refresh_export.offered(tmp_path / "root")
     older.parent.mkdir(parents=True)

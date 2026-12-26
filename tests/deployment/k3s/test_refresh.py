@@ -1578,6 +1578,25 @@ class RefreshTests(RefreshFixture):
             self.run_cli()
         self.assertEqual(set(), self.downloaded())
 
+    def test_manual_withdrawal_after_failed_final_write(self):
+        self.set_window()
+        self.run_cli()
+        journal = self.state()
+        journal["pending"] = journal["active"]
+        journal["active"] = journal.pop("previous")
+        (self.root / refresh.STATE).write_text(json.dumps(journal))
+        key = self.rows[0]["id"]
+        with self.assertRaises(refresh.SlotPendingError):
+            watchdog.run(self.cfg, watchdog.CHECK)
+        with (
+            patch.object(watchdog, "time", self.time),
+            patch.object(watchdog, "publish") as publish,
+        ):
+            result = watchdog.run(self.cfg, watchdog.WITHDRAW, key)
+        self.assertEqual("withdrawn", result["status"])
+        self.assertEqual("manual", publish.call_args.args[3][key]["evidence"])
+        self.assertEqual(journal, self.state())
+
     def test_visibility_requires_the_routed_catalog(self):
         self.cluster.deadline = self.tick + 60
 

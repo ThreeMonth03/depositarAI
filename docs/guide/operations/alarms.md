@@ -99,7 +99,7 @@ the catalog of the last good night.
 **Is it urgent?** Today, also if the searches work. The next refresh starts at 19:30 UTC, which is
 3:30 in Taiwan. Before that, [see whether a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh). With one, no refresh and no release starts,
-and you can't take a dataset out of the search.
+and the hourly check stops. You can still withdraw a dataset if the serving slot is verified.
 
 **First,** read the result and the log on the host:
 

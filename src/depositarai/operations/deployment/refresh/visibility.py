@@ -63,7 +63,11 @@ KUBECTL_CAUSES = (
 
 
 def routed_inputs(
-    cluster: refresh.Cluster, config: Mapping[str, Any], fd: int
+    cluster: refresh.Cluster,
+    config: Mapping[str, Any],
+    fd: int,
+    *,
+    withdrawing: bool = False,
 ):
     try:
         journal = strict_json(
@@ -75,9 +79,22 @@ def routed_inputs(
         active = {**config["seed"], "slot": "seed"}
         service = cluster.get("service", refresh.API)
     else:
-        require_clear_journal(journal)
+        if (
+            not withdrawing
+            or not journal.get("pending")
+            or not (journal.get("active") and journal.get("service_uid"))
+        ):
+            require_clear_journal(journal)
         active = journal["active"]
         service = cluster.service(journal["service_uid"])
+        # A failed final write leaves both slots. Only withdrawal may
+        # use the pending one, subject to the same checks as active.
+        candidate = journal.get("pending")
+        if (
+            candidate
+            and candidate["slot"] == service["spec"]["selector"][refresh.SLOT]
+        ):
+            active = candidate
     refresh.check(service["spec"]["selector"][refresh.SLOT] == active["slot"])
     refresh.check(cluster.endpoints(refresh.API) == [cluster.target(active)])
     spec = cluster.get("deployment", refresh.name(active["slot"]))["spec"]
@@ -232,7 +249,9 @@ def run(
             config, time.monotonic() + withdrawals.CHECK_SECONDS + 45
         )
         progress.stage = "verify_active"
-        active, name = routed_inputs(cluster, config, fd)
+        active, name = routed_inputs(
+            cluster, config, fd, withdrawing=command == WITHDRAW
+        )
         progress.stage = "change_list"
         configmap = cluster.get("configmap", name)
         previous = eligibility.parse(
