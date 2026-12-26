@@ -126,6 +126,20 @@ test("empty filtered searches distinguish unavailable catalog verification", asy
   }
 });
 
+test("the disclosure counts groups across hidden sections", () => {
+  const cards = sampleCards(5);
+  cards[1].condition_status = "unknown";
+  cards[2].presentation = cards[3].presentation = {
+    duplicate_key: "a".repeat(64),
+  };
+  const search = results({ cards, relevant_count: 2 }).search!;
+  const sections = resultSections(search);
+  expect(sections.primary).toEqual([0]);
+  expect(sections.pending).toEqual([1]);
+  expect(sections.weaker).toEqual([2, 4]);
+  expect(sections.moreCount).toBe(3);
+});
+
 test("views share one grouping and keep distinct newest turns", () => {
   const cards = sampleCards(3);
   let visits = 0;

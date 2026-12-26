@@ -99,8 +99,13 @@ for (const locale of ["zh-TW", "en"] as const) {
     await expect(page.locator(".turn-heading").last()).toBeFocused();
     await expect(announcement).toHaveText(
       locale === "en"
-        ? `Loaded more results. ${count}`
-        : `已載入更多結果。 ${count}`,
+        ? `Loaded more results. ${count} Show 10 more possible matches.`
+        : `已載入更多結果。 ${count} 查看其他 10 筆可能相關的結果。`,
+    );
+    await expect(page.locator(".more-results-toggle")).toHaveAccessibleName(
+      locale === "en"
+        ? "Show 10 more possible matches"
+        : "查看其他 10 筆可能相關的結果",
     );
   });
 

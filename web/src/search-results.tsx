@@ -305,8 +305,7 @@ function ResultList({
         ),
       );
     });
-  const { primary, weaker, pending, noLocation } = sections;
-  const moreCount = pending.length + noLocation.length + weaker.length;
+  const { primary, weaker, pending, noLocation, moreCount } = sections;
   return (
     <>
       {renderSection(primary, "h3")}

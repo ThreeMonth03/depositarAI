@@ -98,6 +98,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     weaker: representatives(weaker),
     pending: representatives(pending),
     noLocation: representatives(noLocation),
+    moreCount: duplicates.size - shown.length,
     duplicates,
     label,
     countLabel: `${shown.length} ${label}`,

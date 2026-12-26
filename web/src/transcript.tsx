@@ -120,10 +120,16 @@ function announcementFor(
 
 function announce({ latest, results }: TranscriptProps["turns"], m: Messages) {
   if (latest?.role !== "assistant") return "";
-  const text = announcementFor(latest, m, results.get(latest.id));
+  const view = results.get(latest.id);
+  const text = announcementFor(latest, m, view);
   // The new list can have the same number of strong matches.
-  if (latest.expandedResults)
-    return `${m.sentenceEnd(m.moreResultsLoaded)} ${text}`;
+  if (latest.expandedResults) {
+    const more = view?.sections.moreCount;
+    const disclosure = more ? m.sentenceEnd(m.showPossibleMatches(more)) : "";
+    return [m.sentenceEnd(m.moreResultsLoaded), text, disclosure]
+      .filter(Boolean)
+      .join(" ");
+  }
   if (!latest.result) return text;
   return `${text} ${conditionChanges(latest.result)}`.trim();
 }
