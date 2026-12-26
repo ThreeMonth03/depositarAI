@@ -489,7 +489,7 @@ def township_coverage(shape: Mapping[str, Any]):
     The catalog's tolerance for assigning a point to a town does not apply
     to the boundary of the user's search.
     """
-    work = _Work(uncapped=True)
+    work = Work(uncapped=True)
     touching = _intersecting_townships(shape, 0, work)
     if not touching:
         return frozenset(), frozenset()
