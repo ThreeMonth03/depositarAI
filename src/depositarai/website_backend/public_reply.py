@@ -43,6 +43,7 @@ _HEADERS = {
     "vary",
     "www-authenticate",
     "x-depositar-quota-refund",
+    "x-depositar-turn-charged",
     "x-search-turn-status",
     "x-search-summary",
 }

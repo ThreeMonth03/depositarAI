@@ -3237,6 +3237,14 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.store.cache_key(session_a), self.store.cache_key(session_b)
         )
 
+    async def test_charged_busy_reaches_the_browser(self):
+        token = self.store.create()
+        self.upstream.error = UpstreamError(429, 7, charged=True)
+        response = await self.turn(token)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["x-depositar-turn-charged"], "1")
+        self.assertNotIn("x-depositar-quota-refund", response.headers)
+
     async def test_api_busy_reaches_the_browser_with_its_hint(self):
         token = self.store.create()
         self.upstream.error = UpstreamError(429, 7)
@@ -3247,6 +3255,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.json()["error"]["code"], "busy")
         self.assertEqual(response.headers["retry-after"], "7")
+        self.assertNotIn("x-depositar-turn-charged", response.headers)
         self.assertNotIn("x-depositar-quota-refund", response.headers)
         session = self.store.get(token)
         self.assertEqual(

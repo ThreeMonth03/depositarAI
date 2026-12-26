@@ -3,8 +3,41 @@ import { expect, test } from "@playwright/test";
 
 import type { Access } from "../src/api/endpoints";
 import { ApiError } from "../src/api/errors";
-import { retryWhileBusy } from "../src/api/turn";
+import { retryWhileBusy, sendTurn } from "../src/api/turn";
 import { activeAlert, anonymousAccess, privateAccess } from "./access-fixture";
+
+test("a charged busy turn needs a fresh decision", async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = async (_, options) => {
+    calls.push(options!.method!);
+    return Response.json(
+      { error: { code: "busy" } },
+      {
+        status: 429,
+        headers: { "X-Depositar-Turn-Charged": "1", "Retry-After": "1" },
+      },
+    );
+  };
+  try {
+    const request = sendTurn(
+      {
+        query: "water",
+        top_k: 10,
+        version: 0,
+        timezone: "UTC",
+        attempt: "a".repeat(32),
+      },
+      "session",
+      () => true,
+      () => {},
+    );
+    await expect(request).rejects.toMatchObject({ code: "busy" });
+    expect(calls).toEqual(["POST"]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("a busy search respects the full retry hint", async () => {
   const controller = new AbortController();
@@ -43,11 +76,7 @@ test("a reset during the wait prevents the next POST", async () => {
   expect(posts).toBe(1);
 });
 
-// A busy reply means the service did not admit the search. The page waits
-// for the advertised time and sends the same request again by itself; a
-// public entrance returns the quota of a busy reply, so this holds in every
-// access mode. The CI website runs in private mode; tests choose the mode the
-// page sees.
+// Only an uncharged busy reply permits an automatic retry in every mode.
 function useAccess(page: Page, access: Access) {
   return page.route("**/api/access", (route) =>
     route.fulfill({ json: access }),

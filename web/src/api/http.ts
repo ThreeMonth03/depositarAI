@@ -78,6 +78,7 @@ export async function fetchApi(
       hasErrorCode,
       Number.isFinite(until) ? until : undefined,
       /^[a-f0-9]{32}$/.test(requestId) ? requestId : undefined,
+      response.headers.get("X-Depositar-Turn-Charged") === "1",
     );
   }
   return response;

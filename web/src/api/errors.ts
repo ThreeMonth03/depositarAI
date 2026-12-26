@@ -44,6 +44,7 @@ export class ApiError extends Error {
     public hasErrorCode = true,
     public maintenanceUntil?: number,
     public requestId?: string,
+    public charged = false,
   ) {
     super(code);
   }

@@ -133,6 +133,10 @@ class PrincipalTests(unittest.TestCase):
                 _refund_busy_turn(Mock(), response)
             self.assertEqual(prove.called, not charged)
             self.assertEqual(
+                response.headers.get("x-depositar-turn-charged"),
+                "1" if charged else None,
+            )
+            self.assertEqual(
                 response.headers.get("x-depositar-quota-refund"),
                 None if charged else PROOF,
             )

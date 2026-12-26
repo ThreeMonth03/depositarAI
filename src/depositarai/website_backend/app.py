@@ -17,6 +17,7 @@ from depositarai import site
 from depositarai.api.conversation.wire.public_replies import OverviewLanguage
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.shared.admission import (
+    CHARGED_HEADER,
     SEARCH_CAPACITY,
     SEARCH_WAITING,
     Busy,
@@ -526,7 +527,10 @@ def _session_view(
 
 def _refund_busy_turn(request: Request, response: WebsiteResponse):
     """Only a busy turn that started no model work earns a refund."""
-    if response.charged or response.data.get("error") != {"code": "busy"}:
+    if response.data.get("error") != {"code": "busy"}:
+        return
+    if response.charged:
+        response[CHARGED_HEADER] = "1"
         return
     proof = _refund_proof(request)
     if proof is not None:

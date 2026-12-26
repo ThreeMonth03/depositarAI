@@ -134,7 +134,8 @@ function busyRetryAfter(error: unknown): number | null {
   if (
     !(error instanceof ApiError) ||
     error.status !== 429 ||
-    error.code !== "busy"
+    error.code !== "busy" ||
+    error.charged
   )
     return null;
   return Math.min(
