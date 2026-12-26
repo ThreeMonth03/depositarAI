@@ -18,6 +18,10 @@ _CATALOG_DATE_ROLE = re.compile(
     re.IGNORECASE,
 )
 FULL_STOP = r"\.(?=\s|$)"
+# A sign must occupy a token edge. Dots, slashes and hyphens can join
+# the parts of a name, identifier or date.
+TOKEN_START = r"(?<![^\s,;、。!?()])"
+TOKEN_END = rf"(?=$|[\s,;、。!?()]|{FULL_STOP})"
 DATE_CLAUSE = re.compile(rf"[,;、。!?！？；，]|{FULL_STOP}")
 _PARENTHETICAL = re.compile(r"\([^()]*\)|（[^（）]*）")
 

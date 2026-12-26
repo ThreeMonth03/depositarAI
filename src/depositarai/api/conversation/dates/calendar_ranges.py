@@ -8,6 +8,7 @@ from depositarai.conditions.predicates import date_bounds
 from .calendar_cache import _memoize_for_turn
 from .calendar_masking import (
     DATE_CLAUSE,
+    TOKEN_START,
     mask_parenthetical_breaks,
     without_quoted_titles,
     without_titles,
@@ -140,10 +141,26 @@ OPEN_BOUND_SUFFIX = (
 )
 _BOUND_BEFORE_DATE = re.compile(rf"(?:{OPEN_TIME_PREFIX.pattern})$", re.I)
 _BOUND_AFTER_DATE = re.compile(OPEN_BOUND_SUFFIX, re.I)
+_LABEL_START = re.compile(TOKEN_START)
 
 
 def upper_bound(word: re.Match[str]):
     return bool(word["upper"] or word["earlier"])
+
+
+def bound_label(before: str):
+    """Read a single bound word followed by a colon at a token edge."""
+    if not before.endswith(":"):
+        return None
+    # The ordinary bound reader already distinguishes the two ends.
+    word = _BOUND_BEFORE_DATE.search(before[:-1] + " ")
+    if (
+        word
+        and word[0].strip().isalpha()
+        and _LABEL_START.match(before, word.start())
+    ):
+        return word
+    return None
 
 
 def open_bound_parts(before: str, after: str):

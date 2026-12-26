@@ -232,7 +232,12 @@ class ConditionMessageTests(ConversationHTTPCase):
         ]
 
     def test_a_year_asked_for_alone_is_never_left_out(self):
-        for query in ("改成2018年", "只要2018年", "change it to 2018"):
+        for query in (
+            "改成2018年",
+            "請改成2018年",
+            "只要2018年",
+            "change it to 2018",
+        ):
             with self.subTest(query):
                 self.backend.calls.clear()
                 self.backend.plan = EXCLUDES_YEAR

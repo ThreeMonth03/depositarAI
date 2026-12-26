@@ -59,6 +59,42 @@ IBIS = {
 SIX = {"start": "2006", "end": "2006"}
 
 
+@pytest.mark.parametrize(
+    ("query", "topic", "signs"),
+    [
+        ("水鳥 -海鷗", "水鳥", ["-海鷗"]),
+        ("birds -gulls", "birds gulls", ["-gulls"]),
+        ("migrat*", "migrat*", ["migrat*"]),
+        ("birds OR gulls", "birds gulls", ["OR"]),
+        ("birds -PDF", "birds", []),
+        ("birds format:csv OR format:pdf", "birds", []),
+        ("birds format:csv OR format:pdf -gulls", "birds", ["-gulls"]),
+        (
+            "birds OR gulls -ducks migrat*",
+            "birds",
+            ["OR", "-ducks", "migrat*"],
+        ),
+        ("birds or gulls", "birds gulls", []),
+        ("PM2.5 -", "PM2.5", []),
+        ("T-26 tide gauge", "T-26 tide gauge", []),
+        ("2015-2018", "birds", []),
+        ('"birds OR gulls -ducks migrat*"', "birds", []),
+        ("「水鳥 -海鷗」", "水鳥", []),
+    ],
+)
+def test_dropped_topic_signs_share_one_notice(query, topic, signs):
+    state = SearchState()
+    mentions = read_mentions(query)
+    roles = {
+        key: item.cue or "include" for key, item in numbered(mentions).items()
+    }
+    applied = apply_roles(state, mentions, roles, topic, "new_search")
+    notices = turn_notices(query, state, mentions, applied)
+    assert len(notices) == bool(signs)
+    for sign in signs:
+        assert sign in notices[0]
+
+
 def run(query, roles, topic=None, kind="refine", state=None):
     mentions = read_mentions(query, CLOCK)
     assert len(roles) == len(mentions), [m.text for m in mentions]
@@ -280,8 +316,7 @@ def test_first_search_commits_expressible_roles(query, roles, expected, topic):
         ("改成 CSV", ["only"], {"formats": "CSV-PDF"}),
         ("CSV 或 JSON", ["only"] * 2, {"formats": "CSV|JSON-PDF"}),
         ("同時有 CSV 和 JSON", ["only"] * 2, {"formats": "CSV&JSON-PDF"}),
-        # The PDF files must go, although the search asked for them.
-        ("不用 KML 了", ["exclude"], {"formats": "-PDF-KML"}),
+        ("不用 KML 了", ["remove"], {"formats": "-PDF"}),
         ("排除 KML", ["exclude"], {"formats": "-PDF-KML"}),
         ("without KML", ["exclude"], {"formats": "-PDF-KML"}),
         ("不要 KML", ["exclude"], {"formats": "-PDF-KML"}),

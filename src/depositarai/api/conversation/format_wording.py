@@ -9,6 +9,7 @@ from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import FORMATS
 
 from .dates.calendar import calendar_text
+from .dates.calendar_masking import TOKEN_START
 from .dates.civil_dates import stated_civil_periods
 from .dates.time import literal_spec, relative_literals
 from .wire.file_edits import (
@@ -129,6 +130,7 @@ _FORMAT_TOKEN = (
 _FORMAT_WORD = re.compile(
     rf"(?<![a-z0-9.])(?:{_FORMAT_TOKEN})(?![a-z0-9])", re.I
 )
+FORMAT_LABEL = re.compile(rf"{TOKEN_START}(?:filetype|format|格式):$", re.I)
 # Dotted canonical names still count against the candidate budget.
 _FORMAT_CANDIDATE = re.compile(
     rf"{_FORMAT_WORD.pattern}|(?<=\.){_BARE_FORMAT_WORDS}(?![a-z0-9])",
@@ -434,7 +436,7 @@ _OTHER_FORMAT = re.compile(
     rf"(?:要|用|[為为]|(?:再)?(?:[換换改]|切)(?:[成用為为])|is|[:=])\s*"
     rf"(?P<after>{_OTHER_FORMAT_NAME})(?![a-z0-9])|"
     rf"(?<![.a-z0-9])(?P<before>{_OTHER_FORMAT_NAME})\s*(?:格式|圖檔|圖档|"
-    r"[檔档]案?|format\b|files?\b))",
+    r"[檔档]案?|format\b(?!\s*:)|files?\b))",
     re.I,
 )
 _NAMED_OTHER_FORMAT = re.compile(

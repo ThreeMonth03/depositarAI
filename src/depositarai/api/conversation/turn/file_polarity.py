@@ -43,7 +43,8 @@ _RESTRICTION_ZH = r"限制|限定|[篩筛][選选]|[條条]件|要求|[規规]�
 _WITHDRAW = (
     r"\b(?:(?:do not|don[’']t)\s+exclude|stop\s+excluding|drop|discard|"
     rf"{_WITHDRAW_VERBS}|"
-    r"forget(?:\s+about)?|no longer need|no need to exclude|instead\s+of|"
+    r"forget(?:\s+about)?|no longer(?: need|(?= only\b))|"
+    r"no need to exclude|instead\s+of|"
     rf"in\s+place\s+of)\b|(?:取代|代替|替[代換换])(?![成為为])"
     rf"|(?:{_WITHDRAW_CHINESE})"
     r"(?:\s*(?:排除|只(?:收|要|限)|[僅仅]限))?|"
@@ -212,6 +213,13 @@ def file_polarity(before: str, after: str):
     if cue is None:
         return None
     if cue.lastgroup == "negative":
+        # 不用 alone refuses a file. With a restriction or a change of
+        # state (了), the visitor is ending a requirement instead.
+        if cue[0].startswith("不用") and (
+            _RESTRICTION.search(cue[0])
+            or re.match(r"\s*了(?:$|[。.!?])", after)
+        ):
+            return "remove"
         return "exclude"
     if (
         cue.lastgroup == "ambiguous" or cue["chinese_clear"]

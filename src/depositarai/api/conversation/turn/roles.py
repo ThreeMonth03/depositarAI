@@ -70,12 +70,26 @@ UNREAD_CUES = {
 }
 
 
+def _written_choices(mention: Mention, state: SearchState):
+    if not mention.signed:
+        return _CUE_ROLES.get(mention.cue, set(ROLES[mention.field]))
+    if mention.cue in _CUE_ROLES:
+        return {mention.cue}
+    if mention.cue in UNREAD_CUES:
+        return set()
+    # A format label asks for the value. With a selection in force, the
+    # label alone cannot say whether the new format joins or replaces it.
+    if getattr(state.formats, "include", ()):
+        return {"also", "only"}
+    return {"include"}
+
+
 def allowed_roles(mention: Mention, state: SearchState) -> tuple[str, ...]:
     """Return the roles that neither the wording nor the search rules out.
 
     The planner is offered these roles, and any other answer is refused.
     """
-    allowed = _CUE_ROLES.get(mention.cue, set(ROLES[mention.field]))
+    allowed = _written_choices(mention, state)
     ruled_out = set() if holds(state, mention) else {"remove"}
     if mention.cue not in {"unclear_bound", "from", "until", "start", "end"}:
         ruled_out |= {"from", "until"}
