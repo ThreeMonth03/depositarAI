@@ -386,6 +386,17 @@ test("three columns scroll on a phone and a fourth choice is blocked", async ({
   const table = page.getByRole("table", { name: "Compare datasets" });
   await expect(table.getByRole("columnheader")).toHaveCount(4);
   await page.evaluate(() => document.fonts.ready);
+  const heading = table.getByRole("columnheader", {
+    name: "Dataset information",
+  });
+  expect(
+    await heading.evaluate((cell) => {
+      const text = document.createRange();
+      text.setStart(cell.firstChild!, "Dataset ".length);
+      text.setEndAfter(cell.firstChild!);
+      return text.getClientRects().length;
+    }),
+  ).toBe(1);
   for (const field of ["Language", "Publisher"]) {
     const label = table.getByRole("rowheader", { name: field });
     await expect(label).toBeVisible();

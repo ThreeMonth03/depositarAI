@@ -1305,7 +1305,7 @@ h1[tabindex="-1"]:focus,
 }
 
 .comparison-scroll {
-  --field-width: clamp(6.5rem, 22vw, 10rem);
+  --field-width: clamp(8rem, 22vw, 10rem);
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
