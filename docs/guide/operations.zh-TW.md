@@ -204,6 +204,13 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都說明如何查出前一個版本的 commit，再重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
 
+**退回舊版前**
+
+- 請[手動移除](operations/withdraw-a-dataset.md)每個必須繼續隱藏的資料集。來源一旦重新公開，舊版就會立即讓訪客搜尋到資料集，可能仍顯示舊內容。
+- 請備份每晚更新資料夾中的 `files.json`。舊版會忘記已讀過哪些檔案。
+- 請使用舊版的設定。舊版不接受 `reread_per_night`。
+- 請另外[確認每晚更新的憑證到期日](operations/k3s-update.md#4-see-that-it-worked)（英文）。舊版沒有到期提醒。
+
 ## 立即移除某個資料集
 
 用兩個指令就能[將資料集移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。

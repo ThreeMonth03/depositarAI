@@ -202,6 +202,17 @@ before the end of
 2026](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#going-back-to-a-commit-from-before-the-end-of-2026)
 needs other steps, so read these first.
 
+<a id="before-you-go-back"></a>
+
+**Before you go back**
+
+- [Withdraw by hand](withdraw-a-dataset.md) each ID that must stay hidden. The older check
+  restores a dataset as soon as the source says it is public, even with old text.
+- Save `files.json` from the refresh folder. The older reader forgets which files it read.
+- Use the earlier settings. The older reader rejects `reread_per_night`.
+- [Check the refresh certificate](k3s-update.md#4-see-that-it-worked) separately. The older
+  version gives no expiry warning.
+
 **Is it the program, a setting or the catalog?**
 
 - Bad since the release: it is the program, and you are right here.
