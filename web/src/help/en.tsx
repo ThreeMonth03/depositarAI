@@ -1,16 +1,21 @@
 import { inUnit } from "../duration";
-import { getMessages, usesTaiwan } from "../locale";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
 import type { HelpFacts, HelpPage } from "./facts";
 import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
 
-export const helpPage: HelpPage = ({ site, clock, allowance }) => [
+export const helpPage: HelpPage = ({
+  site,
+  clock,
+  allowance,
+  example,
+  usesTaiwan,
+}) => [
   {
     label: "Find data",
     sections: [
-      usage(),
-      conditions(clock),
+      usage(example),
+      conditions(usesTaiwan, clock),
       noResults(site),
       contents,
       summary,
@@ -22,10 +27,7 @@ export const helpPage: HelpPage = ({ site, clock, allowance }) => [
 ];
 
 // Only a browser knows the address that the link needs.
-const usage = (
-  example = getMessages().searchExamples[1]?.query ??
-    getMessages().searchExamples[0]?.query,
-) => ({
+const usage = (example?: string) => ({
   id: "usage",
   heading: "Find data",
   content: (
@@ -58,7 +60,7 @@ const usage = (
   ),
 });
 
-const conditions = (clock?: string) => ({
+const conditions = (usesTaiwan: boolean, clock?: string) => ({
   id: "conditions",
   heading: "Write conditions",
   content: (
@@ -67,7 +69,7 @@ const conditions = (clock?: string) => ({
         head={["Condition", "Examples"]}
         rows={[
           ["Period", "2010 to 2015, since 2020, last year"],
-          ...(usesTaiwan()
+          ...(usesTaiwan
             ? [["Place", "Yilan County, near Hualien, northern Taiwan"]]
             : []),
           ["Format", "CSV only, CSV or JSON, no PDF"],
@@ -79,7 +81,7 @@ const conditions = (clock?: string) => ({
         uploaded. “Last year” is counted from{" "}
         {clock ? <Value name="clock">{clock}</Value> : "today"}.
       </p>
-      {usesTaiwan() && (
+      {usesTaiwan && (
         <p>
           If you name a county or city, its datasets come first, but others stay
           in the list. To see only local data, write “only Yilan County”. “Near”
@@ -99,7 +101,7 @@ const conditions = (clock?: string) => ({
         draw an area on the map. If the catalog has no data for a filter, its
         button is missing. The site can’t leave out a place, and it can’t
         measure a distance from one
-        {usesTaiwan() && ", as in “within 5 km of Hualien”"}.
+        {usesTaiwan && ", as in “within 5 km of Hualien”"}.
       </p>
     </>
   ),

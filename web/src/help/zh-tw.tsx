@@ -1,16 +1,21 @@
 import { inUnit } from "../duration";
-import { getMessages, usesTaiwan } from "../locale";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
 import type { HelpFacts, HelpPage } from "./facts";
 import { catalogAddress, choiceTexts, skillAddress, wholeUnits } from "./facts";
 
-export const helpPage: HelpPage = ({ site, clock, allowance }) => [
+export const helpPage: HelpPage = ({
+  site,
+  clock,
+  allowance,
+  example,
+  usesTaiwan,
+}) => [
   {
     label: "搜尋資料",
     sections: [
-      usage(),
-      conditions(clock),
+      usage(example),
+      conditions(usesTaiwan, clock),
       noResults(site),
       contents,
       summary,
@@ -22,10 +27,7 @@ export const helpPage: HelpPage = ({ site, clock, allowance }) => [
 ];
 
 // Only a browser knows the address that the link needs.
-const usage = (
-  example = getMessages().searchExamples[1]?.query ??
-    getMessages().searchExamples[0]?.query,
-) => ({
+const usage = (example?: string) => ({
   id: "usage",
   heading: "搜尋資料",
   content: (
@@ -51,7 +53,7 @@ const usage = (
   ),
 });
 
-const conditions = (clock?: string) => ({
+const conditions = (usesTaiwan: boolean, clock?: string) => ({
   id: "conditions",
   heading: "條件的寫法",
   content: (
@@ -60,7 +62,7 @@ const conditions = (clock?: string) => ({
         head={["條件", "寫法舉例"]}
         rows={[
           ["時間", "2010 到 2015 年、民國 111 年、去年"],
-          ...(usesTaiwan() ? [["地區", "宜蘭縣、花蓮縣附近、北部"]] : []),
+          ...(usesTaiwan ? [["地區", "宜蘭縣、花蓮縣附近、北部"]] : []),
           ["格式", "只要 CSV、CSV 或 JSON、不要 PDF"],
           ...choiceTexts.zh.examples,
         ]}
@@ -77,7 +79,7 @@ const conditions = (clock?: string) => ({
         )}
         為準計算，農曆日期請先換算成國曆。
       </p>
-      {usesTaiwan() && (
+      {usesTaiwan && (
         <p>
           只寫縣市名稱時，當地的資料集會排在前面，其他地方的資料集仍會列出。如果只需要當地的資料，請寫成「只看宜蘭縣」。鄉鎮市區請寫出全名，例如「淡水區附近」。
         </p>
@@ -88,7 +90,7 @@ const conditions = (clock?: string) => ({
       <p>
         條件列也可以依{choiceTexts.zh.names}
         篩選，或在地圖上框選地區。資料目錄沒有的項目，不會顯示對應的按鈕。目前無法排除某個地區，也無法指定與某地的距離
-        {usesTaiwan() && "，例如「淡水區五公里內」"}。
+        {usesTaiwan && "，例如「淡水區五公里內」"}。
       </p>
     </>
   ),

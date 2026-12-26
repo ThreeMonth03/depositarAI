@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import type { Access } from "./api/endpoints";
 import { featuresOf } from "./features";
 import { helpFor } from "./help/facts";
-import { useMessages } from "./locale";
+import { useMessages, usesTaiwan } from "./locale";
 import { siteHref } from "./site-chrome";
 import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
 
@@ -171,6 +171,8 @@ export function SearchHelp({
         m.helpPage({
           clock: clock && m.calendarDate(clock),
           allowance: allowance(access),
+          example: m.searchExamples[1]?.query ?? m.searchExamples[0]?.query,
+          usesTaiwan: usesTaiwan(),
         }),
       )}
     />

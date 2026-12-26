@@ -11,6 +11,9 @@ CI_TEST_SUITE=web-lint NODE_OPTIONS="${NODE_OPTIONS:-} $reporters" npm --prefix 
 bash scripts/ci/web/web-contract.sh --check
 npm --prefix web run test:typecheck
 scratch=$(mktemp -d)
+scratch=$(realpath "$scratch")
 trap 'rm -rf -- "$scratch"' EXIT
 # Vite's default loader writes to node_modules, which is read-only in local runs.
 npm --prefix web run build -- --configLoader native --outDir "$scratch/site"
+(cd web && node startup.test.js "$scratch/site" zh-TW zh-TW)
+(cd web && node startup.test.js "$scratch/site" en en)
