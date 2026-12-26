@@ -428,6 +428,15 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             [card.get("time_relation") for card in result["cards"]],
         )
 
+    def test_column_matches_keep_letters_and_marks(self):
+        columns = ["cafè", "cafe\u0301", "हिन्दी", "हिंदी", "Ελληνικά"]
+        self.assertEqual(column_terms("हिन्दी"), {"हिन्दी"})
+        self.assertEqual(column_terms("水溫PM2.5"), {"水溫", "pm2.5"})
+        for query, index in (("café", 1), ("हिन्दी", 2), ("ΕΛΛΗΝΙΚΆ", 4)):
+            resource = {"format": "CSV", "columns": columns}
+            _match_columns(resource, column_terms(query))
+            self.assertEqual(resource["matching_columns"], [index])
+
     def test_column_words_preserve_codes_and_original_headers(self):
         columns = ["waterTempC", "pH", "PM2.5", "PM10", "水溫"]
         resource = {"format": "CSV", "columns": columns.copy()}

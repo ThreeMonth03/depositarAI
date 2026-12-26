@@ -5,7 +5,7 @@ import unicodedata
 
 _WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 _HAN = re.compile(r"[\u3400-\u9fff]+")
-_HEADER = re.compile(r"[a-zA-Z0-9]+(?:\.\d+)*|[\u3400-\u9fff]+")
+_DECIMAL = re.compile(r"\.\d")
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 
@@ -46,10 +46,34 @@ def subject_terms(text: str):
     }
 
 
+def _header_words(text: str):
+    """Split at punctuation and between Han and other scripts."""
+    start = 0
+    for index, char in enumerate(text):
+        if unicodedata.category(char).startswith("M"):
+            if start == index:
+                start += 1
+            continue
+        if _continues_word(text, start, index):
+            continue
+        if start < index:
+            yield text[start:index]
+        start = index if char.isalnum() else index + 1
+    if start < len(text):
+        yield text[start:]
+
+
+def _continues_word(text: str, start: int, index: int):
+    han = bool(_HAN.match(text, start))
+    if text[index].isalnum():
+        return han == bool(_HAN.match(text, index))
+    return start < index and not han and bool(_DECIMAL.match(text, index))
+
+
 def column_terms(text: str):
     """Keep codes such as pH and PM2.5, and add words from camel case."""
     terms: set[str] = set()
-    for word in _HEADER.findall(unicodedata.normalize("NFKC", text)):
+    for word in _header_words(unicodedata.normalize("NFKC", text)):
         terms.add(word.casefold())
         if _HAN.fullmatch(word):
             terms.update(search_terms(word))
