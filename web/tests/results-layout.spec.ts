@@ -29,7 +29,12 @@ for (const width of [360, 1280]) {
           await page.keyboard.press("Enter");
         }
         await expect(page.locator(".turn-heading")).toHaveCount(turn);
-        await expect(page.locator(".turn-heading").last()).toBeFocused();
+        const heading = page.locator(".turn-heading").last();
+        await expect(heading).toBeFocused();
+        await expect(heading).toHaveCSS(
+          "outline-style",
+          method === "keyboard" ? "solid" : "none",
+        );
         await searchEnded(page);
         await expect(input).toBeInViewport({ ratio: 1 });
         await expect(send).toBeInViewport({ ratio: 1 });

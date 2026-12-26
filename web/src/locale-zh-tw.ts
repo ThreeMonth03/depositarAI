@@ -681,6 +681,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchPlaceholder: "想研究什麼？",
   composerRegion: "資料集搜尋",
   composerInput: "搜尋或追問",
+  skipSearch: "跳到搜尋框",
   composerSubmit: "送出搜尋",
   exploreNewTab: `探索 ${site}（另開新視窗）`,
   conversationRegion: "本次搜尋對話",

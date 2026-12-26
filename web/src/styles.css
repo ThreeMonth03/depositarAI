@@ -133,8 +133,6 @@ summary {
 
 .pointer-navigation-focus:focus,
 h1[tabindex="-1"]:focus,
-.turn-heading:focus,
-.overview-title:focus,
 .page-card h2:focus {
   outline: none;
 }
@@ -150,6 +148,22 @@ h1[tabindex="-1"]:focus,
 
 .app-shell[hidden] {
   display: none;
+}
+
+.skip-search {
+  position: fixed;
+  z-index: 4;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--gutter);
+  align-content: center;
+  min-height: var(--target);
+  padding-inline: var(--space-4);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.skip-search:not(:focus) {
+  clip-path: inset(50%);
 }
 
 .site-header,
@@ -624,6 +638,10 @@ h1[tabindex="-1"]:focus,
 }
 
 @media print {
+  .skip-search {
+    display: none;
+  }
+
   .app-shell:has(> .tabbed-page)
     :is(.header-actions, .page-tabs, .site-footer) {
     display: none;

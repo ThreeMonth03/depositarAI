@@ -743,6 +743,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   searchPlaceholder: "What are you looking for?",
   composerRegion: "Dataset search",
   composerInput: "Search or ask a follow-up",
+  skipSearch: "Skip to the search box",
   composerSubmit: "Search",
   exploreNewTab: `Explore ${site} (opens in a new tab)`,
   conversationRegion: "Search conversation",

@@ -329,12 +329,37 @@ async function expectFocusMark(element: Locator) {
   await expect(element).toBeInViewport();
 }
 
+test("the first Tab skips to the box even with results", async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 450 });
+  await page.goto("/");
+  await expect(query(page)).toBeEnabled();
+  const skip = page.getByRole("link", { name: "跳到搜尋框" });
+  await page.keyboard.press("Tab");
+  await expectFocusMark(skip);
+  await expect(skip).toHaveCSS("min-height", "44px");
+  await page.keyboard.press("Enter");
+  await expect(query(page)).toBeFocused();
+  await page.keyboard.insertText("颱風路徑");
+  await page.keyboard.press("Enter");
+  await expectFocusMark(page.locator(".turn-heading"));
+  await query(page).fill("只要 CSV");
+  await page.locator(".turn-heading").focus();
+  await tabTo(page, skip, true);
+  await expectFocusMark(skip);
+  await page.keyboard.press("Enter");
+  await expect(query(page)).toBeFocused();
+  await expect(query(page)).toBeInViewport({ ratio: 1 });
+  await expect(query(page)).toHaveValue("只要 CSV");
+});
+
 test("keyboard order, focus, disclosures and citations at 390px", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(query(page)).toBeEnabled();
+  await page.keyboard.press("Tab");
+  await expectFocusMark(page.getByRole("link", { name: "跳到搜尋框" }));
   await page.keyboard.press("Tab");
   await expectFocusMark(page.getByRole("link", { name: "depositar AI 首頁" }));
   await page.keyboard.press("Tab");
@@ -360,9 +385,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Enter");
 
   const turn = page.getByRole("heading", { name: /^搜尋結果/ });
-  await expect(turn).toBeFocused();
-  await expect(turn).toHaveCSS("outline-style", "none");
-  await expect(turn).toBeInViewport();
+  await expectFocusMark(turn);
   await expect(summary(page).getByRole("link")).toHaveCount(2);
   const citation = summary(page).getByRole("link").first();
   await expect(citation).toHaveAccessibleName(/^來源：第 1 筆「.+」$/);
@@ -374,8 +397,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
   const titleOfSummary = summary(page).locator(".overview-title");
-  await expect(titleOfSummary).toBeFocused();
-  await expect(titleOfSummary).toHaveCSS("outline-style", "none");
+  await expectFocusMark(titleOfSummary);
   await page.keyboard.press("Tab");
   await expectFocusMark(citation);
   const cited = page.locator((await citation.getAttribute("href"))!);
@@ -660,6 +682,7 @@ test("recording disclosure returns focus on Escape", async ({ page }) => {
   const disclosure = page.locator(".trace-choice");
   const trigger = disclosure.locator("summary");
   await expect(trigger).toBeVisible();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expectFocusMark(trigger);

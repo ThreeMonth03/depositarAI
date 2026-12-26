@@ -615,39 +615,46 @@ for (const order of ["before", "after"] as const)
     }
   });
 
-test("retry focuses the summary and leaves later focus alone", async ({
-  page,
-}) => {
-  const hold = Promise.withResolvers<void>();
-  let calls = 0;
-  await page.route("**/api/overview", async (route) => {
-    if (++calls === 1)
-      return route.fulfill({
-        status: 503,
-        json: { error: { code: "public_entry_maintenance" } },
-      });
-    await hold.promise;
-    return route.fulfill({ json: summaryReply });
+for (const method of ["keyboard", "mouse"]) {
+  test(`summary retry by ${method} respects focus`, async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 450 });
+    const hold = Promise.withResolvers<void>();
+    let calls = 0;
+    await page.route("**/api/overview", async (route) => {
+      if (++calls === 1)
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: "public_entry_maintenance" } },
+        });
+      await hold.promise;
+      return route.fulfill({ json: summaryReply });
+    });
+    await page.goto("/");
+    await ask(page, "颱風路徑");
+    const panel = overview(page);
+    const live = panel.locator('[aria-live="polite"]');
+    const retry = panel.getByRole("button", { name: "再試一次" });
+    await expect(retry).toBeEnabled();
+    const request = page.waitForRequest("**/api/overview");
+    if (method === "keyboard") await retry.press("Enter");
+    else await retry.click();
+    await request;
+    const heading = panel.getByRole("heading");
+    await expect(heading).toBeFocused();
+    await expect(heading).toHaveCSS(
+      "outline-style",
+      method === "keyboard" ? "solid" : "none",
+    );
+    await expect(live).toHaveText("正在重新產生 AI 摘要。");
+    await expect(retry).toHaveCount(0);
+    const box = page.getByRole("textbox", { name: "搜尋或追問" });
+    await box.focus();
+    hold.resolve();
+    await expect(panel.locator(".overview-cite")).toHaveCount(1);
+    await expect(box).toBeFocused();
+    expect(calls).toBe(2);
   });
-  await page.goto("/");
-  await ask(page, "颱風路徑");
-  const panel = overview(page);
-  const live = panel.locator('[aria-live="polite"]');
-  const retry = panel.getByRole("button", { name: "再試一次" });
-  await expect(retry).toBeEnabled();
-  const request = page.waitForRequest("**/api/overview");
-  await retry.press("Enter");
-  await request;
-  await expect(panel.getByRole("heading")).toBeFocused();
-  await expect(live).toHaveText("正在重新產生 AI 摘要。");
-  await expect(retry).toHaveCount(0);
-  const box = page.getByRole("textbox", { name: "搜尋或追問" });
-  await box.focus();
-  hold.resolve();
-  await expect(panel.locator(".overview-cite")).toHaveCount(1);
-  await expect(box).toBeFocused();
-  expect(calls).toBe(2);
-});
+}
 
 test("two clicks in one task start only one overview retry", async ({
   page,

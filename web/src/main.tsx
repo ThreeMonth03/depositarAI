@@ -137,6 +137,7 @@ function SearchComposer({
       >
         <TextareaAutosize
           ref={input}
+          id="search-input"
           name="input"
           enterKeyHint="search"
           value={value}
@@ -601,6 +602,17 @@ function SearchApp() {
     const siteNotice = accessInfo?.site_notice;
     return (
       <>
+        <a
+          className="skip-search"
+          href="#search-input"
+          hidden={composerDisabled && !drafting}
+          onClick={(event) => {
+            event.preventDefault();
+            composer.current?.focus();
+          }}
+        >
+          {m.skipSearch}
+        </a>
         <SiteHeader>
           {access.status === "ready" && (
             <TraceChoice
