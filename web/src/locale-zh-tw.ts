@@ -130,7 +130,7 @@ const zhTW = (site: string, siteTitle: string) => ({
     period: "涵蓋期間",
     invalidDate: "更新日期無法判讀",
     noCsv: "未列出 CSV 檔案",
-    shared: "其他資料集的 CSV 預覽也有的欄名",
+    shared: "與其他資料集相同的欄名",
     noShared: "預覽中沒有相同欄名",
     version: "版本",
     identifier: "資料集識別碼",
@@ -430,7 +430,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   searchCapacity: "目前開啟的搜尋太多，請稍後再試。",
   requestRefused: "網站無法接受這次搜尋，請修改後再試一次。",
   requestTooLarge: "你的問題太長，請縮短後再試一次。",
-  requestReference: (code: string) => ` 參考編號 ${code}`,
+  requestReference: (code: string) => `（參考編號 ${code}）`,
   searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
   rateLimit: (seconds?: number) =>
     "送出搜尋的頻率較高" +

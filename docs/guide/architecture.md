@@ -45,13 +45,11 @@ which years they cover. The answer to such a question is only text, without a li
 There are two exceptions:
 
 - **Many people ask at once.** The site answers one question at a time, and three can wait. If
-  the line is full or you wait 30 seconds, the site can still check your first question.
-  The subject model has two seconds to decide. If it allows the search, you get a plain
-  search without filters or a summary. Even a count question gets a list here.
-  If it refuses or finds distress, you get the usual refusal or help. Without a separate
-  subject model, the page tries again up to three times. It does the same for a follow-up
-  and keeps your results and filters. If the check started but took too long, the page
-  lets you choose whether to retry.
+  the line is full or you wait 30 seconds, the subject model checks your first question alone.
+  If the question is fine, you get a plain search for your own words, without filters or a
+  summary. A count question gets a list here, too. Otherwise you see the usual explanation or
+  help. For a follow-up, the page keeps your results and filters, and tries again up to three
+  times. A site without a separate subject model does the same.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
   text with telephone numbers for help, which no model has written.
 

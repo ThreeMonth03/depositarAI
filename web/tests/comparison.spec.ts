@@ -503,7 +503,7 @@ test("save just the chosen datasets and their shared CSV fields", async ({
   await page.getByRole("button", { name: labels.en.view }).first().click();
   const dialog = page.getByRole("dialog");
   const shared = dialog.getByRole("row").filter({
-    hasText: "Same field names in other CSV previews",
+    hasText: "Column names shared with other datasets",
   });
   await expect(shared.getByRole("cell")).toHaveText([
     "water-1.csv 站號",

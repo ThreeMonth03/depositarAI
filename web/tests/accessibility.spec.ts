@@ -367,10 +367,11 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   const citation = summary(page).getByRole("link").first();
   await expect(citation).toHaveAccessibleName(/^來源：第 1 筆「.+」$/);
   await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("button", { name: "複製目前搜尋" }));
-  await page.keyboard.press("Tab");
   const go = page.getByRole("link", { name: "前往 AI 摘要" });
   await expectFocusMark(go);
+  await page.keyboard.press("Tab");
+  await expectFocusMark(page.getByRole("button", { name: "複製目前搜尋" }));
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
   const titleOfSummary = summary(page).locator(".overview-title");
   await expect(titleOfSummary).toBeFocused();

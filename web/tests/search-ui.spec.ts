@@ -1097,6 +1097,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       // The keyboard follows the card from top to bottom.
       await heading.getByRole("link").focus();
       await page.keyboard.press("Tab");
+      const back = card.getByRole("link", { name: "回到 AI 摘要" });
+      await expect(back).toBeFocused();
+      await page.keyboard.press("Tab");
       await expect(card.locator(".cite")).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(button).toBeFocused();

@@ -147,10 +147,10 @@ test("withdrawals update the list without claiming growth", async ({
   );
   await list.getByRole("button", { name: labels.en.load }).press("Enter");
   await expect(page.locator(".turn-announcement")).toHaveText(
-    "Updated the results. Found 6 confirmed matches.",
+    "Results updated. Found 6 confirmed matches.",
   );
   await expect(page.locator(".transcript-action")).toHaveText(
-    "Updated the results",
+    "Results updated",
   );
   await expect(page.locator(".result-card")).toHaveCount(6);
 });

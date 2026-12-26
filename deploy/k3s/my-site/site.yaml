@@ -33,7 +33,11 @@ page:
   #   - {number: "112", name: {zh: 緊急電話, en: Emergency}}
 
 # Who runs the site, and where people write to about their data. Give both or none.
-# operator: {name: Example Library, email: search@example.org}
+# operator:
+#   name: Example Library
+#   email: search@example.org
+#   # A web address for reports of security problems. Left out: people write to the e-mail.
+#   security: https://example.org/security
 
 # A folder on a disk of this machine, for all data and passwords of the site.
 # The command install doesn't start without it.

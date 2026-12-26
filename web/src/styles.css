@@ -890,11 +890,21 @@ h1[tabindex="-1"]:focus,
   font-weight: 650;
 }
 
+/* The row is as high as its link from the start, so nothing moves later. */
 .turn-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  min-block-size: var(--space-6);
   gap: var(--space-3);
   font-size: var(--text-xs);
+}
+
+/* A link beside other controls needs an area of 24 px (WCAG 2.5.8). */
+.turn-header a,
+.card-marks a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--space-6);
 }
 
 .turn-heading {

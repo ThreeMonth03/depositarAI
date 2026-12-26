@@ -34,11 +34,9 @@ flowchart LR
    subject check started, the page offers a button right away. Otherwise it offers
    the button after the last retry.
 
-**What a burst can start.** Two places cover the check and the search together. Only one is available to the public entry, and a
-network can hold only one. Each place starts at most one subject call, no answer calls
-and at most one plain search. The subject model's own slots still limit actual execution.
-For N public attempts, at most N checks can start over time, each counted against the
-visitor, network and site quotas, even on timeout. A retry is another attempt.
+Two places cover the check and the search together, and one of them is open to the public
+entry. A place starts at most one subject check and one plain search. The subject model
+keeps its own limit.
 
 If you already have a topic or are browsing the catalog, the API skips step 3.
 Only the planner can tell a new topic from a follow-up. The same rule covers a
@@ -162,9 +160,8 @@ names the field.
 
 ### Open conversations
 
-The store can fill even when nobody is searching. By default it holds 1,000
-open conversations, up to two per visitor and twenty per capped network.
-`session_capacity` means there is no room. The hourly quotas count creations.
+An open conversation keeps its place until it expires, even if nobody searches in it.
+`session_capacity` means that no place is free. The hourly quotas count new conversations.
 
 ### What counts
 

@@ -202,7 +202,10 @@ test("opening a CSV offers local text imports only for a checked layout", async 
   await expect(files).toContainText("第 4 行");
   await expect(files.locator("pre").first()).toContainText("csv.reader");
   await expect(files.locator("pre").last()).toContainText("colClasses");
-  await files.getByText("CSV 欄位（節錄）").first().click();
+  await files
+    .getByText(/^欄位名稱：/)
+    .first()
+    .click();
   await expect(files.locator(".resource-columns").first()).toContainText("…");
 });
 
@@ -429,7 +432,9 @@ test("displays a plain snippet and marks a capped excerpt from the API", async (
   expect(fromAPI.resource_context[0].excerpt).toHaveLength(320);
   const card = page.locator(".result-card").first();
   await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
-  const toggle = card.getByRole("button", { name: /^展開完整摘錄：/ });
+  const toggle = card.getByRole("button", {
+    name: /^(展開完整摘錄|收合描述)：/,
+  });
   await toggle.press("Enter");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);

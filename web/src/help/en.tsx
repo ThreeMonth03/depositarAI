@@ -136,10 +136,6 @@ export const summary = {
   heading: "How far to trust the AI summary",
   content: (
     <>
-      <p>
-        If this site waits for you to ask, choose <b>Generate AI summary</b>{" "}
-        above the results.
-      </p>
       <p data-promise="summary-can-be-wrong">
         The AI summary can be incomplete or wrong. Before you cite a dataset,
         rely on its source page.
@@ -149,6 +145,10 @@ export const summary = {
         file names in the catalog. It doesn’t read the values in the files. The
         number after each sentence leads to the dataset below, so that you can
         check it.
+      </p>
+      <p>
+        Some sites write the summary only when you ask for it. If you want one,
+        select “Generate AI summary” above the results.
       </p>
     </>
   ),

@@ -58,7 +58,7 @@ estimates of use in GB, with no memory reservation or limit on either card.
 
 | Pod | System RAM requested (MiB) | Limit (MiB) | Card memory |
 |---|---:|---:|---|
-| answer-model | 4,096 | 16,384 | Card 0, about 14 GB on one card, a guess |
+| answer-model | 4,096 | 16,384 | Card 0, about 14 GB, estimated |
 | reranker | 4,096 | 20,480 | Card 1, 5.1 GB measured |
 | filtered-embedding | 1,024 | 8,192 | CPU |
 | opensearch-search | 3,072 | 8,192 | — |

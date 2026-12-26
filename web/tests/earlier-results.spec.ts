@@ -139,6 +139,7 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   });
   expect(Object.keys(body).sort()).toEqual([
     "edit",
+    "locale",
     "timezone",
     "top_k",
     "version",
