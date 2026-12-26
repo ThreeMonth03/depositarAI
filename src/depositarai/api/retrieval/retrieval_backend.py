@@ -227,6 +227,7 @@ def _example(group: str, row: Mapping[str, Any], metadata: Mapping[str, Any]):
     if not row["title"].strip():
         return None
     facts = {
+        "dataset_id": row["dataset_id"],
         "title": row["title"],
         "url": row["url"],
         "resource_formats": list(row["resource_formats"]),

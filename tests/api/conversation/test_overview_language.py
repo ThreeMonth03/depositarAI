@@ -1,17 +1,21 @@
 """The request and the interface select the language of the summary."""
 
+import asyncio
 import json
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.overview import ask as overview
-from depositarai.api.conversation.overview.reply import _worker_payload
+from depositarai.api.conversation.overview.reply import (
+    OverviewEngine,
+    _worker_payload,
+)
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.config import Settings
 from depositarai.website_backend.app import create_app
@@ -59,6 +63,7 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
                 self.assertEqual(
                     {
                         "status": "ok",
+                        "output_language": language,
                         "sentences": [
                             {"text": text, "sources": [source]}
                             for source, text in enumerate(expected, 1)
@@ -66,6 +71,33 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
                     },
                     reply,
                 )
+
+    def test_reply_uses_the_language_sent_to_the_worker(self):
+        request = OverviewRequest(
+            query="河川",
+            submitted_query="river water",
+            locale="zh-TW",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:1],
+        )
+        worker = AsyncMock()
+        worker.call.return_value = {
+            "status": "ok",
+            "sentences": [{"text": "River water.", "sources": [1]}],
+        }
+        settings = Settings(
+            "b" * 40, "b" * 64, Path("catalog"), Path("key"), True, 20
+        )
+        with patch(
+            "depositarai.api.conversation.overview.reply.require_eligible"
+        ):
+            result = asyncio.run(
+                OverviewEngine(settings, worker).overview(request, "test")
+            )
+        self.assertEqual(
+            "en", worker.call.await_args.args[1]["output_language"]
+        )
+        self.assertEqual("en", result.output_language)
 
     def test_resolved_topic_keeps_the_submitted_requests_language(self):
         request = OverviewRequest(
@@ -137,7 +169,10 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
                     reply = client.post(
                         "/api/overview",
                         json={"version": 1, "locale": locale},
-                        headers=headers,
+                        headers={
+                            **headers,
+                            "Accept": "application/json; depositar-fields=1",
+                        },
                     )
         self.assertEqual(200, reply.status_code, reply.text)
         operation, payload, _ = backend.calls[-1]

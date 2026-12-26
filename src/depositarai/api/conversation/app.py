@@ -536,9 +536,12 @@ def _respond(
         if details := notice_details(value):
             data["notice_details"] = details
         data = _turn_response_data(value, data, headers)
-    elif _reader_version(headers) < OVERVIEW_FIELDS_VERSION:
-        for sentence in data["sentences"]:
-            sentence.pop("field", None)
+    else:
+        version = _reader_version(headers)
+        if version < OVERVIEW_FIELDS_VERSION:
+            data.pop("output_language", None)
+            for sentence in data["sentences"]:
+                sentence.pop("field", None)
     response = Response(
         data, status=503 if value.status == "unavailable" else 200
     )

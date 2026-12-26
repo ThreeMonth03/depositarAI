@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Annotated, Literal, get_args
 
 from pydantic import (
+    ConfigDict,
     Field,
     PrivateAttr,
     ValidationInfo,
@@ -616,8 +617,12 @@ ConditionGroup = Literal[
 DatasetId = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 
 
-class FilterExample(StrictModel):
+class PublicFilterExample(StrictModel):
     """A dataset outside one filter, with the same facts as a card."""
+
+    model_config = ConfigDict(
+        extra="ignore", json_schema_extra={"additionalProperties": False}
+    )
 
     title: str = Field(min_length=1, max_length=512)
     url: str = Field(max_length=4096)
@@ -640,9 +645,21 @@ class BlockedDatasets(StrictModel):
 MAX_SUGGESTIONS = 4
 
 
-class FilterSuggestion(StrictModel):
+class FilterExample(PublicFilterExample):
+    model_config = ConfigDict(extra="forbid")
+    dataset_id: DatasetId
+
+
+class _Suggestion(StrictModel):
     group: ConditionGroup | Literal["all"]
     count: int = Field(ge=1, le=MAX_DOCUMENTS)
+
+
+class PublicFilterSuggestion(_Suggestion):
+    example: PublicFilterExample | None = OMITTED
+
+
+class FilterSuggestion(_Suggestion):
     example: FilterExample | None = OMITTED
 
 

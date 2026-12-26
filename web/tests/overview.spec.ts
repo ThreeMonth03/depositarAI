@@ -284,6 +284,42 @@ test("only one cited card can have a named source field", () => {
   expect(() => read({ ...marked, field: "a quote" })).toThrow();
 });
 
+test("the summary language and citation language can differ", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.route("**/api/overview", (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        overview: {
+          status: "ok",
+          output_language: "en",
+          sentences: [{ text: "River water.", sources: [1], field: "title" }],
+        },
+      },
+    }),
+  );
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "river water");
+  await expect(page.locator(".overview-text > span")).toHaveAttribute(
+    "lang",
+    "en",
+  );
+  await expect(page.locator(".overview-citations")).toHaveAttribute(
+    "lang",
+    "zh-TW",
+  );
+  await page.locator(".overview-cite").click();
+  await expect(page.locator("[data-source-field=title]")).toHaveAttribute(
+    "aria-description",
+    "來源：標題",
+  );
+  const card = page.locator(".result-card").first();
+  for (const item of [card, card.locator(".card-title")])
+    await expect(item).toHaveAccessibleName(/河川水質監測紀錄/);
+});
+
 test("a source opens its field and focuses only its card at 320px", async ({
   page,
 }) => {
@@ -335,14 +371,14 @@ test("a source opens its field and focuses only its card at 320px", async ({
     "true",
   );
   await expect(marks).toHaveCount(1);
-  await expect(marks).toHaveAccessibleName("Source: Description");
+  await expect(marks).toHaveAccessibleDescription("Source: Description");
   await expect(marks).toHaveCSS("outline-style", "solid");
   await expect(marks).toContainText("as a CSV file.");
   await expect(cards.first().locator(".clamped")).toHaveCount(0);
   await links.nth(1).press("Enter");
   await expect(cards.nth(1)).toBeFocused();
   await expect(marks).toHaveCount(1);
-  await expect(marks).toHaveAccessibleName("Source: Publisher");
+  await expect(marks).toHaveAccessibleDescription("Source: Publisher");
   await expect(marks).toHaveText("River Monitoring Center");
   await links.nth(3).press("Enter");
   await expect(cards.nth(1)).toBeFocused();

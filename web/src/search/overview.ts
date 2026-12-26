@@ -7,7 +7,7 @@ import {
   isPublicEntryMaintenance,
   maintenanceMessage,
 } from "../api/errors";
-import { fetchApi } from "../api/http";
+import { currentPage, fetchApi } from "../api/http";
 import {
   BUSY_RETRY_ATTEMPTS,
   decodeOverview,
@@ -102,7 +102,7 @@ export function useOverviews(
             target.session.token,
             "POST",
             55_000,
-            { Accept: "application/json; depositar-fields=1" },
+            currentPage,
           ).then((response): Promise<unknown> => response.json());
         },
         isCurrent,

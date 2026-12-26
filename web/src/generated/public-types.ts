@@ -377,7 +377,7 @@ export type InferredLanguage1 = ("zho" | "eng") | null;
 /**
  * @maxItems 4
  */
-export type FilterSuggestions = FilterSuggestion[];
+export type FilterSuggestions = PublicFilterSuggestion[];
 export type Warnings = (
   | "condition_filter_unavailable"
   | "unknown_condition_results_retained"
@@ -478,6 +478,7 @@ export type MaxYear = number;
  */
 export type SearchVersions = number[];
 export type Version6 = number;
+export type OutputLanguage = "zh-TW" | "en";
 export type Status6 = "ok" | "none";
 export type Field1 =
   | "title"
@@ -915,15 +916,15 @@ export interface PublicFacet {
   value: Value5;
   count: Count1;
 }
-export interface FilterSuggestion {
+export interface PublicFilterSuggestion {
   group: Group;
   count: Count2;
-  example?: FilterExample | null;
+  example?: PublicFilterExample | null;
 }
 /**
  * A dataset outside one filter, with the same facts as a card.
  */
-export interface FilterExample {
+export interface PublicFilterExample {
   title: Title2;
   url: Url5;
   resource_formats: ResourceFormats1;
@@ -1065,6 +1066,7 @@ export interface PublicOverviewReply {
   overview: PublicOverview;
 }
 export interface PublicOverview {
+  output_language?: OutputLanguage;
   status: Status6;
   sentences: Sentences;
 }

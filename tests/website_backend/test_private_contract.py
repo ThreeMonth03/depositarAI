@@ -4,6 +4,7 @@ import asyncio
 import json
 from functools import cache
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -36,11 +37,15 @@ from depositarai.transport.version import (
     TURN_LOCALE_VERSION,
 )
 from depositarai.website_backend import upstream as api
+from depositarai.website_backend.public_reply import browser_turn
+from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import (
+    SavedReply,
     Session,
     SessionError,
     Sessions,
 )
+from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.upstream import Upstream, UpstreamError
 from depositarai.website_backend.user_turn import (
     UserTurn,
@@ -237,6 +242,7 @@ def _replies():
     search = full_search_reply()
     yield search
     example = {
+        "dataset_id": search.search.cards[0].dataset_id,
         "title": "Rain",
         "url": search.search.cards[0].url,
         "resource_formats": ["PDF"],
@@ -367,6 +373,7 @@ def _replies():
     )
     yield OverviewResponse(
         status="ok",
+        output_language="en",
         revision=search.revision,
         sentences=[{"text": "Water levels", "sources": [1], "field": "title"}],
     )
@@ -382,7 +389,12 @@ def _sent(reply, version=None):
 @pytest.mark.parametrize("version", SUPPORTED_CONTRACTS)
 def test_replies_reach_the_frozen_reader(version):
     for reply in _replies():
-        _validate(version, type(reply).__name__, _sent(reply, version))
+        sent = _sent(reply, version)
+        _validate(version, type(reply).__name__, sent)
+        if isinstance(reply, OverviewResponse):
+            assert sent.get("output_language") == (
+                "en" if version == 38 else None
+            )
 
 
 @pytest.mark.parametrize("group,count", [("formats_include", 21), ("all", 7)])
@@ -404,6 +416,91 @@ def test_empty_search_offers_only_reach_contract_38(group, count):
         assert sent["search"].get("filter_suggestions") == (
             [offer] if version == 38 else None
         )
+
+
+def test_four_offers_reach_only_the_new_page():
+    result = next(
+        item.model_dump()
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and not item.search.cards
+    )
+    search = result["search"]
+    search["filter_suggestions"] = [
+        {"group": group, "count": count}
+        for group, count in zip(
+            ("formats_include", "time", "place", "language_include"),
+            (21, 4, 3, 2),
+            strict=True,
+        )
+    ]
+    for conditions in (
+        result["state"],
+        search["parsed_conditions"],
+        search["applied_conditions"],
+    ):
+        conditions.update(place="county:10002", language={"include": ["eng"]})
+    reply = TurnResponse.model_validate(result)
+    value = {
+        "version": 1,
+        "result": reply.model_dump(),
+        "context_used": {"reference_date": "2026-01-01", "timezone": "UTC"},
+    }
+    for current in (False, True):
+        public = browser_turn(value, SETTINGS.key_file, current=current)
+        shown = public["result"]["search"]
+        assert shown.get("filter_suggestions") == (
+            search["filter_suggestions"] if current else None
+        )
+
+
+@pytest.mark.parametrize("eligible", [True, False, None])
+def test_recovery_checks_only_offers_with_examples(eligible):
+    result = next(
+        item
+        for item in _replies()
+        if isinstance(item, TurnResponse)
+        and item.search
+        and not item.search.cards
+    )
+    saved = SavedReply(
+        revision=result.revision,
+        result=result.model_dump(),
+        context_used={"reference_date": "2026-01-01", "timezone": "UTC"},
+    )
+    offers = saved.result["search"]["filter_suggestions"]
+    offers.append({"group": "time", "count": 1})
+    example = offers[0]["example"]
+    if eligible is None:
+        example.pop("dataset_id")
+    request = SimpleNamespace(
+        headers={
+            "authorization": "Bearer " + "a" * 43,
+            "X-Search-Turn": "0:" + "b" * 32,
+        },
+        scope={"state": {"owner": None}},
+    )
+    session = Session(1, version=1)
+    store = SimpleNamespace(
+        reconcile=AsyncMock(return_value=(session, "committed", saved))
+    )
+    trace = SearchTrace(SETTINGS, AsyncMock())
+    upstream = SimpleNamespace(eligible=AsyncMock(return_value=eligible))
+    response = asyncio.run(session_status(request, store, trace, upstream))
+    if eligible is None:
+        upstream.eligible.assert_not_called()
+    else:
+        upstream.eligible.assert_awaited_once_with([example["dataset_id"]])
+    public = browser_turn(response.data, SETTINGS.key_file, current=True)
+    shown = public["result"]["search"]["filter_suggestions"]
+    if eligible:
+        assert len(shown) == 2
+        assert "dataset_id" not in shown[0]["example"]
+        assert shown[0]["example"]["title"] == "Rain"
+    else:
+        assert shown == [offers[1]]
+    assert len(offers) == 2
 
 
 def test_a_website_without_the_header_gets_the_oldest_form():

@@ -512,181 +512,6 @@
       "title": "FileVersion",
       "type": "object"
     },
-    "FilterExample": {
-      "additionalProperties": false,
-      "description": "A dataset outside one filter, with the same facts as a card.",
-      "properties": {
-        "title": {
-          "maxLength": 512,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
-        },
-        "url": {
-          "maxLength": 4096,
-          "title": "Url",
-          "type": "string"
-        },
-        "resource_formats": {
-          "items": {
-            "maxLength": 1024,
-            "type": "string"
-          },
-          "maxItems": 256,
-          "title": "Resource Formats",
-          "type": "array"
-        },
-        "temporal_coverage": {
-          "$ref": "#/$defs/TemporalCoverage"
-        },
-        "licence": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NamedLicence"
-            },
-            {
-              "$ref": "#/$defs/OwnLicence"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Licence"
-        },
-        "values": {
-          "anyOf": [
-            {
-              "items": {
-                "maxLength": 512,
-                "minLength": 1,
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Values"
-        },
-        "coverage_counties": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Coverage Counties"
-        },
-        "language": {
-          "anyOf": [
-            {
-              "items": {
-                "maxLength": 512,
-                "minLength": 1,
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Language"
-        },
-        "inferred_language": {
-          "anyOf": [
-            {
-              "enum": [
-                "zho",
-                "eng"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Inferred Language"
-        }
-      },
-      "required": [
-        "title",
-        "url",
-        "resource_formats",
-        "temporal_coverage",
-        "licence"
-      ],
-      "title": "FilterExample",
-      "type": "object"
-    },
-    "FilterSuggestion": {
-      "additionalProperties": false,
-      "properties": {
-        "group": {
-          "anyOf": [
-            {
-              "enum": [
-                "time",
-                "place",
-                "formats_include",
-                "formats_exclude",
-                "extensions_include",
-                "extensions_exclude",
-                "publisher_include",
-                "publisher_exclude",
-                "data_type_include",
-                "data_type_exclude",
-                "language_include",
-                "language_exclude",
-                "licence_include",
-                "licence_exclude",
-                "file_access_include",
-                "file_access_exclude"
-              ],
-              "type": "string"
-            },
-            {
-              "const": "all",
-              "type": "string"
-            }
-          ],
-          "title": "Group"
-        },
-        "count": {
-          "maximum": 10000,
-          "minimum": 1,
-          "title": "Count",
-          "type": "integer"
-        },
-        "example": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FilterExample"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "group",
-        "count"
-      ],
-      "title": "FilterSuggestion",
-      "type": "object"
-    },
     "Item": {
       "additionalProperties": false,
       "description": "One entry of a :class:`List`.",
@@ -2170,6 +1995,181 @@
       "title": "PublicFileQuote",
       "type": "object"
     },
+    "PublicFilterExample": {
+      "additionalProperties": false,
+      "description": "A dataset outside one filter, with the same facts as a card.",
+      "properties": {
+        "title": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 4096,
+          "title": "Url",
+          "type": "string"
+        },
+        "resource_formats": {
+          "items": {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "maxItems": 256,
+          "title": "Resource Formats",
+          "type": "array"
+        },
+        "temporal_coverage": {
+          "$ref": "#/$defs/TemporalCoverage"
+        },
+        "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NamedLicence"
+            },
+            {
+              "$ref": "#/$defs/OwnLicence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Licence"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        },
+        "coverage_counties": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Coverage Counties"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language"
+        },
+        "inferred_language": {
+          "anyOf": [
+            {
+              "enum": [
+                "zho",
+                "eng"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inferred Language"
+        }
+      },
+      "required": [
+        "title",
+        "url",
+        "resource_formats",
+        "temporal_coverage",
+        "licence"
+      ],
+      "title": "PublicFilterExample",
+      "type": "object"
+    },
+    "PublicFilterSuggestion": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "anyOf": [
+            {
+              "enum": [
+                "time",
+                "place",
+                "formats_include",
+                "formats_exclude",
+                "extensions_include",
+                "extensions_exclude",
+                "publisher_include",
+                "publisher_exclude",
+                "data_type_include",
+                "data_type_exclude",
+                "language_include",
+                "language_exclude",
+                "licence_include",
+                "licence_exclude",
+                "file_access_include",
+                "file_access_exclude"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "all",
+              "type": "string"
+            }
+          ],
+          "title": "Group"
+        },
+        "count": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "example": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicFilterExample"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "group",
+        "count"
+      ],
+      "title": "PublicFilterSuggestion",
+      "type": "object"
+    },
     "PublicHealth": {
       "additionalProperties": false,
       "properties": {
@@ -2283,6 +2283,14 @@
     "PublicOverview": {
       "additionalProperties": false,
       "properties": {
+        "output_language": {
+          "enum": [
+            "zh-TW",
+            "en"
+          ],
+          "title": "Output Language",
+          "type": "string"
+        },
         "status": {
           "enum": [
             "ok",
@@ -2565,7 +2573,7 @@
         },
         "filter_suggestions": {
           "items": {
-            "$ref": "#/$defs/FilterSuggestion"
+            "$ref": "#/$defs/PublicFilterSuggestion"
           },
           "maxItems": 4,
           "title": "Filter Suggestions",

@@ -27,6 +27,7 @@ import zhTW from "../src/locale-zh-tw";
 import { followUpPlaceholder, selectTurns } from "../src/search/turn-views";
 import { activeAlert, privateAccess } from "./access-fixture";
 import {
+  fixture,
   reply as sendReply,
   response as textReply,
   results,
@@ -757,13 +758,42 @@ test("the hint fits an empty box and a late reply keeps the draft", async ({
   await box.fill("How many datasets?");
   await box.press("Enter");
   await expect(box).toHaveAttribute("placeholder", "Draft your next question…");
-  expect(await size()).toEqual([height, height]);
+  await expect(page.locator(".composer[data-hint]")).toHaveCount(0);
   await box.fill("My next question");
   pending.resolve();
   await expect(box).toHaveAttribute("placeholder", "Ask a follow-up…");
   await expect(box).toHaveValue("My next question");
   await box.clear();
-  expect(await size()).toEqual([height, height]);
+  const [short, visible] = await size();
+  expect(short).toBeLessThan(height);
+  expect(visible).toBe(short);
+});
+
+test("a cited file keeps its accessible name", async ({ page }) => {
+  const cards = sampleCards(1);
+  cards[0].resource_context = [csv];
+  await fixture(page, (route) =>
+    sendReply(route, results({ cards, relevant_count: 1 })),
+  );
+  await page.route("**/api/overview", (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        overview: {
+          status: "ok",
+          sentences: [{ text: "水質紀錄。", sources: [1], field: "filename" }],
+        },
+      },
+    }),
+  );
+  await ask(page);
+  await page.locator(".overview-cite").click();
+  const file = page.locator(".resource-name a");
+  await expect(file).toHaveAccessibleName(csv.name);
+  await expect(file.locator("span[data-source-field]")).toHaveAttribute(
+    "aria-description",
+    "來源：檔名",
+  );
 });
 
 test("CSV columns and PDF excerpts keep one dataset card and escape source text", async ({

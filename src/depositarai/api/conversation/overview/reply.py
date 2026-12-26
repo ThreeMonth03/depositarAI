@@ -66,15 +66,21 @@ class OverviewEngine:
             start = time.monotonic()
             counts = None
             try:
+                payload = _worker_payload(request)
                 value = await self.backend.call(
                     "conversation_overview",
-                    _worker_payload(request),
+                    payload,
                     OVERVIEW_DEADLINE_S,
                 )
                 worker = SummaryReply.model_validate(value)
                 reply = OverviewResponse(
                     status=worker.status,
                     sentences=worker.sentences,
+                    output_language=(
+                        payload.get("output_language", "zh-TW")
+                        if worker.sentences
+                        else None
+                    ),
                     revision=self.settings.revision,
                     timing_ms={
                         **worker.timing_ms,

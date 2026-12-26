@@ -470,6 +470,11 @@ def _overview_reply(
             "version": version,
             "overview": {
                 "status": result.status,
+                **(
+                    {"output_language": result.output_language}
+                    if include_fields and result.output_language
+                    else {}
+                ),
                 "sentences": _overview_sentences(
                     result, page_rank_by_source, include_fields
                 ),

@@ -54,7 +54,7 @@ export function CsvPreview({
   descriptions,
   source,
 }: {
-  source?: { "data-source-field": string; role: string; "aria-label": string };
+  source?: { "data-source-field": string; "aria-description": string };
   file: CsvResourceContext;
   descriptions?: { name: string; text: string }[];
 }) {

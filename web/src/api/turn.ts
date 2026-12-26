@@ -27,7 +27,7 @@ import {
   isRecord,
   isSessionChanged,
 } from "./errors";
-import { fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
+import { currentPage, fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
 type CatalogGroup = Exclude<
@@ -484,6 +484,7 @@ async function lookupTurn(
       "GET",
       timeoutMs,
       {
+        ...currentPage,
         "X-Search-Turn": ids.map((id) => `${version}:${id}`).join(","),
       },
       signal,
@@ -556,6 +557,7 @@ export async function sendTurn(
         "POST",
         REQUEST_TIMEOUT_MS,
         {
+          ...currentPage,
           "X-Search-Turn": `${protect ? "v2:" : ""}${body.version}:${attempt}`,
         },
         signal,
@@ -849,5 +851,8 @@ export function decodeOverview(
     )
   )
     throw new Error("invalid_overview_response");
-  return { ...value.overview, locale };
+  return {
+    ...value.overview,
+    locale: value.overview.output_language ?? locale,
+  };
 }

@@ -2,7 +2,7 @@ import type { ConditionGroup } from "./api/turn";
 import { countyNames, licenceText } from "./card-facts";
 import type { ConditionChip, SubmitEdit } from "./condition-editor";
 import { catalogField } from "./condition-editor";
-import type { FilterExample } from "./generated/public-types";
+import type { PublicFilterExample } from "./generated/public-types";
 import { useMessages } from "./locale";
 import { DatasetLink } from "./result-cards";
 import { coverageLabel, valueLabel } from "./result-conditions";
@@ -12,7 +12,7 @@ function RemovalExample({
   group,
   label,
 }: {
-  example: FilterExample;
+  example: PublicFilterExample;
   group: ConditionGroup;
   label: string;
 }) {
@@ -41,7 +41,7 @@ function RemovalExample({
 type Choice = Pick<ConditionChip, "label" | "group"> & {
   id: string;
   count?: number;
-  example?: FilterExample | null;
+  example?: PublicFilterExample | null;
 };
 
 function RemovalChoice({

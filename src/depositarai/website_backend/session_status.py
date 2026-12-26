@@ -106,6 +106,29 @@ async def _can_replay(reply: SavedReply, upstream: Upstream):
         return False
 
 
+async def _eligible_offers(reply: SavedReply, upstream: Upstream):
+    search = reply.result.get("search")
+    if not isinstance(search, dict) or not search.get("filter_suggestions"):
+        return reply
+    offers = []
+    for offer in search["filter_suggestions"]:
+        if (example := offer.get("example")) is not None:
+            # Older saved examples have no ID. A slug cannot prove eligibility.
+            if not (identifier := example.get("dataset_id")):
+                continue
+            try:
+                if not await upstream.eligible([identifier]):
+                    continue
+            except UpstreamError:
+                continue
+        offers.append(offer)
+    result = {
+        **reply.result,
+        "search": {**search, "filter_suggestions": offers},
+    }
+    return reply.model_copy(update={"result": result})
+
+
 async def session_status(
     request: Request,
     sessions: Sessions,
@@ -144,14 +167,16 @@ async def session_status(
         return Response({"status": status, "trace": trace.status(session)})
     if status == "committed" and reply is not None:
         replayable = await _can_replay(reply, upstream)
+        checked = (
+            await _eligible_offers(reply, upstream) if replayable else None
+        )
         # During the check the session can end, advance, or lose its reply.
         # Recheck across Redis workers. A lost or ineligible reply leaves
         # only the committed status and version.
         session, _, current = await sessions.reconcile(
             token, owner, version, attempts
         )
-        if not replayable or current != reply:
-            reply = None
+        reply = checked if current == reply else None
     if reply is None:
         return Response({"status": "committed", "version": session.version})
     response = WebsiteResponse(

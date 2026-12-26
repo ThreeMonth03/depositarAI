@@ -4,7 +4,7 @@ from typing import Literal, get_args
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
-from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.api.shared.stages import MAX_OVERVIEW_INPUTS
 from depositarai.site import BUILT_IN, SITE
@@ -136,6 +136,7 @@ class OverviewContent(StrictModel):
 
 
 class OverviewResponse(OverviewContent):
+    output_language: OverviewLanguage | None = OMITTED
     _sentence_counts: dict[str, int] | None = PrivateAttr(default=None)
     _stage_trace: dict | None = PrivateAttr(default=None)
     revision: str

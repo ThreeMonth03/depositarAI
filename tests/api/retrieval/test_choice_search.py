@@ -655,6 +655,7 @@ class FilterSuggestionTests(unittest.TestCase):
         self.assertEqual(("time", 1), (late["group"], late["count"]))
         example = first["example"]
         self.assertEqual("Water first", example["title"])
+        self.assertEqual(_record(2, "first")["id"], example["dataset_id"])
         self.assertTrue(example["url"].endswith("/dataset/first"))
         self.assertEqual(["PDF"], example["resource_formats"])
         self.assertEqual({"id": "cc-by"}, example["licence"])

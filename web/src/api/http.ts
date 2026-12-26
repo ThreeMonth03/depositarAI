@@ -34,6 +34,8 @@ function retryAfter(response: Response, error: unknown): number | undefined {
   return resets.length ? Math.ceil(Math.max(...resets)) : undefined;
 }
 
+export const currentPage = { Accept: "application/json; depositar-fields=1" };
+
 export async function fetchApi(
   path: string,
   body: unknown,

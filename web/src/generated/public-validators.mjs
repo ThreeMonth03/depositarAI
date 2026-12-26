@@ -12247,12 +12247,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"type": "integer"
 			},
 			"example": {
-				"anyOf": [{ "$ref": "#/$defs/FilterExample" }, { "type": "null" }],
+				"anyOf": [{ "$ref": "#/$defs/PublicFilterExample" }, { "type": "null" }],
 				"default": null
 			}
 		},
 		"required": ["group", "count"],
-		"title": "FilterSuggestion",
+		"title": "PublicFilterSuggestion",
 		"type": "object"
 	};
 	var schema95 = {
@@ -12335,7 +12335,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"temporal_coverage",
 			"licence"
 		],
-		"title": "FilterExample",
+		"title": "PublicFilterExample",
 		"type": "object"
 	};
 	var schema96 = {
@@ -18268,6 +18268,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	exports.isPublicOverviewReply = validate288;
 	var schema115 = {
 		"properties": {
+			"output_language": {
+				"enum": ["zh-TW", "en"],
+				"title": "Output Language",
+				"type": "string"
+			},
 			"status": {
 				"enum": ["ok", "none"],
 				"title": "Status",
@@ -18530,25 +18535,25 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					}];
 					return false;
 				} else {
-					if (data.status !== void 0) {
-						let data0 = data.status;
+					if (data.output_language !== void 0) {
+						let data0 = data.output_language;
 						const _errs1 = errors;
 						if (typeof data0 !== "string") {
 							validate290.errors = [{
-								instancePath: instancePath + "/status",
-								schemaPath: "#/properties/status/type",
+								instancePath: instancePath + "/output_language",
+								schemaPath: "#/properties/output_language/type",
 								keyword: "type",
 								params: { type: "string" },
 								message: "must be string"
 							}];
 							return false;
 						}
-						if (!(data0 === "ok" || data0 === "none")) {
+						if (!(data0 === "zh-TW" || data0 === "en")) {
 							validate290.errors = [{
-								instancePath: instancePath + "/status",
-								schemaPath: "#/properties/status/enum",
+								instancePath: instancePath + "/output_language",
+								schemaPath: "#/properties/output_language/enum",
 								keyword: "enum",
-								params: { allowedValues: schema115.properties.status.enum },
+								params: { allowedValues: schema115.properties.output_language.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -18556,50 +18561,77 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						var valid0 = _errs1 === errors;
 					} else var valid0 = true;
 					if (valid0) {
-						if (data.sentences !== void 0) {
-							let data1 = data.sentences;
+						if (data.status !== void 0) {
+							let data1 = data.status;
 							const _errs3 = errors;
-							if (errors === _errs3) {
-								if (Array.isArray(data1)) {
-									if (data1.length > 3) {
-										validate290.errors = [{
-											instancePath: instancePath + "/sentences",
-											schemaPath: "#/properties/sentences/maxItems",
-											keyword: "maxItems",
-											params: { limit: 3 },
-											message: "must NOT have more than 3 items"
-										}];
-										return false;
-									} else {
-										const len0 = data1.length;
-										for (let i0 = 0; i0 < len0; i0++) {
-											const _errs5 = errors;
-											if (!validate291(data1[i0], {
-												instancePath: instancePath + "/sentences/" + i0,
-												parentData: data1,
-												parentDataProperty: i0,
-												rootData,
-												dynamicAnchors
-											})) {
-												vErrors = vErrors === null ? validate291.errors : vErrors.concat(validate291.errors);
-												errors = vErrors.length;
-											}
-											if (!(_errs5 === errors)) break;
-										}
-									}
-								} else {
-									validate290.errors = [{
-										instancePath: instancePath + "/sentences",
-										schemaPath: "#/properties/sentences/type",
-										keyword: "type",
-										params: { type: "array" },
-										message: "must be array"
-									}];
-									return false;
-								}
+							if (typeof data1 !== "string") {
+								validate290.errors = [{
+									instancePath: instancePath + "/status",
+									schemaPath: "#/properties/status/type",
+									keyword: "type",
+									params: { type: "string" },
+									message: "must be string"
+								}];
+								return false;
+							}
+							if (!(data1 === "ok" || data1 === "none")) {
+								validate290.errors = [{
+									instancePath: instancePath + "/status",
+									schemaPath: "#/properties/status/enum",
+									keyword: "enum",
+									params: { allowedValues: schema115.properties.status.enum },
+									message: "must be equal to one of the allowed values"
+								}];
+								return false;
 							}
 							var valid0 = _errs3 === errors;
 						} else var valid0 = true;
+						if (valid0) {
+							if (data.sentences !== void 0) {
+								let data2 = data.sentences;
+								const _errs5 = errors;
+								if (errors === _errs5) {
+									if (Array.isArray(data2)) {
+										if (data2.length > 3) {
+											validate290.errors = [{
+												instancePath: instancePath + "/sentences",
+												schemaPath: "#/properties/sentences/maxItems",
+												keyword: "maxItems",
+												params: { limit: 3 },
+												message: "must NOT have more than 3 items"
+											}];
+											return false;
+										} else {
+											const len0 = data2.length;
+											for (let i0 = 0; i0 < len0; i0++) {
+												const _errs7 = errors;
+												if (!validate291(data2[i0], {
+													instancePath: instancePath + "/sentences/" + i0,
+													parentData: data2,
+													parentDataProperty: i0,
+													rootData,
+													dynamicAnchors
+												})) {
+													vErrors = vErrors === null ? validate291.errors : vErrors.concat(validate291.errors);
+													errors = vErrors.length;
+												}
+												if (!(_errs7 === errors)) break;
+											}
+										}
+									} else {
+										validate290.errors = [{
+											instancePath: instancePath + "/sentences",
+											schemaPath: "#/properties/sentences/type",
+											keyword: "type",
+											params: { type: "array" },
+											message: "must be array"
+										}];
+										return false;
+									}
+								}
+								var valid0 = _errs5 === errors;
+							} else var valid0 = true;
+						}
 					}
 				}
 			} else {
@@ -18618,6 +18650,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	}
 	validate290.evaluated = {
 		"props": {
+			"output_language": true,
 			"status": true,
 			"sentences": true
 		},

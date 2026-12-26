@@ -999,6 +999,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream.sentences = OverviewResponse(
             status="ok",
             revision="b" * 40,
+            output_language="en",
             sentences=[
                 {
                     "text": "River levels",
@@ -1022,6 +1023,10 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             if opted_in:
                 expected["field"] = "description"
             self.assertEqual([expected], reply.data["overview"]["sentences"])
+            self.assertEqual(
+                "en" if opted_in else None,
+                reply.data["overview"].get("output_language"),
+            )
 
     async def test_missing_or_unrelated_card_ranks_fail_closed(self):
         for query, ids in (("Coastal surveys", ()), ("沿岸調查", (IDS[1],))):

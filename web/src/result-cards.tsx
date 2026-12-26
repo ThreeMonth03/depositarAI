@@ -19,7 +19,7 @@ import {
   processingSteps,
 } from "./card-facts";
 import { CsvPreview } from "./csv-preview";
-import type { FilterExample } from "./generated/public-types";
+import type { PublicFilterExample } from "./generated/public-types";
 import type { TopicHighlighter } from "./highlight-topic";
 import { useMessages } from "./locale";
 import { CoverageMap } from "./map-search";
@@ -37,8 +37,7 @@ function useSourceField(field: NonNullable<SourceField>) {
   return selected === field
     ? {
         "data-source-field": field,
-        role: "group",
-        "aria-label": m.sourceField[field],
+        "aria-description": m.sourceField[field],
       }
     : undefined;
 }
@@ -298,7 +297,7 @@ function AreaCoverage({
 }
 
 type DatasetTitle = Pick<
-  Card | FilterExample,
+  Card | PublicFilterExample,
   "url" | "title" | "language" | "inferred_language"
 >;
 
