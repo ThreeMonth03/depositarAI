@@ -107,9 +107,7 @@ test("the notice appears below a page without its style", async ({ page }) => {
   await expect(page.getByRole("main")).toBeVisible();
 });
 
-test("the notice appears if no file arrives at all", async ({ page }) => {
-  await refuse(page, "**/assets/**", Infinity);
-  await page.goto("/");
+async function expectBilingualNotice(page: Page) {
   const notice = page.locator(".start-notice");
   await expect(notice).toBeHidden();
   // Skip the wait of the style sheet that belongs to the notice.
@@ -118,6 +116,24 @@ test("the notice appears if no file arrives at all", async ({ page }) => {
   );
   for (const locale of locales)
     await expect(notice.getByText(notices[locale].text)).toBeVisible();
+}
+
+test("the notice appears if no file arrives at all", async ({ page }) => {
+  await refuse(page, "**/assets/**", Infinity);
+  await page.goto("/");
+  await expectBilingualNotice(page);
+});
+
+test("the notice is in the page while recovery is still loading", async ({
+  page,
+}) => {
+  const recovery = "**/assets/startup-recovery-*.js";
+  await page.route(recovery, () => {});
+  const requested = page.waitForRequest(recovery);
+  await page.goto("/", { waitUntil: "commit" });
+  await requested;
+  await expectBilingualNotice(page);
+  await expect(page.locator("#root")).toBeEmpty();
 });
 
 test.describe("without JavaScript", () => {
