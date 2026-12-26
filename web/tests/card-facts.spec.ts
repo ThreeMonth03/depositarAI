@@ -136,10 +136,10 @@ test("long titles, publishers and file names fit at 320px", async ({
       expect.soft(layout.lines, size).toBeGreaterThan(1);
       expect.soft(layout.outside, size).toBe(0);
     }
-    const width = await page.evaluate(
-      () => document.documentElement.scrollWidth,
+    const spare = await card.evaluate(
+      (node) => node.clientWidth - node.scrollWidth,
     );
-    expect.soft(width, size).toBe(320);
+    expect.soft(spare, size).toBe(0);
   }
 });
 

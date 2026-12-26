@@ -501,6 +501,8 @@ class ClaimTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.claim, args[0].encode())
             self.snapshot = args[1]
             return 1
+        if script == redis_sessions._TAKE_HELP:
+            return None
         self.assertEqual(script, redis_sessions._RELEASE)
         self.releasing.set()
         await self.resume_release.wait()

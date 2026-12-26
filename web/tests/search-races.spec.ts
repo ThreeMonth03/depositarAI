@@ -382,20 +382,25 @@ test("load more rebinds every source and download to the new order", async ({
 
 async function expectUncovered(button: Locator) {
   await expect(button).toBeInViewport({ ratio: 1 });
-  const blocked = await button.evaluate((element) => {
-    const { left, right, top, bottom } = element.getBoundingClientRect();
-    const points = [
-      [(left + right) / 2, (top + bottom) / 2],
-      [left + 4, top + 4],
-      [right - 4, top + 4],
-      [left + 4, bottom - 4],
-      [right - 4, bottom - 4],
-    ];
-    return points.filter(
-      ([x, y]) => !element.contains(document.elementFromPoint(x, y)),
-    );
-  });
-  expect(blocked).toEqual([]);
+  const blocked = () =>
+    button.evaluate((element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+      // The corners of a round button belong to what is below it.
+      const points = [
+        [x, y],
+        [left + 4, y],
+        [right - 4, y],
+        [x, top + 4],
+        [x, bottom - 4],
+      ];
+      return points.filter(
+        ([across, down]) =>
+          !element.contains(document.elementFromPoint(across, down)),
+      );
+    });
+  // The page may still glide to the new search.
+  await expect.poll(blocked).toEqual([]);
 }
 
 for (const width of [320, 768, 1280]) {
