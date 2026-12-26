@@ -115,10 +115,14 @@ test("shared names use datasets, not duplicate files or preview gaps", () => {
     const preview = repeated.find(({ label }) => label === m.csvExcerpt);
     expect(preview?.values[0]).toContain(m.comparison.repeated);
     expect(preview?.values[1]).not.toContain(m.comparison.repeated);
-    cards[1].resource_context = [{ ...file, columns: ["ＰＨ", "PH"] }];
+    cards[1].resource_context = [{ ...file, columns: ["ＰＨ", "ph"] }];
     const widths = comparisonRows(cards, m);
     const csv = widths.find(({ label }) => label === m.csvExcerpt);
-    expect(csv?.values[1]).toContain(m.comparison.repeated);
+    expect(csv?.values[1]).toContain(
+      language === en
+        ? "Some columns in this file have the same name, or differ only in upper and lower case."
+        : "這個檔案有欄位名稱相同，或只差在大小寫。",
+    );
     cards[1].resource_context = [{ ...file, columns: ["date"] }];
   }
 });

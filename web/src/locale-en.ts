@@ -143,7 +143,8 @@ const en = (site: string, siteTitle: string): Messages => ({
     noCsv: "No CSV listed",
     shared: "Column names shared with other datasets",
     noShared: "No shared column names in the preview",
-    repeated: "Some columns in this file have the same name.",
+    repeated:
+      "Some columns in this file have the same name, or differ only in upper and lower case.",
     version: "Version",
     identifier: "Dataset ID",
     save: "Download comparison (.txt)",
