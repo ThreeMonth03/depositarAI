@@ -131,8 +131,16 @@ test("typing announces matches separately from checked options", async ({
   await expect(editor.getByRole("checkbox")).toHaveCount(1);
   await page.clock.fastForward(300);
   await expect(status).toHaveText("沒有符合的選項，已選 1 個。");
+  await box.fill("值 3");
+  await expect(status).toHaveText("");
+  await page.clock.fastForward(300);
+  await expect(status).toHaveText("1 個選項符合，已選 1 個。");
   await box.clear();
   await expect(status).toHaveText("");
+  await box.fill("值 1");
+  await expect(status).toHaveText("");
+  await page.clock.fastForward(300);
+  await expect(status).toHaveText("4 個選項符合，已選 1 個。");
 });
 
 test("the other conditions are behind one button, also for the keyboard", async ({
