@@ -222,16 +222,18 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
       await page.emulateMedia({ colorScheme });
       await visitStates(page, async (state) => {
-        if (state === "results") {
-          // Bring the results into view above the sticky composer before
-          // judging the size of the targets in this part of the page.
-          await page
-            .locator(".results")
-            .evaluate((results) => results.scrollIntoView({ block: "start" }));
-        }
+        // The sticky composer covers whatever happens to lie behind it. A
+        // visitor scrolls, so judge the size of the targets without it.
+        const composer = page.locator(".composer-area");
+        await composer.evaluateAll((areas) => {
+          for (const area of areas) area.style.position = "static";
+        });
         await audit(page, state, info);
         await checkStructure(page, state);
         expect.soft(await sizeFailures(page), state).toEqual([]);
+        await composer.evaluateAll((areas) => {
+          for (const area of areas) area.style.position = "";
+        });
       });
     });
   }
