@@ -4,7 +4,7 @@ A release puts a commit of `main` on the site: its images, its settings and its 
 about ten minutes, and visitors see the maintenance page meanwhile. If the new version is bad, [go
 back](#go-back) to the one before in the same way.
 
-**Did `install` make your site?** Then you don't need these steps. [Get a new
+**For install**, use the other guide. [Get a new
 version](update-the-site.md#get-a-new-version) and [go
 back](update-the-site.md#go-back-to-the-version-before) with the same command.
 
@@ -22,8 +22,8 @@ not, it goes back by itself. **Three things only you can see.** They are marked 
 
 ### Prepare
 
-On the host, open `tmux`, go to your own checkout, and set the [names in the
-commands](../operations.md#names-in-the-commands). The site lease ends with the shell that takes it,
+On the host, open `tmux`, go to your own checkout, and use [`site`](../operations.md) to set the
+[names](../operations.md#names-in-the-commands). The site lease ends with the shell that takes it,
 and with `tmux`, the shell stays when your connection breaks.
 
 Then take the newest commit of `main` whose run of `Container image security` is green:
@@ -59,8 +59,7 @@ exec 8<"$SITE_LEASE"
 flock --exclusive --nonblock 8 && echo "You have the site lease."
 ```
 
-Write into the [site record](recovery.md#the-site-record) that you have the lease, and why the page
-is on. Whoever comes later must know whether it may be taken off.
+Tell the next operator who has the lease and why the page is on.
 
 Then, on the [machine in front of the site](machine-in-front.md), set `EDGE_TLS_VM_DIR` to the
 folder of the running proxy:
@@ -85,8 +84,7 @@ sudo find /proc/[0-9]*/fd -maxdepth 1 -lname "$(realpath "$SITE_LEASE")" 2>/dev/
 ```
 
 You may end the other shell only if nobody answers and `systemctl is-active depositarai-k3s-release`
-prints `inactive`. Write into the site record that you do it, and see there what the other person
-was doing. Then take the lease again:
+prints `inactive`. Check [`site`](../operations.md) and note what you stopped. Then take the lease again:
 
 ```sh
 other_shell=    # the number after /proc/
@@ -130,8 +128,8 @@ as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh
 ```
 
 If something doesn't fit, it stops, and one or both timers stay off. Repair the cause and run it
-again. Then give back the lease with `exec 8<&-`, and write down the commit in your [site
-record](recovery.md#the-site-record). You can delete an old checkout in
+again. Check the commit with [`site`](../operations.md) and give back the lease with `exec 8<&-`.
+You can delete an old checkout in
 `/var/lib/depositarai-release` when no unit names it.
 
 If visitors can [share searches](visitor-data.md#let-visitors-share-a-search), the timer that

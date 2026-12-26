@@ -9,7 +9,7 @@
 1. 開啟網站並搜尋一次，以確認訪客看到的情形。
 2. 如果最近 24 小時內有人發行新版或進行修復，先聯絡對方，再變更任何項目。如果聯絡不到對方，而訪客看到的內容有誤，就繼續處理。
 3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](release.md#show-the-maintenance-page)，並等到每晚更新結束。
-4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在[前置機器](machine-in-front.md)（英文）上執行，也就是位於網站前方、負責轉送請求的機器。其他告警的指令都在執行網站的主機上執行。在主機上執行之前，先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
+4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在[前置機器](machine-in-front.md)（英文）上執行，也就是位於網站前方、負責轉送請求的機器。其他告警的指令都在執行網站的主機上執行。在主機上請先執行 [`site`](../operations.zh-TW.md)。
 
 <a id="checks-from-outside"></a>
 
@@ -62,7 +62,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 
 #### 查明顯示維護頁的原因
 
-查明原因之前，請保留維護頁。修復失敗或主機重新啟動之後，保留維護頁是有原因的，[網站紀錄](recovery.zh-TW.md#the-site-record)應有說明。如果沒有，就確認維護頁從何時開始顯示，以及主機在那之後是否重新啟動過：
+查明原因前，請保留維護頁。請用 [`site`](../operations.zh-TW.md) 查詢發行時間，並比對維護頁開始顯示的時間和主機上次啟動的時間：
 
 ```sh
 ls -l "$EDGE_TLS_VM_DIR/maintenance"    # 在前置機器上：由誰、在何時顯示維護頁
@@ -412,4 +412,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 52d0a72729ae -->
+<!-- English: 34ce885cfdbd -->

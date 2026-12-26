@@ -7,6 +7,18 @@ you do rarely has its own pages, such as [installing](operations/install.md),
 [Visitor data](operations/visitor-data.md) says what the site keeps about people, and how you
 delete it.
 
+**Start with this command** if you don't know the site well. It changes nothing:
+
+```sh
+python3 scripts/depositarai.py site
+```
+
+It prints the version and the catalog that the site uses now, how the last refresh ended, when the
+next one starts, whether the public entry is open, and the names that the other commands need. Its
+first line says which parts of this handbook are for you: those for `install`, or those for releases
+with `make release`. If the cluster has two sites, add `--namespace` and `--release`. All times are
+in UTC. The command doesn't look at the [machine in front](operations/machine-in-front.md).
+
 ## How the site is built
 
 ```text
@@ -73,11 +85,8 @@ unit=depositarai-k3s-refresh.service
 sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-After a failure, visitors normally notice nothing, because the site keeps the old catalog, and the
-next refresh tries again. **But look today whether [a slot is still
-`pending`](operations/recovery.md#finish-an-interrupted-refresh).** As long as there is one, no
-refresh and no release starts, and the hourly check fails too. The next refresh starts at 19:30
-UTC, which is 3:30 in Taiwan.
+If `site` shows a pending slot after the service ends, [finish the interrupted
+refresh](operations/recovery.md#finish-an-interrupted-refresh) today. Until then, releases and both checks stop.
 
 ## What runs when
 
@@ -115,26 +124,22 @@ again when the check has ended.
 
 Many commands on the pages for operators use the same names. Set them in each new shell on the
 host. Keep this first block filled in, in a file of your own beside the [site
-record](operations/recovery.md#the-site-record), so that you only have to paste it:
+record](operations/recovery.md#the-site-record), so that you only have to paste it.
+[`site`](#look-after-the-site) prints most of the values:
 
 ```sh
 export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
-export SITE_NAMESPACE=  # where the site runs in k3s, as in: helm list --all-namespaces
-export HELM_RELEASE=    # its name in the same list
-export REFRESH_ROOT=    # the folder with the record of the nightly refresh
-SITE_LEASE=      # the lock file of the site lease, one absolute path for all of you
-OBS_NAMESPACE=   # where the monitoring runs, in the same list
-OBS_RELEASE=     # its name there
+export SITE_NAMESPACE=  # "Namespace" in the output of site
+export HELM_RELEASE=    # "Release"
+export REFRESH_ROOT=    # "Folder", after the account of the refresh
+REFRESH_CONFIG=  # "Refresh settings"
+SITE_LEASE=      # "Site lease", one absolute path for all of you
+OBS_NAMESPACE=   # where the monitoring runs, as in: helm list --all-namespaces
+OBS_RELEASE=     # its name in the same list
 ```
 
-If [`install`](operations/install.md) made your site, take [its own
-block](operations/install.md#set-the-names) instead of these two, and read [what is different
-there](#on-a-site-from-install). If you don't know whether it did, look at
-the last column of this. It has the folder of the site only if `install` made it:
-
-```sh
-kubectl get namespace "$SITE_NAMESPACE" -L depositarai-folder
-```
+If the first line of `site` names `install`, take [its own block](operations/install.md#set-the-names)
+instead of these two, and read [what is different there](#on-a-site-from-install).
 
 `SITE_LEASE` can be any empty file that all of you can read. A path with `~` would be another file
 for each account, and then two people could each have a lease. Type `REFRESH_ROOT` yourself. Don't
@@ -185,7 +190,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ## Release a new version
 
-**Did `install` make your site?** Then follow [Get a new
+**For install**, follow [Get a new
 version](operations/update-the-site.md#get-a-new-version). The steps here are for a site that you
 release with `make release`.
 
@@ -255,7 +260,7 @@ to do about each result. In short:
 If visitors see something wrong, show the maintenance page first. From 19:25 to 20:48 UTC, which
 is 3:25 to 4:48 in Taiwan, leave it on and wait until the nightly refresh has ended.
 
-If `install` made your site, [go back with
+For install, [go back with
 `install`](operations/update-the-site.md#go-back-to-the-version-before). Otherwise, follow [Go
 back](operations/release.md#go-back) from the start. Both begin with [what to save and
 check](operations/release.md#before-you-go-back), and show how you find the commit that ran before.

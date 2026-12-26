@@ -20,8 +20,7 @@ If visitors still get good results, there is no hurry. Do these steps in this or
 the refresh works](../operations.md#what-runs-when):
 
 1. On the host, open `tmux`, so that a lost connection stops nothing.
-2. Go to your own checkout, and set the [names in the
-   commands](../operations.md#names-in-the-commands).
+2. Run [`site`](../operations.md) in your checkout and set the [names](../operations.md#names-in-the-commands).
 3. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page). Open
    the public address. **Go on only if** you see the page there. A site without a machine in front
    has no such page, so do [this instead](../operations.md#on-a-site-from-install), also when you
@@ -119,8 +118,7 @@ soon as you see that it was off.** Leave it on until the first five of these are
 3. The claims of the index and of both Redis stores have the same volumes as before.
 4. The record of the refresh has no `pending` slot. It has one if the machine went down during a
    refresh. Then [finish this refresh](#finish-an-interrupted-refresh), or the next check fails.
-5. [What is running](#see-what-is-running) is what you wrote down in the [site
-   record](#the-site-record), and the [check of the
+5. Compare [`site`](../operations.md) with the last good version. The [check of the
    refresh](nightly-refresh.md#check-it-without-running-it) passes.
 6. Take the page off, and search at once. If there are no results, show it again. [The
    check](alarms.md#read-both-checks) of the machine in front must say `ok`.
@@ -275,19 +273,11 @@ does that, but it takes [some hours](install.md#tested). When a disk is gone, yo
 | The private keys of your CAs | You make new CAs, and all certificates again. Only a copy in another safe place prevents that. |
 | Settings of the site and of the refresh | You write them again. Without your notes, this is the hard part. |
 
-### The site record
+### What to keep elsewhere
 
-Write these down now, in a private place that doesn't depend on the site. They also tell you what
-"as before" means after a repair:
-
-- the commit and the Helm revision of the last good release, and the file with the values
-- the digests of the images and models
-- the selector of the Service `conversation-api`, and the labels of its Pods
-- the ConfigMap with the read-only user
-- which volume belongs to which claim, above all those of the index and of both Redis stores
-- where the lock file of the site lease and the settings of the refresh are
-- the datasets that you took out by hand
-- as long as somebody works on the site: who has the lease, and why the maintenance page is on
+Save the settings and assets, private keys and list of manual withdrawals off the host.
+Keep the last good commit, Helm revision, image and model digests, API selector and Pod
+labels, read-only user ConfigMap and volume assignments with them.
 
 ## The index is gone or damaged
 
@@ -297,7 +287,7 @@ search.
 
 ## Rebuild from empty storage
 
-This makes the whole site again in a new folder. You need the site record, and time for the vectors.
+This makes the whole site again in a new folder. You need your backup and time for the vectors.
 [What you need](install.md#what-you-need) for an installation says how long they take.
 
 1. If the [machine in front](machine-in-front.md) still runs, show its [maintenance
@@ -325,7 +315,7 @@ This makes the whole site again in a new folder. You need the site record, and t
     over nevertheless. If `cache_claim` in the [settings of the
     refresh](nightly-refresh.md#the-settings) isn't `cache`, delete this claim and its volume too.
 
-3. Write the settings from the site record. `storage.folder` is the new folder. If the site runs our
+3. Restore your settings and assets from backup. `storage.folder` is the new folder. If the site runs our
    own models, put [their
    files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) into the
    folder `models` in it.

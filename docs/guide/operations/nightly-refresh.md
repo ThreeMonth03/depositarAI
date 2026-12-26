@@ -1,7 +1,6 @@
 # The nightly refresh
 
-This page is for the operator of a site. It says how you see whether the refresh worked, and how you
-change what it does.
+Run [`site`](../operations.md) to see the serving slot, the last result and the next start.
 
 Every night, the site copies the metadata of all public datasets again. If something has changed, it
 builds a new copy of the index and of the search API beside the old one, checks it, and then moves
@@ -245,12 +244,7 @@ changes nothing, and you can do it at any time when the refresh isn't running:
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
 ```
 
-Before that, set the [names in the commands](../operations.md#names-in-the-commands). If your site
-isn't from `install`, `REFRESH_CONFIG` is the path before `--record-scheduled-result` in the service:
-
-```sh
-as_refresh systemctl --user cat depositarai-k3s-refresh.service
-```
+Before that, set the [names in the commands](../operations.md#names-in-the-commands).
 
 The output also says how long the refresh may still use the cluster. `days_left` under `kubeconfig`
 counts the days until its certificate ends. At 30 days, [renew
@@ -366,7 +360,7 @@ dataset](withdraw-a-dataset.md) needs nothing else:
 
 | Key | What it is |
 | --- | --- |
-| `environment` | The namespace of the site, and [your CKAN site](another-ckan-site.md) as JSON. Without it, the refresh takes `depositarai-shadow` and depositar. |
+| `environment` | The namespace of the site, and [your CKAN site](another-ckan-site.md) as JSON. Older files use the default namespace and depositar. |
 | `root` | The refresh root, which is `REFRESH_ROOT` in the commands |
 | `cache_claim` | The claim whose volume is the folder `cache` in the root |
 | `kubeconfig` | The way into the cluster |

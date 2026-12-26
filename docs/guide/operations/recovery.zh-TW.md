@@ -20,7 +20,7 @@
 如果訪客仍能得到正常的結果，就不需要急著修復。依序完成下列步驟，並避開[每晚更新的時間](../operations.zh-TW.md#what-runs-when)：
 
 1. 在主機上開啟 `tmux`，連線中斷時，工作才不會停止。
-2. 切換到程式碼的資料夾，並設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
+2. 在你的程式碼資料夾執行 [`site`](../operations.zh-TW.md)，並設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
 3. [取得站台鎖，再顯示維護頁](release.md#show-the-maintenance-page)。開啟公開的網址，**看到維護頁之後才能繼續**。沒有前置機器的網站沒有維護頁，請在這一步和修復完成後，[改用另一種做法](../operations.zh-TW.md#on-a-site-from-install)。
 4. [記錄網站的執行狀態](#see-what-is-running)，再等待兩分半鐘，因為已經開始的搜尋最多需要兩分鐘。
 5. 停用每晚更新的排程：
@@ -106,7 +106,7 @@ k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請�
 2. 確認節點的狀態為 `Ready`，所有 Pod 都是 `Running`，而且 `READY` 的兩個數字相同。
 3. 確認索引和兩個 Redis 使用的磁碟區與先前相同。
 4. 確認每晚更新的狀態檔中沒有 `pending` 的 slot。如果主機在每晚更新期間關機，就會留下這種 slot。請先[完成這次每晚更新](#finish-an-interrupted-refresh)，否則下一項檢查不會通過。
-5. 確認[網站的執行狀態](#see-what-is-running)與[網站紀錄](#the-site-record)相符，而且[每晚更新的檢查](nightly-refresh.md#check-it-without-running-it)通過。
+5. 用 [`site`](../operations.zh-TW.md) 確認版本與上次正常運作時相同，而且[每晚更新的檢查](nightly-refresh.md#check-it-without-running-it)通過。
 6. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。前置機器的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
 
 如果先前停用了每晚更新的排程，現在重新啟用。
@@ -233,20 +233,11 @@ df -h "$data_path"
 | 各個 CA 的私鑰 | 需要重新建立 CA，並重新簽發所有憑證。只有事先在其他安全的位置保存一份，才能避免這種情形。 |
 | 網站和每晚更新的設定 | 需要重新填寫。如果沒有事先記錄，這會是最困難的部分。 |
 
-<a id="the-site-record"></a>
+<a id="what-to-keep-elsewhere"></a>
 
-### 網站紀錄
+### 另存的資料
 
-請現在就寫下這些內容，並存放在不依賴本網站的非公開位置。修復之後，也可以用它確認網站已經恢復原狀：
-
-- 最近一次正常發行的 commit 和 Helm 版次，以及設定檔
-- 映像和模型的 digest
-- Service `conversation-api` 的 selector，以及它的 Pod 的標籤
-- 包含唯讀使用者的 ConfigMap
-- 每個 claim 對應的磁碟區，尤其是索引和兩個 Redis
-- 站台鎖的檔案和每晚更新設定檔的位置
-- 手動移除的資料集
-- 有人正在變更網站時：由誰持有站台鎖，以及顯示維護頁的原因
+請在主機以外備份設定、資源檔、私鑰和手動移除的資料集清單。也請保存最後正常運作的 commit、Helm 版次、映像和模型的 digest、API 的 selector 和 Pod 標籤、唯讀使用者的 ConfigMap，以及磁碟區的對應關係。
 
 <a id="the-index-is-gone-or-damaged"></a>
 
@@ -258,7 +249,7 @@ df -h "$data_path"
 
 ## 從零重建
 
-這個方法會在新的資料夾中重新建立整個網站。開始之前，請先取得網站紀錄，並預留計算向量的時間。所需的時間見安裝頁的[準備事項](install.md#what-you-need)（英文）。
+這個方法會在新的資料夾中重新建立整個網站。開始之前，請先取得備份，並預留計算向量的時間。所需的時間見安裝頁的[準備事項](install.md#what-you-need)（英文）。
 
 1. 如果[前置機器](machine-in-front.md)（英文）仍在執行，就顯示[維護頁](release.md#show-the-maintenance-page)，直到最後一步。
 2. 如果主機或磁碟是新的，請先[準備主機](install.md#prepare-the-machine)（英文）。如果 k3s 仍在執行，則改為完成[修復之前的其他步驟](#before-you-repair-something)，並以 `kubectl get persistentvolumes` 查看磁碟區。**網站的磁碟區政策都是 `Retain`，才能繼續**，因為這樣磁碟上的資料才會保留。接著移除舊的網站，並建立新的資料夾。指令中的名稱是 `install` 所取的名稱。如果你的名稱不同，請改用你的名稱：
@@ -278,11 +269,11 @@ df -h "$data_path"
 
     舊網站的 Secret 會留在 namespace 中。最後一個指令讓新的資料夾仍可接管這個 namespace。如果[每晚更新的設定](nightly-refresh.md#the-settings)（英文）中的 `cache_claim` 不是 `cache`，也請刪除該 claim 及其磁碟區。
 
-3. 依照網站紀錄填寫設定檔。`storage.folder` 填入新的資料夾。如果網站執行我們自己的模型，請把[模型檔案](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）放進該資料夾的 `models`。
+3. 從備份還原設定和資源檔。`storage.folder` 填入新的資料夾。如果網站執行我們自己的模型，請把[模型檔案](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）放進該資料夾的 `models`。
 4. 以新的資料夾[設定名稱](install.md#set-the-names)（英文），再[執行安裝指令](install.md#start-the-installation)（英文）。
 5. 每晚更新會自動恢復，並改以你的帳號在新的資料夾中執行。如果先前由另一個帳號執行，請勿啟用該帳號的排程。
 6. 再次[移除清單上的資料集](withdraw-a-dataset.md)。
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: ee65eb9e5aee -->
+<!-- English: 9b03f0346efd -->

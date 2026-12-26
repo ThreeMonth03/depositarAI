@@ -15,8 +15,7 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
    maintenance page](release.md#show-the-maintenance-page) and wait until it has ended.
 4. Go to the section with the name of your alarm. The command after **First** is the first one to
    type: on the [machine in front of the site](machine-in-front.md) for `depositar-office-vm`, and
-   on the machine of the site, here called the host, for all others. There, set the [names in the
-   commands](../operations.md#names-in-the-commands) before.
+   on the machine of the site, here called the host, for all others. On the host, run [`site`](../operations.md) first.
 
 ## Checks from outside
 
@@ -79,9 +78,8 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 
 #### Why is the maintenance page on?
 
-Leave it on until you know. After a failed repair or a restart of the machine, it is there for a
-reason, and the [site record](recovery.md#the-site-record) should say which one. If it doesn't, look
-at when the page came, and whether the host has restarted since:
+Leave it on until you know. Compare the release time from [`site`](../operations.md) with
+the start of maintenance and the last restart:
 
 ```sh
 ls -l "$EDGE_TLS_VM_DIR/maintenance"    # on the machine in front: who has put it there, and when
