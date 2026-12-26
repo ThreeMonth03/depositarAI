@@ -897,7 +897,7 @@ class HelmTests(unittest.TestCase):
         schemas = sorted(schema_dir.glob("*.json"))
         bundle = sha256(b"".join(path.read_bytes() for path in schemas))
         self.assertEqual(
-            "f7e52c2779d33c590f5baaac862aab4dd396bbf683a40f71f79137aceb68d341",
+            "9977ce21d250cd270e54feabc54a2eac7a63b2e20c26528e27e69754d75384f4",
             bundle.hexdigest(),
             "Kubernetes 1.36.0 schema bundle changed",
         )
@@ -2367,6 +2367,7 @@ class SiteChartTests(unittest.TestCase):
         original = deepcopy(base)
         metadata_output = (
             'jsonpath={.metadata.uid}{" "}{.metadata.resourceVersion}'
+            '{" "}{.immutable}'
         )
         with patch.object(
             runner,

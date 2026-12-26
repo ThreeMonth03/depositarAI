@@ -48,15 +48,6 @@ _RESPONSE_HEADERS = (
     (b"x-content-type-options", b"nosniff"),
 )
 
-ROUTE_CLASSES = {
-    "/healthz": "health",
-    "/metrics": "health",
-    "/readyz": "health",
-    "/v1/version": "health",
-    "/v1/turn": "turn",
-    "/v1/overview": "overview",
-}
-
 
 def error_details(status: int, request_id: str, retry_after: int = 2):
     code, message = ERRORS.get(status, ERRORS[500])
@@ -86,12 +77,12 @@ class BoundaryMiddleware:
         app: Callable[..., Awaitable[None]],
         key_file: Path,
         max_body_bytes: int = 8192,
+        *,
+        routes: dict[str, str],
     ):
         self.app, self.key_file = app, key_file
         self.max_body_bytes = max_body_bytes
-        self.audit = RequestAudit(
-            self._dispatch, ROUTE_CLASSES, internal_error
-        )
+        self.audit = RequestAudit(self._dispatch, routes, internal_error)
 
     async def __call__(
         self, scope: Scope, receive: ASGIReceiveCallable, send: Send

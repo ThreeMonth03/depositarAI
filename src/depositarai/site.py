@@ -33,7 +33,7 @@ _EXPECTED = {
     "filter": 'one part such as organization:parks, or ""',
     "types": 'a list such as ["info"], or []',
     "fields": f"one of {', '.join(sorted(_FIELDS))}, and a path of 1 to 5 "
-    "names such as extras.spatial",
+    "names such as extras.spatial, or a nonempty list of such paths",
 }
 
 
@@ -49,7 +49,7 @@ class Site:
     filter: str
     # Other types than "dataset" that the catalog takes.
     types: Sequence[str]
-    fields: Mapping[str, str]
+    fields: Mapping[str, str | list[str]]
     # What visitors read at the top of the page.
     title: str = "depositar AI"
 
@@ -62,12 +62,31 @@ class Site:
         if not isinstance(record, dict):
             return record
         ours = {
-            field: _value(field, _look(record, path))
-            for field, path in self.fields.items()
+            field: _first(record, field, paths)
+            for field, paths in self.fields.items()
         }
         if record.get("type") in self.types:
             ours["type"] = "dataset"
         return {**record, **ours} if ours else record
+
+
+def _paths(paths: str | list[str]) -> list[str]:
+    return paths if isinstance(paths, list) else [paths]
+
+
+def has_value(value: Any) -> bool:
+    """Tell whether a field has a value, including unmapped descriptions."""
+    if isinstance(value, str):
+        return bool(value.strip())
+    return value is not None and value != []
+
+
+def _first(record: Mapping[str, Any], field: str, paths: str | list[str]):
+    for path in _paths(paths):
+        value = _value(field, _look(record, path))
+        if has_value(value):
+            return value
+    return [] if field in _LISTS else None
 
 
 def _look(value: Any, path: str) -> Any:
@@ -91,13 +110,33 @@ def _look(value: Any, path: str) -> Any:
     return value
 
 
+def _list_value(value: Any) -> Any:
+    # Scheming can store a list as JSON text, also inside a translation.
+    # An extras path collects even a single text into a list.
+    text = value[0] if isinstance(value, list) and len(value) == 1 else value
+    if isinstance(text, str) and text.strip().startswith("["):
+        try:
+            parsed = strict_json(text.encode())
+        except (ValueError, RecursionError):
+            pass
+        else:
+            if isinstance(parsed, list):
+                value = parsed
+    items = value if isinstance(value, list) else [value]
+    if all(item is None or isinstance(item, str) for item in items):
+        return list(dict.fromkeys(i for i in items if i and i.strip()))
+    return value
+
+
+def original_has_value(field: str, value: Any) -> bool:
+    """Count only values that were present before the mapping."""
+    return has_value(_value(field, value))
+
+
 def _value(field: str, value: Any) -> Any:
     """Bring a value into our form. The catalog refuses what is still wrong."""
     if field in _LISTS:
-        items = value if isinstance(value, list) else [value]
-        if all(item is None or isinstance(item, str) for item in items):
-            return list(dict.fromkeys(i for i in items if i and i.strip()))
-        return value
+        return _list_value(value)
     if isinstance(value, list) and len(value) < 2:
         value = value[0] if value else None
     day = field in _DATES and isinstance(value, str) and _DAY.fullmatch(value)
@@ -141,9 +180,10 @@ def read_site(raw: bytes) -> Site:
         } | {
             f"fields.{field if field in _FIELDS else repr(field):.42}": (
                 field in _FIELDS
-                and _match([path], r"[^\s.]+(?:\.[^\s.]+){0,4}")
+                and bool(_paths(paths))
+                and _match(_paths(paths), r"[^\s.]+(?:\.[^\s.]+){0,4}")
             )
-            for field, path in table.items()
+            for field, paths in table.items()
         }
         if wrong := [
             f"{key}: expected {_EXPECTED[key.split('.')[0]]}"

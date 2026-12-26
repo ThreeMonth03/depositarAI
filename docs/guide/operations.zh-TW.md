@@ -202,7 +202,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 如果訪客看到的內容有誤，請先顯示維護頁。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須保留維護頁，並等到每晚更新結束。
 
-如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都說明如何查出前一個版本的 commit，再重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
+如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都先列出[退回之前需要備份和確認的項目](operations/release.md#before-you-go-back)（英文），再說明如何查出前一個版本的 commit，並重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
 
 ## 立即移除某個資料集
 
@@ -211,6 +211,8 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。不過，如果其他程式正在使用同一個鎖，檢查就會略過這一次，檢查也可能失敗。因此遇到重要的資料集時，請自行搜尋確認。如果仍找得到，就使用上述的兩個指令。
 
 **如果沒有啟用每晚更新，就沒有每小時的檢查，上述的兩個指令也無法使用。** 如果設定為 `refresh: {enabled: false}`，請先[啟用每晚更新](operations/nightly-refresh.md#turn-it-on-or-off)，`install` 會產生這兩個指令需要的檔案。如果這台主機無法使用每晚更新，請顯示維護頁，等到來源已經移除該資料集，再[重新建立資料集目錄](operations/update-the-site.md#make-the-catalog-anew)。
+
+資料集重新公開後，要等下一次每晚更新完成才會重回搜尋，這樣訪客不會看到舊的內容。你手動移除的資料集則不會自動恢復。
 
 ## 處理告警
 
@@ -224,6 +226,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 | **立即處理** | [Search workload has unready…](operations/alarms.zh-TW.md#search-workload-has-unready-or-missing-pods) | 搜尋所需的程式尚未就緒。如果程式剛重新啟動，幾分鐘內會自行恢復。 |
 | **立即處理** | [Half or more of edge turn responses…](operations/alarms.zh-TW.md#half-or-more-of-edge-turn-responses-are-5xx) | 至少一半的搜尋回應是伺服器錯誤（5xx）。其他類型的失敗不計入。 |
 | **立即處理** | [Many searches show only plain results](operations/alarms.zh-TW.md#many-searches-show-only-plain-results) | 半小時內，至少有三次搜尋未能使用回答模型，而且占需要該模型的搜尋一半以上。模型可能停止回應，也可能是同時搜尋的人數過多。 |
+| **當天處理** | [Log collection interrupted](operations/alarms.zh-TW.md#log-collection-interrupted) | 紀錄收集程式或兩個紀錄儲存服務之一，已有五分鐘沒有運作或找不到。 |
 | **當天處理** | [Grafana](operations/alarms.zh-TW.md#grafana) | 已有 15 分鐘沒有收到 Grafana 的回報。修復之前，Grafana 的告警都不會寄出，因此須自行查看網站是否正常。 |
 | **當天處理** | [Dataset visibility check stale](operations/alarms.zh-TW.md#dataset-visibility-check-stale) | 已有三小時沒有檢查哪些資料集不再公開。 |
 | **當天處理** | [`depositar-k3s-refresh`](operations/alarms.zh-TW.md#depositar-k3s-refresh) | 最近一次每晚更新失敗、暫停等待確認、延遲或沒有執行，或是已有 50 小時沒有成功。須在下一次每晚更新於臺灣時間凌晨 3:30 開始之前查看。 |
@@ -246,4 +249,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 866284ad1723 -->
+<!-- English: 2cd76e59395e -->

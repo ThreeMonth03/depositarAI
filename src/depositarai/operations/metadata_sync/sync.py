@@ -88,12 +88,14 @@ def sync(
     fetch: PageFetch | None = None,
     selection: profiles.ProfileSelection | None = None,
     settings: options.SyncPolicy | None = None,
+    field_losses: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
     """Stage an immutable snapshot, bundle, and change report.
 
     Pass a baseline as (path, manifest_sha256) or a verified Baseline.
     A snapshot bypasses the download and TTL. Only verified scans may
     supply online metadata. File reading uses the remaining download time.
+    If requested, collect lost field names by ID for the installer only.
     """
     if selection is None:
         selection = profiles.ProfileSelection()
@@ -181,4 +183,6 @@ def sync(
         except Exception as error:
             failures.record_failure(run.run_fd, error, download)
             raise
+        if field_losses is not None:
+            field_losses.update(download.reconciliation.losses)
         return report

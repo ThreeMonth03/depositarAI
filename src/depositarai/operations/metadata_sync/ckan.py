@@ -11,7 +11,7 @@ from typing import Any
 from depositarai.catalog import metadata
 from depositarai.catalog.build.codec import strict_json
 from depositarai.ckan_ids import CKAN_UUID
-from depositarai.site import SITE
+from depositarai.site import SITE, has_value, original_has_value
 
 from . import transport
 from .errors import MetadataSourceError
@@ -48,12 +48,23 @@ def fetch_page(
     )
 
 
-def public_record(record: Any):
+def public_record(record: Any, losses: dict[str, set[str]] | None = None):
     # Mapped fields such as resources.language must see the same files
     # as the catalog, including during admission and reconciliation.
-    if isinstance(record, dict):
-        record = metadata.public_package(record)
-    return SITE.translate(record)
+    if not isinstance(record, dict):
+        return record
+    original = metadata.public_package(record)
+    mapped = SITE.translate(original)
+    if losses is not None and isinstance(identifier := record.get("id"), str):
+        lost = {
+            field
+            for field in SITE.fields
+            if not has_value(mapped.get(field))
+            and original_has_value(field, original.get(field))
+        }
+        if lost:
+            losses[identifier] = lost
+    return mapped
 
 
 def fetch_package(identifier: str, deadline: float):

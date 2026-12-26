@@ -156,6 +156,16 @@ def test_unreadable_record_alerts(site):
     assert site.check() == "refresh_unavailable"
 
 
+def test_preflight_reads_only_the_scheduled_status_and_times(site):
+    site.refresh({"status": "refreshed"})
+    record = json.loads(site.status_file.read_bytes())
+    site.status_file.write_text(json.dumps({**record, "reason": "private"}))
+    assert refresh_status.last_refresh() == record
+    for field in ("ended_at", "status"):
+        site.status_file.write_text(json.dumps({**record, field: "private"}))
+        assert refresh_status.last_refresh() is None
+
+
 def test_unknown_status_counts_as_a_failure(site):
     site.refresh({"status": "something_new"})
     assert site.check() == "refresh_failed"
@@ -218,6 +228,39 @@ def test_old_record_without_a_success_time_alerts_until_one_succeeds(
     assert site.check(night=2) == "ok"
     site.refresh({"status": "deferred"}, night=3)
     assert site.check(night=3) == "ok"
+
+
+@pytest.mark.parametrize(
+    ("credential", "code"),
+    [
+        ({"code": "refresh_token_no_expiry"}, "ok"),
+        ({"code": "ok", "days_left": 31}, "ok"),
+        (
+            {"code": "refresh_certificate_expiring", "days_left": 30},
+            "refresh_certificate_expiring",
+        ),
+        ({"code": "private"}, "refresh_certificate_unavailable"),
+        (
+            {"code": "ok", "days_left": "private"},
+            "refresh_certificate_unavailable",
+        ),
+    ],
+)
+def test_only_safe_credential_details_reach_the_heartbeat(
+    site, credential, code
+):
+    result = {
+        "status": "unchanged",
+        "kubeconfig": {**credential, "key": "private"},
+    }
+    assert site.refresh(result) == 0
+    assert "private" not in site.status_file.read_text()
+    assert site.check() == "ok"
+    assert refresh_status.check_certificate() == code
+    assert site.check(night=1, minutes=191) == "refresh_overdue"
+    assert site.refresh({**result, "status": "failed"}, night=1) == 1
+    assert site.check(night=1) == "refresh_failed"
+    assert refresh_status.check_certificate() == code
 
 
 @pytest.mark.parametrize("value", [5, "soon", "2027-01-01T00:00:00+00:00"])

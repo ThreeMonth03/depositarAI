@@ -22,10 +22,10 @@ In `src/depositarai/`, a folder imports only from those below it in this table. 
 | Folder | What is in it |
 | --- | --- |
 | `operations/` | The [commands of an operator](../../src/depositarai/operations/README.md): copying metadata, filling the index, releases, certificates |
-| `website_backend/` | The website server. The browser talks only to it. |
+| `website_backend/` | The website server. The browser talks only to it. Its settings are in `settings.py`. |
 | `trace/` | Searches that visitors share with us |
 | `quality/` | Comparing the answers of the site with what you expected |
-| `api/` | The search API. `conversation/` reads a message and answers it, and `retrieval/` searches the index. |
+| `api/` | The search API. `conversation/` reads a message and answers it, and `retrieval/` searches the index. The messages between the servers are in `conversation/wire/`. |
 | `conditions/`, `reranker/` | The conditions of a search, and how a dataset is compared with them. The service that sorts the results. |
 | `extension.py` | [All that the agents and tools of an operator may import](../guide/operations/your-own-agents.md). A change here breaks their code. |
 | `catalog/`, `http_server/` | Building, checking and reading the catalog file. What both web servers share. |

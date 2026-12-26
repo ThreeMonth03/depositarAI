@@ -4,6 +4,7 @@ conditions into one OpenSearch query.
 
 import math
 from collections.abc import Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
 from depositarai.catalog import spatial
@@ -24,12 +25,50 @@ from depositarai.conditions.index_fields import (
 )
 from depositarai.conditions.query import (
     compile_filters,
+    map_bounds,
     validate_conditions,
 )
 
 
+@lru_cache(maxsize=32)
+def drawn_area(key: str):
+    if key.startswith("bbox:"):
+        shape = spatial.bbox_shape(map_bounds(key))
+    else:
+        _, shape = spatial.area_definition(key)
+    whole, partial = spatial.township_coverage(shape)
+    return shape, whole, partial
+
+
+def with_inferred_towns(clause: Mapping[str, Any], codes: frozenset[str]):
+    if not codes:
+        return clause
+    inferred = {
+        "bool": {
+            "filter": [
+                {"term": {spatial.PROVENANCE: "inferred_region"}},
+                {"terms": {spatial.TOWNSHIPS: sorted(codes)}},
+            ]
+        }
+    }
+    return {"bool": {"should": [clause, inferred], "minimum_should_match": 1}}
+
+
 def _unknown_area(key: str):
     unknown = {"term": {spatial.PROVENANCE: "unknown"}}
+    if key.startswith(("bbox:", "radius:")):
+        _, whole, partial = drawn_area(key)
+        possible = with_inferred_towns(unknown, partial)
+        if whole and partial:
+            return {
+                "bool": {
+                    "filter": [possible],
+                    "must_not": [
+                        {"terms": {spatial.TOWNSHIPS: sorted(whole)}}
+                    ],
+                }
+            }
+        return possible
     if spatial.county_selection(key):
         return {
             "bool": {

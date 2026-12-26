@@ -17,7 +17,7 @@ from depositarai.api.conversation.dates.calendar_ranges import (
 )
 from depositarai.api.conversation.dates.civil_dates import (
     _RANGE_LINK,
-    _YEAR_PART,
+    YEAR_PART,
     _resolve_short_years,
     stated_years,
 )
@@ -42,8 +42,6 @@ from depositarai.catalog.choices import CHOICES, CatalogField
 
 from .operands import Operand
 
-# 四季 alone means every season, not the fourth quarter.
-YEAR_PART = re.compile(rf"(?![\s一二三四])(?:{_YEAR_PART.pattern})", re.I)
 _MONTH_NUMBER = r"(?:1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])"
 THAT_YEAR = r"(?:同一?|那一?|[該该當当])年度?\s*的?\s*"
 OF_THAT_YEAR = r"\s+of\s+(?:that|the(?:\s+same)?)\s+year\b"
@@ -115,10 +113,12 @@ _PLAIN_FORMS = tuple(
         # The calendar reads 為 2015 and 為2015年 as a year, but not 為2015.
         (r"(?<=[是為为])[12]\d{3}(?!\s*[\d年/.-])", r"\g<0>年"),
         (
-            # 2010-15 ends in 2015, but 2010-12 may name a month.
+            # Reserve YYYY-01 through YYYY-31 for months, even invalid ones.
             rf"(?<![\w-])(?P<first>(?P<century>(?P<old>1[6-9])|20)\d\d(?:\s*年)?"
-            rf"(?:{_RANGE_LINK.pattern}))(?P<last>(?(old)[3-9]|\d)\d)"
-            r"(?=\s*年|(?<=1[3-9]|[2-9]\d)(?![a-z\d%-]|\s*[月個个]))",
+            rf"(?:{_RANGE_LINK.pattern}))(?!(?<=-)(?:[0-2]\d|3[01])"
+            r"(?!\s*(?:年|[學学]年度)))"
+            r"(?P<last>(?(old)[3-9]|\d)\d)"
+            r"(?=\s*(?:年|[學学]年度)|(?<=1[3-9]|[2-9]\d)(?![a-z\d%-]|\s*[月個个]))",
             r"\g<first>\g<century>\g<last>",
         ),
     )

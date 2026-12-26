@@ -782,11 +782,27 @@ def _without_conditions(
     subject: str,
 ):
     """Drop the numbered conditions that the planner copied into the topic."""
-    topic = _nearest_as_nearby(topic)
+    original = topic
+    topic, boundary = _nearest_as_nearby(topic)
+    shift = len(topic) - len(original)
+    # Work from the right so that removing a condition leaves earlier
+    # offsets intact. A planner's own topic has no question offsets.
+    for mention in reversed(conditions):
+        if mention.source != original:
+            continue
+        at = mention.span[0]
+        if at >= boundary:
+            at += shift
+        for match in _copied(mention, topic, named, subject):
+            if match.start() == at:
+                before, after = _around(topic, match, mention.field)
+                topic = f"{before} {after}"
+                break
     # Match again each time, because nearby words go with a condition.
     while copied := [
         (match, mention.field)
         for mention in conditions
+        if mention.source != original
         for match in _copied(mention, topic, named, subject)
     ]:
         before, after = _around(topic, *copied[-1])
@@ -832,6 +848,7 @@ def _around(topic: str, match: re.Match[str], field: str):
         prefix, suffix = open_bound_parts(before, after)
         before = before[: prefix.start()] if prefix else before
         after = after[suffix.end() :] if suffix else after
+        after = after.removeprefix("的")
     elif field == "place":
         located = cues.without_distance(before + match[0])
         before = _EXCEPT.sub("", located.removesuffix(match[0]))

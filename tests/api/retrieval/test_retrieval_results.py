@@ -90,6 +90,11 @@ class RetrievalResultTests(unittest.TestCase):
                 self.assertLessEqual(len(snippet), MAX_SNIPPET_CHARS)
                 self.assertTrue(snippet.endswith("…"))
 
+    def test_a_description_that_fits_needs_no_ellipsis(self):
+        text = "水" * MAX_SNIPPET_CHARS
+        self.assertEqual(text, results._card_snippet(text))
+        self.assertEqual(text, results._card_snippet(" " * 6000 + text))
+
     def test_shared_fixture_import_needs_no_test_suites_or_http_dependencies(
         self,
     ):
@@ -285,6 +290,65 @@ class RetrievalResultTests(unittest.TestCase):
                     query, malformed, conditions={}, manifest_sha256="b" * 64
                 )
 
+    def test_a_card_names_the_county_and_unavailable_files(self):
+        card = {}
+        results.add_card_facts(
+            card,
+            result(1, 1),
+            {
+                "extent": {
+                    "provenance": "file_coordinates",
+                    "codes": ["63000050"],
+                },
+                "inferred_file_access": "none",
+            },
+        )
+        self.assertEqual(["63000"], card["coverage_counties"])
+        self.assertEqual("files", card["coverage_source"])
+        self.assertEqual(
+            [{"condition": "file_access", "value": "none"}], card["notes"]
+        )
+
+    def test_a_single_hit_must_still_have_a_positive_score(self):
+        with self.assertRaises(ResultError):
+            results.validate_result(result(1, 0))
+
+    def test_an_internal_error_is_not_a_bad_card(self):
+        with (
+            patch.object(
+                results, "validate_card_licence", side_effect=RuntimeError
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            results.validate_result(result(1, 1))
+
+    def test_a_card_can_name_all_three_searchers_but_no_duplicates(self):
+        row = result(1, 1)
+        row["searchers"].append("opensearch-exact")
+        results.validate_result(row)
+        for change in (
+            {"tags": ["river", "river"]},
+            {"groups": ["x"] * 65},
+            {"inferred_language": "invented"},
+        ):
+            with self.assertRaises(ResultError):
+                results.validate_result({**row, **change})
+
+    def test_only_a_reported_vector_failure_warns_the_reader(self):
+        source = report("water")
+        for value in (None, True):
+            if value is not None:
+                source["vector_fallback"] = value
+            found = ValidatedSearch.from_report(
+                "water", source, conditions={}, manifest_sha256="b" * 64
+            )
+            self.assertIs(found.vector_fallback, value is True)
+        source["vector_fallback"] = False
+        with self.assertRaises(ResultError):
+            ValidatedSearch.from_report(
+                "water", source, conditions={}, manifest_sha256="b" * 64
+            )
+
     def test_canonical_percent_encoded_slug_and_resource_count_boundary(self):
         query = "臺灣資料"
         boundary = report(query)
@@ -301,6 +365,7 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertEqual(
             found.cards()[0]["url"], boundary["results"][0]["url"]
         )
+        self.assertEqual(100_000, found.cards()[0]["file_count"])
         too_large = copy.deepcopy(boundary)
         too_large["results"][0]["resource_count"] = 100_001
         with self.assertRaises(ResultError):

@@ -413,18 +413,10 @@ def without_distance(text: str):
     return "" if _DISTANCE_FILLER.fullmatch(remaining) else remaining
 
 
-def bare_recency_words(text: str):
-    text = _LATEST.sub(" ", _without_quoted_text(text))
-    return tuple(
-        dict.fromkeys(match[0] for match in _BARE_RECENCY.finditer(text))
-    )
-
-
-def bare_recency(text: str):
-    """Detect unquantified recency wording outside latest cues and titles."""
-    return bool(
-        _BARE_RECENCY.search(_LATEST.sub(" ", _without_quoted_text(text)))
-    )
+def bare_recency_spans(text: str):
+    text = _LATEST.sub(lambda m: " " * len(m[0]), _without_quoted_text(text))
+    for match in _BARE_RECENCY.finditer(text):
+        yield match.span()
 
 
 def resource_version(text: str):

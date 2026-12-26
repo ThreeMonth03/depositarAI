@@ -1,7 +1,7 @@
 import type { Card } from "./api/endpoints";
-import { languageLabel, valueLabel } from "./condition-editor";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
+import { languageLabel, valueLabel } from "./result-conditions";
 
 export function licenceText(
   licence: NonNullable<Card["licence"]>,

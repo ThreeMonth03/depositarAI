@@ -54,7 +54,9 @@ class SessionError(Exception):
         self.code: ErrorCode = code
 
 
-class CommittedTurn(StrictModel):
+class SavedReply(StrictModel):
+    """Keep a reply for a client that lost the connection."""
+
     revision: str
     result: dict[str, object]
     context_used: dict[str, str]
@@ -138,7 +140,7 @@ class Session:
     last_attempt: str | None = None
     admitted_attempts: set[str] = field(default_factory=set)
     snapshot_id: str | None = None
-    last_turn: CommittedTurn | None = None
+    saved_reply: SavedReply | None = None
     reply_expires: float = 0.0
     # Server-owned identity used for owner-less admission and cache scoping.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
@@ -345,7 +347,7 @@ class Sessions:
         for token in list(self.items):
             session = self.items[token]
             if session.reply_expires <= now:
-                session.last_turn = None
+                session.saved_reply = None
             if session.expires <= now and not (
                 session.owner is not None and session.busy
             ):
@@ -579,7 +581,7 @@ class Sessions:
         return (
             session,
             status,
-            session.last_turn if status == "committed" else None,
+            session.saved_reply if status == "committed" else None,
         )
 
     async def clear(
@@ -621,7 +623,7 @@ class Sessions:
         finally:
             if session.version != version:
                 session.admitted_attempts.clear()
-                if session.last_turn is not None:
+                if session.saved_reply is not None:
                     session.reply_expires = self.clock() + SNAPSHOT_TTL_SECONDS
             elif (
                 session.upstream_busy

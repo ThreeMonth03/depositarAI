@@ -110,9 +110,10 @@ The search takes the location of a dataset from the first of these that has one:
 3. **A town or a county in the title or the description.**
 4. **A county in the tags.**
 
-A circle and an area on the map use the points in the files. All other searches for a place,
-such as 「淡水區附近」, compare towns. For them, a dataset has the towns of its points, and
-also those that its text names.
+A circle or an area on the map finds a dataset if one of its points or shapes touches it. If only the
+name of a town is known, the whole town must lie inside. If only a part of it does, the place is
+unconfirmed. All other searches for a place, such as 「淡水區附近」, compare towns: those of the
+points, and those that the text names.
 
 Coordinates in a file can be wrong, or belong to something else. So a point only counts if
 it lies in Taiwan, and in the county that the record names. We skip a file that uses TWD67,
@@ -264,7 +265,7 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 | When a period or a format fits | [predicates.py] | Build a new catalog. |
 | How the lists are joined | [pipeline.py] | [Measure the results](quality.md). |
 | What counts as relevant | [schemas.py] | Measure the results. A new version of the reranker needs new limits. |
-| In which order the cards stand | `ordered_rows` in [ranking.py], then `_as_shown` in [website turn.py] | `make test TESTS="tests/api/retrieval tests/website_backend/test_website.py"` |
+| In which order the cards stand | `ordered_rows` in [ranking.py], then `as_shown` in [website turn.py] | `make test TESTS="tests/api/retrieval tests/website_backend/test_website.py"` |
 | What the summary says | [ask.py], [sentences.py] | `make test TESTS=tests/api/conversation/test_overview.py`, then read real summaries. |
 
 [schemas.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/schemas.py

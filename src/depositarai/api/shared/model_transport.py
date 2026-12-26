@@ -25,8 +25,10 @@ from .setup_errors import noted
 
 
 class ModelTransport:
-    """Map the reviewed logical loopback
-    contract onto one fixed Docker peer.
+    """Send each role's Ollama requests to its configured model service.
+
+    Use Ollama directly for a model checked by digest. For a named model,
+    translate the chat request and reply to and from the OpenAI protocol.
     """
 
     def __init__(self, role: str, *, keep_alive: int | None = None):
@@ -52,7 +54,7 @@ class ModelTransport:
 
     @property
     def pinned(self):
-        """Whether this is our own model, on Ollama and with its digest."""
+        """Whether the adapter checks the model's digest on Ollama."""
         return not self.service.model
 
     def send(self, request: HTTPRequest, *, timeout: float, max_bytes: int):

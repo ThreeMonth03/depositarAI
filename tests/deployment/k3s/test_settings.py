@@ -388,6 +388,32 @@ def test_release_checks_only_the_site_before_merging(tmp_path):
     assert "entryTLS" not in str(error.value)
 
 
+@pytest.mark.parametrize("preview", [False, True])
+def test_release_names_only_retired_site_settings(tmp_path, capsys, preview):
+    given = tmp_path / "site.yaml"
+    given.write_text(
+        "cutover: {nodeName: sensitive, enabled: true}\n"
+        "entryPolicy: {tightened_quotas: {session_limit: 7}}\n"
+    )
+    stored = tmp_path / "values.json"
+    stored.write_text('{"monitoring": false}')
+    (tmp_path / "installed.json").write_text(stored.read_text())
+    (tmp_path / "images.json").write_text("{}")
+    options = ("-f", str(given))
+    settings.main("--check-site", "site", *options)
+    flag = ("--pull-only",) if preview else ()
+    settings.main(*flag, "site", tmp_path, "-f", str(stored), *options)
+    output = capsys.readouterr().out
+    assert [line for line in output.splitlines() if "2027" in line] == [
+        "cutover.nodeName: use placement.nodeName by 2027-03-31.",
+        "cutover.enabled: remove by 2027-03-31.",
+        "entryPolicy.tightened_quotas.session_limit: use "
+        "entryPolicy.tightened_quotas.session_per_guest by 2027-03-31.",
+    ]
+    assert "sensitive" not in output
+    assert "monitoring" not in output
+
+
 def test_old_options_are_written_with_new_names(tmp_path):
     name = tmp_path / "name"
     name.write_text("fixture")

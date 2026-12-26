@@ -672,7 +672,7 @@ def _notice_fixture_result(reply, code, value):
 def website(origin=None, api=None):
     """Create the BFF. The spec server passes the two addresses it uses."""
     from depositarai.website_backend.app import create_app as website_app
-    from depositarai.website_backend.upstream import WebSettings
+    from depositarai.website_backend.settings import WebSettings
     from depositarai.website_backend.visitor_data import (
         Operator,
         RecordSettings,

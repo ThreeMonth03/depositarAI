@@ -197,7 +197,7 @@ def test_first_search_commits_expressible_roles(query, roles, expected, topic):
         ("縮到 2007", ["until"], {"time": "2004/2007"}),
         ("2006+", ["from"], {"time": "2006/2009"}),
         ("2006-08", ["include"], {"time": "2006-08/2006-08"}),
-        ("2006-15", ["include"], {"time": "2006/2015"}),
+        ("2006–15", ["include"], {"time": "2006/2015"}),
         ("也要 CSV", ["also"], {"formats": "KML|CSV-PDF"}),
         ("改成 CSV", ["only"], {"formats": "CSV-PDF"}),
         ("CSV 或 JSON", ["only"] * 2, {"formats": "CSV|JSON-PDF"}),
@@ -298,6 +298,7 @@ def test_refinement_changes_only_the_named_field(query, roles, change):
         ("不要 PDF", ["remove"], "排除 PDF"),
         ("SPSS 檔", ["include"], "SPSS"),
         ("近幾年", ["include"], "近幾年"),
+        ("2006-15", ["include"], "2006-15"),
         ("最新的日文資料", ["include", "include"], "最新、日文資料"),
         # Cancelling a year that is not in force must not apply it.
         ("取消 2016 年的時間限制", ["include"], "2016 年"),
@@ -1194,12 +1195,32 @@ def check_place(place, mention, state):
         assert getattr(state, mention.field) is None
 
 
+@example(
+    (
+        SearchState(),
+        (Mention("time", "2015到2020年", ("2015", "2020")),),
+        {"1": "topic"},
+        "八掌溪淤沙2015到2020年",
+        "new_search",
+    )
+)
 @EXAMPLES
 @given(turns())
 def test_every_mention_has_exactly_one_place(turn):
+    """Check the same generated turn from the reply and state sides."""
     state, mentions, roles, topic, kind = turn
     applied = apply_roles(state, mentions, roles, topic, kind)
-    slots = {str(n): mention for n, mention in enumerate(mentions, 1)}
+    check_placements(turn, applied)
+    check_visible(state, mentions, applied)
+    check_state_from_placements(turn, applied)
+    check_only_requested_values(turn, applied.state)
+    check_wording(turn, applied)
+    check_new_topic(turn, applied)
+
+
+def check_placements(turn, applied):
+    state, mentions, roles, topic, _ = turn
+    slots = numbered(mentions)
     assert applied.placed.keys() == slots.keys()
     left_out = [
         mention
@@ -1289,26 +1310,6 @@ def test_a_name_that_is_also_a_filter_needs_no_notice():
     assert (applied.notices, applied.named) == ((), ())
 
 
-@example(
-    (
-        SearchState(),
-        (Mention("time", "2015到2020年", ("2015", "2020")),),
-        {"1": "topic"},
-        "八掌溪淤沙2015到2020年",
-        "new_search",
-    )
-)
-@EXAMPLES
-@given(turns())
-def test_every_numbered_mention_is_visible(turn):
-    """This says nothing about words that no reader numbers.
-
-    In 二〇一五到二〇二〇年, only the second year has a number.
-    """
-    state, mentions, *reply = turn
-    check_visible(state, mentions, apply_roles(state, mentions, *reply))
-
-
 @st.composite
 def messages(draw):
     """Write a message and answer it as the schema permits."""
@@ -1346,11 +1347,8 @@ def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
     check_visible(state, mentions, applied)
 
 
-@EXAMPLES
-@given(turns())
-def test_state_follows_from_the_placed_mentions_alone(turn):
+def check_state_from_placements(turn, applied):
     state, mentions, roles, topic, kind = turn
-    applied = apply_roles(state, mentions, roles, topic, kind)
     kept = {n: r for n, r in roles.items() if applied.placed[n] != "notice"}
     # Without its role, a name would take the one of the area's other name.
     slots = numbered(mentions)
@@ -1376,11 +1374,8 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
             assert held(applied.state, field) == held(base, field)
 
 
-@EXAMPLES
-@given(turns())
-def test_no_value_appears_that_a_role_did_not_ask_for(turn):
-    state, mentions, roles, topic, kind = turn
-    after = apply_roles(state, mentions, roles, topic, kind).state
+def check_only_requested_values(turn, after):
+    state, mentions, roles, _, _ = turn
     asked = {"include": set(), "exclude": set()}
     for number, mention in enumerate(mentions, 1):
         role = roles.get(str(number))
@@ -1394,11 +1389,8 @@ def test_no_value_appears_that_a_role_did_not_ask_for(turn):
             assert now <= before | values
 
 
-@EXAMPLES
-@given(turns())
-def test_no_role_inverts_the_wording(turn):
-    state, mentions, roles, topic, kind = turn
-    applied = apply_roles(state, mentions, roles, topic, kind)
+def check_wording(turn, applied):
+    _, mentions, roles, _, _ = turn
     permitted = {
         "exclude": {"exclude", "remove"},
         "remove": {"remove"},
@@ -1415,16 +1407,13 @@ def test_no_role_inverts_the_wording(turn):
             assert role in permitted[mention.cue]
 
 
-@EXAMPLES
-@given(turns())
-def test_new_topic_repeats_no_condition(turn):
-    state, mentions, roles, topic, kind = turn
-    applied = apply_roles(state, mentions, roles, topic, kind)
+def check_new_topic(turn, applied):
+    state, mentions, roles, topic, _ = turn
     if applied.state.topic in {"", state.topic}:
         return
     kept = [
         mention.text
-        for mention, role in zip(mentions, map(str, range(1, 9)))
+        for role, mention in numbered(mentions).items()
         if roles.get(role) == "topic"
     ]
     for number, mention in enumerate(mentions, 1):
@@ -1564,6 +1553,34 @@ def test_a_topic_can_name_several_features(topic, left):
 
 
 @pytest.mark.parametrize(
+    ("query", "count", "period"),
+    [
+        ("2024 年 8 月 1 日前一週", 1, "2004/2009"),
+        ("8 月 1 日前一週和上一年度第一季", 3, "2024-01/2024-03"),
+        ("找 2024 年 8 月 1 日前一週", 1, None),
+        ("找 2024 年 8 月 1 日前一週和上一年度第一季", 2, "2024-01/2024-03"),
+        ("找 2024 年 8 月 1 日前一週和上週", 2, "2025-06-09/2025-06-15"),
+        ("找前一週和 2024-08-01 前一週", 2, "2025-06-09/2025-06-15"),
+        ("找 2024-08-01 前一週和民國 113 年 9 月 1 日前一週", 2, None),
+        ("找 2022 年到 2023 年和 2025 年", 2, None),
+        (
+            "找 2022 年 1 月 1 日起，至 2023 年 12 月 31 日止，以及 2025 年",
+            3,
+            None,
+        ),
+    ],
+)
+def test_only_usable_periods_reach_the_search(query, count, period):
+    topic = "河川水質" if query.startswith("找") else None
+    kind = "new_search" if topic else "refine"
+    if topic:
+        query += "的河川水質資料"
+    applied = run(query, ["include"] * count, topic, kind, IBIS)
+    assert conditions(applied.state).get("time") == period
+    assert applied.notices
+
+
+@pytest.mark.parametrize(
     ("query", "roles", "years"),
     [
         ("再加上 2010 年", ["include"], "2004/2010"),
@@ -1577,6 +1594,9 @@ def test_a_topic_can_name_several_features(topic, left):
             ["include", "only"] * 2,
             "2019/2020",
         ),
+        ("2020、2021 年", ["include"] * 2, "2020/2021"),
+        ("找 2022 年、2023 年的河川水質資料", ["include"] * 2, "2022/2023"),
+        ("上一年度與 2024 年第一季", ["include"] * 2, None),
         ("2018、2019 和 2020 年", ["include"] * 3, "2018/2020"),
         ("2020 or 2019", ["include"] * 2, "2019/2020"),
         ("2020 年 12 月或 2021 年", ["include"] * 2, "2020-12/2021"),

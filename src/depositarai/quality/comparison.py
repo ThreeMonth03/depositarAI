@@ -8,6 +8,8 @@ from random import Random
 from statistics import fmean
 from typing import Any
 
+from depositarai.api.retrieval.metadata import separate_copies
+
 from .contract import bind_plan, plan_digest, review_judgments, validate_cases
 from .evaluator import check_turn, ranked_ids, relevance_prefix
 
@@ -19,11 +21,34 @@ IDEAL = tuple(fsum(DISCOUNTS[:n]) for n in range(11))
 class Ranking:
     cards: list[str]
     judgments: dict[str, str]
-    visible: set[str] | None
+    visible: set[str]
+    scored: bool
+    reviewed: bool
 
     @property
     def ids(self) -> list[str]:
         return ranked_ids(self.cards)[:10]
+
+
+def _visible(result: Mapping[str, Any], count: int | None) -> set[str]:
+    """Follow the page's primary section before any controls are opened."""
+    search = result["search"]
+    cards = search["cards"]
+    expanded = result.get("comparison_visible_count")
+    if expanded is not None and (
+        type(expanded) is not int or not 1 <= expanded <= len(cards)
+    ):
+        raise ValueError("invalid comparison_visible_count")
+    limit = len(cards) if count is None else max(count, expanded or 0)
+    # The quality contract excludes place filters. Checked cards with
+    # unknown conditions go behind the button before copies are grouped.
+    primary = (
+        (index, card.get("presentation"))
+        for index, card in enumerate(cards[:limit])
+        if card["condition_status"] in {"match", "not_checked"}
+    )
+    representatives, _ = separate_copies(primary, set())
+    return {cards[index]["dataset_id"] for index in representatives}
 
 
 def _ranking(turn: Mapping[str, Any], report: Mapping[str, Any]) -> Ranking:
@@ -36,11 +61,13 @@ def _ranking(turn: Mapping[str, Any], report: Mapping[str, Any]) -> Ranking:
     count = relevance_prefix(search, len(cards))
     if count is None and search.get("relevant_count") is not None:
         raise ValueError("invalid relevant_count")
-    visible = None
-    if count is not None:
-        shown = max(count, result.get("comparison_visible_count", 0))
-        visible = set(cards[:shown])
-    return Ranking(cards, judgments, visible)
+    return Ranking(
+        cards,
+        judgments,
+        _visible(result, count),
+        scored=count is not None,
+        reviewed=turn.get("relevance_review") is not None,
+    )
 
 
 def _rankings(
@@ -66,12 +93,28 @@ def _rankings(
     return rankings
 
 
-def _pool(before: Ranking, after: Ranking) -> dict[str, str]:
+@dataclass(frozen=True)
+class Pool:
+    verdicts: dict[str, str]
+    relevant: set[str]
+    unknown: list[str]
+
+
+def _pool(before: Ranking, after: Ranking) -> Pool:
     pool = before.judgments.copy()
     for key, verdict in after.judgments.items():
         if pool.setdefault(key, verdict) != verdict:
             raise ValueError("conflicting judgments")
-    return pool
+    ids = dict.fromkeys([*before.cards, *after.cards, *pool])
+    return Pool(
+        pool,
+        {key for key in ids if pool.get(key) == "relevant"},
+        [
+            key
+            for key in ids
+            if pool.get(key) not in {"relevant", "irrelevant"}
+        ],
+    )
 
 
 def _gain(ids: list[str], relevant: set[str]) -> float:
@@ -122,10 +165,9 @@ class Score:
 def _visibility(
     before: Ranking, after: Ranking, relevant: set[str], unknown: set[str]
 ) -> tuple[bool | None, set[str]]:
-    if before.visible is None and after.visible is None:
+    if not before.scored and not after.scored:
         return False, set()
-    old = before.visible if before.visible is not None else set(before.cards)
-    new = after.visible if after.visible is not None else set(after.cards)
+    old, new = before.visible, after.visible
     # A shared card cannot be the last hit lost.
     if new & relevant or not (old - new) & (relevant | unknown):
         return False, set()
@@ -135,10 +177,36 @@ def _visibility(
     return (None if missing else True), missing
 
 
+def _strong_outcomes(
+    before: Ranking, after: Ranking, pool: Pool
+) -> dict[str, str]:
+    # Even two empty lists need a review to establish that nothing fits.
+    if pool.unknown or not (before.reviewed or after.reviewed):
+        return {
+            "judgment": "unknown",
+            "baseline_strong": "unknown",
+            "candidate_strong": "unknown",
+        }
+    relevant = pool.relevant
+
+    def outcome(visible: set[str]) -> str:
+        if relevant and not visible & relevant:
+            return "false_negative"
+        if not relevant and visible:
+            return "false_positive"
+        return "correct"
+
+    return {
+        "judgment": "has_relevant" if relevant else "no_relevant",
+        "baseline_strong": outcome(before.visible),
+        "candidate_strong": outcome(after.visible),
+    }
+
+
 def _score(
-    before: Ranking, after: Ranking, pool: dict[str, str]
+    before: Ranking, after: Ranking, pool: Pool
 ) -> tuple[Score, dict[str, float]]:
-    relevant = {key for key, value in pool.items() if value == "relevant"}
+    relevant = pool.relevant
     first = _gain(before.ids, relevant)
     second = _gain(after.ids, relevant)
     count = len(relevant)
@@ -146,8 +214,7 @@ def _score(
     gains = dict(zip(after.ids, DISCOUNTS))
     changes = {
         key: gains.get(key, 0.0) - weights.get(key, 0.0)
-        for key in dict.fromkeys([*before.cards, *after.cards, *pool])
-        if pool.get(key) not in {"relevant", "irrelevant"}
+        for key in pool.unknown
     }
     loss, missing = _visibility(before, after, relevant, set(changes))
     deltas = list(changes.values())
@@ -254,9 +321,12 @@ def _conversation(
             {
                 "turn": number,
                 **asdict(score),
-                "baseline_top10": _top10(before.ids, pool, totals["baseline"]),
+                **_strong_outcomes(before, after, pool),
+                "baseline_top10": _top10(
+                    before.ids, pool.verdicts, totals["baseline"]
+                ),
                 "candidate_top10": _top10(
-                    after.ids, pool, totals["candidate"]
+                    after.ids, pool.verdicts, totals["candidate"]
                 ),
             }
         )
@@ -268,6 +338,38 @@ def _conversation(
         "turns": rows,
         **asdict(mean),
         "verdict": mean.verdict(),
+    }
+
+
+def _strong_matches(cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    judgments, baseline, candidate = Counter(), Counter(), Counter()
+    changed = []
+    for case in cases:
+        for row in case["turns"]:
+            old, new = row["baseline_strong"], row["candidate_strong"]
+            judgments[row["judgment"]] += 1
+            baseline[old] += 1
+            candidate[new] += 1
+            if old != new:
+                changed.append(
+                    {
+                        "case": case["id"],
+                        "turn": row["turn"],
+                        "baseline": old,
+                        "candidate": new,
+                    }
+                )
+    return {
+        "unknown": judgments["unknown"],
+        "no_relevant": judgments["no_relevant"],
+        "has_relevant": judgments["has_relevant"],
+        "baseline": {
+            key: baseline[key] for key in ("false_positive", "false_negative")
+        },
+        "candidate": {
+            key: candidate[key] for key in ("false_positive", "false_negative")
+        },
+        "changed": changed,
     }
 
 
@@ -317,4 +419,5 @@ def compare(
         "inconclusive": counts["inconclusive"],
         "baseline_top10": _coverage(totals["baseline"]),
         "candidate_top10": _coverage(totals["candidate"]),
+        "strong_matches": _strong_matches(cases),
     }

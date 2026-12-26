@@ -1,7 +1,8 @@
 """Record each scheduled refresh for the host heartbeat to check.
 
 The refresh and the heartbeat run under different accounts. The record holds
-only a status, two times and fixed texts, so every local account may read it.
+only a status, two times, fixed texts and days left on the client certificate,
+so every local account may read it.
 Its directory belongs to the refresh account, and only that can write there.
 """
 
@@ -29,6 +30,9 @@ RUN_LIMIT = timedelta(hours=26)
 SUCCESS_LIMIT = timedelta(hours=50)
 # Stands in for a success time that the record does not have.
 NEVER = "1970-01-01T00:00:00+00:00"
+EXPIRING = "refresh_certificate_expiring"
+UNAVAILABLE = "refresh_certificate_unavailable"
+TOKEN = "refresh_token_no_expiry"
 _INVALID = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
 
@@ -88,6 +92,19 @@ def _last_success(previous: Mapping[str, Any]):
         return None
 
 
+def _credential(report: Mapping[str, Any]):
+    """Copy only known codes and whole days across the account boundary."""
+    value = report["kubeconfig"]
+    if isinstance(value, dict):
+        code = value.get("code")
+        if code == TOKEN:
+            return {"code": TOKEN}
+        days = value.get("days_left")
+        if code in ("ok", EXPIRING) and type(days) is int and days >= 0:
+            return {"code": code, "days_left": days}
+    return {"code": UNAVAILABLE}
+
+
 def _publish(result: Mapping[str, Any]):
     now = datetime.now(timezone.utc).isoformat()
     previous = _previous()
@@ -106,6 +123,8 @@ def _publish(result: Mapping[str, Any]):
     if "next_step" in result:
         status["reason"] = result.get("error_code", result["reason"])
         status["next_step"] = result["next_step"]
+    if "kubeconfig" in result:
+        status["kubeconfig"] = _credential(result)
     # Two starts can overlap, so each writes its own temporary file.
     temporary = STATUS_FILE.with_suffix(f".{os.getpid()}.tmp")
     temporary.write_bytes(canonical_json(status))
@@ -129,6 +148,28 @@ def record(result: Mapping[str, Any]):
     return result
 
 
+def last_refresh():
+    """Read the last scheduled result without copying free text into output."""
+    record = _previous()
+    try:
+        outcome = record["status"]
+        if outcome not in SUCCEEDED | QUIET | {"failed", "paused"}:
+            return None
+        ended = datetime.fromisoformat(record["ended_at"])
+        if ended.tzinfo is None:
+            return None
+        result: dict[str, Any] = {
+            "status": outcome,
+            "ended_at": ended.isoformat(),
+            "last_success_at": _last_success(record),
+        }
+        if "kubeconfig" in record:
+            result["kubeconfig"] = _credential(record)
+    except _INVALID:
+        return None
+    return result
+
+
 def check():
     """Return ``ok``, or a fixed code when the refresh needs attention."""
     now = datetime.now(timezone.utc)
@@ -144,6 +185,20 @@ def check():
             return "refresh_failed"
         if now - ended > RUN_LIMIT:
             return "refresh_overdue"
-        return "refresh_stale" if now - success > SUCCESS_LIMIT else "ok"
+        if now - success > SUCCESS_LIMIT:
+            return "refresh_stale"
     except _INVALID:
         return "refresh_unavailable"
+    return "ok"
+
+
+def check_certificate():
+    """Report the last client check independently of the night's outcome."""
+    try:
+        status = _read()
+        if "kubeconfig" not in status:
+            return UNAVAILABLE
+        code = _credential(status)["code"]
+    except _INVALID:
+        return UNAVAILABLE
+    return "ok" if code == TOKEN else code

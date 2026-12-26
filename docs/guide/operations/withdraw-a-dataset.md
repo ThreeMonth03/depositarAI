@@ -3,9 +3,12 @@
 This page is for the operator of a site with the [nightly refresh](nightly-refresh.md). It says how
 you take a dataset out of the search at once, and how long copies of it stay on the disk.
 
-If a dataset is no longer public, the hourly check takes it out of the search by itself. To do it
-now, you need only [`REFRESH_ROOT`](../operations.md#names-in-the-commands), and none of the steps
-of a release:
+If a dataset is no longer public, the hourly check takes it out of the search by itself. If it is
+public again later, it comes back after the next nightly refresh, so that visitors never see its old
+text. A dataset that you took out yourself stays out.
+
+To take one out now, you need only [`REFRESH_ROOT`](../operations.md#names-in-the-commands), and
+none of the steps of a release:
 
 1. **Find its ID.** The name of a dataset is the last part of its address at the source, for example
    `roadside-trees`. This prints the ID, such as `0f8fad5b-d9cb-469f-a165-70867728950e`:

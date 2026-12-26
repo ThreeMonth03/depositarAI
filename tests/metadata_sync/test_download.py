@@ -4,22 +4,51 @@ services."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
 
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.operations.metadata_sync import (
+    ckan,
     download,
 )
 from depositarai.operations.metadata_sync import sync as syncer
 from depositarai.operations.metadata_sync.errors import MetadataSourceError
 from depositarai.operations.metadata_sync.options import SyncPolicy
+from depositarai.site import SITE
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.sync_fixture import SyncFixture, dataset
 
 
 class DownloadTests(SyncFixture):
+    def test_only_the_accepted_scans_supply_field_losses(self):
+        site = replace(SITE, fields={"title": "translated.en"})
+        first = dataset(title="河川")
+        final = dataset(title="河川", translated={"en": "Rivers"})
+        skipped = dataset(2, tags="invalid")
+        scans = iter([first, final, final, final])
+        losses = {}
+
+        def fetch(after, size, deadline):
+            if after is None:
+                self.rows = [next(scans), skipped]
+            return keyset_page(self.rows, after, size)
+
+        with patch.object(ckan, "SITE", site), patch("time.sleep"):
+            report = syncer.sync(
+                self.cache,
+                fetch=fetch,
+                settings=SyncPolicy(retry_source=True),
+                field_losses=losses,
+            )
+        self.assertEqual(1, report["retry_count"])
+        self.assertEqual(1, report["document_count"])
+        self.assertEqual({}, losses)
+        self.assertNotIn("field_losses", report)
+        self.assertNotIn("field_losses", self.pointer().read_text())
+
     def test_failed_download_keeps_previous_pointer_and_failure_record(
         self,
     ):

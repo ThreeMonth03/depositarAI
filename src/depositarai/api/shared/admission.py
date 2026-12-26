@@ -42,7 +42,6 @@ PUBLIC_PLAIN_SLOTS = ContextVar("public_plain_slots", default=None)
 RERANK_REPLAY_HEADER = "X-Search-Rerank-Replay-V3"
 RERANK_REPLAY_FIELD = "rerank_replay"
 MAX_REPLAY_BYTES = 8 * 1024
-MAX_TURN_RESPONSE_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)

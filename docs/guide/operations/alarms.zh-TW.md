@@ -15,7 +15,7 @@
 
 ## 從外部進行的檢查
 
-前置機器每五分鐘開啟一次網站，主機每五分鐘檢查一次最近的每晚更新結果。兩者都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
+前置機器每五分鐘開啟一次網站。主機每五分鐘查看最近一次每晚更新的結果，以及更新所用憑證的剩餘效期。這三項結果都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
 
 ### depositar-office-vm
 
@@ -75,7 +75,7 @@ uptime --since                          # 在主機上：何時啟動
 
 **意思。** 每晚更新沒有完成，或正在等待你確認。網站仍使用最近一次成功時的資料。
 
-**是否緊急？** 應在當天處理，即使搜尋仍然正常。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。請在此之前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新，也無法發行新版或移除資料集。
+**是否緊急？** 應在當天處理，即使搜尋仍然正常。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。請在此之前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新或發行新版，每小時的檢查也會停止。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。
 
 **首先，** 在主機上查看結果和紀錄：
 
@@ -98,11 +98,26 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 手動執行每晚更新無法解除這個告警，必須等到下一次排定的執行成功。
 
+### depositar-refresh-certificate
+
+**意思。** 每晚更新的帳號用來連線到 k3s 的憑證即將到期，或最近一次更新無法讀取這份憑證。
+
+**是否緊急？** 請在當天處理，即使每晚更新仍然成功。憑證到期之後，每晚更新就無法開始。
+
+**首先，** 查看代碼：
+
+| 代碼 | 處理方式 |
+| --- | --- |
+| `refresh_certificate_expiring` | 憑證的效期剩下不到 30 天。請[確認到期日並更新憑證](k3s-update.md#4-see-that-it-worked)（英文）。 |
+| `refresh_certificate_unavailable` | 每晚更新無法讀取憑證。請[確認每晚更新帳號的 kubeconfig 可以使用](k3s-update.md#4-see-that-it-worked)（英文）。 |
+
+只有排定的每晚更新會記下到期日，因此告警要到下一晚更新之後才會解除。
+
 <a id="read-both-checks"></a>
 
-### 查看兩項檢查的結果
+### 查看三項檢查的結果
 
-發行、修復或重新啟動之後，請查看這兩項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，但將第一行改為 `check=refresh`。等到工作完成之後出現新的一行，它的結尾應為：
+發行、修復或重新啟動之後，請查看這三項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，並執行兩次：第一次將第一行改為 `check=refresh`，第二次改為 `check=refresh-certificate`。每次都等到出現比你的工作更新的一行，它的結尾應為：
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -131,6 +146,20 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
 - 如果 Pod 停留在等待狀態，可以用 `kubectl describe pod` 查看原因。其中一種原因是缺少存放 ping key 的 Secret。
 - 如果紀錄中有 `Notify for alerts failed`，就查看 `err=`。逾時或連線遭拒，代表對外的連線不通，須比對 `grafana.healthchecks.addresses` 和 [Healthchecks 的位址清單](https://healthchecks.io/ipv4.txt)。404 代表 ping key 有誤。
 - 如果一切看似正常，就刪除 Grafana 的 Pod，讓它重新啟動，指令見[更換 ping key](alarms-by-e-mail.zh-TW.md#change-the-ping-key) 的最後一行。
+
+### Log collection interrupted
+
+**意思。** Prometheus 已有五分鐘無法取得 Alloy 或其中一個 Loki 的監控資料。Alloy 負責收集紀錄，兩個 Loki 負責儲存。即使沒有訪客，也會發出這個告警。
+
+**是否緊急？** 請在當天處理。修復之前，伺服器錯誤和只顯示字面結果的告警都無法通知你。
+
+**首先，** 查看監控的 Pod。名稱中有 `-alloy-`、`-qa-` 和 `-access-` 的三個 Pod 都應已就緒：
+
+```sh
+kubectl --namespace "$OBS_NAMESPACE" get pods
+```
+
+**如果仍未解決，** 請執行 `kubectl --namespace "$OBS_NAMESPACE" describe pod`，並加上未就緒的 Pod 名稱，查看原因。如果三個都已就緒，請查看 Prometheus 的紀錄。
 
 ## 與搜尋有關的告警
 
@@ -182,7 +211,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再統計原因：
+**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再統計原因：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -270,9 +299,8 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 | `invalid_pass` | 2 分鐘內，12 次使用無效的通行憑證 |
 | `quota` | 個人的搜尋額度用完之後，2 分鐘內又搜尋 12 次 |
 | `unsafe_refusal` | 3 分鐘內，有 5 個問題因不安全而遭拒絕 |
-| `repeated_query` | 2 分鐘內，相同的問題搜尋 8 次 |
 
-**是否緊急？** 否。入口已將這位訪客封鎖 10 分鐘，同一個網路的其他人不受影響。如果是 `repeated_query`，則沒有封鎖任何人。
+**是否緊急？** 否。入口已將這位訪客封鎖 10 分鐘，同一個網路的其他人不受影響。
 
 **首先，** 觀察即可，不需要採取任何行動。只有告警整天反覆出現時，才需要進一步查看。
 
@@ -383,4 +411,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 44b1d7f9ea01 -->
+<!-- English: 0f4206553ad3 -->

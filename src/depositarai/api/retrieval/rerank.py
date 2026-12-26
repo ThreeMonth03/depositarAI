@@ -254,8 +254,14 @@ class Reranker:
         capture = result["_rerank_capture"]
         clock = time.monotonic()
         try:
+            texts = ranking_queries(run.request, found.rows)
+            if (trace := current_trace.get()) is not None and trace.target:
+                for row, text in zip(found.rows, texts, strict=True):
+                    if row["dataset_id"] == trace.target:
+                        trace.ranking_text = text
+                        break
             order, scores = await self.rank_passages(
-                ranking_queries(run.request, found.rows),
+                texts,
                 [passage(row) for row in found.rows],
                 run.call,
                 run.deadline,

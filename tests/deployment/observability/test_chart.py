@@ -349,6 +349,27 @@ class PolicyTests(unittest.TestCase):
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
 class ChartTests(unittest.TestCase):
+    def test_external_rules_share_the_mount_with_the_log_alarm(self):
+        result = render("--set", "grafana.alertRulesConfigMap=external")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        items = list(yaml.safe_load_all(result.stdout))
+        pod, grafana = workload(items, "grafana")
+        folder = "/etc/grafana/provisioning/alerting"
+        (mount,) = [
+            m
+            for m in grafana["volumeMounts"]
+            if m["mountPath"].startswith(folder)
+        ]
+        self.assertEqual(mount["mountPath"], folder)
+        alerts = next(v for v in pod["volumes"] if v["name"] == mount["name"])
+        external, bundled = alerts["projected"]["sources"]
+        self.assertEqual(external["configMap"]["name"], "external")
+        config = bundled["configMap"]
+        self.assertEqual(config["name"], "fixture-obs-config")
+        self.assertEqual(
+            config["items"][0]["key"], "log-collection-alerts.yaml"
+        )
+
     def test_full_egress_is_limited_to_required_destinations(self):
         api_address, api_port = "203.0.113.10", 6443
         result = render(
@@ -1154,6 +1175,7 @@ class MetricsOnlyTests(unittest.TestCase):
             checked.returncode, 0, checked.stdout + checked.stderr
         )
         objects = list(yaml.safe_load_all(result.stdout))
+        self.assertNotIn("log-collection-alerts.yaml", result.stdout)
         self.assertEqual(
             {obj["kind"] for obj in objects},
             {"ConfigMap", "Service", "StatefulSet", "NetworkPolicy"},
@@ -1333,6 +1355,10 @@ class ProductProfileTests(unittest.TestCase):
         rules = yaml.safe_load(files["abuse-alerts.yaml"])["groups"][0][
             "rules"
         ]
+        block = next(r for r in rules if r["uid"] == "depositar-edge-block")
+        expr = block["data"][0]["model"]["expr"]
+        self.assertIn('event="abuse_block_started"', expr)
+        self.assertNotIn("abuse_signal", expr)
         sources = yaml.safe_load(files["datasources.yaml"])["datasources"]
         self.assertIn(
             "observability-access", {source["uid"] for source in sources}

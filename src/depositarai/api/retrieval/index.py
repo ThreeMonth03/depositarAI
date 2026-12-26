@@ -53,7 +53,6 @@ from depositarai.conditions.query import (
     classify_parts,
     is_area_preference,
     is_map_area,
-    map_bounds,
     supplemental_formats,
     validate_conditions,
 )
@@ -67,7 +66,13 @@ from depositarai.transport.http import (
 )
 
 from .metadata import card_coverage, card_licence, card_presentation
-from .query import catalog_filter, one_of, retrieval_query
+from .query import (
+    catalog_filter,
+    drawn_area,
+    one_of,
+    retrieval_query,
+    with_inferred_towns,
+)
 from .results import (
     METADATA_FIELDS,
     RANKING,
@@ -380,7 +385,15 @@ def place_state(
         spatial.county_selection(key) and metadata.get("inferred_county")
     ):
         return "unknown"
-    return "match" if identifier in area_ids else "outside"
+    if identifier in area_ids:
+        return "match"
+    if extent["provenance"] == "inferred_region" and key.startswith(
+        ("bbox:", "radius:")
+    ):
+        _, _, partial = drawn_area(key)
+        if not partial.isdisjoint(extent["codes"]):
+            return "unknown"
+    return "outside"
 
 
 def condition_parts(
@@ -403,6 +416,24 @@ def condition_parts(
         if area_ids is not None
         else None,
     )
+
+
+def inspect_target(
+    bundle: CatalogBundle,
+    conditions: Mapping[str, Any],
+    area_ids: frozenset[str] | None,
+    withdrawn: AbstractSet[str],
+    queries: Sequence[str] = (),
+):
+    """Check the same sealed metadata even for a prefiltered dataset."""
+    trace = current_trace.get()
+    if trace is not None and (key := trace.target) is not None:
+        trace.terms = queries
+        trace.filters = conditions
+        trace.withdrawn = key in withdrawn
+        trace.parts = condition_parts(
+            key, bundle.condition_metadata[key], conditions, area_ids
+        )
 
 
 def _classified_hit(
@@ -589,37 +620,11 @@ def area_filter(key: str):
                 "minimum_should_match": 1,
             }
         }
-    if key.startswith("bbox:"):
-        west, south, east, north = map_bounds(key)
-        area = {
-            "type": "Polygon",
-            "coordinates": [
-                [
-                    [west, south],
-                    [east, south],
-                    [east, north],
-                    [west, north],
-                    [west, south],
-                ]
-            ],
-        }
-    else:
-        _, area = spatial.area_definition(key)
+    area, whole, _ = drawn_area(key)
     shape = {
         "geo_shape": {spatial.FIELD: {"shape": area, "relation": "intersects"}}
     }
-    codes = spatial.intersecting_townships(area)
-    if not codes:
-        return shape
-    inferred = {
-        "bool": {
-            "filter": [
-                {"term": {spatial.PROVENANCE: "inferred_region"}},
-                {"terms": {spatial.TOWNSHIPS: codes}},
-            ]
-        }
-    }
-    return {"bool": {"should": [shape, inferred], "minimum_should_match": 1}}
+    return with_inferred_towns(shape, whole)
 
 
 @lru_cache(maxsize=32)
@@ -722,13 +727,15 @@ def search(payload: Mapping[str, Any], settings: Settings):
     client = IndexClient(bundle, withdrawn | outside_choices(bundle, checked))
     if "exact_ids" in payload:
         client.exact_urls = _exact_urls(client, payload["exact_ids"])
+    area_ids = None
     if place := checked.get("place"):
         client.area_filter = area_filter(place)
         client.map_area = is_map_area(place)
-        client.area_ids = area_members(settings, place)
+        area_ids = client.area_ids = area_members(settings, place)
     if added:
         ids = _supplemental_format_ids(settings)
         client.format_keys = {name: ids[name] for name in added}
+    inspect_target(bundle, conditions, area_ids, withdrawn, queries)
     from .pipeline import retrieve_with_embedding
 
     fused, branches, vector_fallback = retrieve_with_embedding(

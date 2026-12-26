@@ -58,7 +58,7 @@ class TurnContext(Generic[_Request]):
     verdicts: dict[str, str] = field(default_factory=dict)
     let_through: bool | None = None
 
-    # A failure after the commit still reports the plan.
+    # A failed search still reports the plan.
     plan: CommittedPlan | None = None
     latest_first: bool = False
 

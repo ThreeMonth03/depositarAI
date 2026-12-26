@@ -137,7 +137,10 @@ def _string(value: str, maximum: int):
 def _validate_fields(value: Mapping[str, Any]):
     """Check the closed report fields and their resource bounds."""
     error = "document_extractor_report_invalid"
-    if type(value) is not dict or set(value) != _REPORT_KEYS:
+    if type(value) is not dict or set(value) not in (
+        _REPORT_KEYS,
+        _REPORT_KEYS | {"page_count", "pages_with_text"},
+    ):
         raise ExtractorError(error)
     if (
         type(value["schema_version"]) is not int
@@ -187,28 +190,45 @@ def _validate_content(
     """Check status-dependent content, PDF fields and OCR semantics."""
     error = "document_extractor_report_invalid"
     if status in {"unsupported_format", "parse_error"}:
+        if columns or value["text"] or value["text_truncated"]:
+            raise ExtractorError(error)
         if (
-            columns
-            or value["text"]
-            or value["text_truncated"]
-            or rows is not None
+            rows is not None
             or value["may_require_ocr"]
+            or "page_count" in value
         ):
             raise ExtractorError(error)
-    else:
-        if mime not in {"text/csv", "text/plain", "application/pdf"}:
-            raise ExtractorError(error)
-        usable = bool(value["text"].strip() or any(c.strip() for c in columns))
-        if (status == "ok") != usable:
-            raise ExtractorError(error)
-        if status == "empty_text" and columns:
-            raise ExtractorError(error)
-        if mime == "application/pdf" and (columns or rows is not None):
-            raise ExtractorError(error)
-    if value["may_require_ocr"] != (
+        return
+
+    if mime not in {"text/csv", "text/plain", "application/pdf"}:
+        raise ExtractorError(error)
+    usable = bool(value["text"].strip() or any(c.strip() for c in columns))
+    if (status == "ok") != usable:
+        raise ExtractorError(error)
+    if status == "empty_text" and columns:
+        raise ExtractorError(error)
+    if mime == "application/pdf" and (columns or rows is not None):
+        raise ExtractorError(error)
+    if "page_count" in value:
+        _validate_coverage(value, status, mime)
+    elif value["may_require_ocr"] != (
         status == "empty_text" and mime == "application/pdf"
     ):
         raise ExtractorError(error)
+
+
+def _validate_coverage(value: Mapping[str, Any], status: str, mime: str):
+    pages, with_text = value["page_count"], value["pages_with_text"]
+    if (
+        mime != "application/pdf"
+        or status not in {"ok", "empty_text"}
+        or type(pages) is not int
+        or type(with_text) is not int
+        or not 0 <= with_text <= pages <= 2**31 - 1
+        or (status == "ok") != (with_text > 0)
+        or value["may_require_ocr"] != (with_text < pages or not pages)
+    ):
+        raise ExtractorError("document_extractor_report_invalid")
 
 
 def validate_report(

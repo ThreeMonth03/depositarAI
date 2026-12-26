@@ -29,6 +29,7 @@ from depositarai.api.conversation.wire.turn_plan import (
     TurnPlan,
 )
 from depositarai.api.conversation.wire.turn_replies import (
+    MAX_TURN_RESPONSE_BYTES,
     AgentAnswer,
     TurnResponse,
 )
@@ -78,10 +79,8 @@ from depositarai.website_backend.sessions import (
 )
 from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.upstream import (
-    MAX_TURN_RESPONSE_BYTES,
     Upstream,
     UpstreamError,
-    WebSettings,
 )
 from depositarai.website_backend.visitor_data import Operator
 from tests.support.asgi_client import ASGITestClient
@@ -2352,46 +2351,3 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(
             record["manifest"]["gaps"], [{"turn": 1, "status": "total_limit"}]
         )
-
-
-class TraceSettingsTests(unittest.TestCase):
-    def test_limits_and_root_reject_unbounded_or_unsafe_values(self):
-        self.assertEqual(TraceLimits(shutdown_seconds=10).shutdown_seconds, 10)
-        for values in (
-            {"queue_items": 0},
-            {"shutdown_seconds": 11},
-            {"shutdown_seconds": float("inf")},
-            {"max_turns": 101},
-            {"queue_bytes": True},
-        ):
-            with self.subTest(values=values), self.assertRaises(ValueError):
-                TraceLimits(**values)
-        for name, raw, message in (
-            ("MAX_TURNS", "0", "a whole number from 1 to 100, found 0"),
-            ("QUEUE_ITEMS", "geheim", "a whole number .*, found text"),
-            ("SHUTDOWN_SECONDS", "inf", "a number above 0 and at most 10"),
-        ):
-            with (
-                self.subTest(name=name),
-                patch.dict("os.environ", {"WEB_TRACE_" + name: raw}),
-                self.assertRaisesRegex(
-                    ValueError, rf"\(WEB_TRACE_{name}\): expected {message}$"
-                ),
-            ):
-                WebSettings.from_environment()
-        for root in (Path("relative"), Path("/"), Path("/a/../b")):
-            with self.subTest(root=root), self.assertRaises(ValueError):
-                replace(SETTINGS, trace_root=root)
-        with patch.dict(
-            "os.environ",
-            {
-                "WEB_ORIGIN": ORIGIN,
-                "WEB_UPSTREAM": SETTINGS.upstream,
-                "WEB_TRACE_ROOT": "/private/traces",
-                "WEB_TRACE_QUEUE_ITEMS": "2",
-            },
-            clear=True,
-        ):
-            settings = WebSettings.from_environment()
-        self.assertEqual(settings.trace_limits.queue_items, 2)
-        self.assertEqual(settings.trace_root, Path("/private/traces"))

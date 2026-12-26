@@ -42,6 +42,7 @@ class Reconciliation:
     def __init__(self):
         self.unconfirmed: set[str] = set()
         self.confirmed: list[str] = []
+        self.losses: dict[str, set[str]] = {}
 
 
 def is_timestamp(value: Any):
@@ -182,12 +183,15 @@ def stable_download(
         fetch, show = paced_fetches(deadline)
 
     first_skipped, second_skipped = {}, {}
-    first, first_check = scan.collect(fetch, deadline, skipped=first_skipped)
+    losses: dict[str, set[str]] = {}
+    first, first_check = scan.collect(
+        fetch, deadline, skipped=first_skipped, losses=losses
+    )
     checks = [first_check]
     first_digest = records_digest(first)
     try:
         second, second_check = scan.collect(
-            fetch, deadline, skipped=second_skipped
+            fetch, deadline, skipped=second_skipped, losses=losses
         )
     except (ValueError, OSError, http.client.HTTPException) as error:
         failed = getattr(error, "count_checks", None) or []
@@ -225,6 +229,10 @@ def stable_download(
     if disputed:
         checks[-1]["reconciled_ids"] = len(disputed)
     reconciliation.confirmed = disputed
+    # Only admitted rows in this pair can contribute to the report.
+    reconciliation.losses = {
+        row["id"]: losses[row["id"]] for row in records if row["id"] in losses
+    }
     return records, checks
 
 

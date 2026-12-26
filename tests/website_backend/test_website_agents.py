@@ -15,7 +15,7 @@ from depositarai.api.conversation.wire.types import PreviousAnswer, SearchState
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.redis_sessions import _decode
 from depositarai.website_backend.sessions import Session, encode_session
-from depositarai.website_backend.upstream import WebSettings
+from depositarai.website_backend.settings import WebSettings
 from tests.support.asgi_client import ASGITestClient
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 

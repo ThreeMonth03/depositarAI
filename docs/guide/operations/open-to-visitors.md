@@ -182,26 +182,27 @@ The [nightly refresh and the hourly check](install.md#the-refresh-at-night) run 
 installation, and the monitoring since the [test of the deletion](#see-that-old-data-is-deleted).
 Two things are left:
 
-1. [The two checks from outside](#set-up-the-checks-from-outside)
+1. [The three checks from outside](#set-up-the-checks-from-outside)
 2. [The alarms of the monitoring by e-mail](alarms-by-e-mail.md)
 
-**The site is ready when** a search shows results, both checks from outside say `ok`, and the
+**The site is ready when** a search shows results, all three checks from outside say `ok`, and the
 refresh worked in its first two nights.
 
 ### Set up the checks from outside
 
-Two checks at Healthchecks.io watch the site from outside the cluster. If one fails,
+Three checks at Healthchecks.io watch the site from outside the cluster. If one fails,
 [Alarms](alarms.md#checks-from-outside) says what to do.
 
 | Check | Runs on | What it reports |
 | --- | --- | --- |
 | `depositar-office-vm` | Machine in front | Whether the website works through this machine: `/healthz`, the home page, and the scripts and styles on it |
 | `depositar-k3s-refresh` | Machine of the site | Whether the nightly refresh did its work |
+| `depositar-refresh-certificate` | Machine of the site | Whether the certificate of the refresh is valid for more than 30 days |
 
 Both machines run the same script, `scripts/operations/heartbeat.py`, from a systemd timer of an
 ordinary account, every five minutes.
 
-1. In Healthchecks, create the two checks. Set the period to **5 minutes** and the grace time to
+1. In Healthchecks, create the three checks. Set the period to **5 minutes** and the grace time to
    **10 minutes**, and check who gets the messages.
 2. On both machines, log in as the account that will own the timer. Name the check, create the
     folders, and let the timer run while nobody is logged in. On the machine in front, set `check`
@@ -260,7 +261,9 @@ ordinary account, every five minutes.
     systemctl --user enable --now "depositarai-heartbeat@$check.timer"
     ```
 
-6. [Read both checks](alarms.md#read-both-checks), and confirm in Healthchecks that both signals
+6. On the site host, repeat steps 3 to 5 with `check=refresh-certificate`, its own Ping URL and
+   the same settings in `heartbeat-refresh-certificate.env`.
+7. [Read the three checks](alarms.md#read-both-checks), and confirm in Healthchecks that all signals
    arrived. Until the first night is over, the refresh check fails with `refresh_unavailable`. That
    shows you that the message reaches you, and the message that it works again follows after that
    night.

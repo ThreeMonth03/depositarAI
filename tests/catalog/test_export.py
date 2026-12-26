@@ -53,6 +53,7 @@ def test_private_and_deleted_datasets_stay_out(tmp_path):
         package(3, state="deleted"),
         package(4, private=None),
         package(5, state=None),
+        package(6, private=0),
     )
 
     assert rows(output, "SELECT name FROM datasets") == [("dataset-1",)]
@@ -163,6 +164,7 @@ def test_every_query_of_the_skill_works(tmp_path):
 def test_a_failed_export_keeps_the_older_file(tmp_path):
     older = tmp_path / "catalog.sqlite"
     older.write_text("older file")
+    older.with_suffix(".sqlite.part").write_text("interrupted export")
     with pytest.raises(sqlite3.IntegrityError):
         write(tmp_path, package(1), package(1))
 
@@ -194,6 +196,15 @@ def test_contact_persons_and_addresses_stay_out(tmp_path):
     )
     assert author == "Water Office"
     assert notes.count("[e-mail removed]") == 2
+
+
+def test_a_broken_character_cannot_join_two_words():
+    assert public_value("north\ud800south") == "north?south"
+
+
+def test_an_integer_outside_sqlites_range_stays_in_the_download(tmp_path):
+    output = write(tmp_path, package(1, resources=[{"size": 2**63}]))
+    assert rows(output, "SELECT size FROM files") == [(float(2**63),)]
 
 
 @pytest.mark.parametrize(
@@ -244,6 +255,19 @@ def saved_contents(tmp_path, *files):
             row = {"dataset_id": dataset, "resources": [item]}
             lines.write(json.dumps(row) + "\n")
     return export.read_contents(path)
+
+
+def test_columns_cannot_publish_a_contact_number(tmp_path):
+    output = write(
+        tmp_path,
+        package(1, resources=[{"id": "a"}]),
+        contents=saved_contents(
+            tmp_path, ("id-0001", "a", "CSV", ["Site", "0912-345-678"], "")
+        ),
+    )
+    [(columns,)] = rows(output, "SELECT columns FROM file_contents")
+    assert "Site" in columns
+    assert "0912-345-678" not in columns
 
 
 def test_contents_stand_beside_the_file_they_come_from(tmp_path):
@@ -311,6 +335,9 @@ def test_fields_of_another_site_stay_beside_the_clean_columns(tmp_path):
             start_time="2015-03",
             end_time="0280",
             license_id="cc-by",
+            license_title="Attribution",
+            organization={"title": "Water Office"},
+            unused=[],
             metadata_created="2015-04-01",
             metadata_modified="2024-05-02",
             update_cycle="monthly",
@@ -336,7 +363,7 @@ def test_fields_of_another_site_stay_beside_the_clean_columns(tmp_path):
             "2015-03",
             2015,
             280,
-            "cc-by",
+            "Attribution",
             "2015-04-01",
             "2024-05-02",
             "monthly",
@@ -353,4 +380,9 @@ def test_fields_of_another_site_stay_beside_the_clean_columns(tmp_path):
         ("tags", "Water"),
     ]
     use = dict(rows(output, "SELECT * FROM field_use"))
+    assert "unused" not in use
+    assert rows(
+        output,
+        "SELECT organization, file_count FROM datasets WHERE id = 'id-0001'",
+    ) == [("Water Office", 2)]
     assert (use["river name"], use["title"]) == (1, 2)

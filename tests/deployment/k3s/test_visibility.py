@@ -52,11 +52,12 @@ class VisibilityTests(unittest.TestCase):
         self.enterContext(
             patch.object(refresh, "Cluster", return_value=self.cluster)
         )
+        self.active = {}
         self.enterContext(
             patch.object(
                 watchdog,
                 "routed_inputs",
-                return_value=({}, "eligibility-fixture"),
+                return_value=(self.active, "eligibility-fixture"),
             )
         )
         self.enterContext(
@@ -87,13 +88,13 @@ class VisibilityTests(unittest.TestCase):
         ):
             return watchdog.run({"root": self.root}, watchdog.CHECK)
 
-    def run_cli(self, *arguments, command="withdrawals"):
+    def run_cli(self, *arguments, command="withdrawals", **settings):
         root = repository_root()
         launcher = root / "scripts/depositarai.py"
         stdout, stderr = StringIO(), StringIO()
         with TemporaryDirectory() as temporary:
             config = Path(temporary) / "config.json"
-            config.write_text(json.dumps({"root": temporary}))
+            config.write_text(json.dumps({"root": temporary, **settings}))
             argv = [str(launcher), command, str(config), *arguments]
             with (
                 patch.object(sys, "argv", argv),
@@ -114,6 +115,32 @@ class VisibilityTests(unittest.TestCase):
             )
         self.assertEqual(0, code)
         self.assertEqual("checked", json.loads(output)["status"])
+
+    def test_hourly_check_reports_an_unreadable_certificate_without_secrets(
+        self,
+    ):
+        with (
+            patch.object(
+                visibility, "public_names", return_value=set(CATALOG.values())
+            ),
+            patch.object(
+                subprocess,
+                "run",
+                side_effect=subprocess.CalledProcessError(
+                    1, "private", stderr=b"private"
+                ),
+            ),
+        ):
+            code, output, errors = self.run_cli(
+                watchdog.CHECK, kubeconfig="private"
+            )
+        self.assertEqual((code, errors), (0, ""))
+        self.assertNotIn("private", output)
+        report = json.loads(output)
+        self.assertEqual(report["status"], "checked")
+        self.assertEqual(
+            report["kubeconfig"], {"code": "refresh_certificate_unavailable"}
+        )
 
     def test_the_handbook_withdraws_with_either_hourly_unit(self):
         page = (PAGES / "withdraw-a-dataset.md").read_text()
@@ -215,6 +242,32 @@ class VisibilityTests(unittest.TestCase):
         self.assertTrue(manual[2].startswith("<3>"))
         self.assertEqual(report, json.loads(manual[2].removeprefix("<3>")))
         self.assertEqual([], self.calls)
+
+    def test_an_incomplete_check_without_changes_does_not_write(self):
+        with patch.object(withdrawals, "MAX_CONFIRMATIONS", 0):
+            self.check(["first"], [])
+            self.calls.clear()
+            self.check(["first"], [])
+        self.assertFalse(self.calls)
+
+    def test_a_late_answer_cannot_update_the_list_or_its_timestamp(self):
+        with (
+            patch.object(watchdog, "time") as clock,
+            self.assertRaises(withdrawals.WithdrawalError),
+        ):
+            clock.monotonic.side_effect = [0, 0, withdrawals.CHECK_SECONDS]
+            self.check(["second", "third"], [visibility.PRIVATE])
+        self.assertFalse(self.calls)
+
+    def test_approval_of_an_edit_does_not_approve_a_removal(self):
+        with (
+            patch.object(withdrawals, "ANOMALY_MINIMUM", 1),
+            patch.object(
+                difference, "accepted", return_value={(IDS[0], "a" * 64)}
+            ),
+        ):
+            self.assertEqual("anomaly", self.check(["third"], [])["status"])
+        self.assertFalse(self.calls)
 
     def test_success_no_change_updates_freshness_without_changing_list(self):
         self.assertEqual("checked", self.check(CATALOG.values(), [])["status"])
@@ -336,7 +389,10 @@ class VisibilityTests(unittest.TestCase):
             1, self.check(CATALOG.values(), [])["eligibility"]["count"]
         )
         checked = self.configmap["data"][eligibility.CHECKED_AT]
-        item = watchdog.run(config, watchdog.RESTORE, IDS[0])
+        with patch.object(
+            watchdog, "catalog_datasets", side_effect=ValueError
+        ):
+            item = watchdog.run(config, watchdog.RESTORE, IDS[0])
         self.assertEqual("restored", item["status"])
         self.assertEqual(0, item["eligibility"]["count"])
         self.assertEqual(
@@ -351,6 +407,8 @@ class VisibilityTests(unittest.TestCase):
         }
 
     def test_public_again_restores_automatic_entries_but_never_manual(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
         watchdog.run({"root": "fixture"}, watchdog.WITHDRAW, IDS[0])
         self.check(["third"], [visibility.PRIVATE])
         self.assertEqual(
@@ -360,9 +418,39 @@ class VisibilityTests(unittest.TestCase):
         with self.assertRaises(withdrawals.WithdrawalError):
             self.check(CATALOG.values(), [visibility.UNKNOWN])
         self.assertEqual({IDS[0], IDS[1]}, self.listed().keys())
+        self.active["fetched_at"] = 200
+        clock.return_value = 300
         # The one answer goes to the automatic entry.
         self.check(CATALOG.values(), [visibility.PUBLIC])
         self.assertEqual({IDS[0]: "manual"}, self.listed())
+
+    def test_repeated_confirmation_keeps_the_list_and_download(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
+        self.check(["second", "third"], [visibility.PRIVATE])
+        original = self.configmap["data"][eligibility.FILE_NAME]
+        for clock.return_value in (200, 300, 400):
+            self.check(["second", "third"], [visibility.PRIVATE])
+            self.assertEqual(
+                original, self.configmap["data"][eligibility.FILE_NAME]
+            )
+
+    def test_hidden_again_resets_the_time_needed_for_restoration(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
+        self.check(["second", "third"], [visibility.PRIVATE])
+        self.active["fetched_at"] = 200
+        clock.return_value = 300
+        self.check(CATALOG.values(), [visibility.PRIVATE])
+        clock.return_value = 400
+        for fetched_at in (200, 300, 500, "invalid"):
+            self.active["fetched_at"] = fetched_at
+            report = self.check(CATALOG.values(), [visibility.PUBLIC])
+            self.assertEqual(1, report["waiting_for_refresh"])
+            self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
+        self.active["fetched_at"] = 301
+        self.check(CATALOG.values(), [visibility.PUBLIC])
+        self.assertEqual({}, self.listed())
 
     def test_confirmations_are_bounded_per_check(self):
         with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
@@ -391,6 +479,8 @@ class VisibilityTests(unittest.TestCase):
 
     def test_resume_after_manual_changes_and_a_new_catalog(self):
         config = {"root": self.root}
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
         with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
             watchdog.run(config, watchdog.WITHDRAW, IDS[0])
             self.check(["first"], [visibility.PUBLIC])
@@ -408,6 +498,8 @@ class VisibilityTests(unittest.TestCase):
             self.assertEqual(
                 {IDS[0]: visibility.PRIVATE, IDS[1]: "manual"}, self.listed()
             )
+            self.active["fetched_at"] = 200
+            clock.return_value = 300
             self.check(["first"], [visibility.PUBLIC])
             report = self.check(["first"], [visibility.PUBLIC])
         self.assertEqual("checked", report["status"])
@@ -454,6 +546,10 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual("checked", self.check(CATALOG.values(), [])["status"])
         self.assertEqual(kept, self.listed())
         # The next nightly catalog has the dataset again.
+        self.active["fetched_at"] = 1800000000
+        self.enterContext(
+            patch.object(withdrawals.time, "time", return_value=1800000001)
+        )
         returned = {**CATALOG, gone: "fourth"}
         with patch.object(watchdog, "catalog_datasets", return_value=returned):
             self.check(returned.values(), [visibility.PUBLIC])
@@ -670,7 +766,9 @@ def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
     }
     Path(active["bundle_path"]).mkdir()
     listed = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
-    monkeypatch.setattr(watchdog, "routed_inputs", lambda *_: (active, "list"))
+    monkeypatch.setattr(
+        watchdog, "routed_inputs", lambda *_, **kw: (active, "list")
+    )
     monkeypatch.setattr(refresh.Cluster, "get", lambda *_: {"data": listed})
     older = refresh_export.offered(tmp_path / "root")
     older.parent.mkdir(parents=True)

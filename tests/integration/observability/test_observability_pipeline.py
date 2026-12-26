@@ -573,6 +573,8 @@ class ProducerCollectorTests(unittest.TestCase):
         )
         silent = SilentAnswerModel()
         plain = search_record(silent, "degraded")
+        self.assertEqual(plain["reason"], "plan_unavailable")
+        queued = plain | {"reason": "none"}
         # The scope model can still refuse a question.
         silent.scope = {"decision": "out_of_scope"}
         refused = search_record(silent, "rejected")
@@ -585,7 +587,8 @@ class ProducerCollectorTests(unittest.TestCase):
         records = [
             *((m, plain) for m in (58, 55)),
             *((m, found) for m in range(18, 30)),
-            *((m, plain) for m in range(1, 13)),
+            *((m, plain) for m in range(1, 11)),
+            *((m, queued) for m in (11, 12)),
             *((m, edit) for m in range(1, 30)),
             *((m, refused) for m in range(1, 13)),
         ]
@@ -599,14 +602,14 @@ class ProducerCollectorTests(unittest.TestCase):
 
         def value(minutes):
             rows = fixture.query(rule, fixture.end - minutes * minute)
-            return [count for _, count in rows]
+            return {labels["cause"]: count for labels, count in rows}
 
         # All records have arrived when the newest one counts.
-        fixture.wait_for(lambda: value(0) == [12])
+        fixture.wait_for(lambda: value(0) == {"planner": 10, "queue": 2})
         # Two searches, both with plain results.
-        self.assertEqual(value(50), [])
+        self.assertEqual(value(50), {})
         # Three and more, but most searches still work.
-        self.assertEqual(value(9), [])
+        self.assertEqual(value(9), {})
 
     def test_edge_turn_metric_counts_only_outer_edge_completions(self):
         fixture = self.rendered_fixture()

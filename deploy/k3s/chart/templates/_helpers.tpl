@@ -83,6 +83,17 @@
 {{- if kindIs "map" .Values.site }}{{ toJson .Values.site }}{{ else }}{{ .Values.site | default "" }}{{ end -}}
 {{- end -}}
 
+{{/* Like Site.source(), leave the page title to the website. */}}
+{{- define "shadow.source" -}}
+{{- $text := include "shadow.site" . -}}
+{{- $site := fromJson $text -}}
+{{- if hasKey $site "title" -}}
+{{- omit $site "title" | toJson -}}
+{{- else -}}
+{{- $text -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "shadow.selector" -}}
 app.kubernetes.io/name: depositarai-shadow
 app.kubernetes.io/component: {{ . }}

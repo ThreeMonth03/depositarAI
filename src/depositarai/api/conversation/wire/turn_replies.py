@@ -1,6 +1,7 @@
 """Define validated conversation turn replies for the API and browser."""
 
-from typing import Literal
+from collections.abc import Iterable, Mapping
+from typing import Any, Literal
 
 from pydantic import (
     AliasChoices,
@@ -10,7 +11,14 @@ from pydantic import (
     model_validator,
 )
 
+from depositarai.api.retrieval.metadata import (
+    MAX_TURN_LANGUAGE_BYTES,
+    MAX_TURN_PRESENTATION_BYTES,
+    card_presentation_bytes,
+    published_language_bytes,
+)
 from depositarai.api.retrieval.schemas import (
+    Card,
     ResourceLink,
     RetrievalResponse,
     RetrievalText,
@@ -86,6 +94,38 @@ WITHOUT_SEARCH: set[Reason] = {
     "earlier_search",
     "agent_answer",
 }
+
+
+MAX_TURN_RESPONSE_BYTES = 1024 * 1024
+# Before decoding, only the largest possible metadata allowance is known.
+MAX_TURN_DOWNLOAD_BYTES = (
+    MAX_TURN_RESPONSE_BYTES
+    + MAX_TURN_LANGUAGE_BYTES
+    + MAX_TURN_PRESENTATION_BYTES
+)
+
+
+def turn_response_limit(cards: Iterable[Card | Mapping[str, Any]]) -> int:
+    """Count the bytes allowed by the cards actually present in a turn."""
+    limit = MAX_TURN_RESPONSE_BYTES
+    for card in cards:
+        if isinstance(card, Card):
+            language, presentation = card.language, card.presentation
+        else:
+            language = card.get("language", [])
+            presentation = card.get("presentation")
+        limit += published_language_bytes(language)
+        limit += card_presentation_bytes(presentation)
+    return limit
+
+
+def turn_response_budget(data: Mapping[str, Any]) -> int:
+    """Leave room for the website's additions when the reply has facets."""
+    search = data.get("search") or {}
+    limit = turn_response_limit(search.get("cards", ()))
+    if search.get("facets"):
+        return limit - 32 * 1024
+    return limit
 
 
 class TurnResponse(StrictModel):

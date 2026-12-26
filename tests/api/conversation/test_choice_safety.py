@@ -5,23 +5,31 @@ new *kind* of statement in the table fails the first test. Before you list it
 there, make sure that it can't turn off one of the checks below.
 """
 
+import asyncio
 import dataclasses
 import json
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, get_args
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from depositarai.api.conversation.actions import EditConditions
+from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import planner_request
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+    InvalidCatalogConditionError,
+)
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.facets import MAX_FACET_BYTES, result_facets
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stage_contract import (
     CheckedPlan,
     CommittedState,
@@ -32,7 +40,7 @@ from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, MAX_FACET_OPTIONS
 from depositarai.conditions.predicates import MAX_CATALOG_VALUES, choice_state
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
-from tests.support.dataset_fixtures import KEY
+from tests.support.dataset_fixtures import KEY, ConversationFixture
 from tests.support.overview_fixtures import conditions, document, draft
 
 EACH_CHOICE = pytest.mark.parametrize(
@@ -114,6 +122,42 @@ class ScopeTests(ConversationHTTPCase):
                             state,
                         ),
                     )
+
+
+@EACH_CHOICE
+@pytest.mark.parametrize("side", ["include", "exclude"])
+def test_a_vanished_label_can_be_removed_but_not_added_again(
+    choice: Choice, side: str, tmp_path: Path
+):
+    backend = ConversationFixture()
+    engine = ConversationEngine(
+        Settings("a" * 40, "b" * 64, tmp_path, tmp_path / "key"), backend
+    )
+    name = choice.name
+    state = SearchState(topic="潮位", **{name: group(**{side: ["old"]})})
+    group_name = f"{name}_{side}"
+    remove = ConditionEditRequest(
+        state=state, edit={"op": "remove", "group": group_name}
+    )
+    # The replacement catalog has a different label for this field.
+    values = AsyncMock(return_value={name: {"other"}})
+    with patch.object(EditConditions, "catalog_values", values):
+        result = asyncio.run(engine.turn(remove, "remove"))
+        assert result.status == "ok"
+        assert getattr(result.state, name) is None
+        _, payload, _ = next(c for c in backend.calls if c[0] == "retrieve")
+        assert name not in payload["conditions"]
+        backend.calls.clear()
+        add = ConditionEditRequest(
+            state=result.state,
+            edit={
+                "op": "add",
+                "value": {"group": group_name, "values": ["old"]},
+            },
+        )
+        with pytest.raises(InvalidCatalogConditionError):
+            asyncio.run(engine.turn(add, "add"))
+        assert not backend.calls
 
 
 class LimitTests(ConversationHTTPCase):

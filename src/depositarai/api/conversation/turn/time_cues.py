@@ -2,7 +2,6 @@
 
 import re
 from collections.abc import Sequence
-from dataclasses import replace
 from itertools import pairwise
 from typing import Literal
 
@@ -19,8 +18,6 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     stated_range_parts,
 )
 from depositarai.api.conversation.dates.civil_dates import (
-    _COMPACT_MONTH_RANGE,
-    _YEAR_PART,
     date_edit_text,
     stated_month_ranges,
 )
@@ -121,20 +118,6 @@ def _excludes_range(before: str, after: str):
     return excludes_period(before, after) or bool(
         _LOCAL_EXCLUSION.search(before)
     )
-
-
-def with_year_part(text: str, item: Operand):
-    """Include the quarter or the months that the values already reflect."""
-    end = item.span[1]
-    months = any("-" in value for value in item.values)
-    if part := (
-        _YEAR_PART.match(text, end)
-        or months
-        and _COMPACT_MONTH_RANGE.match(text, end)
-    ):
-        span = item.span[0], part.end()
-        return replace(item, span=span, text=text[slice(*span)])
-    return item
 
 
 def range_operands(text: str, dates: Sequence[Operand]):

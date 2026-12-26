@@ -22,14 +22,9 @@ from rest_framework.response import Response
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.facets import bounded_facets
-from depositarai.api.retrieval.metadata import (
-    card_presentation_bytes,
-    published_language_bytes,
-)
 from depositarai.api.shared.admission import (
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
-    MAX_TURN_RESPONSE_BYTES,
     NETWORK_HEADER,
     PLAIN_SEARCH_SLOTS,
     PUBLIC_PLAIN_SLOTS,
@@ -75,7 +70,11 @@ from depositarai.http_server.app_events import (
     configured_events,
     observe_turn,
 )
-from depositarai.http_server.application import Application, application
+from depositarai.http_server.application import (
+    Application,
+    application,
+    route_classes,
+)
 from depositarai.http_server.request_audit import mark_event
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.serialization import canonical_json
@@ -98,6 +97,8 @@ from .wire.turn_replies import (
     OVERVIEW_PUBLISHER_HEADER,
     TURN_CONTRACT_HEADER,
     TurnResponse,
+    turn_response_budget,
+    turn_response_limit,
 )
 from .wire.types import EligibilityCheck, EligibilityReply, TurnRequest
 
@@ -111,32 +112,18 @@ def error_response(status: int, request_id: str, retry_after: int = 2):
     return Response(data, status=status, headers=headers)
 
 
-def _turn_response_limit(data: Mapping[str, Any]):
-    cards = (data.get("search") or {}).get("cards", ())
-    return MAX_TURN_RESPONSE_BYTES + sum(
-        published_language_bytes(card.get("language", []))
-        + card_presentation_bytes(card.get("presentation"))
-        for card in cards
-    )
-
-
-def _turn_response_budget(data: Mapping[str, Any]):
-    limit = _turn_response_limit(data)
-    if (data.get("search") or {}).get("facets"):
-        return limit - 32 * 1024
-    return limit
-
-
 def _fit_turn_facets(data: dict[str, Any]):
     search = data.get("search") or {}
     if not (facets := search.get("facets")):
         return
     renderer = JSONRenderer()
-    remaining = _turn_response_budget(data) - len(renderer.render(data))
+    remaining = turn_response_budget(data) - len(renderer.render(data))
     if remaining >= 0:
         return
     del search["facets"]
-    hard_room = _turn_response_limit(data) - len(renderer.render(data))
+    hard_room = turn_response_limit(search.get("cards", ())) - len(
+        renderer.render(data)
+    )
     field_bytes = len(b',"facets":')
     available = remaining + len(renderer.render(facets))
     applied = search["applied_conditions"]
@@ -359,7 +346,7 @@ def _attach_stages(
             limit = MAX_OVERVIEW_RESPONSE_BYTES
         else:
             stages = TurnStages.model_validate(trace.turn_data()).model_dump()
-            limit = _turn_response_budget(data)
+            limit = turn_response_budget(data)
         if len(JSONRenderer().render(stages)) > MAX_STAGE_BYTES:
             return
         data = {**data, "stage_trace": stages}
@@ -545,7 +532,7 @@ class Turn(SlotSearch[TurnRequest | ConditionEditRequest, TurnResponse]):
         ):
             proposed = {**data, RERANK_REPLAY_FIELD: replay}
             renderer = JSONRenderer()
-            if len(renderer.render(proposed)) <= _turn_response_budget(
+            if len(renderer.render(proposed)) <= turn_response_budget(
                 proposed
             ):
                 return proposed
@@ -582,15 +569,6 @@ async def missing_endpoint(request: ASGIRequest):
     return JsonResponse(data, status=404, headers=headers)
 
 
-def _model_backend(settings: Settings):
-    return ConversationBackend(
-        settings=settings,
-        turn_slots=settings.turn_slots,
-        scope_slots=settings.scope_slots,
-        answer_slots=settings.answer_slots,
-    )
-
-
 def create_app(
     settings: Settings | None = None,
     backend: LocalBackend | None = None,
@@ -600,7 +578,12 @@ def create_app(
     events = configured_events("api")
     uses_local_backend = backend is None
     if backend is None:
-        backend = _model_backend(settings)
+        backend = ConversationBackend(
+            settings=settings,
+            turn_slots=settings.turn_slots,
+            scope_slots=settings.scope_slots,
+            answer_slots=settings.answer_slots,
+        )
     slots = (
         queue
         if queue is not None
@@ -632,33 +615,38 @@ def create_app(
         with events.running() if events is not None else nullcontext():
             yield
 
+    routes = {
+        path("healthz", Health.as_view()): "health",
+        path("metrics", eligibility_metrics, {"settings": settings}): "health",
+        path(
+            "v1/version", Version.as_view(service_settings=settings)
+        ): "health",
+        path(
+            "v1/eligibility",
+            CheckEligibility.as_view(service_settings=settings),
+        ): "eligibility",
+        path(
+            "readyz",
+            Ready.as_view(readiness=readiness, retrieval=engine.search),
+        ): "health",
+        path(
+            "v1/turn",
+            Turn.as_view(
+                engine=engine,
+                events=events,
+                public_plain_slots=Slots(PLAIN_SEARCH_SLOTS - 1),
+            ),
+        ): "turn",
+        path("v1/overview", Overview.as_view(engine=overviews)): "overview",
+    }
     app = application(
-        [
-            path("healthz", Health.as_view()),
-            path("metrics", eligibility_metrics, {"settings": settings}),
-            path("v1/version", Version.as_view(service_settings=settings)),
-            path(
-                "v1/eligibility",
-                CheckEligibility.as_view(service_settings=settings),
-            ),
-            path(
-                "readyz",
-                Ready.as_view(readiness=readiness, retrieval=engine.search),
-            ),
-            path(
-                "v1/turn",
-                Turn.as_view(
-                    engine=engine,
-                    events=events,
-                    public_plain_slots=Slots(PLAIN_SEARCH_SLOTS - 1),
-                ),
-            ),
-            path("v1/overview", Overview.as_view(engine=overviews)),
-            re_path(r"^", missing_endpoint),
-        ],
+        [*routes, re_path(r"^", missing_endpoint)],
         lifespan=lifespan,
         failure_response=internal_error,
     )
     return BoundaryMiddleware(
-        app, key_file=settings.key_file, max_body_bytes=16 * 1024
+        app,
+        key_file=settings.key_file,
+        max_body_bytes=16 * 1024,
+        routes=route_classes(routes),
     )

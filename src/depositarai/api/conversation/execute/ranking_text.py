@@ -1,4 +1,4 @@
-"""Build the text that ranks a committed search.
+"""Build the text that ranks a planned search.
 
 A filtered area is checked for every candidate, so its name stays out of the
 text. A preferred area only orders the results, and its name in the metadata

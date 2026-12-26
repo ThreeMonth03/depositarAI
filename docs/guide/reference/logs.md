@@ -1,7 +1,7 @@
 # Logs and events
 
-The website server and the search API write one line of JSON to stdout for everything
-that happens. This page explains how you follow one search through these lines, what
+The website server and the search API write one line of JSON to stdout for each request and for each
+event of a search. This page explains how you follow one search through these lines, what
 the fields mean, and which words of a visitor are kept. How long the lines are kept is
 in [Visitor data](../operations/visitor-data.md).
 
@@ -37,7 +37,7 @@ if something special happened:
 | `quota` | The conversation or its searches are used up. |
 | `cancel` | The visitor left before the reply. |
 | `redis_health` | The store of the conversations was checked or isn't reachable. |
-| `upstream_503` | The search API answered 503 before it had read the request. |
+| `upstream_503` | The website server received a 503 from the search API without an `X-Request-ID` header. |
 | `challenge` | The entry asked whether the visitor has a pass. |
 
 The programs of the entry write lines of the same kind. There, `challenge_passed`,
@@ -54,6 +54,18 @@ field with the same name means something else: which program wrote the line.
 
 If a program stops with an error, a line has `exception` with the kind of the error.
 The code is in [request_audit.py].
+
+### Why a search failed
+
+The visitor gets the same general reply for every reason. The log of the search API says more, in a
+warning with the same `request_id`. It is plain text, not JSON, for example
+`conversation_failed request_id=… stage=eligibility_unavailable`:
+
+| `stage` | What failed |
+| --- | --- |
+| `eligibility_unavailable` | The API couldn't find out which datasets it may show. Look at the list of withdrawn datasets. |
+| `retrieval_unavailable` | The API got no usable list from the index. Look at OpenSearch. |
+| `condition_filter_unavailable` | The API couldn't check the conditions of the search for the datasets that it found. The index lacks the fields for them. |
 
 **Who may read them.** Only the people who run the site or handle an incident. They read
 them on the machine or in the monitoring, and nowhere else.

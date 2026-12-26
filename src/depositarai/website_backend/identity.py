@@ -64,7 +64,8 @@ def client_network(headers: Iterable[tuple[bytes, bytes]]):
         raise ValueError("invalid client network")
     text = values[0].decode("ascii")
     network = ipaddress.ip_network(text, strict=True)
-    if str(network) != text:
+    # A zone names a local interface, not another source network.
+    if "%" in text or str(network) != text:
         raise ValueError("non-canonical client network")
     if network.prefixlen != NETWORK_PREFIXES[network.version] or (
         isinstance(network, ipaddress.IPv6Network)
@@ -175,7 +176,7 @@ class EdgeIdentity:
             # one without it was not counted as the entrance intends.
             if network is None:
                 raise ValueError("missing client network")
-        except (UnicodeError, ValueError):
+        except ValueError:
             raise SessionError(401, "authentication_required") from None
         return AccessIdentity(principal, mode, turns, window, network)
 

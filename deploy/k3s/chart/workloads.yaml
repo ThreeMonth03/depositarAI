@@ -42,7 +42,7 @@ conversation-api:
   tmp: 64Mi
   env:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
-    DEPOSITAR_SITE: '{{ include "shadow.site" . }}'
+    DEPOSITAR_SITE: '{{ include "shadow.source" . }}'
     SEARCH_API_RERANK_ENABLED: "1"
     # For five cards, each ordinary branch takes up to 20 per wording.
     # Fusion keeps up to 40 for scoring so a hit from one branch has a chance.
@@ -122,7 +122,7 @@ reranker:
   http: /healthz
   tmp: 512Mi
   env:
-    DEPOSITAR_SITE: '{{ include "shadow.site" . }}'
+    DEPOSITAR_SITE: '{{ include "shadow.source" . }}'
   mounts:
     modelCache: {reranker: /model}
 filtered-embedding:

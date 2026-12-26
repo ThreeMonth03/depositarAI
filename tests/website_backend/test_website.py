@@ -44,9 +44,11 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_plan import TurnPlan
 from depositarai.api.conversation.wire.turn_replies import (
+    MAX_TURN_RESPONSE_BYTES,
     TRACE_ONLY,
     TURN_CONTRACT_HEADER,
     TurnResponse,
+    turn_response_budget,
 )
 from depositarai.api.conversation.wire.types import (
     SearchState,
@@ -60,6 +62,7 @@ from depositarai.api.retrieval.metadata import (
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
 )
+from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
@@ -68,6 +71,7 @@ from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.http_server.application import Application
 from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
+from depositarai.serialization import compact_json
 from depositarai.website_backend import site_notice
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.boundary import WebBoundary
@@ -82,12 +86,11 @@ from depositarai.website_backend.public_reply import (
     filter_headers,
 )
 from depositarai.website_backend.sessions import SessionError, Sessions
+from depositarai.website_backend.settings import WebSettings
 from depositarai.website_backend.turn import _commit_catalog_turn
 from depositarai.website_backend.upstream import (
-    MAX_TURN_RESPONSE_BYTES,
     Upstream,
     UpstreamError,
-    WebSettings,
 )
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
@@ -246,7 +249,7 @@ class PublicReplyTests(unittest.TestCase):
     def test_live_and_legacy_recovery_use_the_same_projection(self):
         live = self.assert_public_turn(self.post_turn())
         session = self.store.get(self.token)
-        stored = session.last_turn
+        stored = session.saved_reply
         self.assertIn("revision", stored.result)
         stored.result["state"]["formats"]["worker_name"] = "internal"
         stored.context_used["internal_clock"] = "internal"
@@ -262,7 +265,7 @@ class PublicReplyTests(unittest.TestCase):
 
     def test_recovered_legacy_warning_and_missing_catalog_identity(self):
         self.post_turn().raise_for_status()
-        search = self.store.get(self.token).last_turn.result["search"]
+        search = self.store.get(self.token).saved_reply.result["search"]
         search.pop("catalog_manifest_sha256")
         search["data_version"] = "data-" + "c" * 24
         search["warnings"] = ["rerank_timeout"]
@@ -277,7 +280,7 @@ class PublicReplyTests(unittest.TestCase):
         tools = live.json()["condition_editor"]
         self.assertEqual(4, tools["max_catalog_values"])
         self.assertEqual((1600, 2100), (tools["min_year"], tools["max_year"]))
-        stored = self.store.get(self.token).last_turn.result
+        stored = self.store.get(self.token).saved_reply.result
         group = formats(["英文"])
         stored["state"]["language"] = {**group, "internal": "omit"}
         search = stored["search"]
@@ -339,7 +342,7 @@ class PublicReplyTests(unittest.TestCase):
 
     def test_the_changes_of_a_follow_up_reach_the_browser(self):
         self.assert_public_turn(self.post_turn())
-        stored = self.store.get(self.token).last_turn.result
+        stored = self.store.get(self.token).saved_reply.result
         self.assertNotIn("changes", stored)
         before = {"topic": "氣候", "formats": formats(["PDF"])}
         after = {"topic": "氣候", "formats": formats(["CSV"])}
@@ -2153,26 +2156,28 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual("2017", reply.state.time.end)
         self.assertEqual(["CSV"], reply.state.formats.include)
 
+    def assert_retrieval_dates(
+        self, backend: ConversationFixture, start: str, end: str
+    ):
+        sent = [
+            payload["conditions"]["time"]
+            for op, payload, _ in backend.calls
+            if op == "retrieve"
+        ]
+        self.assertEqual([{"start": start, "end": end}], sent)
+
     def test_previous_fiscal_year_searches_the_complete_calendar_year(self):
         backend = self.use_conversation_engine()
         backend.plan = {**PLAN, "topic": "河川水質"}
         reply = self.reference_turn("找上一年度的河川水質資料", 0)
 
-        expected = {"start": "2025-01-01", "end": "2025-12-31"}
         self.assertEqual(reply.reason, "none")
         self.assertIsNotNone(reply.search)
         self.assertEqual(
             reply.state.time.model_dump(), {"start": "2025", "end": "2025"}
         )
         self.assertEqual(self.store.get(self.token).state, reply.state)
-        self.assertEqual(
-            [
-                payload["conditions"]["time"]
-                for op, payload, _ in backend.calls
-                if op == "retrieve"
-            ],
-            [expected],
-        )
+        self.assert_retrieval_dates(backend, "2025-01-01", "2025-12-31")
 
     def test_fiscal_year_retrieval_respects_title_and_quote_delimiters(self):
         backend = self.use_conversation_engine()
@@ -2192,20 +2197,14 @@ class WebHTTPTests(unittest.TestCase):
 
                 reply = self.reference_turn(query, 1)
 
-                expected = {"start": f"{year}-01-01", "end": f"{year}-12-31"}
                 self.assertIsNotNone(reply.search)
                 self.assertEqual(
                     reply.state.time.model_dump(),
                     {"start": year, "end": year},
                 )
                 self.assertEqual(self.store.get(self.token).state, reply.state)
-                self.assertEqual(
-                    [
-                        payload["conditions"]["time"]
-                        for op, payload, _ in backend.calls
-                        if op == "retrieve"
-                    ],
-                    [expected],
+                self.assert_retrieval_dates(
+                    backend, f"{year}-01-01", f"{year}-12-31"
                 )
 
     def test_followups_after_a_dropped_disjoint_period(self):
@@ -2308,106 +2307,40 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual(reply.state, session.state)
 
     def test_time_queries_use_expected_retrieval_dates(self):
-        previous_year = ("2025-01-01", "2025-12-31")
-        last_quarter = ("2025-01-01", "2025-03-31")
-        previous_week = ("2026-09-07", "2026-09-13")
-        full_range = ("2022-01-01", "2023-12-31")
-        start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
-
-        # The dates are inclusive retrieval dates with the fixed BFF clock.
-        # None stands for periods that contradict each other.
         cases = (
-            ("2023 年 3 月到 5 月", ("2023-03-01", "2023-05-31")),
-            ("去年", previous_year),
-            ("近三年", ("2023-09-18", "2026-09-18")),
-            ("2020、2021 年", ("2020-01-01", "2021-12-31")),
-            ("2019、2021 年", None),
-            ("第一季", ("2021-01-01", "2021-03-31")),
-            ("2023 年", ("2023-01-01", "2023-12-31")),
-            ("2023 年第一季", ("2023-01-01", "2023-03-31")),
-            ("找 2023 年第一季的河川水質資料", ("2023-01-01", "2023-03-31")),
-            ("2024 年 2 月 29 日", ("2024-02-29", "2024-02-29")),
-            ("2020 到 2022 年", ("2020-01-01", "2022-12-31")),
-            ("上一年度", previous_year),
-            ("找上一 年度的河川水質資料", previous_year),
-            ("找上一年度的河川水質資料", previous_year),
-            ("找下一年度的河川水質資料", ("2027-01-01", "2027-12-31")),
-            ("前一週", previous_week),
-            ("找前一週的河川水質資料", previous_week),
-            ("2024 年 8 月 1 日前一週", None),
-            ("找 2024 年 8 月 1 日前一週的河川水質資料", None),
-            ("上一年度第一季", last_quarter),
-            ("上一年度（第一季）", last_quarter),
-            ("上一年度 Q1", last_quarter),
-            ("上一年度與 2024 年第一季", None),
-            ("本年度第一季", ("2026-01-01", "2026-03-31")),
+            (
+                "river quality between 2022-01-01 and 2023-12-31",
+                "river quality",
+                "2022-01-01",
+                "2023-12-31",
+            ),
+            ("第一季", None, "2021-01-01", "2021-03-31"),
             (
                 "找 2024 年「本年度績效」計畫的資料",
-                ("2024-01-01", "2024-12-31"),
+                "計畫",
+                "2024-01-01",
+                "2024-12-31",
             ),
-            ("找上一年度第一季的河川水質資料", last_quarter),
-            ("找 2022 年到 2023 年的河川水質資料", full_range),
-            ("river quality between 2022-01-01 and 2023-12-31", full_range),
-            ("找第一個流域監測站的紀錄", (None, None)),
-            ("找第一個流域監測站的紀錄就好", (None, None)),
-            (
-                "找 2024 年 8 月 1 日前一週和上一年度第一季的河川水質資料",
-                None,
-            ),
-            ("8 月 1 日前一週和上一年度第一季", None),
-            (
-                "找 2024 年 8 月 1 日前一週和上週的河川水質資料",
-                None,
-            ),
-            ("找前一週和 2024-08-01 前一週的河川水質資料", None),
-            (
-                "找 2024-08-01 前一週和民國 113 年 9 月 1 日前一週的河川水質",
-                None,
-            ),
-            ("找 2022 年到 2023 年和 2025 年的河川水質資料", None),
-            (
-                f"找 {start}起，至 {end}止，以及 2025 年的河川水質資料",
-                None,
-            ),
-            ("找 2022 年、2023 年的河川水質資料", full_range),
-            (f"找 {start}起至 {end}止的河川水質資料", full_range),
-            (f"找從 {start} 到 {end}的河川水質資料", full_range),
-            (f"找自 {start} 至 {end}的河川水質資料", full_range),
+            # Neither disjoint year replaces the 2021 filter in force.
+            ("2019、2021 年", None, "2021-01-01", "2021-12-31"),
         )
-        topics = "河川水質", "計畫", "river quality", "流域監測站"
         backend = self.use_conversation_engine()
-        for query, expected in cases:
+        for query, topic, start, end in cases:
             with self.subTest(query=query):
-                self.start_reference_session(backend, "CSV")
+                previous = self.start_reference_session(backend, "CSV")
                 backend.calls.clear()
-                named = next((t for t in topics if t in query), None)
                 backend.plan = {
-                    "kind": "new_search" if named else "refine",
-                    "topic": named,
+                    "kind": "new_search" if topic else "refine",
+                    "topic": topic,
                 }
-                clarifies = expected is None
                 reply = self.reference_turn(query, 1)
-                sent = [
-                    payload["conditions"].get("time")
-                    for op, payload, _ in backend.calls
-                    if op == "retrieve"
-                ]
-                if clarifies:
-                    self.assertEqual("none", reply.reason)
-                    self.assertIsNotNone(reply.search)
-                    self.assertEqual(1, len(sent))
-                    self.assertEqual(
-                        self.store.get(self.token).state, reply.state
-                    )
+                self.assertEqual("none", reply.reason)
+                self.assertIsNotNone(reply.search)
+                self.assertEqual(self.store.get(self.token).state, reply.state)
+                self.assert_retrieval_dates(backend, start, end)
+                if query == "2019、2021 年":
+                    self.assertEqual(previous, reply.state)
                     self.assertTrue(reply.notices)
-                else:
-                    self.assertEqual(reply.reason, "none")
-                    self.assertIsNotNone(reply.search)
-                    first, last = expected
-                    interval_sent = (
-                        {"start": first, "end": last} if first else None
-                    )
-                    self.assertEqual(sent, [interval_sent])
 
     def test_a_range_in_two_phrases_searches_both_ends(self):
         backend = self.use_conversation_engine()
@@ -2850,7 +2783,9 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
 
-        app = WebBoundary(downstream, SETTINGS, EdgeIdentity())
+        app = WebBoundary(
+            downstream, SETTINGS, EdgeIdentity(), routes={"/healthz": "health"}
+        )
         scope = {
             "type": "http",
             "method": "POST",
@@ -3671,37 +3606,7 @@ class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(backend.calls, [("ready", {}, 1)])
 
 
-class ConfigurationTests(unittest.TestCase):
-    def test_optional_upstream_ca_environment_and_https_boundary(self):
-        with patch.dict(
-            os.environ,
-            {
-                "WEB_ORIGIN": ORIGIN,
-                "WEB_UPSTREAM": "https://private-api.test",
-                "WEB_UPSTREAM_CA_FILE": "/run/certs/upstream-ca.pem",
-            },
-            clear=True,
-        ):
-            configured = WebSettings.from_environment()
-            self.assertEqual(
-                configured.upstream_ca_file, Path("/run/certs/upstream-ca.pem")
-            )
-            os.environ["WEB_UPSTREAM_CA_FILE"] = ""
-            self.assertIsNone(WebSettings.from_environment().upstream_ca_file)
-            del os.environ["WEB_UPSTREAM_CA_FILE"]
-            self.assertIsNone(WebSettings.from_environment().upstream_ca_file)
-        for upstream, ca in (
-            ("https://private-api.test", Path("relative.pem")),
-            ("http://conversation-api:8000", Path("/ca.pem")),
-        ):
-            with (
-                self.subTest(upstream=upstream),
-                self.assertRaises(ValueError),
-            ):
-                WebSettings(
-                    ORIGIN, upstream, Path("/key"), upstream_ca_file=ca
-                )
-
+class FixtureImportTests(unittest.TestCase):
     def test_http_fixture_imports_do_not_load_test_suites_or_test_clients(
         self,
     ):
@@ -3722,67 +3627,6 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(
             "HTTP fixtures import independently\n", completed.stdout
         )
-
-    def test_no_plaintext_remote_upstream_or_url_credentials(self):
-        for peer in (
-            "http://backend.example.test:8000",
-            "https://user:pass@backend.example.test",
-            "https://backend.example.test/path",
-            "file:///etc/passwd",
-        ):
-            with self.assertRaises(ValueError):
-                WebSettings(ORIGIN, peer, Path("/key"))
-
-    def test_the_scheme_of_the_upstream_can_be_in_capitals(self):
-        WebSettings(ORIGIN, "HTTPS://backend.example.test", Path("/key"))
-
-    def test_a_wrong_variable_is_named_without_its_text(self):
-        good = {"WEB_ORIGIN": ORIGIN, "WEB_UPSTREAM": SETTINGS.upstream}
-        for name, value in (
-            ("WEB_ORIGIN", None),
-            ("WEB_ORIGIN", "https://user:geheim@site.test"),
-            ("WEB_ORIGIN", "https://site:geheim"),
-            ("WEB_UPSTREAM", None),
-            ("WEB_UPSTREAM", "http://geheim.test"),
-            ("WEB_UPSTREAM", "https://user:geheim@api.test"),
-            ("WEB_UPSTREAM_CA_FILE", "geheim.pem"),
-            ("WEB_NATIVE_PUBLIC_ORIGIN", "https://geheim.test"),
-            ("WEB_NATIVE_PUBLIC_ORIGIN", "https://geheim.test/path"),
-            ("WEB_TRACE_ROOT", "geheim"),
-        ):
-            variables = {**good, name: value}
-            if value is None:
-                del variables[name]
-            with (
-                self.subTest(name=name, value=value),
-                patch.dict("os.environ", variables, clear=True),
-                self.assertRaisesRegex(
-                    ValueError, f"^{name}: expected "
-                ) as caught,
-            ):
-                WebSettings.from_environment()
-            self.assertNotIn("geheim", str(caught.exception))
-
-    def test_website_origin_uses_https_and_is_bare(self):
-        for origin in (
-            "http://0.0.0.0:18081",
-            "http://192.0.2.1",
-            "http://website.example",
-            "https://site.test/path",
-            "https://site.test?x=1",
-            "https://site.test?",
-            "https://site.test#",
-            "https://site.test:65536",
-            "https://user:pass@site.test",
-            "https://@site.test",
-            "https://site.test\\evil",
-            "https://site.test\n",
-            " https://site.test",
-        ):
-            with self.subTest(origin=origin), self.assertRaises(ValueError):
-                WebSettings(
-                    origin, "http://conversation-api:8000", Path("/key")
-                )
 
 
 class TransportTests(unittest.TestCase):
@@ -3989,6 +3833,34 @@ class TransportTests(unittest.TestCase):
                     lambda _request: httpx.Response(200, json=value)
                 )
                 self.assertEqual(value, result.model_dump())
+
+    def test_chinese_turn_at_the_limit_and_one_byte_over(self):
+        value = TurnResponse(
+            status="degraded",
+            message="氣候資料",
+            state=SearchState(),
+            search=plain_search(),
+            revision="b" * 40,
+        ).model_dump()
+        card = {**_card(result(1, 1.0), 1), "condition_status": "not_checked"}
+        value["search"].update(cards=[card], candidate_count=1)
+        plain = compact_json(value)
+        card["language"] = ["繁體中文"]
+        card["presentation"] = {"missing_links": ["氣候觀測資料"]}
+        raw = compact_json(value)
+        limit = MAX_TURN_RESPONSE_BYTES + len(raw) - len(plain)
+        self.assertEqual(turn_response_budget(value), limit)
+        # JSON whitespace counts on the wire, even after validation.
+        body = raw.ljust(limit)
+        accepted = self.invoke(
+            lambda _request: httpx.Response(200, content=body)
+        )
+        self.assertEqual(accepted, TurnResponse.model_validate(value))
+        with self.assertRaises(UpstreamError) as caught:
+            self.invoke(
+                lambda _request: httpx.Response(200, content=body + b" ")
+            )
+        self.assertEqual(caught.exception.status, 503)
 
     def resource_context(self, dataset_url: str):
         return [

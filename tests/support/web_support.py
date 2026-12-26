@@ -9,7 +9,7 @@ from depositarai.api.conversation.wire.turn_plan import TurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import RetrievalResponse
-from depositarai.website_backend.upstream import WebSettings
+from depositarai.website_backend.settings import WebSettings
 
 ORIGIN = "http://127.0.0.1:18081"
 SETTINGS = WebSettings(

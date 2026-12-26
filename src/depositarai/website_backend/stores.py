@@ -3,8 +3,8 @@
 from depositarai.secrets import read_secret
 
 from .sessions import Sessions
+from .settings import WebSettings
 from .trace import allowance_key
-from .upstream import WebSettings
 
 
 def session_store(settings: WebSettings):

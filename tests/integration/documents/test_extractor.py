@@ -171,6 +171,30 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 self.assertNotIn("\x00", report["text"])
                 self.assertFalse(report["may_require_ocr"])
 
+    def test_a_picture_after_a_text_cover_keeps_the_excerpt(self):
+        raw = _document(
+            (
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /XObject << /Im 7 0 R >> >> "
+                b"/Contents 8 0 R >>",
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                _stream(b"BT /F1 12 Tf 10 50 Td (Cover only) Tj ET"),
+                b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>"
+                b"\nstream\n\x00\nendstream",
+                _stream(b"q 100 0 0 100 0 0 cm /Im Do Q"),
+            )
+        )
+        report = self.extract_report(raw, "PDF")
+        self.assertEqual("ok", report["status"])
+        self.assertIn("Cover only", report["text"])
+        self.assertNotIn("page_count", report)
+        self.assertNotIn("pages_with_text", report)
+
     def test_nul_only_pdf_is_empty_with_an_ocr_hint(self):
         report = self.extract_report(pdf_fixture("\x00\x00\x00"), "PDF")
         self.assertEqual("empty_text", report["status"])
@@ -244,6 +268,68 @@ class ExtractorRuntimeTests(unittest.TestCase):
         self.assertEqual(
             'name score site\nA, B 7 East\nRoom "2"', absent["text"]
         )
+
+    def test_csv_without_utf16_mark_keeps_original_digest(self):
+        for encoding in ("utf-16-le", "utf-16-be"):
+            for names in ("site,temp", "測站,水溫"):
+                with self.subTest(encoding=encoding, names=names):
+                    raw = f"{names}\nA,23\nB,24\n".encode(encoding)
+                    report = self.extract_report(raw, "CSV")
+                    self.assertEqual(names.split(","), report["columns"])
+                    self.assertEqual(2, report["rows_observed"])
+
+    def test_csv_titles_are_skipped_only_for_a_confirmed_table(self):
+        for titles, separator, encoding in (
+            ("River survey\nMarch 2024\nDraft\n", ",", "utf-8"),
+            ('"Survey, 2024\nPreliminary"\n', ";", "utf-16"),
+            ("水質調查\n", "\t", "cp950"),
+        ):
+            with self.subTest(titles=titles):
+                raw = (
+                    titles
+                    + f"測站{separator}水溫\nA{separator}1\nB{separator}2\n"
+                ).encode(encoding)
+                report = self.extract_report(raw, "CSV", encoding)
+                self.assertEqual(["測站", "水溫"], report["columns"])
+                self.assertEqual(2, report["rows_observed"])
+                absent = self.extract_report(raw, "CSV", encoding, "absent")
+                self.assertEqual([], absent["columns"])
+                self.assertIn(
+                    titles.splitlines()[0].strip('"'), absent["text"]
+                )
+
+    def test_csv_first_row_can_have_numbers_or_no_data(self):
+        for raw, expected in (
+            (b"site,2020,2021\nA,1,2\nB,3,4", ["site", "2020", "2021"]),
+            (b"No.,name,%", ["No.", "name", "%"]),
+            (b"name,0-4,5-9\nA,1,2\nB,3", ["name", "0-4", "5-9"]),
+            (b"Survey,\nsite,depth,\nA,1\nB,2,", ["site", "depth"]),
+            (
+                b"Survey\nsite,date\nA,2024-01-01\nB,2024-02-29",
+                ["site", "date"],
+            ),
+            (b'"Temperature\n(C)"\n1\n2\n', ["Temperature\n(C)"]),
+            (b'site,"Depth,\nin m"\nA,1\n', ["site", "Depth,\nin m"]),
+        ):
+            with self.subTest(raw=raw):
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual("ok", report["status"])
+                self.assertEqual(expected, report["columns"])
+
+    def test_csv_unsafe_names_leave_the_records_as_data(self):
+        for raw in (
+            b"Survey\nAlice,Home\nCarol,Work\nBob,23",
+            b"Survey\nsite,depth\nA,1\nB,2\nC,missing",
+            b"Survey\nsite,depth\nA,1\n",
+            b"Survey\nsite,depth\nA,1\nB\n",
+            b"Survey\nEast,Oak\nWest,Pine\nNorth,Fir\n",
+            b"Survey\n1,2\n3,4\n5,6\n",
+            b'"Title\nsite,temp\nA,1\nB,2"\n',
+        ):
+            with self.subTest(raw=raw):
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual("ok", report["status"])
+                self.assertEqual([], report["columns"])
 
     def test_csv_cp950_and_malformed_bytes(self):
         raw = csv_fixture(["測站", "數值"], ["臺灣", "7"], "cp950")

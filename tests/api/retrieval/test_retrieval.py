@@ -18,7 +18,9 @@ import pytest
 from pydantic import ValidationError
 
 from depositarai.api import backend_operations
+from depositarai.api.retrieval import candidates
 from depositarai.api.retrieval.candidates import SearchHints
+from depositarai.api.retrieval.cards import _keep_map_candidates
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
@@ -76,6 +78,19 @@ def _clock(seconds: Sequence[float]):
 
 
 class ConditionTieTests(unittest.TestCase):
+    def test_a_map_keeps_both_groups_when_the_page_has_room(self):
+        rows = [{"dataset_id": key} for key in "abc"]
+        parts = {
+            "a": {"place": "match"},
+            "b": {"place": "match"},
+            "c": {"place": "unknown"},
+        }
+        for count, expected in ((1, "a"), (2, "ac"), (3, "abc")):
+            page = _keep_map_candidates(rows, parts, count)
+            self.assertEqual(list(expected), [r["dataset_id"] for r in page])
+        self.assertEqual(rows[:2], _keep_map_candidates(rows[:2], parts, 2))
+        self.assertFalse(_keep_map_candidates([], {}, 2))
+
     def test_a_match_wins_a_tie_at_the_band_boundary(self):
         rows = [{"dataset_id": "a"}, {"dataset_id": "b"}]
         result = {
@@ -185,6 +200,89 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         result = await self.search()
         self.assertEqual("unavailable", result["status"])
         self.assertEqual(["retrieval_unavailable"], result["warnings"])
+
+    async def test_withdrawals_at_each_stage_of_a_search(self):
+        def listed(*ids):
+            return SimpleNamespace(ids=frozenset(ids))
+
+        self.backend.rerank = rank_scores([1, 2, 3, 4, 5])
+        await self.search(conditions=CSV)
+        self.backend.calls.clear()
+        with patch.object(
+            candidates,
+            "withdrawals",
+            side_effect=[
+                listed(IDS[0]),
+                listed(IDS[0]),
+                listed(*IDS[:2]),
+                listed(*IDS[:2]),
+            ],
+        ):
+            self.backend.states.pop(IDS[0])
+            self.backend.rerank = rank_scores([1, 2, 3])
+            result = await self.search(conditions=CSV)
+        recall, checked, ranked = self.backend.calls
+        self.assertEqual([IDS[0]], recall[1]["withdrawn"])
+        self.assertEqual(IDS[1:5], checked[1]["ids"])
+        self.assertEqual(3, len(ranked[1]["passages"]))
+        self.assertEqual(3, result["candidate_count"])
+
+    async def test_a_withdrawal_invalidates_a_failed_ranking(self):
+        empty = SimpleNamespace(ids=frozenset())
+        changed = SimpleNamespace(ids=frozenset({IDS[0]}))
+        self.backend.rerank = BackendFailure("unavailable")
+        with patch.object(
+            candidates,
+            "withdrawals",
+            side_effect=[empty, empty, changed, changed],
+        ):
+            result = await self.search()
+        self.assertEqual("unavailable", result["status"])
+        self.assertFalse(result["cards"])
+
+    async def test_a_withdrawal_during_ranking_stops_the_reply(self):
+        empty = SimpleNamespace(ids=frozenset())
+        changed = SimpleNamespace(ids=frozenset({IDS[0]}))
+        with patch.object(
+            candidates,
+            "withdrawals",
+            side_effect=[empty, empty, empty, changed],
+        ):
+            result = await self.search()
+        self.assertEqual("unavailable", result["status"])
+        self.assertFalse(result["cards"])
+
+    async def test_recall_keeps_exact_ids_and_reports_a_missing_vector_search(
+        self,
+    ):
+        self.backend.retrieval = {**report("氣候"), "vector_fallback": True}
+        response = await self.engine.search(
+            RetrievalRequest(query="氣候"),
+            "test",
+            hints=SearchHints(
+                exact_ids=IDS[:1], exclude_version=lambda _: False
+            ),
+        )
+        self.assertEqual(IDS[:1], self.backend.calls[0][1]["exact_ids"])
+        self.assertIn("vector_recall_unavailable", response["warnings"])
+        self.assertEqual(5, response["candidate_count"])
+
+    async def test_a_ranking_programming_error_is_not_a_model_outage(self):
+        self.backend.rerank = RuntimeError("broken adapter")
+        with self.assertRaises(RuntimeError):
+            await self.search()
+
+    async def test_the_map_shows_an_unconfirmed_place_beside_a_match(self):
+        self.backend.rerank = rank_scores([2, 1, 0, -1, -2])
+        self.backend.states = dict.fromkeys(IDS[:5], "match")
+        self.backend.states[IDS[4]] = "unknown"
+        result = await self.search(
+            top_k=2, conditions={"place": "county:63000"}
+        )
+        self.assertEqual(
+            ["match", "unknown"],
+            [card["condition_status"] for card in result["cards"]],
+        )
 
     async def test_filter_before_rerank_top_k_and_no_model_selection(self):
         self.backend.retrieval = report("氣候", count=3, conditions=CONDITIONS)
@@ -1168,6 +1266,123 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([("氣候", 1)], await ranked())
         self.assertEqual([], await ranked())
 
+    async def test_a_partial_order_cannot_replace_scores_from_another_turn(
+        self,
+    ):
+        async def call(operation, payload, timeout):
+            self.backend.calls.append((operation, payload, timeout))
+            if len(self.backend.calls) == 1:
+                return rank_scores([2])
+            return {"order": [0], "model_revision": MODEL_REVISION}
+
+        rank = self.engine.reranker.rank_passages
+        scope = (SESSION, "catalog")
+        await rank(["water"], ["river"], call, float("inf"), scope)
+        with self.assertRaises(ValueError):
+            await rank(
+                ["water", "water"],
+                ["river", "lake"],
+                call,
+                float("inf"),
+                scope,
+            )
+        self.assertEqual([("water", 1), ("water", 1)], self.rerank_calls())
+
+    async def test_splitting_the_same_text_differently_needs_a_new_score(self):
+        async def call(operation, payload, timeout):
+            self.backend.calls.append((operation, payload, timeout))
+            return rank_scores([1])
+
+        for query, passage in (("river", "bankwater"), ("riverbank", "water")):
+            await self.engine.reranker.rank_passages(
+                [query], [passage], call, float("inf"), (SESSION, "catalog")
+            )
+        self.assertEqual(2, len(self.rerank_calls()))
+
+    async def test_a_late_score_cannot_enter_the_cache(self):
+        clock = [0.0]
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.rerank = rank_scores([2])
+        original = self.backend.call
+
+        async def late(operation, payload, timeout):
+            if operation == "rerank":
+                clock[0] += REQUEST_DEADLINE_S
+            return await original(operation, payload, timeout)
+
+        self.backend.call = late
+        with _clock(clock):
+            result = await self.search()
+        self.assertEqual("fallback", result["rerank_status"])
+        self.assertFalse(self.engine.session_cache.kinds["score"])
+
+    async def test_late_scores_do_not_become_replay_evidence(self):
+        clock = [0.0]
+        recorded = []
+
+        async def call(operation, payload, timeout):
+            clock[0] += REQUEST_DEADLINE_S
+            return rank_scores([1])
+
+        with _clock(clock), self.assertRaises(BackendTimeout):
+            await self.engine.reranker.rank_passages(
+                ["water"],
+                ["river"],
+                call,
+                float("inf"),
+                record=lambda *args: recorded.append(args),
+            )
+        self.assertFalse(recorded)
+
+    async def test_an_expired_ranking_cannot_reuse_cached_passages(self):
+        clock = [0.0]
+        rank = self.engine.reranker.rank_passages
+        scope = (SESSION, "catalog")
+        self.backend.rerank = rank_scores([1])
+        await rank(
+            ["water"], ["river"], self.backend.call, float("inf"), scope
+        )
+        recorded = []
+
+        def record(*args):
+            recorded.append(args)
+            clock[0] += REQUEST_DEADLINE_S
+
+        for texts in (["fish"], ["fish", "water"]):
+            clock[0] = 0
+            recorded.clear()
+            with _clock(clock), self.assertRaises(BackendTimeout):
+                await rank(
+                    texts,
+                    ["lake", "river"][: len(texts)],
+                    self.backend.call,
+                    float("inf"),
+                    scope,
+                    record,
+                )
+            self.assertEqual(1, len(recorded))
+
+    async def test_cache_reuse_cannot_start_halfway_through_a_ranking(self):
+        rank = self.engine.reranker.rank_passages
+        scope = (SESSION, "catalog")
+        calls = []
+
+        async def call(operation, payload, timeout):
+            calls.append(payload["passages"])
+            if len(calls) != 2:
+                return rank_scores([1])
+            return {
+                "order": list(range(len(payload["passages"]))),
+                "model_revision": MODEL_REVISION,
+            }
+
+        await rank(["water"], ["river"], call, float("inf"), scope)
+        await rank(["water"], ["lake"], call, float("inf"), scope)
+        await rank(
+            ["fish", "water"], ["lake", "river"], call, float("inf"), scope
+        )
+        self.assertEqual([["lake"], ["river"]], calls[-2:])
+
     async def test_a_new_engine_never_reuses_scores_from_an_earlier_one(self):
         # A release replaces the API process and its engine. The new one must
         # rank again, even for the same session, catalog and model.
@@ -1222,18 +1437,31 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval = report("氣候", count=1)
         self.backend.rerank = rank_scores([2.0])
         await self.search()
-        expires = ScoreSession("a" * 64, int(time.time() * 1000) + 500)
+        expires = ScoreSession("a" * 64, SESSION.expires_at_ms - 1000)
         request = RetrievalRequest(query="氣候")
-        await self.engine.search(request, "test", expires)
-        self.assertEqual(
-            {SESSION.key, expires.key},
-            {key[0] for key in self.engine.session_cache.kinds["score"]},
-        )
-        await asyncio.sleep(max(0, expires.seconds_left()) + 0.05)
-        self.assertEqual(
-            {SESSION.key},
-            {key[0] for key in self.engine.session_cache.kinds["score"]},
-        )
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        cache = self.engine.session_cache.kinds["score"]
+        with (
+            patch("depositarai.api.shared.admission.time") as wall,
+            patch.object(loop, "time", return_value=now) as clock,
+        ):
+            wall.time.return_value = expires.expires_at_ms / 1000 - 0.5
+            await self.engine.search(request, "test", expires)
+            self.assertEqual(
+                {SESSION.key, expires.key}, {key[0] for key in cache}
+            )
+            clock.return_value = now + 0.5
+            wall.time.return_value += 0.5
+            # The loop queues the due timer behind the first continuation.
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            self.assertEqual({SESSION.key}, {key[0] for key in cache})
+            # A late worker must not put the expired score back.
+            self.engine.session_cache.put(
+                "score", expires, {(expires.key, 1): 2}
+            )
+            self.assertEqual({SESSION.key}, {key[0] for key in cache})
 
     async def test_an_ended_session_reuses_no_score(self):
         self.backend.retrieval = report("氣候", count=1)

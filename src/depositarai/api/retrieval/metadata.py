@@ -3,7 +3,7 @@
 import hashlib
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -365,6 +365,23 @@ def _editions(
             *markers,
         )
     )
+
+
+def separate_copies(
+    cards: Iterable[tuple[int, Mapping[str, Any] | None]],
+    seen: set[str],
+) -> tuple[list[int], list[int]]:
+    """Keep the first card of each group, carrying keys across sections."""
+    representatives, copies = [], []
+    for index, presentation in cards:
+        key = (presentation or {}).get("duplicate_key")
+        if key and key in seen:
+            copies.append(index)
+        else:
+            representatives.append(index)
+            if key:
+                seen.add(key)
+    return representatives, copies
 
 
 def _duplicate_key(

@@ -1,0 +1,30 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: depositar-log-collection
+    folder: DepositarAI
+    interval: 30s
+    rules:
+      - uid: depositar-log-collection
+        title: Log collection interrupted
+        condition: A
+        for: 5m
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: observability-metrics
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              # One collector and two stores, even without any searches.
+              expr: >-
+                (sum(up{job=~"observability-collector|observability-storage"})
+                or vector(0)) != bool 3
+        labels:
+          severity: warning
+        annotations:
+          summary: Check Alloy and both Loki stores.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#log-collection-interrupted

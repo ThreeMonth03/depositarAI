@@ -3,7 +3,7 @@
 import unittest
 
 from depositarai.api.conversation import cues
-from depositarai.api.conversation.turn.operands import has_bare_recent
+from depositarai.api.conversation.turn.operands import bare_recent_spans
 from tests.support.conversation_http import RESEARCH_QUERY
 
 
@@ -15,7 +15,7 @@ class ContractTests(unittest.TestCase):
             "recent climate datasets",
             "Recently",
         ):
-            self.assertTrue(has_bare_recent(query))
+            self.assertTrue(list(bare_recent_spans(query)))
         for query in (
             "最近三年水質",
             "最近 3 年",
@@ -25,7 +25,7 @@ class ContractTests(unittest.TestCase):
             "2025年",
             "secret",
         ):
-            self.assertFalse(has_bare_recent(query))
+            self.assertFalse(list(bare_recent_spans(query)))
 
     def test_recency_paired_with_a_duration_or_own_activity(self):
         # A rolling duration ends today, so it keeps what 最近 asks for;
@@ -37,7 +37,7 @@ class ContractTests(unittest.TestCase):
             "找最近的雨量資料，近五年就好",
         ):
             with self.subTest(query=query):
-                self.assertFalse(has_bare_recent(query))
+                self.assertFalse(list(bare_recent_spans(query)))
         # Bare recency, or recency beside a named period or one date that
         # could leave it out, is still asked about.
         for query in (
@@ -47,7 +47,7 @@ class ContractTests(unittest.TestCase):
             "找最近的雨量資料，跟2020年比較",
         ):
             with self.subTest(query=query):
-                self.assertTrue(has_bare_recent(query))
+                self.assertTrue(list(bare_recent_spans(query)))
 
 
 class CueTests(unittest.TestCase):

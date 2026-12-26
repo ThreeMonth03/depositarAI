@@ -665,6 +665,906 @@
           }
         }
       ]
+    },
+    {
+      "id": "contrast-pond-oxygen",
+      "turns": [
+        {
+          "query": "找蓮花池的溶氧量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-pond-oxygen",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄蓮花池的溶氧量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找蓮花池的酸鹼值資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-pond-oxygen",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄蓮花池的溶氧量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on dissolved oxygen in Lotus Pond",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-pond-oxygen",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only dissolved oxygen in Lotus Pond."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on pH in Lotus Pond",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-pond-oxygen",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only dissolved oxygen in Lotus Pond."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-river-flow",
+      "turns": [
+        {
+          "query": "找大甲溪的流量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-river-flow",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄大甲溪的流量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找大安溪的流量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-river-flow",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄大甲溪的流量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on streamflow in the Dajia River",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-river-flow",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only streamflow in the Dajia River."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on streamflow in the Daan River",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-river-flow",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only streamflow in the Dajia River."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-rainfall-year",
+      "turns": [
+        {
+          "query": "找2021 年的每日雨量資料",
+          "expected": {
+            "time": {
+              "start": "2021",
+              "end": "2021"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-rainfall-year",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄2021 年的每日雨量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找2022 年的每日雨量資料",
+          "expected": {
+            "time": {
+              "start": "2022",
+              "end": "2022"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-rainfall-year",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄2021 年的每日雨量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on daily rainfall in 2021",
+          "expected": {
+            "time": {
+              "start": "2021",
+              "end": "2021"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-rainfall-year",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only daily rainfall in 2021."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on daily rainfall in 2022",
+          "expected": {
+            "time": {
+              "start": "2022",
+              "end": "2022"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-rainfall-year",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only daily rainfall in 2021."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-reef-depth",
+      "turns": [
+        {
+          "query": "找水深 5 公尺的珊瑚覆蓋率資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-reef-depth",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄水深 5 公尺的珊瑚覆蓋率。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找水深 15 公尺的珊瑚覆蓋率資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-reef-depth",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄水深 5 公尺的珊瑚覆蓋率。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on coral cover at a depth of 5 metres",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-reef-depth",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only coral cover at a depth of 5 metres."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on coral cover at a depth of 15 metres",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-reef-depth",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only coral cover at a depth of 5 metres."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-bat-survey",
+      "turns": [
+        {
+          "query": "找洞穴裡的蝙蝠數量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-bat-survey",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄洞穴裡的蝙蝠數量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找洞穴裡的燕子數量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-bat-survey",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄洞穴裡的蝙蝠數量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on bat counts in caves",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-bat-survey",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only bat counts in caves."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on swallow counts in caves",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-bat-survey",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only bat counts in caves."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-soil-nutrients",
+      "turns": [
+        {
+          "query": "找茶園土壤的含氮量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-soil-nutrients",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄茶園土壤的含氮量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找茶園土壤的含磷量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-soil-nutrients",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄茶園土壤的含氮量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on soil nitrogen in tea gardens",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-soil-nutrients",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only soil nitrogen in tea gardens."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on soil phosphorus in tea gardens",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-soil-nutrients",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only soil nitrogen in tea gardens."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-tide-station",
+      "turns": [
+        {
+          "query": "找基隆港的潮位資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-tide-station",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄基隆港的潮位。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找高雄港的潮位資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-tide-station",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄基隆港的潮位。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on tide levels in Keelung Harbor",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-tide-station",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only tide levels in Keelung Harbor."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on tide levels in Kaohsiung Harbor",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-tide-station",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only tide levels in Keelung Harbor."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-forest-species",
+      "turns": [
+        {
+          "query": "找臺灣杉的樹高資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-forest-species",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄臺灣杉的樹高。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找紅檜的樹高資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-forest-species",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄臺灣杉的樹高。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on tree heights of Taiwania",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-forest-species",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only tree heights of Taiwania."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on tree heights of Taiwan red cypress",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-forest-species",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only tree heights of Taiwania."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-bird-season",
+      "turns": [
+        {
+          "query": "找冬季的黑面琵鷺數量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-bird-season",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄冬季的黑面琵鷺數量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找夏季的黑面琵鷺數量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-bird-season",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄冬季的黑面琵鷺數量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on black-faced spoonbill counts in winter",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-bird-season",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only black-faced spoonbill counts in winter."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on black-faced spoonbill counts in summer",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-bird-season",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only black-faced spoonbill counts in winter."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-wind-year",
+      "turns": [
+        {
+          "query": "找2020 年的每小時風速資料",
+          "expected": {
+            "time": {
+              "start": "2020",
+              "end": "2020"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-wind-year",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄2020 年的每小時風速。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找2023 年的每小時風速資料",
+          "expected": {
+            "time": {
+              "start": "2023",
+              "end": "2023"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-wind-year",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄2020 年的每小時風速。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on hourly wind speed in 2020",
+          "expected": {
+            "time": {
+              "start": "2020",
+              "end": "2020"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-wind-year",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only hourly wind speed in 2020."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on hourly wind speed in 2023",
+          "expected": {
+            "time": {
+              "start": "2023",
+              "end": "2023"
+            },
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-wind-year",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only hourly wind speed in 2020."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-beach-litter",
+      "turns": [
+        {
+          "query": "找沙灘上的塑膠瓶數量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-beach-litter",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄沙灘上的塑膠瓶數量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找沙灘上的玻璃瓶數量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-beach-litter",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄沙灘上的塑膠瓶數量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on plastic bottle counts on beaches",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-beach-litter",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only plastic bottle counts on beaches."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on glass bottle counts on beaches",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-beach-litter",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only plastic bottle counts on beaches."
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "contrast-orchard-pests",
+      "turns": [
+        {
+          "query": "找芒果園的果實蠅數量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-orchard-pests",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "資料集目錄只收錄芒果園的果實蠅數量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "找荔枝園的果實蠅數量資料",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-orchard-pests",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "資料集目錄只收錄芒果園的果實蠅數量。"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on fruit fly counts in mango orchards",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-orchard-pests",
+              "examples": [
+                {
+                  "verdict": "relevant",
+                  "evidence": "The catalog records only fruit fly counts in mango orchards."
+                }
+              ]
+            }
+          }
+        },
+        {
+          "query": "Find data on fruit fly counts in lychee orchards",
+          "expected": {
+            "time": null,
+            "formats": null,
+            "retain_topic": false,
+            "relevance_case": {
+              "category": "contrast-orchard-pests",
+              "examples": [
+                {
+                  "verdict": "irrelevant",
+                  "evidence": "The catalog records only fruit fly counts in mango orchards."
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   ]
 }

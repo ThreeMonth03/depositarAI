@@ -874,6 +874,8 @@ class ExplanationCheckTests(unittest.TestCase):
         )
 
     def test_a_very_long_explanation_is_rejected_before_the_checks(self):
+        self.assert_verdict("水" * 200, "kept")
+        self.assert_verdict("水" * 201, "invalid_text")
         with patch.object(sentences, "has_contact") as check:
             self.assertEqual("〈綠島溪流水質〉。", text("收錄，" * 2000))
         check.assert_not_called()

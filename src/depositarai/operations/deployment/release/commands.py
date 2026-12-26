@@ -197,12 +197,24 @@ class ReleaseCommands:
                     kind,
                     reference,
                     "-o",
-                    'jsonpath={.metadata.uid}{" "}{.metadata.resourceVersion}',
+                    'jsonpath={.metadata.uid}{" "}{.metadata.resourceVersion}'
+                    '{" "}{.immutable}',
                     log_stderr=False,
                 )
                 identity = output.decode().split()
-                _require(len(identity) == 2, "missing mounted input identity")
-                known = identity if counts else identity[:1]
+                _require(
+                    len(identity) == 2
+                    or (
+                        len(identity) == 3 and identity[2] in {"true", "false"}
+                    ),
+                    "missing mounted input identity",
+                )
+                # A server-side apply may change metadata. Immutable data
+                # can only change with a new object, which has a new UID.
+                immutable = identity[2:] == ["true"]
+                known = (
+                    identity[:2] if counts and not immutable else identity[:1]
+                )
                 inputs.append((kind, reference, known))
             checksum = sha256(canonical_json(inputs)).hexdigest()
             template["metadata"].setdefault("annotations", {})[

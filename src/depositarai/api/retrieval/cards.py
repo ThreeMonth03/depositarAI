@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from depositarai.api.shared.search_terms import search_terms
+from depositarai.api.shared.stages import current_trace
 from depositarai.conditions.predicates import time_relation
 from depositarai.conditions.query import is_map_area
 
@@ -58,6 +59,10 @@ def render_cards(
             rows, result["_condition_parts"], request.top_k
         )
     rows = rows[:limit]
+    trace = current_trace.get()
+    if trace is not None and trace.target is not None:
+        trace.pool_limit = limit
+        trace.retained = any(row["dataset_id"] == trace.target for row in rows)
     result["candidate_count"] = len(rows)
     states = result.get("_condition_states")
     counts = result["condition_counts"]

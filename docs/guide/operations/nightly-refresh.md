@@ -134,8 +134,13 @@ new catalog.
 The search also finds words that are only in a file: the column names of a CSV file, and the
 beginning of a PDF file. So each night, the refresh downloads up to 30 files whose text isn't in the
 catalog yet. Each dataset gets one file before any gets its second, and the files that changed last
-come first. A file that is too large for the rest of the night waits, and a smaller one goes first. A new site has none of these texts on its first day, and needs about half a year for
-5,000 files.
+come first. A file that is too large for the rest of the night waits, and a smaller one goes first.
+A new site has none of these texts on its first day, and needs about half a year for 5,000 files.
+
+A new version of the program that reads the files can sometimes read more. So the refresh reads some
+old files once again after the new ones: CSV files with a single column, files whose encoding was
+only a guess, and PDF files with little text. If the new text has fewer columns or is at least a tenth
+shorter, the old one stays.
 
 It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
 the time of their last change. A file at another address stays unread.
@@ -147,8 +152,12 @@ tries at most. `files` in the log says what came out:
 | In `files` | What it counts |
 | --- | --- |
 | `read` | Files whose text is in the new catalog |
-| `empty` | PDF files without text, such as scans. The refresh asks for them again only when their entry at the source changes. |
-| `unreadable` | Files that aren't what their format says. The same holds for them. |
+| `partial` | PDF files in `read` with some pages that have no text, such as scanned ones |
+| `reread` | Old files that were read again |
+| `kept` | Those of them that keep their old text, also because nothing has changed |
+| `empty` | Files without any text, such as scans |
+| `unknown_columns` | CSV files with data in which the column names can't be told |
+| `unreadable` | Files that aren't what their format says |
 | `failed` | Files that couldn't be downloaded or read. They get a second try the next night and a third one a week later. |
 | `waiting` | Files for later nights |
 
@@ -165,9 +174,10 @@ with `files_` before them:
 | `source_refused` | Three downloads in a row failed. Or the `robots.txt` of the source forbids files, or can't be read. | Open its `robots.txt` and one of the new files in a browser. If the source doesn't want this, [turn it off](#how-much-a-night-may-read). |
 | `step_failed` | The program made a mistake. The log says `k3s_refresh_files_failed` and the kind of error. | If it stays, open an Issue. |
 
-`files.json` in the refresh root is the list of files without a text. To ask for all of them again,
-for example after three nights that failed for another reason, delete it. If the refresh can't read
-it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
+The refresh asks for a file without a text again only if its entry at the source changes, or if a new
+version of the program may read more. The list of these files is `files.json` in the refresh root. To
+ask for all of them again, for example after three nights that failed for another reason, delete it.
+If the refresh can't read it, the log says `k3s_refresh_files_list_damaged`. The refresh then renames it to
 `files.json.damaged` and starts a new list.
 
 `k3s_refresh_reader_failed` in the log means that the refresh couldn't start or stop the Pod
@@ -183,6 +193,7 @@ change, for example `refresh: {enabled: true, files: {per_night: 0}}` to turn th
 | Limit | Default | Why |
 | --- | --- | --- |
 | `per_night` | 30 | So many files take about 7 minutes, and give the index about 200 new vectors. |
+| `reread_per_night` | 3 | Of the files of a night, at most so many are old ones that are read again. New files are more useful. 0 turns this off. |
 | `minutes` | 10 | The refresh has 25 minutes for reading the source, and the metadata takes about 7 of them. |
 | `mebibytes` | 200 | This is twice what 30 files usually have. It keeps a night with huge files short. |
 | `pause_seconds` | 10 | depositar asks for this pause between two requests. If the `robots.txt` of the source asks for a longer one, the refresh keeps to that. |

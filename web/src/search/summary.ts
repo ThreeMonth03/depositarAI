@@ -83,6 +83,7 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
     label,
     countLabel: `${shown.length} ${label}`,
     mapArea,
+    locationCount: mapArea ? duplicates.size - unknownLocationCount : 0,
     unknownLocationCount,
     relevant,
   };

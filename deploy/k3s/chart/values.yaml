@@ -35,10 +35,13 @@ placement:
 # our own four, the embedding on the CPU and the others on cards that the NVIDIA
 # device plug-in hands out.
 #
-# api: ollama (our own model) or openai (any service with the format of the
-#   OpenAI API). Only openai has model, effort, keySecret (a Secret with the entry
-#   "key") and provider (who gets the questions, for the page "Data and privacy",
-#   or own if the service runs on your own machines).
+# api selects the protocol. ollama uses /api/chat for the model checked
+#   by digest. openai uses /chat/completions, also on your own Ollama.
+#   For another model on your Ollama, set api: openai, give its address
+#   ending in /v1, set model to its name and provider: own. See
+#   docs/guide/operations/models.md#use-a-model-on-your-own-ollama.
+#   Only openai takes model, effort, keySecret (a Secret with the entry
+#   "key") and provider (who gets the questions, for "Data and privacy").
 # address: the chart starts nothing and the search asks there.
 # device: cpu, all, or the cards: "0", "0,1" or "GPU-<uuid>". Kubernetes then
 #   doesn't count the cards or keep other programs away from them.

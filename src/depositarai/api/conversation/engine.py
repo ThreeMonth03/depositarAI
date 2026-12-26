@@ -1,4 +1,4 @@
-"""Run one conversation turn: read it, plan it, commit it once and search."""
+"""Run one conversation turn: read it, plan the search and run it."""
 
 import asyncio
 import logging
@@ -29,6 +29,7 @@ from .commit import (
 from .context import TurnContext
 from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
+from .execute.search import retrieval_failure
 from .flow import Piece, run
 from .planning import NoPlan
 from .wire.condition_edits import (
@@ -206,12 +207,7 @@ class PlainSearch(Piece):
         search = RetrievalResponse.model_validate(result)
         turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
         if search.status != "ok":
-            LOGGER.warning(
-                "conversation_failed request_id=%s stage=plain_search step=%s",
-                turn.request_id,
-                turn.step,
-            )
-            return turn.response("unavailable", UNAVAILABLE)
+            return retrieval_failure(turn, search)
         with observe_stage("Commit"):
             dropped = [field for field, *_ in conditions(previous)]
             record_commit(Action.NEW_SEARCH, previous, state, dropped)

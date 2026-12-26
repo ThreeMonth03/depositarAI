@@ -188,7 +188,9 @@ _NUMBERED = (
     rf"{_NUMBER_OR_YEAR})"
 )
 _QUANTITY = re.compile(
-    rf"(?:(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
+    # A map scale such as 1:5000 has no year at its right end.
+    rf"(?:(?<![0-9])1\s*[:：]\s*[0-9]{{3,}}(?![0-9]|\s*年)"
+    rf"|(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
     rf"|{_COUNT_TOTAL}\s*{_COUNT_RANGE}{_AMOUNT_END})(?:{_COUNT_UNIT})?"
     rf"|{_UNLABELED_QUANTITY}|{_LIMITED_DATASET_COUNT}|{_NUMBERED})"
     rf"(?:\s*{_COMPARISON_SUFFIX})?",

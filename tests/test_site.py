@@ -177,7 +177,11 @@ class SiteFileTests(unittest.TestCase):
             {"fields": {"id": "uuid"}},
             {"fields": {"title": ""}},
             {"fields": {"title": "a..b"}},
-            {"fields": {"title": ["a"]}},
+            {"fields": {"title": []}},
+            {"fields": {"title": ["a", "b..c"]}},
+            {"fields": {"title": ["a", "b.c.d.e.f.g"]}},
+            {"fields": {"title": ["a", None]}},
+            {"fields": {"title": [["a"]]}},
         ):
             with self.subTest(changes=changes), self.assertRaises(SiteError):
                 site(**changes)
@@ -214,6 +218,57 @@ class SiteFileTests(unittest.TestCase):
 
 
 class TranslationTests(unittest.TestCase):
+    def test_first_populated_path_wins_in_the_original_record(self):
+        fields = {
+            "title": ["title_translated.en", "title"],
+            "notes": ["title", "notes"],
+            "start_time": ["first", "second"],
+            "language": ["languages.en", "language"],
+        }
+        reader = site(fields=fields)
+        self.assertEqual(fields, reader.source()["fields"])
+        for english, expected in (
+            ("Rivers", "Rivers"),
+            (None, "河川"),
+            ("  ", "河川"),
+            ([], "河川"),
+        ):
+            with self.subTest(english=english):
+                record = dataset(
+                    title="河川",
+                    title_translated={"zh": "河川", "en": english},
+                    first="0001-01-01",
+                    second="2025-01-01T12:00:00",
+                    languages={"en": ["", " "]},
+                    language=["zho"],
+                )
+                mapped = reader.translate(record)
+                self.assertEqual(expected, mapped["title"])
+                self.assertEqual("河川", mapped["notes"])
+                self.assertEqual(["zho"], mapped["language"])
+                self.assertEqual("2025-01-01", mapped["start_time"])
+                metadata.normalize_package(mapped, {})
+
+    def test_fluent_and_scheming_lists(self):
+        reader = site(fields={"keywords": ["topics.en", "topics.zh"]})
+        for value in (["水", "water"], '["水", "water"]'):
+            with self.subTest(value=value):
+                mapped = reader.translate(
+                    dataset(topics={"en": "[]", "zh": value})
+                )
+                self.assertEqual(["水", "water"], mapped["keywords"])
+                metadata.normalize_package(mapped, {})
+        single = site(fields={"keywords": "topics"})
+        mapped = single.translate(dataset(topics='["水", "water"]'))
+        self.assertEqual(["水", "water"], mapped["keywords"])
+        extras = site(fields={"keywords": "extras.topics"})
+        record = dataset(extras=[{"key": "topics", "value": '["水","water"]'}])
+        self.assertEqual(["水", "water"], extras.translate(record)["keywords"])
+        self.assertEqual(
+            ["[water]"],
+            single.translate(dataset(topics="[water]"))["keywords"],
+        )
+
     def test_the_page_names_each_field_that_the_catalog_reads(self):
         page = (
             Path(__file__)

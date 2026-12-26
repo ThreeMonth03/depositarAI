@@ -77,6 +77,16 @@ class VisibilityTests(unittest.TestCase):
         self.assertNotIn("Authorization", request.headers)
         self.assertLessEqual(timeout, visibility.REQUEST_SECONDS)
 
+    def test_the_limit_applies_before_removing_duplicates(self):
+        names = ["a"] * visibility.MAX_NAMES
+        self.answer(
+            Response({"success": True, "result": names}),
+            Response({"success": True, "result": [*names, "b"]}),
+        )
+        self.assertEqual({"a"}, visibility.public_names(self.deadline()))
+        with self.assertRaisesRegex(MetadataSourceError, "100,001"):
+            visibility.public_names(self.deadline())
+
     def test_an_unusable_list_raises_instead_of_returning_part(self):
         for outcome in (
             Response({"success": True, "result": []}),

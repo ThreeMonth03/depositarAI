@@ -399,7 +399,9 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             )
 
         scope = self.scope()
-        app = BoundaryMiddleware(downstream, self.settings.key_file)
+        app = BoundaryMiddleware(
+            downstream, self.settings.key_file, routes={"/v1/turn": "turn"}
+        )
         await app(scope, receive, self.collect(sent))
         self.assertEqual(
             received,

@@ -55,6 +55,15 @@ def as_owner(root: Path | str):
         os.setgroups(groups)
 
 
+class SlotPendingError(ValueError):
+    """The previous refresh must be resolved before another starts."""
+
+
+def require_clear_journal(state: Mapping[str, Any]):
+    if "pending" in state:
+        raise SlotPendingError("k3s_refresh_slot_pending")
+
+
 def read_record(fd: int):
     """Read an existing private journal under the opened refresh root."""
     return strict_json(

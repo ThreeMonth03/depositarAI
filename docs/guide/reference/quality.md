@@ -107,10 +107,32 @@ question are judged one by one.
    --compare new.json`. For `--compare`, exit 0 means a win or tie, 1 means a loss or
    an inconclusive result, and 2 means invalid input. Read `verdict` for the outcome.
 
-If the new version folds away the only relevant card, `visible_loss` is true and the
-comparison reports a loss even if the order stays the same. For an ordinary search,
-the first `relevant_count` cards count as visible. A missing judgment that could
-change the verdict leaves it inconclusive.
+The comparison also counts two mistakes that a ranking doesn't show. Each version, `baseline` and
+`candidate`, gets these numbers under `strong_matches`:
+
+- `false_positive`: of the questions without a relevant dataset (`no_relevant`), those that still got
+  a strong card
+- `false_negative`: of the questions with a relevant dataset (`has_relevant`), those without a
+  relevant card among the strong ones, also if the search never returned it
+
+For example, the catalog has the oxygen in a pond, but not its pH. For a question about the pH, both
+versions return the oxygen dataset, so both score zero in the ranking. Only the version that shows it
+as a strong card gets a `false_positive`.
+
+Strong cards are those that the page shows before you open anything: the first `relevant_count`
+cards, or all of them if this number is missing. A search that compares two datasets can show more, up
+to `comparison_visible_count`. The page folds away the weaker cards, those with unconfirmed
+conditions, and all copies after the first in each group.
+
+For these counts, judge all cards of both lists, also the folded ones and those after the tenth. If you
+know a relevant dataset that neither list has, add it to `relevance_review`. If nothing fits a
+question, give a review with empty `judgments`, even if both lists are empty. A question with a missing
+or undecided judgment counts as `unknown`. The list `changed` has the questions in which the two
+versions differ, with the outcome of each.
+
+The two counts don't change the verdict about the ranking. But if the new version folds away the last
+relevant card that was visible, `visible_loss` is true, and the comparison reports a loss even if the
+order stays the same. A missing judgment that could change the verdict leaves it inconclusive.
 
 For example, `next_judgment` can point to rank 2 of turn 1 in the candidate capture.
 Judge that card, update `relevance_review` and compare again. The program asks first
@@ -120,8 +142,10 @@ Both lists still score against the same ideal order (nDCG@10). Each dataset coun
 once, with more weight near the top. The report shows how many of the first ten lack
 judgments and resamples whole conversations to estimate uncertainty.
 
-Include questions that have no answer in the catalog, because the site should say so.
-Include some that aren't a search for data at all.
+Include questions that have no answer in the catalog, because the site should say so. The easiest way
+is to take a question with an answer and change one fact, such as the river. The [example plan] does
+this in Chinese and English for twelve invented datasets. Include some requests that aren't a search
+for data at all.
 
 If models judged and no person did, say so wherever you show the numbers.
 
@@ -136,8 +160,7 @@ capture. It then counts relevant cards that the page would hide
    work.
 2. Keep the second part away from whoever writes the change. Use it once, right before
    the decision. Otherwise you only learn that the change fits the questions you know.
-3. Look at the time of a search and at the replies without an answer too, not only at
-   nDCG@10.
+3. Look at the time of a search and at the two counts in `strong_matches` too, not only at nDCG@10.
 4. Ask all questions twice with each version, because a model doesn't always answer in
    the same way. There is no fixed number for "worse". We take over a change that isn't
    worse in either round, after a look at each single question that got worse.
@@ -150,9 +173,8 @@ part of your questions.
 
 ## Change the check
 
-The rules are in `src/depositarai/quality/`: [contract.py] for the plan, and
-[evaluator.py] for the comparison. They use the date and format rules of the search, so
-that both always agree.
+In `src/depositarai/quality/`, [contract.py] checks the plan, [evaluator.py] checks
+the replies and [comparison.py] compares two captures.
 
 ```sh
 make test TESTS="tests/quality tests/trace"
@@ -160,3 +182,5 @@ make test TESTS="tests/quality tests/trace"
 
 [contract.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/quality/contract.py
 [evaluator.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/quality/evaluator.py
+[comparison.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/quality/comparison.py
+[example plan]: https://github.com/ThreeMonth03/depositarAI/blob/main/tests/fixtures/search-quality.json

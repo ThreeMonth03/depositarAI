@@ -78,6 +78,45 @@ def test_browsing_by_year_keeps_unknown_coverage_after_matches():
     assert search.cards[-1].condition_parts == {"time": "unknown"}
 
 
+def test_map_browse_counts_a_partial_district_as_unconfirmed():
+    bundle = browse_bundle()
+    named, point = bundle.documents[:2]
+    rows = bundle.condition_metadata
+    rows[named["dataset_id"]]["extent"]["codes"] = ["63000020"]
+    rows[point["dataset_id"]]["extent"] = {
+        "provenance": "geometry",
+        "codes": ["63000020"],
+        "shape": {"type": "Point", "coordinates": [121.5645, 25.0335]},
+    }
+    box = "bbox:121.5640000,25.0330000,121.5650000,25.0340000"
+    state = SearchState.model_validate(
+        {"browse": True, "place": box, "place_source": "map"}
+    )
+    settings = SimpleNamespace(revision="a" * 40, eligibility_root=None)
+    with (
+        patch(
+            "depositarai.api.conversation.execute.periods.sealed_bundle",
+            return_value=bundle,
+        ),
+        patch(
+            "depositarai.api.conversation.execute.periods.area_members",
+            return_value=frozenset([point["dataset_id"]]),
+        ),
+    ):
+        search = browse_search(
+            settings, TurnRequest(query="地圖", top_k=5), state, "test", None
+        )
+    assert search is not None
+    assert [card.dataset_id for card in search.cards] == [
+        point["dataset_id"],
+        named["dataset_id"],
+    ]
+    assert search.cards[1].condition_parts == {"place": "unknown"}
+    assert search.condition_counts is not None
+    assert search.condition_counts.match == 1
+    assert search.condition_counts.unknown == 1
+
+
 class ConditionMessageTests(ConversationHTTPCase):
     def outcome(self, query: str, state: dict[str, Any] = SEARCH):
         value = self.send(query=query, state=state).json()

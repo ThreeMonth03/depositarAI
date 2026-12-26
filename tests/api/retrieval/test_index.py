@@ -7,8 +7,7 @@ import tempfile
 import unittest
 from itertools import product
 from pathlib import Path
-from threading import Event
-from time import monotonic, sleep
+from threading import Barrier, Event
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -281,12 +280,46 @@ class IndexBoundaryTests(unittest.TestCase):
     def test_partial_results_are_errors_even_with_valid_hits(self):
         for key, value in (
             ("timed_out", True),
+            ("timed_out", None),
             ("terminated_early", True),
+            ("_shards", {"total": True, "successful": 1, "failed": 0}),
+            ("_shards", {"total": 5, "successful": 5, "failed": 1}),
             ("_shards", {"total": 5, "successful": 4, "failed": 1}),
             ("_shards", {"total": 5, "successful": 4, "failed": 0}),
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.check_hits({**self.response, key: value})
+
+    def test_an_area_must_include_every_intersection(self):
+        client = SimpleNamespace(
+            by_id=self.bundle.by_id,
+            bundle=self.bundle,
+            binding=BINDING,
+            _search=Mock(
+                return_value={
+                    **self.response,
+                    "hits": {
+                        "hits": [],
+                        "total": {"value": 1, "relation": "eq"},
+                    },
+                }
+            ),
+        )
+        with self.assertRaises(ValueError):
+            index.IndexClient.area_members(client, {})
+
+    def test_exact_recall_must_return_the_named_dataset(self):
+        client = object.__new__(index.IndexClient)
+        client.bundle = self.bundle
+        client.by_id = self.bundle.by_id
+        client.excluded = frozenset()
+        client.binding = BINDING
+        client.exact_urls = (self.doc["url"] + "-other",)
+        with (
+            patch.object(client, "_search", return_value=self.response),
+            self.assertRaises(ValueError),
+        ):
+            client.exact_recall("water", {})
 
     def test_hit_identity_projection_and_acl_drift_are_rejected(self):
         for field, value in (
@@ -440,6 +473,12 @@ class IndexBoundaryTests(unittest.TestCase):
             path.write_text(json.dumps(value))
             path.chmod(0o600)
             self.assertEqual(index.load_binding(path, self.bundle), value)
+            path.write_text(json.dumps(value).ljust(4096))
+            self.assertEqual(index.load_binding(path, self.bundle), value)
+            path.chmod(0o644)
+            with self.assertRaises(SetupError):
+                index.load_binding(path, self.bundle)
+            path.chmod(0o600)
             for change, message in (
                 ({"index": "fess.20260917120000"}, "index: expected"),
                 ({"index": "*"}, "index: expected"),
@@ -474,6 +513,7 @@ class IndexBoundaryTests(unittest.TestCase):
         with patch.object(index, "IndexClient") as client:
             for alternates in (
                 "空氣品質",
+                ("water",),
                 ["空氣品質"] * 2,
                 ["空氣品質", "PM2 5", "AQI", "air pollution"],
                 ["PM2.5"],
@@ -492,21 +532,58 @@ class IndexBoundaryTests(unittest.TestCase):
             ["空氣品質", "PM2 5"],
             index.alternate_queries(["空氣品質", "PM2 5"], "air quality"),
         )
+        forms = ["空氣品質", "PM2 5", "AQI"]
+        self.assertEqual(forms, index.alternate_queries(forms, "air quality"))
 
     def test_invalid_payload_cannot_reach_network(self):
         with patch.object(index, "IndexClient") as client:
             for payload in (
                 {},
-                {"query": "氣候", "top_k": True, "conditions": CONDITIONS},
+                {
+                    "query": "氣候",
+                    "top_k": True,
+                    "conditions": CONDITIONS,
+                    "withdrawn": [],
+                },
                 {
                     "query": "氣候",
                     "top_k": 5,
                     "conditions": {"bbox": [0, 0, 1, 1]},
+                    "withdrawn": [],
                 },
             ):
                 with self.assertRaises(ValueError):
                     index.search(payload, None)
             client.assert_not_called()
+
+    def test_a_choice_and_a_withdrawal_both_remove_candidates(self):
+        self.bundle.ids_by_choice = {"language": {("eng",): [IDS[0]]}}
+        payload = {
+            "query": "water",
+            "top_k": index.MAX_RETRIEVED,
+            "conditions": {"language": formats(["zho"])},
+            "withdrawn": [IDS[1]],
+        }
+        with (
+            patch.object(index, "sealed_bundle", return_value=self.bundle),
+            patch.object(
+                index, "IndexClient", side_effect=RuntimeError
+            ) as client,
+            self.assertRaises(RuntimeError),
+        ):
+            index.search(payload, None)
+        client.assert_called_once_with(self.bundle, {IDS[0], IDS[1]})
+
+    def test_exact_recall_refuses_unknown_ids_and_overlong_lists(self):
+        client = SimpleNamespace(by_id=self.bundle.by_id, excluded=set())
+        with self.assertRaises(ValueError):
+            index._exact_urls(client, [IDS[1]])
+        with patch.object(index, "MAX_PUBLIC_KEYS", 1):
+            self.assertEqual(
+                (self.doc["url"],), index._exact_urls(client, [IDS[0]])
+            )
+            with self.assertRaises(ValueError):
+                index._exact_urls(client, IDS[:2])
 
     def test_index_transport_builds_the_pinned_opener_once(self):
         context = object()
@@ -689,7 +766,7 @@ class IndexBoundaryTests(unittest.TestCase):
         ]
         branches = {name: set(by_id) for name in ("lexical", "vector")}
         pipeline = SimpleNamespace(
-            retrieve_with_embedding=lambda *_args: (fused, branches, False)
+            retrieve_with_embedding=lambda *_args: (fused, branches, True)
         )
         client = SimpleNamespace(by_id=by_id)
         with (
@@ -710,6 +787,7 @@ class IndexBoundaryTests(unittest.TestCase):
                     manifest_sha256=built["manifest_sha256"],
                 ),
             )
+        self.assertIs(result["vector_fallback"], True)
         cards = ValidatedSearch.from_report(
             "找 2040 年氣候",
             result,
@@ -884,6 +962,48 @@ class WithdrawnRecallTests(unittest.TestCase):
         client.area_filter = index.area_filter("region:北部")
         return client
 
+    def test_both_branches_recall_partial_districts_with_unknown_places(self):
+        client = self.area_client(unknown=0, inside=3)
+        for (flat, _), key, code in zip(
+            self.indexed,
+            self.ids[:3],
+            ("63000020", "63000050", "67000320"),
+            strict=True,
+        ):
+            flat[spatial.TOWNSHIPS] = [code]
+            self.bundle.condition_metadata[key]["extent"]["codes"] = (code,)
+        client.area_ids = frozenset()
+        places = (
+            "bbox:121.5640000,25.0330000,121.5650000,25.0340000",
+            "bbox:121.5750000,25.0280000,121.5760000,25.0290000",
+            "radius:121.5645000,25.0335000,0.100000",
+        )
+        with patch.object(client, "_search", side_effect=self.search_response):
+            for place, branch in product(places, ("lexical", "vector")):
+                client.map_area = place.startswith("bbox:")
+                client.area_filter = index.area_filter(place)
+                vector = [0.1] * 768 if branch == "vector" else None
+                hits = client.retrieve(
+                    "水質", {"place": place}, branch, vector
+                )
+                self.assertEqual([self.ids[0]], [key for key, _ in hits])
+
+    def test_whole_town_takes_priority_over_partial_town(self):
+        client = self.area_client(unknown=0, inside=1)
+        place = "bbox:121.5500000,25.0000000,121.6000000,25.0500000"
+        client.area_filter = index.area_filter(place)
+        client.map_area = True
+        codes = ("63000020", "63000010")
+        self.indexed[0][0][spatial.TOWNSHIPS] = list(codes)
+        self.bundle.condition_metadata[self.ids[0]]["extent"]["codes"] = codes
+        with patch.object(client, "_search", side_effect=self.search_response):
+            for branch in ("lexical", "vector"):
+                vector = [0.1] * 768 if branch == "vector" else None
+                hits = client.retrieve(
+                    "水質", {"place": place}, branch, vector
+                )
+                self.assertEqual([self.ids[0]], [key for key, _ in hits])
+
     def test_both_branches_recall_a_match_behind_twenty_unknown_hits(self):
         client = self.area_client(unknown=20, inside=1)
         for branch in ("lexical", "vector"):
@@ -1003,49 +1123,53 @@ class WithdrawnRecallTests(unittest.TestCase):
         return self.opensearch(None, None, body, authorization="fixture")
 
     def test_four_slow_query_forms_fit_the_retrieval_deadline(self):
-        def slow_search(body):
-            sleep(1.7)
-            return self.search_response(body)
-
-        area_client = self.area_client(unknown=20, inside=1)
+        # Each primary request must overlap its in-area request. A serial
+        # pair cannot reach the rendezvous, even on a fast machine.
+        pair = Barrier(2, timeout=3)
         queries = ["rain", "rainfall", "降雨", "雨量"]
-        elapsed = []
+        vectors = [[0.1] * 768] * len(queries)
         for client, conditions, expected_calls in (
             (self.client(()), {}, 8),
-            (area_client, {"place": "region:北部"}, 16),
+            (
+                self.area_client(unknown=20, inside=1),
+                {"place": "region:北部"},
+                16,
+            ),
         ):
-            with patch.object(
-                client, "_search", side_effect=slow_search
-            ) as mock:
-                start = monotonic()
-                backend_contract.CallDeadline(backend.RETRIEVAL_TIMEOUT_S).run(
-                    retrieve,
-                    client,
-                    queries,
-                    conditions,
-                    [[0.1] * 768] * 4,
-                    40,
+            deadline = backend_contract.CallDeadline(
+                backend.RETRIEVAL_TIMEOUT_S
+            )
+
+            def search(body):
+                self.assertIs(
+                    backend_contract.current_deadline.get(), deadline
                 )
-                elapsed.append(monotonic() - start)
+                if conditions:
+                    pair.wait()
+                return self.search_response(body)
+
+            with patch.object(client, "_search", side_effect=search) as mock:
+                fused, branches = deadline.run(
+                    retrieve, client, queries, conditions, vectors, 40
+                )
             self.assertEqual(expected_calls, mock.call_count)
-        ordinary, area = elapsed
-        self.assertLess(area, backend.RETRIEVAL_TIMEOUT_S)
-        self.assertLessEqual(area, 1.2 * ordinary)
-        print(f"Recall latency: ordinary={ordinary:.2f}s, area={area:.2f}s")
+            self.assertEqual({"lexical", "vector"}, branches.keys())
+            if conditions:
+                self.assertIn(self.ids[20], [hit.id for hit in fused])
 
     def test_optional_recall_cannot_consume_primary_deadline(self):
-        release = Event()
         client = self.area_client(unknown=1, inside=1)
-
-        def recall(query, conditions, branch, vector, *, in_area_only=False):
-            if in_area_only:
-                release.wait(3)
-                return [(self.ids[1], 1.0)]
-            return [(self.ids[0], 2.0)]
-
-        with patch.object(client, "_recall", side_effect=recall):
-            self.addCleanup(release.set)
-            fused, branches = backend_contract.CallDeadline(1).run(
+        pending = Mock()
+        pending.result.side_effect = TimeoutError
+        clock = SimpleNamespace(monotonic=lambda: 100)
+        with (
+            patch.object(backend_contract, "time", clock),
+            patch.object(
+                index._area_recall_workers, "submit", return_value=pending
+            ),
+            patch.object(client, "_recall", return_value=[(self.ids[0], 2.0)]),
+        ):
+            fused, branches = backend_contract.CallDeadline(0.25).run(
                 retrieve,
                 client,
                 ["rain"],
@@ -1053,8 +1177,12 @@ class WithdrawnRecallTests(unittest.TestCase):
                 [[0.1] * 768],
                 2,
             )
-            self.assertIn(self.ids[0], [hit.id for hit in fused])
-            self.assertEqual([self.ids[0]], branches["vector"])
+        self.assertEqual(
+            [0.125, 0.125],
+            [wait.kwargs["timeout"] for wait in pending.result.call_args_list],
+        )
+        self.assertIn(self.ids[0], [hit.id for hit in fused])
+        self.assertEqual([self.ids[0]], branches["vector"])
 
     def test_valid_vector_request_fits_with_area_and_withdrawals(self):
         urls = []
@@ -1294,6 +1422,31 @@ class LanguageIndexTests(unittest.TestCase):
 
 
 class IndexPipelineTests(unittest.TestCase):
+    def test_the_worker_refuses_a_reply_for_a_different_catalog(self):
+        settings = SimpleNamespace(manifest_sha256="b" * 64)
+        bundle = SimpleNamespace(
+            manifest_sha256="a" * 64, condition_metadata={}
+        )
+        with (
+            patch.object(index, "sealed_bundle", return_value=bundle),
+            patch.object(index, "IndexClient"),
+            patch.object(
+                pipeline,
+                "retrieve_with_embedding",
+                return_value=([], {}, False),
+            ),
+            self.assertRaises(ValueError),
+        ):
+            index.search(
+                {
+                    "query": "water",
+                    "top_k": 1,
+                    "conditions": {},
+                    "withdrawn": [],
+                },
+                settings,
+            )
+
     def test_empty_time_format_and_combined_searches_use_the_same_pipeline(
         self,
     ):

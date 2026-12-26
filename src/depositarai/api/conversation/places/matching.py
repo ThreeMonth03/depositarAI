@@ -54,7 +54,7 @@ _NEAR_BEFORE = re.compile(
     rf"(?<![^{_CLAUSE_SEPARATOR}])(?P<prefix>[^{_CLAUSE_SEPARATOR}]*)"
     rf"(?:{_NEAR})"
 )
-_NEAREST = re.compile(r"最近\s*的?")
+_NEAREST = re.compile(r"(?P<recent>最近)\s*的?")
 _NEAREST_FEATURE = re.compile(
     r"\s*(?:(?:[氣气]象|水文|雨量|水位|空[氣气]品[質质])?[測测]站"
     r"|[車车]站|公[園园]|[碼码][頭头])"
@@ -295,8 +295,8 @@ def _place_prefix(text: str):
     return part.strip(" \"'「」『』")
 
 
-def _nearest_as_nearby(text: str):
-    """Use the same area for a grounded nearest request as for nearby."""
+def _nearest(text: str):
+    """Yield each spatial cue and its replacement, in the original offsets."""
     masked = cues._TITLE_OR_QUOTE.sub(lambda m: " " * len(m[0]), text)
     for cue in _NEAREST.finditer(masked):
         lead = _CLAUSE_BREAK.split(masked[: cue.start()])[-1]
@@ -304,19 +304,26 @@ def _nearest_as_nearby(text: str):
         distance_from = _DISTANCE_FROM.match(name)
         if not distance_from and not _NEAREST_FEATURE.match(masked, cue.end()):
             continue
-        tail = "附近" + text[cue.end() :]
         if _coordinates(masked[: cue.start()] + "附近" + masked[cue.end() :]):
-            return text[: cue.start()] + tail
+            yield cue, cue.start(), "附近"
+            continue
         anchor = _DISTANCE_FROM.sub("", name)
         if lookup_query_place(with_traditional_names(anchor)):
             start = cue.start() - len(lead) + lead.rfind(name)
-            return text[:start] + anchor + tail
+            yield cue, start, anchor + "附近"
     for cue in _EN_NEAREST.finditer(masked):
         nearby = "near" + masked[cue.end() :]
         match = _EN_NEAR.match(nearby) or _EN_NEAR_PLACE.match(nearby)
         if match and _english_admin(match[1]):
-            return text[: cue.start()] + "near" + text[cue.end() :]
-    return text
+            yield cue, cue.start(), "near"
+
+
+def _nearest_as_nearby(text: str):
+    """Use the same area for a grounded nearest request as for nearby."""
+    for cue, start, replacement in _nearest(text):
+        changed = text[:start] + replacement + text[cue.end() :]
+        return changed, cue.end()
+    return text, len(text)
 
 
 def _foreign_qualifies_place(tail: str):
@@ -339,10 +346,6 @@ def _near_place(text: str):
     return None
 
 
-def _administrative_text(text: str):
-    return _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
-
-
 def _query_area_codes(name: str) -> tuple[str, ...]:
     codes = lookup_query_place(name)
     if len(codes) <= 1:
@@ -357,7 +360,7 @@ def _query_area_codes(name: str) -> tuple[str, ...]:
 
 
 def _administrative_prefix(text: str) -> tuple[tuple[str, ...], str]:
-    name = _administrative_text(text)
+    name = _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
     match = _turn_place_names().match(name)
     if match and match[0].isascii() and not match["region"]:
         return _english_admin(match[0]), name[match.end() :]
@@ -459,30 +462,38 @@ def _relative_area(text: str):
 
 def resolve_area(text: str):
     """Return (area key, omission label, choices) for one message."""
+    return read_area(text)[0]
+
+
+def read_area(text: str):
+    """Return the area decision and the spans that mean nearest."""
     text = with_traditional_names(text)
-    area, omitted, choices = _resolve_literal_area(text)
+    words = _place_words(text)
+    words = _mask_spans(
+        words, [edit.span() for edit in _exclusion_clauses(words)]
+    )
+    clauses = re.split(r"([,，。！？?!;；])", words)
+    words = "".join(
+        " " * len(part) if _EXCLUSION.search(part) else part
+        for part in clauses
+    )
+    nearest = tuple(_nearest(words))
+    if nearest:
+        cue, start, replacement = nearest[0]
+        words = words[:start] + replacement + words[cue.end() :]
+    spans = [cue.span("recent") for cue, _, _ in nearest if cue.re is _NEAREST]
+    area, omitted, choices = _resolve_literal_area(words)
     if (
         relative_location(text)
         and not choices
         and (not area or is_area_preference(area))
     ):
         relative = _relative_area(text)
-        return relative, None if relative else "附近或距離篩選", ()
-    return area, omitted, choices
+        return (relative, None if relative else "附近或距離篩選", ()), spans
+    return (area, omitted, choices), spans
 
 
 def _resolve_literal_area(text: str):
-    # Literal dataset titles may contain geographic wording.
-    text = _place_words(text)
-    # An exclusion can constrain a different clause, for example a format.
-    text = _mask_spans(
-        text, [edit.span() for edit in _exclusion_clauses(text)]
-    )
-    clauses = re.split(r"([,，。！？?!;；])", text)
-    text = "".join(
-        " " if _EXCLUSION.search(clause) else clause for clause in clauses
-    )
-    text = _nearest_as_nearby(text)
     if key := _coordinates(text):
         return key, None, ()
     if _COORD_LEAD.search(text):

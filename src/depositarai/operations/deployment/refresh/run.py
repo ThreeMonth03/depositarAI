@@ -9,7 +9,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -38,6 +38,7 @@ from depositarai.operations.deployment.refresh.cluster import (
     APIStatusError,
     Cluster,
     check,
+    inspect_kubeconfig,
     remaining,
 )
 from depositarai.operations.deployment.refresh.record import (
@@ -46,9 +47,11 @@ from depositarai.operations.deployment.refresh.record import (
     NAMESPACE,
     SLOT,
     STATE,
+    SlotPendingError,
     candidate_spec,
     name,
     read_record,
+    require_clear_journal,
     start_on,
 )
 from depositarai.operations.deployment.release import capacity
@@ -533,6 +536,8 @@ def prepare_catalog(
     result = difference.review(
         cluster, cfg, spec, report["diff"], bundle, checks
     )
+    if result["status"] == "unchanged":
+        return {**result, "fetched_at": report["fetched_at"]}
     if result["status"] != "changed":
         return result
     progress.stage = "scheduler_capacity"
@@ -555,6 +560,7 @@ def candidate_release(
 ):
     candidate = {
         **build_inputs.candidate(report, revision),
+        "fetched_at": report["fetched_at"],
         "generation": generation,
         "slot": generation,
     }
@@ -628,10 +634,14 @@ def promote(
         state.update(active=state.pop("pending"), previous=active)
         try:
             save()
-        except BaseException:
-            state.update(active=active, pending=candidate, previous=None)
-            raise
+        except OSError:
+            save()
     except BaseException:
+        # A failed directory sync can follow a successful journal rename.
+        # Keep the verified route. The journal either names it as active
+        # or still has both slots for explicit recovery.
+        if progress.stage == "commit":
+            raise
         failed_stage, progress.stage = progress.stage, "recover"
         cluster.deadline = deadline
         recover(
@@ -653,6 +663,11 @@ def refresh_once(
     try:
         result = prepare(cluster, cfg, state, save, schedule, progress)
         if "pending" not in state:
+            # The day records an attempt. Only a completed comparison
+            # can advance the source time of the unchanged catalog.
+            if result["status"] == "unchanged":
+                state["active"]["fetched_at"] = result.pop("fetched_at")
+                save()
             return result
         progress.stage = "wait_for_promotion"
         wait_for_promotion(schedule, deadline)
@@ -733,15 +748,26 @@ def run_preflight(cfg: Mapping[str, Any], progress: refresh_status.Progress):
         client, report = check_refresh_tls(cluster, cfg)
         progress.stage = "verify_active"
         state = _read_state(cluster, cfg, fd)
-        check("pending" not in state)
+        require_clear_journal(state)
         active = state["active"]
         cluster.verify_route(active, state["service_uid"])
         progress.stage = "verify_refresh_ca"
-        status, _ = client.request(
-            "GET", f"/{catalog_index_name(active)}/_mapping"
-        )
+        index = catalog_index_name(active)
+        status, _ = client.request("GET", f"/{index}/_mapping")
         check(status == 200)
-        return report
+        day = active.get("catalog_day")
+        return {
+            **report,
+            "live": {
+                "slot": active["slot"],
+                "revision": active["revision"],
+                "catalog_day": date.fromisoformat(day).isoformat()
+                if day
+                else None,
+                "index": index,
+            },
+            "last_refresh": refresh_status.last_refresh(),
+        }
 
 
 def run(
@@ -781,7 +807,7 @@ def run(
                 cluster, state, save, catalog_index_name(cfg["seed"]), progress
             )
             return {"status": "rolled_back"}
-        check("pending" not in state)
+        require_clear_journal(state)
         if state.get("day") == now.date().isoformat():
             return {"status": "skipped", "reason": "already_started"}
         check(window(datetime.now(timezone.utc)) == schedule)
@@ -789,6 +815,23 @@ def run(
         return refresh_once(
             cluster, cfg, state, save, schedule, deadline, progress
         )
+
+
+def _failed(error: Exception, stage: str):
+    result: dict[str, Any] = {
+        "status": "failed",
+        "reason": "k3s_refresh_blocked",
+        "stage": stage,
+        "exception": type(error).__name__,
+        **failures.known_failure_diagnostic(error),
+    }
+    if isinstance(error, (CatalogBuildError, SlotPendingError)):
+        result["error_code"] = str(error)
+    if isinstance(error, APIStatusError):
+        result["http_status"] = error.http_status
+    if subcommand := getattr(error, "kubectl_subcommand", None):
+        result["kubectl_subcommand"] = subcommand
+    return result
 
 
 def main(argv: Sequence[str] | None = None):
@@ -804,6 +847,7 @@ def main(argv: Sequence[str] | None = None):
     args = parser.parse_args(argv)
     progress = refresh_status.Progress()
     exit_code = 0
+    config = None
     try:
         config = strict_json(args.config.read_bytes())
         if args.preflight:
@@ -821,22 +865,16 @@ def main(argv: Sequence[str] | None = None):
         exit_code = int(args.preflight)
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
-        result = {
-            "status": "failed",
-            "reason": "k3s_refresh_blocked",
-            "stage": progress.stage,
-            "exception": type(error).__name__,
-            **failures.known_failure_diagnostic(error),
-        }
-        if isinstance(error, CatalogBuildError):
-            result["error_code"] = str(error)
-        if isinstance(error, APIStatusError):
-            result["http_status"] = error.http_status
-        if subcommand := getattr(error, "kubectl_subcommand", None):
-            result["kubectl_subcommand"] = subcommand
+        result = _failed(error, progress.stage)
         exit_code = 1
     if not args.preflight:
         result = {**result, **progress.details()}
+    if (
+        (args.preflight or args.record_scheduled_result)
+        and isinstance(config, dict)
+        and "kubeconfig" in config
+    ):
+        result = {**result, "kubeconfig": inspect_kubeconfig(config)}
     result = {**result, **refresh_policy.next_step(result)}
     if args.record_scheduled_result:
         result = refresh_status.record(result)

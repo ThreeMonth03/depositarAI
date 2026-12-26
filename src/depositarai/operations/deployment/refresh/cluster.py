@@ -1,15 +1,20 @@
 """Read and change the running site through the Kubernetes API."""
 
+import base64
 import json
+import math
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from http.client import HTTPException
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from depositarai.operations.deployment.certificate_check import WARN
+from depositarai.operations.deployment.refresh import status
 from depositarai.operations.deployment.refresh.record import (
     API,
     NAMESPACE,
@@ -21,12 +26,63 @@ from depositarai.operations.deployment.release.verify import (
     read_routed_version,
     version_matches,
 )
+from depositarai.operations.shared import openssl
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest, UrllibTransport
 from depositarai.transport.version import verify_ready
 
 READINESS_RETRY_DELAY = 3
+
+# Let kubectl select the current user and resolve paths relative to the
+# kubeconfig. Only the leaf certificate data or a fixed marker may leave it.
+_CLIENT = (
+    "go-template={{with (index .users 0).user}}"
+    '{{if index . "client-certificate-data"}}'
+    '{{index . "client-certificate-data"}}'
+    "{{else if or .token .tokenFile}}token{{end}}{{end}}"
+)
+
+
+def _kubectl(config: Mapping[str, Any]):
+    return [
+        "kubectl",
+        "--kubeconfig",
+        config["kubeconfig"],
+        "--namespace",
+        NAMESPACE,
+    ]
+
+
+def inspect_kubeconfig(config: Mapping[str, Any]):
+    """Report the client's remaining days without contacting the cluster."""
+    try:
+        view = subprocess.run(
+            [
+                *_kubectl(config),
+                "config",
+                "view",
+                "--minify",
+                "--flatten",
+                "--raw",
+                "-o",
+                _CLIENT,
+            ],
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        if view.stdout == b"token":
+            return {"code": status.TOKEN}
+        pem = base64.b64decode(view.stdout, validate=True)
+        leaf = openssl.certificates(pem)[0]
+        left = openssl.expiry(leaf) - datetime.now(timezone.utc)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {"code": status.UNAVAILABLE}
+    return {
+        "code": status.EXPIRING if left <= WARN else "ok",
+        "days_left": max(0, math.ceil(left.total_seconds() / 86400)),
+    }
 
 
 class APIStatusError(ValueError):
@@ -56,13 +112,7 @@ def version_fields(release: Mapping[str, Any]):
 
 class Cluster:
     def __init__(self, config: Mapping[str, Any], deadline: float):
-        self.prefix = [
-            "kubectl",
-            "--kubeconfig",
-            config["kubeconfig"],
-            "--namespace",
-            NAMESPACE,
-        ]
+        self.prefix = _kubectl(config)
         self.key = read_secret(Path(config["api_key"]))
         self.deadline = deadline
 

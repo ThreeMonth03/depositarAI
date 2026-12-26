@@ -20,8 +20,9 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
 
 ## Checks from outside
 
-Every five minutes, the machine in front opens the website, and the host looks at how the last
-nightly refresh ended. Both report to Healthchecks, and Grafana sends it a sign of life.
+Every five minutes, the machine in front opens the website. The host looks at how the last nightly
+refresh ended, and at how long its certificate is still valid. Healthchecks gets all three results,
+and a sign of life from Grafana.
 
 ### depositar-office-vm
 
@@ -99,7 +100,8 @@ the catalog of the last good night.
 **Is it urgent?** Today, also if the searches work. The next refresh starts at 19:30 UTC, which is
 3:30 in Taiwan. Before that, [see whether a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh). With one, no refresh and no release starts,
-and you can't take a dataset out of the search.
+and the hourly check stops too. You can still take out a dataset by hand, as long as the command
+can tell which slot serves the searches.
 
 **First,** read the result and the log on the host:
 
@@ -123,11 +125,31 @@ also says what to do.
 
 A run by hand doesn't end this alarm. Only the next good night does.
 
-### Read both checks
+### depositar-refresh-certificate
+
+**What it means.** The certificate with which the refresh account talks to k3s ends soon, or the
+refresh couldn't read it in the last night.
+
+**Is it urgent?** Today, even if the refresh worked. After the end of the certificate, no refresh
+can start.
+
+**First,** look up the code:
+
+| Code | What to do |
+| --- | --- |
+| `refresh_certificate_expiring` | It has at most 30 days left. [See its date and renew it](k3s-update.md#4-see-that-it-worked). |
+| `refresh_certificate_unavailable` | The refresh couldn't read it. [See whether the kubeconfig of the refresh account works](k3s-update.md#4-see-that-it-worked). |
+
+The alarm ends after the next night, because only a scheduled refresh writes down the date.
+
+<a id="read-both-checks"></a>
+
+### Read the three checks
 
 Do this after a release, a repair or a restart. On the machine in front, use the commands of
-[depositar-office-vm](#depositar-office-vm). On the host, use the same ones, but begin with
-`check=refresh`. Wait for a line that is newer than your work. It should end like this:
+[depositar-office-vm](#depositar-office-vm). On the host, use the same ones twice, once beginning
+with `check=refresh` and once with `check=refresh-certificate`. Each time, wait for a line that is
+newer than your work. It should end like this:
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -163,6 +185,24 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
   Healthchecks](https://healthchecks.io/ipv4.txt). 404 means that the ping key is wrong.
 - If all looks well, delete the Pod of Grafana, as in the last command of [Change the ping
   key](alarms-by-e-mail.md#change-the-ping-key).
+
+### Log collection interrupted
+
+**What it means.** For five minutes, Prometheus got no metrics from Alloy, which collects the logs,
+or from one of the two Loki stores, which keep them. This is noticed even when nobody visits.
+
+**Is it urgent?** Today. Until it is repaired, the alarms about server errors and plain results
+can't reach you.
+
+**First,** look at the Pods of the monitoring. The three with `-alloy-`, `-qa-` and `-access-` in
+their names should be ready:
+
+```sh
+kubectl --namespace "$OBS_NAMESPACE" get pods
+```
+
+**If that doesn't help,** `kubectl --namespace "$OBS_NAMESPACE" describe pod` with the name of the
+one that isn't ready shows the reason. If all three are ready, read the log of Prometheus.
 
 ## Alarms about the search
 
@@ -233,8 +273,10 @@ do without it. They show results only for the words.
 **Is it urgent?** Yes, act now. Visitors still get results, but worse ones, and it doesn't end by
 itself if the model hangs.
 
-**First,** count the reasons, with the [names in the
-commands](../operations.md#names-in-the-commands) on the host:
+**First,** read the reason in the e-mail. With `queue`, too many people searched at once: the line
+was full, or the wait too long. With `planner`, the answer model gave no plan for the search. Then
+count the causes, with the [names in the commands](../operations.md#names-in-the-commands) on the
+host:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -335,10 +377,9 @@ e-mail says how:
 | `invalid_pass` | An invalid pass, 12 times in 2 minutes |
 | `quota` | 12 more searches in 2 minutes after the visitor's quota was used up |
 | `unsafe_refusal` | 5 questions in 3 minutes that the search refused as unsafe |
-| `repeated_query` | The same question 8 times in 2 minutes |
 
 **Is it urgent?** No. The entry has blocked this one visitor for 10 minutes. Others in the same
-network can go on. After `repeated_query`, nobody is blocked.
+network can go on.
 
 **First,** do nothing. Look closer only if the alarm comes back all day.
 

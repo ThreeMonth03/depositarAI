@@ -124,10 +124,7 @@ def validate_resource_context(value: Any) -> list[dict[str, Any]]:
             raise ValueError("unsupported resource context format")
         url = resource_text(item["url"], MAX_URL_CHARS, required=True)
         suffix = "/resource/" + identifier
-        if (
-            not url.endswith(suffix)
-            or _landing_url(url[: -len(suffix)], identifier) != url
-        ):
+        if _landing_url(url[: -len(suffix)], identifier) != url:
             raise ValueError("invalid resource landing URL")
         columns = item["columns"]
         if type(columns) is not list or len(columns) > MAX_COLUMNS:

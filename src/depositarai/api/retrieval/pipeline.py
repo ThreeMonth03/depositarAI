@@ -301,4 +301,7 @@ def _fuse_recall(
     trace = current_trace.get()
     if trace is not None:
         trace.fused(fused)
+        if trace.target is not None:
+            trace.vector_used = vector is not None
+            trace.exact = trace.target in found.get("exact", ())
     return fused, found

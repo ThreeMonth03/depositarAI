@@ -3,25 +3,26 @@
 The visibility check publishes the list and the conversation API applies it on
 every request (see ``depositarai.eligibility``).
 
-Automatic entries come from a definite upstream answer (404 or 403) and
-leave only after the dataset is seen public again; an older catalog never
-restores them. A check asks only about datasets in the current catalog, so
-the number of requests doesn't grow with the list. A dataset that is public
-again returns with the next nightly catalog, and the check after that
-restores it. Manual entries, such as takedown requests, leave only through
-an explicit restore.
+Automatic entries record the last definite withdrawal. They leave only
+when the dataset is public again and the active catalog was compared with
+the source after that withdrawal. A check asks only about datasets in the
+current catalog. Manual entries leave only through an explicit restore.
 """
 
 from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable, Mapping, Sequence, Set
+from collections.abc import Mapping, Sequence, Set
 from typing import Any
 
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.eligibility import Withdrawals
-from depositarai.operations.metadata_sync import transport, visibility
+from depositarai.operations.metadata_sync import (
+    scan_pair,
+    transport,
+    visibility,
+)
 from depositarai.operations.shared.digests import canonical_json_sha256
 
 # Room for every confirmation and the pause before it. The hourly check that
@@ -141,33 +142,57 @@ def _resume(
     return _cursor(catalog, datasets, remaining, remaining.index(key))
 
 
+def _apply_answer(
+    plan: dict[str, Any], key: str, answer: str, compared: str, now: float
+):
+    if answer in visibility.GONE:
+        plan["withdraw"][key] = {
+            "evidence": answer,
+            "observed_at": observed_at(now),
+        }
+    elif answer == visibility.PUBLIC:
+        entry = plan["previous"].datasets.get(key)
+        if entry is not None:
+            if compared > entry["observed_at"]:
+                plan["restore"].append(key)
+            else:
+                plan["waiting_for_refresh"] += 1
+    else:
+        raise WithdrawalError("withdrawal_source_unavailable")
+
+
 def plan_visibility(
     catalog: Mapping[str, str],
     previous: Withdrawals,
     *,
-    names: Callable[[float], Set[str]],
-    state: Callable[[str, float], str],
     deadline: float,
+    fetched_at: float | None,
     accepted: Set[str] = frozenset(),
     resume: str | None = None,
 ):
     """Decide changes from upstream answers without writing anything.
 
-    ``names(deadline)`` lists public dataset names and must raise rather than
-    return a partial list; ``state(dataset_id, deadline)`` returns one of the
-    ``visibility`` states. ``accepted`` datasets may be missing without
-    counting toward the limit, but the source must still confirm each one.
+    A failed confirmation discards the plan. Accepted datasets may be
+    missing without counting toward the limit, but still need confirmation.
     """
     try:
-        public = names(deadline)
+        public = visibility.public_names(deadline)
     except (OSError, ValueError):
         raise WithdrawalError("withdrawal_source_unavailable") from None
     now = time.time()
+    compared = (
+        observed_at(fetched_at)
+        if fetched_at is not None
+        and scan_pair.is_timestamp(fetched_at)
+        and fetched_at <= now
+        else ""
+    )
     missing, automatic = _candidates(catalog, previous.datasets, public)
     plan = {
         "previous": previous,
         "withdraw": {},
         "restore": [],
+        "waiting_for_refresh": 0,
         "unknown": 0,
         "resume": "",
     }
@@ -189,19 +214,8 @@ def plan_visibility(
             break
         budget -= 1
         time.sleep(pause)
-        answer = state(key, deadline)
-        if key in previous.datasets:
-            if answer == visibility.PUBLIC:
-                plan["restore"].append(key)
-            elif answer == visibility.UNKNOWN:
-                plan["unknown"] += 1
-        elif answer in visibility.GONE:
-            plan["withdraw"][key] = {
-                "evidence": answer,
-                "observed_at": observed_at(now),
-            }
-        elif answer != visibility.PUBLIC:
-            plan["unknown"] += 1
+        answer = visibility.dataset_state(key, deadline)
+        _apply_answer(plan, key, answer, compared, now)
     return plan
 
 

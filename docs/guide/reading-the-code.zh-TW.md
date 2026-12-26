@@ -71,9 +71,9 @@ flowchart TD
     step_answer -->|answered · TurnResponse| end_reply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
-    step_apply -->|committed · SearchToRun| step_search
+    step_apply -->|committed · PlannedSearch| step_search
     step_edit[EditConditions]
-    step_edit -->|edited · SearchToRun| step_search
+    step_edit -->|edited · PlannedSearch| step_search
     step_search[Search<br>may ask answer, embedding, reranker]
     step_search -->|reply · TurnResponse| end_reply
     step_plain[PlainSearch<br>may ask embedding]
@@ -124,7 +124,7 @@ flowchart TD
 | 重排模型為每個資料集評分 | `rerank_candidates` | [rerank.py] |
 | 搜尋 API 主要依分數排序，並捨去最後面的資料集 | `render_cards`、`ordered_rows` | [cards.py]、[ranking.py] |
 | 如果訪客要找最新的資料、指定了地點，或載入更多結果，再將部分資料集移到前面 | `_ordered` | [answer.py] |
-| 網站伺服器把相關且符合所有條件的資料集移到最前面 | `_as_shown` | [website turn.py] |
+| 網站伺服器把相關且符合所有條件的資料集移到最前面 | `as_shown` | [website turn.py] |
 
 最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。下一個問題可以直接提到卡片。「第二筆」指的是網頁上的第二張卡片，即使搜尋 API 把它排在第三。`tests/website_backend/test_website.py` 的 `test_the_second_one_is_the_second_card_of_the_page` 說明了整個過程。細節請見[結果如何排序和摘要](reference/results.md)。
 
@@ -167,7 +167,7 @@ flowchart TD
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | [message.py] 的 `JudgeMessage` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | 先看尋找資料集的 `_retrieve_with_embedding`（[pipeline.py]），再看截取清單的 `render_cards`（[cards.py]） | `tests/api/retrieval` |
-| 順序不合理 | 請由後往前查：先看最後排序的 `_as_shown`（[website turn.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
+| 順序不合理 | 請由後往前查：先看最後排序的 `as_shown`（[website turn.py]），再看 `_ordered`（[answer.py]），最後看 `ordered_rows`（[ranking.py]）。分數來自 [rerank.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/website_backend/test_load_more.py`、`tests/api/retrieval` |
 | 出現「這次只比對了你輸入的詞」，條件沒有套用 | 回答模型無法解讀問題時，看 [engine.py] 的 `PlainSearch.run`。排隊名額已滿時，看同一個檔案的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。你可以在網站的 `overview` 紀錄中查看原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
@@ -229,7 +229,7 @@ formats CSV ('CSV',)
 
 新增 `/api/example` 這類網址時，需要修改五個地方：
 
-1. [website app.py]：撰寫 view，並在 `create_app` 加入 `path(…)`。接著在 [boundary.py] 把網址加進 `_WEB_ROUTES`。如果它接受 `GET`，而且不會更動任何資料，也要加進 `access_check`。
+1. [website app.py]：撰寫 view，在 `create_app` 的 `routes` 裡加入 `path(…)` 和紀錄檔分類。如果它接受 `GET`，而且不會更動任何資料，也要加進 `access_check`。
 2. [public_models.py] 和 [public_reply.py]：定義回覆的欄位，加進 `PUBLIC_RESPONSES`，並在 view 設定 `public_reply`。
 3. [gateway_config.py]：加入 `route(…)`。少了這一步，網站伺服器的測試仍會通過，但公開的網站會回傳 404。
 4. [http.conf] 和 [abuse.conf]：設定這個網址在紀錄檔中屬於哪一類。
@@ -241,7 +241,7 @@ formats CSV ('CSV',)
 make test TESTS="tests/website_backend tests/deployment/public_entry"
 ```
 
-如果搜尋 API 也需要新的網址，請加進 [API app.py]、[middleware.py] 的 `ROUTE_CLASSES`，以及 [upstream.py]。
+如果搜尋 API 也需要新的網址，請在 [API app.py] 的 `routes` 裡加入網址和紀錄檔分類，再從 [upstream.py] 呼叫它。
 
 ## 如果你熟悉 FastAPI
 
@@ -301,4 +301,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 14fc4cbc33b1 -->
+<!-- English: 43050e905081 -->

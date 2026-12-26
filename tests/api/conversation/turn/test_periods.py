@@ -1,0 +1,130 @@
+"""Check the numbered phrase, the fallback and the committed period."""
+
+import pytest
+
+from depositarai.api.conversation.dates.calendar import calendar_text
+from depositarai.api.conversation.dates.civil_dates import (
+    stated_civil_periods,
+    stated_date_literals,
+)
+from depositarai.api.conversation.turn.apply import apply_roles
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.roles import plain_roles
+from depositarai.api.conversation.wire.types import SearchState
+from depositarai.conditions.predicates import date_bounds
+
+CLOCK = {
+    "reference_time": "2024-02-28T17:10:00Z",
+    "timezone": "Asia/Taipei",
+}
+
+
+def check_period(query, phrase, values):
+    mentions = read_mentions(query, CLOCK)
+    (item,) = mentions
+    assert (item.field, item.text, item.values) == ("time", phrase, values)
+    state = SearchState()
+    fallback = plain_roles(query, mentions, state)
+    for roles in (fallback, {"1": "include"}):
+        applied = apply_roles(state, mentions, roles, query, "new_search")
+        time = applied.state.time
+        if values:
+            assert (time.start, time.end) == values
+        else:
+            assert time is None
+
+
+@pytest.mark.parametrize(
+    ("query", "phrase", "first", "last"),
+    [
+        ("2015年四季的水質", "2015年", "2015", "2015"),
+        ("2015 年 四季水質", "2015 年", "2015", "2015"),
+        ("2015年第四季水質", "2015年第四季", "2015-10", "2015-12"),
+        ("2015年4季水質", "2015年4季", "2015-10", "2015-12"),
+        ("2015 Q4 water", "2015 Q4", "2015-10", "2015-12"),
+        ("2015年第二季度", "2015年第二季度", "2015-04", "2015-06"),
+        ("2015年上半年", "2015年上半年", "2015-01", "2015-06"),
+        ("2015年3到6月", "2015年3到6月", "2015-03", "2015-06"),
+        ("2023年春季潮位", "2023年春季", "2023-03", "2023-05"),
+        ("2023年夏天潮位", "2023年夏天", "2023-06", "2023-08"),
+        ("2023年秋季潮位", "2023年秋季", "2023-09", "2023-11"),
+        ("2023年冬季潮位", "2023年冬季", "2023-12", "2024-02"),
+        ("民國112年的冬天", "民國112年的冬天", "2023-12", "2024-02"),
+    ],
+)
+def test_civil_period(query, phrase, first, last):
+    bounds = date_bounds(first)[0], date_bounds(last)[1]
+    assert stated_civil_periods(query) == {bounds}
+    (literal,) = stated_date_literals(query)
+    span, period = literal
+    assert query[slice(*span)] == phrase
+    assert period == bounds
+    check_period(query, phrase, (first, last))
+
+
+@pytest.mark.parametrize("ending", range(1, 32))
+@pytest.mark.parametrize("sentence", ["{}的水質", "Water quality in {}"])
+def test_month_or_invalid_date(ending, sentence):
+    phrase = f"2018-{ending:02d}"
+    query = sentence.format(phrase)
+    if ending <= 12:
+        check_period(query, phrase, (phrase, phrase))
+    else:
+        assert calendar_text(query).reason == "invalid_date"
+        check_period(query, phrase, ())
+
+
+@pytest.mark.parametrize(
+    ("query", "phrase", "first", "last"),
+    [
+        ("去年冬季", "去年冬季", "2023-12", "2024-02"),
+        ("去年四季的降水", "去年", "2023", "2023"),
+        ("WEEK-TO-DATE", "WEEK-TO-DATE", "2024-02-26", "2024-02-29"),
+        ("YEAR-TO-DATE", "YEAR-TO-DATE", "2024-01-01", "2024-02-29"),
+        ("last five years", "last five years", "2019-02-28", "2024-02-29"),
+        ("last year", "last year", "2023", "2023"),
+        ("2018 to 19", "2018 to 19", "2018", "2019"),
+        ("2018-32", "2018-32", "2018", "2032"),
+    ],
+)
+def test_fallback_and_commit(query, phrase, first, last):
+    check_period(query, phrase, (first, last))
+
+
+@pytest.mark.parametrize(
+    ("query", "phrase", "first", "last"),
+    [
+        ("2015-20年水質", "2015-20年", "2015", "2020"),
+        ("2018-20年", "2018-20年", "2018", "2020"),
+        ("2015-16學年度", "2015-16", "2015", "2016"),
+        ("2010-12年雨量", "2010-12年", "2010", "2012"),
+        ("2010-15年", "2010-15年", "2010", "2015"),
+        ("2023年春季到秋季", "2023年", "2023", "2023"),
+        ("2023年夏季至冬季", "2023年", "2023", "2023"),
+    ],
+)
+def test_written_year_ranges(query, phrase, first, last):
+    check_period(query, phrase, (first, last))
+
+
+def test_nearest_owns_only_its_own_recency_word():
+    query = "淡水區最近的氣象測站"
+    (place,) = read_mentions(query)
+    assert (place.field, place.text, place.cue) == (
+        "place",
+        "淡水區",
+        "nearby",
+    )
+    for mixed in (query + "，最近的潮位", "最近的潮位，" + query):
+        mentions = read_mentions(mixed)
+        assert sorted((m.field, m.text) for m in mentions) == [
+            ("place", "淡水區"),
+            ("time", "最近"),
+        ]
+        state = SearchState()
+        roles = plain_roles(mixed, mentions, state)
+        applied = apply_roles(state, mentions, roles, mixed, "new_search")
+        expected = (
+            "氣象測站, 潮位" if mixed.startswith("淡水") else "潮位, 氣象測站"
+        )
+        assert applied.state.topic == expected

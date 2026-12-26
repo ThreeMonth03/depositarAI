@@ -19,9 +19,9 @@ groups:
               refId: A
               queryType: instant
               expr: >-
-                sum by (rule) (count_over_time({job="public-edge"}
-                |~ "abuse_block_started|abuse_signal" | json
-                | event=~"abuse_block_started|abuse_signal"
+                sum by (rule) (count_over_time(
+                {job="public-edge",event="abuse_block_started"}
+                | json rule="rule"
                 | __error__="" [10m]))
           - refId: B
             datasourceUid: __expr__

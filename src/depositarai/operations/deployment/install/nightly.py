@@ -61,6 +61,8 @@ def turn_on(
     work, private = folder / "build" / record["bundle_id"], folder / "private"
     known = ("bundle_id", "bundle_path", "manifest", "documents", "revision")
     seed = {name: record[name] for name in known}
+    if "catalog_day" in record:
+        seed["catalog_day"] = record["catalog_day"]
     built = catalog.read(work, build_index.COMPLETION)
     seed["vectors_sha256"] = built["vectors_sha256"]
     value = {

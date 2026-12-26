@@ -19,7 +19,13 @@ from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
-from depositarai.operations.metadata_sync import visibility
+from depositarai.operations.deployment.refresh.cluster import (
+    inspect_kubeconfig,
+)
+from depositarai.operations.deployment.refresh.record import (
+    SlotPendingError,
+    require_clear_journal,
+)
 from depositarai.serialization import strict_json
 
 CHECK = "check"
@@ -33,6 +39,7 @@ OLD_ACTIONS = {
     RESTORE: "restore-dataset",
 }
 RESUME = "visibility_resume"
+OBSERVED = "visibility_observed"
 # What stopped the command, by the step that it reached. The section
 # "If it can't be taken out" of withdraw-a-dataset.md has an answer for each.
 CAUSES = {
@@ -56,12 +63,12 @@ KUBECTL_CAUSES = (
 )
 
 
-class SlotPendingError(ValueError):
-    pass
-
-
 def routed_inputs(
-    cluster: refresh.Cluster, config: Mapping[str, Any], fd: int
+    cluster: refresh.Cluster,
+    config: Mapping[str, Any],
+    fd: int,
+    *,
+    withdrawing: bool = False,
 ):
     try:
         journal = strict_json(
@@ -73,10 +80,22 @@ def routed_inputs(
         active = {**config["seed"], "slot": "seed"}
         service = cluster.get("service", refresh.API)
     else:
-        if "pending" in journal:
-            raise SlotPendingError("k3s_refresh_slot_pending")
+        if (
+            not withdrawing
+            or not journal.get("pending")
+            or not (journal.get("active") and journal.get("service_uid"))
+        ):
+            require_clear_journal(journal)
         active = journal["active"]
         service = cluster.service(journal["service_uid"])
+        # A failed final write leaves both slots. Only withdrawal may
+        # use the pending one, subject to the same checks as active.
+        candidate = journal.get("pending")
+        if (
+            candidate
+            and candidate["slot"] == service["spec"]["selector"][refresh.SLOT]
+        ):
+            active = candidate
     refresh.check(service["spec"]["selector"][refresh.SLOT] == active["slot"])
     refresh.check(cluster.endpoints(refresh.API) == [cluster.target(active)])
     spec = cluster.get("deployment", refresh.name(active["slot"]))["spec"]
@@ -109,6 +128,25 @@ def catalog_datasets(active: Mapping[str, Any]):
     return {row["dataset_id"]: row["name"] for row in bundle.documents}
 
 
+def _last_observations(
+    previous: eligibility.Withdrawals, data: Mapping[str, str]
+):
+    """Use later confirmations without changing the list read by the API."""
+    if OBSERVED not in data:
+        return previous
+    times = strict_json(data.get(OBSERVED, "{}").encode())
+    if not isinstance(times, dict):
+        raise ValueError("withdrawal_observations_invalid")
+    entries = {
+        key: {
+            **entry,
+            "observed_at": max(entry["observed_at"], times.get(key, "")),
+        }
+        for key, entry in previous.datasets.items()
+    }
+    return eligibility.parse(eligibility.encode(previous.version, entries))
+
+
 def publish(
     cluster: refresh.Cluster,
     configmap: Mapping[str, Any],
@@ -118,7 +156,10 @@ def publish(
     checked_at: int | None,
     resume: str | None = None,
 ):
-    changed = datasets != previous.datasets
+    # Manual changes can replace an automatic withdrawal for the same ID.
+    changed = datasets.keys() != previous.datasets.keys() or (
+        resume is None and datasets != previous.datasets
+    )
     value = previous
     metadata = configmap["metadata"]
     patch = [
@@ -134,6 +175,18 @@ def publish(
                 "path": "/data/" + eligibility.FILE_NAME,
                 "value": raw.decode("ascii"),
             }
+        )
+    # Retain the last definite withdrawal even if the same ID was
+    # already hidden. The API and download only need the list itself.
+    observations = {
+        key: entry["observed_at"]
+        for key, entry in datasets.items()
+        if entry["observed_at"] != value.datasets[key]["observed_at"]
+    }
+    observed = json.dumps(observations, sort_keys=True, separators=(",", ":"))
+    if observed != configmap.get("data", {}).get(OBSERVED, "{}"):
+        patch.append(
+            {"op": "add", "path": "/data/" + OBSERVED, "value": observed}
         )
     if checked_at is not None:
         patch.append(
@@ -166,6 +219,7 @@ def plan_changes(
     *,
     root: Path | str,
     resume: str | None,
+    fetched_at: float | None,
 ):
     if manual is None:
         accepted = difference.accepted(root)
@@ -173,8 +227,7 @@ def plan_changes(
         plan = withdrawals.plan_visibility(
             catalog,
             previous,
-            names=visibility.public_names,
-            state=confirmed_state,
+            fetched_at=fetched_at,
             deadline=deadline,
             resume=resume,
             accepted=frozenset(
@@ -185,7 +238,10 @@ def plan_changes(
             raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
         checked_at = int(time.time()) if not plan["unknown"] else None
         return (
-            ("checked" if checked_at else "incomplete"),
+            {
+                "status": "checked" if checked_at else "incomplete",
+                "waiting_for_refresh": plan["waiting_for_refresh"],
+            },
             withdrawals.planned_datasets(plan),
             checked_at,
             plan["resume"],
@@ -195,7 +251,7 @@ def plan_changes(
         if dataset_id not in catalog:
             raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")
         return (
-            "withdrawn",
+            {"status": "withdrawn"},
             withdrawals.manual_withdrawal(
                 previous, dataset_id, now=time.time()
             ),
@@ -203,18 +259,11 @@ def plan_changes(
             None,
         )
     return (
-        "restored",
+        {"status": "restored"},
         withdrawals.manual_restoration(previous, dataset_id),
         None,
         None,
     )
-
-
-def confirmed_state(dataset_id: str, deadline: float):
-    state = visibility.dataset_state(dataset_id, deadline)
-    if state == visibility.UNKNOWN:
-        raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
-    return state
 
 
 def run(
@@ -235,7 +284,9 @@ def run(
             config, time.monotonic() + withdrawals.CHECK_SECONDS + 45
         )
         progress.stage = "verify_active"
-        active, name = routed_inputs(cluster, config, fd)
+        active, name = routed_inputs(
+            cluster, config, fd, withdrawing=command == WITHDRAW
+        )
         progress.stage = "change_list"
         configmap = cluster.get("configmap", name)
         previous = eligibility.parse(
@@ -245,12 +296,15 @@ def run(
         catalog = {} if command == RESTORE else catalog_datasets(active)
         progress.stage = "change_list"
         try:
-            status, datasets, checked_at, resume = plan_changes(
+            report, datasets, checked_at, resume = plan_changes(
                 manual,
                 catalog,
-                previous,
+                _last_observations(previous, configmap["data"])
+                if manual is None
+                else previous,
                 cluster.deadline - 10,
                 root=config["root"],
+                fetched_at=active.get("fetched_at"),
                 resume=configmap["data"].get(RESUME),
             )
         except withdrawals.MissingLimitError as error:
@@ -276,11 +330,11 @@ def run(
                 "eligibility": previous.report(),
                 "limit": eligibility.MAX_DATASETS,
             }
-        if datasets != previous.datasets:
+        if datasets.keys() != previous.datasets.keys():
             # A withdrawn dataset must not stay in the file for download.
             refresh_export.offered(config["root"]).unlink(missing_ok=True)
         return {
-            "status": status,
+            **report,
             "eligibility": publish(
                 cluster,
                 configmap,
@@ -333,9 +387,11 @@ def main():
             action.add_argument("--dataset-id", required=True)
     args = parser.parse_args()
     progress = refresh_status.Progress()
+    config = None
     try:
+        config = strict_json(args.config.read_bytes())
         report = run(
-            strict_json(args.config.read_bytes()),
+            config,
             args.command,
             getattr(args, "dataset_id", None),
             progress,
@@ -354,6 +410,12 @@ def main():
         subprocess.SubprocessError,
     ) as error:
         report = blocked(error, progress.stage)
+    if (
+        args.command == CHECK
+        and isinstance(config, dict)
+        and "kubeconfig" in config
+    ):
+        report = {**report, "kubeconfig": inspect_kubeconfig(config)}
     failed = report["status"] in {"anomaly", "failed", "incomplete"} or (
         report["status"] == "skipped" and args.command != CHECK
     )

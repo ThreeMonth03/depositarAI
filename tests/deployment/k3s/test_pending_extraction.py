@@ -240,7 +240,11 @@ class GoodNightTests(PendingExtractionFixture):
         self.assertEqual(
             {
                 "read": 2,
+                "reread": 0,
+                "kept": 0,
+                "partial": 0,
                 "empty": 0,
+                "unknown_columns": 0,
                 "unreadable": 0,
                 "failed": 0,
                 "waiting": 0,
@@ -264,7 +268,11 @@ class GoodNightTests(PendingExtractionFixture):
         self.assertEqual([], self.requests)
         self.assertEqual(texts, self.texts())
         # The catalog of the site has both now.
-        self.assertEqual({}, self.tried())
+        for entry in self.tried().values():
+            self.assertEqual(
+                pending_extraction.READER_VERSION, entry["reader_version"]
+            )
+        self.assertEqual("cp950", self.tried()[table["id"]]["encoding"])
 
     def test_the_source_gets_its_pause_and_one_request_at_a_time(self):
         self.add_files(file_entry(1), file_entry(2))
@@ -279,6 +287,138 @@ class GoodNightTests(PendingExtractionFixture):
         return [
             after - before for before, after in zip((started, *times), times)
         ]
+
+
+class RereadTests(PendingExtractionFixture):
+    document_count, least = 12, pending_extraction.LEAST
+
+    def test_new_files_come_first_and_old_files_get_only_one_more_read(self):
+        first, second = (file_entry(n, format="CSV") for n in (2, 3))
+        self.add_files(first, second)
+        self.answer = lambda raw: report_of(raw, columns=["Title"])
+        with patch.object(pending_extraction, "READER_VERSION", 1):
+            self.night()
+        new = file_entry(1, format="CSV")
+        self.rows[-1]["resources"].append(new)
+        self.contents[new["url"]] = b"Title\nA\n"
+        self.cfg["files"] = {"per_night": 2, "reread_per_night": 1}
+        self.answer = lambda raw: report_of(
+            raw,
+            columns=["site", "temp"]
+            if raw == self.contents[second["url"]]
+            else ["Title"],
+        )
+        result, _ = self.night(16)
+        self.assertEqual(
+            [ROBOTS, new["url"], second["url"]],
+            [url for url, _ in self.requests],
+        )
+        self.assertEqual(1, result["files"]["reread"])
+        self.assertEqual("site temp", self.texts()[second["id"]])
+        result, _ = self.night(17)
+        self.assertEqual(1, result["files"]["reread"])
+        self.assertEqual(
+            [ROBOTS, first["url"]], [url for url, _ in self.requests]
+        )
+        self.night(18)
+        self.assertEqual([], self.requests)
+
+    def test_a_picture_after_a_cover_keeps_the_text_and_its_page_count(self):
+        pdf = file_entry(1)
+        self.add_files(pdf)
+        self.answer = lambda raw: report_of(
+            raw,
+            "Cover only",
+            page_count=2,
+            pages_with_text=1,
+            may_require_ocr=True,
+        )
+        result, _ = self.night()
+        self.assertEqual(1, result["files"]["partial"])
+        self.assertEqual("Cover only", self.texts()[pdf["id"]])
+        self.assertEqual(2, self.tried()[pdf["id"]]["page_count"])
+        self.assertTrue(self.tried()[pdf["id"]]["may_require_ocr"])
+        self.night(16)
+        self.assertEqual([], self.requests)
+
+    def test_rereads_keep_shorter_text_and_lost_columns(self):
+        pdf, csv = file_entry(1), file_entry(2, format="CSV")
+        self.add_files(pdf, csv)
+        self.answer = lambda raw: (
+            report_of(raw, "0123456789")
+            if pdf["id"].encode() in raw
+            else report_of(raw, columns=["A B C", "D"])
+        )
+        with patch.object(pending_extraction, "READER_VERSION", 1):
+            self.night()
+        old = self.texts()
+        self.answer = lambda raw: (
+            report_of(raw, "012345678")
+            if pdf["id"].encode() in raw
+            else report_of(raw, columns=["A much longer name"])
+        )
+        result, _ = self.night(16)
+        self.assertEqual(old, self.texts())
+        self.assertEqual(2, result["files"]["kept"])
+        self.night(17)
+        self.assertEqual([], self.requests)
+
+    def test_unchanged_reread_leaves_room_for_a_new_file(self):
+        self.add_files(file_entry(1))
+        with patch.object(pending_extraction, "READER_VERSION", 1):
+            self.night()
+        result, _ = self.night(16)
+        self.assertEqual("unchanged", result["status"])
+        self.assertEqual(1, result["files"]["kept"])
+        new = file_entry(2)
+        self.rows[-1]["resources"].append(new)
+        self.contents[new["url"]] = b"content"
+        result, _ = self.night(17)
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual(2, len(self.texts()))
+
+    def test_csv_without_known_columns_is_not_empty(self):
+        table = file_entry(1, format="CSV")
+        self.add_files(table)
+        self.answer = lambda raw: report_of(
+            raw, "Survey Alice Home", detected_mime="text/csv", rows_observed=3
+        )
+        result, _ = self.night()
+        self.assertEqual(0, result["files"]["empty"])
+        self.assertEqual(1, result["files"]["unknown_columns"])
+        self.night(16)
+        self.assertEqual([], self.requests)
+
+    def test_a_bad_reread_keeps_the_old_text(self):
+        pdf = file_entry(1)
+        self.add_files(pdf)
+        with patch.object(pending_extraction, "READER_VERSION", 1):
+            self.night()
+        old = self.texts()
+        self.answer = lambda raw: report_of(
+            raw, status="empty_text", may_require_ocr=True
+        )
+        result, _ = self.night(16)
+        self.assertEqual(1, result["files"]["reread"])
+        self.assertEqual(old, self.texts())
+        self.night(17)
+        self.assertEqual([], self.requests)
+
+    def test_an_old_scan_gets_one_more_read(self):
+        self.add_files(file_entry(1))
+        self.answer = lambda raw: report_of(
+            raw, status="empty_text", may_require_ocr=True
+        )
+        with patch.object(pending_extraction, "READER_VERSION", 1):
+            self.night()
+        self.cfg["files"] = {"reread_per_night": 0}
+        self.night(16)
+        self.assertEqual([], self.requests)
+        self.cfg["files"] = {}
+        result, _ = self.night(17)
+        self.assertEqual(1, result["files"]["reread"])
+        self.night(18)
+        self.assertEqual([], self.requests)
 
 
 class BadNightTests(PendingExtractionFixture):
@@ -731,7 +871,7 @@ def entries(*files):
 
 
 def names(due):
-    return [resource["name"] for _, resource, _ in due]
+    return [resource["name"] for _, resource, _, _ in due]
 
 
 @pytest.mark.parametrize(
@@ -753,6 +893,50 @@ def test_newest_instant_goes_first(older, newer, renamed):
         assert names(due) == ["File 2", "File 1"]
 
 
+def test_only_suspicious_old_results_wait_for_the_new_reader():
+    today = date(2026, 12, 15)
+    files = entries(
+        [file_entry(n, format="CSV") for n in range(1, 4)],
+        [file_entry(5), file_entry(6)],
+        [file_entry(4, format="CSV")],
+    )
+    texts = {
+        "dataset-0": [
+            {
+                "context": {
+                    "resource_id": file_entry(n)["id"],
+                    "format": "CSV",
+                    "columns": columns,
+                },
+            }
+            for n, columns in enumerate(
+                (["site", "temp"], ["s i t e", "t e m p"], ["site", "temp"]),
+                1,
+            )
+        ],
+        "dataset-1": [
+            {
+                "context": {
+                    "resource_id": file_entry(n)["id"],
+                    "format": "PDF",
+                },
+                "index_text": "A" * 180,
+            }
+            for n in (5, 6)
+        ],
+    }
+    tried = {}
+    for n, signals in ((1, {"guessed": True}), (5, {"page_count": 2})):
+        resource = file_entry(n, format="CSV" if n == 1 else "PDF")
+        tried[resource["id"]] = {
+            "fingerprint": pending_extraction._fingerprint(resource),
+            "reader_version": 1,
+            **signals,
+        }
+    due = pending_extraction.waiting(files, texts, tried, today)
+    assert names(due) == ["File 4", "File 5", "File 2", "File 1"]
+
+
 def test_each_dataset_gets_its_turn_and_keeps_its_room():
     today = date(2026, 12, 15)
     files = entries(
@@ -762,7 +946,13 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
     )
     texts = {
         "dataset-0": [
-            {"context": {"resource_id": file_entry(1)["id"]}},
+            {
+                "context": {
+                    "resource_id": file_entry(1)["id"],
+                    "format": "PDF",
+                },
+                "index_text": "A" * 200,
+            },
         ]
     }
     due = pending_extraction.waiting(files, texts, {}, today)
@@ -805,6 +995,8 @@ def test_encodings_of_csv_files(content, encoding):
     "settings",
     [
         {"per_night": -1},
+        {"reread_per_night": -1},
+        {"reread_per_night": True},
         {"per_night": "30"},
         {"minutes": 0},
         {"pause_seconds": 0},
@@ -820,6 +1012,7 @@ def test_wrong_settings_are_refused(settings):
 def test_the_defaults_are_those_of_the_guide():
     assert vars(reader.limits({})) == {
         "per_night": 30,
+        "reread_per_night": 3,
         "minutes": 10,
         "mebibytes": 200,
         "pause_seconds": 10,

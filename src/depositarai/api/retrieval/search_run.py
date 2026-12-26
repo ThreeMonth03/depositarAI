@@ -1,6 +1,7 @@
 """Time one search and keep its working fields out of the reply."""
 
 import time
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from depositarai.api.shared.backend import LocalBackend
@@ -15,6 +16,14 @@ from .results import RANKING
 
 if TYPE_CHECKING:
     from .schemas import RetrievalRequest
+
+
+class RetrievalFailure(StrEnum):
+    """The warnings that end a search, even if earlier steps recovered."""
+
+    ELIGIBILITY = "eligibility_unavailable"
+    RETRIEVAL = "retrieval_unavailable"
+    CONDITIONS = "condition_filter_unavailable"
 
 
 class SearchRun:

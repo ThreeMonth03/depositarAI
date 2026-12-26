@@ -32,7 +32,11 @@ from depositarai.http_server.app_events import (
     configured_events,
     observe_turn,
 )
-from depositarai.http_server.application import Application, application
+from depositarai.http_server.application import (
+    Application,
+    application,
+    route_classes,
+)
 from depositarai.http_server.request_audit import (
     mark_event,
 )
@@ -63,17 +67,18 @@ from .session_status import (
     session_token,
 )
 from .sessions import (
-    CommittedTurn,
+    SavedReply,
     Session,
     SessionError,
     Sessions,
     encode_session,
 )
+from .settings import WebSettings
 from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
 from .turn import WebsiteResponse, admitted_overview, admitted_turn
-from .upstream import Upstream, WebSettings
+from .upstream import Upstream
 from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
 
 
@@ -177,8 +182,8 @@ def _record_turn(
         return  # Nothing was committed, so there is no turn to rate.
     response.data["interaction"] = interaction_proofs(session, result)
     session.last_attempt = attempt[1] if attempt is not None else None
-    session.last_turn = (
-        CommittedTurn(
+    session.saved_reply = (
+        SavedReply(
             revision=revision,
             result=result,
             context_used=response.data["context_used"],
@@ -683,33 +688,30 @@ def create_app(
             )
             return Response(status=204)
 
+    routes = {
+        path("healthz", HealthView.as_view()): "health",
+        path("api/access", AccessView.as_view()): "session",
+        path(
+            "trace-policy.json",
+            _trace_policy_view(sessions, trace, settings).as_view(),
+        ): "static",
+        path(
+            "api/session",
+            _session_view(
+                sessions, captured, backend, trace, settings, upstream
+            ).as_view(),
+        ): "session",
+        path("api/turn", TurnView.as_view()): "turn",
+        path("api/overview", OverviewView.as_view()): "overview",
+        path("api/interactions", InteractionView.as_view()): "interaction",
+    }
     return WebBoundary(
         application(
-            [
-                path("healthz", HealthView.as_view()),
-                path("api/access", AccessView.as_view()),
-                path(
-                    "trace-policy.json",
-                    _trace_policy_view(sessions, trace, settings).as_view(),
-                ),
-                path(
-                    "api/session",
-                    _session_view(
-                        sessions,
-                        captured,
-                        backend,
-                        trace,
-                        settings,
-                        upstream,
-                    ).as_view(),
-                ),
-                path("api/turn", TurnView.as_view()),
-                path("api/overview", OverviewView.as_view()),
-                path("api/interactions", InteractionView.as_view()),
-            ],
+            routes,
             lifespan=_lifecycle(stores, sink, settings.trace_limits, events),
             failure_response=internal_error,
         ),
         settings,
         identity,
+        routes=route_classes(routes),
     )

@@ -132,8 +132,9 @@ when the searches have moved. After a failure, it first checks that the old slot
 removes the note too.
 
 If this check also fails, or if the refresh is cut off, the note stays. Until you clear it, no
-refresh and no release starts, and the hourly check and the command to withdraw a dataset fail. This
-shows whether there is one:
+refresh and no release starts, and the hourly check stops too. You can still take out a dataset by
+hand, as long as the command can tell which slot serves the searches. This shows whether there is a
+note:
 
 ```sh
 sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot}' \

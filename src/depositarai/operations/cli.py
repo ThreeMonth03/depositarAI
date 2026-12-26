@@ -25,6 +25,10 @@ MODULES = {
         "depositarai.operations.evaluation.quality",
         "check captured search replies",
     ),
+    "explain-search": (
+        "depositarai.operations.evaluation.explain",
+        "explain one dataset's place in a new search",
+    ),
     "edge-tls": (
         "depositarai.operations.deployment.edge_tls_cli",
         "set up the HTTPS entry of the site on another machine",

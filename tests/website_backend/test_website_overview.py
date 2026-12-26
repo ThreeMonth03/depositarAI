@@ -737,49 +737,38 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
             store.items[token] = session
             latest = session
 
-        app = create_app(SETTINGS, upstream, store)
-        transport = httpx.ASGITransport(app=app)
-        headers = {"Origin": ORIGIN, "Authorization": "Bearer " + token}
-        line = FairQueue(1)
         waiting = asyncio.Event()
-        acquire = line._acquire
-
-        async def queued(*args):
-            waiting.set()
-            await acquire(*args)
-
-        with (
-            patch.object(FairQueue, "claim", line.claim),
-            patch.object(line, "_acquire", queued),
-            patch.object(AppEventSink, "submit") as submit,
-        ):
-            async with httpx.AsyncClient(
-                transport=transport, base_url=ORIGIN, headers=headers
-            ) as client:
-                async with line.claim("other"):
-                    waiting.clear()
-                    pending = asyncio.create_task(
-                        client.post("/api/overview", json={"version": 1})
+        line = FairQueue(1, observe=lambda _: waiting.set())
+        event = OverviewEvent("r", "s", 1)
+        async with store.overview(token, None, 1) as held:
+            async with line.claim("other"):
+                pending = asyncio.create_task(
+                    admitted_overview(
+                        held,
+                        1,
+                        upstream,
+                        line,
+                        problem,
+                        event,
+                        latest=lambda: store.read(token, None),
                     )
-                    await asyncio.wait_for(waiting.wait(), 3)
-                    self.assertIsNone(session.overview)
-                    if reset:
-                        store.items.clear()
-                    else:
-                        latest.advance_turn()
-                        latest.overview_version = 2
-                        latest.overview = request
-                response = await pending
+                )
+                await waiting.wait()
+                self.assertIsNone(session.overview)
+                if reset:
+                    store.items.clear()
+                else:
+                    latest.advance_turn()
+                    latest.overview_version = 2
+                    latest.overview = request
+            response = await pending
         self.assertEqual(409, response.status_code)
         self.assertEqual(
-            "overview_unavailable", response.json()["error"]["code"]
+            "overview_unavailable", response.data["error"]["code"]
         )
         self.assertEqual([], upstream.overviews)
         self.assertIs(None if reset else request, latest.overview)
-        (event,) = [
-            call.args[0].fields(False) for call in submit.call_args_list
-        ]
-        self.assertEqual("cancelled", event["outcome"])
+        self.assertEqual("cancelled", event.outcome)
 
     async def test_a_withdrawal_while_waiting_asks_for_no_record(self):
         session = self.pending(
@@ -791,7 +780,9 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         )
         session.capture_enabled = True
         session.overview_trace = (1, 1, "r")
-        upstream, line, trace = OverviewUpstream(None), FairQueue(1), Mock()
+        waiting = asyncio.Event()
+        line = FairQueue(1, observe=lambda _: waiting.set())
+        upstream, trace = OverviewUpstream(None), Mock()
         async with line.claim("other"):
             pending = asyncio.create_task(
                 admitted_overview(
@@ -804,7 +795,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                     trace=trace,
                 )
             )
-            await asyncio.sleep(0)
+            await waiting.wait()
             self.assertIsNone(session.overview)
             session.capture_enabled = False
         await pending

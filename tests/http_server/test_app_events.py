@@ -168,6 +168,29 @@ class BlockedStream(StringIO):
 
 
 class AppEventTests(unittest.TestCase):
+    def test_feedback_only_names_a_previous_choice_on_replacement(self):
+        self.assertNotIn("previous_action", EVENT.fields(False))
+        changed = replace(EVENT, previous_action="not_helpful")
+        self.assertEqual(
+            changed.fields(False)["previous_action"], "not_helpful"
+        )
+
+    def test_an_off_topic_refusal_is_not_an_unsafe_turn(self):
+        with (
+            patch.object(app_events, "mark_turn_signal") as signal,
+            observe_turn(
+                None,
+                REQUEST_ID,
+                QUESTION,
+                session_id=SESSION_ID,
+                require_session=True,
+            ) as event,
+        ):
+            event.status = "rejected"
+            event.reason = "off_topic"
+            event.http_status = 200
+        signal.assert_called_once_with(QUESTION, unsafe=False)
+
     def test_session_filter_selects_summary_lines_for_deletion(self):
         output = StringIO()
         sink = AppEventSink("bff", stream=output)
@@ -334,6 +357,51 @@ class AppEventTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(redact(value), expected)
 
+    def test_all_contacts_disappear_even_when_matches_overlap(self):
+        values = (
+            "a@例子.台灣",
+            "b@example.test",
+            "ｃ＠例子。台灣",
+            "Q8 12345678",
+            "X B12345678",
+            "Q-812345678",
+            "0912–000–000",
+            "0912−000−000",
+            "0912—000—000",
+            "Q812345678@example.test",
+            "0912-000-000@例子.台灣",
+        )
+        masked = redact("、".join(values))
+        for value in values:
+            self.assertNotIn(value, masked)
+        self.assertEqual(
+            masked.split("、"),
+            ["[EMAIL]"] * 3
+            + ["[TAIWAN_ID]"] * 3
+            + ["[PHONE]"] * 3
+            + ["[EMAIL]"] * 2,
+        )
+
+    def test_dates_coordinates_and_codes_outside_id_shapes(self):
+        text = (
+            "2024-05-06 2024/05/06 20240506 25.0330, 121.5654 "
+            "24.123456, 120.123456 測站 Q712345678 AB1234567 "
+            "dataset-AB123456789 12345678-1234-4321-abcd-123456789012 "
+            "2024-02-29 2023–2024 23.456789, 121.234567"
+        )
+        self.assertEqual(redact(text), text)
+        for date in (
+            "air quality from 20240101 to 20241231 CSV",
+            "rainfall in 20240101",
+            "AB20240229",
+            "AB 20240229",
+            "A 20240229",
+            "2024-01-01 20241231",
+        ):
+            self.assertEqual(redact(date), date)
+        self.assertEqual(redact("AB20240230"), "[TAIWAN_ID]")
+        self.assertEqual(redact("測站 AB12345678"), "測站 [TAIWAN_ID]")
+
     def test_residence_numbers_use_the_same_boundaries_as_national_ids(self):
         for number in ("Q812345678", "z900012345", "XB12345678", "yd00012345"):
             with self.subTest(number=number):
@@ -351,9 +419,6 @@ class AppEventTests(unittest.TestCase):
             "網格 XB1234567",
             "圖幅 XB-12345678",
             "資料集 map-Q8123456780",
-            "Q8 12345678",
-            "X B12345678",
-            "Q-812345678",
         ):
             self.assertEqual(redact(code), code)
 
@@ -500,6 +565,14 @@ class AppEventTests(unittest.TestCase):
         self.assertEqual(drop["write_failures_total"], 0)
 
     def test_disable_and_raw_switches(self):
+        with patch.dict(
+            os.environ,
+            {
+                "DEPOSITAR_APP_EVENTS": "1",
+                "DEPOSITAR_APP_EVENTS_RAW_TEXT": "1",
+            },
+        ):
+            self.assertTrue(configured_events("api").keep_raw)
         with patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS": "0"}):
             self.assertIsNone(configured_events("api"))
         with patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS_RAW_TEXT": "yes"}):

@@ -997,7 +997,7 @@ class QualityPlanTests(unittest.TestCase):
         )
         self.assertRegex(contract.plan_digest(plan), r"^[0-9a-f]{64}$")
         self.assertEqual(
-            "e232c95cb7c085e2e58ea503bb88a9f1baa23cc8d3873ccf67a8add6a57603e9",
+            "28a142b52b61288aeed454757a0df6490e92926cfba61f65e2dd15163cdec809",
             contract.plan_digest(plan),
         )
 
@@ -1008,7 +1008,8 @@ class RelevanceQualityTests(unittest.TestCase):
         self.cases = {
             case["id"]: case["turns"][0]
             for case in json.loads(path.read_text())["cases"]
-            if "relevance_case" in case["turns"][0]["expected"]
+            if len(case["turns"]) == 1
+            and "relevance_case" in case["turns"][0]["expected"]
         }
 
         self.bundle = SimpleNamespace(

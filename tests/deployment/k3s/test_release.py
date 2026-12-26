@@ -996,7 +996,10 @@ class ReleaseTests(unittest.TestCase):
         )
         if self.change:
             self.change(fake)
-        clock = release.time.monotonic
+
+        def advance(seconds):
+            fake.clock_offset += seconds
+
         if mode == "slow-endpoint":
             fake.live[ROUTED]["spec"]["template"]["spec"][
                 "terminationGracePeriodSeconds"
@@ -1057,8 +1060,9 @@ class ReleaseTests(unittest.TestCase):
                 patch.object(
                     release.time,
                     "monotonic",
-                    side_effect=lambda: clock() + fake.clock_offset,
+                    side_effect=lambda: fake.clock_offset,
                 ),
+                patch.object(release.time, "sleep", side_effect=advance),
                 patch.dict(
                     os.environ,
                     {
@@ -1458,6 +1462,21 @@ class ReleaseTests(unittest.TestCase):
 
         self.assertNotEqual(checksum(1, 1), checksum(2, 1))
         self.assertEqual(checksum(1, 1), checksum(1, 2))
+
+    def test_replacing_an_immutable_input_still_restarts_the_edge(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        edge = deployment("public-edge", OLD, annotations={})
+        with patch.object(
+            transaction, "kube", return_value=b"uid 1 true"
+        ) as lookup:
+            rows = {"public-edge": edge}
+            original = transaction.pin_input_checksums(rows)
+            lookup.return_value = b"uid 2 true"
+            self.assertEqual(original, transaction.pin_input_checksums(rows))
+            lookup.return_value = b"another 2 true"
+            self.assertNotEqual(
+                original, transaction.pin_input_checksums(rows)
+            )
 
     def test_an_unchanged_routed_api_needs_no_patch(self):
         def unchanged(fake):

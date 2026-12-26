@@ -12,7 +12,7 @@ from depositarai.eligibility import EligibilityError
 
 from .languages import alternate_queries
 from .results import ValidatedSearch
-from .search_run import SearchRun
+from .search_run import RetrievalFailure, SearchRun
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,9 @@ class SearchHints:
 def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
     if not withdrawn:
         return found
+    trace = current_trace.get()
+    if trace is not None and trace.target in withdrawn:
+        trace.withdrawn = True
     return ValidatedSearch(
         tuple(row for row in found.rows if row["dataset_id"] not in withdrawn),
         found.query_sha256,
@@ -68,10 +71,13 @@ async def retrieve(
     excludes = hints.exclude_version
     if excludes is None:
         return found
-    return ValidatedSearch(
-        tuple(row for row in found.rows if not excludes(row["title"])),
-        found.query_sha256,
-    )
+    kept = tuple(row for row in found.rows if not excludes(row["title"]))
+    if (trace := current_trace.get()) is not None and trace.target:
+        trace.version_excluded = any(
+            row["dataset_id"] == trace.target and row not in kept
+            for row in found.rows
+        )
+    return ValidatedSearch(kept, found.query_sha256)
 
 
 def filter_eligible(run: SearchRun, found: ValidatedSearch):
@@ -96,12 +102,15 @@ def confirm_eligible(
     """Refuse a stale ranking or a withdrawal that raced with ranking."""
     if changed and run.result["rerank_status"] == "fallback":
         raise EligibilityError("ranking unavailable after withdrawal change")
-    if not withdrawals(run.settings).ids.isdisjoint(
-        row["dataset_id"] for row in found.rows
-    ):
+    withdrawn = withdrawals(run.settings).ids
+    if not withdrawn.isdisjoint(row["dataset_id"] for row in found.rows):
+        if (trace := current_trace.get()) is not None:
+            trace.withdrawn = trace.target in withdrawn
         raise EligibilityError("withdrawals changed during ranking")
 
 
 def eligibility_unavailable(result: dict[str, Any]):
-    result.update(status="unavailable", warnings=["eligibility_unavailable"])
+    result.update(
+        status="unavailable", warnings=[RetrievalFailure.ELIGIBILITY]
+    )
     result.pop("rerank_relevance_cutoff", None)

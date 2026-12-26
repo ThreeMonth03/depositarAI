@@ -34,7 +34,8 @@ from depositarai.website_backend.site_notice import ALLOWANCE_KEY_FILE
 from depositarai.website_backend.upstream import TURN_TIMEOUT
 
 from .sessions import Session, Sessions
-from .upstream import WebSettings, rerank_replay, stage_trace
+from .settings import WebSettings
+from .upstream import rerank_replay, stage_trace
 
 SEARCH_FIELDS = {
     "request_id",

@@ -1,4 +1,4 @@
-"""Read files that have no text in the catalog yet, a few each night.
+"""Read new files first and revisit suspicious results in spare slots.
 
 The refresh does this between the download of the records and the build of the
 catalog. So a dataset is found by the contents of its files on the night after
@@ -36,6 +36,9 @@ from depositarai.site import SITE
 # A file that failed gets its next tries after so many days. Then it waits
 # until its entry changes at the source.
 NEXT_TRIES = (1, 7)
+# The catalog binds each text to the exact image. Only a change in what
+# the reader can recover should reopen old results, even across image builds.
+READER_VERSION = 2
 NO_MORE_TRIES = len(NEXT_TRIES) + 1
 FAILURES_IN_A_ROW = 3
 # A small catalog may always have new vectors for 50 datasets in one night.
@@ -57,6 +60,7 @@ class Limits:
 
     # They take about seven minutes, and give the index about 200 new vectors.
     per_night: int = 30
+    reread_per_night: int = 3
     # The records take about 7 of their 25 minutes, so this fits into the rest.
     minutes: int = 10
     # Twice as much as 30 files usually have, against a night of huge files.
@@ -66,7 +70,7 @@ class Limits:
 
     def __post_init__(self):
         for name, value in vars(self).items():
-            least = 0 if name == "per_night" else 1
+            least = 0 if name in {"per_night", "reread_per_night"} else 1
             if type(value) is not int or value < least:
                 raise ValueError(f"files.{name}: expected {least} or more")
 
@@ -103,6 +107,61 @@ def _is_due(entry: Mapping[str, Any] | None, fingerprint: str, today: date):
     return today >= date.fromisoformat(entry["day"]) + pause
 
 
+def _suspicious(text: Mapping[str, Any], tried: Mapping[str, Any]):
+    context = text["context"]
+    if context["format"] == "CSV":
+        # A BOM-less UTF-16 header may have survived as spaced letters.
+        spaced = any(
+            len(name.split()) >= 3
+            and all(len(word) == 1 for word in name.split())
+            for name in context["columns"]
+        )
+        return len(context["columns"]) == 1 or spaced or tried.get("guessed")
+    # Older reports had no page count. A short cover can hide a scan.
+    pages = tried.get("page_count", 1)
+    return (
+        tried.get("may_require_ocr") or len(text["index_text"]) < 128 * pages
+    )
+
+
+def _priority(
+    text: Mapping[str, Any] | None,
+    tried: Mapping[str, Any],
+    fingerprint: str,
+    today: date,
+) -> bool | None:
+    """Return whether this is a reread, or None when it should wait."""
+    if tried.get("fingerprint") != fingerprint:
+        tried = {}
+    if tried.get("reader_version", 1) < READER_VERSION:
+        if text is not None:
+            if _suspicious(text, tried):
+                return True
+            return None
+        if tried.get("status") in {"empty", "unreadable"}:
+            return True
+    elif text is not None and tried.get("status") != "failed":
+        return None
+    if not _is_due(tried or None, fingerprint, today):
+        return None
+    return text is not None or bool(tried.get("reread"))
+
+
+def _keep_previous(
+    previous: Mapping[str, Any], current: Mapping[str, Any] | None
+):
+    if current is None:
+        return True
+    old, new = previous["index_text"], current["index_text"]
+    old_columns = previous["context"]["columns"]
+    new_columns = current["context"]["columns"]
+    return (
+        (old == new and old_columns == new_columns)
+        or len(new_columns) < len(old_columns)
+        or 10 * len(new) <= 9 * len(old)
+    )
+
+
 def _changed_at(resource: Mapping[str, Any]):
     """Order by the latest valid instant, including an optional rename."""
     changed = enrichment.file_timestamp(resource["last_modified"])
@@ -112,6 +171,26 @@ def _changed_at(resource: Mapping[str, Any]):
     return max(changed, renamed) if renamed else changed
 
 
+def _turns(
+    due: dict[bool, list[tuple[datetime, str, Mapping[str, Any], str]]],
+    known: Mapping[str, Any],
+    byte_limit: int | None,
+):
+    room = resources.MAX_RESOURCES - len(known)
+    for again, group in due.items():
+        group.sort(key=lambda item: item[0], reverse=True)
+        # A file that can never fit tonight mustn't occupy a slot ahead
+        # of a smaller file from the same dataset.
+        if byte_limit is not None:
+            group.sort(key=lambda item: item[2]["size"] > byte_limit)
+        for turn, item in enumerate(group):
+            if item[2]["id"] not in known:
+                if not room:
+                    continue
+                room -= 1
+            yield again, turn, item
+
+
 def waiting(
     files: Mapping[str, Mapping[str, Mapping[str, Any]]],
     texts: dict[str, list[dict[str, Any]]],
@@ -119,6 +198,7 @@ def waiting(
     today: date,
     *,
     byte_limit: int | None = None,
+    reread: bool = True,
 ):
     """List the files that could be read tonight, in their order.
 
@@ -131,25 +211,31 @@ def waiting(
     found = []
     for dataset_id, entries in files.items():
         known = {
-            item["context"]["resource_id"]
+            item["context"]["resource_id"]: item
             for item in texts.get(dataset_id, [])
         }
-        due = [
-            (_changed_at(resource), dataset_id, resource, fingerprint)
-            for identifier, resource in entries.items()
-            if identifier not in known
-            and (fingerprint := _fingerprint(resource))
-            and _is_due(tried.get(identifier), fingerprint, today)
-        ]
-        due.sort(key=lambda item: item[0], reverse=True)
-        # A file that can never fit tonight mustn't occupy a slot ahead
-        # of a smaller file from the same dataset.
-        if byte_limit is not None:
-            due.sort(key=lambda item: item[2]["size"] > byte_limit)
-        found += enumerate(due[: resources.MAX_RESOURCES - len(known)])
-    found.sort(key=lambda item: item[1][0], reverse=True)
-    found.sort(key=lambda item: item[0])
-    return [item[1:] for _, item in found]
+        due: dict[bool, list[tuple[datetime, str, Mapping[str, Any], str]]] = {
+            False: [],
+            True: [],
+        }
+        for identifier, resource in entries.items():
+            fingerprint = _fingerprint(resource)
+            if not fingerprint:
+                continue
+            again = _priority(
+                known.get(identifier),
+                tried.get(identifier, {}),
+                fingerprint,
+                today,
+            )
+            if again is not None and (reread or not again):
+                due[again].append(
+                    (_changed_at(resource), dataset_id, resource, fingerprint)
+                )
+        found.extend(_turns(due, known, byte_limit))
+    found.sort(key=lambda item: item[2][0], reverse=True)
+    found.sort(key=lambda item: item[:2])
+    return [(*item[1:], again) for again, _, item in found]
 
 
 class _Site:
@@ -206,17 +292,21 @@ def _entry(
     resource: Mapping[str, Any],
     dataset_url: str,
     manifest_sha256: str,
+    attempt: dict[str, Any],
 ):
     """Return what came out of a file, and its entry for the catalog."""
     file_format = resource["format"].strip().upper()
     report = extractor.validate_report(
-        reader.read(raw, file_format, _encoding(raw, file_format)),
+        reader.read(raw, file_format, attempt["encoding"]),
         expected_format=file_format,
         header_policy="first_record",
     )
     digest = hashlib.sha256(raw).hexdigest()
     if report["input_sha256"] != digest:
         raise extractor.ExtractorError("document_extractor_input_changed")
+    if "page_count" in report:
+        attempt["page_count"] = report["page_count"]
+        attempt["may_require_ocr"] = report["may_require_ocr"]
     if report["status"] in {"unsupported_format", "parse_error"}:
         return "unreadable", None
     text = normalize.resource_profile_content(
@@ -227,6 +317,8 @@ def _entry(
         counters={},
     )
     if not text["index_text"]:
+        if file_format == "CSV" and report["status"] == "ok":
+            return "unknown_columns", None
         return "empty", None
     return "read", {
         "context": {
@@ -260,6 +352,12 @@ def _load(fd: int) -> dict[str, Any]:
         for entry in memory["tried"].values():
             # This raises an error for an entry of another shape.
             _is_due(entry, entry["fingerprint"], date.max)
+            version = entry.get("reader_version", 1)
+            if type(version) is not int or version < 1:
+                raise ValueError
+            pages = entry.get("page_count", 1)
+            if type(pages) is not int or pages < 0:
+                raise ValueError
     except FileNotFoundError:
         return {"tried": {}}
     except _DAMAGED as error:
@@ -308,7 +406,18 @@ class PendingExtraction:
         self.today = datetime.now(timezone.utc).date()
         # What came out, for the result of the refresh.
         self.counts = dict.fromkeys(
-            ("read", "empty", "unreadable", "failed", "waiting"), 0
+            (
+                "read",
+                "partial",
+                "empty",
+                "unknown_columns",
+                "unreadable",
+                "failed",
+                "waiting",
+                "reread",
+                "kept",
+            ),
+            0,
         )
 
     def __call__(
@@ -357,13 +466,14 @@ class PendingExtraction:
         path, bundle = routed_bundle
         new = built["bundle_path"], built["manifest_sha256"]
         files = enrichment.snapshot_resources(*new)
-        self._forget(files, texts)
+        self._forget(files)
         due = waiting(
             files,
             texts,
             self.memory["tried"],
             self.today,
             byte_limit=self.limits.mebibytes * 1024**2,
+            reread=bool(self.limits.reread_per_night),
         )
         self.counts["waiting"] = len(due)
         if not due:
@@ -402,17 +512,16 @@ class PendingExtraction:
     def _forget(
         self,
         files: Mapping[str, Mapping[str, Mapping[str, Any]]],
-        texts: dict[str, list[dict[str, Any]]],
     ):
-        """Keep only files that still need a text, also if one was read.
-
-        So a text that breaks the build doesn't get a try every other night.
-        """
-        waits = {name for entries in files.values() for name in entries}
-        for known in texts.values():
-            waits -= {text["context"]["resource_id"] for text in known}
+        """Keep the reader version even after its text reaches the site."""
         tried = self.memory["tried"]
-        self.memory["tried"] = {key: tried[key] for key in waits & {*tried}}
+        self.memory["tried"] = {
+            key: tried[key]
+            for entries in files.values()
+            for key, resource in entries.items()
+            if key in tried
+            and tried[key]["fingerprint"] == _fingerprint(resource)
+        }
 
     def _wait_for_reader(self, site: _Site):
         # The last file can have ended the service, which then comes back.
@@ -425,7 +534,7 @@ class PendingExtraction:
 
     def _read_all(
         self,
-        files: Sequence[tuple[str, Mapping[str, Any], str]],
+        files: Sequence[tuple[str, Mapping[str, Any], str, bool]],
         site: _Site,
         texts: dict[str, list[dict[str, Any]]],
         corpus: Mapping[str, Mapping[str, Any]],
@@ -433,19 +542,24 @@ class PendingExtraction:
         most: int,
     ):
         failures = 0
-        for dataset_id, resource, fingerprint in files:
+        rereads_left = self.limits.reread_per_night
+        for dataset_id, resource, fingerprint, again in files:
+            if again and not rereads_left:
+                break
             if not most:
                 break
             if resource["size"] > site.bytes_left:
                 continue
             self._wait_for_reader(site)
-            self._write_down(resource["id"], fingerprint)
+            self._write_down(resource["id"], fingerprint, again)
             most -= 1
+            rereads_left -= int(again)
             self.counts["waiting"] -= 1
             reason = "source_refused"
             try:
                 raw = site.get(resource["url"])
                 reason = "reader_failed"
+                self.counts["reread"] += int(again)
                 dataset = corpus[dataset_id]
                 self._add(raw, resource, dataset, texts, manifest_sha256)
             except _ERRORS:
@@ -456,12 +570,18 @@ class PendingExtraction:
             if failures == FAILURES_IN_A_ROW:
                 raise StoppedError(reason)
 
-    def _write_down(self, identifier: str, fingerprint: str):
+    def _write_down(self, identifier: str, fingerprint: str, reread: bool):
         """Count a try before it starts, in case it ends this program."""
         before = self.memory["tried"].get(identifier, {})
-        again = before.get("fingerprint") == fingerprint
+        again = (
+            bool(before) and before.get("reader_version", 1) == READER_VERSION
+        )
+        if before.get("status") == "failed" and not reread:
+            again = True
         self.memory["tried"][identifier] = {
             "fingerprint": fingerprint,
+            "reader_version": READER_VERSION,
+            "reread": reread,
             "status": "failed",
             "tries": before["tries"] + 1 if again else 1,
             "day": self.today.isoformat(),
@@ -478,15 +598,48 @@ class PendingExtraction:
         manifest_sha256: str,
     ):
         """Add a text, or raise the error that would stop the whole build."""
-        status, text = _entry(
-            self.reader, raw, resource, dataset["url"], manifest_sha256
-        )
         entry = self.memory["tried"][resource["id"]]
+        encoding = _encoding(raw, resource["format"].strip().upper())
+        entry["encoding"] = encoding
+        entry["guessed"] = encoding == "cp950" or (
+            encoding == "utf-8"
+            and b"\0" in raw
+            and resource["format"].strip().upper() == "CSV"
+        )
+        status, text = _entry(
+            self.reader,
+            raw,
+            resource,
+            dataset["url"],
+            manifest_sha256,
+            entry,
+        )
+        known = texts.get(dataset["dataset_id"], [])
+        previous = next(
+            (
+                item
+                for item in known
+                if item["context"]["resource_id"] == resource["id"]
+            ),
+            None,
+        )
+        if previous and _keep_previous(previous, text):
+            self.counts["kept"] += 1
+            entry["status"] = status
+            entry["profile_sha256"] = previous["profile_sha256"]
+            entry["tries"] = NO_MORE_TRIES
+            if not text:
+                self.counts[status] += 1
+            return
         if text:
-            known = [*texts.get(dataset["dataset_id"], []), text]
+            known = [item for item in known if item is not previous]
+            known.append(text)
             known.sort(key=lambda item: item["context"]["resource_id"])
             normalize.resource_enrichment(dataset, known, {}, sealed=True)
             texts[dataset["dataset_id"]] = known
+            entry["profile_sha256"] = text["profile_sha256"]
+            if entry.get("may_require_ocr"):
+                self.counts["partial"] += 1
         else:
             entry["tries"] = NO_MORE_TRIES
         entry["status"] = status

@@ -19,7 +19,7 @@ from depositarai.conditions.predicates import MAX_CATALOG_VALUES
 from depositarai.conditions.query import FORMATS
 
 from .interactions import interaction_proofs
-from .sessions import CommittedTurn, Session, SessionError, Sessions
+from .sessions import SavedReply, Session, SessionError, Sessions
 from .trace import SearchTrace
 from .turn import WebsiteResponse
 from .upstream import Upstream, UpstreamError
@@ -94,7 +94,7 @@ def _lookup_attempts(header: str):
     return version, (first, *(attempt for _, attempt, _ in candidates))
 
 
-async def _can_replay(reply: CommittedTurn, upstream: Upstream):
+async def _can_replay(reply: SavedReply, upstream: Upstream):
     try:
         ids = reply.dataset_ids()
         return not ids or await upstream.eligible(ids)
@@ -142,7 +142,7 @@ async def session_status(
         replayable = await _can_replay(reply, upstream)
         # During the check the session can end, advance, or lose its reply.
         # Recheck across Redis workers. A lost or ineligible reply leaves
-        # only committed and the version.
+        # only the committed status and version.
         session, _, current = await sessions.reconcile(
             token, owner, version, attempts
         )

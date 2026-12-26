@@ -26,6 +26,7 @@ from depositarai.api.conversation.wire.turn_replies import (
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import PreviousAnswer, TurnRequest
+from depositarai.api.retrieval.metadata import separate_copies
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.conditions.clock import normalize_context
@@ -55,7 +56,7 @@ class WebsiteResponse(Response):
         super().__init__(data, status=status, headers=headers)
 
 
-def _as_shown(result: TurnResponse):
+def as_shown(result: TurnResponse):
     """Put the cards in the order of the page, so that all count alike.
 
     First come the relevant cards that meet every condition, then the other
@@ -74,11 +75,10 @@ def _as_shown(result: TurnResponse):
     )
     order, seen = [], set()
     for group in (relevant, range(len(relevant), len(cards))):
-        copies = []
-        for index in group:
-            key = (cards[index].presentation or {}).get("duplicate_key")
-            (copies if key and key in seen else order).append(index)
-            seen.add(key)
+        representatives, copies = separate_copies(
+            ((index, cards[index].presentation) for index in group), seen
+        )
+        order += representatives
         order += copies
     return result.model_copy(update={"search": search.reordered(order)})
 
@@ -253,7 +253,7 @@ async def admitted_turn(
         trace_options = (
             {"capture_replay": True} if snapshot is not None else {}
         )
-        result = _as_shown(
+        result = as_shown(
             await upstream.turn(
                 data, client, network, score_session, **trace_options
             )
