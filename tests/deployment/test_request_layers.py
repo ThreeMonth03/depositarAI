@@ -253,6 +253,25 @@ def test_challenge_methods():
             assert mapped(allow, f"405:{path}:405") == '""'
 
 
+def test_only_public_assets_can_enter_the_office_cache():
+    layers = servers()
+    key = "$status:$uri:$upstream_http_cache_control:$upstream_http_set_cookie"
+    for name, policy in (
+        ("entry", "$entry_cache_control"),
+        ("origin", "$edge_cache_control"),
+    ):
+        config = layers[name]
+        start = f'map "{key}" {policy} {{'
+        assert start in config, name
+        mapping = config.split(start, 1)[1].split("}", 1)[0]
+        assert 'default "no-store";' in mapping, name
+        assert "immutable:$" in mapping, name
+        assert f"add_header Cache-Control {policy} always;" in config, name
+
+    vm = layers["office"]
+    assert re.findall(r"proxy_ignore_headers ([^;]+);", vm) == ["Vary"]
+
+
 class TimeoutTests(unittest.TestCase):
     """A server waits longer than the one behind it.
 

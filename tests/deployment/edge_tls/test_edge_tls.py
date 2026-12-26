@@ -325,6 +325,7 @@ class EdgeTransportTests(unittest.TestCase):
                 b"limit_req zone=vm_http_rate burst=90 nodelay;",
                 b"limit_req_status 429;",
                 b"http2 on;",
+                b"limit_conn_zone $binary_remote_addr zone=vm_requests:1m;",
                 b"limit_conn vm_requests 16;",
                 b"location = /catalog.sqlite.gz {",
                 b"limit_conn_status 429;",

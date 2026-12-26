@@ -8,6 +8,7 @@ import socket
 import ssl
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from hashlib import sha256
 from pathlib import Path
@@ -38,8 +39,48 @@ PUBLIC_ORIGIN = f"https://{OFFICE_HOST}"
 BROWSERS = 10
 PAGE = ["/", *(f"/assets/{number}.js" for number in range(9))]
 CLIENT_IP = "127.0.0.3"
+OTHER_CLIENT = "127.0.0.4"
 ORIGIN_POD_IP = "127.0.0.2"
 LOOPBACK = "127.0.0.1"
+REQUEST_BUDGET = 16
+ECHO = """
+import fs from "fs";
+
+function headers(request) {
+    const fields = {};
+    const raw = request.rawHeadersIn;
+    for (let i = 0; i < raw.length; i++) {
+        const key = raw[i][0].toLowerCase();
+        if (["x-real-ip", "x-forwarded-for", "forwarded"].includes(key)) {
+            fields[key] = raw[i][1];
+        }
+    }
+    request.return(200, JSON.stringify(fields));
+}
+
+function asset(request) {
+    const marker = request.variables.cookie_visitor;
+    if (request.args.set) {
+        request.headersOut["Cache-Control"] =
+            "public, max-age=31536000, immutable";
+        request.headersOut["Set-Cookie"] = "visitor=" + marker;
+    } else {
+        request.headersOut["Cache-Control"] = "private, no-store";
+    }
+    request.return(200, marker);
+}
+
+async function hold(request) {
+    const directory = request.variables.echo_dir;
+    fs.appendFileSync(directory + "arrivals", ".");
+    while (!fs.readFileSync(directory + "release", "utf8")) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    request.return(200, "released");
+}
+
+export default { headers, asset, hold };
+"""
 
 
 def local_config(directory, config, port):
@@ -119,18 +160,21 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
     for name in ("antibot-errors.conf", "antibot-request.js", "abuse.js"):
         (edge_dir / name).write_text(entry[name])
     (edge_dir / "open").touch()
+    (edge_dir / "echo.js").write_text(ECHO)
     # Terminate the real edge's authenticated gateway hop at a test echo.
     material = Path("..") / certs.name
     echo = f"""
+    js_import echo from /etc/nginx/echo.js;
     server {{
         listen {LOOPBACK}:{gateway_port} ssl;
+        set $echo_dir /etc/nginx/;
         ssl_certificate {material}/origin/server.crt;
         ssl_certificate_key {material}/origin/server.key;
         ssl_client_certificate {material}/ca/vm.crt;
         ssl_verify_client on;
-        location / {{
-            return 200 "$http_x_real_ip|$http_x_forwarded_for|$http_forwarded";
-        }}
+        location / {{ js_content echo.headers; }}
+        location = /_hold {{ js_content echo.hold; }}
+        location = /assets/visitor.js {{ js_content echo.asset; }}
         location /assets/ {{
             gzip on;
             gzip_min_length 1;
@@ -145,6 +189,12 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
 """
     config = (
         entry["antibot-nginx.conf"]
+        # Let the VM alone decide admission for the held requests.
+        .replace(
+            "location = /healthz",
+            "location = /_hold { limit_conn connections_ip 32; "
+            "proxy_pass $gateway; }\n        location = /healthz",
+        )
         .replace("listen 8080;", f"listen {LOOPBACK}:{edge_port};")
         .replace(
             f"listen {entry_settings.ENTRY_HOP_PORT} ssl;",
@@ -171,7 +221,7 @@ def render_front_proxy(directory: Path, origin_port: int) -> str:
         ORIGIN_HOST,
         LOOPBACK,
         origin_port,
-        client_cidrs=(f"{CLIENT_IP}/32",),
+        client_cidrs=(f"{CLIENT_IP}/32", f"{OTHER_CLIENT}/32"),
     )
     # The container mounts only the fixture tree. Use the same files that the
     # office VM mounts, with their contents available inside the fixture.
@@ -194,8 +244,8 @@ def send_request(connection, expected=200):
         )
         response = connection.getresponse()
         body = response.read().decode()
-        assert response.status == expected, (response.status, body)
-        return body
+        assert response.status == expected, (expected, response.status, body)
+        return json.loads(body) if expected == 200 else None
 
 
 def http2_statuses(certs, port, browsers, paths):
@@ -250,8 +300,57 @@ def assert_cached_file_fits_each_client(connect):
         assert (gzip.decompress(body) if compressed else body) == path.encode()
 
 
+def assert_private_assets_stay_separate(connect, origin):
+    for query in ("", "?view=private", "?set=1"):
+        path = "/assets/visitor.js" + query
+        before = len(access_log(origin))
+        for marker in ("alice", "bob"):
+            with closing(connect()) as connection:
+                cookie = f"visitor={marker}"
+                headers = {"Host": OFFICE_HOST, "Cookie": cookie}
+                connection.request("GET", path, headers=headers)
+                response = connection.getresponse()
+                body = response.read()
+            assert response.status == 200, (path, marker, response.status)
+            assert body == marker.encode(), (path, marker, body)
+            assert response.getheader("Cache-Control") == "no-store", (
+                path,
+                marker,
+            )
+            assert response.getheader("Set-Cookie") == (
+                cookie if query == "?set=1" else None
+            ), (path, marker)
+        visits = len(access_log(origin)) - before
+        assert visits == 2, f"{path} reached the origin {visits} times"
+
+
+def assert_request_budgets_are_separate(certs, port, edge_dir, connect):
+    arrivals = edge_dir / "arrivals"
+    release = edge_dir / "release"
+    arrivals.touch()
+    release.touch()
+    paths = ["/_hold"] * REQUEST_BUDGET
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(http2_statuses, certs, port, 1, paths)
+        try:
+            deadline = time.monotonic() + 10
+            while arrivals.stat().st_size < len(paths):
+                if pending.done() or time.monotonic() >= deadline:
+                    raise AssertionError(
+                        f"Only {arrivals.stat().st_size} of {len(paths)} "
+                        "requests reached the echo"
+                    )
+                time.sleep(0.02)
+            send_request(connect(), expected=429)
+            other = send_request(connect(OTHER_CLIENT))
+            assert other == {"x-real-ip": OTHER_CLIENT}, other
+        finally:
+            release.write_text("release")
+        assert pending.result() == [[200] * len(paths)]
+
+
 def assert_requests_at_a_time_are_limited(certs, port):
-    # Two connections are allowed, but not 64 requests at the same time.
+    # Count requests even when they share a connection.
     first, second = http2_statuses(certs, port, 2, ["/healthz"] * 32)
     assert {*first, *second} == {200, 429}
 
@@ -345,30 +444,33 @@ def test_k3s_office_preserves_client_address(tmp_path):
     context = ssl.create_default_context(cafile=str(certs / "ca/office.crt"))
     context.check_hostname = False
 
-    def connect():
+    def connect(client=CLIENT_IP):
         return http.client.HTTPSConnection(
             LOOPBACK,
             vm_port,
             context=context,
             timeout=5,
-            source_address=(CLIENT_IP, 0),
+            source_address=(client, 0),
         )
 
     with ExitStack() as stack:
         for attempt in range(4):
             try:
+                edge_dir = tmp_path / f"edge-{attempt}"
                 vm_port, edge_port, hop_port = start_proxies(
-                    stack, tmp_path, certs, tmp_path / f"edge-{attempt}"
+                    stack, tmp_path, certs, edge_dir
                 )
                 break
             except AssertionError as error:
                 if attempt == 3 or not BIND_CONFLICT.search(str(error)):
                     raise
                 stack.close()
-        assert send_request(connect()) == f"{CLIENT_IP}||"
+        assert send_request(connect()) == {"x-real-ip": CLIENT_IP}
         (vm_dir / "access.log").write_text("")
         assert_many_browsers_open_the_page(certs, vm_port)
         assert_cached_file_fits_each_client(connect)
+        assert_private_assets_stay_separate(connect, certs / "origin")
+        assert_request_budgets_are_separate(certs, vm_port, edge_dir, connect)
         assert_requests_at_a_time_are_limited(certs, vm_port)
         assert_hop_boundary(certs, edge_port, hop_port)
 
@@ -391,14 +493,11 @@ def assert_hop_boundary(certs, edge_port, hop_port):
             ),
             expected=400,
         )
-    assert (
-        send_request(
-            http.client.HTTPConnection(
-                LOOPBACK,
-                edge_port,
-                timeout=5,
-                source_address=(ORIGIN_POD_IP, 0),
-            )
+    assert send_request(
+        http.client.HTTPConnection(
+            LOOPBACK,
+            edge_port,
+            timeout=5,
+            source_address=(ORIGIN_POD_IP, 0),
         )
-        == f"{ORIGIN_POD_IP}||"
-    )
+    ) == {"x-real-ip": ORIGIN_POD_IP}

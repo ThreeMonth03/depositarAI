@@ -33,6 +33,16 @@ class SearchImageHardeningTests(unittest.TestCase):
             {"**", "!Dockerfile", "!opensearch_healthcheck.py"}, lines
         )
 
+    def test_hidden_paths_win_over_the_api_prefix(self) -> None:
+        config = ROOT / "deploy/config/web-nginx"
+        static = (config / "website-static.conf").read_text()
+        self.assertIn(r"location ~ (^|/)\. { return 404; }", static)
+        for listener in ("website-private.conf", "public-website.conf"):
+            routes = (config / listener).read_text()
+            self.assertIn("include /etc/nginx/website-static.conf;", routes)
+            self.assertIn("location /api/ {", routes)
+            self.assertNotIn("location ^~ /api/", routes)
+
     def test_nginx_discovery_files_use_exact_static_locations(self) -> None:
         config = ROOT / "deploy/config/web-nginx"
         locations = (config / "website-static.conf").read_text()
