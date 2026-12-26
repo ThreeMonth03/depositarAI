@@ -41,20 +41,30 @@ export function bringsHelp(question: SearchMessage, reply?: SearchMessage) {
   );
 }
 
-/** Find the reply that the line stands above. Only the last typed message
- * counts: a click goes on with its search. Without a reply yet, there can be
- * an error, and `isNew` is for a screen reader, which hears the line once. */
+export function searchHasHelp(source: SearchMessage) {
+  const topic = (source.savedSearch ?? source.result)?.state.topic;
+  return !!source.afterDistress || namesSubject(topic ?? "");
+}
+
+/** A displayed list carries its own help through edits and restores.
+ * Until there is a reply, the typed question can still need help on error. */
 export function helpPlace(
   messages: SearchMessage[],
 ): { reply?: SearchMessage; isNew: boolean } | null {
   const typed = messages
     .filter(({ role, localizedText }) => role === "user" && !localizedText)
     .at(-1);
-  if (!typed || !bringsHelp(typed)) return null;
-  const later = messages.slice(messages.indexOf(typed) + 1);
+  const later = messages.slice(typed ? messages.indexOf(typed) + 1 : 0);
   const replies = later.filter(({ role }) => role === "assistant");
+  const reply = replies.at(-1);
   if (replies.some(({ result }) => inDistress(result))) return null;
-  return { reply: replies.at(-1), isNew: later.length < 2 };
+  const list = replies.filter(({ result }) => result?.search).at(-1);
+  if (list) {
+    if (!searchHasHelp(list)) return null;
+    return { reply, isNew: replies.length === 1 };
+  }
+  if (!typed || !bringsHelp(typed)) return null;
+  return { reply, isNew: later.length < 2 };
 }
 
 /** One line with the numbers, whoever names the subject. */

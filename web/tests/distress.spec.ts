@@ -3,8 +3,10 @@ import { expect, test } from "@playwright/test";
 
 import { helpPlace, namesSubject } from "../src/crisis-lines";
 import type { SearchMessage } from "../src/search/messages";
+import { searchNeedsHelp } from "../src/search/turn-views";
 import { activeAlert } from "./access-fixture";
 import { ask } from "./ask";
+import { results as sampleResults } from "./english-fixture";
 
 const languages = {
   "zh-TW": {
@@ -103,6 +105,59 @@ test("the click carries help even when the words name nothing", () => {
   expect(helpPlace([click, reply])?.reply).toBe(reply);
 });
 
+test("restoring and editing inherit help from the chosen search", () => {
+  const first: SearchMessage = {
+    id: "1",
+    role: "assistant",
+    text: "",
+    result: sampleResults(),
+    searchVersion: 1,
+    afterDistress: true,
+    question: "rain",
+  };
+  const second: SearchMessage = {
+    id: "2",
+    role: "assistant",
+    text: "",
+    result: sampleResults(),
+    searchVersion: 2,
+    question: "birds",
+  };
+  const messages = [first, second];
+  const restore = (version: number) =>
+    searchNeedsHelp(messages, {
+      text: "Back",
+      edit: { op: "restore", version },
+    });
+  expect(restore(1)).toBe(true);
+  expect(restore(2)).toBe(false);
+  const restored = { ...first, id: "3", afterDistress: restore(1) };
+  expect(helpPlace([...messages, restored])?.reply).toBe(restored);
+  expect(
+    searchNeedsHelp([...messages, restored], {
+      text: "More",
+      edit: { op: "repeat" },
+    }),
+  ).toBe(true);
+  expect(helpPlace([...messages, restored, second])).toBeNull();
+  const saved: SearchMessage = {
+    id: "4",
+    role: "assistant",
+    text: "",
+    searchVersion: 4,
+    savedSearch: {
+      version: 4,
+      state: { ...sampleResults().state, topic: "suicide" },
+    },
+  };
+  expect(
+    searchNeedsHelp([saved], {
+      text: "Back",
+      edit: { op: "restore", version: 4 },
+    }),
+  ).toBe(true);
+});
+
 test("help stays through edits until the next question", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   await ask(page, "求助測試，氣候觀測樣本", 15_000);
@@ -130,6 +185,9 @@ test("help stays through edits until the next question", async ({ page }) => {
   await checkHelp();
   await ask(page, "颱風路徑", 15_000);
   await expect(page.locator(".help-note")).toHaveCount(0);
+  await page.locator(".restore-search").last().click();
+  await expect(page.locator(".message.assistant")).toHaveCount(6);
+  await checkHelp();
 });
 
 test("no link is offered for a question that brings the help lines", async ({
@@ -146,7 +204,7 @@ test("no link is offered for a question that brings the help lines", async ({
   await ask(page, "typhoon tracks", 15_000);
   await expect(page.locator(".message.assistant")).toHaveCount(2);
   await expect(page.locator(".help-note")).toHaveCount(0);
-  await expect(copy).toHaveCount(0);
+  await expect(copy).toHaveText("Copy current search");
 });
 
 test("a search works before and after the reply", async ({ page }) => {

@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { inDistress } from "./api/turn";
 import type { SubmitEdit } from "./condition-editor";
 import { CopyLink, topicLink } from "./copy-link";
-import { bringsHelp, HelpLines, HelpNote, helpText } from "./crisis-lines";
+import { HelpLines, HelpNote, helpText, searchHasHelp } from "./crisis-lines";
 import {
   describeSearch,
   EarlierResults,
@@ -31,11 +31,11 @@ function copyControls(
   literal?: boolean,
 ) {
   const first = messages[0];
-  if (first.role === "user" && bringsHelp(first, messages[1])) return null;
-  if (source === first) return topicLink(source);
+  if (source === first) return topicLink(source, messages[1]);
   if (literal) return topicLink(source, messages[messages.indexOf(source) + 1]);
   if (source !== latestResult || helpReply || inDistress(latest?.result))
     return null;
+  if (searchHasHelp(source)) return null;
   return currentLink(source.result);
 }
 

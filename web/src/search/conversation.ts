@@ -15,6 +15,7 @@ import { useSharedSearch } from "./shared-search";
 import {
   expandedResults,
   questionForSearch,
+  searchNeedsHelp,
   withShownChanges,
 } from "./turn-views";
 
@@ -194,6 +195,9 @@ export function useConversation() {
       id,
       role: "assistant",
       text: result.search ? "" : (result.message.text ?? ""),
+      afterDistress: result.search
+        ? searchNeedsHelp(conversation.messages, attempt)
+        : undefined,
       question: result.search
         ? questionForSearch(conversation.messages, attempt)
         : undefined,

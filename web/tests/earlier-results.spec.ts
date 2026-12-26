@@ -32,9 +32,11 @@ async function earlier(
   page: Page,
   beforeResume?: () => Promise<number | void>,
   beforeOverview?: Promise<void>,
+  topic = "River water quality",
 ) {
   const first = results();
   const fresh = results({ cards: sampleCards(5).slice(1) });
+  first.state.topic = fresh.state.topic = topic;
   const second = results({ applied_conditions: null });
   second.state.topic = "Birds";
   const searches = [first, second].map(({ state }, index) => ({
@@ -98,6 +100,20 @@ async function earlier(
   await expect(page.locator(".previous-results")).toHaveCount(1);
   await expect(action(page, 1)).toBeEnabled();
 }
+
+test("a restored saved topic keeps its help and cannot be shared", async ({
+  page,
+}) => {
+  await earlier(page, undefined, undefined, "suicide rates");
+  await page.reload();
+  await action(page, 1).click();
+  const answer = page.locator(".message.assistant").last();
+  await expect(answer.locator(".help-note + .results")).toHaveCount(1);
+  await expect(answer.locator('a[href^="tel:"]')).toHaveCount(4);
+  await expect(
+    page.getByRole("button", { name: "Copy current search" }),
+  ).toHaveCount(0);
+});
 
 test("headings keep their own topic and filters after a late summary", async ({
   page,

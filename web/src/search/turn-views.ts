@@ -1,5 +1,6 @@
 import type { TurnResult } from "../api/endpoints";
 import type { ConditionEdit } from "../api/turn";
+import { namesSubject, searchHasHelp } from "../crisis-lines";
 import type { NewAttempt } from "./attempt";
 import type { SearchMessage } from "./messages";
 import { canLoadMore } from "./result-limits";
@@ -119,11 +120,27 @@ export function questionForSearch(
   messages: SearchMessage[],
   { text, edit }: Pick<NewAttempt, "text" | "edit">,
 ) {
-  if (!edit) return text;
+  return edit ? searchSource(messages, edit)?.question : text;
+}
+
+function searchSource(messages: SearchMessage[], edit: ConditionEdit) {
   if (edit.op === "restore")
-    return messages.find((item) => item.searchVersion === edit.version)
-      ?.question;
-  return previousSearch(messages)?.question;
+    return messages.find((item) => item.searchVersion === edit.version);
+  return previousSearch(messages);
+}
+
+export function searchNeedsHelp(
+  messages: SearchMessage[],
+  { text, edit }: Pick<NewAttempt, "text" | "edit">,
+) {
+  if (!edit) {
+    const typed = messages.filter(({ role }) => role === "user").at(-1);
+    return (
+      namesSubject(text) || !!(typed?.text === text && typed.afterDistress)
+    );
+  }
+  const source = searchSource(messages, edit);
+  return !!source && searchHasHelp(source);
 }
 
 function previousSearch<T extends { result?: TurnResult }>(messages: T[]) {
