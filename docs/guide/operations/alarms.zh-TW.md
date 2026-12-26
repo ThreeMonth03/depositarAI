@@ -15,7 +15,7 @@
 
 ## 從外部進行的檢查
 
-前置機器每五分鐘開啟一次網站。主機每五分鐘分別檢查最近一次每晚更新的結果和用戶端憑證。這三項檢查都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
+前置機器每五分鐘開啟一次網站。主機每五分鐘查看最近一次每晚更新的結果，以及更新所用憑證的剩餘效期。這三項結果都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
 
 ### depositar-office-vm
 
@@ -75,7 +75,7 @@ uptime --since                          # 在主機上：何時啟動
 
 **意思。** 每晚更新沒有完成，或正在等待你確認。網站仍使用最近一次成功時的資料。
 
-**是否緊急？** 應在當天處理，即使搜尋仍然正常。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。請在此之前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新或發行新版，每小時的檢查也會停止。如果能確認目前提供搜尋服務的 slot，你仍可手動移除資料集。
+**是否緊急？** 應在當天處理，即使搜尋仍然正常。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。請在此之前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新或發行新版，每小時的檢查也會停止。只要指令能確認目前由哪個 slot 提供搜尋，你仍可手動移除資料集。
 
 **首先，** 在主機上查看結果和紀錄：
 
@@ -100,18 +100,24 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ### depositar-refresh-certificate
 
-主機會另外檢查最近一次排程記錄的用戶端憑證。即使每晚更新成功，你也要在當天處理。下次排程檢查通過後，告警就會解除。
+**意思。** 每晚更新的帳號用來連線到 k3s 的憑證即將到期，或最近一次更新無法讀取這份憑證。
+
+**是否緊急？** 請在當天處理，即使每晚更新仍然成功。憑證到期之後，每晚更新就無法開始。
+
+**首先，** 查看代碼：
 
 | 代碼 | 處理方式 |
 | --- | --- |
-| `refresh_certificate_expiring` | 每晚更新的憑證剩下 30 天以內的效期。請[確認到期日並更新憑證](k3s-update.md#4-see-that-it-worked)（英文）。 |
-| `refresh_certificate_unavailable` | 無法讀取憑證。請[檢查每晚更新帳號的 kubeconfig](k3s-update.md#4-see-that-it-worked)（英文）和最近一次排程的結果。 |
+| `refresh_certificate_expiring` | 憑證的效期剩下不到 30 天。請[確認到期日並更新憑證](k3s-update.md#4-see-that-it-worked)（英文）。 |
+| `refresh_certificate_unavailable` | 每晚更新無法讀取憑證。請[確認每晚更新帳號的 kubeconfig 可以使用](k3s-update.md#4-see-that-it-worked)（英文）。 |
+
+只有排定的每晚更新會記下到期日，因此告警要到下一晚更新之後才會解除。
 
 <a id="read-both-checks"></a>
 
 ### 查看三項檢查的結果
 
-發行、修復或重新啟動之後，請查看這三項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，但將第一行改為 `check=refresh`，再用 `check=refresh-certificate` 執行一次。等到工作完成之後出現新的一行，它的結尾應為：
+發行、修復或重新啟動之後，請查看這三項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，並執行兩次：第一次將第一行改為 `check=refresh`，第二次改為 `check=refresh-certificate`。每次都等到出現比你的工作更新的一行，它的結尾應為：
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -143,18 +149,17 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
 
 ### Log collection interrupted
 
-**意思。** Prometheus 連續五分鐘無法取得 Alloy 或其中一個 Loki 的監控資料。即使沒有訪客，也會進行這項檢查。
+**意思。** Prometheus 已有五分鐘無法取得 Alloy 或其中一個 Loki 的監控資料。Alloy 負責收集紀錄，兩個 Loki 負責儲存。即使沒有訪客，也會發出這個告警。
 
-**是否緊急？** 請在當天處理。這段期間，搜尋即使出錯或只顯示字面搜尋結果，你也可能收不到告警。
+**是否緊急？** 請在當天處理。修復之前，伺服器錯誤和只顯示字面結果的告警都無法通知你。
 
-**首先，** 查看監控命名空間 `OBS_NAMESPACE` 中的 Pod。請確認名稱中有
-`-alloy-`、`-qa-` 和 `-access-` 的三個 Pod 都已就緒。
+**首先，** 查看監控的 Pod。名稱中有 `-alloy-`、`-qa-` 和 `-access-` 的三個 Pod 都應已就緒：
 
 ```sh
 kubectl --namespace "$OBS_NAMESPACE" get pods
 ```
 
-**如果仍未解決，** 請用 `kubectl describe pod` 查看未就緒的 Pod。如果三個都已就緒，請查看 Prometheus 的紀錄。
+**如果仍未解決，** 請執行 `kubectl --namespace "$OBS_NAMESPACE" describe pod`，並加上未就緒的 Pod 名稱，查看原因。如果三個都已就緒，請查看 Prometheus 的紀錄。
 
 ## 與搜尋有關的告警
 
@@ -206,7 +211,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 看信中的原因。`queue` 表示等候隊伍已滿或等候逾時。`planner` 表示回答模型未能擬定搜尋計畫。如果你看到 `planner`，請在主機上統計原因：
+**首先，** 查看信中的原因。`queue` 表示同時搜尋的人太多，等候的名額已滿或等候逾時。`planner` 表示回答模型沒有擬出搜尋計畫，請在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再統計原因：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -406,4 +411,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 5c1dd6657a93 -->
+<!-- English: 0f4206553ad3 -->

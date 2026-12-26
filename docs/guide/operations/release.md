@@ -204,14 +204,15 @@ needs other steps, so read these first.
 
 <a id="before-you-go-back"></a>
 
-**Before you go back**
+**Before you go back** to a version of December 2026 or earlier:
 
-- [Withdraw by hand](withdraw-a-dataset.md) each ID that must stay hidden. The older check
-  restores a dataset as soon as the source says it is public, even with old text.
-- Save `files.json` from the refresh folder. The older reader forgets which files it read.
-- Use the earlier settings. The older reader rejects `reread_per_night`.
-- [Check the refresh certificate](k3s-update.md#4-see-that-it-worked) separately. The older
-  version gives no expiry warning.
+- [Take out by hand](withdraw-a-dataset.md) each dataset that must stay hidden. The earlier version
+  shows it again as soon as the source says that it is public, even with the old text.
+- Keep a copy of `files.json` from the refresh root. The earlier version forgets which files it has
+  tried.
+- Go back with the settings of that time. The earlier version refuses `reread_per_night`.
+- [Look at the date of the refresh certificate](k3s-update.md#4-see-that-it-worked) yourself. The
+  earlier version doesn't warn you.
 
 **Is it the program, a setting or the catalog?**
 

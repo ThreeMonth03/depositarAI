@@ -20,9 +20,9 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
 
 ## Checks from outside
 
-Every five minutes, the machine in front opens the website, and the host looks at how the last
-nightly refresh ended and checks the refresh certificate separately. Grafana also reports to
-Healthchecks.
+Every five minutes, the machine in front opens the website. The host looks at how the last nightly
+refresh ended, and at how long its certificate is still valid. Healthchecks gets all three results,
+and a sign of life from Grafana.
 
 ### depositar-office-vm
 
@@ -100,7 +100,8 @@ the catalog of the last good night.
 **Is it urgent?** Today, also if the searches work. The next refresh starts at 19:30 UTC, which is
 3:30 in Taiwan. Before that, [see whether a slot is still
 `pending`](recovery.md#finish-an-interrupted-refresh). With one, no refresh and no release starts,
-and the hourly check stops. You can still withdraw a dataset if the serving slot is verified.
+and the hourly check stops too. You can still take out a dataset by hand, as long as the command
+can tell which slot serves the searches.
 
 **First,** read the result and the log on the host:
 
@@ -126,21 +127,29 @@ A run by hand doesn't end this alarm. Only the next good night does.
 
 ### depositar-refresh-certificate
 
-The host checks the certificate in the last scheduled result separately. Check it today, even
-if the refresh worked. The alarm clears after the next scheduled check.
+**What it means.** The certificate with which the refresh account talks to k3s ends soon, or the
+refresh couldn't read it in the last night.
+
+**Is it urgent?** Today, even if the refresh worked. After the end of the certificate, no refresh
+can start.
+
+**First,** look up the code:
 
 | Code | What to do |
 | --- | --- |
-| `refresh_certificate_expiring` | The refresh certificate has at most 30 days left. [Check the date and renew it](k3s-update.md#4-see-that-it-worked). |
-| `refresh_certificate_unavailable` | The check couldn't read the certificate. [Check the refresh account's kubeconfig](k3s-update.md#4-see-that-it-worked) and the last scheduled result. |
+| `refresh_certificate_expiring` | It has at most 30 days left. [See its date and renew it](k3s-update.md#4-see-that-it-worked). |
+| `refresh_certificate_unavailable` | The refresh couldn't read it. [See whether the kubeconfig of the refresh account works](k3s-update.md#4-see-that-it-worked). |
+
+The alarm ends after the next night, because only a scheduled refresh writes down the date.
 
 <a id="read-both-checks"></a>
 
 ### Read the three checks
 
 Do this after a release, a repair or a restart. On the machine in front, use the commands of
-[depositar-office-vm](#depositar-office-vm). On the host, use the same ones, but begin with
-`check=refresh` and repeat with `check=refresh-certificate`. Wait for a line that is newer than your work. It should end like this:
+[depositar-office-vm](#depositar-office-vm). On the host, use the same ones twice, once beginning
+with `check=refresh` and once with `check=refresh-certificate`. Each time, wait for a line that is
+newer than your work. It should end like this:
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -179,20 +188,21 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
 
 ### Log collection interrupted
 
-**What it means.** For five minutes, Prometheus couldn't read metrics from Alloy or one of
-the two Loki stores. It checks them even when nobody visits.
+**What it means.** For five minutes, Prometheus got no metrics from Alloy, which collects the logs,
+or from one of the two Loki stores, which keep them. This is noticed even when nobody visits.
 
-**Is it urgent?** Today. You may miss alarms for server errors and plain results.
+**Is it urgent?** Today. Until it is repaired, the alarms about server errors and plain results
+can't reach you.
 
-**First,** check the Pods in the monitoring namespace `OBS_NAMESPACE`. Look
-for `-alloy-`, `-qa-` and `-access-` in their names. All three should be ready.
+**First,** look at the Pods of the monitoring. The three with `-alloy-`, `-qa-` and `-access-` in
+their names should be ready:
 
 ```sh
 kubectl --namespace "$OBS_NAMESPACE" get pods
 ```
 
-**If that doesn't help,** use `kubectl describe pod` on the one that isn't
-ready. If all three are ready, read the log of Prometheus.
+**If that doesn't help,** `kubectl --namespace "$OBS_NAMESPACE" describe pod` with the name of the
+one that isn't ready shows the reason. If all three are ready, read the log of Prometheus.
 
 ## Alarms about the search
 
@@ -263,9 +273,10 @@ do without it. They show results only for the words.
 **Is it urgent?** Yes, act now. Visitors still get results, but worse ones, and it doesn't end by
 itself if the model hangs.
 
-**First,** read the e-mail. `queue` means the line was full or the wait too
-long. `planner` means the answer model couldn't plan the search. If you see
-`planner`, count the reasons on the host:
+**First,** read the reason in the e-mail. With `queue`, too many people searched at once: the line
+was full, or the wait too long. With `planner`, the answer model gave no plan for the search. Then
+count the causes, with the [names in the commands](../operations.md#names-in-the-commands) on the
+host:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \

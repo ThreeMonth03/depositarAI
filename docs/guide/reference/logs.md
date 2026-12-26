@@ -1,7 +1,7 @@
 # Logs and events
 
-The website server and the search API write request lines and search events as JSON.
-This page explains how you follow one search through these lines, what
+The website server and the search API write one line of JSON to stdout for each request and for each
+event of a search. This page explains how you follow one search through these lines, what
 the fields mean, and which words of a visitor are kept. How long the lines are kept is
 in [Visitor data](../operations/visitor-data.md).
 
@@ -57,16 +57,15 @@ The code is in [request_audit.py].
 
 ### Why a search failed
 
-For a failed retrieval, look in the search API log for a warning with the same
-`request_id`. For example, `conversation_failed request_id=… stage=eligibility_unavailable`
-means that the API couldn't check which datasets it may show. The warning is
-plain text. The visitor gets the same general reply in all three cases.
+The visitor gets the same general reply for every reason. The log of the search API says more, in a
+warning with the same `request_id`. It is plain text, not JSON, for example
+`conversation_failed request_id=… stage=eligibility_unavailable`:
 
 | `stage` | What failed |
 | --- | --- |
-| `eligibility_unavailable` | The API couldn't confirm which datasets it may show. Check the withdrawal list. |
-| `retrieval_unavailable` | The API couldn't get a usable list of candidates. Check the search index. |
-| `condition_filter_unavailable` | The API couldn't verify the conditions on the candidates. Check the index's condition labels. |
+| `eligibility_unavailable` | The API couldn't find out which datasets it may show. Look at the list of withdrawn datasets. |
+| `retrieval_unavailable` | The API got no usable list from the index. Look at OpenSearch. |
+| `condition_filter_unavailable` | The API couldn't check the conditions of the search for the datasets that it found. The index lacks the fields for them. |
 
 **Who may read them.** Only the people who run the site or handle an incident. They read
 them on the machine or in the monitoring, and nowhere else.

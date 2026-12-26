@@ -252,19 +252,10 @@ is 3:25 to 4:48 in Taiwan, leave it on and wait until the nightly refresh has en
 
 If `install` made your site, [go back with
 `install`](operations/update-the-site.md#go-back-to-the-version-before). Otherwise, follow [Go
-back](operations/release.md#go-back) from the start. Both show how you find the commit that ran
-before, and you put that one on the site again. Don't begin with the steps above, because they take
-the newest `main`.
-
-## A dataset doesn't appear
-
-Run this in a full checkout with the search API's settings, mounted files and network access.
-Use a test question and the dataset's name or ID. The command runs a search and shows where the
-dataset dropped out.
-
-```sh
-python3 scripts/depositarai.py explain-search 'rainfall' 'rain-1' --top-k 5
-```
+back](operations/release.md#go-back) from the start. Both begin with [what to save and
+check](operations/release.md#before-you-go-back), and show how you find the commit that ran before.
+You put that one on the site again. Don't begin with the steps above, because they take the newest
+`main`.
 
 ## A dataset must disappear now
 

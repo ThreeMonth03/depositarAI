@@ -84,7 +84,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 ## 傳送到外部的內容
 
-回報的內容包括告警名稱、告警是否仍在發生、[告警](alarms.zh-TW.md)頁面中對應段落的連結，以及名稱為 `edge`、`key`、`rule`、`secret` 或 `workload` 的標籤。搜尋只顯示字面結果時，也會回報 `queue` 或 `planner`。其中不包含訪客的提問或位址。
+回報的內容包括告警名稱、告警是否仍在發生、[告警](alarms.zh-TW.md)頁面中對應段落的連結，以及名稱為 `edge`、`key`、`rule`、`secret` 或 `workload` 的標籤。如果是只顯示字面結果的告警，還有原因 `queue` 或 `planner`。其中不包含訪客的提問或位址。
 
 NetworkPolicy 無法指定網域名稱。因此 chart 只允許 Grafana 的 Pod 連線到 `hc-ping.com` 的四個位址的 443 連接埠。如果這些位址上還有其他網站，Grafana 的 Pod 也能連線到那些網站。如果 Healthchecks 更換位址，回報會中斷，並由 [Grafana](alarms.zh-TW.md#grafana) 這項檢查通知你。
 
@@ -104,4 +104,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: cc624316353d -->
+<!-- English: b92ca0e9e697 -->

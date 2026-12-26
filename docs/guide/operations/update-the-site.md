@@ -37,8 +37,7 @@ first](nightly-refresh.md#after-a-version-that-fills-a-new-field).
 
 ## Go back to the version before
 
-[Before you go back](release.md#before-you-go-back), check the withdrawals, file history,
-settings and certificate.
+First read [what to save and check before you go back](release.md#before-you-go-back).
 
 If the new version doesn't work, install the one that ran before, with its settings. If your site is
 open to visitors, first [show the maintenance page](release.md#show-the-maintenance-page):

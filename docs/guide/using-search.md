@@ -47,8 +47,8 @@ datasets come first, and others follow. To see nothing else, write "only":
 
 The page shows the filters above the results, so you can check whether it understood you.
 
-For 「2023 年冬季」, the time filter shows December 2023 to February 2024.
-You can change the dates under **Time**.
+For example, the winter of 2023 is December 2023 to February 2024. You can change the dates under
+**Time**.
 
 It also says which part of your sentence it couldn't use as a filter. **Not applied** means that
 the site left the part out. This happens when you exclude a place or a licence, name two
@@ -66,10 +66,10 @@ Suppose that you ask for data from 2024, and the publisher of a dataset hasn't s
 it covers. The dataset may be what you need, so the site doesn't hide it. It adds the mark
 **Unconfirmed: time**, and puts the dataset after those that surely fit.
 
-If you draw a box or search within a radius, a dataset that names only a
-district is unconfirmed when the area covers just part of that district.
+The same can happen with a place. If you draw an area on the map or search within a distance, and a
+dataset names only its district, the site can't know on which side of your line the data lies.
 
-The same can happen with a format. It often happens with a licence, because almost
+It can also happen with a format. It often happens with a licence, because almost
 two thirds of the datasets name none. Open the page of the dataset to find out. If it doesn't
 name any terms either, ask the publisher before you use the data.
 
